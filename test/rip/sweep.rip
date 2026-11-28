@@ -1330,13 +1330,11 @@ code "for-await comprehension", '''
   f = -> (x for await x as it)
   ''', '''
   let f = async function(it) {
-    return await (async () => {
-      const result = [];
-      for await (let x of it) {
-        result.push(x);
-      }
-      return result;
-    })();
+    const _result = [];
+    for await (let x of it) {
+      _result.push(x);
+    }
+    return _result;
   };
   '''
 
@@ -1344,15 +1342,13 @@ code "for-await comprehension with a guard", '''
   f = -> (x for await x as it when x)
   ''', '''
   let f = async function(it) {
-    return await (async () => {
-      const result = [];
-      for await (let x of it) {
-        if (x) {
-          result.push(x);
-        }
+    const _result = [];
+    for await (let x of it) {
+      if (x) {
+        _result.push(x);
       }
-      return result;
-    })();
+    }
+    return _result;
   };
   '''
 
@@ -1360,13 +1356,11 @@ code "as! comprehension", '''
   f = -> (x for x as! it)
   ''', '''
   let f = async function(it) {
-    return await (async () => {
-      const result = [];
-      for await (let x of it) {
-        result.push(x);
-      }
-      return result;
-    })();
+    const _result = [];
+    for await (let x of it) {
+      _result.push(x);
+    }
+    return _result;
   };
   '''
 
@@ -1374,15 +1368,13 @@ code "as! comprehension with a guard", '''
   f = -> (x for x as! it when x)
   ''', '''
   let f = async function(it) {
-    return await (async () => {
-      const result = [];
-      for await (let x of it) {
-        if (x) {
-          result.push(x);
-        }
+    const _result = [];
+    for await (let x of it) {
+      if (x) {
+        _result.push(x);
       }
-      return result;
-    })();
+    }
+    return _result;
   };
   '''
 

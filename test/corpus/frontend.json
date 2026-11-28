@@ -3840,21 +3840,21 @@
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › code switch expr await emits await before IIFE": {
-  "tokens": "2wh1jm9eu30zk",
-  "tree": "4osiwal3kcyd",
-  "tolerant": "u0cbct5ffo0z",
+  "tokens": "3qu2xm0t68xi4",
+  "tree": "ukfavcepur1t",
+  "tolerant": "1iv7hqzwvdgtf",
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › code switch-as-if expr await emits await before IIFE": {
-  "tokens": "1rahnylsj9jug",
-  "tree": "27bue7d9dq7nc",
-  "tolerant": "2tyq55o9jet46",
+  "tokens": "2upeh6ewqfjm1",
+  "tree": "ef85xndeei41",
+  "tolerant": "1bwg0ia4lrbh1",
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › code comprehension await emits await before IIFE": {
-  "tokens": "7otg58hhlevj",
-  "tree": "1empoot66ep39",
-  "tolerant": "3u0k6xfxms4y5",
+  "tokens": "36guyiu29x4ct",
+  "tree": "5q5c4n7i39ec",
+  "tolerant": "1po1dukrku4xz",
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › test switch with await in discriminant resolves": {
@@ -3876,21 +3876,21 @@
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › code switch discriminant await emits async IIFE": {
-  "tokens": "2z3602u407aab",
-  "tree": "3pe9ckjk71bmi",
-  "tolerant": "3evd6ei0fr8w6",
+  "tokens": "3fdzur4rk645h",
+  "tree": "1abdg2ib5n2h7",
+  "tolerant": "kblyijpyqauu",
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › code switch-as-if condition await emits async IIFE": {
-  "tokens": "ek8lzp6vank0",
-  "tree": "1z3lf3tz48m91",
-  "tolerant": "27ykj2hbkgeo6",
+  "tokens": "3hy58j9z8hek0",
+  "tree": "3u76v3uqo5gg2",
+  "tolerant": "dfm7ego29l4c",
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › code try finally await emits async IIFE": {
-  "tokens": "7zcr3hajfly5",
-  "tree": "2eaw77m2dqxkd",
-  "tolerant": "7w2ndlcyzl62",
+  "tokens": "1wxe87o2gin9g",
+  "tree": "3msfdxigz4ykn",
+  "tolerant": "2wgatkygl0wfs",
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › test object comprehension with await resolves values": {
@@ -3930,9 +3930,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › code if expr await emits async IIFE": {
-  "tokens": "275jj56suqtg1",
-  "tree": "1bxyadtptc3m2",
-  "tolerant": "2jd9ntpiya7uk",
+  "tokens": "323y5btrtsra3",
+  "tree": "1k8f0i44u263p",
+  "tolerant": "1lqoy425bh2cw",
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › test nested switch inside try with await resolves": {
@@ -3960,9 +3960,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › code try expr await emits await before IIFE": {
-  "tokens": "8yrbjo5u8to9",
-  "tree": "cmmfp6j9jqj5",
-  "tolerant": "2pr9cko7c7x1h",
+  "tokens": "2u1879p7lt9g7",
+  "tree": "346ncvxhxv0vl",
+  "tolerant": "1sqhvouwdnlj3",
   "complete": "6j7t1thlgyju"
  },
  "row async.rip › test async canary - multi-hop await is tracked by runner": {
@@ -11909,6 +11909,258 @@
   "tolerant": "2lbm4vcaa6904",
   "complete": "6j7t1thlgyju"
  },
+ "row control.rip › code a declaring write of a multi-line if writes from each arm": {
+  "tokens": "296d49y0ut2yy",
+  "tree": "16onqjqh5fj9r",
+  "tolerant": "1luvvthqcr82u",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a declaring write of a try writes from the body and the handler": {
+  "tokens": "ng9c1dtsfboj",
+  "tree": "3dmm0583p3jm5",
+  "tolerant": "2fndks5l70tmj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a declaring write of a switch writes from each arm and breaks": {
+  "tokens": "3ogrumgzh1hzp",
+  "tree": "1z8mn67pibt6x",
+  "tolerant": "1xwwxmhwecsio",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a comprehension write takes a collection built in place": {
+  "tokens": "y198p851txnv",
+  "tree": "2psat3lp9m8gc",
+  "tolerant": "mf6o08uxh5id",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a loop write takes the tails it collects in place": {
+  "tokens": "d3u4xt8p11z0",
+  "tree": "13zvzd74xhk7l",
+  "tolerant": "28302t88xdeh8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a reassigning write keeps the value form": {
+  "tokens": "26kfmsdkojtov",
+  "tree": "1x9c4tlsnwwxa",
+  "tolerant": "27xmran7c06xr",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code return of a multi-line if returns from each arm": {
+  "tokens": "7ygqbvk9hvh5",
+  "tree": "2btaxn4dbtle9",
+  "tolerant": "11u6zee7rkzwg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code return of a switch returns from each arm": {
+  "tokens": "3eigddszd5ucl",
+  "tree": "l5lagf5uqsdu",
+  "tolerant": "3ti5d0q57ou0d",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code return of a comprehension returns the collection built in place": {
+  "tokens": "3oc0dlrw35kpl",
+  "tree": "1cukqhuulmzg6",
+  "tolerant": "2uzint7q4edhj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a tail comprehension returns the collection built in place": {
+  "tokens": "2uxhqoqtf2kaa",
+  "tree": "h7ch1kk4osi8",
+  "tolerant": "3olz30i8jasc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a guarded in-place write is braced": {
+  "tokens": "17s2p371b89pc",
+  "tree": "wq0pfgy99jgv",
+  "tolerant": "1cxfhgxmcxt4v",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a target the construct names keeps the value form": {
+  "tokens": "spj9ps21l38h",
+  "tree": "22to2oetzlkwz",
+  "tolerant": "23j54g3198j94",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a declaring write a closure reads keeps the value form": {
+  "tokens": "3g0u1seo5cawo",
+  "tree": "1cxtc395fgp0l",
+  "tolerant": "3l10ulu8zsvfe",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a declaring write written again keeps the value form": {
+  "tokens": "3u791wncbonfa",
+  "tree": "2ecexu1b63zsd",
+  "tolerant": "arylah54hzgt",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code an anonymous function tail keeps the value form": {
+  "tokens": "2cin5xj1gjxcf",
+  "tree": "vzm4c2sxjha3",
+  "tolerant": "3hpyc0lmwyha4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a reassigned try with a finally keeps the value form": {
+  "tokens": "22oezlnu9c47f",
+  "tree": "10k8zdbzwv7w8",
+  "tolerant": "3e7aa602ly76k",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a reassigned switch an arm breaks keeps the value form": {
+  "tokens": "3imtqk8daci7z",
+  "tree": "f1lgeh5lqr5b",
+  "tolerant": "2h52c2hh28asa",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a declaring write a type query reads keeps the value form (TS face)": {
+  "tokens": "oofwxpbmuwwo",
+  "tree": "j11u2ypmvl5y",
+  "tolerant": "107rmoj6tbbdx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a typed forward re-homes onto the collected write (TS face)": {
+  "tokens": "wtx0ajpmrc3l",
+  "tree": "2lyzg9x36gfuw",
+  "tolerant": "3d49wx96z1ug",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a member target keeps the value form": {
+  "tokens": "14sczjvnzlj",
+  "tree": "22hvru7jud9mj",
+  "tolerant": "gnx8x1fe0gpo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code an annotated write keeps the value form": {
+  "tokens": "1jzz08n8xqibo",
+  "tree": "guetp5tak701",
+  "tolerant": "179j9em8msw34",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code an operand keeps the value form": {
+  "tokens": "1bjiocbak3ssv",
+  "tree": "8l6csjg9dhoo",
+  "tolerant": "h98d4ci50k20",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a reassigned if leaves undefined from its missing arm": {
+  "tokens": "550szatlgtyy",
+  "tree": "27zpyr3mux1gu",
+  "tolerant": "jc6qm26rzrmv",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a reassigned switch leaves undefined when no arm matches": {
+  "tokens": "wrc31gj54ev3",
+  "tree": "1vi2jk6xpbk",
+  "tolerant": "13duw3n663dua",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a reassigned bare try leaves undefined when it throws": {
+  "tokens": "1naaavtmqme8u",
+  "tree": "1vtynk3jbr33f",
+  "tolerant": "3q4jtn0b7snc6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a switch arm that breaks leaves undefined": {
+  "tokens": "21sz4psx5y7zd",
+  "tree": "9tbx18u55m5q",
+  "tolerant": "ekwnss506em3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a catch binding named like the target reads the error": {
+  "tokens": "1yu5b122cnjfj",
+  "tree": "2yubyq4lglazt",
+  "tolerant": "1k6xwz45u0lrb",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a loop variable named like the target is its own binding": {
+  "tokens": "1n4f55acngk8t",
+  "tree": "2rahdmbqni73v",
+  "tolerant": "1bvrvzn3nj4dp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a collection target keeps its old value while the loop reads it": {
+  "tokens": "2skou55iw9fwk",
+  "tree": "1mq5h0dg81ulj",
+  "tolerant": "3rfp3vkw1pb7p",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a reassigned collection stays whole when the loop throws": {
+  "tokens": "9vlo2jc5iodt",
+  "tree": "1bw3d3iy7ljm2",
+  "tolerant": "14j2w0k1v9dlx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a reassigned try keeps its old value when its finally throws": {
+  "tokens": "2wu8z1rl6wv97",
+  "tree": "189q4ia35y0y0",
+  "tolerant": "2355v6pnqcba4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test an anonymous function tail stays anonymous": {
+  "tokens": "2e0y7iyaihhgq",
+  "tree": "1xh2eqshzu2k4",
+  "tolerant": "1ljwoaci11j6m",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a member target evaluates its object before the arms": {
+  "tokens": "10zi2zw12vggv",
+  "tree": "ikvcs8m5ll2c",
+  "tolerant": "235gmhvgkhr4j",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test an operand before the construct evaluates first": {
+  "tokens": "1p9kqz0clum7i",
+  "tree": "xyyunujk97vf",
+  "tolerant": "17fxki4xkgzuo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a guarded in-place write takes its collection": {
+  "tokens": "1gbky3du1du16",
+  "tree": "3cih1aina40pe",
+  "tolerant": "3jxqlgwwhw4fj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a guarded return returns its collection": {
+  "tokens": "1loyu9tvo96e0",
+  "tree": "2jj92u4kx8es8",
+  "tolerant": "39hcqvw6mava7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test two returned collections in one block each declare their own": {
+  "tokens": "1h8ts5zgncxhi",
+  "tree": "3qpv6yexzzkd2",
+  "tolerant": "2jq3o6pa68pfp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test an awaiting arm writes after its await": {
+  "tokens": "14ieoztwnrlix",
+  "tree": "o5y0jxh1kqqu",
+  "tolerant": "27my376etvtny",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return inside a written value if rejects": {
+  "tokens": "1dpa5c3i076yy",
+  "tree": "2th23aszb5g20",
+  "tolerant": "lzg7uw0brqj0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return inside a returned value if rejects": {
+  "tokens": "hfhhflrmbliw",
+  "tree": "2yoewhh35glif",
+  "tolerant": "378uyib45dxnu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a break inside a written value if rejects": {
+  "tokens": "36c45vcsyqo2y",
+  "tree": "k7ewcrg7qtzd",
+  "tolerant": "3ata7xmypgjto",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a yield inside a written value if rejects": {
+  "tokens": "1951b6ek7y2x6",
+  "tree": "1063ma4h1qu9c",
+  "tolerant": "znxkqflplsl4",
+  "complete": "6j7t1thlgyju"
+ },
  "row control.rip › code a type query outside the block keeps the hoist (TS face)": {
   "tokens": "2fy3a86mmcw0z",
   "tree": "2i0ujbnztgmqp",
@@ -11925,6 +12177,36 @@
   "tokens": "36mxdjbebha7b",
   "tree": "16z2elzjqdzpp",
   "tolerant": "fuyv3p82pyl0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a tail operand rejects": {
+  "tokens": "3sgas4nug8ije",
+  "tree": "2w4fdtncc6eyd",
+  "tolerant": "u3jpzxdwglq8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a tail call argument rejects": {
+  "tokens": "2x8o9uyzn8fkl",
+  "tree": "3vqpk0s8kwmws",
+  "tolerant": "1vwfjkvpl0tiw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a tail assignment value rejects": {
+  "tokens": "219lhcxlhxnwj",
+  "tree": "35wirw18wt46n",
+  "tolerant": "3b4c447o2tgs7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a tail counted loop returns from its body": {
+  "tokens": "yd8wj8amhe7n",
+  "tree": "1nft1zc1db0f2",
+  "tolerant": "3j5mtvc31bztd",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a yield in a tail counted loop rejects": {
+  "tokens": "26pczpt06vue5",
+  "tree": "388h3m0vbhb4m",
+  "tolerant": "1sq9p9k9m9c9u",
   "complete": "6j7t1thlgyju"
  },
  "row data.rip › test data marker length": {
@@ -12798,9 +13080,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row errors.rip › code value-position try keeps its wrapper": {
-  "tokens": "3h5tqrzs99vsf",
-  "tree": "2bnyhyxu4dnl4",
-  "tolerant": "2psnb19msa7s2",
+  "tokens": "idvtj2zm7kaz",
+  "tree": "3s82yr0cyaeuq",
+  "tolerant": "nea9pqa77ous",
   "complete": "6j7t1thlgyju"
  },
  "row errors.rip › test closure assigns the catch binding, inside a function": {

@@ -27,11 +27,9 @@ dup() {
 let fromThis = {got: carrier.dup().v, size: Object.keys(carrier.dup()).length};
 let nested = {outer: {...make(4), o: 1}};
 let inArg = Object.keys({...make(5), z: 1}).length;
-let comp = (() => {
-  const result = [];
-  for (let i of [1, 2]) {
-    result.push({...make(i), i: i});
-  }
-  return result;
-})();
+const _result = [];
+for (let i of [1, 2]) {
+  _result.push({...make(i), i: i});
+}
+let comp = _result;
 let conf = {...make(2), on: true};

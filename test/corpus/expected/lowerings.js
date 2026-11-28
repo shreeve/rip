@@ -9,12 +9,13 @@ let t4 = (n > 5) ? "big" : ((n > 2) ? "mid" : "small");
 let t5 = (flag ? 1 : 2) + 3;
 let t6 = [(flag ? 10 : 20), 30];
 let seen = "";
-let m1 = (() => { if (flag) {
+let m1;
+if (flag) {
   seen += "a";
-  return (n + 1);
+  m1 = n + 1;
 } else {
-  return 0;
-} })();
+  m1 = 0;
+}
 p1 = (flag ? 5 : 6);
 p2 = (n > 100 ? (n + 1) : (n - 1));
 let double = function(x) {
@@ -24,40 +25,38 @@ p3 = (flag ? double(n) : 0);
 let risky = function() {
   throw "bad";
 };
-let tv = (() => { try {
-  return risky();
+let tv;
+try {
+  tv = risky();
 } catch (e) {
-  return "caught";
-} })();
-let sw = (() => { switch (n) {
+  tv = "caught";
+}
+let sw;
+switch (n) {
   case 7:
-    return "seven";
-  default:
-    return "other";
-} })();
-let i = 0;
-let acc = (() => {
-  const result = [];
-  while (i < 3) {
-    i += 1;
-    result.push((i * 10));
-  }
-  return result;
-})();
-let evens = (() => {
-  const result = [];
-  for (let v of [1, 2, 3, 4]) {
-    result.push((v * 2));
-  }
-  return result;
-})();
-let lp = (() => {
-  const result = [];
-  while (true) {
+    sw = "seven";
     break;
-  }
-  return result;
-})();
+  default:
+    sw = "other";
+    break;
+}
+let i = 0;
+const _result = [];
+while (i < 3) {
+  i += 1;
+  _result.push((i * 10));
+}
+let acc = _result;
+const _result1 = [];
+for (let v of [1, 2, 3, 4]) {
+  _result1.push((v * 2));
+}
+let evens = _result1;
+const _result2 = [];
+while (true) {
+  break;
+}
+let lp = _result2;
 let sum = 0;
 let tally = function(v) {
   return (sum += v);
@@ -93,10 +92,10 @@ let tailSwitch = function(v) {
   }
 };
 let tailFor = function(xs) {
-  const _result = [];
+  const _result3 = [];
   for (let x of xs) {
-    _result.push((x + 100));
+    _result3.push((x + 100));
   }
-  return _result;
+  return _result3;
 };
 let results = [t1, t2, t3, t4, t5, m1, p1, p2, p3, tv, sw, acc, evens, sum, tailIf(n), tailMulti(2), tailTry(), tailSwitch(7), tailFor([1])];

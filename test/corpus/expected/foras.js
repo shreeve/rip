@@ -25,22 +25,18 @@ for (let x of items) {
     seen.push(x + 1);
   }
 };
-let doubled = (() => {
-  const result = [];
-  for (let x of items) {
-    result.push((x * 2));
+const _result = [];
+for (let x of items) {
+  _result.push((x * 2));
+}
+let doubled = _result;
+const _result1 = [];
+for (let x of items) {
+  if ((x !== 2)) {
+    _result1.push(x);
   }
-  return result;
-})();
-let picked = (() => {
-  const result = [];
-  for (let x of items) {
-    if ((x !== 2)) {
-      result.push(x);
-    }
-  }
-  return result;
-})();
+}
+let picked = _result1;
 let total = 0;
 (() => {
   const result = [];

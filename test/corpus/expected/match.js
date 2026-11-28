@@ -26,15 +26,13 @@ let branchy = function(s) {
 };
 let sieve = function(xs) {
   let _;
-  let hits = (() => {
-    const result = [];
-    for (let x of xs) {
-      if ((_ = toMatchable(x).match(/a(\w)/))) {
-        result.push(x);
-      }
+  const _result = [];
+  for (let x of xs) {
+    if ((_ = toMatchable(x).match(/a(\w)/))) {
+      _result.push(x);
     }
-    return result;
-  })();
+  }
+  let hits = _result;
   return [hits.length, _[1]];
 };
 let looped = function(xs) {

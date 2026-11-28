@@ -185,7 +185,8 @@ describe('explain: typed declaration (annotation cover row)', () => {
 //     return result;
 //   })();
 describe('explain: lowered construct (IIFE scaffolding)', () => {
-  const src = 'v = for i in [1, 2, 3]\n  i * 2\n';
+  // A member target keeps the value form.
+  const src = 'o.v = for i in [1, 2, 3]\n  i * 2\n';
   const path = '<lowered>';
 
   test('a generated position on scaffolding resolves through cover rows only', () => {
@@ -199,10 +200,10 @@ describe('explain: lowered construct (IIFE scaffolding)', () => {
     expect(rows.length).toBeGreaterThan(0);
     for (const line of rows) expect(line).toMatch(/\bcover\b/);
     // the resolution: innermost cover, the assignment's value role
-    expect(out).toMatch(/bestAtGenerated resolves to #\d+ assign\.value \(cover\) — source <lowered>:1:5/);
+    expect(out).toMatch(/bestAtGenerated resolves to #\d+ assign\.value \(cover\) — source <lowered>:1:7/);
     // whose source excerpt carets the value's line-1 extent —
-    // `for i in [1, 2, 3]`, 18 columns from column 5
-    expect(out).toContain('  1 | v = for i in [1, 2, 3]\n    |     ' + '^'.repeat(18));
+    // `for i in [1, 2, 3]`, 18 columns from column 7
+    expect(out).toContain('  1 | o.v = for i in [1, 2, 3]\n    |       ' + '^'.repeat(18));
   });
 
   test('a generated position on a real operand resolves exactly', () => {
@@ -210,6 +211,27 @@ describe('explain: lowered construct (IIFE scaffolding)', () => {
     const out = explainGenerated(src, { path, pos: { line: 4, col: 18 } });
     expect(out).toMatch(/bestAtGenerated resolves to #\d+ binary\.left \(exact\) — source <lowered>:2:3/);
     expect(out).toMatch(row('binary.left', 'exact'));
+    expect(out).toContain('  2 |   i * 2\n    |   ^');
+  });
+});
+
+describe('explain: a loop collected in place', () => {
+  const src = 'v = for i in [1, 2, 3]\n  i * 2\n';
+  const path = '<lowered>';
+
+  test('the collection temp resolves through the statement cover', () => {
+    // 1:3 = the `const _result = [];` line, the statement's own
+    const out = explainGenerated(src, { path, pos: { line: 1, col: 3 } });
+    expect(out).toContain('  1 | const _result = [];');
+    const rows = out.split('\n').filter(l => /#\d+ /.test(l));
+    for (const line of rows) expect(line).toMatch(/\bcover\b/);
+    expect(out).toMatch(/bestAtGenerated resolves to #\d+ assign\.\$self \(cover\) — source <lowered>:1:1/);
+  });
+
+  test('a generated position on a real operand resolves exactly', () => {
+    // 3:17 = `i` inside `_result.push((i * 2));`
+    const out = explainGenerated(src, { path, pos: { line: 3, col: 17 } });
+    expect(out).toMatch(/bestAtGenerated resolves to #\d+ binary\.left \(exact\) — source <lowered>:2:3/);
     expect(out).toContain('  2 |   i * 2\n    |   ^');
   });
 });

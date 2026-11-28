@@ -112,7 +112,9 @@ describe('lookahead correction', () => {
     const tape = tokens.slice(0, n);
     let handedOut = false, askedAgain = false, reached = false;
     const p = Parser();
+    // `source` is the text a rule action's positioned rejection quotes.
     p.lexer = {
+      source: { text },
       setInput() { this.index = 0; this.text = ''; this.loc = null; this.token = null; },
       lex() {
         if (this.index === tape.length) reached = true;

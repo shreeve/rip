@@ -410,9 +410,12 @@ export class Emitter {
     // sub-emitters.
     this.declaresInPlace = new WeakSet();
     this.inlineOwners = new WeakMap();
+    // The declare-in-place writes that may declare bare ahead of a
+    // construct's arms, and the first writes the TS face probes for a pin.
+    this.splitDeclares = new WeakSet();
+    this.pinWrites = new WeakSet();
     this.ctrlDepth = 0;
     this.loopDepth = 0;
-    this.tailReturnOk = false;
     // Reactive scope frames, innermost last: { reactive, bound }.
     // `reactive` is the set of names the frame's scope declares with
     // `:=`/`~=`; `bound` is every OTHER binding the scope introduces
@@ -1203,7 +1206,7 @@ export class Emitter {
         // Its value IS the program result, so repl mode captures it
         // like any final expression.
         if (e.repl) e.b.emit(`const ${e.replSlot()} = `);
-        e.comprehension(node, ind);
+        e.collectValue(node, ind);
         e.b.emit(';');
       } else {
         const inFuncBody = e.funcBodyStmt;
@@ -1273,6 +1276,8 @@ export class Emitter {
     sub.predicates = this.predicates;
     sub.declaresInPlace = this.declaresInPlace;
     sub.inlineOwners = this.inlineOwners;
+    sub.splitDeclares = this.splitDeclares;
+    sub.pinWrites = this.pinWrites;
     return sub;
   }
 
@@ -1388,6 +1393,7 @@ export class Emitter {
           this.b.emit(';');
           return;
         }
+        if (write && this.assignInPlace(node, ind)) return;
       }
     }
     // repl capture: everything reaching this point is an expression
@@ -1837,7 +1843,7 @@ export class Emitter {
             this.b.emit('")');
           } else this.b.emit(`Symbol.for(${quoted})`);
         });
-      case 'comprehension': if (isComprehensionNode(node)) return this.comprehension(node, this.ind); break;
+      case 'comprehension': if (isComprehensionNode(node)) return this.collectValue(node, this.ind); break;
       case 'do-iife': if (n === 3) return this.doIife(node); break;
       case 'cast': case 'satisfies': if (n === 4) return this.tsPostfixType(node); break;
       case '?': if (n === 3) return this.existence(node); break;
@@ -1905,15 +1911,15 @@ export class Emitter {
       case 'if': if (n === 5) return this.valueIf(node); break;
       case 'try': return this.valueTry(node);
       case 'switch': if (n === 5) return this.valueSwitch(node); break;
-      case 'loop': if (n === 7) return this.accumulatorIIFE(node); break;
-      case 'while': if (n === 5) return this.accumulatorIIFE(node); break;
+      case 'loop': if (n === 7) return this.collectValue(node, this.ind); break;
+      case 'while': if (n === 5) return this.collectValue(node, this.ind); break;
       // `throw` in an operand slot lowers to a throwing IIFE — the one
       // JS spelling that throws from any expression position (`a ?? throw
       // e`, ternary arms, call arguments). `return` stays rejected: it
       // has no expression meaning.
       case 'throw':
         if (n !== 3) break;
-        this.rejectYieldInIIFE(node);
+        this.rejectEscapes(node);
         this.mark(node, '$self', () => {
           this.b.emit(this.containsAwait(node) ? 'await (async () => { throw ' : '(() => { throw ');
           this.mark(node, 'value', () => this.expr(node[2]));
