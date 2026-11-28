@@ -11765,10 +11765,88 @@
   "tolerant": "27tj5krn79f46",
   "complete": "6j7t1thlgyju"
  },
- "row control.rip › code a case clause write declares in the clause": {
+ "row control.rip › code a case clause write declares in the braced clause": {
   "tokens": "28rc781dxqahw",
   "tree": "1gqielkgzk1pu",
   "tolerant": "306cr51rdk8r5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a returning case clause write declares in the braced clause": {
+  "tokens": "363ngxqgs297g",
+  "tree": "tfbezdrb5a",
+  "tolerant": "2cz1bg7jhog5a",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a while body write declares in the body": {
+  "tokens": "2xbxnvugqen3r",
+  "tree": "120qffn8o1cv4",
+  "tolerant": "nql68t0a5ce9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code an else-if arm write declares in the arm": {
+  "tokens": "jbuyy3ysb5he",
+  "tree": "21di44mlpv3fg",
+  "tolerant": "6tsel8kthw70",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a def of the name in the block keeps the hoist": {
+  "tokens": "3ekeqamkfxqcy",
+  "tree": "3k23omfq1qs8l",
+  "tolerant": "12apvcoze8m4n",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a class of the name in the block keeps the hoist": {
+  "tokens": "1nbykrs00qahe",
+  "tree": "1rkokraxx7dng",
+  "tolerant": "r7x2bh20xrgt",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a computed cannot read a loop body binding from inside the loop": {
+  "tokens": "15u8jgeip1vx5",
+  "tree": "89a02i465qxq",
+  "tolerant": "2a8y4hbfxjq5o",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a schema body read keeps the hoist": {
+  "tokens": "3vxox9n9svt5w",
+  "tree": "78wvntpchs20",
+  "tolerant": "2w03d8u1hj67e",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a schema computed reads a module block write": {
+  "tokens": "2uyws7vorpsfp",
+  "tree": "b1wxivkkiwjr",
+  "tolerant": "10ffoo547ejvs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a schema method reads a function block write": {
+  "tokens": "13cv6cr5agm9j",
+  "tree": "1on1g6ruehqcc",
+  "tolerant": "xdsnnvu261g5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test schemas made in a loop share one hoisted binding": {
+  "tokens": "5bz825kmdtwp",
+  "tree": "33hsbpudhzdj7",
+  "tolerant": "3hus5rt386m4u",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a schema body read before a scope-level write meets its dead zone": {
+  "tokens": "4diau5gu9kh2",
+  "tree": "2muhhwhv4623u",
+  "tolerant": "2l71y5k9f170q",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a schema body write before a scope-level write meets its dead zone": {
+  "tokens": "16bpbqhl5764a",
+  "tree": "6gsaywe7hjj6",
+  "tolerant": "32wjkxgex6rgk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a schema in a block reading the name before its write keeps the hoist": {
+  "tokens": "nhjggusltlsy",
+  "tree": "160km5s44z79d",
+  "tolerant": "1imlh5l63szio",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › code try, catch and finally writes declare in their blocks": {
@@ -11951,6 +12029,12 @@
   "tolerant": "2h52c2hh28asa",
   "complete": "6j7t1thlgyju"
  },
+ "row control.rip › code a declaring write a type query reads keeps the value form (TS face)": {
+  "tokens": "oofwxpbmuwwo",
+  "tree": "j11u2ypmvl5y",
+  "tolerant": "107rmoj6tbbdx",
+  "complete": "6j7t1thlgyju"
+ },
  "row control.rip › code a member target keeps the value form": {
   "tokens": "14sczjvnzlj",
   "tree": "22hvru7jud9mj",
@@ -12087,6 +12171,24 @@
   "tokens": "1951b6ek7y2x6",
   "tree": "1063ma4h1qu9c",
   "tolerant": "znxkqflplsl4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a type query outside the block keeps the hoist (TS face)": {
+  "tokens": "2fy3a86mmcw0z",
+  "tree": "2i0ujbnztgmqp",
+  "tolerant": "ph0qdncjg322",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a type alias query keeps the hoist (TS face)": {
+  "tokens": "krvkklhkjiin",
+  "tree": "clm7xs0bz9mf",
+  "tolerant": "3g1iw8cl6vkbf",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a type query inside the block declares there (TS face)": {
+  "tokens": "36mxdjbebha7b",
+  "tree": "16z2elzjqdzpp",
+  "tolerant": "fuyv3p82pyl0",
   "complete": "6j7t1thlgyju"
  },
  "row data.rip › test data marker length": {
@@ -23195,6 +23297,12 @@
   "tolerant": "287fpyfn8yf2h",
   "complete": "6j7t1thlgyju"
  },
+ "row render-contract.rip › code a bare null or undefined child renders nothing": {
+  "tokens": "2yne4vkeca3mv",
+  "tree": "2zy53njlen4hi",
+  "tolerant": "2w0xlzk11dkus",
+  "complete": "6j7t1thlgyju"
+ },
  "row render-gates.rip › code gate: hoists static __gates and binds via __gateBind": {
   "tokens": "a01b49s71rpa",
   "tree": "3apjfllrjlb2e",
@@ -30539,11 +30647,11 @@
   "tolerant": "38eiqqp7svqk4",
   "complete": "lcjbrc1g3rqe"
  },
- "row types.rip › fail an optional class field typed by a bare literal rejects": {
-  "tokens": "nar6duhmgol5",
-  "tree": "1dgejadckawi2",
-  "tolerant": "2g0g7h8idtejl",
-  "complete": "3tg0o3lgi1x2o"
+ "row types.rip › code an optional class field typed by a bare literal is a type": {
+  "tokens": "1xg2wu9gc1i16",
+  "tree": "2uylt08jgvurj",
+  "tolerant": "3qbwajjxq41jj",
+  "complete": "6j7t1thlgyju"
  },
  "row types.rip › fail a class field typed by a spaced negative number shows it tight": {
   "tokens": "nar6duhmgol5",
@@ -30563,11 +30671,11 @@
   "tolerant": "1a0pzif1hzir2",
   "complete": "2sey8poxp60xe"
  },
- "row types.rip › fail an optional component prop typed by a bare string rejects": {
-  "tokens": "nar6duhmgol5",
-  "tree": "2v7bgddrwj48b",
-  "tolerant": "2n22q5bk6asnl",
-  "complete": "3fqcu53k1mtjf"
+ "row types.rip › test an optional component prop typed by a bare string is a prop": {
+  "tokens": "34s57hxsohft7",
+  "tree": "17dihfe2340ni",
+  "tolerant": "2gacnkxi6vkqc",
+  "complete": "6j7t1thlgyju"
  },
  "row types.rip › fail a component prop typed by a negative number rejects": {
   "tokens": "nar6duhmgol5",

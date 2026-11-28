@@ -99,6 +99,7 @@ __export(exports_components, {
   __hmrSnapshotUi: () => __hmrSnapshotUi,
   __hostOf: () => __hostOf,
   __lis: () => __lis,
+  __mountChild: () => __mountChild,
   __ownerFrame: () => __ownerFrame,
   __popComponent: () => __popComponent,
   __popOwner: () => __popOwner,
@@ -107,6 +108,7 @@ __export(exports_components, {
   __reconcile: () => __reconcile,
   __reportChildFailure: () => __reportChildFailure,
   __setChildFailureReporter: () => __setChildFailureReporter,
+  __setupChild: () => __setupChild,
   __style: () => __style,
   __transition: () => __transition,
   getContext: () => getContext,
@@ -7828,7 +7830,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
         const lit = tokens[i + 1];
         const negative = lit?.kind === "-" && tokens[i + 2]?.kind === "NUMBER" && end === i + 3;
         const prop = isAtName && classBodyKind() === "component";
-        if ((prop || classBodyKind() === "class") && (negative || end === i + 2 && BARE_LITERALS.has(lit.kind))) {
+        if (!marker && (prop || classBodyKind() === "class") && (negative || end === i + 2 && BARE_LITERALS.has(lit.kind))) {
           const name = (isAtName ? "@" : "") + nameTok.value, field = name + (marker ? "?" : "");
           const written = negative ? "-" + text.slice(tokens[i + 2].start, tokens[i + 2].end) : text.slice(lit.start, tokens[end - 1].end);
           const value = written.includes(`
@@ -11379,6 +11381,8 @@ var RUNTIMES = [
       "__gateBind",
       "__detach",
       "__heldSlot",
+      "__mountChild",
+      "__setupChild",
       "__reportChildFailure",
       "__hostOf",
       "__ownerFrame",
@@ -11390,8 +11394,8 @@ var RUNTIMES = [
       "setContext",
       "getContext",
       "__Component",
-      "__pushComponent",
-      "__popComponent",
+      "__mountChild",
+      "__setupChild",
       "__clsx",
       "__style",
       "__reconcile",
@@ -11399,7 +11403,6 @@ var RUNTIMES = [
       "__gateBind",
       "__detach",
       "__heldSlot",
-      "__reportChildFailure",
       "__hostOf",
       "__ownerFrame",
       "__pushOwner",
@@ -11903,7 +11906,7 @@ class Scope {
     if (this.hlist0 === null) {
       const b = this.hbody;
       const list = isNode(b) && b[0] === "block" ? b.slice(2) : [b];
-      this.hlist0 = this.live ? list.filter((s) => !isErased(s)) : list;
+      this.hlist0 = this.live ? list.filter((s) => !isErasedStmt(s)) : list;
     }
     return this.hlist0;
   }
@@ -12121,7 +12124,7 @@ class Analysis {
   }
   run(sexpr) {
     const stmts = sexpr.slice(2);
-    const live = stmts.filter((s) => !isErased(s));
+    const live = stmts.filter((s) => !isErasedStmt(s));
     const program = new Scope(null, live, []);
     if (this.dataLine !== null)
       program.forms.push({ name: "DATA", kind: "the __DATA__ section", node: null, line: this.dataLine, auth: true });
@@ -12138,7 +12141,7 @@ class Analysis {
     this.env = { scope: program, next: program.env };
     this.beginTree([]);
     for (const s of stmts) {
-      const isLive = !isErased(s);
+      const isLive = !isErasedStmt(s);
       if (isLive)
         this.noteStmt(program, s);
       this.curTop = s;
@@ -12758,7 +12761,7 @@ class Analysis {
     if (isNode(body) && body[0] === "block") {
       for (let i = 2;i < body.length; i++) {
         const s = body[i];
-        const erased = isErased(s);
+        const erased = isErasedStmt(s);
         const live = scope !== null && !erased;
         if (live)
           this.noteStmt(scope, s);
@@ -14477,6 +14480,7 @@ class Analysis {
     this.defAt = [];
     this.frame = null;
     this.lazy = 0;
+    this.inSchema = false;
     this.annotates = this.source !== null;
     const records = [];
     for (const s of this.hscopes) {
@@ -14492,7 +14496,7 @@ class Analysis {
     const program = this.program;
     if (program.capture !== undefined) {
       this.activate(program.capture);
-      this.frame = scopeFrame(program.capture, !this.repl, null, false);
+      this.frame = this.scopeFrame(program.capture, program.raw, 0, !this.repl, false);
     }
     for (const st of this.rawStmts) {
       if (this.frame !== null)
@@ -14509,7 +14513,7 @@ class Analysis {
       const rec = s.capture;
       if (rec !== undefined) {
         this.activate(rec);
-        this.frame = scopeFrame(rec, false, null, false);
+        this.frame = this.scopeFrame(rec, s.hlist, 0, false, false);
       }
       for (const st of s.hlist) {
         if (this.frame !== null)
@@ -14522,6 +14526,10 @@ class Analysis {
     }
     for (const rec of records)
       this.inPlace(rec);
+  }
+  scopeFrame(rec, list, from, nest, tailOk) {
+    const [tail] = liveTail(list, from);
+    return frame(rec, this.frame, true, nest, rec.scope.tailExpr ? "return" : "plain", tailOk, false, tail);
   }
   activate(rec) {
     rec.depth = this.cdepth;
@@ -14556,6 +14564,12 @@ class Analysis {
       if (f === undefined)
         f = this.newFacts(rec, name);
       const fr = this.frame;
+      if (this.inSchema) {
+        (f.schemaFrames ??= []).push(fr);
+        if (!f.seen)
+          f.schemaEarly = true;
+        continue;
+      }
       if (!f.seen) {
         f.seen = true;
         if (declaring && lvl === 0 && fr !== null && fr.owner === rec && node === fr.cur) {
@@ -14590,7 +14604,7 @@ class Analysis {
     }
   }
   newFacts(rec, name) {
-    const f = { decl: null, block: null, inside: true, closure: false, declared: false, seen: false, nested: false, nestedWrite: false, inDef: false, wrote: false, rewritten: false, annotated: rec.forwards?.get(name) ?? null, firstWrite: null, firstWritePath: "", inPlace: false };
+    const f = { decl: null, block: null, inside: true, closure: false, declared: false, typeFrames: null, schemaFrames: null, schemaEarly: false, seen: false, nested: false, nestedWrite: false, inDef: false, wrote: false, rewritten: false, annotated: rec.forwards?.get(name) ?? null, firstWrite: null, firstWritePath: "", inPlace: false };
     rec.facts.set(name, f);
     return f;
   }
@@ -14603,6 +14617,28 @@ class Analysis {
         continue;
       (rec.facts.get(name) ?? this.newFacts(rec, name)).declared = true;
     }
+  }
+  typeReads(text) {
+    if (this.interest.size === 0 || !text.includes("typeof"))
+      return;
+    let query = false;
+    for (const m of identifierMatches(text)) {
+      if (query) {
+        for (const rec of this.interest.get(m[0]) ?? EMPTY_ARRAY) {
+          const f = rec.facts.get(m[0]) ?? this.newFacts(rec, m[0]);
+          (f.typeFrames ??= []).push(this.frame);
+        }
+      }
+      query = m[0] === "typeof";
+    }
+  }
+  typeRole(x, role) {
+    if (!this.annotates)
+      return;
+    const id = this.idOf(x);
+    const row = id === null ? null : this.stores.role(id, role);
+    if (row != null && row.sourceStart != null)
+      this.typeReads(this.source.slice(row.sourceStart, row.sourceEnd));
   }
   annotate(name, node) {
     const list = this.interest.get(name);
@@ -14689,13 +14725,12 @@ class Analysis {
     const block = isNode(x) && x[0] === "block";
     this.activate(rec);
     const outer = this.frame;
-    const fr = this.frame = scopeFrame(rec, block, outer, block && liveCount(x) >= 2);
+    const fr = this.frame = block ? this.scopeFrame(rec, x, 2, true, liveTail(x, 2)[1] >= 2) : this.scopeFrame(rec, [x], 0, false, false);
     if (block) {
-      fr.tail = lastLive(x);
       for (let i = 2;i < x.length; i++) {
         const st = x[i];
         fr.cur = st;
-        rec.muted = rec.scope.live && isErased(st);
+        rec.muted = rec.scope.live && isErasedStmt(st);
         bits |= this.cw(st);
         rec.muted = false;
       }
@@ -14725,10 +14760,7 @@ class Analysis {
       case "while": {
         if (x.length !== 5 || !isBlock(x[4]))
           return -1;
-        let bits = this.cw(x[2]);
-        if (!isNone(x[3]))
-          bits |= this.cw(x[3]);
-        return bits | this.cwFrame(x[4], "plain", true);
+        return this.cw(x[2]) | (isNone(x[3]) ? 0 : this.cw(x[3])) | this.arm(x[4], "plain", true);
       }
       case "loop": {
         if (x.length !== 7 || !isBlock(x[6]))
@@ -14742,18 +14774,8 @@ class Analysis {
         }
         return this.cwLoop(x, false, flavor);
       }
-      case "try": {
-        let bits = isBlock(x[2]) ? this.cwFrame(x[2], ctx, false) : this.cw(x[2]);
-        if (!isNone(x[3])) {
-          const handler = x[3];
-          if (!isNone(handler[2]))
-            bits |= this.cw(handler[2]);
-          bits |= isBlock(handler[3]) ? this.cwFrame(handler[3], ctx, false) : this.cw(handler[3]);
-        }
-        if (!isNone(x[4]))
-          bits |= isBlock(x[4]) ? this.cwFrame(x[4], "plain", false) : this.cw(x[4]);
-        return bits;
-      }
+      case "try":
+        return this.cwTry(x, ctx);
       case "switch": {
         if (x.length !== 5 || isNode(x[3]) || !Array.isArray(x[3]))
           return -1;
@@ -14765,12 +14787,10 @@ class Analysis {
           }
           let wb = 0;
           for (let i = 2;i < when.length; i++)
-            wb |= i === 3 && isBlock(when[i]) ? this.cwFrame(when[i], ctx, false) : this.cw(when[i]);
+            wb |= i === 3 ? this.arm(when[i], ctx) : this.cw(when[i]);
           bits |= this.keep(when, wb);
         }
-        if (!isNone(x[4]))
-          bits |= isBlock(x[4]) ? this.cwFrame(x[4], ctx, false) : this.cw(x[4]);
-        return bits;
+        return bits | (isNone(x[4]) ? 0 : this.arm(x[4], ctx));
       }
       case "block":
         return ctx === "plain" ? this.cwFrame(x, "plain", false) : -1;
@@ -14778,17 +14798,32 @@ class Analysis {
     return -1;
   }
   cwIfStmt(x, ctx) {
-    let bits = this.cw(x[2]) | this.cwFrame(x[3], ctx, false);
+    const bits = this.cw(x[2]) | this.arm(x[3], ctx);
     const rest = x[4];
     if (isNone(rest))
       return bits;
     if (isIf(rest) && isBlock(rest[3]))
       return bits | this.keep(rest, this.cwIfStmt(rest, ctx));
-    return bits | (isBlock(rest) ? this.cwFrame(rest, ctx, false) : this.cw(rest));
+    return bits | this.arm(rest, ctx);
+  }
+  cwTry(x, ctx) {
+    let bits = this.arm(x[2], ctx);
+    if (!isNone(x[3])) {
+      const handler = x[3];
+      if (!isNone(handler[2]))
+        bits |= this.cw(handler[2]);
+      bits |= this.arm(handler[3], ctx);
+    }
+    if (!isNone(x[4]))
+      bits |= this.arm(x[4], ctx === null ? null : "plain");
+    return bits;
+  }
+  arm(b, flavor, loop = false) {
+    return flavor !== null && isBlock(b) ? this.cwFrame(b, flavor, loop) : this.cw(b);
   }
   cwFrame(block, flavor, loop) {
     const parent = this.frame;
-    const fr = this.frame = { owner: parent.owner, scope: false, nest: true, flavor, tailOk: true, loop: loop || parent.loop, cur: null, tail: lastLive(block), parent };
+    const fr = this.frame = frame(parent.owner, parent, false, true, flavor, true, loop || parent.loop, liveTail(block, 2)[0]);
     let bits = 0;
     for (let i = 2;i < block.length; i++) {
       fr.cur = block[i];
@@ -14801,8 +14836,10 @@ class Analysis {
     const h = x[0];
     if (x.length === 3 && LEAF_KINDS.has(h))
       return this.cword(h === "this" ? "this" : x[2]);
-    if (h === "type" && x.length === 4 && typeof x[2] === "string")
+    if (h === "type" && x.length === 4 && typeof x[2] === "string") {
+      this.typeReads(x[2]);
       return this.cword(x[2]);
+    }
     if (h === "none")
       return this.cword("none");
     if (isSymbol(x))
@@ -14815,6 +14852,7 @@ class Analysis {
     }
     const a = x[1];
     if (FUNC_HEADS.has(h)) {
+      this.typeRole(x, "returnType");
       this.down(false);
       this.cw(x[2]);
       this.cwBody(x[3]);
@@ -14827,6 +14865,8 @@ class Analysis {
           const n = wordOf(x[2]);
           if (n !== undefined)
             this.declared(n);
+          this.typeRole(x, "returnType");
+          this.typeRole(x, "typeParams");
         }
         this.down(true);
         this.cw(x[3]);
@@ -14853,15 +14893,10 @@ class Analysis {
         this.lazy--;
         return (this.isEffectDecl(x) ? bits & ~P_AWAIT : bits) & ~P_IT;
       }
-      case "computed": {
-        if (x.length !== 4)
-          break;
-        const bits = this.cw(x[2]);
-        this.lazy++;
-        const body = this.cwBody(x[3]);
-        this.lazy--;
-        return (bits | body) & ~P_IT;
-      }
+      case "computed":
+        if (x.length === 4)
+          return (this.cw(x[2]) | this.cwBody(x[3])) & ~P_IT;
+        break;
       case "render": {
         let bits = 0;
         for (let i = 2;i < x.length; i++)
@@ -14872,8 +14907,14 @@ class Analysis {
         const w = wordOf(x[2]);
         if (w !== undefined && this.interest.size !== 0)
           this.annotate(w, x);
+        if (isNode(x[3]) && x[3][0] === "type" && typeof x[3][2] === "string")
+          this.typeReads(x[3][2]);
         return predicateBits(x);
       }
+      case "type-decl":
+        if (typeof x[2] === "string")
+          this.typeReads(x[2]);
+        return 0;
       case "call": {
         if (!isAttrs(a))
           break;
@@ -14938,18 +14979,8 @@ class Analysis {
           bits |= this.cw(clause[5]);
         return bits;
       }
-      case "try": {
-        let bits = this.cw(x[2]);
-        if (!isNone(x[3])) {
-          const handler = x[3];
-          if (!isNone(handler[2]))
-            bits |= this.cw(handler[2]);
-          bits |= this.cw(handler[3]);
-        }
-        if (!isNone(x[4]))
-          bits |= this.cw(x[4]);
-        return bits;
-      }
+      case "try":
+        return this.cwTry(x, null);
       case "if":
       case "while":
       case "switch":
@@ -14980,8 +15011,11 @@ class Analysis {
           bits |= this.cw(x[4]);
         return bits;
       }
-      case "schema":
+      case "schema": {
+        if (this.interest.size !== 0 && this.kindOf(x) === "schema")
+          this.cwSchema(x);
         return 0;
+      }
       case "import": {
         let bits = 0;
         if (Array.isArray(x[2]) && x[2].length === 0)
@@ -15032,6 +15066,23 @@ class Analysis {
       bits |= this.cw(x[i]);
     return bits;
   }
+  cwSchema(x) {
+    const annotates = this.annotates, capAt = this.capAt;
+    this.annotates = false;
+    this.capAt = new Map;
+    this.inSchema = true;
+    this.down(false);
+    for (const site of schemaCodeSites(x[2][2])) {
+      const tree = this.siteTrees.get(site.tokens);
+      if (tree !== undefined)
+        for (let i = 2;i < tree.length; i++)
+          this.cw(tree[i]);
+    }
+    this.up(false);
+    this.inSchema = false;
+    this.capAt = capAt;
+    this.annotates = annotates;
+  }
   cwClass(x) {
     if (this.interest.size !== 0 && !isNone(x[2])) {
       const n = wordOf(x[2]);
@@ -15070,7 +15121,7 @@ class Analysis {
   }
   cwLoop(x, clause, flavor = null) {
     const over = x[1].over;
-    const body = () => flavor === null ? this.cw(x[6]) : this.cwFrame(x[6], flavor, true);
+    const body = () => this.arm(x[6], flavor, true);
     if (over === "forever")
       return body();
     if (over === "times")
@@ -15092,6 +15143,8 @@ class Analysis {
     const target = x[2];
     const tw = wordOf(target);
     const watching = this.interest.size !== 0;
+    if (watching)
+      this.typeRole(x, "annotation");
     if (tw !== undefined) {
       if (watching) {
         if (!declaring)
@@ -15161,21 +15214,24 @@ class Analysis {
   inPlace(rec) {
     const s = rec.scope;
     const facts = rec.facts;
-    let tail = null;
-    if (s.tailExpr) {
-      for (let i = s.raw.length - 1;i >= 0; i--)
-        if (!isErased(s.raw[i])) {
-          tail = s.raw[i];
-          break;
-        }
-    }
+    const within = (fr, b) => {
+      while (fr !== null && fr !== b)
+        fr = fr.parent;
+      return fr !== null;
+    };
     const qualifies = (f) => {
       if (f.decl === null || f.inDef)
         return false;
       const b = f.block;
+      if (b.flavor !== "plain" && f.decl === b.tail)
+        return false;
       if (b.scope)
-        return f.decl !== tail;
-      if (!f.inside || f.declared || b.loop && f.closure || b.flavor !== "plain" && f.decl === b.tail)
+        return true;
+      if (!f.inside || f.declared || b.loop && f.closure)
+        return false;
+      if (f.typeFrames !== null && !f.typeFrames.every((fr) => within(fr, b)))
+        return false;
+      if (f.schemaEarly || f.schemaFrames !== null && (b.loop || !f.schemaFrames.every((fr) => within(fr, b))))
         return false;
       const v = f.decl[3];
       return !(isNode(v) && (v[0] === "class" || v[0] === "component" || v[0] === "schema"));
@@ -15776,26 +15832,17 @@ function predicateBits(x) {
   }
   return bits;
 }
-function isErased(s) {
-  if (!isNode(s))
-    return false;
-  return s[0] === "type-decl" || s[0] === "typed-var" && s.length === 4 || s[0] === "def-sig";
+function liveTail(list, from = 0) {
+  let tail = null, count = 0;
+  for (let i = from;i < list.length; i++)
+    if (!isErasedStmt(list[i])) {
+      tail = list[i];
+      count++;
+    }
+  return [tail, count];
 }
-function lastLive(block) {
-  for (let i = block.length - 1;i >= 2; i--)
-    if (!isErased(block[i]))
-      return block[i];
-  return null;
-}
-function liveCount(block) {
-  let n = 0;
-  for (let i = 2;i < block.length; i++)
-    if (!isErased(block[i]))
-      n++;
-  return n;
-}
-function scopeFrame(rec, nest, parent, tailOk) {
-  return { owner: rec, scope: true, nest, flavor: rec.scope.tailExpr ? "return" : "plain", tailOk, loop: false, cur: null, tail: null, parent };
+function frame(owner, parent, scope, nest, flavor, tailOk, loop, tail) {
+  return { owner, parent, scope, nest, flavor, tailOk, loop, tail, cur: null };
 }
 function importSpecs(x, specs) {
   const src = wordOf(x[5]);
@@ -15966,6 +16013,7 @@ class Emitter {
     this.parentSource = null;
     this.renderSelf = null;
     this.projectionHost = null;
+    this.projectionParam = null;
   }
   isReactiveDecl(x) {
     return Emitter.isReactiveDeclIn(this.stores, x);
@@ -18155,7 +18203,7 @@ class ScopeMethods {
       const f = scan.get(name);
       const decl = node(f.decl);
       this.declaresInPlace.add(decl);
-      if (!f.nested && !f.rewritten && f.annotated === null)
+      if (!f.nested && !f.rewritten && f.annotated === null && f.typeFrames === null && f.schemaFrames === null)
         this.splitDeclares.add(decl);
       const owner = entries.annotations?.get(name);
       if (!Emitter.isPattern(decl[2]) && owner !== undefined && owner !== decl) {
@@ -19573,20 +19621,23 @@ ${pad}`);
           for (const when of cases) {
             this.mark(when, "$self", () => {
               const [, , conditions, body] = when;
-              for (const c of conditions) {
+              const braced = this.clauseDeclares(body);
+              conditions.forEach((c, i) => {
                 this.b.emit(`${pad}  case `);
                 this.expr(c);
-                this.b.emit(`:
+                this.b.emit(braced && i === conditions.length - 1 ? `: {
+` : `:
 `);
-              }
-              this.caseBody(body, ind, into);
+              });
+              this.caseBody(body, ind, into, braced);
             });
           }
         });
         if (!isNone(dflt)) {
-          this.b.emit(`${pad}  default:
+          const braced = this.clauseDeclares(dflt);
+          this.b.emit(`${pad}  default:${braced ? " {" : ""}
 `);
-          this.caseBody(dflt, ind, into);
+          this.caseBody(dflt, ind, into, braced);
         } else if (into !== null) {
           this.b.emit(`${pad}  default:
 ${pad}    ${into}.push(undefined);
@@ -19611,7 +19662,10 @@ ${pad}    ${into}.push(undefined);
       arm(dflt);
     }
   }
-  caseBody(block, ind, into = null) {
+  clauseDeclares(body) {
+    return this.isBlock(body) && body.some((s, i) => i >= 2 && this.declaresInPlace.has(s));
+  }
+  caseBody(block, ind, into = null, braced = false) {
     const pad = "  ".repeat(ind + 2);
     this.inCtrl(() => {
       if (into !== null)
@@ -19628,6 +19682,9 @@ ${pad}    ${into}.push(undefined);
         }
       }
       this.b.emit(pad + `break;
+`);
+      if (braced)
+        this.b.emit("  ".repeat(ind + 1) + `}
 `);
     }, false);
   }
@@ -20473,18 +20530,21 @@ class ValueMethods {
 `);
         for (const when of cases) {
           const [, , conditions, body] = when;
-          for (const c of conditions) {
+          const braced = this.clauseDeclares(body);
+          conditions.forEach((c, i) => {
             this.b.emit(`${pad}  case `);
             this.expr(c);
-            this.b.emit(`:
+            this.b.emit(braced && i === conditions.length - 1 ? `: {
+` : `:
 `);
-          }
-          this.returnCaseBody(body, ind, effect, into);
+          });
+          this.returnCaseBody(body, ind, effect, braced, into);
         }
         if (!isNone(dflt)) {
-          this.b.emit(`${pad}  default:
+          const braced = this.clauseDeclares(dflt);
+          this.b.emit(`${pad}  default:${braced ? " {" : ""}
 `);
-          this.returnCaseBody(dflt, ind, effect, into);
+          this.returnCaseBody(dflt, ind, effect, braced, into);
         } else if (fill) {
           this.b.emit(`${pad}  default:
 ${pad}    `);
@@ -20502,12 +20562,15 @@ ${pad}    `);
       }
     }
   }
-  returnCaseBody(body, ind, effect, into = null) {
+  returnCaseBody(body, ind, effect, braced = false, into = null) {
     this.inCtrl(() => {
       const stmts = this.branchLive(body);
       this.returnLines(body, stmts, ind + 2, effect, into);
       if (!this.tailLeaves(stmts.at(-1), effect, into))
         this.b.emit("  ".repeat(ind + 2) + `break;
+`);
+      if (braced)
+        this.b.emit("  ".repeat(ind + 1) + `}
 `);
     }, false);
   }
@@ -22108,6 +22171,7 @@ class ComponentMethods {
 }
 
 // src/emit/render.js
+var isNothing = (word) => word === "null" || word === "undefined";
 var unquoteKey = (key) => key.startsWith('"') && key.endsWith('"') ? key.slice(1, -1) : key;
 var bindTarget = (key) => key.startsWith("__bind_") && key.endsWith("__") ? key.slice(7, -2) : null;
 var CHILDREN_SPELLINGS = {
@@ -22232,7 +22296,7 @@ class RenderMethods {
       if (R.transitionSlot !== null && R.transitionSlot.record === R.sink)
         R.transitionSlot = null;
     };
-    const renderables = stmts.reduce((n, s) => n + (this.isRenderBinding(s) ? 0 : 1), 0);
+    const renderables = stmts.reduce((n, s) => n + (this.isRenderBinding(s) || isNothing(wordOf(s)) ? 0 : 1), 0);
     if (renderables === 0) {
       for (const stmt of stmts)
         this.renderNode(stmt);
@@ -22279,11 +22343,12 @@ class RenderMethods {
   }
   replayCreates(rec, pad) {
     const prevPad = this.replayPad;
-    this.replayPad = pad;
     try {
-      for (const { node, fn, semi } of rec.creates) {
-        this.tsRenderDirectives(node, pad);
-        this.b.emit(pad);
+      for (const { node, fn, semi, indent = "" } of rec.creates) {
+        const linePad = pad + indent;
+        this.replayPad = linePad;
+        this.tsRenderDirectives(node, linePad);
+        this.b.emit(linePad);
         if (node != null)
           this.mark(node, "$self", fn);
         else
@@ -22494,6 +22559,8 @@ class RenderMethods {
     }
     const word = wordOf(sexpr);
     if (word !== undefined) {
+      if (isNothing(word))
+        return probe ? false : null;
       const base = word.split("#")[0];
       if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag2(base))) {
         return !probe && this.renderStaticText(null, () => this.b.emit(word));
@@ -22908,6 +22975,8 @@ class RenderMethods {
         continue;
       }
       const word = wordOf(arg);
+      if (isNothing(word))
+        continue;
       if (word !== undefined) {
         const base = word.split(/[#.]/)[0];
         const scopeKind = base === word ? this.renderVarKind(word, arg) : null;
@@ -22986,7 +23055,7 @@ class RenderMethods {
   }
   renderOwnLineWord(el, child, siblings, k, owner) {
     const word = wordOf(child);
-    if (word === undefined || !isIdentifierName(word))
+    if (word === undefined || !isIdentifierName(word) || isNothing(word))
       return false;
     if (isHtmlTag2(word) || isComponentName(word))
       return false;
@@ -23225,6 +23294,8 @@ class RenderMethods {
       if (isSpread(arg))
         throw this.renderSpreadError(arg, name);
       const word = wordOf(arg);
+      if (isNothing(word))
+        return;
       const isBareWord = word !== undefined && isIdentifierName(word) && this.renderVarKind(word) === null && this.resolveBareRead(word) === null;
       if (isBareWord && (isHtmlTag2(word) || word === "slot") && (this.inScope(word) || this.moduleBound.has(word))) {
         rejectTagWord(markNode ?? this.rstate.node, word);
@@ -23305,26 +23376,42 @@ class RenderMethods {
       for (const arg of domItems)
         buildChild(arg);
     }
-    const used = new Set([...rec.bindings, ...rec.locals]);
-    if (rec.vars !== null)
-      for (const v of rec.vars)
-        used.add(v);
-    if (isStruct(node))
-      Emitter.collectLeafNames(node, used);
-    const prevV = Emitter.mintName("__prev", used);
-    const kidV = Emitter.mintName("__kid", used);
-    const errV = Emitter.mintName("__childErr", used);
     if (rec.kind !== "class")
       rec.hasKids = true;
     const line = (fn) => this.renderLine(markNode, fn, false);
     const self = () => this.renderSelf ?? "this";
-    const held = this.projectionHost;
-    this.threadProjectionHost(held);
+    const param = this.projectionParam?.rec === rec ? this.projectionParam.name : null;
+    const held = param ?? this.projectionHost;
+    if (param === null)
+      this.threadProjectionHost(held);
     const host = () => held !== null && held.startsWith("this.") ? `${self()}.${held.slice(5)}` : held;
-    line(() => this.b.emit(held !== null ? `{ const ${prevV} = ${host()}._beginProjection(${self()}); try {` : `{ const ${prevV} = ${this.runtimeName("__pushComponent")}(${self()}); try {`));
-    line(() => this.b.emit("try {"));
+    let own = null;
+    if (isHost) {
+      const ownKeys = new Set([...seenKeys.keys()].filter((k) => k !== "children"));
+      pairClassKeys(ownKeys);
+      own = `[${[...ownKeys].map((k) => JSON.stringify(k)).join(", ")}]`;
+    }
+    const tail = () => {
+      const args = [rec.kind === "class" ? "null" : rec.kidsVar, held !== null ? host() : "undefined", own ?? "null"];
+      let n = args.length;
+      if (projection === null)
+        while (n > 0 && ["null", "undefined"].includes(args[n - 1]))
+          n--;
+      return args.slice(0, n).map((a) => `, ${a}`).join("");
+    };
+    const used = new Set(param !== null ? [param] : []);
+    if (isStruct(node))
+      Emitter.collectLeafNames(node, used);
+    const paramName = projection !== null ? Emitter.mintName("__host", used) : null;
     line(() => {
-      this.b.emit(`${instVar} = new `);
+      this.b.emit(`[${instVar}, ${elVar}] = ${this.runtimeName("__mountChild")}(${self()}, '${name}', () => `);
+      const narrowed = this.ts && this.tsHasNarrow();
+      if (narrowed) {
+        this.b.tsOnly(() => this.b.emit("{ "));
+        this.tsNarrowGuard();
+        this.b.tsOnly(() => this.b.emit("return "));
+      }
+      this.b.emit("new ");
       ctorRef();
       this.b.emit("(");
       if (props.length === 0) {
@@ -23400,23 +23487,38 @@ ${inner}...${self()}._rest,` : `...${self()}._rest, `);
         this.b.emit(multi ? `
 ${this.replayPad}}` : " }");
       }
-      this.b.emit(");");
+      this.b.emit(")");
+      if (narrowed)
+        this.b.tsOnly(() => this.b.emit("; }"));
+      this.b.emit(tail());
+      if (projection === null) {
+        this.b.emit(");");
+        return;
+      }
+      this.b.emit(`, (${paramName}) => {`);
+      if (narrowed) {
+        this.b.tsOnly(() => this.b.emit(" "));
+        this.tsNarrowGuard("statement", { trailing: false });
+      }
     });
-    line(() => this.b.emit(`if (${instVar} && ${instVar}._initFailed) {`));
-    line(() => this.b.emit(`  ${instVar} = null;`));
-    line(() => this.b.emit(`  ${elVar} = document.createComment('rip:child-init-failed: ${name}');`));
     if (projection !== null) {
-      line(() => this.b.emit("} else {"));
-      line(() => this.b.emit(`{ const ${kidV} = ${instVar}._beginProjection(${self()}); try {`));
       const outerHost = this.projectionHost;
+      const outerParam = this.projectionParam;
       this.projectionHost = instVar;
+      this.projectionParam = { rec, name: paramName };
       const from = rec.setups.length;
+      const firstLine = rec.creates.length;
       let childrenVar;
       try {
         childrenVar = projection();
       } finally {
         this.projectionHost = outerHost;
+        this.projectionParam = outerParam;
       }
+      line(() => this.b.emit(`return ${childrenVar};`));
+      for (const c of rec.creates.slice(firstLine))
+        c.indent = `${c.indent ?? ""}  `;
+      line(() => this.b.emit("});"));
       const guard = (setups) => ({
         kind: "raw",
         node: null,
@@ -23441,43 +23543,7 @@ ${this.replayPad}}` : " }");
       }
       if (run.length > 0)
         rec.setups.push(guard(run));
-      line(() => this.b.emit(`} finally { ${instVar}._endProjection(${kidV}); } }`));
-      line(() => this.b.emit(`${instVar}._setChildren(${childrenVar});`));
     }
-    line(() => {
-      this.b.emit(projection !== null ? "if (" : "} else if (");
-      const emitCreate = () => this.b.emit(`${instVar}._mountCreate()`);
-      if (markNode !== null)
-        this.mark(markNode, "$self", emitCreate);
-      else
-        emitCreate();
-      this.b.emit(") {");
-    });
-    line(() => this.b.emit(`  ${elVar} = ${instVar}._root;`));
-    if (isHost) {
-      const ownKeys = new Set([...seenKeys.keys()].filter((k) => k !== "children"));
-      pairClassKeys(ownKeys);
-      const own = [...ownKeys].map((k) => JSON.stringify(k)).join(", ");
-      line(() => this.b.emit(`  ${self()}._inheritedInst = ${instVar};`));
-      line(() => this.b.emit(`  ${self()}._inheritedOwn = new Set([${own}]);`));
-    }
-    if (rec.kind === "class") {
-      line(() => this.b.emit(`  (this._children || (this._children = [])).push(${instVar});`));
-    } else {
-      line(() => this.b.emit(`  ${rec.kidsVar}.push(${instVar});`));
-    }
-    line(() => this.b.emit("} else {"));
-    line(() => this.b.emit(`  ${instVar} = null;`));
-    line(() => this.b.emit(`  ${elVar} = document.createComment('rip:child-error: ${name}');`));
-    line(() => this.b.emit("}"));
-    if (projection !== null)
-      line(() => this.b.emit("}"));
-    line(() => this.b.emit(`} catch (${errV}) {`));
-    line(() => this.b.emit(`  ${this.runtimeName("__reportChildFailure")}('${name}', ${errV});`));
-    line(() => this.b.emit(`  ${instVar} = null;`));
-    line(() => this.b.emit(`  ${elVar} = document.createComment('rip:child-error: ${name}');`));
-    line(() => this.b.emit("}"));
-    line(() => this.b.emit(held !== null ? `} finally { ${host()}._endProjection(${prevV}); } }` : `} finally { ${this.runtimeName("__popComponent")}(${prevV}); } }`));
     for (const { pair, event, value } of eventBindings) {
       const childName = () => {
         if (ref === null && useSpan !== null)
@@ -23547,22 +23613,12 @@ ${this.replayPad}}` : " }");
       fn: (pad) => {
         this.b.emit(pad);
         const emitLatch = () => {
-          this.b.emit(`if (${instVar} && ${instVar}._state === 'mounting') {
-` + `${pad}  ${elVar} = ${instVar}._mountSetup(document.createComment('rip:child-error: ${name}'));
-`);
+          this.b.emit(`${elVar} = ${this.runtimeName("__setupChild")}(${instVar}, ${elVar}, '${name}'`);
           const fragChildren = this.rstate.fragChildren.get(rec.root);
           const firstNode = fragChildren !== undefined ? fragChildren[0] : rec.root;
-          if (rec.kind !== "class" && firstNode === elVar) {
-            this.b.emit(`${pad}  `);
-            if (this.ts)
-              this.b.tsOnly(() => this.b.emit("("));
-            this.b.emit("this");
-            if (this.ts)
-              this.b.tsOnly(() => this.b.emit(" as any)"));
-            this.b.emit(`._first = ${elVar};
-`);
-          }
-          this.b.emit(`${pad}}`);
+          if (rec.kind !== "class" && firstNode === elVar)
+            this.b.emit(", this");
+          this.b.emit(");");
         };
         if (markNode !== null)
           this.mark(markNode, "$self", emitLatch);
@@ -24378,7 +24434,7 @@ class RenderDynamicMethods {
       chain = mkNode("if", cond, body, chain ?? mkNode("none"));
     }
     if (chain === null || chain[0] !== "if") {
-      return chain === null ? this.renderNode("null") : this.renderChildBlock(chain);
+      return chain === null ? this.renderPlaceholder() : this.renderChildBlock(chain);
     }
     return this.renderCond(chain, node);
   }
@@ -31145,6 +31201,48 @@ function __setChildFailureReporter(reporter) {
 function __reportChildFailure(name, error) {
   __childFailureReporter(name, error);
 }
+function __mountChild(self, name, make, kids, host, own, project) {
+  const prev = host === undefined ? __pushComponent(self) : host._beginProjection(self);
+  try {
+    const inst = make();
+    if (inst && inst._initFailed)
+      return [null, document.createComment(`rip:child-init-failed: ${name}`)];
+    if (project) {
+      const token = inst._beginProjection(self);
+      let children;
+      try {
+        children = project(inst);
+      } finally {
+        inst._endProjection(token);
+      }
+      inst._setChildren(children);
+    }
+    if (!inst._mountCreate())
+      return [null, document.createComment(`rip:child-error: ${name}`)];
+    if (own) {
+      self._inheritedInst = inst;
+      self._inheritedOwn = new Set(own);
+    }
+    (kids ?? (self._children ||= [])).push(inst);
+    return [inst, inst._root];
+  } catch (error) {
+    __reportChildFailure(name, error);
+    return [null, document.createComment(`rip:child-error: ${name}`)];
+  } finally {
+    if (host === undefined)
+      __popComponent(prev);
+    else
+      host._endProjection(prev);
+  }
+}
+function __setupChild(inst, node, name, block) {
+  if (!inst || inst._state !== "mounting")
+    return node;
+  node = inst._mountSetup(document.createComment(`rip:child-error: ${name}`));
+  if (block)
+    block._first = node;
+  return node;
+}
 function __handleComponentError(error, component) {
   const failure = __componentFailure(error);
   let current = component;
@@ -33406,7 +33504,7 @@ matchParts = function(parts, segments) {
         if (!rest)
           return null;
         return [[part.name, value], ...rest];
-      case "optional":
+      case "optional": {
         let skipped = walk(pi + 1, si);
         if (skipped)
           return skipped;
@@ -33419,7 +33517,8 @@ matchParts = function(parts, segments) {
         if (!rest)
           return null;
         return [[part.name, value], ...rest];
-      case "catchall":
+      }
+      case "catchall": {
         let pieces = [];
         for (let segment of segments.slice(si)) {
           value = decodeSegment(segment);
@@ -33428,6 +33527,7 @@ matchParts = function(parts, segments) {
           pieces.push(value);
         }
         return [[part.name, pieces.join("/")]];
+      }
     }
   };
   return walk(0, 0);
@@ -36558,7 +36658,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "caf5696db0de4e95";
+var compilerBuild = () => "409d5bf66675714c";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

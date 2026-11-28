@@ -68,39 +68,14 @@ const defineComponent = (api, spec = {}) => {
   return cls;
 };
 
-// The child-instantiation protocol mirrors generated output: parent
-// scope around construction, runtime-owned mount creation/setup, and
-// the established placeholders on failure.
+// The child-instantiation protocol is generated output's: the runtime's
+// two child-site halves, the parent current around construction.
 const childCreate = (api, parent, Cls, props = {}) => {
-  let inst = null, el = null;
-  const prev = api.__pushComponent(parent);
-  try {
-    try {
-      inst = new Cls(props);
-      if (inst && inst._initFailed) {
-        inst = null;
-        el = document.createComment(`rip:child-init-failed: ${Cls.name}`);
-      } else if (inst._mountCreate()) {
-        el = inst._root;
-        (parent._children || (parent._children = [])).push(inst);
-      } else {
-        inst = null;
-        el = document.createComment(`rip:child-error: ${Cls.name}`);
-      }
-    } catch (childErr) {
-      api.__reportChildFailure(Cls.name, childErr);
-      inst = null;
-      el = document.createComment(`rip:child-error: ${Cls.name}`);
-    }
-  } finally { api.__popComponent(prev); }
+  const [inst, el] = api.__mountChild(parent, Cls.name, () => new Cls(props));
   return { inst, el };
 };
 
-const childSetup = (api, inst) => {
-  if (inst && inst._state === 'mounting') {
-    inst._mountSetup(document.createComment(`rip:child-error: ${inst.constructor.name}`));
-  }
-};
+const childSetup = (api, inst) => api.__setupChild(inst, inst?._root ?? document.createComment(''), inst?.constructor.name ?? '');
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -115,9 +90,9 @@ describe('module shape', () => {
  '__heldSlot', '__hmrClassify', '__hmrEmit', '__hmrEntries', '__hmrEvents', '__hmrInitDiff', '__hmrLookup', '__hmrMigrateDiff',
  '__hmrMigrateRemount', '__hmrPatch', '__hmrPreserveState', '__hmrRegisterDefinition', '__hmrRegistry',
  '__hmrRestoreUi', '__hmrSnapshotUi', '__hostOf',
- '__lis',
+ '__lis', '__mountChild',
  '__ownerFrame', '__popComponent', '__popOwner', '__pushComponent', '__pushOwner',
- '__reconcile', '__reportChildFailure', '__setChildFailureReporter', '__style', '__transition',
+ '__reconcile', '__reportChildFailure', '__setChildFailureReporter', '__setupChild', '__style', '__transition',
  'getContext', 'hasContext', 'setContext',
     ]);
   });
@@ -611,6 +586,18 @@ describe('composition and error boundaries', () => {
       ['[Rip] Broken construction failed:'],
  '<main><div><!--rip:child-error: Broken--></div></main>',
     ]);
+  });
+
+  test('a null projection receiver throws past the containment instead of mounting the part under its owner', () => {
+    const Kid = defineComponent(RT, { name: 'Kid', props: [], create() { return document.createElement('i'); } });
+    const owner = new (defineComponent(RT, { name: 'Owner', props: [] }))({});
+    const reported = [];
+    const prev = RT.__setChildFailureReporter((name) => reported.push(name));
+    try {
+      expect(() => RT.__mountChild(owner, 'Kid', () => new Kid({}), null, null)).toThrow(TypeError);
+      expect(reported).toEqual([]);
+      expect(owner._children ?? []).toEqual([]);
+    } finally { RT.__setChildFailureReporter(prev); }
   });
 
   test('a host swaps the child-failure reporter: a reporter that throws fails the enclosing mount, and the swap hands back the previous one', () => {
@@ -1344,6 +1331,68 @@ describe('__reconcile duplicate keys (#126\'s runtime half)', () => {
 
 });
 
+// A bare `null` or `undefined` child renders nothing: no text node
+// spelling the word, no attribute named after it, no prop.
+describe('a bare null or undefined render child renders nothing', () => {
+  const mounted = (body) => {
+    const { code } = compile(`${body}\napp = X.new()`, { runtimeDelivery: 'none' });
+    const env = {};
+    for (const [name, value] of Object.entries(RT)) {
+      if (new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`).test(code)) env[name] = value;
+    }
+    const keys = Object.keys(env);
+    const { app } = new Function(...keys, `${code}\nreturn { app };`)(...keys.map((k) => env[k]));
+    while (document.body.firstChild) document.body.removeChild(document.body.firstChild);
+    app.mount(document.body);
+    return app;
+  };
+  const shapes = {
+    'a switch arm `then null`': "X = component\n  @k := 'menu'\n  render\n    switch @k\n      when 'menu' then null\n      when 'x' then p 'x'",
+    'a switch arm `then undefined`': "X = component\n  @k := 'menu'\n  render\n    switch @k\n      when 'menu' then undefined\n      when 'x' then p 'x'",
+    'an `if c then null` branch': "X = component\n  @c := true\n  render\n    div\n      if @c then null else p 'x'",
+    'a block branch holding only null and undefined': "X = component\n  @c := true\n  render\n    div\n      if @c\n        null\n        undefined",
+    'an own-line child': "X = component\n  render\n    div\n      null\n      undefined",
+  };
+  for (const [name, body] of Object.entries(shapes)) {
+    test(name, () => {
+      const app = mounted(body);
+      try {
+        expect(serialize(document.body)).not.toMatch(/null|undefined|<p>/);
+      } finally {
+        app.unmount();
+      }
+    });
+  }
+
+  test('an element argument leaves the element empty', () => {
+    const app = mounted("X = component\n  render\n    div\n      p null\n      p undefined");
+    try {
+      expect(serialize(document.body)).toBe('<body><div data-part="X"><p></p><p></p></div></body>');
+    } finally {
+      app.unmount();
+    }
+  });
+
+  test('a switch arm swaps between nothing and its element', async () => {
+    const app = mounted(shapes['a switch arm `then null`']);
+    try {
+      app.k.value = 'x';
+      await tick();
+      expect(serialize(document.body)).toContain('>x</p>');
+      app.k.value = 'menu';
+      await tick();
+      expect(serialize(document.body)).not.toMatch(/null|<p>/);
+    } finally {
+      app.unmount();
+    }
+  });
+
+  test('a child component body passes no prop for it', () => {
+    const { code } = compile('Foo = component\n  render\n    div\n      slot\nX = component\n  render\n    Foo\n      null', { runtimeDelivery: 'none' });
+    expect(code).toContain('new Foo({})');
+  });
+});
+
 describe('the owner restore on re-runs', () => {
   test('blocks created by a reconcile RE-run ride the owning frame — no explicit push at the factory site', () => {
     const { __state, __effect, __ownerFrame, __pushOwner, __popOwner, __reconcile } = RT;
@@ -1959,10 +2008,10 @@ describe('the extends rest seam (runtime-owned;  re-emits it per class — /#165
 // ════════════════════════════════════════════════════════════════════
 
 const REACTIVE_IMPORT = /^import \{ __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal \} from ".*src\/runtime\/reactive\.js";$/;
-const COMPONENTS_IMPORT = /^import \{ setContext, getContext, hasContext, __Component, __pushComponent, __popComponent, __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot, __reportChildFailure, __hostOf, __ownerFrame, __pushOwner, __popOwner, __detachRef \} from ".*src\/runtime\/components\.js";$/;
+const COMPONENTS_IMPORT = /^import \{ setContext, getContext, hasContext, __Component, __pushComponent, __popComponent, __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot, __mountChild, __setupChild, __reportChildFailure, __hostOf, __ownerFrame, __pushOwner, __popOwner, __detachRef \} from ".*src\/runtime\/components\.js";$/;
 const ALL_COMPONENT_NAMES = ['setContext', 'getContext', 'hasContext', '__Component', '__pushComponent',
  '__popComponent', '__clsx', '__style', '__lis', '__reconcile', '__transition', '__handleComponentError', '__gateBind', '__detach',
- '__heldSlot', '__hostOf', '__ownerFrame', '__pushOwner', '__popOwner', '__detachRef'];
+ '__heldSlot', '__mountChild', '__setupChild', '__hostOf', '__ownerFrame', '__pushOwner', '__popOwner', '__detachRef'];
 
 // A program that exercises the runtime for real without the language
 // surface: a hand-built component scope around the context API.
@@ -2008,7 +2057,7 @@ describe('runtime delivery: the components runtime', () => {
     expect(/^import /m.test(code)).toBe(false);
     expect(code.startsWith(
  'const { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal, ' +
- 'setContext, getContext, hasContext, __Component, __pushComponent, __popComponent, __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot, __reportChildFailure, __hostOf, __ownerFrame, __pushOwner, __popOwner, __detachRef } = (() => {',
+ 'setContext, getContext, hasContext, __Component, __pushComponent, __popComponent, __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot, __mountChild, __setupChild, __reportChildFailure, __hostOf, __ownerFrame, __pushOwner, __popOwner, __detachRef } = (() => {',
     )).toBe(true);
     expect(code).toContain('__RIP_REACTIVE_SENTINEL');
     expect(code).toContain('__RIP_COMPONENTS_SENTINEL');
