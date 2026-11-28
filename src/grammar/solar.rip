@@ -2097,8 +2097,6 @@ class Generator
       terminator: #{@symbolIds.TERMINATOR},
       #{String(@session).replace(/^function /, '')},
     }
-
-    export default repair
     """
 
   _generateTableCode: (stateTable) ->
@@ -2106,6 +2104,9 @@ class Generator
     # SHIFT/GOTO, negative = REDUCE, zero = ACCEPT. A run of equal values
     # (a reduction over many lookaheads) is written [ESC, length, value];
     # ESC is one past the last state id, so no action ever equals it.
+    # Runs of two are escaped too, though that costs a number more: the
+    # bundle measured smaller under brotli (about 0.4 KB) than with runs
+    # of two written out.
     # Integer keys enumerate ascending, so a decoded row equals the
     # original's key order.
     esc = stateTable.length

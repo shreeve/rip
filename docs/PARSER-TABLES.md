@@ -6,20 +6,22 @@ later: what the tables are, the proposed encodings, the measurements,
 the verification, the defects found, the costs, and the landing plan.
 It is a proposal, not a contract.
 
-Status: **declined (2026-10-08).** An interesting idea, and verified
-lossless, but passed on: the packed tables obscure much of the parser's
-internals — `src/parser.js` stops being readable, and a grammar change
-can no longer be reviewed by eye — while the brotli-compressed bundle,
-the bytes a browser actually downloads, shrinks by only 7.4 KB (4.0%).
-The minified-size saving (−30.7%) is real but buys only a few
-milliseconds on a first visit, and none on a repeat visit once the
-compiled-module cache and the engine's code cache are warm.
+Status: **two lossless encodings implemented (2026-11-28); the packed
+proposal declined (2026-10-08).**
 
-Two encodings with no grammar assumptions are implemented: run-length
-parse-table values and positional semantic rows (`_generateTableCode`,
-`_generateSemanticsCode` in solar.rip). Both decode at load into the
-objects the JSON tables held, so `src/parser.js` still reads as before
-everywhere but those two lines.
+- Implemented, because they keep `src/parser.js` readable: run-length
+  parse-table values (a run of equal actions in a row is written once
+  with its length) and positional semantic rows (`_generateTableCode`
+  and `_generateSemanticsCode` in solar.rip). Both decode at load into
+  the objects the JSON tables held, so the module reads as before
+  everywhere but those two lines.
+- `repairTable` has left `src/parser.js`: it is generated into
+  `src/parser-repair.js`, which the browser bundle stubs out.
+- Declined: the rest of the proposal below (the packed string, the
+  target-keyed table with interned lookahead sets, the rebuilt
+  `ruleNames` and `symbolIds`). The packed tables obscure the parser's
+  internals — a grammar change can no longer be reviewed by eye — for a
+  saving measured then at 7.4 KB brotli (4.0%).
 
 The evaluation below is kept so the question never reopens from scratch.
 Four adversarial reviews and three independent verdicts (2026-10-07,

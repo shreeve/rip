@@ -40,5 +40,3 @@ export const repair = {
     };
   },
 }
-
-export default repair

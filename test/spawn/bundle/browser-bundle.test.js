@@ -119,11 +119,11 @@ const smokeCompile = (path) => {
     "  if (message !== '<anonymous>: emitter: the TS face is unavailable in this build') throw new Error('face ts did not reject before the parse: ' + message);",
     "}",
     // It parses strictly: the repair module is stubbed, so a tolerant
-    // compile rejects before the parse begins.
+    // compile rejects before the parse, whatever the source.
     "for (const src of ['x = 1', 'x = (']) {",
-    "  let message = null;",
-    "  try { mod.compile(src, { tolerant: true }); } catch (e) { message = e.message; }",
-    "  if (!/^parse: tolerant parsing is unavailable in this build/.test(message)) throw new Error('tolerant did not reject: ' + message);",
+    "  let error = null;",
+    "  try { mod.compile(src, { tolerant: true }); } catch (e) { error = e; }",
+    "  if (error?.name !== 'CompileError' || error.path !== '<anonymous>' || error.message !== '<anonymous>: tolerant parsing is unavailable in this build') throw new Error('tolerant did not reject before the parse: ' + error?.message);",
     "}",
     "console.log('ok');",
   ].join('\n')], { cwd: root, encoding: 'utf8' });
