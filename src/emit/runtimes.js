@@ -123,15 +123,12 @@ export const RUNTIMES = [
                      '__clsx', '__style', '__reconcile', '__transition', '__gateBind', '__detach', '__heldSlot', '__hostOf',
                      '__ownerFrame', '__pushOwner', '__popOwner', '__detachRef'],
     module: 'components.js',
-    requires: 'reactive',
+    requires: ['reactive'],
     trigger: 'component',
   },
 ];
 
-// `requires` is one key or several; normalizing here keeps the closure
-// and the fusion walk from each re-deciding what shape it is.
-export const runtimeRequires = (rt) =>
-  rt.requires == null ? [] : (Array.isArray(rt.requires) ? rt.requires : [rt.requires]);
+export const runtimeRequires = (rt) => rt.requires ?? [];
 
 // The table with each runtime's module URL, resolved against `base`,
 // the src/runtime/ directory as the caller's module sees it: a bundle

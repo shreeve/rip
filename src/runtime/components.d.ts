@@ -186,8 +186,8 @@ export declare class __Component {
   _mountCreate(): boolean;
   _mountSetup(failurePlaceholder?: unknown): unknown;
   _failMount(error: unknown): void;
-  _dispose(report: unknown, unmountChild: unknown): void;
-  _detachDOM(report: unknown, removeDOM: unknown): void;
+  _dispose(unmountChild: unknown): void;
+  _detachDOM(removeDOM: unknown): void;
   _teardown(options: __RipTeardown): void;
   _teardownUntracked(options: __RipTeardown): void;
   _hmrRelease(removeDOM?: boolean): void;
@@ -195,7 +195,7 @@ export declare class __Component {
   _hmrRebind(): boolean;
   _hmrApplyResets(): void;
   _hmrApplyProps(props: Record<string, unknown>): void;
-  _hmrDrainOrphans(report: unknown): void;
+  _hmrDrainOrphans(): void;
   _hmrRerender(): this;
 }
 

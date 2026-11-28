@@ -2001,6 +2001,34 @@ test "unknown typename throws from the async path", '''
   r
   ''', ["SchemaError", "addr"]
 
+test "a field that fails its type check reports no constraint issue, sync or async", '''
+  S = schema :shape
+    name! string, 3..10
+  a = S.safe({name: 1}).errors.map((i) -> i.error)
+  b = (S.safeAsync!({name: 1})).errors.map((i) -> i.error)
+  [a, b]
+  ''', [["type"], ["type"]]
+
+test "a nested model with an errors scope validates as a schema", '''
+  Item = schema :model
+    name! string
+    @scope :errors, -> @where(name: "bad")
+  Order = schema :shape
+    item! Item
+  a = Order.safe({item: {name: "x"}})
+  b = Order.safe({item: {name: 5}})
+  [a.ok, a.errors, b.errors.map((i) -> i.message)]
+  ''', [true, null, ["item.name must be string"]]
+
+test "an ensure result whose then getter throws fails the ensure, sync or async", '''
+  Q = schema :shape
+    n! integer
+    @ensure "proxy", (v) -> Proxy.new({}, get: (t, k) -> (if k is "then" then throw Error.new("x") else undefined))
+  a = Q.safe({n: 1}).errors.map((i) -> i.error + ":" + i.message)
+  b = (Q.safeAsync!({n: 1})).errors.map((i) -> i.error + ":" + i.message)
+  [a, b]
+  ''', [["ensure:proxy"], ["ensure:proxy"]]
+
 test "forward reference to a later schema resolves", '''
   User = schema :shape
     address! Address

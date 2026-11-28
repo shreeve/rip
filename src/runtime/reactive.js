@@ -905,15 +905,12 @@ function __setErrorHandler(handler) {
 }
 
 function __handleError(error) {
-  if (__errorHandler) {
-    try {
-      __errorHandler(error);
-    } catch (handlerError) {
-      console.error('Error in error handler:', handlerError);
-      console.error('Original error:', error);
-    }
-  } else {
-    throw error;
+  if (!__errorHandler) throw error;
+  try {
+    __errorHandler(error);
+  } catch (handlerError) {
+    console.error('Error in error handler:', handlerError);
+    console.error('Original error:', error);
   }
 }
 
