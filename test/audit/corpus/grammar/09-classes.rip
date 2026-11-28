@@ -259,7 +259,7 @@ class Vault
     Vault.hold(1)
     Vault.holdTyped('h')
     minted = [Vault.mint(), Vault.mintTyped(), Vault.pairOf(1), Vault.pairOfTyped(2)].length
-    @bump() + @lifted() + @peek() + @peekTyped() + @mirror(1).length + @mirrorTyped(2).length + minted + @maybe + @maybeCarried + @maybeDropped + @maybeTyped + @maybeTypedCarried + @maybeTypedDropped
+    @bump() + @lifted() + @peek() + @peekTyped() + @mirror(1).length + @mirrorTyped(2).length + minted + (@maybe ?? 0) + (@maybeCarried ?? 0) + (@maybeDropped ?? 0) + (@maybeTyped ?? 0) + (@maybeTypedCarried ?? 0) + (@maybeTypedDropped ?? 0)
 
 vault = Vault.new('ada')
 

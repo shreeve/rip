@@ -14089,7 +14089,7 @@
  },
  "row private.rip › test the optional marker rides a private field as it rides any other": {
   "js": "2r2ybnzox84nc",
-  "ts": "1a1ybdr3lgvfy"
+  "ts": "n1173fsdpxet"
  },
  "row private.rip › code a private static field emits the plain static": {
   "js": "2r2612xbjq6zm",
@@ -18573,27 +18573,27 @@
  },
  "row sweep.rip › code optional member": {
   "js": "2nom6ie5whpqz",
-  "ts": "2sbxvrpu2evq5"
+  "ts": "2jfnf8uqy8sfk"
  },
  "row sweep.rip › code optional member wrapped": {
   "js": "2nom6ie5whpqz",
-  "ts": "2sbxvrpu2evq5"
+  "ts": "2jfnf8uqy8sfk"
  },
  "row sweep.rip › code optional member indented": {
   "js": "2nom6ie5whpqz",
-  "ts": "2sbxvrpu2evq5"
+  "ts": "2jfnf8uqy8sfk"
  },
  "row sweep.rip › code optional typed member": {
   "js": "2nom6ie5whpqz",
-  "ts": "1v88ys41as2nb"
+  "ts": "174amnwb566yg"
  },
  "row sweep.rip › code optional typed member wrapped": {
   "js": "2nom6ie5whpqz",
-  "ts": "1v88ys41as2nb"
+  "ts": "174amnwb566yg"
  },
  "row sweep.rip › code optional typed member indented": {
   "js": "2nom6ie5whpqz",
-  "ts": "1v88ys41as2nb"
+  "ts": "174amnwb566yg"
  },
  "row sweep.rip › code generic component": {
   "js": "p8nhspxktdge",
@@ -20441,7 +20441,23 @@
  },
  "row types.rip › code an optional class field typed by a bare literal is a type": {
   "js": "1t940hepwcnqs",
-  "ts": "2ukooui40jq50"
+  "ts": "2ouqcd8ttk54z"
+ },
+ "row types.rip › code an optional class field keeps its marker (TS face)": {
+  "js": "2lg7mepgv1lgl",
+  "ts": "ga0ktbbpx5kn"
+ },
+ "row types.rip › code an optional class field typed by a union keeps its marker (TS face)": {
+  "js": "24jlsl3uxhh1d",
+  "ts": "3bz5d7z44hs9a"
+ },
+ "row types.rip › code an optional class field with a default keeps its marker (TS face)": {
+  "js": "2z75z9nc3mf2w",
+  "ts": "37gaas61ocf0"
+ },
+ "row types.rip › code an optional static class field keeps its marker (TS face)": {
+  "js": "fupvzmy30b1o",
+  "ts": "3unmykh6rxr18"
  },
  "row types.rip › fail a class field typed by a spaced negative number shows it tight": {
   "js": "1gn00a2hf7iyw",
