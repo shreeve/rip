@@ -28096,7 +28096,7 @@ function validateValue(v, typeName, opts) {
   if (t.errors)
     return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
-  return nestedOutcome(opts?.existing ? t.def._runExistingSync(v, childOpts) : t.def._runSync(v, childOpts), opts);
+  return nestedOutcome(opts?.existing ? t._runExistingSync(v, childOpts) : t._runSync(v, childOpts), opts);
 }
 async function validateValueAsync(v, typeName, opts) {
   const subDef = nestedDef(typeName);
@@ -28106,17 +28106,17 @@ async function validateValueAsync(v, typeName, opts) {
   if (t.errors)
     return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
-  return nestedOutcome(await (opts?.existing ? t.def._runExistingAsync(v, childOpts) : t.def._runAsync(v, childOpts)), opts);
+  return nestedOutcome(await (opts?.existing ? t._runExistingAsync(v, childOpts) : t._runAsync(v, childOpts)), opts);
 }
 function nestedTarget(subDef, v, typeName) {
   if (subDef.kind === "union") {
     const r = subDef._unionResolve(v);
-    return r.issue ? { errors: [r.issue] } : { def: r.def };
+    return r.issue ? { errors: [r.issue] } : r.def;
   }
   if (v === null || typeof v !== "object" || Array.isArray(v)) {
     return { errors: [{ field: "", error: "type", message: "must be a " + typeName + " object" }] };
   }
-  return { def: subDef };
+  return subDef;
 }
 function nestedOutcome(res, opts) {
   if (res.thrown) {
@@ -28148,10 +28148,9 @@ function prefixIssues(errors, head, issues) {
 function literalIssue(n, f) {
   return { field: n, error: "enum", message: n + " must be one of " + f.literals.map((l) => JSON.stringify(l)).join(", ") };
 }
-function constraintIssues(n, v, c, isArray) {
+function constraintIssues(out, n, v, c, isArray) {
   if (!c)
-    return null;
-  let out = null;
+    return out;
   if (isArray) {
     if (c.min != null && v.length < c.min)
       out = addIssue(out, n, "min", " must have at least " + c.min + " items");
@@ -28601,8 +28600,11 @@ class SchemaDef {
     return this._materializeValidatedValue(working, original, existing);
   }
   _applyEnsures(data) {
+    const ensures = this._normalize().ensures;
+    if (!ensures.length)
+      return [];
     const errs = [];
-    for (const r of this._normalize().ensures) {
+    for (const r of ensures) {
       if (!this._syncEnsureVerdict(r, data))
         errs.push(ensureIssue(r));
     }
@@ -28752,7 +28754,6 @@ class SchemaDef {
         }
         continue;
       }
-      let issues;
       if (f.array) {
         if (!Array.isArray(v)) {
           if (!collect)
@@ -28760,11 +28761,8 @@ class SchemaDef {
           errors.push({ field: n, error: "type", message: n + " must be an array" });
           continue;
         }
-        if ((issues = constraintIssues(n, v, f.constraints, true)) !== null) {
-          if (!collect)
-            return false;
-          errors.push(...issues);
-        }
+        if (constraintIssues(errors, n, v, f.constraints, true) !== null && !collect)
+          return false;
         let bad = false;
         let changed = false;
         const out = new Array(v.length);
@@ -28803,11 +28801,8 @@ class SchemaDef {
         if (res.value !== v)
           data[n] = v = res.value;
       }
-      if ((issues = constraintIssues(n, v, f.constraints, false)) !== null) {
-        if (!collect)
-          return false;
-        errors.push(...issues);
-      }
+      if (f.constraints !== null && constraintIssues(errors, n, v, f.constraints, false) !== null && !collect)
+        return false;
     }
     return collect ? errors : true;
   }
@@ -28915,7 +28910,9 @@ class SchemaDef {
     const objIssue = objectIssue(data);
     if (objIssue)
       return { ok: false, errors: [objIssue] };
-    const { working, failed, early } = this._prepare(data);
+    const working = { ...data };
+    const failed = new Set;
+    const early = this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, this._validateFields(working, true, failed, opts));
     if (errs.length)
       return { ok: false, errors: errs };
@@ -28934,7 +28931,9 @@ class SchemaDef {
     const objIssue = objectIssue(data);
     if (objIssue)
       return { ok: false, errors: [objIssue] };
-    const { working, failed, early } = this._prepare(data);
+    const working = { ...data };
+    const failed = new Set;
+    const early = this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, await this._validateFieldsAsync(working, failed, opts));
     if (errs.length)
       return { ok: false, errors: errs };
@@ -28943,15 +28942,13 @@ class SchemaDef {
       return { ok: false, errors: ensureErrs };
     return this._finish(working, null, opts);
   }
-  _prepare(raw) {
-    const working = { ...raw };
-    const failed = new Set;
+  _prepare(raw, working, failed) {
     const early = this._applyTransforms(raw, working);
     for (const issue of this._applyCoercions(working, failed))
       early.push(issue);
     this._applyDefaults(working);
     this._coerceDates(working);
-    return { working, failed, early };
+    return early;
   }
   _finish(working, original, opts) {
     const existing = original !== null;
@@ -28976,14 +28973,12 @@ class SchemaDef {
           errors.push({ field: n, error: "required", message: n + " is required" });
         continue;
       }
-      let issues;
       if (f.array) {
         if (!Array.isArray(v)) {
           errors.push({ field: n, error: "type", message: n + " must be an array" });
           continue;
         }
-        if ((issues = constraintIssues(n, v, f.constraints, true)) !== null)
-          errors.push(...issues);
+        constraintIssues(errors, n, v, f.constraints, true);
         const out = new Array(v.length);
         let bad = false;
         for (let i = 0;i < v.length; i++) {
@@ -29012,8 +29007,8 @@ class SchemaDef {
         }
         working[n] = res.value;
       }
-      if ((issues = constraintIssues(n, working[n], f.constraints, false)) !== null)
-        errors.push(...issues);
+      if (f.constraints !== null)
+        constraintIssues(errors, n, working[n], f.constraints, false);
     }
     return errors;
   }
@@ -36213,7 +36208,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "15b57f78c2eec986";
+var compilerBuild = () => "61be24e050f93233";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
