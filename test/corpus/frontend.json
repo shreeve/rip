@@ -12203,6 +12203,12 @@
   "tolerant": "3j5mtvc31bztd",
   "complete": "6j7t1thlgyju"
  },
+ "row control.rip › fail a yield in a tail counted loop rejects": {
+  "tokens": "26pczpt06vue5",
+  "tree": "388h3m0vbhb4m",
+  "tolerant": "1sq9p9k9m9c9u",
+  "complete": "6j7t1thlgyju"
+ },
  "row data.rip › test data marker length": {
   "tokens": "1tn02ynx7j6h5",
   "tree": "310xxjnwjajfn",

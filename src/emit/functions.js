@@ -667,6 +667,9 @@ export class FunctionMethods {
       // place; `while` and `loop` forever collect nothing and stand as
       // statements.
       if (isComprehensionNode(stmt)) this.rejectEscapes(stmt);
+      // A tail counted loop is the function's value, and a construct used
+      // as a value never suspends.
+      if (isNode(stmt) && stmt[0] === 'loop' && stmt[1].over === 'times') this.rejectYield(stmt);
       if (isLoopNode(stmt) || isComprehensionNode(stmt)) return this.returnifyLoop(stmt, ind, into);
       if (h === 'def') {
         throw this.positionedError(stmt, "emitter: implicit return of a 'def' body is not supported yet");

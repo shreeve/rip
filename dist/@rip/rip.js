@@ -20412,10 +20412,13 @@ class ValueMethods {
   rejectEscapes(node) {
     if (isComprehensionNode(node))
       this.checkChainedClauses(node);
+    this.rejectYield(node);
+    this.rejectCapturedCtrl(node);
+  }
+  rejectYield(node) {
     if (this.containsYield(node)) {
       throw this.positionedError(node, "emitter: yield cannot suspend a construct used as a value — restructure it as statements");
     }
-    this.rejectCapturedCtrl(node);
   }
   static findCapturedCtrl(stmt, want = CTRL_ALL) {
     let found = null;
@@ -27313,6 +27316,8 @@ ${"  ".repeat(ind)}return ${stmt[2][2]};`);
         return this.statement(stmt, ind);
       if (isComprehensionNode(stmt))
         this.rejectEscapes(stmt);
+      if (isNode(stmt) && stmt[0] === "loop" && stmt[1].over === "times")
+        this.rejectYield(stmt);
       if (isLoopNode(stmt) || isComprehensionNode(stmt))
         return this.returnifyLoop(stmt, ind, into);
       if (h === "def") {
@@ -36491,7 +36496,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "0a847552cd43f227";
+var compilerBuild = () => "533d564e8ae5e408";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

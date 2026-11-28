@@ -8135,6 +8135,10 @@
   "js": "16tac9mwgbzgj",
   "ts": "24diybhppuy2f"
  },
+ "row control.rip › fail a yield in a tail counted loop rejects": {
+  "js": "1npo20hr6h3pq",
+  "ts": "1npo20hr6h3pq"
+ },
  "row data.rip › test data marker length": {
   "js": "3o853ot8vg8zi",
   "ts": "hmhluvlarzfl"

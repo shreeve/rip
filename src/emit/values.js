@@ -125,10 +125,14 @@ export class ValueMethods {
   // function, so a construct means the same everywhere.
   rejectEscapes(node) {
     if (isComprehensionNode(node)) this.checkChainedClauses(node);
+    this.rejectYield(node);
+    this.rejectCapturedCtrl(node);
+  }
+
+  rejectYield(node) {
     if (this.containsYield(node)) {
       throw this.positionedError(node, 'emitter: yield cannot suspend a construct used as a value — restructure it as statements');
     }
-    this.rejectCapturedCtrl(node);
   }
 
   // Control flow that would cross a value-lowering's IIFE: `return`
