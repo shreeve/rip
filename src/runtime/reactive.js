@@ -12,8 +12,8 @@
 //   getEffectSignal()       - AbortSignal of the currently-running effect
 //
 // Ownership (the owner-frame seam — component-machinery-facing;
-// exported, deliberately absent from the delivered-name table until
-// an emission spells them in generated output):
+// exported, absent from the delivered-name table because no emission
+// spells these names):
 //   __ownerFrame()          - create a disposal frame; nests onto the
 //                             current frame unless {nested: false}
 //   __pushOwner(frame)      - make a frame current; returns a token
@@ -29,44 +29,30 @@
 //                                  for async effect failures; returns
 //                                  the previous reporter
 //
-// How reactivity works: reading a state/computed inside an effect or a
-// recomputing computed subscribes it as a dependency; writing to a
-// state notifies subscribers (computeds mark dirty and propagate;
-// effects queue); queued effects flush synchronously after the write,
-// or once at the end of the enclosing __batch. The flush is owner-
-// ordered: an effect never runs before an effect whose owner frame
-// encloses its own, so a render swap disposes the block it owns
-// before any binding inside that block re-runs. Within one owner
-// depth the order is queue insertion.
+// Queued effects flush synchronously after a write, or once at the end of
+// the enclosing __batch. The flush is owner-ordered: an effect never runs
+// before an effect whose owner frame encloses its own, so a render swap
+// disposes the block it owns before any binding inside it re-runs.
+// Within one owner depth the order is queue insertion.
 //
-// The equality cut: a computed's subscribers see a change only when
-// its output changes (===). Invalidation is push (a dirty mark, no
-// recomputation); evaluation is pull. A computed reached through
-// another computed is marked CHECK rather than DIRTY, and an effect
-// reached only through computeds pull-checks them before running:
-// each is recomputed on demand and its version compared with the one
-// the effect saw last run. No version moved — no run; the effect's
-// edges, cleanup, and AbortSignal stay as the previous run left them.
-// A state write reaching an effect or computed directly is always a
-// change (state already refuses same-value writes). Identity is the
-// rule: a computed that returns the same object after an in-place
-// mutation reports no change — return a new value to signal one.
+// The equality cut: a computed's subscribers see a change only when its
+// output changes (===). Invalidation is push, evaluation is pull. A
+// computed reached through another computed is marked CHECK rather than
+// DIRTY, and an effect reached only through computeds pull-checks them
+// before running; if no version moved there is no run, and the effect's
+// edges, cleanup and AbortSignal stay as the previous run left them.
+// Identity is the rule: a computed that returns the same object after an
+// in-place mutation reports no change — return a new value to signal one.
 //
-// Delivery: this file is BOTH the shared module toolchain paths
-// import and the body standalone output inlines once (IIFE-wrapped;
-// the emitter strips the export line below). It is plain JavaScript —
-// the runtime compiles inject-free by construction (it cannot depend
-// on its own injection). Dependency tracking, the pending-effect
-// queue, the batch flag, and the error handler are module state:
-// exactly one copy exists per process per path, so every consumer in
-// the process shares one dependency graph.
+// Delivery: this file is both the shared module toolchain paths import
+// and the body standalone output inlines once (IIFE-wrapped; the emitter
+// strips the export line below), so it is plain JavaScript: a runtime
+// cannot depend on its own injection. All state is module state, so
+// every consumer in the process shares one dependency graph.
 //
-// Process-wide sentinel: two standalone copies meeting in one process
-// would hold separate dependency graphs — a write through one copy's
-// state would never notify the other's effects. Loading a second copy
-// therefore rejects LOUDLY with instructions. The shared module
-// evaluates once per process (module cache), so toolchain-path
-// programs never trip it.
+// Sentinel: two standalone copies would hold separate graphs, so a write
+// through one would never notify the other's effects; a second copy
+// rejects loudly. The shared module evaluates once per process.
 
 const __RIP_REACTIVE_SENTINEL = Symbol.for('rip.runtime.reactive');
 if (globalThis[__RIP_REACTIVE_SENTINEL]) {
@@ -81,14 +67,11 @@ globalThis[__RIP_REACTIVE_SENTINEL] = true;
 
 let __currentEffect = null;        // the effect/computed currently evaluating
 const __computingStack = [];       // active computeds, outermost to innermost
-// Effects queued to run, drained shallowest owner depth first; within
-// one depth, queue insertion order. `low` is the shallowest bucket
-// that may hold an entry — a cursor, never a promise that it does.
-// A bucket drains through ONE iterator held across shifts: a Set keeps
-// a removed entry's slot until it rehashes, so a fresh iterator per
-// shift walks every slot already drained and the drain goes quadratic.
-// A Set iterator is live — it reaches entries added behind it and
-// steps over entries removed ahead of it.
+// Drained shallowest owner depth first, then queue insertion order. `low`
+// is the shallowest bucket that may hold an entry — a cursor, never a
+// promise. A bucket drains through ONE live iterator held across shifts:
+// a Set keeps a removed entry's slot until it rehashes, so a fresh
+// iterator per shift would walk every drained slot and go quadratic.
 const __pendingEffects = {
   buckets: [], cursors: [], size: 0, low: 0,
   add(e) {
@@ -122,16 +105,11 @@ const __pendingEffects = {
 let __batching = false;            // inside __batch()?
 let __currentOwner = null;         // the owner frame effects register on
 
-// The report-and-continue printer for async effect failures (a
-// rejected async body, a superseded run's cleanup throwing). These
-// are handled-by-design: an async rejection has no synchronous caller
-// to propagate to, so the runtime reports and the program continues
-// (the handle rule). The PRINTER is swappable so a harness that owns
-// error display (src/cli/run.js remaps stack frames to .rip coordinates)
-// can make the report tell the truth about source positions —
-// swallow-don't-crash semantics stay the runtime's, only the printing
-// changes. Harness-facing module state, deliberately NOT a delivered
-// name (user programs never reference it; delivery would inject it).
+// An async rejection has no synchronous caller to propagate to, so the
+// runtime reports and the program continues (the handle rule). Only the
+// printer is swappable, so a harness that owns error display
+// (src/cli/run.js remaps frames to .rip coordinates) can report true
+// source positions.
 let __effectErrorReporter = (label, err) => console.error(label, err);
 
 function __setEffectErrorReporter(reporter) {
@@ -140,15 +118,11 @@ function __setEffectErrorReporter(reporter) {
   return prev;
 }
 
-// Flush all pending effects (after a state write, or at the end of a
-// batch). Disposed effects are skipped here as well as in run() —
-// filtering avoids even calling run() on a known-dead effect. A write
-// during the flush enqueues into the same queue and its nested flush
-// drains that queue shallowest-first, so an owner queued by the outer
-// write still runs before anything it owns. An effect that throws
-// aborts the flush: the exception propagates to the writer, and the
-// effects still queued do not run (they are no longer pending; a
-// later write that re-notifies them re-queues them).
+// A write during the flush enqueues into the same queue and its nested
+// flush drains it shallowest-first, so an owner queued by the outer write
+// still runs before anything it owns. An effect that throws aborts the
+// flush: the exception propagates to the writer and the effects still
+// queued are dropped (a later write that re-notifies them re-queues them).
 function __flushEffects() {
   try {
     while (__pendingEffects.size > 0) {
@@ -219,9 +193,8 @@ function detachSub(dep, link) {
 }
 
 // free()/kill(): the source forgets its subscribers. Their dependency
-// lists keep the links (detached), exactly as they kept a stale edge to
-// a cleared subscriber set: a later read re-attaches, a later run or
-// dispose discards.
+// lists keep the links (detached): a later read re-attaches, a later run
+// or dispose discards.
 function detachAllSubs(dep) {
   let l = dep._subsHead;
   while (l !== null) {
@@ -393,13 +366,9 @@ class State extends Source {
     if (cur !== null && cur._isComputed && linkThisRun(this, cur) !== null) throw new Error(DEPENDENCY_WRITE);
   }
 
-  // Computeds mark dirty (invalidation propagates without
-  // recomputation), effects queue for the flush. `_notifying` is the
-  // reentrancy guard — a write to THIS state from an effect running
-  // inside this state's own flush is dropped (the self-feeding loop has
-  // no terminating reading). The finally restores the guard even when a
-  // flushed effect throws, so the state stays writable after an aborted
-  // flush.
+  // `_notifying` drops a write to THIS state from an effect running
+  // inside its own flush (a self-feeding loop has no terminating
+  // reading). The finally keeps the state writable after an aborted flush.
   _notify() {
     this._notifying = true;
     try {
@@ -584,23 +553,20 @@ function __computed(fn) {
   return new Computed(fn);
 }
 
-// Runs fn with no effect current, so a reactive read inside it
-// subscribes nothing. Teardown runs under it, whatever reads during it:
-// a cleanup, a lifecycle hook, a DOM listener the detach fires. Any of
-// them subscribing the effect that disposed the view would re-run that
-// effect on a later write in the same teardown, mid-swap.
+// Teardown runs under it: a cleanup, lifecycle hook or DOM listener
+// subscribing the effect that disposed the view would re-run that effect
+// on a later write in the same teardown, mid-swap.
 function __untracked(fn) {
   const prev = __currentEffect;
   __currentEffect = null;
   try { return fn(); } finally { __currentEffect = prev; }
 }
 
-// A cleanup subscribes nothing: not the effect that disposed this one
-// (a render swap disposing the block it owns), and not the effect whose
-// write flushed this re-run. Either subscription would re-run that
-// effect on the very write the teardown goes on to make (a ref cell
-// clearing on detach), rebuilding what it just built. The slot clears
-// only after the call returns; a cleanup that throws stays installed.
+// A cleanup must not subscribe the effect that disposed this one or the
+// one whose write flushed this re-run: either would re-run on the very
+// write the teardown goes on to make (a ref cell clearing on detach),
+// rebuilding what it just built. The slot clears only after the call
+// returns; a cleanup that throws stays installed.
 function __runCleanup(effect) {
   const cleanup = effect._cleanup;
   if (!cleanup) return;
@@ -611,13 +577,10 @@ function __runCleanup(effect) {
 class Effect {
   constructor(fn, owner) {
     this._fn = fn;
-    // The creation-time owner, restored around EVERY run body —
-    // symmetric with __currentEffect. A re-run arrives from whatever
-    // context wrote the signal (usually no owner at all), so without
-    // the restore, effects and frames created DURING a re-run (a
-    // reconcile factory rebuilding blocks inside a loop effect) would
-    // be ownerless and survive the owning frame's disposal. Free
-    // effects capture null.
+    // Restored around every run body: a re-run arrives from whatever
+    // context wrote the signal (usually no owner), so without it effects
+    // and frames created during a re-run (a reconcile factory rebuilding
+    // blocks) would be ownerless and outlive the owning frame.
     this._owner = owner;
     this.depth = owner ? owner.depth + 1 : 0;
     this._depsHead = null;
@@ -632,10 +595,8 @@ class Effect {
     this._runId = 0;   // increments per run; async resolutions check it to drop stale results
   }
 
-  // AbortSignal for the current run; aborts on re-run / dispose. Made
-  // on first read: most effects never ask, and a controller per run is
-  // the larger part of a small effect's cost. Read after dispose, it
-  // arrives already aborted.
+  // Made on first read: a controller per run is the larger part of a
+  // small effect's cost and most effects never ask.
   get signal() {
     if (!this._controller && typeof AbortController !== 'undefined') {
       this._controller = new AbortController();
@@ -645,11 +606,9 @@ class Effect {
   }
 
   run() {
-    // Zombie-run guard. An effect can be queued in __pendingEffects and
-    // then disposed before the flush reaches it — an earlier effect in
-    // the same flush may have disposed it. Running it anyway would
-    // re-subscribe it to every signal its body reads, leaking one
-    // subscriber per flush cycle that hits the race.
+    // An earlier effect in the same flush may have disposed this queued
+    // one; running it would re-subscribe it to every signal it reads,
+    // leaking a subscriber per flush that hits the race.
     if (this._disposed) return;
     // Reached only through computeds? Pull-check them; if none changed
     // its output, this run is a no-op: edges, cleanup and the
@@ -657,18 +616,13 @@ class Effect {
     const hard = this._hard;
     this._hard = false;
     if (!hard && !__computedDepsChanged(this)) return;
-    // Abort the previous run's signal, if that run asked for one: async
-    // work still mid-flight from it (a fetch carrying the signal) sees
-    // the abort and can bail, and 'abort' listeners user code attached
-    // fire. This run gets its own on first read.
+    // Lets async work still mid-flight from the previous run bail.
     if (this._controller) {
       try { this._controller.abort(); } catch {}
       this._controller = null;
     }
-    // Per-run id captured by the closures below. When the effect re-runs
-    // while a prior async body is still awaiting, the prior body's
-    // eventual resolution sees myRun !== _runId and bails — stale
-    // cleanup never overwrites the current run's cleanup.
+    // A superseded async body's eventual resolution sees myRun !== _runId
+    // and bails, so stale cleanup never overwrites the current run's.
     const myRun = ++this._runId;
 
     __runCleanup(this);
@@ -682,14 +636,10 @@ class Effect {
       if (typeof result === 'function') {
         this._cleanup = result;
       } else if (result && typeof result.then === 'function') {
-        // Async effect body. A pending await cannot be unwound, but the
-        // eventual resolution can be intercepted to decide whether the
-        // cleanup it returns is still wanted:
-        //   - effect disposed while the body was awaiting: run the
-        //     cleanup immediately so resources release, store nothing;
-        //   - effect re-ran (a newer run superseded this one): same.
-        // In both cases _cleanup is left alone — it belongs to a
-        // different run.
+        // A pending await cannot be unwound, so the resolution decides
+        // whether its cleanup is still wanted: if the effect was disposed
+        // or superseded meanwhile, run it at once and store nothing
+        // (_cleanup belongs to a different run).
         result.then(
           (cleanup) => {
             if (myRun !== this._runId || this._disposed) {
@@ -702,12 +652,8 @@ class Effect {
             if (typeof cleanup === 'function') this._cleanup = cleanup;
           },
           (err) => {
-            // AbortError from a dispose or supersede is expected (the
-            // body passed our signal to fetch/etc. and it aborted).
-            // Swallow silently.
+            // Expected after a dispose or supersede aborted our signal.
             if (err && err.name === 'AbortError') return;
-            // Stale rejection from a superseded run: the caller has
-            // already moved on.
             if (myRun !== this._runId || this._disposed) return;
             __effectErrorReporter('[Rip] async effect error:', err);
           }
@@ -722,17 +668,11 @@ class Effect {
 
   dispose() {
     // Idempotent: tangled cleanup paths may reach the same effect twice.
-    // The quick exit avoids re-running cleanup and re-walking
-    // already-empty dependencies.
     if (this._disposed) return;
     this._disposed = true;
-    // Proactive pending-set eviction. The flush-time guard also handles
-    // this, but evicting here keeps the set bounded across long batched
-    // cycles and makes disposal semantics direct rather than dependent
-    // on flush ordering.
+    // Eviction here keeps the pending set bounded across long batched
+    // cycles; the flush-time guard alone would leave it growing.
     __pendingEffects.delete(this);
-    // Abort the current signal so in-flight async work unwinds via
-    // AbortError and the body can bail.
     if (this._controller) {
       try { this._controller.abort(); } catch {}
     }
@@ -777,37 +717,28 @@ function __batch(fn) {
 
 // ── Ownership: the owner-frame seam ──────────────────────────────────
 //
-// A frame OWNS disposers: every __effect created while the frame is
-// current appends its disposer, and frame.dispose() runs them all in
-// registration order (report-and-continue per disposer — one failed
-// cleanup must not strand the rest). Frames NEST: a frame created
-// while another is current registers its own disposal on the parent,
-// so disposing the parent disposes the child; disposal is idempotent,
-// so a child torn down early (a render block re-rendering) is a no-op
-// when the parent later unwinds. A component instance holds a
-// NON-NESTED frame (cross-component teardown is the unmount cascade's
-// job — a child component's lifetime is not its construction scope's);
-// render-block factories hold nested frames, which is what makes a
-// block's teardown ride its component structurally.
+// frame.dispose() runs its disposers in registration order, report-and-
+// continue (one failed cleanup must not strand the rest). Frames nest:
+// disposing the parent disposes the child, and disposal is idempotent so
+// a child torn down early is a no-op when the parent unwinds. A component
+// instance holds a NON-nested frame (cross-component teardown is the
+// unmount cascade's job; a child's lifetime is not its construction
+// scope's); render-block factories hold nested frames, so a block's
+// teardown rides its component structurally.
 function __ownerFrame({ nested = true } = {}) {
-  // Insertion-ordered: disposal runs in registration order, and a
-  // disposer leaving early (a child frame, a replaced writer) is an O(1)
-  // delete — an array's indexOf-and-splice made removing n children
-  // quadratic.
+  // A Set: an early-leaving disposer is an O(1) delete, where an array's
+  // indexOf-and-splice made removing n children quadratic.
   let disposers = new Set();
   let detach = null;
-  // How many frames enclose this one — the flush's ordering key for
-  // every effect the frame owns.
+  // The flush's ordering key for every effect the frame owns.
   const depth = __currentOwner ? __currentOwner.depth + 1 : 0;
   const frame = {
     depth,
     get disposed() { return disposers === null; },
-    // The live disposer count — harness-facing (the accumulation
-    // gate reads it); nothing emits or delivers it.
+    // Harness-facing: the accumulation gate reads it.
     get size() { return disposers === null ? 0 : disposers.size; },
     add(disposer) {
-      // A disposer arriving after disposal runs immediately: the
-      // frame's lifetime is over, so deferring it would mean never.
+      // Deferring a disposer past the frame's lifetime would mean never.
       if (disposers === null) disposer();
       else disposers.add(disposer);
     },
@@ -818,13 +749,10 @@ function __ownerFrame({ nested = true } = {}) {
       if (disposers === null) return;
       const list = disposers;
       disposers = null;
-      // Detach from the parent's list FIRST: a child disposed before
-      // its parent must not leave a dead entry behind — render
-      // factories create one nested frame per patch, so a long-lived
-      // component would otherwise accumulate one dead closure per
-      // patch, unbounded. When the PARENT
-      // is mid-disposal the remove is a no-op (its list is already
-      // detached into the disposal snapshot).
+      // First, so a child disposed before its parent leaves no dead entry:
+      // render factories create one nested frame per patch, which would
+      // otherwise accumulate unbounded. A no-op when the parent is
+      // mid-disposal (its list is already detached into the snapshot).
       if (detach !== null) {
         const d = detach;
         detach = null;
@@ -843,12 +771,9 @@ function __ownerFrame({ nested = true } = {}) {
   return frame;
 }
 
-// Push/pop is TOKEN-validated: a blind restore would let a mismatched
-// pop (an inner push never popped, a token popped twice) silently
-// leave the wrong frame current, orphaning every effect created after
-// it — the failure the seam exists to prevent. The token pairs the
-// pushed frame with the displaced one; popping verifies the pushed
-// frame is still current and rejects loudly otherwise.
+// Token-validated: a blind restore would let a mismatched pop (an inner
+// push never popped, a token popped twice) silently leave the wrong frame
+// current, orphaning every effect created after it.
 function __pushOwner(frame) {
   const token = { frame, prev: __currentOwner };
   __currentOwner = frame;
@@ -868,12 +793,8 @@ function __popOwner(token) {
   __currentOwner = token.prev;
 }
 
-// The AbortSignal of the currently-running effect, or null outside an
-// effect (or where AbortController does not exist). For async-aware
-// effect bodies — capture the signal BEFORE any await so it stays
-// valid for the duration of the body; on effect re-run or dispose the
-// signal aborts, the fetch rejects with AbortError, and the body
-// unwinds.
+// Null outside an effect (or without AbortController). Capture the
+// signal before any await: afterwards the current effect is gone.
 function getEffectSignal() {
   return __currentEffect ? __currentEffect.signal : null;
 }
@@ -882,14 +803,11 @@ function __readonly(value) {
   return Object.freeze({ value });
 }
 
-// Compare-and-clear a template ref cell on element detach. The
-// NON-tracking read() means clearing never subscribes the teardown
-// path to the cell, and the cell nulls only while it still holds THIS
-// element — a keyed move or a re-render that already pointed the cell
-// elsewhere is not clobbered. Writing null notifies subscribers (an
-// effect reading the ref re-runs when the element disappears);
-// callers wrap teardown in __batch where parent subscribers may be
-// live. Consumers are render factories (render emission).
+// The non-tracking read() keeps teardown from subscribing to the cell,
+// and the cell nulls only while it still holds THIS element, so a keyed
+// move that already pointed it elsewhere is not clobbered. Writing null
+// notifies subscribers; callers wrap teardown in __batch where parent
+// subscribers may be live.
 function __detachRef(cell, el) {
   if (cell && typeof cell.read === 'function' && cell.read() === el) cell.value = null;
 }

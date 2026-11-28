@@ -1,30 +1,20 @@
-// The stdlib runtime (shared helpers) — the small set of
-// helpers every Rip program can reference without an import: p, pp,
-// pj, pr, kind, sleep, rand, zip, assert, abort, raise, todo, warn,
-// noop, exit. One architectural choice: instead of prepending
-// `globalThis.*` assignments to EVERY emitted
-// file; this compiler delivers this module DEMAND-DRIVEN through RUNTIME_TABLE
-// (a program that references no stdlib name carries zero
-// stdlib bytes, and the names bind as module-scope consts, never
-// globals). A user binding that shadows a helper name suppresses its
-// delivery (the `bound` filter), exactly like the other runtimes.
+// Helpers every Rip program can reference without an import. Delivery is
+// demand-driven through RUNTIME_TABLE: a program naming no helper carries
+// none, and a user binding that shadows a helper name suppresses it.
 //
-// `pr` is the Rip-syntax debug printer: values with a faithful
-// Rip-literal form print as Rip source; everything else falls back to
-// console.dir so a debug session never crashes on whatever it's
-// handed (the rule — the strict, throwing serializer is the separate
-// importable `stringify`, deliberately NOT a stdlib global).
+// `pr` falls back to console.dir for values with no Rip-literal form, so
+// a debug session never crashes on what it is handed. The strict,
+// throwing serializer is the importable `stringify`, deliberately not a
+// stdlib global.
 
-// abort/exit end the PROCESS where one exists; in a browser there is
-// no process to end, so both throw with their own names instead of a
+// With no process (a browser) abort/exit throw instead of raising a
 // bare ReferenceError.
 const abort = (msg) => { if (msg) console.error(msg); if (typeof process !== 'undefined') process.exit(1); throw new Error(msg || 'abort'); };
 const assert = (v, msg) => { if (!v) throw new Error(msg || 'Assertion failed'); };
 const exit = (code) => { if (typeof process !== 'undefined') process.exit(code || 0); throw new Error(`exit(${code || 0}) outside a process`); };
 const kind = (v) => v != null ? (v.constructor?.name || Object.prototype.toString.call(v).slice(8, -1)).toLowerCase() : String(v);
 const noop = () => {};
-// Call through the live console — a captured `console.log` alias would
-// ignore later stubs (battery quieting, user overrides).
+// Reads `console` at call time: a captured alias would ignore later stubs.
 const p = (...args) => console.log(...args);
 const pp = (v) => { console.dir(v, { depth: null, colors: true }); return v; };
 const pj = (v) => { console.log(JSON.stringify(v, null, 2)); return v; };
@@ -53,8 +43,7 @@ const pr = (() => {
     }
     return null;
   };
-  // One entry per line, indented a level past the brackets; null when
-  // an entry has no literal form.
+  // null when any entry has no literal form.
   const block = (open, parts, close, d) => {
     if (parts.some((x) => x === null)) return null;
     const pad = '  '.repeat(d + 1);
@@ -68,12 +57,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const todo = (msg) => { throw new Error(msg || 'Not implemented'); };
 const warn = (...args) => console.warn(...args);
 const zip = (...a) => a[0].map((_, i) => a.map((b) => b[i]));
-// The match operator's receiver coercion: anything reasonable becomes
-// a string to match against, and matching is EXACTLY JavaScript's —
-// always a string, never a null, never a throw. RULED (2026-08-03):
-// multi-line semantics are the regex's own business (`^`/`$` cross
-// lines only under /m, as everywhere in JS). Decoded file bytes and
-// every other multi-line receiver follow that same rule.
+// The match operator's receiver coercion: always a string, never a throw.
 const toMatchable = (v) => {
   if (typeof v === 'string') return v;
   if (v == null) return '';

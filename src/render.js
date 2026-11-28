@@ -25,19 +25,16 @@
 // open its block as they open any arrow's, and finishLayout retags it
 // CHILDREN for the parser.
 //
-// Runs BEFORE implicitBlocks (so every INDENT it sees is a real
-// scanner block, never a synthesized single-liner wrapper) and before
-// implicitObjects/implicitCalls (the injected CALL_START tokens
-// participate in those passes like user-written ones). One walk
-// building a fresh array: insertions append to it, while retags and
-// token joins rewrite the input only AHEAD of the cursor. An accepted
-// bound (the same one tagPostfixConditionals carries): the tag-context
-// probes (startsWithTag / explicitDepthAt /
-// isClsxCallEnd) each scan back to the current LINE/BLOCK boundary, so
-// the pass is O(line length) per probing token — quadratic only on a
-// single line packed with directive/nesting triggers (valid input),
-// linear for every program with normal lines. The extended-tier scaling
-// gate holds the line-count dimension linear.
+// Runs BEFORE implicitBlocks (so every INDENT it sees is a real scanner
+// block, never a synthesized single-liner wrapper) and before
+// implicitObjects/implicitCalls (the injected CALL_START tokens take part
+// in those passes like user-written ones). One walk builds a fresh array:
+// insertions append to it, while retags and token joins rewrite the input
+// only AHEAD of the cursor. The tag-context probes (startsWithTag /
+// explicitDepthAt / isClsxCallEnd) scan back to the current LINE/BLOCK
+// boundary, so the pass is O(line length) per probing token: quadratic only
+// on a single line packed with directive/nesting triggers. The
+// extended-tier scaling gate holds the line-count dimension linear.
 //
 // A listener has one spelling, `@event: handler`: a bare `@event` and
 // the event-modifier spelling (`@click.prevent: h`) reject, positioned,
