@@ -614,12 +614,12 @@ function harborAdapter(opts = {}) {
   // collection (its deadline, its idle TTL), never leaks anything.
   // `ms` is the deadline; a hung harbor must not wedge a caller's
   // finally block. 0 means no clock.
-  const bestEffortDelete = async (path, ms) => {
+  const bestEffortDelete = async (pathOf, ms) => {
     try {
       const ctrl = new AbortController();
       const timer = ms > 0 ? setTimeout(() => ctrl.abort(), ms) : null;
       try {
-        await abortable(ctrl.signal, fetchFn(`${base}${path}`, { method: 'DELETE', headers: headers(), signal: ctrl.signal }));
+        await abortable(ctrl.signal, fetchFn(`${base}${pathOf()}`, { method: 'DELETE', headers: headers(), signal: ctrl.signal }));
       } finally {
         if (timer != null) clearTimeout(timer);
       }
@@ -632,7 +632,7 @@ function harborAdapter(opts = {}) {
   // failure now. Cancelling a statement that already finished is
   // `{"cancelled":false}`, not an error, so a late cancel costs nothing.
   const stopStatement = async (queryId) => {
-    if (queryId != null) await bestEffortDelete(`/sql/queries/${encodeURIComponent(queryId)}`, CANCEL_TIMEOUT_MS);
+    if (queryId != null) await bestEffortDelete(() => `/sql/queries/${encodeURIComponent(queryId)}`, CANCEL_TIMEOUT_MS);
   };
 
   const request = async (method, path, body, sql = null, signal = null, timeoutOverride) => {
@@ -823,7 +823,7 @@ function harborAdapter(opts = {}) {
       params?.length ? { sql, params: encodeParams(params), sessionId } : { sql, sessionId },
       sql, opts?.signal, opts?.timeoutMs), sql);
     // The same deadline applies as to any statement of the session.
-    const drop = () => bestEffortDelete(`/sql/sessions/${sessionId}`, timeoutMs);
+    const drop = () => bestEffortDelete(() => `/sql/sessions/${sessionId}`, timeoutMs);
     // A failed BEGIN would otherwise orphan the freshly-created session
     // with no handle for the caller to clean up — drop it here.
     try {

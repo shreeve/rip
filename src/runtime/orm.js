@@ -837,7 +837,7 @@ function finishModelNorm(def, norm) {
     const fieldColumn = columnOf.get(norm.primaryKey);
     if (primaryKey?.column !== undefined && primaryKey.column !== fieldColumn) {
       throw modelError(def, norm.primaryKey, 'primary',
-        "@primary names column '" + primaryKey.column + "' but field '" + norm.primaryKey +
+        "@primaryKey names column '" + primaryKey.column + "' but field '" + norm.primaryKey +
         "' reads column '" + fieldColumn + "' — state the column once, on the field");
     }
     norm.primaryKeyColumn = fieldColumn;
@@ -2420,7 +2420,8 @@ async function save(def, inst) {
       if (affirmedRowCount(res) === 0) {
         inst.savedChanges = priorChanges;
         if (tsBumped) inst.updatedAt = priorUpdatedAt;
-        assertLanded(def, inst, res, 'save()', identity);
+        inst._persisted = false;
+        throw staleRowError(def, 'save()', norm.primaryKey, identity);
       }
       inst._snapshot = nextSnap;
       for (const [name, version] of dirtyVersions) {
@@ -2925,7 +2926,14 @@ SchemaDef.prototype.findMany = async function (ids) {
 
 // The builder's chain starters are model statics too — a chain may
 // begin at any of them (`Post.order(…).limit(2).all()`).
-for (const starter of ['where', 'includes', 'withDeleted', 'onlyDeleted', 'unscoped', 'all', 'first', 'count', 'order', 'limit', 'offset']) {
+// Each keeps the declared arity of the builder method it starts.
+for (const starter of ['where', 'order', 'limit', 'offset']) {
+  SchemaDef.prototype[starter] = function (first, ...rest) {
+    this._assertModel(starter);
+    return new SchemaQuery(this)[starter](first, ...rest);
+  };
+}
+for (const starter of ['includes', 'withDeleted', 'onlyDeleted', 'unscoped', 'all', 'first', 'count']) {
   SchemaDef.prototype[starter] = function (...args) {
     this._assertModel(starter);
     return new SchemaQuery(this)[starter](...args);
@@ -3301,8 +3309,10 @@ SchemaDef.prototype._getClass = function () {
     }
   } })[name];
 
-  const method = (name, value) => Object.defineProperty(klass.prototype, name, {
-    enumerable: false, configurable: true, writable: true, value,
+  // Each function reads as `value` in `.name` and stack frames.
+  const method = (name, fn) => Object.defineProperty(klass.prototype, name, {
+    enumerable: false, configurable: true, writable: true,
+    value: Object.defineProperty(fn, 'name', { value: 'value' }),
   });
 
   // Relation accessors: async, per-instance memoized (eager loading

@@ -391,14 +391,6 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push('}');
   };
 
-  // A typed reactive declaration declares its CONTAINER: the module's
-  // export surface is the container object the lowering binds
-  // (imported reactive names never auto-unwrap — the cross-module
-  // contract), so the annotation types the `.value` slot, and the
-  // container carries the `read(): T` structural brand (the runtime's
-  // detection predicate — src/ts/components.js has the doctrine).
-  // A computed's container is read-only from the outside; both bind
-  // `const`.
   // A four-slot declaration node whose head AND recorded semantic kind
   // are one of `heads`.
   const declIs = (x, ...heads) => {
@@ -407,6 +399,14 @@ export function emitDeclarations({ sexpr, stores, source }) {
     return heads.includes(id !== null ? stores.node(id)?.semanticKind : null);
   };
 
+  // A typed reactive declaration declares its CONTAINER: the module's
+  // export surface is the container object the lowering binds
+  // (imported reactive names never auto-unwrap — the cross-module
+  // contract), so the annotation types the `.value` slot, and the
+  // container carries the `read(): T` structural brand (the runtime's
+  // detection predicate — src/ts/components.js has the doctrine).
+  // A computed's container is read-only from the outside; both bind
+  // `const`.
   const reactiveDecl = (node, exported) => {
     const name = wordOf(node[2]);
     if (name === undefined) return;
@@ -458,11 +458,6 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${annotation};`);
   };
 
-  // A typed readonly declaration (`x: T =! e`) declares a plain
-  // const of the annotated type — `declare const` already makes a
-  // consumer reassignment a TS error, so no container or wrapper
-  // exists to surface (the effect-handle shape, not the reactive
-  // `{ value: T }` one).
   // ── module edges ─────────────────────────────────────────────────
   // The declaration artifact must describe the SAME module surface as
   // the emitted JavaScript: imports whose names the declarations
