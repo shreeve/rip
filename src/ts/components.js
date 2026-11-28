@@ -1,33 +1,40 @@
-// The component type story, shared by the TS face (src/emit/face.js)
-// and declaration emission (src/ts/dts.js). Both render from the same
-// recorded member model and side-table spans, never from generated
-// code, so the two artifacts cannot drift.
+// The component TYPE story — one walker and one set of
+// renderers shared by the two typed artifacts: the TS-face emission
+// (src/emit/face.js — TS-only member declares, the constructor's props
+// surface, the companion interface) and declaration emission
+// (src/ts/dts.js — the component's .d.ts shape). Both render from the
+// SAME recorded data: the member model read off the component node's
+// statements, annotation/optionalMarker spans from the side tables
+// (side-band roles), never re-derived from generated code.
 //
-// Conventions:
-//   - a reactive member (state, prop) types its CONTAINER
-//     (`{ value: T }`; a computed's is `{ readonly value: T }`);
-//     readonly/plain members and accept handles type the raw value.
+// The type conventions (settled):
+//   - a reactive member (state, prop) types its CONTAINER —
+//     `{ value: T }`, the reactive convention; a computed's
+//     container is `{ readonly value: T }`; readonly/plain members
+//     and accept handles type the raw value.
 //   - an unannotated member types from its initializer where the form
 //     table can spell one (`false` → boolean, a module name → its
 //     `typeof`), on the instance and props surfaces alike; anything
 //     else types `{ value: any }` / `any`.
 //   - the PROPS surface: a prop accepts a snapshot OR a container
-//     (`T | { value: T }`, the #135 sharing contract), with a
-//     `__bind_x__` slot for the `<=>` channel; `@x: T` (annotated, no
-//     marker, no default) is REQUIRED, passable as the plain slot or the
-//     bind slot (a per-prop union arm); everything else is optional, and
-//     `@x?: T` renders `x?: T | …`.
-//   - `extends <tag>`: the props surface gains the tag's attribute names
-//     (src/dom.js, the #125 table) and the data-/aria- template index
-//     signatures (undeclared rest props ride the templates), so a
-//     misspelled DECLARED prop draws the excess-property did-you-mean
-//     instead of falling through a catch-all; excess-property checking
-//     stays ON for non-extends components (the #131 fix's editor twin).
+//     (`T | { value: T }` — the #135 sharing contract admits both),
+//     with a `__bind_x__` slot for the `<=>` channel; `@x: T`
+//     (annotated, no marker, no default) is REQUIRED — passable as
+//     the plain slot or the bind slot (a per-prop union arm);
+//     everything else is optional; `@x?: T` renders `x?: T | …`.
+//   - `extends <tag>`: the props surface gains the tag's attribute
+//     names (src/dom.js — spec-derived data, the #125 table)
+//     and the data-/aria- template index signatures (undeclared rest
+//     props ride the templates — a misspelled DECLARED prop draws the
+//     excess-property did-you-mean instead of falling through a
+//     catch-all; excess-property checking stays ON for non-extends
+//     components — the #131 fix's editor twin).
 //
-// Renderers produce SEGMENT lists ({ text } | { text, node, role }):
-// the face marks each named piece under its store row (the MappingBuilder
-// mark protocol decides exact vs cover), dts joins the same segments as
-// plain text.
+// Renderers produce SEGMENT lists ({ text } | { text, node, role })
+// so the face can mark each named piece under its recorded store row
+// (the MappingBuilder mark protocol decides exact vs cover) while dts
+// joins the same segments as plain text — one assembly, two
+// consumers, no drift.
 
 import { isIdentifierName } from '../ident.js';
 import { tidyType, roleTypeText, splitTopLevel, renderParams, optionalReader } from './types.js';
@@ -38,6 +45,18 @@ import { isBlock, isFunc, thisField, memberTarget, containsAwait, containsYield 
 import { CAMEL, CLASS_TYPE, STYLE_TYPE, CSS_PROPERTIES_TEXT, hostText } from './dom-types.js';
 import { COMPONENT_HOOKS } from '../emit/names.js';
 
+// ── the walker ───────────────────────────────────────────────────────
+// Reads a VALID component node (JS emission has already accepted it —
+// every rejection class fires before any type story renders) into the
+// member list the renderers consume. Statements that carry no type
+// story (render, effects) skip; anything unrecognized skips rather
+// than guessing (the JS emission is the rejection authority).
+// `behavior` names the face's per-component behavior object, or is
+// null on the road that has none (dts). Every member carries it, so
+// the segment assembly can read a computed's type through the body.
+// `spellable`, when given, decides which module names a `typeof`
+// spelling may root at — the declaration road passes the names its own
+// file binds; a refused root types the member `any`.
 // A render item's head: a tag word (selector included), a component
 // path, or the tag under a `.( … )` dynamic class.
 const headOf = (n) => {
@@ -49,16 +68,19 @@ const headOf = (n) => {
   return null;
 };
 const tagOf = (head) => head === null ? null : head.split(/[#.]/)[0];
-// The host line: the first class-scope element of the tag (or construction
-// of the component) in the render — the emitter's own binding rule; a
-// branch or loop body never binds.
+// The host line: the first class-scope element of the tag, or
+// construction of the component, in the render — the emitter's own
+// binding rule; a branch or loop body never binds. Null when the render
+// has none (the JS emission has already refused that).
 function hostLine(stmts, host, isComponent) {
   if (host === null) return null;
   const render = stmts.find((st) => isNode(st) && st[0] === 'render');
   if (!render || !isBlock(render[2])) return null;
-  // A construct (if/for/switch) is not descended.
+  // Class scope: the render's statements, and the bodies of elements
+  // on the way down; a construct (if/for/switch) is not descended.
   const walk = (items) => {
     for (const item of items) {
+      // A bare member path is its own head; a call's head is its callee.
       // A bare tag word is a line with nothing on it.
       const call = isPlainCall(item);
       const word = wordOf(item) !== undefined;
@@ -80,6 +102,7 @@ function hostLine(stmts, host, isComponent) {
 // The pairs a host line spells: on the line or in its body.
 const linePairs = (line) => {
   const pairs = [];
+  // Every pair with a word key; a spread has none.
   const take = (obj) => {
     for (const pair of obj.slice(2)) {
       if (pair.length !== 4 || wordOf(pair[2]) === undefined) continue;
@@ -153,15 +176,11 @@ const unionNeedsGroup = (text) => {
   return false;
 };
 
-// Reads a VALID component node (JS emission has already rejected anything
-// else) into the member list the renderers consume; unrecognized
-// statements skip, since JS emission is the rejection authority.
-// `behavior` names the face's per-component behavior object, null on the
-// dts road. `spellable`, when given, decides which module names a
-// `typeof` spelling may root at; a refused root types the member `any`.
 export function componentTypeInfo(stores, source, node, behavior = null, { spellable = null } = {}) {
   const [, , parent, body] = node;
-  // A component's name is capitalized and no tag's is.
+  // The host: a tag, or a component the render constructs (JS emission
+  // has already refused anything else; a component's name is capitalized
+  // and no tag's is).
   const parentWord = wordOf(parent);
   const extendsComponent = parentWord !== undefined && /^[A-Z]/.test(parentWord) ? parentWord : componentPathText(parent);
   const extendsTag = parentWord !== undefined && extendsComponent === null ? parentWord : null;
@@ -178,6 +197,9 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
     const id = isStruct(n) ? stores.idOf(n) : null;
     return id !== null && stores.role(id, role) !== null;
   };
+  // The name's mark coordinates: a bare target re-marks the owning
+  // statement's `target` role; an `@name` target re-marks the member
+  // node's `property` role.
   const nameMark = (stmt, t) =>
     wordOf(t) !== undefined ? { nameNode: stmt, nameRole: 'target' } : { nameNode: t, nameRole: 'property' };
 
@@ -212,7 +234,8 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
       return;
     }
     if (!isStruct(stmt)) return;
-    // `@x?`: the `?` glyph is the operator literal, span-less.
+    // `@x?` — the optional bare prop (an existence node over the
+    // member; the `?` glyph is the operator literal, span-less).
     if (stmt[0] === '?' && stmt.length === 3) {
       const t = memberTarget(stmt[2]);
       if (t === null || !t.isPublic) return;
@@ -223,7 +246,8 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
       });
       return;
     }
-    // `@x: T` / `@x?: T`
+    // `@x: T` / `@x?: T` — the typed prop (a typed-var wrapper; the
+    // optionalMarker role carries the `?` span side-band).
     if (stmt[0] === 'typed-var' && stmt.length === 4) {
       const t = memberTarget(stmt[2]);
       if (t === null || !t.isPublic) return;
@@ -235,7 +259,7 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
       });
       return;
     }
-    // `@x`: the bare required prop.
+    // `@x` — the bare required prop.
     const field = thisField(stmt);
     if (field !== null) {
       members.push({
@@ -245,6 +269,7 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
       });
       return;
     }
+    // Plain assigns: fields, methods, hooks.
     if (stmt[0] === '=' && stmt.length === 4) {
       const t = memberTarget(stmt[2]);
       if (t === null) return;
@@ -264,11 +289,14 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
         node: stmt, name: t.name, kind: 'plain', isPublic: t.isPublic,
         optional: false, hasDefault: true,
         annotation: roleText(stmt, 'annotation'),
+        // The stores' semanticKind decides component-ness (the emitter's
+        // own doctrine).
         isComponentValued: semantic(stmt[3]) === 'component',
         ...nameMark(stmt, stmt[2]),
       });
       return;
     }
+    // Colon-method groups (`save: (e) -> …`).
     if (stmt[0] === 'object') {
       for (const pair of stmt.slice(2)) {
         if (pair[0] !== ':' || pair[1].shorthand === true) continue;
@@ -286,14 +314,17 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
   };
 
   for (const stmt of stmts) classify(stmt);
-  // A member initializer rooted at a sibling cannot spell a module-scope typeof.
+  // Sibling-name set for the typeof-spelling guard (a member's
+  // initializer rooted at another member cannot spell module-scope
+  // typeof).
   const siblings = new Set(members.map((m) => m.name));
   for (const m of members) { m.siblings = siblings; m.behavior = behavior; m.spellable = spellable; }
   const restReads = restReadKeys(stmts);
   const line = hostLine(stmts, extendsTag ?? extendsComponent, extendsComponent !== null);
   const lineOwned = lineOwnedKeys(line, extendsComponent !== null, restReads);
-  // Only in automatic mode (no `@rest.style` read) can the surface subtract
-  // a literal line style from the caller's object.
+  // The line's style as the merge knows it: under either host, in
+  // automatic mode (no `@rest.style` read), a literal the surface can
+  // subtract from the caller's object. Null otherwise.
   const lineStyle = (extendsTag ?? extendsComponent) !== null && !restReads.has('style') ? lineStyleLiteral(line) : null;
   return {
     extendsTag,
@@ -303,48 +334,68 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
     behavior,
     members,
     roleText,
-    // Both signature emitters render through instanceTypeLines(), so a
-    // dropped `?` is dropped identically in the face and the .d.ts: no
-    // face/dts diff and no tsc gate can see it, yet a legal call draws a
-    // spurious TS2554. Read the role; never assume.
+    // The shared optionality reader, carried on `info` because BOTH
+    // signature emitters render a component's instance type through
+    // the same instanceTypeLines() — so a dropped `?` here is dropped
+    // in the face AND the .d.ts identically. They agree, and are both
+    // wrong: the face's own method body keeps `note?` while the
+    // instance type it declares says `note` is required, so a legal
+    // call draws a spurious TS2554. Agreeing outputs mean no
+    // face/dts diff can see it, and both are valid TS, so no tsc gate
+    // can either. Read the role; never assume.
     isOptionalParam: optionalReader(stores),
     awaits: (body) => containsAwait(body, stores),
   };
 }
 
 // ── segment assembly ─────────────────────────────────────────────────
-// mark() no-ops where a role has no store row (the span-less optional glyphs).
+// A segment is { text } or { text, node, role }; the face marks the
+// named pieces (mark() no-ops where the role has no store row — the
+// span-less optional glyphs), dts joins the text.
 export const segmentsText = (segs) => segs.map((s) => s.text).join('');
 
-// The runtime slot is a `__state` container.
+// Is a reactive-container member — its runtime slot is a `__state`
+// container ({ value: T; read(): T; touch(): void }).
 const containerish = (m) => m.kind === 'state' || m.kind === 'prop';
 
 // A WRITABLE container's notify seam: a nested write (`form.first <=> …`)
 // changes no container identity, so the bind notifies the root through
-// `touch`. A position picks the spelling matching how it got its container:
+// `touch`. The two spellings answer two different questions, and a
+// container position must pick the one that matches how it got its
+// container:
 //
-//   MINTED — a container `__state` made (a module reactive, `rest`, a
-//     component's own `:=` member) always has `touch`. Spelling it
-//     optional was measured: under `rip.strict` the guardless call draws
-//     TS2722.
+//   MINTED — the slot holds a container `__state` made (a module
+//     reactive, `rest`, a component's own `:=` member). It has `touch`,
+//     so the type says so outright and a consumer holding the container
+//     writes `count.touch()` with no guard. Spelling this optional was
+//     measured: under `rip.strict` the guardless call draws TS2722 on a
+//     notify that cannot be absent.
 //
-//   TAKEN — a slot that ACCEPTS a container from elsewhere (a prop, a
-//     bind channel). The sharing contract admits a caller-supplied
-//     `{ value, read }` with no `touch`, so the lowering emits
-//     `.touch?.()` and the type is optional.
+//   TAKEN — the slot ACCEPTS a container from somewhere else (a prop, a
+//     bind channel, and the prop's own instance type, since that is the
+//     accepted container). The sharing contract admits a caller-supplied
+//     `{ value, read }`, which the runtime treats as a container (the
+//     `read` predicate) but which has no `touch`, so its nested writes
+//     notify nothing. Optional is the honest spelling and is why the
+//     lowering emits `.touch?.()` rather than `.touch()`.
 //
-// Read-only containers (`~=`) have no `touch`. TAKEN is the default:
-// claiming a `touch` that is not there rejects containers the runtime
-// accepts, which is the louder failure.
+// Read-only containers (`~=`) have no `touch` at runtime and spell
+// neither. TAKEN is the default: claiming a `touch` that is not there
+// rejects containers the runtime accepts, which is the louder failure.
 export const MINTED = '; touch(): void';
 export const TAKEN = '; touch?(): void';
 
-// The bare parameter NAMES of a type-parameter list, for a generic
-// component's self-arguments (constraints stay on the declaring header).
-// Split at bracket depth zero: a constraint or default carries its own commas.
+// The bare parameter NAMES of a type-parameter list, for the self-arguments
+// a generic component's own surface applies (`mount(): Select<TOption>` —
+// constraints stay on the header that declares them). Split at bracket
+// DEPTH ZERO: a constraint or default carries its own commas
+// (`<T extends Record<string, number>>`), and a naive split renders a list
+// that does not parse, which is a worse failure than the unbound name it
+// was meant to fix.
 export const typeParamNames = (typeParams) => {
   if (!typeParams) return [];
   const names = splitTopLevel(typeParams.slice(1, -1), ',');
+  // A variance or const modifier precedes the name it governs.
   const MODIFIERS = new Set(['const', 'in', 'out']);
   return names.map((n) => {
     const words = n.trim().split(/\s+/).filter(Boolean);
@@ -353,38 +404,58 @@ export const typeParamNames = (typeParams) => {
   }).filter(Boolean);
 };
 
-// The same arity filled with `any`, where no parameter is in scope to name.
+// The same arity filled with `any` — for a surface that references the
+// component's own type where no parameter is in scope to name.
 export const anyArgsOf = (typeParams) => {
   const n = typeParamNames(typeParams).length;
   return n === 0 ? '' : `<${Array(n).fill('any').join(', ')}>`;
 };
 
+// The self-reference arguments for a generic surface — `<A, B>` — or ''.
 export const selfArgsOf = (typeParams) => {
   const names = typeParamNames(typeParams);
   return names.length === 0 ? '' : `<${names.join(', ')}>`;
 };
 
-// The structural brand `read(): T` is the runtime's own container predicate
-// (`typeof x.read === 'function'`, src/runtime/reactive.js), so the type
-// rejects a plain `{ value: 5 }` that the runtime would double-wrap. A
-// unique-symbol brand would need the ambient and inline-runtime symbols to
-// be the same type, which no spelling gives.
+// The container type carries the STRUCTURAL BRAND `read(): T` — the
+// runtime's own container-detection predicate (`typeof x.read ===
+// 'function'`, src/runtime/reactive.js), spelled into the type. A
+// plain object literal (`{ value: 5 }`) is NOT signal-shaped: the
+// runtime would DOUBLE-WRAP it (`__state({value: 5})` makes `.value`
+// the object), so the type must reject it — and with the predicate AS
+// the brand, anything the type accepts is exactly what the runtime
+// treats as a container. The brand is structural: a unique-symbol brand
+// would need the ambient-mode symbol and the inline-mode runtime's own
+// symbol to be the SAME type, which no spelling gives — `read` is
+// already on every real container's inferred type in every delivery.
 export const containerType = (t, ro = '', notify = TAKEN) =>
   `{ ${ro}value: ${t}; read(): ${t}${ro === '' ? notify : ''} }`;
 
-// What a caller may pass for an undeclared key: the value, or a container of
-// it. The key is optional, so the container may hold undefined too.
+// What a caller may pass for an undeclared key: the value, or a
+// container of it (the rest view reads it through). The key is optional,
+// so the container may hold undefined as the value may. `t` is spelled once.
 export const valueOrContainer = (t) => `(${t}) extends infer __V ? __V | ${containerType('__V | undefined')} : never`;
 
 // The rest view's container: readonly value WITH touch(). The runtime
-// holds this._rest by reference and _setRestProp mutates-then-touches it,
-// so a write to `value` would orphan it.
+// holds this._rest by reference and _setRestProp mutates-then-touches
+// that same object — a write to `value` would orphan it (every later
+// parent update lands on an object nobody reads), so the face refuses
+// the write while keeping the notify the runtime really performs.
 export const restContainerType = (t) => `{ readonly value: ${t}; read(): ${t}${MINTED} }`;
 
+// The member's INSTANCE type as segments (`declare name: …` bodies,
+// interface member lines). The annotated piece marks as `: T` — the
+// recorded span's own shape (a TYPE run spans colon→end), so the
+// builder's verbatim comparison can classify it EXACT. An optional
+// annotated member whose slot can actually be absent reads
+// `T | undefined` (widensToUndefined — the VOID SLOT); an optional
+// member whose default fills the slot stays `T`.
 // Syntactic literal inference for unannotated member initializers:
-// `loading := false` declares `{ value: boolean }`, what `let loading =
-// false` would infer. There is no checker in the emitter, so only
-// syntactically evident types spell; the rest keep `any`.
+// `loading := false` declares `{ value: boolean }` —
+// what `let loading = false` would infer, computed from the literal
+// alone (no checker in the emitter; the same widening rules as
+// declare-in-place: literals widen, `let` members stay mutable).
+// Non-evident initializers keep `any`.
 export const syntacticLiteralType = (v) => {
   const word = wordOf(v);
   if (word !== undefined) {
@@ -401,8 +472,9 @@ export const syntacticLiteralType = (v) => {
     const el = new Set(v.slice(2).map((el) => syntacticLiteralType(el)));
     return el.size === 1 && !el.has(null) ? `${[...el][0]}[]` : null;
   }
-  // Operator results whose type is fixed whatever the operands are
-  // (`clicks * 2` is number); `+` only when both sides agree.
+  // Operator results with syntactically-fixed types (the reactive
+  // faces lean on these: `clicks * 2` is number whatever clicks is;
+  // comparisons are boolean; `+` only when both sides agree).
   if (v.length === 4 && ['*', '/', '%', '**', '//', '%%', '-', '<<', '>>', '>>>', '&', '^', '|'].includes(h)) return 'number';
   if (v.length === 3 && (h === '-' || h === '+')) return syntacticLiteralType(v[2]) === 'number' ? 'number' : null;
   if (v.length === 4 && ['<', '>', '<=', '>=', '==', '!='].includes(h)) return 'boolean';
@@ -419,10 +491,12 @@ export const syntacticLiteralType = (v) => {
   return null;
 };
 
-// typeof spelling for initializers whose type is a NAME's: `store ~= cart`
-// declares `typeof cart`; `ref ~= X.new({})` declares
-// `InstanceType<typeof X>`. Only identifier chains and constructions of a
-// plain identifier spell, and only at a root `spellable` accepts.
+// typeof spelling for member initializers whose type is a NAME's:
+// `store ~= cart` declares `typeof cart` (the module binding's full
+// inferred type); `ref ~= X.new({})` declares `InstanceType<typeof X>`.
+// Only entity paths — plain identifiers, dotted identifier chains, and
+// constructions of a plain identifier — spell; anything else stays null,
+// and so does a path whose root name `spellable` refuses.
 const entityPath = (v) => {
   const word = wordOf(v);
   if (word !== undefined) {
@@ -447,11 +521,12 @@ const typeofSpelling = (v, spellable = null) => {
   return null;
 };
 
-// The TS-only record of what a component offers. EVERY component carries
-// it, empty included: the class road's `_`-prefixed index signature would
-// answer a missing record as `any`, and an accept naming a component that
-// offers nothing would type clean. A `__`-prefixed user name rejects at
-// parse, so the key can never be an author's.
+// The TS-only record of what a component offers, each name with the
+// container an accept takes. EVERY component carries it, empty included:
+// the class road's `_`-prefixed index signature would otherwise answer a
+// missing record as `any`, and an accept naming a component that offers
+// nothing would type clean. A `__`-prefixed user name rejects at parse,
+// so the key can never be an author's.
 export const OFFERS = '__offers';
 export const offersRecordText = (info) => {
   const rows = info.members.filter((m) => m.offered === true)
@@ -459,25 +534,30 @@ export const offersRecordText = (info) => {
   return rows.length === 0 ? '{}' : `{ ${rows.join('; ')} }`;
 };
 
-// Whether the face declares the member as the lowering's CONTAINER rather
-// than its value: only these have a container for a declaration hover to
-// see past. A member whose annotation spells the container shape by hand
-// meant it.
+// Does the face declare this member as the lowering's CONTAINER rather
+// than as its value? Only these have a container for a declaration
+// hover to see past — a `=!` or plain member's declared type IS its
+// value type (`declare readonly cap: number`), and a member whose
+// annotation happens to spell the container shape by hand meant it.
 export const declaresContainer = (m) =>
   containerish(m) || m.kind === 'computed' || m.kind === 'gate' || m.kind === 'accept';
 
-// Whether the member's face type reads through the lowering's behavior
-// object: the one member type spelled from a MINTED name, which the editor
-// cannot present in the author's vocabulary.
+// Does this member's face type read through the lowering's behavior
+// object? The projection below is the one member type spelled from a
+// MINTED name, which the editor cannot present in the author's
+// vocabulary — so the two places that care read one predicate.
 export const isBehaviorProjected = (m) =>
   m.kind === 'computed' && m.annotation == null && Boolean(m.behavior);
 
-// The FORM TABLE: the spellable type of a member (annotation, syntactic
-// literal, or module-scope `typeof`); null for a call, sibling-rooted read
-// or `this` chain.
+// The FORM TABLE: the spellable type of a member — the author's
+// annotation, a syntactic literal's type, or a module-scope `typeof`
+// for entity paths. Null when nothing is spellable (a call, a
+// sibling-rooted read, a `this` chain).
 export const formTableType = (m) => {
-  // The typeof resolves at MODULE scope, where a sibling-rooted
-  // initializer (`bad1 ~= store.itms`) has no `this.store`.
+  // The typeof spelling resolves at MODULE scope (the declare row sits
+  // on the class) — an initializer rooted at a SIBLING member
+  // (`bad1 ~= store.itms`) must not spell it (this.store is not in
+  // scope there); those members keep nothing.
   const rootOf = (v) => wordOf(v) ?? (isNode(v) && v[0] === '.' && v.length === 4 ? rootOf(v[2]) : null);
   const init = m.node.length === 4 ? m.node[3] : undefined;
   const siblingRooted = m.siblings !== undefined && init !== undefined && m.siblings.has(rootOf(init));
@@ -487,40 +567,52 @@ export const formTableType = (m) => {
       : null);
 };
 
-// A PRIVATE plain or `=!` member the form table cannot spell reads through
-// the behavior object too (`updateUser = createMutation(...)`; `any` would
-// bury the initializer's real type). The emitter captures the initializer
-// as a thunk under the same predicate. Public members stay out (the props
-// seam types them); a member-held component declaration is excluded by the
-// stores' semantic verdict (its class must not be re-lowered into a thunk).
+// A PRIVATE plain or `=!` member the form table cannot spell reads through the
+// behavior object too (`updateUser = createMutation(...)` — a call
+// spells nothing, and `any` buried the initializer's real type). The
+// emitter captures the initializer as a thunk under the same predicate,
+// so the two decisions cannot drift. Public members stay out (the
+// props seam types them), and a member-held component declaration is
+// excluded by the stores' SEMANTIC verdict, recorded at classify time
+// (its class must not be re-lowered into a thunk).
 export const plainBehaviorValued = (m) =>
   (m.kind === 'plain' || m.kind === 'readonly') && !m.isPublic && Boolean(m.behavior) &&
   formTableType(m) === null && m.isComponentValued !== true;
 
 // Private unannotated state the form table cannot spell takes the same
-// road: the thunk's return is the cell's value type.
+// road: `_init` seeds the cell from the initializer and nothing else, so
+// the thunk's return is the cell's value type.
 export const stateBehaviorValued = (m) =>
   m.kind === 'state' && !m.isPublic && Boolean(m.behavior) && formTableType(m) === null;
 
-// The VOID SLOT: `?:` reaches inside the container only where absence can
-// inhabit the slot: no default, or a default of `undefined`. An optional
-// member with a real default is optional to the CALLER only; inside it is
-// always `T`. The instance slot and the `<=>` bind seam consult this one
-// predicate, or a parent binding an equally-widened signal is rejected.
+// The VOID SLOT: `?:` reaches inside the container — but only where
+// absence can actually inhabit the slot. `x?: T` is `T | undefined` in
+// TypeScript's own reading, so an optional member with no default (a
+// prop the caller may omit) and one whose default IS `undefined`
+// (`x?: T := undefined` — the author managing absence as a value) carry
+// it on `value` and `read()`. An optional member with a real default is
+// optional to the CALLER only — the default fills the slot, so inside
+// it is always `T`, TypeScript's own optional-with-default semantics.
+// Every surface that spells the member's container consults this one
+// predicate — the instance slot and the `<=>` bind seam must agree, or
+// a parent binding an equally-widened signal is rejected at the prop.
 const widensToUndefined = (m) => {
   if (!m.optional) return false;
   if (!m.hasDefault) return true;
   return m.node.length === 4 && wordOf(m.node[3]) === 'undefined';
 };
 
-// The member's INSTANCE type as segments (`declare name: …` bodies,
-// interface member lines). The annotated piece marks as `: T`, the recorded
-// span's own shape, so the builder classifies it EXACT.
 const memberTypeSegments = (m, lead, info = null) => {
-  // An unannotated computed reads its type from the BODY through the
-  // behavior object (the form table reads only the initializer's shape, so
-  // `words.length` would type any); an annotation still wins. `m.behavior`
-  // is absent on the dts road, which has no module-local value to name.
+  // An unannotated computed reads its type from the BODY, through the
+  // face's behavior object (the emitter emits one per named component,
+  // carrying the same compiled bodies `_init` does). The form table
+  // below cannot do this: it reads the initializer's SHAPE, so `count
+  // * 2` types number and `words.length` types any. An author's own
+  // annotation still wins — it is a declaration, not a guess.
+  //
+  // `m.behavior` is absent on the dts road, which has no module-local
+  // value to name and keeps the form table (the schema-callable
+  // precedent: derivation reaches this checker, not consumers).
   if (isBehaviorProjected(m)) {
     const rt = `ReturnType<typeof ${m.behavior}.${m.name}>`;
     return [{ text: `${lead}{ readonly value: ${rt}; read(): ${rt} }` }];
@@ -533,11 +625,14 @@ const memberTypeSegments = (m, lead, info = null) => {
     ? [{ text: `: ${t}`, node: m.node, role: 'annotation' }]
     : [{ text: ': any' }];
   const vt = t ?? 'any';
-  // An accepted member must be one the provider OFFERS (offersRecordText);
-  // a member it merely has is a miss at mount. The provider is read as a
-  // VALUE, since an alias (`Drawer = Dialog`) has no type of its own name.
-  // It carries the span written after `from`: unmapped, a rename of the
-  // component would refuse.
+  // An accepted member is the provider's own OFFERED member, indexed
+  // through the record of what it offers (offersRecordText): a member the
+  // provider merely has is a miss at mount, so it must be one here. The
+  // provider is read as a VALUE: an alias of a component (`Drawer =
+  // Dialog`) is a provider the runtime honors, and it has no type of its
+  // own name to index. Its name is a reference like any other, so it
+  // carries the span the author wrote after `from`: unmapped, it would be
+  // a generated-only occurrence, and a rename of the component refuses.
   if (m.kind === 'accept') {
     if (m.provider === null) return [{ text: `${lead}any` }];
     return [
@@ -546,18 +641,21 @@ const memberTypeSegments = (m, lead, info = null) => {
       { text: `>['${OFFERS}']>['${m.name}']` },
     ];
   }
-  // The type renders twice (`value` and `read()`); both carry the span, or
-  // the unmarked one falls to the enclosing cover, the whole component in
-  // the companion interface.
+  // The container renders the member's type TWICE — once on `value`, once
+  // as `read()`'s return. Both spellings are the same annotation, so both
+  // carry its span: an unmarked one falls to whatever cover encloses the
+  // line, which in the companion interface is the whole component.
   const readBack = (pre, post, group = false) => (t !== null
     ? [{ text: `${pre}${group ? '(' : ''}` }, { text: vt, node: m.node, role: 'annotation' }, { text: `${group ? ')' : ''}${post}` }]
     : [{ text: `${pre}${vt}${post}` }]);
   if (containerish(m)) {
     const und = t !== null && widensToUndefined(m) ? ' | undefined' : '';
     const group = und !== '' && unionNeedsGroup(t);
-    // PUBLIC is the line, not the kind: a defaulted prop (`@step: number =
-    // 1`) has kind 'state' yet takes whatever container arrives on its bind
-    // channel.
+    // PUBLIC is the line, not the kind: a member the caller can reach
+    // takes whatever container arrives on its bind channel, and a
+    // defaulted prop (`@step: number = 1`) carries kind 'state' while
+    // `_init` still reads its props' `__bind_step__` first. A private member
+    // is minted here and nowhere else.
     const notify = m.isPublic ? TAKEN : MINTED;
     return [
       { text: `${lead}{ value` }, ...(group ? readBack(': ', '', true) : typed),
@@ -565,8 +663,11 @@ const memberTypeSegments = (m, lead, info = null) => {
     ];
   }
   if (m.kind === 'computed' || m.kind === 'gate') {
-    // An interface member has no inferred position, so the stash projection
-    // is written as a type node; the class declare road resolves the display.
+    // An unannotated gate with a discovered stash projects its type from
+    // the path it reads (stashProjection) — the member the author left
+    // bare infers instead of falling to `any`. This road writes the
+    // projection as a type node (an interface member has no inferred
+    // position to take); the class declare road resolves the display.
     if (m.kind === 'gate' && t === null) {
       const proj = stashProjection(m, info);
       if (proj !== null) {
@@ -575,7 +676,10 @@ const memberTypeSegments = (m, lead, info = null) => {
     }
     return [{ text: `${lead}{ readonly value` }, ...typed, ...readBack('; read(): ', ' }')];
   }
-  // Like a behavior computed; the class road's inferred field resolves the display.
+  // A thunked plain member projects like a behavior computed: the
+  // interface spells ReturnType over the minted name (a written node,
+  // correct for checking; the class road's inferred field is what
+  // resolves the display).
   if (plainBehaviorValued(m)) {
     return [{ text: `${lead}ReturnType<typeof ${m.behavior}.${m.name}>` }];
   }
@@ -583,26 +687,41 @@ const memberTypeSegments = (m, lead, info = null) => {
   return typed; // readonly / plain: the annotation IS `: T`
 };
 
-// One face `declare` line for a non-callable member (methods and hooks
-// are real class methods).
+// One face `declare` line for a non-callable member (methods and
+// hooks are REAL class methods — their annotations ride the shared
+// param/return machinery).
 export const memberDeclareSegments = (m, info = null) => {
   // An unannotated computed takes an INFERRED position rather than a
-  // `declare` carrying a type node: quickinfo echoes a written type node
-  // verbatim (measured against tsgo: `ReturnType<typeof f>` and an inlined
-  // conditional both print as spelled), while a declaration with no type
-  // node prints the RESOLVED type. The initializer reuses the behavior
-  // object, so it cannot drift from `_init`'s assignment, which remains the
-  // only one the shipped JS carries.
+  // `declare` carrying a type node. TypeScript's quickinfo echoes a
+  // written type node VERBATIM — measured against tsgo, both
+  // `ReturnType<typeof f>` and an inlined conditional print exactly as
+  // spelled, resolved neither time — so no projection can be written that
+  // does not read as machinery, and no server-side rewrite reaches past
+  // it. A declaration with no type node has nothing to echo, so
+  // TypeScript prints the RESOLVED type instead.
+  //
+  // The initializer reuses the behavior object the face already carries,
+  // which holds the same compiled body `_init` assigns, so nothing is
+  // computed twice and the two cannot drift. At a field initializer
+  // `this` is the class. TS-only: the region strips, and `_init`'s
+  // assignment remains the only one the shipped JS carries.
   if (isBehaviorProjected(m)) return [
     { text: m.name, node: m.nameNode, role: m.nameRole },
-    // `this as any` breaks a circularity: the behavior function declares
-    // `this: <Component>`, and the member being inferred is part of that
-    // type (measured: TS2345). The return type comes from the function's
-    // signature, so the cast costs nothing.
+    // `this as any` is not sloppiness — it breaks a real circularity. The
+    // behavior function declares `this: <Component>`, and the member being
+    // initialized is PART of that component's type, so checking the
+    // argument's assignability means resolving the class while this field
+    // is still being inferred (driven: TS2345, `'this' is not assignable to
+    // parameter of type 'Badge'`). The cast costs nothing that matters: the
+    // return type comes from the function's own signature, not from the
+    // argument, so the member still infers its resolved value type.
     { text: ` = __computed(() => ${m.behavior}.${m.name}.call(this as any));` },
   ];
-  // A thunked plain member takes the same inferred position, with the same
-  // `this as any` circularity break.
+  // A thunked plain member takes the same inferred position: the field
+  // calls the behavior thunk the emitter captured (emitPlainish), and
+  // the member infers the initializer's real type instead of the form
+  // table's `any`. `this as any` breaks the same circularity the
+  // computed branch documents.
   if (plainBehaviorValued(m)) return [
     ...(m.kind === 'readonly' ? [{ text: 'readonly ' }] : []),
     { text: m.name, node: m.nameNode, role: m.nameRole },
@@ -612,10 +731,14 @@ export const memberDeclareSegments = (m, info = null) => {
     { text: m.name, node: m.nameNode, role: m.nameRole },
     { text: ` = __state(${m.behavior}.${m.name}.call(this as any));` },
   ];
-  // A stash-projected gate never reaches here: the emitter emits its face
-  // twin (emitGateTwin) first, for the computed branch's reason.
+  // A stash-projected gate never reaches here: the emitter emits its
+  // face TWIN (emitGateTwin — the read the author wrote, through
+  // `__computed` and `!`) before consulting this table, for the same
+  // reason the computed branch above exists: an inferred position
+  // prints resolved where a written node echoes.
   return [
-    // `=!` is readonly so instance writes draw TS2540.
+    // A `=!` member is a CONST value: readonly on the declare, so
+    // instance writes draw TS2540.
     { text: m.kind === 'readonly' ? 'declare readonly ' : 'declare ' },
     { text: m.name, node: m.nameNode, role: m.nameRole },
     ...memberTypeSegments(m, ': ', info),
@@ -623,11 +746,14 @@ export const memberDeclareSegments = (m, info = null) => {
   ];
 };
 
-// The `=!` seam's this-cast type: a MUTABLE member with the declared type, so
-// `_init`'s one legitimate readonly write quiets TS2540 while the value
-// still checks.
+// The `=!` seam's this-cast type: one MUTABLE member carrying the
+// declared type the class states readonly. `_init` is the lowering's
+// constructor seam, so its one legitimate readonly write has to quiet
+// TS2540 — through a cast that keeps the member's type, so the value
+// still checks against it.
 export const readonlyCastType = (m) => `{ ${m.name}${segmentsText(memberTypeSegments(m, ': '))} }`;
 
+// Methods and hooks are real class methods; every other member is declared.
 export const isDeclarableMember = (m) => m.kind !== 'method' && m.kind !== 'hook';
 
 // ── the props surface ────────────────────────────────────────────────
@@ -636,48 +762,72 @@ export const publicProps = (info) =>
 
 const isRequiredProp = (m) => m.kind === 'prop' && m.annotation !== null && !m.optional;
 
-// Attribute names may carry hyphens.
+// A props-object key spelling (attribute names may carry hyphens).
 const keyText = (name) => (isIdentifierName(name) ? name : `'${name}'`);
 
-// `props` is optional unless a REQUIRED prop exists. Under a component host
-// it is required: the host may carry a required prop this surface cannot
-// see by name, and a child use always passes an object.
+// Every component takes `props` optionally unless a REQUIRED prop
+// exists (annotated `@x: T`, no marker, no default). Under a component
+// host the parameter is required: the host may carry a required prop
+// this surface cannot see by name, and a child use always passes an
+// object, so nothing is lost.
 export const propsParamOptional = (info) => info.extendsComponent === null && !publicProps(info).some(isRequiredProp);
 
-// The projection channel's type. The .d.ts road spells the union inline (a
-// declaration file owes its reader a self-contained type); the face names
-// it through the `__RipChildren` alias the editor scrubs to `Children`.
-// DOM names the face writes into the author's module go through globalThis:
-// a bare `Node` would resolve to the author's own.
+// The props object type as segments: every prop as an optional entry
+// with its `<=>` bind slot, `children` (+ the extends attribute
+// surface and its index signature), then one union arm per REQUIRED
+// prop making it non-optional — passable as the plain slot or the
+// container slot (the base keeps both keys optional so _init's
+// `x` / `__bind_x__` reads of its props parameter type on every arm).
+// The projection channel's type. The union is the runtime's admission
+// and is what the .d.ts road spells inline (a declaration file owes its
+// reader a self-contained type); the FACE road names it through the
+// `__RipChildren` alias the editor scrubs to `Children` — a name at the
+// hover, the union one hop behind it.
+// DOM type names the face writes into the author's module are spelled
+// through globalThis: the author may declare a `Node` of their own, and a
+// bare name would resolve to theirs.
 export const CHILDREN_UNION = 'globalThis.Node | string | number | boolean | null';
 const childrenType = (road) => (road === 'face' ? '__RipChildren' : CHILDREN_UNION);
 
 // The passthrough object an `extends` component admits beyond what it
-// declares: the props ctor spells it inline (less the keys declared props
-// own) and the `rest` view holds it. Each attribute types through the tag's
-// DOM interface via an extends-Record guard, falling back to boolean for a
-// boolean attribute and string otherwise when lib.dom has no property of
-// that name. One guard shape for every row lets the editor fold the
-// passthrough out of a signature by shape alone. An attribute has ONE
-// spelling; its camelCased DOM property (the shared CAMEL bridge) is only
-// where the value type is read from. There is no string index, so a
-// misspelled DECLARED prop still draws the did-you-mean.
+// declares — the same object on two surfaces: the props ctor spells it
+// inline (less the keys declared props own), and the `rest` view holds
+// it. Intrinsic attr typing: each attribute types through the tag's DOM
+// interface — `disabled?:` on a button is boolean, not any — via an
+// extends-Record guard whose fallback is what the attribute is when
+// lib.dom has no property of its name: boolean for a boolean attribute
+// (`itemscope`), a string for any other (microdata, `is`, one lib.dom
+// has not caught up with), as the plain line's road already reads
+// them. One guard shape for every row, so the editor folds the
+// passthrough out of a signature by that shape alone. An attribute answers to ONE spelling — its
+// own — and its camelCased DOM property name is where the VALUE type is
+// read from, never a second key: the shared CAMEL bridge, the same one
+// the intrinsic surfaces read. Undeclared rest props ride the
+// data-/aria- templates — the same admission those surfaces make. A
+// misspelled DECLARED prop must draw the excess-property did-you-mean
+// instead of falling through a catch-all, so there is no string index.
 export const REST_TEMPLATES = '[key: `data-${string}`]: any; [key: `aria-${string}`]: any';
 export function restPassthroughEntries(tag, road = 'dts') {
   const tagMap = `HTMLElementTagNameMap[${JSON.stringify(tag)}]`;
-  // A property reflecting an ELEMENT (`form`, `list`, the popover and command
-  // targets) holds an id string as the attribute, and lib.dom's
-  // HTMLFormElement carries an `any` index that would otherwise read as it.
+  // A property's type is the attribute's only when it is a primitive: a
+  // property that reflects an ELEMENT (`form`, `list`, the popover and
+  // command targets) reflects the id the attribute holds, which is a
+  // string — and lib.dom's HTMLFormElement carries an `any` index for
+  // its named controls that would otherwise read as the attribute's.
   const guarded = (prop, fallback) => `${tagMap} extends Record<'${prop}', infer T> ? (T extends string | number | boolean | null | undefined ? T : string) : ${fallback}`;
   const isHtmlTag = attributeNamesFor(tag).length > 0 && !/^(svg|path|circle|rect|line|g|text|defs|use)$/.test(tag);
   const out = [];
   const seen = new Set();
   const put = (key, t) => { if (!seen.has(key)) { seen.add(key); out.push([key, t]); } };
   for (const attr of attributeNamesFor(tag)) {
-    // `class` has no property of its name and the runtime applies it through
-    // __clsx, so both spellings admit the clsx vocabulary on the face; the
-    // alias is recursive and the declaration road ships no minted names, so a
-    // .d.ts keeps `any`. `style` is a string or object (dom-types.js).
+    // Two keys take the element roads' own types rather than the DOM guard.
+    // `class` has no property of its name (the property is `className`, no
+    // camel-casing of it) and the runtime applies it through __clsx, so both
+    // spellings admit the clsx vocabulary — on the face; the clsx alias is
+    // recursive and the declaration road ships no minted names, so a .d.ts
+    // keeps `any` there. `style` is a string or an object at runtime, and
+    // the object is the declaration vocabulary (dom-types.js): the face
+    // names its alias, the declaration road spells it inline.
     if (attr === 'class') {
       const t = road === 'face' ? CLASS_TYPE : 'any';
       put('class', t); put('className', t);
@@ -690,11 +840,28 @@ export function restPassthroughEntries(tag, road = 'dts') {
   }
   return out;
 }
-// The face names this through the per-tag `__RipRest_<tag>` alias (shown as
-// `Rest<tag>`); the shipped declarations spell it inline.
+// The `rest` view's value type, spelled whole: what the face names through
+// the per-tag `__RipRest_<tag>` alias (the editor shows it as `Rest<tag>`),
+// and what the shipped declarations spell inline.
 export const restPassthroughText = (tag, road = 'dts') =>
   `{ ${restPassthroughEntries(tag, road).map(([k, t]) => `${keyText(k)}?: ${t}`).join('; ')}; ${REST_TEMPLATES} }`;
 export const restAliasName = (tag) => `__RipRest_${tag.replace(/[^A-Za-z0-9_]/g, '_')}`;
+// The passthrough object under `extends <Component>`: the host's own
+// props surface less the keys this component declares, the projection
+// slot, which is this component's own, and every bind slot, since a
+// bind key never rides rest (the runtime refuses an unknown one) and a
+// declared prop's own twin is minted beside it. The host's surface is a
+// union when it carries a required prop (one arm per spelling), and
+// Omit over a union keeps only the common keys, so the omission
+// distributes through a conditional over an inferred parameter.
+// Spelled inline on both roads: the host name is the only reference,
+// and a declaration file resolves it through its own import or binding.
+// `class`, `className`, and `style` merge with what the line passes, so
+// the line setting one keeps it on the surface. A literal line style
+// takes its keys off the caller's object and admits no string, spelled
+// as the tag surface spells it; the host's own line keys stay the
+// host's to refuse at its write. A literal string on the line admits no
+// caller style at all.
 // The element a component inherits through `extends`, as a record:
 // `{ el: <the tag's interface> }`, the host component's own record for
 // a component that extends a component, and `{}` for one with no host.
@@ -702,20 +869,15 @@ export const restAliasName = (tag) => `__RipRest_${tag.replace(/[^A-Za-z0-9_]/g,
 // handler's `target`, so a listener on a hostless component is a miss
 // in `{}`.
 export const HOST = '__host';
+// The type of the host the render binds: `{ el: <tag element> }` under
+// `extends <tag>`, the host component's instance `HOST` slot under
+// `extends <Component>`, else `{}`.
 export const hostTypeText = (info) => {
   if (info.extendsTag !== null) return `{ el: ${hostText(info.extendsTag, SVG_ONLY_TAGS.has(info.extendsTag))} }`;
   if (info.extendsComponent !== null) return `InstanceType<typeof ${info.extendsComponent}>['${HOST}']`;
   return '{}';
 };
 
-// The passthrough object under `extends <Component>`: the host's props
-// surface less the keys this component declares, the projection slot, and
-// every bind slot (a bind key never rides rest). The host's surface is a
-// union when it has a required prop, and Omit over a union keeps only the
-// common keys, so the omission distributes through a conditional. Spelled
-// inline on both roads. `class`, `className` and `style` merge with what the
-// line passes, so the line setting one keeps it on the surface; a literal
-// line style takes its keys off the caller's object and admits no string.
 export const restOfComponentText = (info) => {
   const own = new Set(['children', ...(info.lineOwned ?? [])]);
   for (const m of publicProps(info)) own.add(m.name);
@@ -730,20 +892,19 @@ export const restOfComponentText = (info) => {
   const keys = [...[...own].map((k) => `'${k}'`), '`__bind_${string}__`'].join(' | ');
   return `(NonNullable<ConstructorParameters<typeof ${info.extendsComponent}>[0]> extends infer __P ? (__P extends unknown ? Omit<__P, ${keys}> : never) : never)${style}`;
 };
-// The rest VIEW reads each held container's value; the raw `_rest` map keeps
-// the containers the caller passed.
+// What the rest VIEW holds: the passthrough props with each container
+// read through, as the runtime's view reads a held container's value.
+// The raw map behind it (`_rest`) keeps the containers the caller passed.
 export const restViewOfComponentText = (info) =>
   `{ [K in keyof (${restOfComponentText(info)})]: (${restOfComponentText(info)})[K] extends infer __V ? (__V extends { read(): infer __R } ? __R : __V) : never }`;
-// Every DOM-lib global the minted declaration text can spell. A declaration
-// naming one carries its own `dom` lib reference (src/ts/dts.js); a new DOM
-// global in the minted text must join this list, or only a consumer's
-// TS2304 will show it.
+// Every DOM-lib global the minted declaration text can spell: `Node`
+// in the children union, the tag map under `extends`. A declaration
+// file naming one carries its own `dom` lib reference (src/ts/dts.js),
+// so a consumer compiled with the language lib alone still resolves
+// every name the file uses; a new DOM global in the minted text joins
+// this list or the consumer's TS2304 is the only gate that sees it.
 export const DOM_LIB_GLOBALS = ['Node', 'HTMLElementTagNameMap', 'SVGElementTagNameMap', 'CSSStyleProperties', 'CSSStyleDeclarationBase'];
 
-// The props object type: every prop as an optional entry with its `<=>`
-// bind slot, `children`, the extends attribute surface, then one union arm
-// per REQUIRED prop making it non-optional. The base keeps both keys
-// optional so `_init`'s `x` / `__bind_x__` reads type on every arm.
 export function propsTypeSegments(info, { road = 'dts' } = {}) {
   const props = publicProps(info);
   const segs = [{ text: '{ ' }];
@@ -764,7 +925,8 @@ export function propsTypeSegments(info, { road = 'dts' } = {}) {
     const group = t !== null && unionNeedsGroup(t);
     const grouped = group ? `(${t})` : t;
     const wide = t !== null && widensToUndefined(m) ? `${grouped} | undefined` : t;
-    // A container arm follows the type, so a function type groups here.
+    // On the props surface a container arm follows the type, so a
+    // function type groups there and only there.
     const typed = m.annotation !== null
       ? { text: `: ${t}`, node: m.node, role: 'annotation' }
       : { text: `: ${t}` };
@@ -778,19 +940,25 @@ export function propsTypeSegments(info, { road = 'dts' } = {}) {
       segs.push({ text: `; __bind_${m.name}__?: ${containerType(wide ?? 'any')}` });
     }
   }
-  // A declared `children` member already carries the key above, and a
-  // duplicate is TS2300 (instanceTypeLines suppresses it the same way).
+  // The projection channel — UNLESS the component declares a member
+  // named `children` of its own (legal: `children` is ONE prop, the
+  // extends record; a declared prop's entry above already carries the
+  // name, and a duplicate key is TS2300 on every artifact (the
+  // same member-wide suppression instanceTypeLines carries).
   if (!info.members.some((m) => m.name === 'children')) {
     sep();
     segs.push({ text: `children?: ${childrenType(road)}` });
   }
   used.add('children');
   if (info.extendsTag !== null) {
+    // The passthrough object (restPassthroughEntries), less any key a
+    // declared prop already owns.
     for (const [key, t] of restPassthroughEntries(info.extendsTag, road)) {
       if (used.has(key)) continue;
-      // `class`, `className` and `style` merge with the line's. A literal line
-      // style takes its keys off the caller's object (a shared key is
-      // refused) and admits no string, which merges by no key; a literal
+      // `class`, `className`, and `style` merge with the line's, so the
+      // line setting one never leaves it out. A literal line style takes
+      // its keys off the caller's object, since a shared key is refused,
+      // and admits no string, since a string merges by no key; a literal
       // string on the line admits no caller style at all.
       const merges = key === 'class' || key === 'className' || key === 'style';
       if (!merges && info.lineOwned?.has(key)) continue;
@@ -802,7 +970,8 @@ export function propsTypeSegments(info, { road = 'dts' } = {}) {
       }
       segs.push({ text: `; ${keyText(key)}?: ${valueOrContainer(type)}` });
     }
-    // Fixed at construction, so no container arm.
+    // The mode that renders the projected element as the host: a plain
+    // boolean, fixed at construction, so no container arm.
     segs.push({ text: '; asChild?: boolean' });
     segs.push({ text: `; ${REST_TEMPLATES}` });
   }
@@ -822,12 +991,21 @@ export function propsTypeSegments(info, { road = 'dts' } = {}) {
   return segs;
 }
 
+// propsTypeSegments joined as plain text.
 export const propsTypeText = (info, opts = {}) => segmentsText(propsTypeSegments(info, opts));
 
 // ── the constructor surface ──────────────────────────────────────────
-// The constructor type as SEGMENTS, for the face's hoist line on a
-// forward-used component: a prop key at a use site navigates to its
-// declaration through this text, so the names in it map.
+// The members of the type a component BINDING carries, each a complete
+// `;`-terminated line. One construction serves both manifestations —
+// the shipped `.d.ts` declaration and the face's hoist-line annotation
+// for a forward-referenced binding — so a consumer and the declaring
+// module read the same component type. `self` is the instance type as
+// this surface must name it (a generic component's own parameters,
+// applied).
+// The same constructor type as SEGMENTS — the props block carrying each
+// member's node — for the hoist line, where the face declares a
+// forward-used component's binding: a prop key at a use site navigates
+// to its declaration through this text, so the names in it map.
 export const componentCtorSegments = (info, name, typeParams = '', self = name, opts = {}) => {
   if (info.members.some((m) => m.kind === 'gate')) return [{ text: `{ readonly prototype: ${name}${anyArgsOf(typeParams)}; }` }];
   const optional = propsParamOptional(info);
@@ -838,106 +1016,144 @@ export const componentCtorSegments = (info, name, typeParams = '', self = name, 
   ];
 };
 
-// The members of the type a component BINDING carries, each a complete
-// `;`-terminated line, shared by the shipped `.d.ts` and the face's hoist
-// annotation. `self` is the instance type as this surface must name it.
 export const componentCtorMembers = (info, name, typeParams = '', self = name, opts = {}) => {
-  // A gated component has no constructor parameter list to name, so
-  // `${name}<T>` would put an unbound T in a value's object type; the
-  // prototype is a runtime identity and takes `any`.
+  // The GATED branch has no constructor to declare a parameter list on,
+  // so the prototype cannot NAME one — `${name}<T>` would put an unbound
+  // T inside a value's object type. It applies `any` per parameter: the
+  // prototype is a runtime identity, and a gated component's consumer
+  // reaches the instance through its route, never through this.
   if (info.members.some((m) => m.kind === 'gate')) {
     return [`readonly prototype: ${name}${anyArgsOf(typeParams)};`];
   }
   const optional = propsParamOptional(info);
   const members = [`new ${typeParams}(props${optional ? '?' : ''}: ${propsTypeText(info, opts)}): ${self};`];
-  // The static mount constructs with NO props (`new this()`), so a component
-  // with a REQUIRED prop must not offer it. Requiredness is a type-story
-  // fact (annotations erase), so the gate lives here, never as a runtime throw.
+  // The static mount mirror constructs with NO props (`new this()` in
+  // the runtime), so a component with a REQUIRED prop must not offer it
+  // — the call would be tsc-clean while the runtime yields a required
+  // container holding undefined. Requiredness is a TYPE-story fact
+  // (annotations erase — the runtime never sees it), so the gate lives
+  // here, never as a runtime throw.
   if (optional) members.push(`mount${typeParams}(target?: globalThis.Node | string): ${self};`);
   return members;
 };
 
 // ── the instance surface ─────────────────────────────────────────────
-// The runtime AMBIENCE: the members every instance carries without
-// declaring them. The injection lives in src/runtime/components.js, which
-// names this constant as its co-owner; a name added there without a line
-// here resurfaces as a TS7022 cycle on the first computed that reads it.
+// The lines shared by the face's companion interface and the .d.ts
+// declaration: every member (typed or explicit-any — a declared
+// component carries its WHOLE public surface, so a consumer's legal
+// call never draws TS2339), then the __Component API the runtime
+// provides (mount returns the instance; static mount mirrors it on
+// the constructor type).
+// Each line is { text, node?, role? }. Behavior-projected computeds
+// carry their member's name node: their ReturnType<> projection is
+// where a type-level cycle surfaces (mutually-recursive computeds draw
+// TS2502 on the container's `value`), and an unanchored line would
+// cover-map that diagnostic across the whole component instead of the
+// computed the author wrote. Every other line stays unanchored — the
+// companion's enclosing $self mark serves it, and a second source row
+// per member would compete with the class declare road's for hover.
+// The runtime AMBIENCE, one list: the members every component instance
+// carries without declaring them. The injection lives in
+// src/runtime/components.js (mount injection and the launch-global
+// fallback for `app`/`router`; `params`/`query` are route navigation
+// state) — that site names this constant as its co-owner, and a name
+// added there without a line here resurfaces as a TS7022 cycle on the
+// first computed that reads it.
 export const AMBIENT_FIELDS = ['stash', 'router', 'params', 'query'];
 
-// The API every instance carries from the runtime BASE
-// (src/runtime/components.js). Both roads DECLARE it: the companion
-// interface has no base to inherit from, and the class road states what the
-// face's base declares. A null `returns` is the INSTANCE type, spelled by
-// name on the interface and as `this` on the class.
+// The API every component instance carries from the runtime BASE
+// (src/runtime/components.js). Both roads DECLARE this surface: the
+// declaration road's companion interface has no base to inherit it from,
+// and the class road states the members the face's base declares.
+// A null `returns` is the INSTANCE type, which each road spells its own
+// way — the companion interface by name, the class road as `this`.
 const RUNTIME_API = [
   { name: 'mount', params: 'target?: globalThis.Node | string', returns: null },
   { name: 'unmount', params: 'options?: { removeDOM?: boolean }', returns: 'void' },
 ];
 
+// The interface road's spelling: method members.
 export const runtimeApiMembers = (self) =>
   RUNTIME_API.map((m) => `${m.name}(${m.params}): ${m.returns ?? self};`);
 
-// `declare` governs PROPERTIES, and a method signature in a class body
-// would be an overload with no implementation, so the class road takes the
-// function-property form.
+// The class road's spelling: `declare` governs PROPERTIES, and a method
+// signature in a class body would be an overload with no implementation
+// — so the same surface takes the function-property form.
 export const runtimeApiDeclares = (self) =>
   RUNTIME_API.map((m) => `declare ${m.name}: (${m.params}) => ${m.returns ?? self};`);
 
-// The CLASS road's half of the ambience, so the real `@stash`/`@router`
-// reads (where `this` is the class) type and hover as what the runtime
-// injects instead of error-`any`, which also swallowed wrong stash paths.
-// NON-optional, unlike the interface's `?:`, on purpose: the class type is
-// internal and the lowering reads these only where the runtime injected
-// them. An author member of the same name wins the line. Without a
-// discovered stash the members are `any` on both roads, since the runtime
-// base's `unknown` passes no read of an undiscovered stash.
+// The CLASS road's half of the ambience: with a discovered stash the
+// class declares the same runtime-injected members the companion
+// interface carries, so the REAL copies of `@stash`/`@router` reads (the
+// `_init` lowering, hooks, methods — where `this` is the class) type
+// and hover as what the runtime injects instead of falling to
+// error-`any` — which also swallowed wrong stash paths whole. NON-
+// optional, unlike the interface's `?:`, on purpose: the class type is
+// internal (consumers and hand-built values type against the
+// interface), the lowering reads these only where the runtime injected
+// them, and an optional here would draw possibly-undefined on every
+// such read. An author member of the same name wins the line, as on
+// the interface. Without a discovered stash the members are `any` on
+// both roads: the runtime base declares them `unknown`, which no read of
+// an app's undiscovered stash could pass.
 export const ambientClassDeclares = (info) => {
   const taken = new Set(info.members.map((m) => m.name));
   if (!info.appStashSpec) return AMBIENT_FIELDS.filter((name) => !taken.has(name)).map((name) => `declare ${name}: any;`);
   const lines = [];
   for (const name of AMBIENT_FIELDS) {
     if (taken.has(name)) continue;
-    // Not a `declare`: a written object type would echo its import() splices
-    // in the hover. `__ripAmbientStash` (declared once at module scope by
-    // the emit() tail) makes the type inferred, so it prints resolved.
+    // Not a `declare`: the written object type would echo its import()
+    // splices verbatim in the hover. Inferred through `__ripAmbientStash`
+    // (the emitter declares it once at module scope, from the emit()
+    // tail), the member's type is INSTANTIATED and prints resolved.
+    // TS-only like every line here; the runtime's injection remains the
+    // only real assignment.
     if (name === 'stash') lines.push(`stash = __ripAmbientStash(0 as any as ${stashAmbienceType(info.appStashSpec)});`);
     else lines.push(`declare ${name}: ${ambientFieldType(info, name)};`);
   }
   return lines;
 };
 
-// `stash` has its own spelling on each road.
+// The type of an ambient field once a stash is discovered. `stash` has
+// its own spelling on each road.
 const ambientFieldType = (info, name) =>
   name === 'router' ? routerAmbienceType(info)
     : name === 'params' ? (info.routeParams ?? 'Record<string, string>')
       : 'Record<string, string>';
 
 // The parameter type of a route-checked slot, over the `const` type
-// parameter `tv` binding the argument's own literal type; shared by the
-// router's `push`/`replace` and the `__ripRoute` helper. A `/`-leading
-// argument checks its PATH PART (before the first `?` or `#`) against the
-// union, inlined so the error reads as the actual route list. A valid path
-// answers `union | tv` because tsgo's string-literal completions read the
-// parameter type at the literal being typed; `tv` alone would offer only
-// that literal back. Anything not `/`-leading (a dynamic string, an
-// external URL, a bare fragment) answers `tv` and passes.
+// parameter `tv` that binds the argument's own literal type — ONE
+// spelling for the router ambience's `push`/`replace` and the
+// `__ripRoute` helper the attribute surfaces wrap in. A `/`-leading
+// argument checks its PATH PART — the text before the first `?` or
+// `#`, a template's holes intact — against the union, inlined so the
+// error reads as the actual route list; a query or fragment on a route
+// the union holds passes, and one on a route it does not draws the
+// same error a bare typo does. A valid path answers `union | tv`
+// rather than `tv` alone because tsgo's string-literal completions
+// read the parameter type at the literal being typed: `tv` alone would
+// offer that literal back and nothing else. Anything not `/`-leading —
+// a dynamic string, an external URL, a bare fragment — answers `tv`
+// and passes by construction.
 export const routeArgType = (union, tv) => {
   const u = `(${union})`;
   const path = `${tv} extends \`\${infer Q}?\${string}\` ? (Q extends \`\${infer R}#\${string}\` ? R : Q) : ${tv} extends \`\${infer Q}#\${string}\` ? Q : ${tv}`;
   return `${tv} extends \`/\${string}\` ? ((${path}) extends ${u} ? ${u} | ${tv} : ${u}) : ${tv}`;
 };
 
-// The router's ambient type, shared by the class declare and the companion
-// interface. Plain `import('rip/app').Router` without a route union; with
-// one, the union-checked construction: Omit the two navigation members and re-add
-// them in METHOD syntax. Not a generic `Router<R>`: arrow-typed properties
-// check contravariantly under strictFunctionTypes, so `Router<Union>` and
-// `Router<string>` would be mutually unassignable. Not an intersection
-// either, which unions an overloaded parameter and loses the narrowing.
-// Method syntax stays bivariant, so the typed router passes wherever a
-// plain Router is expected. The conditional keys off the ARGUMENT'S SYNTAX
-// (routeArgType): dynamic strings, external URLs and query/hash strings
-// built as values fall through to P and pass.
+// The router's ambient type — ONE spelling for the class declare and the
+// companion interface. Plain `import('rip/app').Router` without a route
+// union; with one, the union-checked construction: Omit the two
+// navigation members and re-add them in METHOD syntax. Not a generic
+// `Router<R>` — arrow-typed properties check contravariantly under
+// strictFunctionTypes, so `Router<Union>` and `Router<string>` would be
+// mutually unassignable — and not an intersection, which unions an
+// overloaded parameter and loses the narrowing; method syntax stays
+// bivariant, so the typed router passes wherever a plain Router is
+// expected. The conditional keys off the ARGUMENT'S SYNTAX
+// (routeArgType): a `/`-leading string literal's path part must inhabit
+// the union, while dynamic strings, external URLs, and query/hash
+// strings built as values fall through to P and pass.
 export const routerAmbienceType = (info) => {
   if (!info.routesUnion) return `import('rip/app').Router`;
   const nav = (name) =>
@@ -948,27 +1164,36 @@ export const routerAmbienceType = (info) => {
 export const stashDataType = (spec) =>
   `import('rip/app').StashData<import(${JSON.stringify(spec)}).__RipStash>`;
 
-// The stash-method surface, instantiated so `source()` answers TYPED
-// handles for a top-level key; any other string, dotted paths included,
-// answers the untyped handle. A NAMED reference on purpose: an inlined
-// overload pair would echo its `import(...)` splices on every `@stash`
-// hover, the leak `__ripAmbientStash` exists to prevent and the editor's
-// no-leak sweep gates. The cost is that a typo'd top-level key passes
-// untyped: telling it from a dotted path needs a template-literal type,
-// which Rip's structured types cannot spell.
+// The stash-method surface, instantiated at the projected data shape so
+// `source()` answers TYPED handles: a top-level key resolves through
+// StashMethods' keyed overload to `SourceHandleFor<D[K]>`, and any
+// other string — dotted paths included — stays legal on the permissive
+// overload and answers the untyped handle. A NAMED reference on
+// purpose, never an inline re-spelling of `source`: an anonymous type
+// literal's signature internals print AS WRITTEN in hover, so an
+// inlined overload pair echoes its `import(...)` splices on every
+// `@stash` hover — the same leak the `__ripAmbientStash` indirection
+// exists to prevent, and the editor's no-leak sweep gates it. The cost
+// is that a typo'd top-level key passes untyped instead of erroring:
+// telling a dotted path from a typo needs a template-literal type,
+// which the package cannot spell (Rip's structured types carry none)
+// and this splice must not inline.
 export const stashMethodsType = (spec) =>
   `import('rip/app').StashMethods<${stashDataType(spec)}>`;
 
-// The ambience's `stash` member, shared by both roads: the projected entries
-// plus the StashMethods surface. gateProjection stays on the bare StashData,
-// since a gate path names an entry, never a method.
+// The ambience's `stash` member — ONE spelling for the interface road
+// and the class road: what the runtime delivers is a Stash — the
+// projected entries plus the StashMethods surface (`source()`, `inc`,
+// `reset`, …), spelled as an intersection. gateProjection stays on the
+// bare StashData: a gate path names a stash entry, never a method.
 export const stashAmbienceType = (spec) =>
   `${stashDataType(spec)} & ${stashMethodsType(spec)}`;
 
-// A render gate's member type. `<~` admits only a literal
-// `@stash.<path>` (the emitter rejects the rest), and the body does not
-// render until the value exists, so the member is non-null; a keyed gate is
-// the family's return, un-nulled the same way.
+// A render gate's member type, projected from the stash the gate reads:
+// `<~` admits only a literal `@stash.<path>` (the emitter rejects the
+// rest), so the member IS `NonNullable<StashData[…path]>` — non-null by the
+// gate's own contract (the body does not render until the value exists) —
+// and a keyed gate is the family's return, un-nulled the same way.
 export const gateProjection = (m, spec) => {
   const chain = (n) => {
     const word = wordOf(n);
@@ -983,39 +1208,35 @@ export const gateProjection = (m, spec) => {
   return `NonNullable<${t}>`;
 };
 
-// The stash projection of a bare gate, or null, shared by both roads. The
-// annotation check here and the interface road's form-table `t === null`
-// agree on every projectable gate: its `this`-rooted initializer is a form
-// the table never types (entityPath excludes `this`).
+// The stash projection of a bare gate, or null — ONE predicate for both
+// rendering roads (the class declare and the companion interface), so
+// the two cannot drift. The annotation check here and the form-table
+// `t === null` the interface road computes agree on every projectable
+// gate: its initializer is a `this`-rooted chain, a form the table
+// never types (entityPath excludes `this`).
 export const stashProjection = (m, info) =>
   m.kind === 'gate' && m.annotation == null && info?.appStashSpec
     ? gateProjection(m, info.appStashSpec) : null;
 
-// The failure ENVELOPE an error boundary's `onError` receives. The route
-// fields ride only when the route layer filled them. Co-owned with
-// `__componentFailure` in src/runtime/components.js: a field added on one
-// side alone desyncs the types from the runtime.
+// The failure ENVELOPE an error boundary receives — what `onError`'s
+// unannotated parameter types as, in the face and the d.ts alike.
+// `name`, `message`, and the raw thrown value are always present; the
+// route fields ride only when the route layer filled them (the
+// renderer's GateFailure is the richer instance and is assignable).
+// Co-owned with `__componentFailure` in src/runtime/components.js —
+// the wrapper delivers exactly this shape, and a field added on one
+// side alone desyncs the type surface from the runtime.
 export const COMPONENT_FAILURE_TYPE =
   '{ name: string; message: string; error: unknown; status?: number; path?: string; file?: string }';
 
-// A hook's unannotated parameter types; rip/app's renderer calls `load`
-// when only the query changed.
+// What a hook's unannotated params are called with: onError the failure
+// envelope, load the route's params and query (rip/app's renderer calls
+// it when only the query changed).
 export const hookParamTypes = (name) =>
   name === 'onError' ? COMPONENT_FAILURE_TYPE
     : name === 'load' ? ['Record<string, string>', 'Record<string, string>']
     : null;
 
-// The lines shared by the face's companion interface and the .d.ts: every
-// member (typed or explicit-any, so a consumer's legal call never draws
-// TS2339), then the __Component API the runtime provides (mount returns
-// the instance; static mount mirrors it on the constructor type). Each line
-// is { segs, node?, role? }.
-// Behavior-projected computeds carry their member's name node because their
-// ReturnType<> projection is where a type-level cycle surfaces (TS2502 on
-// the container's `value`); unanchored, the diagnostic would cover-map
-// across the whole component. Other lines stay unanchored: the companion's
-// `$self` mark serves them, and a second row per member would compete with
-// the class declare road for hover.
 export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
   const lines = [];
   let hasChildren = false;
@@ -1025,21 +1246,34 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
     if (m.name === 'children') hasChildren = true;
     if (m.kind === 'method' || m.kind === 'hook') {
       const declared = info.roleText(m.func, 'returnType');
-      // A generator takes neither the void spelling nor the async wrap (the
-      // class declare's rule, tsReturnAnnotation). A wrong type here lands on
-      // every consumer call site, not on the component.
+      // A generator takes neither the void spelling nor the async wrap
+      // — the same rule the class declare emits under
+      // (tsReturnAnnotation). This companion is what a CONSUMER reads,
+      // so a wrong type here is not a diagnostic on the component at
+      // all: it lands on every call site instead, where `void` has no
+      // `.next` and the iterator the method really returns is
+      // unreachable. `any` is what an unannotated member already
+      // publishes; a generator joins them rather than claiming a
+      // return it does not make.
       const isGen = containsYield(m.func[3]);
       const base = declared ?? (m.isVoid && !isGen ? 'void' : 'any');
       const ret = info.awaits(m.func[3]) && !isGen && !/^Promise\s*</.test(base) ? `Promise<${base}>` : base;
       lines.push({ segs: [{ text: `${m.name}${renderParams(m.func[2], info.isOptionalParam, hookParamTypes(m.name))}: ${ret};` }] });
       continue;
     }
-    // Segments, not one blob: this is the second rendering of the member's
-    // type, and an unmapped byte would land on the component's `$self` cover
-    // and paint every line of it.
+    // SEGMENTS, not one blob: the member's type is rendered here a second
+    // time (the class declare is the first), so a fault in it publishes
+    // twice, and the companion has no source line of its own to fall back
+    // on — an unmapped byte lands on the component's `$self` cover and
+    // paints every line of the component. The type segments already carry
+    // their annotation spans; passing them through is what puts the second
+    // publication on the member the author wrote.
     lines.push({
-      // The member is the line's cover, so a byte with no finer span (the
-      // container's `value`, where TS reports a computed cycle) lands on it.
+      // The line's own cover is the MEMBER, so any byte without a finer
+      // span of its own — the container's `value`, which is where TS
+      // reports a computed cycle — lands on the member the author wrote
+      // instead of on the component. Segments carrying a span (the
+      // annotation) nest inside and win where they apply.
       node: m.nameNode, role: m.nameRole,
       segs: [
         { text: m.kind === 'readonly' ? 'readonly ' : '' },
@@ -1049,19 +1283,31 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
       ],
     });
   }
-  // Scaffolding the author never wrote carries no mark.
+  // Scaffolding the author never wrote: no source span exists for these, so
+  // they carry no mark and stay under the component's cover.
   //
-  // The ambience rides the interface too: a computed's table function takes
-  // `this` as THIS interface, so an omitted member turns the member's own
-  // ReturnType<> projection into a cycle (TS7022). Declared on EVERY
-  // component (route-ness is not statically knowable) and OPTIONAL, so a
-  // hand-built value owes none of them and the route-only members read as
-  // possibly absent. An author member of the same name wins the line.
+  // The runtime AMBIENCE rides the interface, not just the class: the
+  // class road cannot vouch for it here — a computed's table function
+  // takes `this` as THIS interface, so a member the interface omits turns
+  // the member's own ReturnType<> projection into a cycle (TS7022 on the
+  // component) instead of a plain unknown-name. Declared on EVERY
+  // component (route-ness is not statically knowable) and OPTIONAL:
+  // `?: any` reads as `any` at every use — the cycle stays broken — while
+  // a hand-built value assigned to the interface owes none of them, and
+  // the route-only members read as what they are, possibly absent. An
+  // author member of the same name wins the line.
   for (const name of AMBIENT_FIELDS) {
     if (memberNames.has(name)) continue;
-    // With a discovered stash the ambience carries the runtime's real types.
-    // The splices are type-only import()s: the face stays import-free, and
-    // the discovery that found the stash guarantees `rip/app` rides the closure.
+    // With a discovered stash, the ambience carries the runtime's real
+    // types (still optional — a hand-built value owes none of them):
+    // `stash` is the app's data surface (StashData projects each entry to
+    // what the runtime delivers, so an unannotated `cart ~= @stash.cart`
+    // infers), `router` is the Router the runtime injects, and
+    // `params`/`query` are its live route-state views (getters onto
+    // `router.params`/`router.query` — src/runtime/components.js). The
+    // splices are type-only import()s: the face stays import-free, and the
+    // discovery that found the stash is what guarantees `rip/app` rides
+    // the closure.
     if (info.appStashSpec) {
       lines.push({ segs: [{ text: `${name}?: ${name === 'stash' ? stashAmbienceType(info.appStashSpec) : ambientFieldType(info, name)};` }] });
       continue;
@@ -1069,8 +1315,11 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
     lines.push({ segs: [{ text: `${name}?: any;` }] });
   }
   if (!hasChildren) lines.push({ segs: [{ text: `children?: ${childrenType(road)};` }] });
-  // Optional, like the ambience.
+  // Optional, like the ambience: a hand-built value assigned to the
+  // interface owes no record.
   lines.push({ segs: [{ text: `${OFFERS}?: ${offersRecordText(info)};` }] });
+  // The rest view: the passthrough object, named on the face and inline
+  // in the declarations (a .d.ts owes its reader a self-contained type).
   if (info.extendsTag !== null) lines.push({ segs: [{ text: `rest: ${restContainerType(road === 'face' ? restAliasName(info.extendsTag) : restPassthroughText(info.extendsTag))};` }] });
   else if (info.extendsComponent !== null) lines.push({ segs: [{ text: `rest: ${restContainerType(restViewOfComponentText(info))};` }] });
   lines.push({ segs: [{ text: `${HOST}?: ${hostTypeText(info)};` }] });

@@ -1,11 +1,17 @@
-// `rip check` — the headless type-checker (the `tsc --noEmit` of rip-land):
-// the editor's refresh→probe→pull loop, batched. Each target `.rip` (and its
-// transitive `.rip` closure) compiles to a TS face, the faces materialize
-// into a mirror tree with the editor's generated tsconfig, and ONE tsgo
-// session pin-probes each file exactly as the editor does (so evolving-`let`
-// bindings resolve to real types, not `any`) and pulls diagnostics per file,
-// mapped back onto `.rip` source. The drift-sensitive core is SHARED with
-// the server, not copied:
+// `rip check` — the headless type-checker (the `tsc --noEmit` of
+// rip-land), as a BATCH over the editor's own pipeline: compile each
+// target `.rip` (and its transitive `.rip` closure) to a TS face,
+// materialize the faces into a mirror tree with the editor's generated
+// tsconfig, then drive ONE tsgo session over the whole mirror —
+// pin-probing each file exactly as the editor does (so evolving-`let`
+// bindings resolve to their real types, not `any`) and pulling
+// diagnostics per file (a request/response, so no settle) — and map
+// every diagnostic back onto `.rip` source.
+//
+// It is the editor's refresh→probe→pull loop, batched and headless:
+// full parity with what VS Code shows, in one tsgo program instead of a
+// per-keystroke session. The drift-sensitive core is SHARED with the
+// server, not copied:
 //   · mirror.js       — generatedMirror, mirror naming, closure edges
 //   · diagnostics.js  — mapTsDiagnostic, rip.strict gate, @ts-expect-error
 //                        (applyRipDirectives), rip.noCheck (isNoCheckPath)
@@ -30,7 +36,9 @@ import { publicEntriesOf, compileFailureOf } from './public.js';
 import { enclosingStdlib } from '../checkout.js';
 import { createPublicSession, walkPublicEntry, useSitesOf, exportIdsOf } from '../../packages/vscode/src/publicwalk.js';
 
-// The two trees whose build identity the editor and this CLI must agree on.
+// The two trees whose build identity the editor and this CLI must agree
+// on. Computed once, since a hash that disagrees with itself is the exact
+// failure this identity exists to detect.
 const compilerDir = path.resolve(import.meta.dir, '..');
 const serverDir = path.resolve(compilerDir, '..', 'packages', 'vscode', 'src');
 
@@ -189,9 +197,9 @@ const declarationSite = (origin) => {
 };
 
 // ── report colors ───────────────────────────────────────────────────
-// ONE palette for every printer, named by role, chosen to byte-match
-// `tsc --pretty`: bright cyan file, bright yellow line/col, gray detail,
-// reverse-video gutter; advisories in plain yellow.
+// ONE palette for every printer in this file, named by role. Colors chosen
+// to byte-match `tsc --pretty`: bright cyan file, bright yellow line/col,
+// gray detail, reverse-video gutter; advisories in plain yellow.
 const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (c, s) => (useColor ? `\x1b[${c}m${s}\x1b[0m` : s);
 const dim = (s) => paint('90', s);      // detail: TS codes, summaries, hidden-family ledger
@@ -266,11 +274,17 @@ function printPublicReport(report, unreadable = []) {
     // reached from two exports is still one edit, and the count that
     // matters to whoever has to make them is how many there are.
     const positions = new Set();
-    // Both columns are sized ACROSS the package so they do not shift between
-    // rows: these lines are read straight down as a list of places to edit.
+    // The location column is sized ACROSS the package, not per export, so
+    // it does not shift between rows: the point of these lines is to be
+    // read straight down as a list of places to edit.
+    // Spelled the way every other position in this report is spelled:
+    // cyan file, yellow line and column, plain colons.
     const locate = (d) => (d.site === undefined ? '' : `${rel(d.site.file)}:${d.site.line + 1}:${d.site.character + 1}`);
     const paintLocation = (d) => (d.site === undefined ? ''
       : `${cyan(rel(d.site.file))}:${lineCol(String(d.site.line + 1))}:${lineCol(String(d.site.character + 1))}`);
+    // Both columns are sized ACROSS the package, so neither shifts between
+    // rows: the kinds run from `{}` to `Function`, and an unpadded one
+    // leaves the paths starting at a different column line to line.
     let locw = 0, kindw = 0;
     for (const { rows } of entries) {
       for (const r of rows) {
@@ -289,10 +303,13 @@ function printPublicReport(report, unreadable = []) {
       forwarded += f ?? 0;
       if (rows.length === 0) continue;
       const w = Math.min(28, rows.reduce((m, r) => Math.max(m, r.name.length), 0));
-      // The type column takes whatever width the terminal has left and a long
-      // type CONTINUES rather than truncating: it is the evidence the report
-      // exists to hand over. Piped output takes 80, which keeps it
-      // reproducible.
+      // The type column takes whatever the terminal has left, and a type
+      // too long for it CONTINUES rather than stopping: this column is the
+      // evidence the report exists to hand over, and a surface whose
+      // published type does not fit on a line is telling the reader
+      // something rather than wasting their space. The name column stays
+      // aligned so a long row costs nothing to scan past. Piped output has
+      // no width to ask for and takes 80, which also keeps it reproducible.
       const room = Math.max(24, (process.stdout.columns || 80) - (w + 9));
       const wrap = (text) => {
         const out = [];
@@ -334,8 +351,10 @@ function printPublicReport(report, unreadable = []) {
             positions.add(d.origin ? `${d.origin.path}|${d.origin.start}` : `at:${d.at}`);
             const where = locate(d);
             const pad = ' '.repeat(Math.max(0, locw - where.length));
-            // Like a diagnostic: the location carries the color, the rest is
-            // plain, and only `at:` is dimmed as a separator.
+            // Spelled like a diagnostic: the location carries the color and
+            // what follows is the message, plain. Every line here is a
+            // finding, so the kind distinguishes nothing a color would help
+            // with — only `at:` is dimmed, as a separator.
             const why = (d.why ?? 'any').padEnd(kindw);
             lines.push(`      ${dim('\u2514\u2500')} ${paintLocation(d)}${pad}  ${why}${dim(' at:')} ${d.at}`);
           }
@@ -737,10 +756,15 @@ const hostTypesFor = (startDir) => {
       if (fs.existsSync(path.join(d, 'package.json'))) { bound = d; break; }
     }
   }
-  // The declaring and installing sites are found INDEPENDENTLY and both
-  // kept: under a hoisted linker a member declares the dependency while the
-  // install lands in the workspace root, and naming only one misdirects the
-  // reader to a place that already reads correctly or declares nothing.
+  // The two sites are found INDEPENDENTLY and both are kept. Under a
+  // hoisted linker they routinely differ — a member declares the
+  // dependency while the install lands in the workspace root — and
+  // naming only one of them misdirects in the other's case: report the
+  // declaring site and a stale root install sends the reader to a
+  // package.json that already reads correctly; report the install site
+  // and a stale member declaration sends them to a directory that
+  // declares nothing. Whoever reads the advisory needs whichever it is,
+  // so the caller says both when they are not the same place.
   let declaredAt = null;
   let installedAt = null;
   let installed = null;
@@ -997,12 +1021,15 @@ if (compiled.size > 0) {
   let session = null;
   try {
     session = await startTsgo(mirrorRootIsFallback ? mirrorRoot : workspaceRoot, {
-      // tsgo returns bare diagnostic items unless the client advertises
-      // relatedInformation on the `diagnostic` capability specifically (the
-      // push-slot declaration is not enough); this is what lets the pull
-      // carry the secondary "declared here" locations. The override replaces
-      // startTsgo's whole textDocument slot, so hover's contentFormat is
-      // restated: the pin probe's parser reads the fenced-markdown form.
+      // relatedInformation rides the PULL slot: tsgo returns bare items
+      // unless the client advertises support on the `diagnostic`
+      // capability specifically — the push-slot declaration alone is not
+      // enough. Advertising it here is what lets the `textDocument/
+      // diagnostic` response carry the secondary "declared here"
+      // locations, so no second batch pass over the mirror is needed.
+      // The override replaces startTsgo's whole textDocument slot, so
+      // hover's contentFormat is restated — the pin probe's parser reads
+      // the fenced-markdown hover form.
       clientCapabilities: {
         textDocument: {
           hover: { contentFormat: ['markdown', 'plaintext'] },
@@ -1044,16 +1071,19 @@ if (compiled.size > 0) {
     // Wide enough that the round-trips still overlap.
     const paced = pacer(16);
     try {
-      // ── PIN PASS ── Tier-3 pins, per file: splice probe declarations that
-      // tsgo can type NATIVELY (not evolving-`any`), hover them, and recompile
-      // with the answers, so a hoisted binding read across a closure resolves
-      // to its real type, as in the editor. Files are probed ONE AT A TIME in
-      // `compiled` order (a file's own hovers overlap, paced). A pinned file
-      // OPENS its face before the next is probed because tsgo resolves an
-      // import against an open document's text, not the disk, so every later
-      // probe sees every face pinned so far. Concurrent probing would race an
-      // importer's hovers against its dependency's didOpen, and which pins
-      // land would depend on timing, not source.
+      // ── PIN PASS ── Tier-3 pins, per file: splice probe declarations
+      // that tsgo can type NATIVELY (not evolving-`any`), hover them, and
+      // feed the answers back into a recompile — so a hoisted binding
+      // read across a closure resolves to its real type, as in the editor.
+      // Files are probed ONE AT A TIME, in `compiled` order (a file's
+      // hovers overlap with each other, paced). A pinned file recompiles,
+      // rewrites, and OPENS its face as a document before the next file
+      // is probed: tsgo resolves an import against an open document's
+      // text, not the disk (which it re-reads only at its own pace), so
+      // every later probe sees every face the pass has pinned so far —
+      // deterministically. Probing files concurrently would race an
+      // importer's queued hovers against its dependency's didOpen, and
+      // which pinnables land would then depend on timing, not source.
       const repin = (fsPath, entry, pins) => {
         const r = emitSource(entry.parsed, { ...entry.faceOptions, pins });
         entry.parsed = null;
@@ -1418,8 +1448,11 @@ if (compiled.size > 0) {
       }
 
       // Index every mirror face by its URI so a diagnostic's secondary
-      // locations, which may point into a different file, map back to source.
-      // They come from the same pull response as their primary.
+      // locations — which may point into a different file — map back to
+      // source. relatedInformation rides the diagnostic PULL itself
+      // (the capability advertised at handshake), so there is no second
+      // pass and no cross-frontend byte-matching: the secondary spans
+      // come from the same tsgo response as their primary.
       const uriToEntry = new Map();
       for (const [fp, e] of compiled) uriToEntry.set(e.mirrorUri, { good: e.good, fsPath: fp });
       // An LSP relatedInformation item ({ location: { uri, range }, message },
@@ -1481,16 +1514,21 @@ if (compiled.size > 0) {
           console.error(`rip check: could not pull diagnostics for ${path.relative(process.cwd(), fsPath)} (${err.message}) — the run is incomplete`);
           continue;
         }
-        // A DEPENDENCY answers for itself. A file the run was not asked about
-        // is still compiled and checked (a target's types cannot resolve
-        // otherwise), but what is read off it belongs to THIS run's program,
-        // not the package: its host types, non-`.rip` files and the inference
-        // they support may never materialize in a consumer's closure. So
-        // nothing it says is carried out of this loop: not the diagnostics
-        // (they would hold a package's exit code hostage to code its author
-        // does not own), not a count of them, and not its HIDDEN families (a
-        // strict project hides nothing of its own, so counting dependencies
-        // would offer a `rip.strict` it has already set elsewhere).
+        // A DEPENDENCY answers for itself, in every currency this report
+        // has. A file the run was not asked about is still compiled and
+        // checked — a target's types cannot resolve otherwise — but what
+        // is read off it here belongs to THIS run's program, not to the
+        // package: its own host types, its non-`.rip` files, and the
+        // inference those support are all things a consumer's closure
+        // may never materialize. So nothing it says is carried out of
+        // this loop — not the diagnostics, which would make a package's
+        // exit code hostage to code its author does not own, and not a
+        // count of them either, which points a reader at a package where
+        // the number cannot be reproduced. Its HIDDEN families stop here
+        // for the same reason plus one more: a strict project hides
+        // nothing of its own, so counting dependencies would make its
+        // ledger wholly other people's, offering a `rip.strict` it has
+        // already set in a package.json it did not open.
         const isTarget = explicitTargets.has(fsPath);
         const mapped = [];
         for (const d of pulled?.items ?? []) {

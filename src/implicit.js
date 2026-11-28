@@ -1,18 +1,32 @@
-// The three INSERTION passes and the runner that applies them. Everything
-// here ADDS tokens to a finished tape; retag passes, which only change
-// kinds in place, stay in lexer.js. The pass order (blocks, postfix-
-// conditional retagging, objects, calls) is documented with the pipeline
-// in lexer.js. Each exported pass applies itself; the collector/runner
-// split is module-private.
+// Implicit structure — the three INSERTION passes, and the runner that
+// applies them. Everything here ADDS tokens to a finished tape; the
+// retag passes, which only change kinds in place, stay in lexer.js.
+// That is the line this file is cut along.
+//
+// `tokenize` runs these in order (blocks, then postfix-conditional
+// retagging, then objects, then calls); the ordering constraints are
+// documented with the pipeline in lexer.js, not here.
+//
+// Each exported pass APPLIES itself. The collector/runner split below
+// is real and load-bearing — a collector returns `{at, token}` records
+// against ORIGINAL indices, so a mid-walk splice would invalidate every
+// subsequent `at` — but it is an implementation detail, so the runner
+// and the collectors are module-private and callers just run the pass.
 
 import { counter } from './counter.js';
 
-// The ONE place the pipeline inserts into the tape. A collector walks the
-// tape without changing its structure (retagging kinds is allowed) and
-// returns `{at, token}` pairs against ORIGINAL indices (non-decreasing
-// `at`; equal-`at` entries keep record order). The runner applies them in
-// one backward merge, O(tape + insertions). A mid-walk splice would
-// invalidate every later `at` and cost O(tape) each.
+// The insertion-pass runner — the ONE place the pipeline mutates the
+// tape's structure. Insertion passes are COLLECTORS: they walk the
+// tape read-only (structurally — retagging kinds in place is the
+// retag-pass privilege they may also use), returning `{at, token}`
+// pairs against ORIGINAL indices (non-decreasing `at`, the natural
+// product of a left-to-right walk; equal-`at` entries keep record
+// order). The runner applies the whole list in one backward merge —
+// O(tape + insertions), in place. The merge is module-private and the
+// collector's `{at, token}` records refer to ORIGINAL indices, so an
+// in-pass `splice` (O(tape) EACH — quadratic for a pass with O(n)
+// insertions) is incoherent with the signature: any mid-walk mutation
+// would invalidate every subsequent `at` this runner applies.
 function applyInsertions(tokens, collect, mintId, opened) {
   const insertions = collect(tokens, mintId, opened);
   if (insertions.length === 0) return tokens;
@@ -30,11 +44,12 @@ function applyInsertions(tokens, collect, mintId, opened) {
   return tokens;
 }
 
-// Implicit-block insertion (single-liner normalization). Minted tokens are
-// zero-width and anchored inside the construct (INDENT at the first real
-// body token, OUTDENT at the last real body token's end), with origin set
-// to the anchoring real token's id. Ids are the stable identity (indices are
-// never stored), so insertion invalidates nothing.
+// Implicit-block insertion (single-liner normalization), the pipeline's
+// first INSERTION pass. It mints fresh ids (continuing the tape's sequence)
+// for zero-width tokens anchored inside the construct (INDENT at the first
+// real body token, OUTDENT at the last real body token's end), with origin
+// set to the anchoring real token's id. Ids are the stable identity
+// (indices are never stored), so insertion invalidates nothing.
 //
 // Triggers:
 //   - an arrow not followed by INDENT wraps its single-line body
@@ -44,9 +59,13 @@ function applyInsertions(tokens, collect, mintId, opened) {
 //   - ELSE followed by neither INDENT nor IF wraps its single-line body
 // A body ends at the first depth-0 TERMINATOR, OUTDENT, ELSE, or
 // enclosing closer; brackets and INDENT/OUTDENT pairs track depth.
-// Wrapped bodies sit on a pending stack while the walk is inside them; an
-// inner body's end never passes an enclosing pending end, so pops are
-// innermost-first, the token order the tape needs at a shared boundary.
+// Wrapped bodies are OPEN blocks on a pending stack while the walk is inside
+// them; each block's OUTDENT is recorded when the walk reaches its end
+// index. Nesting holds by construction: an inner body's end never passes an
+// enclosing pending end (the inner scan meets the same depth-0 stop at
+// greater-or-equal depth and fewer unclaimed inline IFs), so pops are
+// innermost-first, which is exactly the token order the tape needs at a
+// shared boundary.
 // THEN introduces a one-line body only when it sits in an if/unless (or
 // when/catch/while/for/class) head. Anywhere else it is the loose `and`
 // operator and must reach the parser as THEN.
@@ -81,10 +100,15 @@ function collectBlocks(tokens, mintId) {
   const insertions = []; // {at, token} against original indices
   const pending = []; // open generated blocks: {end, closeAt, afterId}
 
-  // A depth-0 comma inside the body belongs to an implicit CALL or OBJECT
-  // opened WITHIN the body, so the body extends past it. The scan walks the
-  // original tape, bounded at the body's start, using the call pass's start
-  // predicate: implicitBlocks runs first, so those frames do not exist yet.
+  // A depth-0 comma inside the body belongs to an implicit CALL or
+  // OBJECT opened WITHIN the body — the argument/property list owns it
+  // and the body extends past it. The scan walks the original tape,
+  // bounded at the body's START
+  // index — the one cross-pass import here is the call pass's start
+  // predicate (spaced IMPLICIT_FUNC + call starter), evaluated on the
+  // pre-insertion tape (implicitBlocks runs before
+  // implicitObjects/implicitCalls, so those passes' frames do not
+  // exist yet).
   const commaInImplicitCall = (start, i) => {
     let levels = 0;
     for (let j = i - 1; j >= start; j--) {
@@ -191,8 +215,10 @@ function collectBlocks(tokens, mintId) {
 
   const makeBlockToken = (kind, at, origin) => syntheticToken(mintId(), kind, kind, at, at, origin);
 
-  // Anchors and origins read the ORIGINAL tape: already-open blocks add only
-  // generated tokens, which those scans skip.
+  // Measure the body starting at `start`; return its OUTDENT frame for
+  // the pending stack. The anchors and origins read the ORIGINAL tape —
+  // identical to what a mutating walk would see (already-open blocks
+  // contribute only generated tokens, which anchor/origin scans skip).
   const measureBody = (start) => {
     const end = bodyEnd(start);
     let firstReal = null;
@@ -261,9 +287,10 @@ function collectBlocks(tokens, mintId) {
   return insertions;
 }
 
-// Implicit function calls, run AFTER tagPostfixConditionals so a postfix IF
-// never looks like a call argument (`f if x` guards f; `f x if y` ends the
-// call before the guard).
+// Implicit function calls (the CALL portion only; implicit objects are a
+// separate pass), run AFTER tagPostfixConditionals so a postfix IF can never look like a
+// call argument (`f if x` guards f; `f x if y` ends the call before the
+// guard).
 //
 // Start rule: a spaced IMPLICIT_FUNC token followed by an
 // IMPLICIT_CALL-able token opens a call — plus the unspaced +/- form
@@ -317,9 +344,12 @@ const VALUE_END = new Set([
   ')', 'CALL_END', ']', 'INDEX_END', '}', 'PICK_END',
   'BOOL', 'NULL', 'UNDEFINED', 'THIS', '@',
 ]);
-// 1 opens a bracket level, -1 closes one, any other kind reads undefined.
-// A null-prototype table because every pass consults it per token and a
-// property read costs less than a Set probe. Exported for lexer.js's walks.
+// The bracket-nesting vocabulary these passes track: 1 opens a level,
+// -1 closes one, and any other kind reads undefined. A null-prototype
+// table, because every pass consults it per token and a property read
+// costs less than a Set probe. Exported because the retag and layout
+// walks in lexer.js track the same nesting; kept here, with its users,
+// rather than copied there.
 export const NESTING = {
   __proto__: null,
   '(': 1, '[': 1, '{': 1, PICK_START: 1, OPTPICK_START: 1, CALL_START: 1, INDEX_START: 1, PARAM_START: 1,
@@ -373,13 +403,15 @@ export class TernaryClaims {
   }
 }
 
-// Will the call pass open a call after token j? A spaced call-starter
-// argument (or a spread of one) following a callable token, minus the
-// closer-before-arrow exclusion. Shared by the call pass and every
-// cross-pass reconstruction site (implicitBlocks' comma ownership,
-// implicitObjects' startsLine and open-call scans). The unspaced `+`/`-`
-// form (`f -1`) belongs to the call pass's start site ONLY, which keeps
-// the reconstruction sites consistent.
+// The implicit-call START predicate: will the call pass open a call
+// after token j? A spaced call-starter argument — or a spread of one
+// (`g ...args`) — following a
+// callable token, minus the closer-before-arrow exclusion. Shared by
+// the call pass itself and by every cross-pass reconstruction site:
+// implicitBlocks' comma ownership, implicitObjects' startsLine
+// and open-call scans. The unspaced `+`/`-` form (`f -1`) belongs to
+// the call pass's start site ONLY — the shared predicate deliberately
+// excludes it, keeping the reconstruction sites consistent.
 const startsImplicitCall = (tokens, j) => {
   const t = tokens[j];
   const next = tokens[j + 1];
@@ -394,8 +426,10 @@ const startsImplicitCall = (tokens, j) => {
   return next.kind === '...' && tokens[j + 2] != null && IMPLICIT_CALL_STARTERS.has(tokens[j + 2].kind);
 };
 
-// Does the expression starting at j read as a `key:` pair (`@key:`, `token:`,
-// or a balanced bracket group followed by `:`)?
+// Does the expression starting at j read as a
+// `key:` pair? (`@key:`, `token:`, or a balanced bracket group followed
+// by `:`.) Shared by implicitBlocks (comma ownership) and
+// implicitObjects (continuation decisions).
 const looksObjectishAt = (tokens, j) => {
   // A class-member modifier is transparent: `private fn: ->` is the
   // pair after it.
@@ -449,15 +483,21 @@ const controlHeadBackwards = (tokens, j) => {
   return false;
 };
 
-// Implicit objects, run BEFORE implicitCalls: the object pass wraps `key:`
-// runs in generated `{`/`}`, real brace tokens by the time the call pass
-// runs, so its bracket-frame discipline handles every interleaving for free
-// (`f a: 1 && 2` keeps the call open because the `&&` sits inside the
-// object's brace frame). Calls-first would have to reconstruct
-// not-yet-inserted object state at every boundary. The one fact imported
-// from the call pass is call-before-key precedence (a call opening at the
-// key's own position takes the key as its first argument): `startsLine` is
-// false when the call pass WILL open a call before the key.
+// Implicit objects (the OBJECT portion), run BEFORE implicitCalls. Calls and
+// objects are separate passes; splitting them requires an order, and
+// objects-first is the one that composes: the object pass wraps `key:`
+// runs in generated `{`/`}` (real brace tokens by the time the call
+// pass runs), so the call pass's existing bracket-frame discipline
+// handles every interleaving for free — `f a: 1 && 2` keeps the call
+// open because the `&&` sits inside the object's brace frame (logical
+// operators never close implicit objects, and an object frame
+// atop the call shields it). Calls-first would instead need the call
+// pass to reconstruct not-yet-inserted object state at every boundary.
+// The ONE fact objects-first must import from the call pass is
+// call-before-key precedence (a call opening at the key's own
+// position takes the key as its first argument): `startsLine`
+// is false when the call pass WILL open a call before the key —
+// evaluated with the call pass's own start predicate.
 //
 // Start rule: a non-ternary `:` starts an implicit object at its
 // key (`@`-prefixed keys start at the `@`; a closer before the `:`
@@ -471,24 +511,30 @@ const controlHeadBackwards = (tokens, j) => {
 // same reason the TERMINATOR rule below is: objectContinues looks PAST a
 // line break, and only a line-starting object may span one. A key that
 // opens an implicit call is never line-starting, so in `f a: 1 if c` the
-// guard belongs to the STATEMENT: ungated, a following `x: 1` line would
-// make the pair look like a continuing property list and collapse the guard
-// into the argument as `f({a: c ? 1 : undefined})`. Multi-line objects
-// (startsLine) stay open across TERMINATOR while the next line looks
-// objectish; a comma whose next element is not objectish closes (`x = a: 1,
-// b` is an object then a syntax error), but a TRAILING comma before an
-// indented objectish line CONTINUES the list (`f x: 1,` + indent + `y: 2`
-// is one object, not a second argument nobody wrote a parameter for).
-// Enclosing closers and INDENT close it, unless the previous token is `:`
-// (an indented VALUE), a block-argument carrier, or an IMPLICIT_FUNC whose
-// indented body looks objectish (the pending indented-object call); end of
-// tape closes. CONTROL_IN_IMPLICIT frames shield an object from a control
-// construct's block INDENT as in the call pass. Inserted `{`/`}` are
-// zero-width: `{` at the key's start, `}` at the last real token's end, so
-// object spans are the real source extent.
+// guard belongs to the STATEMENT — without the gate, a following
+// `x: 1` line (an implicit-return object, say) made the pair look like a
+// continuing property list and the guard collapsed into the argument as
+// `f({a: c ? 1 : undefined})`, calling f unconditionally with undefined;
+// multi-line objects (startsLine) stay open
+// across TERMINATOR while the next line looks objectish; a comma whose
+// next element is not objectish closes (`x = a: 1, b` is an object
+// then a syntax error) — but a TRAILING comma before an indented
+// objectish line CONTINUES the list (`f x: 1,` + indent + `y: 2` is
+// one object), where CoffeeScript would start a second one and hand it
+// to the call as an extra argument nobody wrote a parameter for;
+// enclosing closers and INDENT (unless
+// the previous token is `:` — an indented VALUE — a block-argument
+// carrier — or an IMPLICIT_FUNC whose indented body looks objectish,
+// the pending indented-object call the call pass will wrap) close;
+// end of tape closes. CONTROL_IN_IMPLICIT frames shield an object
+// from a control construct's block INDENT exactly as in the call
+// pass. Inserted `{`/`}` are zero-width generated tokens:
+// `{` anchored at the key's start (origin = the key), `}` at the last
+// real token's end (origin = that token) — object spans in
+// NodeStore/MappingStore are the real source extent by construction.
 function collectObjects(tokens, mintId, opened) {
-  // Frames: openers/'INDENT' {kind, at}; implicit objects {kind: 'object',
-  // at, sameLine, startsLine}; 'CONTROL' {kind}.
+  // Frames: openers/'INDENT' as {kind, at}; implicit objects as
+  // {kind: 'object', at, sameLine, startsLine}; 'CONTROL' as {kind}.
   const stack = [];
   const insertions = []; // {at, token} against original indices
   const ternary = new TernaryClaims();
@@ -535,13 +581,16 @@ function collectObjects(tokens, mintId, opened) {
     return null;
   };
 
-  // Does a `...` at `j` continue the object frame `fr`? Not when the object
-  // is an element of an explicit bracket list: inside `[…]` or `f(…)` the
-  // spread is the list's next ELEMENT (`[x: 1, ...opts]` is two elements).
-  // At statement level, in plain parens, or under an implicit call (even
-  // inside a bracket list: `[1, g a, x: 1, ...opts]`) it spreads into the
-  // object, as the braced form reads. A multi-line list (`[` then INDENT)
-  // keeps the continuation reading: its lines are pairs.
+  // Does a `...` at `j` continue the object frame `fr`? Only when the
+  // object is not an element of an explicit bracket list: inside `[…]`
+  // or `f(…)` the spread is the list's next ELEMENT (`[x: 1, ...opts]`
+  // is two elements, as CoffeeScript reads it); at statement level,
+  // in plain parens, or under an implicit call — inside a bracket list
+  // too (`[1, g a, x: 1, ...opts]`) — it spreads into the object
+  // (`f a, x: 1, ...opts, y: 2` is one options object, as the braced
+  // form reads). A multi-line list (`[` then INDENT) keeps the
+  // continuation reading: its lines are pairs, and a spread among them
+  // belongs to the object they build.
   const spreadContinues = (fr, j) => {
     if (tokens[j]?.kind !== '...') return false;
     const below = stack[stack.indexOf(fr) - 1];
@@ -549,15 +598,21 @@ function collectObjects(tokens, mintId, opened) {
     return openCallBetween(below.at, fr.at);
   };
 
-  // Is an implicit CALL open between tape position `from` (exclusive) and
-  // `i`? The call pass runs later, so this reconstructs backward at bracket
-  // level 0 from its start pattern (spaced IMPLICIT_FUNC + call-starter); a
-  // TERMINATOR or level-0 INDENT means any such call already closed. It
-  // decides whether a `,` or `key:` sits inside the pair's VALUE call (the
-  // comma feeds the call, the key starts a NESTED object) or at the object's
-  // own level. A pending indented-object call (`f` + INDENT + `key:` body,
-  // `a: source` / indent / `fetch:`) gets its CALL_START before that INDENT,
-  // so the outer object stays open and keys under it nest in the call.
+  // Is an implicit CALL open between tape position `from` (exclusive)
+  // and `i`? The call pass runs after this one, so its frames don't
+  // exist yet — backward reconstruction answers the question:
+  // walk back at bracket level 0 looking for the call pass's start
+  // pattern (spaced IMPLICIT_FUNC + call-starter). A TERMINATOR or a
+  // level-0 INDENT means any such call already closed (in-scope
+  // calls never span an unbracketed TERMINATOR).
+  // Decides whether a `,` or `key:` sits inside the pair's VALUE call
+  // (the comma feeds the
+  // call and the key starts a NESTED object) or at the object's own
+  // level (the comma/key continues or ends the property list).
+  // Pending indented-object call: `f` + INDENT + `key:` body. The call
+  // pass inserts CALL_START before that INDENT; objects-first must keep
+  // the outer object open and treat keys under the INDENT as the call
+  // argument's nested object (`a: source` / indent / `fetch:`).
   const pendingIndentedObjectCallAt = (indentAt) => {
     const before = tokens[indentAt - 1];
     return Boolean(
@@ -591,8 +646,9 @@ function collectObjects(tokens, mintId, opened) {
     return false;
   };
 
-  // From j, does the property list reach a depth-0 TERMINATOR followed by
-  // another objectish line?
+  // objectContinues: from j, does the current property list reach
+  // a depth-0 TERMINATOR followed by another objectish line (i.e. the
+  // multi-line object continues past this point)?
   const objectContinues = (j) => {
     for (let d = 0; j < tokens.length; j++) {
       if (counter.on) counter.n++;
@@ -679,18 +735,20 @@ function collectObjects(tokens, mintId, opened) {
       if (prev.kind === 'DAMMIT') prev.kind = 'VOID_MARKER';
       const bang = prev.kind === 'VOID_MARKER' ? 1 : 0;
 
-      // The previous token (one further back past a void marker); an
-      // `@`-prefixed key starts at the `@`; a closer before the `:` starts the
-      // pair at the enclosing frame's start. Forms beyond the grammar still
-      // produce a consistent tape and reject loudly at parse.
+      // The key's start: normally the previous token (one further back
+      // past a void marker); `@`-prefixed keys start at the `@`; a
+      // closer before the `:` starts the pair at the enclosing frame's
+      // start (forms this admits beyond the grammar
+      // still produce a consistent tape and reject loudly at parse).
       let s = NESTING[prev?.kind] === -1 ? (top()?.at ?? i - 1) : i - 1 - bang;
       if (tokens[i - 2 - bang]?.kind === '@') s = i - 2 - bang;
       // A class-member modifier belongs to its pair: the brace opens
       // before it, and the pair after it continues an open object.
       if (tokens[s - 1]?.kind === 'PRIVATE') s--;
 
-      // A key OPENING an implicit call is never line-starting; the call pass
-      // runs later, so evaluate its start predicate directly.
+      // startsLine — with the two-pass bridge: a key OPENING an
+      // implicit call is never line-starting. The call pass runs after
+      // this one; evaluate its start predicate directly.
       const before = tokens[s - 1];
       const callWillOpen = startsImplicitCall(tokens, s - 1);
       const startsLine = !callWillOpen &&
@@ -769,18 +827,25 @@ function collectObjects(tokens, mintId, opened) {
       continue;
     }
 
-    // A comma whose next element is not objectish ends the property list
-    // (the close lands after the comma when an OUTDENT follows, before it
-    // otherwise), unless an implicit call opened inside the current pair's
-    // value: the comma feeds that call (`x = a: g 1, 2` is {a: g(1, 2)}).
+    // A comma whose next element is not objectish ends the property
+    // list (the close lands after the comma when an OUTDENT
+    // follows, before it otherwise) — unless an implicit call opened
+    // inside the current pair's value: the comma feeds that call, not
+    // the property list (`x = a: g 1, 2` is {a: g(1, 2)}).
     //
-    // A TRAILING comma before an indented objectish line continues THIS
-    // list. Closing would make the indented pairs a second argument, so the
-    // continuation line would vanish at run time with no error anywhere. The
-    // INDENT rule takes it from there (`,` is a block-argument carrier), and
-    // the `:` rule reads keys under a continuation INDENT as pairs of the
-    // object below. A spread after the comma stays IN the list unless the
-    // object is an element of an explicit bracket list (spreadContinues).
+    // A TRAILING comma before an indented objectish line is the one
+    // other exception: those pairs continue THIS list. Closing here
+    // instead (CoffeeScript's reading) makes the indented pairs a
+    // second argument, so for the single-options-object call the form
+    // is written as, the continuation line vanishes at run time with
+    // no error anywhere. Left to the INDENT rule from there — `,` is
+    // a block-argument carrier, so the frame already survives — and to
+    // the `:` rule, which reads keys under a continuation INDENT as
+    // pairs of the object below it.
+    // A spread after the comma stays IN the property list (`f a, x: 1,
+    // ...opts, y: 2` is one options object, as the braced form reads)
+    // — unless the object is an element of an explicit bracket list,
+    // where the spread is the list's next element (spreadContinues).
     if (k === ',') {
       const list = listObjectFrame();
       const continues = (j) => looksObjectish(j) || spreadContinues(list, j);

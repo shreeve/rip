@@ -1,72 +1,88 @@
-// The DuckDB substrate: the one way anything in Rip talks to DuckDB. This
-// is its driver section: the HTTP wire to duckdb-harbor, the session
-// lifecycle, NDJSON reading, the typed error taxonomy and the temporal
-// codec. It owns everything from the socket up to `{ columns, data, rowCount }`
-// (decoded per column type, typed errors thrown): URL resolution, NDJSON
-// reading, error classification, timeouts, cancellation and the session
-// lifecycle. How a statement's text is built and what a row becomes
-// belong to the caller.
+// The DuckDB substrate — the ONE way anything in Rip talks to DuckDB.
+// This is its driver section: the HTTP wire to duckdb-harbor, the
+// session lifecycle, NDJSON reading, the typed error taxonomy, and the
+// temporal codec. The module is named for what it gives upstream code
+// (the database), not for how it reaches it (the harbor wire service).
 //
-// `src/runtime/orm.js` (the `schema :model` runtime) and `packages/db/db.rip`
-// (the rip/db client, CLI and MCP server) both call it, so there is
-// one wire client, one default port, one cancellation story and one
-// decode seam across both tiers.
+// It owns everything from the socket up to `{ columns, data, rowCount }`
+// with values decoded per column type and a typed error thrown: URL resolution,
+// headers, NDJSON reading, error classification, timeouts,
+// caller aborts, statement cancellation, and the session lifecycle. It
+// owns nothing above that line — how a statement's TEXT is built and
+// what a ROW becomes belong to whoever called it.
 //
-// A RUNTIME module, spliced into compiled output: it may import siblings
-// only as './name.js' and must run without the compiler present.
+// Two consumers, one implementation: `src/runtime/orm.js` (the
+// `schema :model` runtime) and `packages/db/db.rip` (the rip/db client,
+// CLI and MCP server) both call into this file, so there is exactly one
+// wire client — one default port, one cancellation story, one decode
+// seam — across both tiers.
+//
+// Constraint: this is a RUNTIME module, spliced into compiled output by
+// the emitter, so it may only import siblings via the './name.js' form
+// and must run without the compiler present.
 
 const DEFAULT_URL = 'http://127.0.0.1:9495';
 const DEFAULT_TIMEOUT_MS = 30_000;
-// Short on purpose: the caller is owed its error now, and a cancel that
-// does not land is collected by harbor's own deadline anyway.
+// How long to spend telling harbor to stop a statement we have already
+// given up on. Short on purpose: the caller is owed its error now, and a
+// cancel that does not land is collected by harbor's own deadline anyway.
 const CANCEL_TIMEOUT_MS = 2_000;
 
 const processEnv = () => (typeof process !== 'undefined' && process.env) || {};
 
 // Explicit url wins, then RIP_DB_URL, then the default. Trailing slashes
-// are trimmed so `${url}/sql` never doubles.
+// trimmed so `${url}/sql` never doubles.
 function resolveUrl(url, env) {
   if (arguments.length < 2) env = processEnv();
   return String(url || (env || {}).RIP_DB_URL || DEFAULT_URL).replace(/\/+$/, '');
 }
 
-// `http://user:secret@host` is a legal harbor URL that reaches error
-// messages, hence logs, so userinfo is stripped for display only.
+// The URL as it may be SAID. `http://user:secret@host` is a legal
+// harbor URL and it reaches error messages, which reach logs — so
+// userinfo is stripped for display. Only the display form is redacted;
+// the URL that is dialled is untouched.
 function displayUrl(url) {
   return String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1<redacted>@');
 }
 
 // ── Target resolution: two transports plus one resolver ─────────────
 //
-// `http(s)://host:port` dials TCP; `unix:///path/to.sock` dials a unix
-// socket through Bun's fetch `unix` option (the dummy hostname is never
-// resolved). `harbor:<name>` is resolution sugar, never a third
-// transport, mirroring harbor's contract (crates/common: config.rs,
-// paths.rs). The name lives in harbor's config.toml as
-// `[connection.<name>]`; identity is derived, never registered:
+// `http(s)://host:port` dials TCP. `unix:///path/to.sock` dials a unix
+// domain socket — Bun's fetch `unix` option; the dummy hostname in the
+// URL is never resolved. `harbor:<name>` is resolution sugar, never a
+// third transport: it mirrors harbor's own contract (crates/common:
+// config.rs, paths.rs). The NAME lives in harbor's config.toml as
+// `[connection.<name>]`; identity is DERIVED, never registered — a
+// berth's socket is
 //
 //   <state>/runtime/<basename ≤40>-<fnv1a32(canonical path)>.sock
 //
-// The socket carries no credential: the 0700 runtime dir is the whole of
-// it. A `url` entry is a remote, used verbatim. An entry with `port` may
-// serve TCP instead of the socket (an explicit start honors the port; a
-// summon never does), so a live socket wins and the port is the fallback.
+// and carries no credential: the 0700 runtime dir is the whole of it. A
+// `url` entry is a remote — the url verbatim. A berth entry with `port`
+// may be serving TCP instead of the socket (an explicit start honors the
+// port; a summon never does), so a live socket wins and the configured
+// port is the fallback.
 //
-// Reading the config needs a filesystem, which this runtime-portable
-// module may not import unconditionally: `process.getBuiltinModule`
-// (Bun, Node ≥ 22.3) is the guarded door, and without it `harbor:` names
-// fail naming the reason while both raw spellings keep working.
+// Reading the config needs a filesystem, which this otherwise
+// runtime-portable module must not import unconditionally.
+// `process.getBuiltinModule` (Bun, Node ≥ 22.3) is the guarded door: in
+// a runtime without it, `harbor:` names fail naming the reason while
+// both raw spellings keep working.
 
 function builtinFs() {
   try { return process.getBuiltinModule('node:fs'); } catch { return null; }
 }
 
-// Mirrors `config_root()` / `state_root()` in harbor's
-// crates/common/src/paths.rs and must not drift from them. An absolute
-// $HARBOR_HOME collapses both roots onto one directory. A relative one
-// is ignored, as harbor ignores it: resolving it would look for sockets
-// in the process's start directory and find none, which reads as an
-// empty fleet rather than a broken environment.
+// Harbor's two roots. These mirror `config_root()` / `state_root()` in
+// harbor's crates/common/src/paths.rs and must not drift from them:
+// config is the user's to edit and lives under ~/.config, runtime state
+// is harbor's to write and lives under ~/.local/state, where deleting
+// it is always safe; an absolute $HARBOR_HOME collapses both onto one
+// directory. A relative $HARBOR_HOME is ignored rather than resolved,
+// exactly as harbor ignores it — a relative root would silently look
+// for sockets in whatever directory the process happened to start in,
+// and find none, which reads as an empty fleet rather than a broken
+// environment.
 function harborRoot(env) {
   const home = env.HARBOR_HOME;
   if (home && home.startsWith('/')) return home;
@@ -81,9 +97,12 @@ function harborConfigRoot(env) {
   return `${env.HOME || ''}/.config/harbor`;
 }
 
-// Only `[section]` headers and scalar `key = value` pairs; the keys read
-// here (path, url, port) are all scalars, and a full TOML parser is not a
-// dependency this runtime-portable module may have.
+// The slice of TOML this resolver needs: `[section]` headers and scalar
+// `key = value` pairs (quoted strings, bare integers). Everything else
+// — arrays, inline tables, continuation lines — is skipped, not parsed:
+// the keys read here (path, url, port) are all scalars in harbor's
+// schema, and a full TOML parser is not a dependency this
+// runtime-portable module gets to have.
 function tomlScalars(text) {
   const sections = {};
   let current = null;
@@ -108,8 +127,10 @@ function expandTilde(p, env) {
 
 const encoder = new TextEncoder();
 
-// Byte-for-byte the hash in harbor's socket_for, hand-rolled there too:
-// the socket name must be stable across releases and runtimes.
+// FNV-1a over the canonical path's UTF-8 bytes, truncated to u32 —
+// byte-for-byte the hash in harbor's socket_for, hand-rolled there for
+// the same reason it is here: the socket name must be STABLE across
+// releases and runtimes.
 function fnv1a32(str) {
   let h = 0xcbf29ce484222325n;
   for (const b of encoder.encode(str)) {
@@ -118,8 +139,9 @@ function fnv1a32(str) {
   return (h & 0xffffffffn).toString(16).padStart(8, '0');
 }
 
-// The canonical identity of a database path, as harbor spells it: symlinks
-// resolved and absolutized. A not-yet-created file canonicalizes its parent and keeps its own name.
+// The canonical identity of a database path, as harbor spells it:
+// symlinks resolved and absolutized; a not-yet-created file
+// canonicalizes its parent and keeps its own name.
 function canonicalDb(fs, p) {
   try { return fs.realpathSync(p); } catch { /* the file may not exist yet */ }
   const cut = p.lastIndexOf('/');
@@ -127,8 +149,9 @@ function canonicalDb(fs, p) {
   return `${fs.realpathSync(dir)}/${p.slice(cut + 1)}`;
 }
 
-// Harbor's socket_for: the basename is for readability (truncated on
-// char boundaries to fit sun_path's ~104-byte budget), the hash for
+// The one true socket for a database file — harbor's socket_for, in
+// JavaScript: basename for readability (byte-truncated on char
+// boundaries to fit sun_path's ~104-byte budget), the hash for
 // identity.
 function socketFor(fs, runtime, db) {
   const canon = canonicalDb(fs, db);
@@ -180,7 +203,8 @@ function resolveHarborName(name, env) {
   const runtime = `${harborRoot(env)}/runtime`;
   const unix = socketFor(fs, runtime, expandTilde(conn.path, env));
   if (conn.port && !fs.existsSync(unix)) {
-    // Harbor's TCP door is loopback by construction.
+    // Always loopback: harbor's TCP door is 127.0.0.1 by construction,
+    // and there is no `bind` key to say otherwise.
     const base = `http://127.0.0.1:${conn.port}`;
     return { base, unix: null, shown: `harbor:${name} (${base})` };
   }
@@ -188,7 +212,7 @@ function resolveHarborName(name, env) {
 }
 
 // The one resolver every dialer uses. For plain http(s) URLs this is
-// exactly resolveUrl + displayUrl.
+// exactly resolveUrl + displayUrl, so TCP callers see no change.
 function resolveTarget(url, env) {
   if (arguments.length < 2) env = processEnv();
   const raw = String(url || (env || {}).RIP_DB_URL || DEFAULT_URL).trim();
@@ -202,13 +226,15 @@ function resolveTarget(url, env) {
 
 // ── The typed error hierarchy ────────────────────────────────────────
 //
-// Extra fields (httpStatus; code/details/sql on a QueryError) are
-// stamped at the throw site. One `isDbError` catch covers transport,
-// engine and cancellation. A result the driver refuses to hand over (a
-// session with no id, a JSON cell that does not parse) is a plain
-// DbError: neither the engine's verdict nor a transport failure. The
-// field is `columnName` because JavaScriptCore stamps its own numeric
-// `column`, the throw site, on every Error.
+// Extra fields — httpStatus on any DbError, and code/details/sql on a
+// QueryError — are stamped at the throw site. CancelledError is a
+// DbError too, so one `isDbError` catch covers transport, engine, and
+// cancellation alike. A result the driver refuses to hand over — a
+// session with no id, a JSON cell that does not parse (`code`
+// 'invalid_json', with `columnName`, `row` and `sql`) — is a plain
+// DbError: neither the engine's verdict on a statement nor a transport
+// failure. The field is `columnName` because JavaScriptCore stamps its
+// own numeric `column`, the throw site, on every Error.
 
 class DbError extends Error {
   constructor(message) { super(message); this.name = 'DbError'; }
@@ -219,10 +245,11 @@ class ConnectionError extends DbError {
 class QueryError extends DbError {
   constructor(message) { super(message); this.name = 'QueryError'; }
 }
-// `code` says who cancelled: 'ABORTED' is the caller's own signal, and
-// harbor's code (e.g. 'cancelled' from a statement deadline) wins when
-// supplied; a deployment with HARBOR_STATEMENT_TIMEOUT_MS must tell them
-// apart.
+// `code` says WHO cancelled: 'ABORTED' is the caller's own signal,
+// and harbor's own code (e.g. 'cancelled' from a statement deadline)
+// wins when harbor supplied one — the two are different events and a
+// deployment with HARBOR_STATEMENT_TIMEOUT_MS set needs to tell them
+// apart to diagnose anything.
 class CancelledError extends DbError {
   constructor(message, code = 'ABORTED') {
     super(message);
@@ -236,15 +263,18 @@ function isDbError(value) { return value instanceof DbError; }
 
 // ── Values at the wire ───────────────────────────────────────────────
 //
-// The one decode seam, keyed off the per-column type harbor sends. LIST,
-// STRUCT and DECIMAL (a lossless string `rip/decimal` parses exactly)
-// arrive shaped; temporal columns become `Date` and a JSON column's text
-// becomes its document.
+// The ONE decode seam, keyed off the per-column type harbor sends with
+// every result. Most types arrive already shaped and pass through
+// untouched: LIST is a real array, STRUCT a real object, and DECIMAL a
+// lossless decimal string that `rip/decimal` parses exactly. Two need
+// work here — temporal columns become real JS `Date` objects, and a
+// JSON column's text becomes its document.
 //
-// A naive TIMESTAMP is defined as UTC wall-clock and gets `Z` appended,
-// so a result never shifts with the host's offset. On the way out a
-// `Date` becomes an ISO-8601 UTC string (nested ones included), because
-// JSON has no date type; DuckDB's implicit VARCHAR cast reads it back.
+// A naive TIMESTAMP is defined as UTC wall-clock and
+// gets its `Z` appended, so a result never shifts with the host's
+// offset. On the way out a `Date` becomes an ISO-8601 UTC string
+// (nested Dates inside arrays and structs included), because JSON has
+// no date type; DuckDB's implicit VARCHAR cast reads it back.
 
 const ISO_SHAPE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}:\d{2}(\.\d+)?)?([Zz]|[+-]\d{2}:?\d{2})?$/;
 const HAS_ZONE = /([Zz]|[+-]\d{2}:?\d{2})$/;
@@ -267,26 +297,31 @@ function temporalKind(duckdbType) {
   }
 }
 
-// Null, non-strings, non-ISO shapes and anything that fails to parse
+// Null, non-strings, non-ISO shapes, and anything that fails to parse
 // return unchanged, so a column's type stays stable except for genuine
 // temporal values. Sub-millisecond precision is not preserved.
 function decodeTemporal(value, kind) {
   if (!kind || typeof value !== 'string' || !ISO_SHAPE.test(value)) return value;
-  // Canonical ISO 8601 keeps parsing engine-independent.
+  // Canonicalize to ISO 8601 so parsing is engine-independent: ` ` ->
+  // `T` date/time separator, a bare `±HHMM` offset -> `±HH:MM`.
   let iso = value.replace(' ', 'T').replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
   if (kind === 'utc' && !HAS_ZONE.test(iso)) iso = `${iso}Z`;
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? value : date;
 }
 
-// Text that does not parse is an error naming the column: a string in
-// place of the declared document reads wrong on every path and saves
-// back as a VARIANT string. The engine stores NaN and ±Infinity inside a
-// document and harbor spells them bare, which JSON cannot carry. A
-// DbError, not a QueryError: the engine accepted the statement, and
+// A JSON column arrives as its serialized text — the document is what
+// the column holds, so it decodes here beside the temporals, off the
+// same per-column type harbor already sends. Text that does not parse
+// is an error naming the column: the caller declared a document, and a
+// string in its place reads wrong on every path and saves back as a
+// VARIANT string. The engine stores NaN and ±Infinity inside a document
+// and harbor spells them bare, which is the text JSON cannot carry. A
+// DbError and not a QueryError: the engine accepted the statement, and
 // packages/db's `isRetryable` reads a QueryError's message for a
-// conflict, which a column name could spell. The message never carries
-// the cell's text: a document can hold what a log should not.
+// conflict, which a column name could spell. The message carries the
+// parser's own complaint and never the cell's text: a document can hold
+// what a log should not.
 
 /**
  * @param {unknown} value
@@ -311,17 +346,19 @@ function decodeJson(value, column = null, row = null) {
   }
 }
 
-// `null` for every type that arrives already shaped (scalars, LIST,
-// STRUCT, DECIMAL's lossless string). A JSON column is JSON text; so is
-// any column harbor labels `encoding: 'json'`, which is how a VARIANT
-// crosses the wire.
+// The decode kinds, in one lookup — `null` for every type that arrives
+// already shaped (scalars, LIST, STRUCT, DECIMAL's lossless string). A
+// JSON column is JSON text; so is any column harbor labels
+// `encoding: 'json'`, which is how a VARIANT crosses the wire.
 function cellKind(column) {
   const type = String(column?.duckdbType ?? column?.type ?? '').trim().toUpperCase();
   return type === 'JSON' || column?.encoding === 'json' ? 'json' : temporalKind(type);
 }
 
-// A cell that cannot decode fails the query that read it (`row` is its
-// index in the result). When no column decodes, rows return uncopied.
+// Whole-result decode in one pass, so a cell that cannot decode fails
+// the query that read it; `row` on that error is the row's index in
+// the result. Fast path: when no column decodes the rows are returned
+// untouched, with no row copy.
 function decodeRows(columns, rows) {
   const kinds = (columns ?? []).map(cellKind);
   if (!kinds.some((k) => k)) return rows;
@@ -334,10 +371,13 @@ function isPlainObject(v) {
     (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
 }
 
-// An Invalid Date, NaN, ±Infinity, `undefined`, a function and a symbol
-// all serialize to `null` in the parameter list (and vanish as an object
-// key), and a database cannot recover the difference between "no value"
-// and NULL, so each throws here.
+// A value JSON would silently turn into `null` is a caller bug, and
+// binding NULL for it means writing something the caller never asked
+// for. All of them throw loudly here, for the one reason: an Invalid
+// Date, NaN, ±Infinity, `undefined`, a function and a symbol all
+// serialize to `null` in the parameter list (and vanish as a key of an
+// object parameter), and the difference between "no value" and "the
+// value NULL" is not something a database can recover afterwards.
 function encodeParam(v) {
   if (v instanceof Date) {
     if (Number.isNaN(v.getTime())) {
@@ -381,14 +421,17 @@ function encodeParams(params) { return params.map(encodeParam); }
 
 // ── Reading harbor's wire ────────────────────────────────────────────
 //
-// `/sql` answers in newline-delimited JSON (a `schema` line, one `row`
-// line per row, then `end`, or a single `error` line, also the body of
-// every non-200), so `response.json()` cannot read a result.
+// `/sql` answers in newline-delimited JSON, not one JSON document: a
+// `schema` line, one `row` line per row, then `end` — or a single
+// `error` line, which is also the body of every non-200. Streaming is
+// the point (harbor writes rows as DuckDB produces them), and it means
+// `response.json()` cannot read a result at all: two lines in, the
+// parse fails.
 //
 // Only `sql_error` and `unsupported_type` are engine domains and travel
-// as `errorCode`, classifying as QueryError; `unauthorized`, `not_found`
-// and the rest are availability problems and fall through to
-// ConnectionError.
+// as `errorCode`, so they classify as QueryError; `unauthorized`,
+// `not_found` and the rest are availability problems and fall through
+// to ConnectionError.
 
 const ENGINE_ERROR_CODES = ['sql_error', 'unsupported_type'];
 
@@ -414,9 +457,11 @@ function parseNdjson(text) {
         break;
       case 'error':
         env.error = msg.message ?? 'db request failed';
-        // `errorCode` decides the error class and is engine-only;
-        // `harborCode` is whatever harbor said, so a caller can tell a
-        // busy pool from a bad statement without parsing prose.
+        // Two fields, because they answer different questions.
+        // `errorCode` decides the error CLASS and is engine-only.
+        // `harborCode` is whatever harbor said, and rides along so a
+        // caller can tell a busy pool from a bad statement without
+        // parsing prose.
         if (msg.code != null) env.harborCode = msg.code;
         if (ENGINE_ERROR_CODES.includes(msg.code)) env.errorCode = msg.code;
         break;
@@ -424,10 +469,12 @@ function parseNdjson(text) {
         break;
     }
   }
-  // Harbor omits `end` only when the stream broke, the one signal that
-  // survives a dead socket, so its absence is the truncation report;
-  // without it the rows that arrived would pass as the whole result. An
-  // `error` line is its own terminator.
+  // A result ends with `end`, and harbor omits it in exactly one case:
+  // the stream broke. That omission is the only signal that can survive
+  // a dead socket, so its absence IS the truncation report. Without
+  // this the rows that did arrive would be handed back as though they
+  // were all of them — the one failure a result reader must never have.
+  // An `error` line is its own terminator and already says what happened.
   if (!sawEnd && env.error == null) {
     env.error = 'db: the result stream ended without its terminator, so the result is incomplete';
     env.harborCode = 'truncated';
@@ -436,8 +483,9 @@ function parseNdjson(text) {
   return env;
 }
 
-// One JSON object with no `type` (`/ready`, a session open, test fetch
-// doubles) is read verbatim; anything else is NDJSON.
+// One JSON object with no `type` is a body to read verbatim — `/ready`,
+// a session open, and every fetch double in the test suites. Anything
+// else is NDJSON.
 function parseBody(text) {
   const trimmed = String(text ?? '').trim();
   if (!trimmed) return {};
@@ -447,8 +495,9 @@ function parseBody(text) {
   return parseNdjson(trimmed);
 }
 
-// Rejects the moment the signal fires even if the injected fetch ignores
-// it, so a hung socket cannot outlive the deadline.
+// Await a promise while honoring an AbortSignal: reject with the abort
+// reason the moment it fires, even when the injected fetch ignores its
+// signal — a hung socket can never outlive the deadline.
 function abortable(signal, promise) {
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
@@ -464,15 +513,17 @@ function abortable(signal, promise) {
 
 // ── Naming a statement so it can be stopped ──────────────────────────
 //
-// A statement inside DuckDB runs to completion and harbor runs a bounded
-// number at once, so a wire abort only stops us listening and the
-// connection stays out of service. Naming the statement makes it
-// stoppable.
+// A statement that has entered DuckDB does not come back until it is
+// done, and harbor runs a bounded number at once — so abandoning a
+// query locally releases nothing. The wire abort only stops us
+// listening; the connection stays out of service until the statement
+// finishes on its own. Naming it is what makes it stoppable.
 //
-// The caller supplies the id because harbor's reply does not begin until
-// the statement is streaming or done, far too late to cancel. Harbor
-// answers 409 while a statement of that name runs, so the id is fresh
-// per request.
+// Harbor takes the id from the caller rather than issuing one, and it
+// has to: its reply does not begin until the statement is streaming or
+// done, so an id in the response would arrive far too late to cancel
+// anything. It answers 409 while a statement of that name is running,
+// so the id must be fresh per request rather than stable per caller.
 let _queryN = 0;
 function newQueryId() {
   _queryN = (_queryN + 1) % 1_000_000;
@@ -481,10 +532,11 @@ function newQueryId() {
 
 // Harbor's success envelope → the public result shape. Each column is
 // normalized to `{ name, type }` (aliasing `duckdbType`) with harbor's
-// per-column extras preserved; a write with no result set arrives as
-// empty columns and data. A bare-string column becomes `{ name }` rather than spreading into
-// char indices. A cell that cannot decode throws with the statement
-// stamped on the error.
+// per-column extras preserved; a bare-string column degrades to
+// `{ name }` rather than spreading into char indices; temporal cells
+// decode per the column type, and a cell that cannot decode throws
+// with the statement stamped on the error. A write with no result set
+// arrives as empty columns and data.
 function toColumn(c) {
   return typeof c === 'string' ? { name: c } : { ...c, type: c.duckdbType ?? c.type };
 }
@@ -517,40 +569,51 @@ function toResult(env, sql = null) {
  * @param {string|null} [opts.url]   harbor base URL; else RIP_DB_URL, else the default
  * @param {Function} [opts.fetch]    injected fetch (tests)
  * @param {number|null} [opts.timeoutMs] per-statement deadline, ours AND harbor's.
+ *   Three states, and the difference between the last two matters:
  *     > 0   — run a client clock and send the same deadline to harbor
  *     0     — no client clock; INHERIT harbor's deployment default
  *             (HARBOR_STATEMENT_TIMEOUT_MS), by sending no field at all
  *     null  — no client clock and NO deadline anywhere: sends an
- *             explicit 0, which harbor reads as "no limit" (how a
- *             migration opts out of a deployment-wide default).
- *   `query(sql, params, { timeoutMs })` overrides it per call.
+ *             explicit 0, which harbor reads as "no limit". This is the
+ *             documented way to opt a long statement (a migration) out
+ *             of a deployment-wide default.
+ *   Any statement may override the adapter's choice per call:
+ *   `query(sql, params, { timeoutMs })` — harbor's own protocol is
+ *   per-request, so this is the same knob, not a second one.
  */
 function harborAdapter(opts = {}) {
   const target = resolveTarget(opts.url);
   const base = target.base;
-  // Redacted: error messages may say this, never the raw URL.
+  // What error messages may say — never the credentials in the URL.
   const shown = target.shown;
   const rawFetch = opts.fetch ?? ((...a) => globalThis.fetch(...a));
-  // Wrapped once so every call site stays transport-blind.
+  // Unix targets ride Bun's `unix` fetch option. Wrapped once here so
+  // the dispatch, cancel, and session call sites stay transport-blind.
   const fetchFn = target.unix
     ? (url, init) => rawFetch(url, { ...(init || {}), unix: target.unix })
     : rawFetch;
-  // Not `??`: `null` is the opt-out and must survive.
+  // `??` would fold `null` into the default, and `null` is meaningful
+  // here — it is the opt-out. Only an absent option takes the default.
   const timeoutMs = opts.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : opts.timeoutMs;
 
-  // NDJSON is requested explicitly, though the reader handles either
-  // shape: harbor's one-document shape cannot
-  // be flushed as it is built, so it has a size ceiling and refuses past
-  // it with a 406, and this adapter buffers the response anyway.
-  // No Authorization, ever: harbor authenticates nobody (a unix socket's
-  // 0700 directory and a loopback-only port are the access control).
+  // `Accept: application/x-ndjson`, explicitly, even though the reader
+  // handles either shape. Harbor also offers the whole result as one
+  // JSON document — but that shape cannot be flushed as it is built, so
+  // it carries a size ceiling and refuses past it with a 406. Streaming
+  // has no ceiling. This adapter buffers the response anyway, so
+  // one-shot would buy it nothing but a query that works until the day
+  // the table gets big.
+  // No Authorization, ever. Harbor authenticates nobody: a unix socket's
+  // 0700 directory and a loopback-only TCP port are the access control,
+  // and its config schema has no credential to carry one.
   const headers = () => (
     { 'Content-Type': 'application/json', 'Accept': 'application/x-ndjson' }
   );
 
-  // Never rejects: a failure only delays harbor's own collection
-  // (deadline, idle TTL). `ms` bounds the call so a hung harbor cannot
-  // wedge a caller's finally block; 0 means no clock.
+  // A DELETE that never rejects: a failure only delays harbor's own
+  // collection (its deadline, its idle TTL), never leaks anything.
+  // `ms` is the deadline; a hung harbor must not wedge a caller's
+  // finally block. 0 means no clock.
   const bestEffortDelete = async (pathOf, ms) => {
     try {
       const ctrl = new AbortController();
@@ -565,18 +628,24 @@ function harborAdapter(opts = {}) {
     }
   };
 
-  // A late cancel is harmless: a finished statement answers
-  // `{"cancelled":false}`, not an error.
+  // Not awaited by the caller's error path: the caller is owed its
+  // failure now. Cancelling a statement that already finished is
+  // `{"cancelled":false}`, not an error, so a late cancel costs nothing.
   const stopStatement = async (queryId) => {
     if (queryId != null) await bestEffortDelete(() => `/sql/queries/${encodeURIComponent(queryId)}`, CANCEL_TIMEOUT_MS);
   };
 
   const request = async (method, path, body, sql = null, signal = null, timeoutOverride) => {
-    // The deadline goes to harbor as well as being enforced here: a
-    // client that times out silently leaves the runaway the deadline
-    // exists to kill. Harbor distinguishes an absent field (deployment
-    // default) from an explicit 0 (no limit), so the two "no client
-    // clock" states must not collapse.
+    // Every statement is named, and carries our deadline to the server
+    // as well as enforcing it here. A client that times out without
+    // telling harbor leaves behind exactly the runaway a deadline
+    // exists to kill.
+    //
+    // `undefined` means the caller did not override, so the adapter's
+    // own setting applies. Absent-vs-explicit-zero on the wire is a
+    // real distinction harbor draws (an absent field takes the
+    // deployment default, an explicit 0 means no limit), so the two
+    // "no client clock" states must not collapse into one here.
     const deadline = timeoutOverride === undefined ? timeoutMs : timeoutOverride;
     let queryId = null;
     if (path === '/sql') {
@@ -606,9 +675,10 @@ function harborAdapter(opts = {}) {
           signal: ctrl.signal,
         }));
       } catch (cause) {
-        // Our own timer fired (TIMEOUT), the caller's signal fired (ABORTED),
-        // or the transport failed. All ConnectionError so a retry loop
-        // catches the family; `code` tells them apart.
+        // Classify: our own timer fired (TIMEOUT), the caller's signal
+        // fired (ABORTED), or the transport itself failed. All are
+        // ConnectionError so a retry loop catches the family; `code`
+        // tells them apart.
         let error;
         if (timedOut) {
           error = new ConnectionError(`db: harbor at ${shown} timed out after ${deadline}ms`);
@@ -619,13 +689,20 @@ function harborAdapter(opts = {}) {
         } else {
           error = new ConnectionError(`db: harbor at ${shown} is unreachable: ${cause.message}`);
         }
-        // Not awaited: the caller is owed its failure now.
+        // We stopped listening; the statement did not stop running. Say
+        // so to harbor, or the connection stays out of service until
+        // the query finishes on its own. Not awaited.
         if (timedOut || signal?.aborted) stopStatement(queryId);
         error.cause = cause;
         throw error;
       }
-      // An unreadable body is not an empty result, but only raises when
-      // the status claimed success: a non-2xx has its own story.
+      // `text` then parse, because a result is NDJSON. A double that
+      // only implements `json` is still read that way.
+      //
+      // A body that cannot be read at all is not an empty result:
+      // reading it is the whole of how a complete answer is told from a
+      // truncated one. But only raise when the status claimed success,
+      // since a non-2xx already has its own story.
       let data = {};
       let unread = null;
       try {
@@ -645,11 +722,16 @@ function harborAdapter(opts = {}) {
       }
       if (!response.ok || data.ok === false || data.error != null) {
         const message = (data.error || `db request failed: ${response.status} ${response.statusText ?? ''}`).trim();
-        // Classified by domain, not by whether SQL was present, so a retry
-        // loop keyed on ConnectionError catches a 5xx during a query.
+        // Classify by DOMAIN, not by whether SQL was present: the engine
+        // rejecting a statement carries an errorCode (a QueryError),
+        // while an HTTP failure with no engine code is an availability
+        // problem (a ConnectionError) — so a retry loop keyed on
+        // ConnectionError catches a 5xx during a query.
         let error;
         if (response.status === 499 || data.harborCode === 'cancelled') {
-          // Same event as a local abort, whoever stopped it.
+          // Someone stopped this statement — our deadline reaching
+          // harbor, this caller's signal, or another client holding the
+          // same id. Same event as a local abort, same type.
           error = new CancelledError(message, data.harborCode ?? 'ABORTED');
         } else if (data.errorCode != null) {
           error = new QueryError(message);
@@ -663,11 +745,16 @@ function harborAdapter(opts = {}) {
         if (sql != null) error.sql = sql;
         error.httpStatus = response.status;
         if (data.harborCode != null) error.code ??= data.harborCode;
-        // Harbor sends Retry-After when the wait is knowable (a transaction
-        // pool with nothing free); honouring it beats inventing a backoff.
-        // Absent is not zero: `Number(null)` is 0, and `retryAfterMs = 0`
-        // would read as a server instruction that skips the client's own
-        // backoff, so only a header that is present speaks.
+        // Harbor sends Retry-After when the wait is knowable — a
+        // transaction pool with nothing free. Honouring the server's
+        // number beats inventing a backoff that is either too eager or
+        // too patient.
+        // ABSENT is not zero. `Number(null)` is 0, which passed the
+        // finite check and stamped `retryAfterMs = 0` on EVERY error —
+        // and a client testing `if error.retryAfterMs?` sees 0 as
+        // present, so it obeys a server instruction the server never
+        // gave and skips its own backoff entirely. Read the header
+        // first; only a header that is actually there speaks.
         let raw = null;
         try { raw = response.headers?.get?.('Retry-After') ?? null; } catch { raw = null; }
         if (raw != null && String(raw).trim() !== '') {
@@ -692,12 +779,14 @@ function harborAdapter(opts = {}) {
     toResult(await request('POST', '/sql', params?.length ? { sql, params: encodeParams(params) } : { sql },
       sql, opts?.signal, opts?.timeoutMs), sql);
 
-  // `GET /catalog` (duckdb-harbor >= 0.9.0): the deployed schema in one
-// call — tables with columns, primary keys, genuine CREATE INDEX indexes,
-// structural foreign keys and sequences — as a stable JSON contract that
-  // never varies with the DuckDB version harbor links. A 404 gets its own
-  // words: the deployment predates the endpoint, so the fix is an
-  // upgrade, never a retry.
+  // The deployed schema in ONE call — `GET /catalog` (duckdb-harbor
+  // >= 0.9.0): tables with columns, primary keys, genuine CREATE INDEX
+  // indexes, STRUCTURAL foreign keys, and sequences, as a stable JSON
+  // contract that never varies with the DuckDB version harbor links.
+  // The read rides the same headers, body machinery, and error
+  // taxonomy as every other request. A 404 gets its own words, because it means the
+  // deployment predates the endpoint — the fix is an upgrade, never
+  // a retry.
   /** @param {{ signal?: AbortSignal | null, timeoutMs?: number | null }} [opts] */
   const catalog = async (opts = {}) => {
     try {
@@ -719,8 +808,8 @@ function harborAdapter(opts = {}) {
   const begin = async (options = {}) => {
     const session = await request('POST', '/sql/sessions/new', {});
     const sessionId = session.sessionId;
-    // Without a session id BEGIN/COMMIT would run as independent
-    // autocommit statements on the pool.
+    // No session id means no isolation — refuse loudly rather than run
+    // BEGIN/COMMIT as independent autocommit statements on the pool.
     if (sessionId == null) {
       throw new DbError('db: harbor returned no session id for the transaction');
     }
@@ -733,8 +822,10 @@ function harborAdapter(opts = {}) {
       'POST', '/sql',
       params?.length ? { sql, params: encodeParams(params), sessionId } : { sql, sessionId },
       sql, opts?.signal, opts?.timeoutMs), sql);
+    // The same deadline applies as to any statement of the session.
     const drop = () => bestEffortDelete(() => `/sql/sessions/${sessionId}`, timeoutMs);
-    // A failed BEGIN would orphan the session with no handle to clean up.
+    // A failed BEGIN would otherwise orphan the freshly-created session
+    // with no handle for the caller to clean up — drop it here.
     try {
       await run('BEGIN');
     } catch (error) {
@@ -743,7 +834,8 @@ function harborAdapter(opts = {}) {
     }
     return {
       query: run,
-      // A failed COMMIT still releases the transaction now, not at idle TTL.
+      // drop in a finally on both paths: a failed COMMIT still releases
+      // the open transaction now, not at the idle TTL.
       commit: async () => {
         try { await run('COMMIT'); } finally { await drop(); }
       },
@@ -756,8 +848,8 @@ function harborAdapter(opts = {}) {
   return {
     query,
     begin,
-    // Presence is the capability: the migration runner tests
-    // `typeof adapter.catalog === 'function'`.
+    // Presence IS the capability, exactly as with begin(): the
+    // migration runner tests `typeof adapter.catalog === 'function'`.
     catalog,
     // DuckDB rolls DDL back with the transaction, so the migration
     // runner may claim a whole-file rollback.

@@ -56,6 +56,7 @@ export class SourceFile {
     return offset > end ? end : offset;
   }
 
+  // Text of a span — convenience for diagnostics and tests.
   slice(start, end) {
     return this.text.slice(start, end);
   }

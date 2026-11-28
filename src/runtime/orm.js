@@ -1,38 +1,51 @@
-// The schema PERSISTENCE runtime: the model machinery behind the
-// `:model` kind (the ORM: find/where/create/save/destroy, the query
-// builder, relations, lifecycle hooks, scopes, soft delete,
-// upsert/insertMany, transactions) and DDL (`toSQL`). It installs into the validation
-// runtime (./schema.js) through the persistence seam; kind 'model'
-// rejects loudly in any process where this module is absent.
+// The schema PERSISTENCE runtime — the model machinery behind
+// the `:model` kind: the ORM (find/where/create/save/destroy, the
+// query builder, relations, lifecycle hooks, scopes, soft delete,
+// upsert/insertMany, transactions) and DDL (`toSQL`). It installs into
+// the validation runtime (src/runtime/schema.js) through the explicit
+// persistence seam; kind 'model' rejects loudly in any process where
+// this module is absent.
 //
-// Delivery: toolchain paths import this file (its import of ./schema.js
-// makes the dependency real in the module graph); standalone output
-// inlines this body INTO the validation runtime's IIFE (the emitter strips
-// the import and export lines), so both bodies share one scope exactly as
-// the module graph does. Duplicate copies in one process reject through
-// the validation runtime's process-wide sentinel; every path into this
-// module evaluates that module first.
+// Delivery: a second delivered module behind the same seam as
+// the validation runtime. Toolchain paths import it (this file's own
+// import of ./schema.js makes the dependency real in the module
+// graph); standalone output inlines its body INTO the validation
+// runtime's IIFE (one shared scope — the emitter strips the import
+// and export lines), so the two bodies see each other exactly as the
+// module graph does. Duplicate copies meeting in one process reject
+// through the validation runtime's process-wide sentinel: every path
+// into this module evaluates that module first.
 //
-// Storage boundary: the Contract-v2 adapter. `query(sql, params) →
-// {columns, data, rowCount}` is the one required method; `begin()` and a
-// truthful `capabilities` object are optional and feature-detected. The
-// default adapter speaks HTTP to a duckdb-harbor-shaped endpoint
-// (RIP_DB_URL); tests install in-memory recording adapters. SQL engines
-// stay user-side so the dependency graph stays empty. There is no browser fork: the adapter contract is the whole
-// environment story, and transactions need AsyncLocalStorage and reject
-// loudly where the host has none.
+// Storage boundary: the Contract-v2 adapter — `query(sql, params) →
+// {columns, data, rowCount}` is the one required method; `begin()`
+// and a truthful `capabilities` object are optional and
+// feature-detected. The default adapter speaks HTTP (fetch) to a
+// duckdb-harbor-shaped endpoint (RIP_DB_URL); tests
+// install in-memory recording adapters. SQL engines stay USER-side —
+// the dependency graph stays empty. There is no browser fork:
+// the adapter contract is the whole environment story, and
+// transactions feature-detect AsyncLocalStorage, rejecting loudly
+// where the host has none.
 
 import { SchemaError, SchemaRegistry, registerCoercer, SchemaDef, installPersistence } from './schema.js';
 import { harborAdapter, decodeTemporal, isPlainObject } from './duckdb.js';
 import { snakeCase, camelCase, pluralize, fkName, accessorOf, isCanonicalTarget, isCanonicalName, attrValueError, MODEL_DIRECTIVES, ONCE_DIRECTIVES, RELATION_DIRECTIVES, FIELD_ATTRS, RELATION_ATTRS } from './vocab.js';
 
-// A SQL identifier in a STRUCTURED position: a string, free of control
-// characters, a member of the operation's canonical column set, emitted
-// double-quote escaped. The trusted string overloads of where()/order()
-// sit outside this helper by owner decision O4. Names a caller may spell
-// as camelCase properties resolve and reject through callerColumn first,
-// so the snake_case inventory below is never shown to someone who wrote
-// property names.
+// ── naming: the snake_case ↔ camelCase bijection ─────────────────────
+
+
+// A SQL identifier in a STRUCTURED position: must be a string, free
+// of control characters, a member of the operation's canonical column
+// set, and emits double-quote escaped (an embedded quote doubles, so
+// a name can never break out of the identifier). The trusted string
+// overloads of where()/order() sit outside this helper by owner
+// decision O4; every other identifier the builder interpolates for a
+// caller passes through here. Namespace honesty: every `what` at a
+// call site names a COLUMN position and every name reaching this
+// helper IS a column — keys a caller may spell as camelCase
+// properties (where/order/updateAll) resolve and reject through
+// callerColumn first, so the snake_case inventory below is
+// never shown to someone who wrote property names.
 function quoteIdent(name, allowed, what) {
   if (typeof name !== 'string') {
     throw new Error('schema: ' + what + ' must be a string column name; got ' + (name === null ? 'null' : typeof name));
@@ -46,9 +59,10 @@ function quoteIdent(name, allowed, what) {
   return '"' + name.replace(/"/g, '""') + '"';
 }
 
-// The one place a name reaches SQL as a string LITERAL: nextval() takes
-// the sequence by name. The literal twin of quoteIdent, so no name is
-// ever pasted raw.
+// The one place a name reaches SQL as a string LITERAL rather than an
+// identifier: nextval() takes the sequence by name, in quotes of the
+// other kind. Identifiers go through quoteIdent; this is its
+// literal twin, and both exist so no name is ever pasted raw.
 function quoteLiteral(text, what) {
   if (typeof text !== 'string') {
     throw new Error('schema: ' + what + ' must be a string; got ' + (text === null ? 'null' : typeof text));
@@ -59,8 +73,10 @@ function quoteLiteral(text, what) {
   return "'" + text.replace(/'/g, "''") + "'";
 }
 
-// LIMIT/OFFSET interpolate as bare integers: no coercion and no numeric
-// strings (a request-derived string is the injection surface).
+// LIMIT/OFFSET are numeric SQL positions interpolated as bare
+// integers: only an actual number that is a safe non-negative integer
+// may reach them — no coercion, no numeric strings (a request-derived
+// string is exactly the injection surface this closes).
 function pageInt(n, what) {
   if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) {
     throw new Error('schema: ' + what + '() requires a safe non-negative integer number; got ' + (typeof n === 'string' ? JSON.stringify(n) : String(n)));
@@ -71,13 +87,17 @@ function pageInt(n, what) {
 // ── structured filters: comparison operators ──────────────────────────
 //
 // `where({age: {gte: 18, lt: 65}})` reads an object VALUE as a map of
-// operators, except for fields whose declared type is itself an object
-// (`json`, `any`, arrays): `where({prefs: {like: true}})` on a json
-// column is an EQUALITY test against that document. The field's declared
-// TYPE decides, never the value's shape.
+// operators. That reading is off-limits for fields whose declared type
+// is itself an object: `json`, `any`, and array fields all render as
+// JSON (SQL_TYPES) and serialize stringifies an object
+// written to them — so `where({prefs: {like: true}})` on a json column
+// is a legitimate EQUALITY test against that document, not an ILIKE.
+// The field's declared TYPE decides, never the value's shape.
 
-// `IN ()` is a syntax error at the database; both empty cases have an
-// exact constant answer.
+
+// `IN ()` is a syntax error at the database, and both empty cases have
+// an exact constant answer: nothing is inside an empty set, everything
+// is outside one.
 function inFragment(col, values, params, negated, field) {
   const op = negated ? 'nin' : 'in';
   if (!Array.isArray(values)) {
@@ -89,10 +109,11 @@ function inFragment(col, values, params, negated, field) {
   return col + (negated ? ' NOT IN (' : ' IN (') + values.map(() => '?').join(', ') + ')';
 }
 
-// Each pushes its own params, so clause order and param order stay locked
-// together however the caller nests them.
+// Each renders its fragment and pushes its own params, so clause order
+// and param order stay locked together however the caller nests them.
 const WHERE_OPS = new Map([
-  // `= NULL` is never true in SQL, so null becomes IS [NOT] NULL.
+  // null is why eq/ne are operators at all: `= NULL` is never true in
+  // SQL, so the comparison has to become IS [NOT] NULL.
   ['eq', (col, v, p) => { if (v === null) return col + ' IS NULL'; p.push(v); return col + ' = ?'; }],
   ['ne', (col, v, p) => { if (v === null) return col + ' IS NOT NULL'; p.push(v); return col + ' <> ?'; }],
   ['gt', (col, v, p) => { p.push(v); return col + ' > ?'; }],
@@ -112,8 +133,9 @@ const WHERE_OPS = new Map([
   }],
 ]);
 
-// A closed set: ORDER BY is interpolated, so an open string would be an
-// injection surface.
+// A closed set: ORDER BY is interpolated, not parameterized, so the
+// direction is an identifier-grade decision and an open string would be
+// an injection surface.
 const ORDER_DIRS = new Set([
   'asc', 'desc',
   'asc nulls first', 'asc nulls last',
@@ -130,13 +152,18 @@ function orderDir(dir, field) {
   return key.toUpperCase();
 }
 
-// The pluralizer, FK rule and accessor rule live in ./vocab.js: the
-// compiler's type renderer derives the same names and must not import
-// this module (it would install persistence into the compiler process).
+
+// The pluralizer, the FK column rule, and the accessor rule live in
+// ./vocab.js — the compiler's type renderer derives the same names and
+// must not import this module (that would evaluate the persistence
+// install into the compiler process).
 function tableName(model) { return pluralize(snakeCase(model)); }
 
-// An acronym-style target would derive FK and accessor names the
-// snake/camel round-trip cannot reproduce.
+// Relation TARGETS must be canonical PascalCase — uppercase-first,
+// alphanumeric, no two consecutive uppercase letters — the same
+// bijection guard field names already carry: an acronym-style target
+// derives FK and accessor names the snake/camel round-trip cannot
+// reproduce.
 const canonicalTarget = isCanonicalTarget;
 
 // ── reserved names ────────────────────────────────────────────────────
@@ -147,7 +174,8 @@ const RESERVED_STATIC = new Set([
   'includes', 'upsert', 'insertMany', 'updateAll', 'deleteAll', 'withDeleted', 'onlyDeleted',
   'unscoped',
 ]);
-// Scopes install on both the model and the builder.
+// Names a @scope may not take: the model statics above plus the
+// builder-only chain methods — scopes install on both surfaces.
 const SCOPE_RESERVED = new Set([
   ...RESERVED_STATIC,
   'limit', 'offset', 'order', 'orderBy',
@@ -156,9 +184,12 @@ const RESERVED_INSTANCE = new Set([
   'save', 'set', 'destroy', 'restore', 'reload', 'ok', 'errors', 'toJSON', 'savedChanges', 'markDirty',
   '_saving', '_relMemo',
 ]);
-// Declaring these as user fields would shadow the runtime API or duplicate the SET writes @times /
-// @softDelete make. Mixin-included fields are exempt: a mixin is the
-// explicit-control alternative to @times.
+// Implicit columns owned by directive-driven runtime behavior:
+// declaring them as user fields would shadow the runtime API or
+// produce duplicate SET writes when @times / @softDelete bump
+// them. (Mixin-included fields are exempt — declaring createdAt /
+// updatedAt through a mixin is the explicit-control alternative to
+// @times.)
 const RESERVED_IMPLICIT = new Set([
   'createdAt', 'updatedAt', 'deletedAt',
 ]);
@@ -174,20 +205,28 @@ const HOOK_NAMES = new Set([
   'beforeCreate', 'afterCreate',
   'beforeUpdate', 'afterUpdate',
   'beforeDestroy', 'afterDestroy',
-  // Fire after the outermost COMMIT / ROLLBACK, or immediately when no
-  // transaction is open.
+  // Transaction-aware: fire after the outermost COMMIT / ROLLBACK, or
+  // immediately after save/destroy when no transaction is open.
   'afterCommit', 'afterRollback',
 ]);
 
-// Writable columns per normalization, held beside it so the table never
-// widens what a model prints or serializes.
+// The model directive vocabulary with each name's argument shape lives in
+// ./vocab.js (MODEL_DIRECTIVES). An unknown directive name — or a known
+// one with the wrong argument shape — is a silently wrong schema, never
+// a no-op: both reject loudly (validateDirectiveArgs).
+
+// A model's writable columns per normalization, held beside it: the
+// normalization is an own property of the model, and this table must not
+// widen what a model prints or serializes.
 const WRITES = new WeakMap();
 
 // ── per-instance persistence state ────────────────────────────────────
 
-// Keyed camelCase like the dirty set / savedChanges / markDirty. The PK is
-// captured so save()'s UPDATE WHERE targets the originally-loaded row even
-// if `inst[pk]` is reassigned in memory.
+// Snapshot the current values of every persisted column — the primary
+// key, declared fields, and belongsTo FK columns (keyed camelCase,
+// the same convention the dirty set / savedChanges / markDirty use).
+// The PK is captured so save()'s UPDATE WHERE targets the
+// originally-loaded row even if `inst[pk]` is reassigned in memory.
 function snapshot(norm, inst) {
   const snap = Object.create(null);
   snap[norm.primaryKey] = snapshotValue(inst[norm.primaryKey]);
@@ -213,15 +252,17 @@ function persistedIdentity(def, inst, operation) {
   return snap[pk];
 }
 
-// SameValue-Zero: NaN equals NaN so a persisted NaN never forces an UPDATE
-// every save; +0/-0 stay equal, as the DB does not distinguish them.
+// SameValue-Zero: like ===, except NaN equals NaN (a persisted NaN
+// must not trigger a wasted UPDATE every save); +0/-0 stay equal —
+// the DB does not distinguish them.
 function sameValue(a, b) {
   return a === b || (a !== a && b !== b);
 }
 
-// Snapshots own their values: an object mutated while SQL awaits cannot
-// advance the committed snapshot. Custom instances flatten to enumerable
-// data so model bookkeeping and prototypes never enter persistence state.
+// Persistence snapshots own their values: an object mutated while SQL
+// awaits cannot advance the committed snapshot. Containers retain their
+// value semantics; custom instances flatten only enumerable data, so
+// model bookkeeping and prototypes never enter persistence state.
 function snapshotValue(value, seen = new Map()) {
   if (value == null || typeof value !== 'object') return value;
   if (seen.has(value)) return seen.get(value);
@@ -281,9 +322,10 @@ function snapshotEqual(a, b, seen = new Map()) {
     key === bk[i] && snapshotEqual(a[key], b[key], seen));
 }
 
-// {identity, value} per instance and accessor, non-enumerable so it never
-// reaches Object.keys / JSON.stringify. Identity is captured before
-// resolution, null and [] results included.
+// Relation memo — {identity, value} per instance and accessor,
+// non-enumerable so it never reaches Object.keys / JSON.stringify.
+// Identity is captured before resolution, including for null and []
+// values, and written uniformly by accessors and eager loading.
 function relMemoSet(inst, acc, identity, value) {
   if (!inst._relMemo) {
     Object.defineProperty(inst, '_relMemo', {
@@ -302,10 +344,13 @@ function modelError(def, field, error, message) {
 
 // ── property ↔ column, the two directions ─────────────────────────────
 //
-// The maps are authoritative; the snake/camel derivation is only the
-// fallback for an unmapped name, which then fails validation naming the
-// known columns. Callers may spell a key either way, so the column
-// direction tries the map, then an exact column, then the derivation.
+// The maps are authoritative; the snake/camel derivation survives only
+// as the fallback for a name the map has never heard of, which then
+// fails its own validation with a message naming the known columns.
+//
+// Callers may spell a key EITHER way (`where({firstName: …})` and
+// `where({first_name: …})` both work), so the column direction tries
+// the map, then an exact column match, then the derivation.
 function columnFor(norm, key) {
   const mapped = norm.columnOf.get(key);
   if (mapped !== undefined) return mapped;
@@ -317,10 +362,13 @@ function fieldFor(norm, column) {
   return norm.fieldOf.get(column) ?? camelCase(column);
 }
 
-// A structured key the CALLER wrote (where()/order()/updateAll()). The
-// rejection speaks the caller's namespace: it echoes the key as written
-// and inventories property names, with the column beside each where the
-// spellings differ.
+// A structured key the CALLER wrote (where()/order()/updateAll()):
+// resolved property→column, then validated and quoted exactly as
+// every other structured identifier. The rejection speaks the
+// caller's namespace — it echoes the key AS WRITTEN and inventories
+// the model's property names (each with its column beside it where
+// the spellings differ), instead of echoing a snake_case derivation
+// of a name nobody wrote over a column list nobody typed.
 function callerColumn(norm, key, allowed, what) {
   const column = columnFor(norm, key);
   if (typeof column === 'string' && !/[\u0000-\u001f\u007f]/.test(column) &&
@@ -340,11 +388,12 @@ function normalizeDirectiveRelation(def, directive) {
   const a = directive.args[0];
   const target = a.target;
   const targetLc = accessorOf(target);
-  // A belongsTo's FK derives from its ACCESSOR, the name the relation goes
-  // by: `@belongsTo User` reads user_id and `{as: reviewer}` reads
-  // reviewer_id, so two relations to one model coexist with no explicit
-  // keys; an explicit `{foreignKey:}` wins. hasOne/hasMany keys live on
-  // the OTHER table and name the OWNER, so `as:` never described them.
+  // A belongsTo's FK column derives from its ACCESSOR — the name the
+  // relation goes by: `@belongsTo User` reads user_id, and
+  // `{as: reviewer}` reads reviewer_id, so two relations to one model
+  // coexist with no explicit keys. An explicit `{foreignKey:}` names
+  // the column directly and always wins. hasOne/hasMany keys live on
+  // the OTHER table and name the OWNER — `as:` never described them.
   const optional = !!a.optional;
   if (name === 'belongsTo') {
     const accessor = a.as ?? targetLc;
@@ -354,11 +403,12 @@ function normalizeDirectiveRelation(def, directive) {
       foreignKey: a.foreignKey ?? fkName(accessor),
     };
   }
-  // A `through` relation owns no column on either end: `foreignKey` /
-  // `targetKey` name columns on the JOIN model and may stay unresolved
-  // until query time, when that model's own @belongsTo can say. The kind
-  // still decides the SHAPE of the answer: hasOne takes the first row,
-  // hasMany all of them.
+  // A `through` relation owns no column on either end — both foreign
+  // keys live on the JOIN model — so `foreignKey`/`targetKey` name
+  // columns THERE, and both may stay unresolved until query time,
+  // when the join model is registered and its own @belongsTo can say.
+  // The kind still decides the SHAPE of the answer: hasOne takes the
+  // first row, hasMany takes them all.
   if (a.through) {
     return {
       kind: name, target, optional, through: a.through,
@@ -381,14 +431,16 @@ function normalizeDirectiveRelation(def, directive) {
   };
 }
 
-// The two join columns of a `through` relation, resolved late against the
-// JOIN MODEL (the registry fills in module-load order). Each side is
-// whichever @belongsTo on the join model points at that end; an explicit
-// `foreignKey:`/`targetKey:` names the column directly and skips the
-// search. Ambiguity is
-// refused, never guessed: two @belongsTo to the same end (author +
-// reviewer) have no single right answer, and picking one would wire the
-// relation to the wrong column silently.
+// The two join columns of a `through` relation, resolved against the
+// JOIN MODEL — late, because the registry fills in whatever order the
+// modules load. Each side is whichever @belongsTo on the join model
+// points at that end; an explicit `foreignKey:`/`targetKey:` names the
+// column directly and skips the search.
+//
+// Ambiguity is refused, never guessed: a join model with two
+// @belongsTo to the same end (author + reviewer) has no single right
+// answer, and picking one would wire the relation to the wrong column
+// silently.
 function throughKeys(def, rel, join) {
   const joinNorm = join._normalize();
   if (!(joinNorm.columns instanceof Set)) {
@@ -419,9 +471,10 @@ function throughKeys(def, rel, join) {
   };
   const ownerKey = side(rel.foreignKey, def.name, 'owner');
   const targetKey = side(rel.targetKey, rel.target, 'target');
-  // A self-referential relation whose join model declares ONE @belongsTo
-  // to the shared target resolves both sides to one column: every row its
-  // own partner.
+  // One column cannot hold both ends of a link. A self-referential
+  // relation whose join model declares ONE @belongsTo to the shared
+  // target resolves both sides to that same column — every row its
+  // own partner, guessed rather than refused.
   if (ownerKey === targetKey) {
     throw new Error('schema: relation ' + (def.name || 'model') + '.' + rel.accessor +
       ' reads through ' + rel.through + " with '" + ownerKey +
@@ -431,8 +484,10 @@ function throughKeys(def, rel, join) {
   return { joinNorm, ownerKey, targetKey };
 }
 
-// A directive that reads only part of what the user wrote acted on a
-// different program, so extra, missing and wrong-typed args all reject.
+// Validate one directive's argument SHAPE against the vocabulary.
+// Extra args, missing args, and wrong-typed args all reject — a
+// directive that reads only part of what the user wrote acted on a
+// different program.
 function validateDirectiveArgs(def, d) {
   const shape = MODEL_DIRECTIVES[d.name];
   if (shape === undefined) {
@@ -452,14 +507,16 @@ function validateDirectiveArgs(def, d) {
       if (args.length !== 1 || !args[0] || typeof args[0].target !== 'string') {
         bad('takes exactly one target name');
       }
-      // Mixin targets never derive names.
+      // Relation targets carry the FK/accessor derivation; mixin
+      // targets never derive names and keep the base resolution.
       if (d.name !== 'mixin' && !canonicalTarget(args[0].target)) {
         bad("target '" + args[0].target + "' is not canonical PascalCase — use an uppercase-first, " +
           "alphanumeric name with no consecutive uppercase letters (e.g. 'MdmUser' not 'MDMUser'); " +
           'the derived FK column and accessor names ride the snake_case bijection');
       }
-      // `__schema()` is also reached directly (hand-built descriptors), so
-      // the runtime holds the compiler's line.
+      // The compiler validates these, but `__schema()` is also reached
+      // directly (tests, generated descriptors), so the runtime holds
+      // the same line rather than trusting its caller.
       if (d.name !== 'mixin') {
         for (const [key, kind] of Object.entries(RELATION_ATTRS)) {
           const value = args[0][key];
@@ -504,7 +561,8 @@ function validateDirectiveArgs(def, d) {
           "no consecutive capitals ('patientId' not 'patientID'); the property, the snapshot key " +
           'and the JSON key all ride the snake_case bijection');
       }
-      // Hand-built descriptors may leave the column implicit.
+      // Hand-built descriptors may leave the column implicit; the
+      // compiler always writes it.
       const column = args[0].column;
       if (column !== undefined) {
         const why = attrValueError('literal', 'column', column);
@@ -515,10 +573,12 @@ function validateDirectiveArgs(def, d) {
   }
 }
 
-// The migration runner keeps its whole state (history, the '@lock' row,
-// the '@op:…' rows) in one table of this name. The runner filters its other names
-// itself; naming them here would drag CLI-only vocabulary into a file that
-// ships to the browser.
+// The migration runner keeps its whole state in one table of this name
+// (the history, the '@lock' row, the '@op:…' rows). Only the current
+// name is reserved here: the runner's retired names are filtered out of
+// diffs by the runner itself, and naming them in this file — which
+// ships to the browser — would drag CLI-only vocabulary across the
+// delivery boundary the tests defend.
 const RUNNER_TABLE_NAMES = new Set(['schema']);
 
 // Attaches the model layer to a freshly-built base norm: directive
@@ -535,8 +595,9 @@ function finishModelNorm(def, norm) {
     throw modelError(def, n, 'collision', n + ' collides with ' + where);
   };
 
-  // Declared entries only: mixin-included fields may spell
-  // createdAt/updatedAt.
+  // Reserved ORM names guard DECLARED entries only: mixin-included
+  // fields may spell createdAt/updatedAt (explicit control instead of
+  // @times).
   for (const e of def._desc.entries || []) {
     if ((e.tag === 'field' || e.tag === 'method' || e.tag === 'computed' || e.tag === 'derived') &&
         RESERVED.has(e.name)) {
@@ -562,7 +623,9 @@ function finishModelNorm(def, norm) {
     validateDirectiveArgs(def, d);
     if (ONCE_DIRECTIVES.includes(d.name)) {
       if (seenOnce.has(d.name)) {
-        // Same verdict as the compiler.
+        // Same verdict as the compiler: an argument-less once-directive
+        // (@times, @softDelete) has no second value to override;
+        // the duplicate is still refused — it declares itself once.
         throw modelError(def, '', 'directive',
           MODEL_DIRECTIVES[d.name] === 'none'
             ? "duplicate '@" + d.name + "' — declared twice; a :model declares it once"
@@ -588,7 +651,8 @@ function finishModelNorm(def, norm) {
     }
   }
 
-  // '@primary' on a field line serializes as a field flag, not a directive.
+  // The inline spelling: '@primary' on the field line serializes as a
+  // field flag rather than a directive; it names itself.
   if (!primaryKey) {
     for (const [n, f] of norm.fields) {
       if (f.primary) { primaryKey = { name: n }; break; }
@@ -599,18 +663,25 @@ function finishModelNorm(def, norm) {
   norm.timestamps = timestamps;
   norm.softDelete = softDelete;
   norm.tableWas = tableWas;
-  // The primary key is a PROPERTY and a COLUMN, and `{column:}` lets them
-  // differ, as for every declared field.
+  // The primary key is a PROPERTY and a COLUMN, and `{column:}` lets
+  // them differ — the same pair every declared field has.
   norm.primaryKey = primaryKey?.name ?? 'id';
   norm.primaryKeyColumn = primaryKey
     ? (primaryKey.column ?? snakeCase(primaryKey.name))
     : 'id';
-  // `@table` is a permanent override (the pluralizer is bypassed);
-  // `@tableWas` is a one-time rename signal naming the DEPLOYED table.
+  // `@table` is a permanent override; `@tableWas` is a one-time rename
+  // signal the differ consumes and the author then deletes. Both are in
+  // table-name space, so they compose: @tableWas names the DEPLOYED
+  // table, @table the desired one, and the pluralizer is bypassed
+  // entirely when @table is present.
   norm.tableName = table ?? tableName(def.name);
 
-  // The runner filters its table out of every diff, so a model claiming
-  // it would be silently absent from `plan` and `make`.
+  // The migration runner keeps its whole state — history, lock, run
+  // outcomes — in a table called `schema`, and it must never collide
+  // with one of yours. The runner filters that name out of every diff,
+  // so a model claiming it would be invisible to `plan` and `make`:
+  // never created, never altered, silently absent. Refuse it here,
+  // where the author can see why, rather than there, where nobody can.
   if (RUNNER_TABLE_NAMES.has(norm.tableName)) {
     throw modelError(def, norm.tableName, 'collision',
       "'" + norm.tableName + "' is reserved for the migration runner's own state — " +
@@ -619,18 +690,30 @@ function finishModelNorm(def, norm) {
 
   // ── surrogate or natural: DECLARING the pk as a field is the switch ─
   //
-  //   @primary patientId   undeclared: the runtime's INTEGER surrogate
-  //                        (sequence default, RETURNING absorption,
-  //                        caller input refused)
+  // These are the only two coherent readings, and the declaration
+  // settles which:
   //
-  //   @primary mrn         declared with a type: a NATURAL key the caller
-  //   mrn! string          supplies, written like any other column
+  //   @primary patientId             nothing declares patientId, so
+  //                                  nothing says what it holds — it is
+  //                                  the runtime's INTEGER surrogate:
+  //                                  sequence default, RETURNING
+  //                                  absorption, caller input refused
   //
-  // No third case: a declared pk with surrogate posture would be a
-  // `string` over an INTEGER sequence, and an undeclared natural key has
-  // no type. Both declarations are required: a bare `id! integer` with no
-  // @primary collides, since it means "I have an id", not "turn off the
-  // sequence", and a silent posture flip is unnoticeable at the default name.
+  //   @primary mrn                   mrn IS declared, with a type and
+  //   mrn! string                    constraints — a NATURAL key the
+  //                                  caller supplies, which the INSERT
+  //                                  writes like any other column
+  //
+  // There is no third case: a declared pk field with a surrogate
+  // posture would be a `string` field over an INTEGER sequence column,
+  // and an undeclared natural key would be a column with no type. The
+  // two facts are one fact, so no separate flag states it.
+  //
+  // It takes BOTH declarations, though — an @primary naming the
+  // field. A bare `id! integer` with no @primary keeps colliding as
+  // it always has, because someone writing that means "I have an id",
+  // not "turn off the sequence", and the default name is exactly where
+  // a silent posture flip would be unnoticeable.
   const pkField = primaryKey ? (norm.fields.get(norm.primaryKey) ?? null) : null;
   norm.primaryKeyField = pkField;
   norm.naturalKey = pkField !== null;
@@ -659,13 +742,20 @@ function finishModelNorm(def, norm) {
 
   // ── the property ↔ column mapping ───────────────────────────────────
   //
-  // One map each way, consulted everywhere: `{column:}` ends the
-  // injectivity of name → snake_case, so inlining the derivation at a use
-  // site would be wrong. `columnOf` doubles as the column-OWNERSHIP
-  // guard: a field whose column equals a belongsTo FK, a directive-managed
-  // column (mixin `createdAt` + `@times`) or another field's `{column:}`
-  // would otherwise emit duplicate-column DDL that fails only at the
-  // database.
+  // ONE map each way, built once, consulted everywhere. `{column:}`
+  // makes the mapping a lookup; snakeCase(property) is only the
+  // DEFAULT when a field declares no column of its own, so inlining
+  // the derivation at a use site would be wrong.
+  //
+  // `columnOf` doubles as the column-OWNERSHIP guard: every table
+  // column has exactly one owner. A field whose column equals a
+  // belongsTo FK (`userId` + `@belongsTo User`), a directive-managed
+  // column (a mixin-included `createdAt` + `@times`), or another
+  // field's `{column:}` would otherwise emit duplicate-column DDL and
+  // duplicate-column INSERTs that fail only at the database. Fields
+  // can only collide because `{column:}` ends the injectivity of
+  // name → snake_case, which is why fields claim through the same
+  // gate as everything else.
   const columnOf = new Map();
   const fieldOf = new Map();
   const ownerOf = new Map();
@@ -675,8 +765,11 @@ function finishModelNorm(def, norm) {
         ownerOf.get(col) + ' and ' + owner + " both own column '" + col +
         "' — every table column has exactly one owner");
     }
-    // The mirror gate: a `{column:}` field beside a relation deriving the
-    // same property would map one property onto two columns.
+    // The mirror of the column gate: one property reads exactly one
+    // column. A `{column:}` field beside a relation deriving the same
+    // property would otherwise map one property onto two columns —
+    // duplicate-column DDL and INSERTs, and a phantom column in the
+    // canonical sets.
     const prior = columnOf.get(property);
     if (prior !== undefined) {
       throw modelError(def, property, 'collision',
@@ -688,10 +781,13 @@ function finishModelNorm(def, norm) {
     fieldOf.set(col, property);
     ownerOf.set(col, owner);
   };
-  // A natural key claims its column through the field loop below.
+  // A natural key claims its column as the FIELD it is, once — the
+  // field loop below does it. A surrogate has no field to do it.
   if (!norm.naturalKey) claim(norm.primaryKey, norm.primaryKeyColumn, 'the primary key');
   for (const [n, f] of norm.fields) {
-    // `__schema({…})` takes hand-built descriptors; hold the compiler's line.
+    // The compiler checks these too; `__schema({…})` is a second
+    // entry point that takes a hand-built descriptor, so the runtime
+    // holds the same line rather than trusting its caller.
     for (const [key, kind] of Object.entries(FIELD_ATTRS)) {
       const value = f.attrs?.[key];
       if (value === undefined) continue;
@@ -715,9 +811,11 @@ function finishModelNorm(def, norm) {
   if (softDelete) claim('deletedAt', 'deleted_at', '@softDelete');
   norm.columnOf = columnOf;
   norm.fieldOf = fieldOf;
-  // Properties hydrate and row absorption coerce through coerceTemporal.
-  // An array field is a JSON document whatever its element type, so it is
-  // excluded; @times / @softDelete columns are datetime by definition.
+  // The properties whose DECLARED type is temporal — the set hydrate
+  // and row absorption coerce through coerceTemporal. An array
+  // field is a JSON document whatever its element type, so it is
+  // excluded; @times / @softDelete columns are datetime by
+  // definition.
   const temporalOf = new Map();
   for (const [n, f] of norm.fields) {
     if (f.array !== true && (f.typeName === 'date' || f.typeName === 'datetime')) {
@@ -731,8 +829,9 @@ function finishModelNorm(def, norm) {
   if (softDelete) temporalOf.set('deletedAt', 'datetime');
   norm.temporalOf = temporalOf;
   const known = new Set(fieldOf.keys());
-  // The field's own `{column:}` is what the table has; a different one on
-  // the directive is two answers to one question.
+  // The field's own `{column:}` is what the table has, so it wins — and
+  // a second, different one on the directive is two answers to one
+  // question rather than a default being overridden.
   if (norm.naturalKey) {
     const fieldColumn = columnOf.get(norm.primaryKey);
     if (primaryKey?.column !== undefined && primaryKey.column !== fieldColumn) {
@@ -743,10 +842,11 @@ function finishModelNorm(def, norm) {
     norm.primaryKeyColumn = fieldColumn;
   }
 
-  // @index / @unique are written in FIELD space and resolved through the
-  // map, so an index on `name` indexes whatever column `name` reads; an
-  // index over an undeclared column is invalid DDL that would otherwise
-  // surface only when the SQL runs.
+  // @index / @unique columns must exist on the table — an index over
+  // an undeclared column is invalid DDL that would otherwise surface
+  // only when the SQL runs. Written in FIELD space and resolved
+  // through the map, so an index on `name` indexes whatever column
+  // `name` reads.
   for (const d of norm.directives) {
     if (d.name !== 'index' && d.name !== 'unique') continue;
     const columns = d.args[0].fields.map((c) => columnFor(norm, c));
@@ -764,14 +864,16 @@ function finishModelNorm(def, norm) {
     }
   }
 
-  // The canonical column sets every STRUCTURED SQL position validates
-  // against. `columns` (every persisted column) serves filters;
-  // caller-WRITABLE input keys are a narrower set, owned by the creation
-  // paths. `conflictTargets` keeps each exact unique tuple the database
-  // can arbitrate (pk, unique fields, @unique indexes).
+  // The canonical column sets — every STRUCTURED SQL position
+  // validates against the right one. `columns` (every persisted
+  // column) serves filters; `conflictTargets` preserves each exact
+  // unique tuple the database can arbitrate (the pk, unique fields,
+  // and @unique indexes). Caller-WRITABLE input keys are a narrower
+  // set still, owned by the creation paths.
   norm.columns = known;
-  // In write order: declared fields, then belongsTo FKs (no field
-  // descriptor; an FK is a scalar id).
+  // Every column an INSERT or UPDATE can write, in write order: the
+  // declared fields, then the belongsTo FKs (camelCase property, no
+  // field descriptor — an FK is a scalar id).
   const writes = [];
   for (const [name, field] of norm.fields) writes.push({ name, column: columnOf.get(name), field });
   for (const [, rel] of relations) {
@@ -792,9 +894,11 @@ function finishModelNorm(def, norm) {
     [...tuple].sort().join('\u0000')));
 }
 
-// Eager @scope statics: `User.active()` must work as the very first call;
-// the invocation itself triggers normalization and its collision checks.
-// Prototype methods win on a name conflict (`in` sees the chain).
+// decorateDef — construction-time model setup: the per-schema `on:`
+// adapter and eager @scope statics (`User.active()` must work as the
+// very first call; the invocation itself triggers normalization and
+// its collision checks). Prototype methods win on name conflict
+// (`in` sees the chain), and normalize rejects those names anyway.
 function decorateDef(def, desc) {
   def._adapter = desc.adapter
     ? assertAdapter(desc.adapter, "schema :model on: (" + (desc.name || 'anon') + ')')
@@ -809,9 +913,12 @@ function decorateDef(def, desc) {
   }
 }
 
-// A belongsTo FK has its target key's type. An unregistered target is not
-// an error here (the relation's own validation says so at query time);
-// the INTEGER surrogate answers until the target can say otherwise.
+// A belongsTo FK holds a copy of the target's key, so it is that
+// key's type. Resolved lazily and defensively: the target may not be
+// registered yet, and asking an unregistered one is not an error here
+// — the relation's own validation says that, at query time, with a
+// better message. The convention's INTEGER surrogate is the answer
+// until the target can say otherwise.
 function relationKeyType(rel) {
   const target = SchemaRegistry.get(rel.target);
   if (!target || target.kind !== 'model') return 'integer';
@@ -821,9 +928,9 @@ function relationKeyType(rel) {
 }
 
 // The full projectable column set: declared fields plus the columns a
-// :model manages implicitly (id, @times, @softDelete, belongsTo FKs).
-// Algebra operates over THIS set, so a client projection can pick `id` or
-// `createdAt`.
+// :model manages implicitly — id, @times, @softDelete, and
+// belongsTo FKs. Algebra operates over THIS set, so a client
+// projection can pick `id` or `createdAt`.
 function projectableFields(def) {
   const norm = def._normalize();
   const out = new Map(norm.fields);
@@ -836,8 +943,9 @@ function projectableFields(def) {
       });
     }
   };
-  // Fires only for the INTEGER surrogate: `col` never overwrites a
-  // natural key's declared field.
+  // A natural key is already in `norm.fields` with its declared type,
+  // and `col` never overwrites — so this line only fires for the
+  // runtime's INTEGER surrogate.
   col(norm.primaryKey, 'integer', true);
   if (norm.timestamps) { col('createdAt', 'datetime', true); col('updatedAt', 'datetime', true); }
   if (norm.softDelete) col('deletedAt', 'datetime', false);
@@ -869,39 +977,47 @@ function jsonSchemaModelColumns(def, properties) {
 
 // ── the adapter (Contract v2) ─────────────────────────────────────────
 
-// Temporal encode/decode lives in ./duckdb.js (one decode seam); this
-// runtime never touches the wire: an installed adapter owns that.
+// Temporal encode/decode lives in ./duckdb.js — one decode seam, one
+// copy of it — and this runtime never touches the wire at all: an
+// installed adapter owns that, per the contract above.
 
-// The default adapter when an app installs none, configured from
-// RIP_DB_URL (`src/cli/schema.js` advertises this path). It calls the one
-// harbor client; a hand-rolled fetch copy drifts (wrong port, discarded
-// error text, no timeouts or cancellation).
+// The default adapter, for a schema-model app that installs none: the
+// one duckdb-harbor client, configured from RIP_DB_URL.
+// `src/cli/schema.js` advertises exactly this path.
+//
+// ONE client, and this is a call into it — a hand-rolled fetch copy
+// beside the real client is a copy that drifts (wrong port, discarded
+// error text, unread NDJSON, no timeouts or cancellation).
 //
 // timeoutMs: 0 means "no client clock; inherit harbor's deployment
-// default", not "no deadline". The operator's
-// HARBOR_STATEMENT_TIMEOUT_MS is the only layer that can recover a wedged
-// pool (harbor's reaper interrupts from its own thread while the cancel
-// endpoint needs a free worker); a client clock returns while the
-// statement runs on, so an upstream retry manufactures runaways.
+// default" — not "no deadline". An app wants exactly that: the operator
+// sets HARBOR_STATEMENT_TIMEOUT_MS once, and it is the only layer that
+// can recover a wedged pool, because harbor's reaper interrupts from
+// its own thread while the cancel endpoint itself needs a free worker.
+// A client clock cannot substitute: it returns while the statement runs
+// on, so an upstream retry manufactures runaways faster.
 //
-// The migration runner opts out per statement with `timeoutMs: null`: a
-// 200M-row CREATE INDEX takes minutes on a small VM, while a request
-// handler past ~30s is already lost.
+// The migration runner opts out per statement with `timeoutMs: null`
+// (see migrate.js). It has to: a 200M-row CREATE INDEX is ~26s on a
+// laptop and minutes on a small cloud VM, while a request handler past
+// ~30s is already a lost request. No single number serves both.
 function defaultAdapter(overrides) {
   return harborAdapter({
     url: overrides?.url,
-    // 0 unless the caller asked otherwise; reachable through
-    // schema.connect() so an app can set a client deadline at all.
-    // `undefined` (no opinion) is not `null` (opt out).
+    // 0 unless the caller asked for something else — the knob has to be
+    // reachable through schema.connect(), or an app cannot set a client
+    // deadline at all. `undefined` (no opinion) is not `null` (opt out).
     timeoutMs: overrides?.timeoutMs === undefined ? 0 : overrides.timeoutMs,
   });
 }
 
-// The contract's floor, checked at every installation seam so a missing
-// query() fails there, not as a raw TypeError inside the first ORM call.
-// A near-miss (an object lacking the method) is named distinctly from a
-// non-object, so the message says what to add.
-// begin() stays optional, checked at the transaction path.
+// The contract's floor, checked at every installation seam: an
+// adapter without a callable query() would otherwise fail LATE — a
+// raw TypeError deep inside the first ORM call — instead of at the
+// installation site that caused it. A NEAR-MISS (an object that just
+// lacks the method) is named distinctly from a non-object, so the
+// message says what to add rather than what was passed. (begin()
+// stays optional and is feature-checked at the transaction path.)
 function assertAdapter(a, who) {
   if (!a || (typeof a !== 'object' && typeof a !== 'function')) {
     throw new Error(
@@ -918,20 +1034,27 @@ function assertAdapter(a, who) {
 }
 
 let currentAdapter = defaultAdapter();
-// Lets the SQL funnel reword connection failures on this never-chosen
-// adapter as the configuration problem they are; every explicit adapter
-// (setAdapter, connect, on:) lacks it.
+// Nothing chose this adapter — it exists so a first ORM call has
+// somewhere to route. The marker lets the SQL funnel reword its
+// connection failures as the configuration problem they are; every
+// explicitly-built adapter (setAdapter, connect, on:) lacks it.
 currentAdapter.__schemaImplicitDefault = true;
 
-// Read by the CLI pre-flight so a `rip schema` run against nothing fails
-// naming the fix, not a connection error.
+// Whether anything beyond the unconfigured default is in play — the
+// CLI's pre-flight check reads this so a `rip schema` run against
+// nothing fails naming the fix instead of surfacing a connection
+// error from the default endpoint.
 let adapterExplicit = false;
 
+// Installs `a` as the process-global adapter (it must pass assertAdapter)
+// and marks the configuration explicit.
 function __schemaSetAdapter(a) {
   currentAdapter = assertAdapter(a, 'schema.setAdapter()');
   adapterExplicit = true;
 }
 
+// True once an adapter was installed explicitly or RIP_DB_URL is set;
+// false means the unconfigured default is all there is.
 function adapterConfigured() {
   const env = (typeof process !== 'undefined' && process.env) || {};
   return adapterExplicit || !!env.RIP_DB_URL;
@@ -942,9 +1065,13 @@ function adapterFor(def) {
   return (def && def._adapter) || currentAdapter;
 }
 
-// Builds an adapter without installing it (for `schema :model, on:`).
-// Harbor authenticates nobody (duckdb.js), so accepting a token would
-// read as protection that does not exist.
+// Build a NEW adapter value without installing it globally — the
+// counterpart of `schema :model, on: analytics`.
+// Harbor authenticates nobody (duckdb.js: the socket's directory and a
+// loopback-only port are the access control), so a token has nowhere to
+// go; accepting one would read as protection that does not exist.
+// Takes a url string or `{url, timeoutMs?}`; a missing url, a `token` or any
+// other key throws. Answers the adapter.
 function connect(opts) {
   const o = typeof opts === 'string' ? { url: opts } : (opts || {});
   if ('token' in o) {
@@ -959,18 +1086,23 @@ function connect(opts) {
 
 // ── transactions ──────────────────────────────────────────────────────
 //
-// `schema.transaction! -> …` propagates ambiently (AsyncLocalStorage):
-// every ORM call inside the block routes through the transaction's handle,
-// so model code is unchanged. Block throws → ROLLBACK + afterRollback
-// hooks; returns → COMMIT + afterCommit hooks. A nested call on the SAME adapter
-// joins; a different adapter is independent (cross-adapter atomicity is
+// schema.transaction! -> …    propagates ambiently: every ORM call
+// inside the block routes through the transaction's handle via
+// AsyncLocalStorage — model code is unchanged inside the block.
+// Block throws → ROLLBACK + afterRollback hooks; returns → COMMIT +
+// afterCommit hooks. A nested call on the SAME adapter joins the
+// ambient transaction; a different adapter is independent (each
+// adapter has its own ambient slot — cross-adapter atomicity is
 // impossible and the runtime never pretends otherwise).
 //
-// The singleton initializes through a MEMOIZED PROMISE so concurrent
-// cold-start transactions share one AsyncLocalStorage; a per-caller
-// `new ALS()` would let the second overwrite the first's instance and
-// silently route its statements to autocommit. A host without
-// node:async_hooks rejects at every attempt (the rejected promise is the memo).
+// The singleton initializes through a MEMOIZED PROMISE: the process's
+// first N concurrent transactions all await one resolution and share
+// one AsyncLocalStorage instance. A per-caller `new ALS()` here would
+// let the second cold-start transaction overwrite the first's
+// instance, silently routing the first transaction's statements to
+// autocommit — writes escaping the transaction with no error.
+// Hosts without node:async_hooks reject loudly
+// at every attempt (the rejected init promise is the memo).
 let txALS = null;
 let txALSInit = null;
 
@@ -1005,15 +1137,18 @@ function txStore(adapter) {
   return (map && map.get(adapter)) || null;
 }
 
-// The single SQL funnel; constraint violations become structured SchemaErrors.
+// The single SQL funnel: resolves the def's adapter, routes through
+// that adapter's ambient transaction when one exists, and translates
+// DB constraint violations into structured SchemaErrors.
 async function runSQL(def, sql, params, opts) {
   const adapter = adapterFor(def);
   const tx = txStore(adapter);
   try {
     return await (tx ? tx.handle.query(sql, params, opts) : adapter.query(sql, params, opts));
   } catch (e) {
-    // On the never-configured default, a connection failure is a
-    // configuration problem: name the fix.
+    // A connection failure on the never-configured default adapter is
+    // a configuration problem, not a network one: name the fix — the
+    // CLI pre-flight's own wording — instead of a mystery endpoint.
     const env = (typeof process !== 'undefined' && process.env) || {};
     if (e?.name === 'ConnectionError' && adapter.__schemaImplicitDefault === true && !env.RIP_DB_URL) {
       const err = new Error(
@@ -1028,8 +1163,10 @@ async function runSQL(def, sql, params, opts) {
   }
 }
 
-// The default on the second parameter is load-bearing for TYPES: without
-// it TypeScript infers arity 2 and reports TS2554 on `schema.transaction! ->`.
+// Two call shapes: `transaction(fn)` and `transaction(opts, fn)`. The
+// default on the second parameter is load-bearing for TYPES, not for
+// behavior — without it TypeScript infers arity 2 and reports TS2554
+// on every `schema.transaction! ->`, which is the common form.
 /**
  * @param {Record<string, any>|Function} optsOrFn
  * @param {Function} [maybeFn]
@@ -1052,10 +1189,13 @@ async function transaction(optsOrFn, maybeFn = undefined) {
   const als = await txALSGet();
 
   const handle = await adapter.begin(opts);
-  // `after` collects {def, inst, restore} for writes on models declaring
-  // afterCommit / afterRollback; `restore` is what a ROLLBACK puts back.
+  // `after` collects {def, inst, restore} for every save/destroy/
+  // restore/upsert completed inside the transaction on a model
+  // declaring afterCommit / afterRollback; `restore` is the instance
+  // state a ROLLBACK puts back.
   const store = { adapter, handle, after: [] };
-  // Other adapters' ambient contexts stay visible; only this slot is rebound.
+  // Copy-on-run: other adapters' ambient contexts stay visible inside
+  // the block; only this adapter's slot is (re)bound.
   const nextMap = new Map(als.getStore() || []);
   nextMap.set(adapter, store);
   let result;
@@ -1063,12 +1203,16 @@ async function transaction(optsOrFn, maybeFn = undefined) {
     result = await als.run(nextMap, fn);
   } catch (err) {
     try { await handle.rollback(); } catch {}
-    // Restore BEFORE the hooks so afterRollback observes truth.
+    // The database revoked the transaction's writes; the enqueued
+    // instances go back to their recorded pre-write state BEFORE the
+    // hooks run, so afterRollback observes truth.
     rollbackTxState(store);
     try {
       await flushTxHooks(store, 'afterRollback');
     } catch (hookErr) {
-      // The block's error stays the outcome; the hook error rides its cause chain.
+      // The block's error is the transaction's outcome; a throwing
+      // afterRollback hook reports through its cause chain rather
+      // than replacing it.
       attachCause(err, hookErr);
     }
     throw err;
@@ -1076,11 +1220,13 @@ async function transaction(optsOrFn, maybeFn = undefined) {
   try {
     await handle.commit();
   } catch (e) {
-    // The outcome is UNKNOWN (durable-but-unacknowledged, or discarded).
-    // Neither hook family runs, as each would assert an unobserved outcome,
-    // and instance state is NOT restored: un-persisting rows that may exist
-    // would be a different lie. The caller must verify the rows before
-    // retrying.
+    // The COMMIT itself failed, so the outcome is genuinely UNKNOWN:
+    // the database may have made the writes durable and lost only the
+    // acknowledgment, or may have discarded them. Neither hook family
+    // runs — each would assert an outcome nobody observed — and
+    // instance state is NOT restored: unknown is not rolled-back, and
+    // un-persisting rows that may exist would manufacture a different
+    // lie. The caller must verify the rows before retrying.
     const models = [...new Set(store.after.map((entry) => entry.def.name || '(anonymous model)'))];
     const err = new Error(
       'schema: COMMIT failed — the transaction outcome is indeterminate: the writes' +
@@ -1090,19 +1236,29 @@ async function transaction(optsOrFn, maybeFn = undefined) {
     err.cause = e;
     throw err;
   }
-  // Runs OUTSIDE the transaction: exceptions propagate but cannot roll back.
+  // afterCommit runs OUTSIDE the transaction — exceptions here
+  // propagate but cannot roll anything back: the COMMIT already
+  // happened.
   await flushTxHooks(store, 'afterCommit');
   return result;
 }
 
-// DuckDB answers a bulk UPDATE/DELETE with a one-row result whose single
-// `Count` column carries the affected rows, so the envelope's `rowCount`
-// is 1 even when nothing matched. That Count shape is the one AFFIRMATIVE
-// affected-rows answer: `rowCount` counts RESULT rows, and a mutation
-// without RETURNING legitimately answers an empty set, so a bare
-// `rowCount: 0` means "the adapter did not say". Only an affirmed 0 proves
-// a row gone to save/destroy/restore. Harbor sends integers past 2^53-1 as
-// strings, so coerce rather than return a type that depends on magnitude.
+// DuckDB answers a bulk UPDATE/DELETE with a one-row result set whose
+// single `Count` column carries the affected rows — so the envelope's
+// own `rowCount` is 1 for every such statement, including one that
+// matched nothing at all: read directly it says "1 row changed"
+// whatever happened. The Count shape is the one AFFIRMATIVE affected-rows
+// answer in the contract: `rowCount` counts RESULT rows (harbor
+// derives it from data.length), and a mutation without RETURNING
+// legitimately answers an empty result set whatever it matched — so a
+// bare `rowCount: 0` is "the adapter did not say", never "zero rows
+// were affected". The instance write paths (save/destroy/restore)
+// treat only an affirmed 0 as proof the row is gone; a truthless
+// adapter keeps its statements un-judged.
+//
+// Harbor sends integers past 2^53-1 as strings so they survive JSON;
+// a bulk mutation is nowhere near that, but coerce rather than hand
+// back a count whose type depends on its magnitude.
 function affirmedRowCount(res) {
   const cols = res?.columns;
   const data = res?.data;
@@ -1123,8 +1279,10 @@ function affectedRows(res) {
   return res?.rowCount ?? res?.rows ?? null;
 }
 
-// An instance write that affirmed ZERO rows: the row is GONE (deleted or
-// re-keyed), not "no change", so the instance stops claiming persistence.
+// An instance write whose WHERE targeted the snapshot pk affirmed
+// ZERO rows: the row is GONE — deleted, or re-keyed by someone else —
+// not "no change". The instance is stale; it stops claiming a
+// persisted state the database revoked.
 function staleRowError(def, api, pk, identity) {
   return new SchemaError([{
     field: pk,
@@ -1140,9 +1298,12 @@ function assertLanded(def, inst, res, api, identity) {
   throw staleRowError(def, api, def._normalize().primaryKey, identity);
 }
 
-// DuckDB's UPDATE and DELETE accept only a WHERE. Dropping limit/offset/
-// order would let a caller who scoped a bulk mutation to one row mutate
-// every matching row, so refuse rather than widen.
+// DuckDB's UPDATE and DELETE take a WHERE and nothing else — there is
+// no `DELETE ... LIMIT`, and the parser refuses one. These clauses are
+// assembled for a SELECT and were dropped on the way here, so a caller
+// who scoped a bulk mutation to one row mutated every matching row
+// instead. Refuse rather than widen: a scope the statement cannot
+// honor is an error, never a silently wider write.
 function assertWhereOnly(rel, method) {
   const ignored = [];
   if (rel._limit != null) ignored.push('limit');
@@ -1154,42 +1315,58 @@ function assertWhereOnly(rel, method) {
     `Narrow the condition, or read the rows first and mutate them by primary key.`);
 }
 
-// The mirror of adoptTransaction: lets the other tier join a transaction
-// we opened instead of committing on another connection.
+// The open handle for this adapter's ambient transaction, or null. The
+// mirror of adoptTransaction: it lets the other tier see a transaction WE
+// opened, so a raw statement issued inside one joins it rather than
+// committing itself on another connection.
 function txHandle(adapter) {
   const store = txStore(adapter);
   return store ? store.handle : null;
 }
 
 // Bind an ALREADY-OPEN handle as this adapter's ambient transaction for
-// `fn`. A transaction opened by the other tier (rip/db's `transaction`) is
-// invisible to `runSQL`, so without this a model write inside it would
-// autocommit and survive that transaction's rollback.
+// the duration of `fn`, so schema-model statements inside enroll on it
+// instead of running autocommit on another connection.
 //
-// The caller owns begin/commit/rollback; `fn` is handed a `settle` it
-// calls once the commit or rollback has landed, so afterCommit never
-// fires ahead of its COMMIT.
+// This exists because a transaction opened by the other tier (rip/db's
+// `transaction`) is invisible here: `runSQL` routes on this store alone,
+// so without it a model write inside someone else's transaction commits
+// itself and survives that transaction's rollback.
+//
+// The caller owns begin/commit/rollback; this owns only the ambience and
+// the hooks that depend on the outcome. `fn` is handed a `settle` it calls
+// once the commit or rollback has actually landed, so afterCommit never
+// fires ahead of the COMMIT it reports.
 async function adoptTransaction(adapter, handle, fn) {
   const als = await txALSGet();
   const store = { adapter, handle, after: [] };
+  // Copy-on-run, as transaction does: other adapters' ambient
+  // contexts stay visible; only this adapter's slot is bound.
   const next = new Map(als.getStore() || []);
   next.set(adapter, store);
   return als.run(next, () => fn(async (outcome) => {
-    // The transaction is over: unbind the slot before any hook runs, as
-    // the native path does. A bound slot would route hook statements to
-    // the dead handle and let the flush queue grow without bound.
+    // The caller settles AFTER its COMMIT/ROLLBACK landed, so the
+    // transaction is over: unbind this adapter's ambient slot before
+    // any hook runs. A hook's own writes then go to autocommit and
+    // settle immediately — identical semantics to the native path,
+    // where the flush runs after als.run exits. A slot left bound
+    // would route hook statements to the dead handle and let the
+    // flush queue extend itself without bound.
     next.delete(adapter);
     if (outcome === 'afterRollback') rollbackTxState(store);
     return flushTxHooks(store, outcome);
   }));
 }
 
-// Flushes a SNAPSHOT of the queue. Both transaction paths unbind the
-// adapter's ambient slot first, so an entry cannot arrive mid-flush (a
-// hook's own writes autocommit); the snapshot keeps the flush finite
-// against a store something still appends to. Dedupes by instance (a row saved twice
-// gets one callback). One throwing hook must not cancel the rest; failures
-// rethrow after the flush (several aggregate).
+// Flush the queued commit/rollback callbacks against a SNAPSHOT of
+// the queue. Both transaction paths unbind the adapter's ambient slot
+// before flushing, so an entry can no longer arrive mid-flush — a
+// hook's own writes ran post-commit and settle immediately as
+// autocommit statements — and the snapshot keeps the flush finite
+// against any store something still appends to. Dedupe by instance: a
+// row saved twice in one transaction gets one callback. One hook
+// throwing must not cancel the rest: every queued callback runs, and
+// the failures rethrow after the flush (several aggregate).
 async function flushTxHooks(store, hookName) {
   const entries = store.after.slice();
   const seen = new Set();
@@ -1211,7 +1388,7 @@ async function flushTxHooks(store, hookName) {
 }
 
 // The instance state a ROLLBACK must put back, captured by each write
-// BEFORE it changes anything and carried on its queue entry.
+// operation BEFORE it changes anything and carried on its queue entry.
 function txRestorePoint(norm, inst) {
   return {
     persisted: inst._persisted,
@@ -1220,10 +1397,13 @@ function txRestorePoint(norm, inst) {
   };
 }
 
-// Each instance returns to the state captured at its FIRST in-tx write
-// (entries are chronological), so afterRollback hooks never observe a
-// revoked id or snapshot. An instance created in the transaction returns
-// to _persisted=false with no pk, so a later save() re-INSERTs.
+// ROLLBACK revoked every row the transaction wrote, so each enqueued
+// instance goes back to the state captured when its FIRST in-tx write
+// began (entries are chronological; the first wins the dedupe) —
+// afterRollback hooks observe what the database now holds, never a
+// revoked id or snapshot. An instance created inside the transaction
+// returns to _persisted=false with no pk, so a post-rollback save()
+// takes the INSERT arm and re-creates: Active-Record semantics.
 function rollbackTxState(store) {
   const seen = new Set();
   for (const entry of store.after) {
@@ -1241,8 +1421,9 @@ function rollbackTxState(store) {
   }
 }
 
-// Append `extra` at the first free `cause` link, bounded against
-// pathological chains. A non-Error throw has no cause slot.
+// Append `extra` at the first free `cause` link of `err`'s chain (the
+// codebase's error idiom), bounded against pathological chains. A
+// non-Error throw carries no cause slot; the original still surfaces.
 function attachCause(err, extra) {
   let node = err;
   for (let hops = 0; hops < 16 && node instanceof Error; hops++) {
@@ -1254,10 +1435,11 @@ function attachCause(err, extra) {
   }
 }
 
-// Queues an instance's commit-time hooks on the ambient transaction for
-// ITS adapter, with the pre-write state a rollback restores. Returns
-// false when no transaction is open: the caller fires afterCommit
-// immediately, since the statement is the commit.
+// Queue an instance's commit-time hooks on the ambient transaction
+// for ITS adapter, with the pre-write state a rollback restores.
+// Returns false when no transaction is open — the caller fires
+// afterCommit immediately (outside a transaction, the statement is
+// the commit).
 function enqueueTxHook(def, inst, restorePoint) {
   const tx = txStore(adapterFor(def));
   if (!tx) return false;
@@ -1267,15 +1449,19 @@ function enqueueTxHook(def, inst, restorePoint) {
 
 // ── constraint-violation translation ──────────────────────────────────
 //
-// A recognizable DB constraint violation becomes a SchemaError, so a
-// UNIQUE failure is structured like a validator failure; the original
-// rides as `.cause`. Recognition is message-pattern based (DuckDB shapes).
-// There are no pre-write uniqueness SELECTs: they race.
+// Errors that are recognizably DB constraint violations become
+// SchemaErrors, so a save! tripping a UNIQUE index fails the same
+// structured way a validator failure does. Unrecognized errors
+// propagate untouched; the original rides as `.cause`. Recognition is
+// message-pattern based (DuckDB shapes). Deliberately absent:
+// pre-write uniqueness SELECTs — they race; the DB constraint is the
+// check.
 function translateDBError(e, def) {
   const msg = (e && e.message) || '';
-  // A NOT NULL failure names the COLUMN, which `{column:}` makes differ
-  // from the field name. This runs inside a catch, so normalization
-  // failing falls back to the derived name.
+  // The model's mapping, when there is one — a NOT NULL failure names
+  // the COLUMN, and with `{column:}` that is not the field name.
+  // Normalization can itself throw (this runs inside a catch), so a
+  // model that cannot normalize simply reports the derived name.
   let norm = null;
   try { norm = def && def.kind === 'model' ? def._normalize() : null; } catch { norm = null; }
   const issue = constraintIssue(msg, norm);
@@ -1285,8 +1471,9 @@ function translateDBError(e, def) {
   return err;
 }
 
-// A column when the model knows the name as one, the plain derivation
-// otherwise: the unique pattern yields an INDEX name, which no mapping covers.
+// A name out of a database error message: a column when the model
+// knows it as one, and the plain derivation otherwise — the unique
+// pattern yields an INDEX name, which no mapping covers.
 function constraintName(raw, norm) {
   return norm ? fieldFor(norm, raw) : camelCase(raw);
 }
@@ -1317,10 +1504,10 @@ function constraintIssue(msg, norm) {
 
 // ── the query builder ─────────────────────────────────────────────────
 
-// Runs a scope body with `this` bound to a query builder (fresh from a
-// model static, the existing one when chained). A body returning anything
-// but the builder falls back to the builder, so
-// a stray trailing expression never breaks a chain.
+// Run a scope body with `this` bound to a query builder (fresh when
+// invoked from a model static; the existing builder when chained). A
+// body that returns something other than the builder falls back to
+// the builder so chains never break on a stray trailing expression.
 function invokeScope(def, builder, fn, args) {
   const q = builder || new SchemaQuery(def);
   const out = fn.apply(q, args);
@@ -1338,9 +1525,12 @@ class SchemaQuery {
     this._includes = [];
     this._unscoped = false;
     this._defaultScopeApplied = false;
-    // 'live' | 'all' (.withDeleted) | 'deleted' (.onlyDeleted)
+    // Soft-delete filter mode: 'live' (default), 'all' (.withDeleted),
+    // 'deleted' (.onlyDeleted).
     this._deleted = 'live';
-    // Builder method names win on collision (normalize rejects those anyway).
+    // Per-model scopes install as own methods so chains compose in
+    // any order. Builder method names win on collision (normalize
+    // rejects those names anyway).
     const scopes = def._normalize().scopes;
     if (scopes && scopes.size) {
       for (const [sname, sfn] of scopes) {
@@ -1354,9 +1544,12 @@ class SchemaQuery {
     }
   }
   where(cond, ...params) {
-    // The O4-trusted overload covers the SQL's content, not its composition:
-    // clauses join with AND, so an unparenthesized top-level OR would
-    // swallow the soft-delete filter and @defaultScope beside it.
+    // The string form is the O4-trusted overload: caller-authored SQL,
+    // passed through with its parameters. Trust covers the SQL's
+    // content, not its composition: clauses join with AND, so a
+    // caller's top-level OR would regroup under SQL precedence and
+    // swallow every clause beside it — the soft-delete filter and
+    // @defaultScope included. Parentheses keep each clause atomic.
     if (typeof cond === 'string') {
       this._clauses.push('(' + cond + ')');
       this._params.push(...params);
@@ -1365,19 +1558,23 @@ class SchemaQuery {
       for (const [k, v] of Object.entries(cond)) {
         const column = columnFor(norm, k);
         const col = callerColumn(norm, k, norm.columns, 'where() key');
+        // Either spelling reaches the field record, the same way either
+        // spelling reaches the column.
         const field = norm.fields.get(fieldFor(norm, column));
         const opaque = !!field &&
           (field.array === true || isDocument(field));
         if (v === undefined) {
-          // IS NULL here would turn `where(title: params.title)` with a
-          // missing param into a silent empty result.
+          // An undefined value is an absent parameter, not a filter —
+          // rendering IS NULL for it turns `where(title: params.title)`
+          // with a missing param into a silent empty result.
           throw new Error("schema: where() value for '" + k + "' is undefined — an absent " +
             'value cannot filter; pass null to match IS NULL, or omit the key');
         }
         if (v === null) {
           this._clauses.push(col + ' IS NULL');
         } else if (Array.isArray(v)) {
-          // `IN ()` is a syntax error at the database.
+          // An empty IN list matches nothing — `IN ()` is a syntax
+          // error at the database, so emit a constant-false predicate.
           if (v.length === 0) {
             this._clauses.push('1 = 0');
           } else {
@@ -1385,9 +1582,11 @@ class SchemaQuery {
             this._params.push(...v);
           }
         } else if (v instanceof RegExp) {
-          // A real regexp_matches, never a lossy LIKE translation. Only the
-          // semantic flags (i, m, s) carry; g, y, u, d do not apply to a
-          // boolean match.
+          // A regex value is a real regex match — DuckDB's
+          // regexp_matches, never a lossy LIKE translation. The JS
+          // flags that change match semantics carry over (i, m, s);
+          // the mechanics flags (g, y, u, d) do not apply to a
+          // boolean match and drop.
           const options = [...v.flags].filter((f) => 'ims'.includes(f)).join('');
           if (options !== '') {
             this._clauses.push('regexp_matches(' + col + ', ?, ?)');
@@ -1402,7 +1601,8 @@ class SchemaQuery {
             throw new Error("schema: where() on '" + k + "' got an empty operator object — " +
               'name an operator (' + [...WHERE_OPS.keys()].join(', ') + ') or pass a value');
           }
-          // Several operators on one field read as AND ({gte, lt} is a range).
+          // Several operators on one field read as AND, which is what
+          // {gte, lt} means to anyone writing a range.
           for (const name of ops) {
             const op = WHERE_OPS.get(name);
             if (!op) {
@@ -1417,9 +1617,10 @@ class SchemaQuery {
         }
       }
     } else {
-      // Anything else (a number, null, a boolean) is a dropped filter, and a
-      // dropped filter widens whatever runs next: `where(user.id).deleteAll()`
-      // (missing the `{id: …}` wrapper) would delete every row.
+      // Anything else — a number, null, a boolean — is a dropped
+      // filter, and a dropped filter widens whatever runs next:
+      // `where(user.id).deleteAll()` (missing the `{id: …}` wrapper)
+      // would delete every row. Loud, like every other bad argument.
       throw new Error('schema: where() takes a conditions object or SQL text with params; got ' +
         (cond === null ? 'null' : typeof cond) +
         (typeof cond === 'number' || typeof cond === 'bigint'
@@ -1430,10 +1631,11 @@ class SchemaQuery {
   limit(n) { this._limit = pageInt(n, 'limit'); return this; }
   offset(n) { this._offset = pageInt(n, 'offset'); return this; }
   order(spec) {
-    // The string form is the O4-trusted overload, spliced verbatim. The
-    // structured forms (`{createdAt: 'desc'}`, or an array of them when one
-    // object's key order will not do) resolve and quote every identifier, so a request-
-    // derived sort key never reaches ORDER BY unchecked.
+    // The string form is the O4-trusted overload: caller-authored SQL,
+    // spliced verbatim. The structured forms — `{createdAt: 'desc'}`, or
+    // an array of them when one object's key order will not do — resolve
+    // every identifier against the model's columns and quote it, so a
+    // sort key taken from a request never reaches ORDER BY unchecked.
     if (typeof spec === 'string') {
       this._order = spec;
       return this;
@@ -1465,8 +1667,9 @@ class SchemaQuery {
   withDeleted() { this._deleted = 'all'; return this; }
   onlyDeleted() { this._deleted = 'deleted'; return this; }
   unscoped() { this._unscoped = true; return this; }
-  // Lazy, at terminal time, so .unscoped() works anywhere in the chain and
-  // the default's clauses never double-apply.
+  // @defaultScope applies lazily at terminal time so .unscoped()
+  // works anywhere in the chain and the default's clauses never
+  // double-apply.
   _applyDefaultScope() {
     if (this._unscoped || this._defaultScopeApplied) return;
     this._defaultScopeApplied = true;
@@ -1497,8 +1700,8 @@ class SchemaQuery {
     const sql = this._buildSQL();
     const res = await runSQL(this._def, sql, this._params);
     const instances = (res.data || []).map((row) => this._def._hydrate(res.columns, row));
-    // Eager loading: batched second queries that fill the relation memos;
-    // never changes the root result set.
+    // Eager loading: batched second queries that fill the relation
+    // memos; never changes the root result set.
     if (this._includes.length && instances.length) {
       await preload(this._def, instances, this._includes);
     }
@@ -1518,13 +1721,16 @@ class SchemaQuery {
     const res = await runSQL(this._def, parts.join(' '), this._params);
     return res.data?.[0]?.[0] || 0;
   }
-  // The bulk path: bypasses validation and per-instance hooks.
+  // One UPDATE for every matching row — bypasses validation and
+  // per-instance hooks (the bulk path).
   async updateAll(values) {
     assertWhereOnly(this, 'updateAll');
     this._applyDefaultScope();
     const n = this._def._normalize();
     const keys = values && typeof values === 'object' ? Object.keys(values) : [];
-    // Must not synthesize an UPDATE containing only the timestamp column.
+    // An empty bulk update is a no-op: zero affected rows and no
+    // adapter call. It must not synthesize an UPDATE containing only
+    // the managed timestamp column.
     if (!keys.length) return 0;
     const sets = [];
     const params = [];
@@ -1537,7 +1743,7 @@ class SchemaQuery {
     }
     if (n.timestamps) {
       sets.push('"updated_at" = ?');
-      params.push(new Date());
+      params.push(new Date()); // a real Date — the adapter encodes it at the wire
     }
     const where = this._whereParts(n);
     let sql = 'UPDATE ' + quoteIdent(n.tableName, null, 'table') + ' SET ' + sets.join(', ');
@@ -1545,8 +1751,9 @@ class SchemaQuery {
     const res = await runSQL(this._def, sql, [...params, ...this._params]);
     return affectedRows(res);
   }
-  // The bulk path: soft-delete aware (UPDATE deleted_at, else real
-  // DELETE); bypasses per-instance hooks.
+  // One statement for every matching row: soft-delete aware (UPDATE
+  // deleted_at on a @softDelete model, real DELETE otherwise);
+  // bypasses per-instance hooks (the bulk path).
   async deleteAll() {
     assertWhereOnly(this, 'deleteAll');
     this._applyDefaultScope();
@@ -1555,7 +1762,7 @@ class SchemaQuery {
     let sql, params;
     if (n.softDelete && this._deleted === 'live') {
       sql = 'UPDATE ' + quoteIdent(n.tableName, null, 'table') + ' SET "deleted_at" = ?';
-      params = [new Date(), ...this._params];
+      params = [new Date(), ...this._params]; // a real Date — the adapter encodes it at the wire
     } else {
       sql = 'DELETE FROM ' + quoteIdent(n.tableName, null, 'table');
       params = this._params;
@@ -1568,8 +1775,8 @@ class SchemaQuery {
 
 // ── eager loading ─────────────────────────────────────────────────────
 
-// Normalizes .includes arguments into [{name, children}] trees: strings,
-// symbols, arrays and nested maps to any depth.
+// Normalize .includes arguments into [{name, children}] trees:
+// strings, symbols, arrays, and nested maps to any depth.
 function normalizeIncludes(specs) {
   const out = [];
   for (const s of specs) {
@@ -1612,7 +1819,9 @@ function validateRelationTarget(def, rel, target) {
   if (rel.kind === 'belongsTo') {
     quoteIdent(targetNorm.primaryKeyColumn, targetNorm.columns, 'relation primary key');
   } else if (rel.through) {
-    // Resolving the join model's keys is the whole check.
+    // Both keys live on the join model, and resolving them is the
+    // whole check — the target only has to have a primary key to be
+    // looked up by.
     quoteIdent(targetNorm.primaryKeyColumn, targetNorm.columns, 'relation primary key');
     throughKeys(def, rel, joinModel(def, rel));
   } else {
@@ -1630,13 +1839,17 @@ function joinModel(def, rel) {
   return join;
 }
 
-// Owner identities in, one `[ownerIdentity, targetIdentity]` pair per join
-// row out. Deliberately NOT a JOIN: no row duplicates and no join-table
-// columns leak into target instances.
+// The join-model half of a `through` read: owner identities in, one
+// `[ownerIdentity, targetIdentity]` pair per join row out. Deliberately
+// NOT a JOIN — the same two-query shape every other relation uses, so
+// no row duplicates and no join-table columns leak into target
+// instances.
 async function throughPairs(def, rel, join, keys, identities) {
   if (!identities.length) return [];
-  // Both halves of a set() diff must see the same rows, so the join
-  // model's @defaultScope and @softDelete apply here as in the unlink.
+  // The join model's own read filters — @defaultScope and @softDelete
+  // — apply here exactly as deleteAll applies them to the unlink:
+  // both halves of a set() diff must see the same rows, and a scoped
+  // join model scopes its reads wherever they are issued.
   const scoped = new SchemaQuery(join);
   scoped._applyDefaultScope();
   const where = [
@@ -1652,8 +1865,8 @@ async function throughPairs(def, rel, join, keys, identities) {
   return (res.data || []).filter((row) => row[1] != null);
 }
 
-// Batched preload: one query per relation per nesting level (WHERE fk IN
-// (…)), never JOINs, so no row duplication and uniform across relation
+// Batched preload: one query per relation per nesting level (WHERE fk
+// IN (…)), never JOINs — no row duplication, uniform across relation
 // kinds. Results land in the relation memo, so accessors resolve from
 // cache with no query.
 async function preload(def, instances, specs) {
@@ -1670,14 +1883,16 @@ async function preload(def, instances, specs) {
     if (!target) throw new Error('schema: unknown relation target "' + rel.target + '" from ' + (def.name || 'anon'));
     const targetNorm = validateRelationTarget(def, rel, target);
     const children = [];
-    // The belongsTo and through paths can hand many owners the same child;
-    // a Set avoids an O(owners x targets) scan. hasMany grouping already
-    // yields each row once.
+    // Identity-dedup for the recursion below. The belongsTo and
+    // through paths can hand many owners the same child instance —
+    // Array.includes made that a scan per row (O(owners x targets));
+    // the hasMany path pushes without checking because its grouping
+    // already guarantees each row appears once.
     const seen = new Set();
     const collect = (r) => { if (!seen.has(r)) { seen.add(r); children.push(r); } };
-    // Captured before any await: a reload/absorption bumps the generation
-    // and a mutable FK can change identity, either of which makes this
-    // result ineligible for memoization.
+    // Capture the cache request before any await. Reload/absorption bumps
+    // the generation, and mutable FKs can change identity independently;
+    // either change makes this preload result ineligible for memoization.
     const requests = new Map();
     for (const inst of instances) {
       requests.set(inst, {
@@ -1703,8 +1918,8 @@ async function preload(def, instances, specs) {
         if (v) collect(v);
       }
     } else if (rel.through) {
-      // Three steps, all set-based: the join rows for every owner at once,
-      // then the distinct targets in one findMany, then group.
+      // Three steps, all set-based: the join rows for every owner at
+      // once, then the distinct targets in one findMany, then group.
       const join = joinModel(def, rel);
       const keys = throughKeys(def, rel, join);
       const ids = [...new Set([...requests.values()].map((r) => r.identity).filter((v) => v != null))];
@@ -1758,11 +1973,16 @@ async function preload(def, instances, specs) {
 
 // ── writing a `through` relation ──────────────────────────────────────
 //
-// The link is a ROW, so linking and unlinking go THROUGH the join model's
-// `insertMany` and `deleteAll`: they validate rows, respect its fields,
-// defaults, `@times` and `@softDelete`, and a join model with required
-// columns takes them as `attrs`. Hooks are skipped (insertMany's bulk-path
-// contract); a join row needing hooks should be created directly.
+// The link is a ROW, not a column, so linking and unlinking are the
+// join model's INSERTs and DELETEs — and they go THROUGH the join
+// model rather than around it: `insertMany` validates every row and
+// respects the join's own fields, defaults, and `@times`, and
+// `deleteAll` respects its `@softDelete`. A join model with required
+// columns of its own is therefore usable: pass them as `attrs`.
+//
+// Hooks are skipped, which is `insertMany`'s documented bulk-path
+// contract; a join row needing per-row hooks is a model the caller
+// should create directly.
 
 // The pieces every write needs: the join model, its two columns, the
 // owner's identity, and the target identities being named.
@@ -1773,6 +1993,7 @@ function throughPlan(def, inst, rel, acc, items, api) {
   const list = items == null ? [] : (Array.isArray(items) ? items : [items]);
   const targetNorm = SchemaRegistry.get(rel.target)?._normalize();
   const targetIds = list.map((item, i) => {
+    // An instance names itself; a bare value is already an identity.
     if (item !== null && typeof item === 'object') {
       const pk = targetNorm ? targetNorm.primaryKey : 'id';
       const v = item[pk];
@@ -1796,9 +2017,11 @@ async function throughLinked(def, rel, plan) {
   return new Set(pairs.map((p) => p[1]));
 }
 
-// Every write invalidates the memo: the relation's value changed. The
-// write landed in the JOIN TABLE, so sibling relations reading through
-// the same join model clear along with the writer's own memo entry.
+// Every write invalidates the memo: the relation's value changed, and
+// the accessor must not answer from a cache that predates it. The
+// write landed in the JOIN TABLE, so every relation reading through
+// the same join model answers from the changed rows — sibling
+// accessors' memo entries clear along with the writer's own.
 function throughInvalidate(def, inst, rel, acc) {
   inst._relGeneration++;
   if (!inst._relMemo) return;
@@ -1808,15 +2031,19 @@ function throughInvalidate(def, inst, rel, acc) {
   }
 }
 
-// Linking something already linked is a no-op: duplicate join rows would
-// read back as duplicate targets.
+// Linking something already linked is a no-op rather than a second
+// row — duplicate join rows would show up as duplicate targets on the
+// read side, which nothing else in the relation surface produces.
 //
-// The check-then-insert awaits between its halves, so two concurrent adds
-// of one tuple can both read "not linked". With a unique pair index on the
-// join table (the deployment-side recommendation), the loser's unique
-// violation MEANS "already linked": the loop re-reads and retries only
-// what is still missing. Without that index the race stands; closing it
-// is a DDL decision no JS-side guard can make across processes.
+// The check-then-insert has an await between its halves, so two
+// concurrent adds of one tuple can both read "not linked". When the
+// join table carries a unique pair index (the deployment-side
+// recommendation), the loser's INSERT draws a unique violation that
+// MEANS "already linked": the loop below re-reads and retries only
+// what is still missing, so the add reports the rows it actually
+// wrote — usually 0. Without that index the race stands (two rows
+// land); closing it is a DDL decision the deployment owns, not
+// something a JS-side guard can reach across processes.
 async function throughAdd(def, inst, rel, acc, items, attrs) {
   const api = 'add' + acc[0].toUpperCase() + acc.slice(1) + '()';
   const plan = throughPlan(def, inst, rel, acc, items, api);
@@ -1846,9 +2073,11 @@ async function throughAdd(def, inst, rel, acc, items, attrs) {
         break;
       } catch (e) {
         if (!isUniqueViolation(e)) throw e;
-        // insertMany is one statement, so nothing landed. A shrunken missing
-        // set proves this race; no shrink means another unique constraint
-        // (an attrs column, say) tripped, and that rethrows.
+        // insertMany is one statement, so nothing landed. Re-read: a
+        // shrunken missing set proves the violation was this race (the
+        // tuples now exist, which is what the caller asked for); no
+        // shrink means something else tripped a unique constraint (an
+        // attrs column, say) — that violation rethrows untouched.
         const nowLinked = await throughLinked(def, rel, plan);
         const missing = toLink.filter((id) => !nowLinked.has(id));
         if (missing.length === toLink.length) throw e;
@@ -1856,14 +2085,15 @@ async function throughAdd(def, inst, rel, acc, items, attrs) {
       }
     }
   } finally {
-    // Even a raced no-op learned the join rows changed under it.
+    // Attempted SQL always invalidates: even a raced no-op just
+    // learned the join rows changed under it.
     throughInvalidate(def, inst, rel, acc);
   }
   return added;
 }
 
 // A translated DB unique violation (constraintIssue's 'unique'
-// classification): the shape addX's race handling keys on.
+// classification) — the shape addX's race handling keys on.
 function isUniqueViolation(e) {
   return e instanceof SchemaError && Array.isArray(e.issues) &&
     e.issues.some((issue) => issue.error === 'unique');
@@ -1878,11 +2108,15 @@ async function throughRemove(def, inst, rel, acc, items) {
   return removed;
 }
 
-// Fresh rows validate BEFORE the unlink DELETE, so a set() whose insert
-// half cannot succeed never destroys the links it was replacing. The memo
-// invalidates whenever either half was ATTEMPTED: a failed insert after a
-// landed delete still changed the link set, and an untruthful rowCount
-// must not keep a stale answer alive.
+// Make the link set exactly this. Both halves are computed from one
+// read of the current set, so `set` costs the same round trips as an
+// add and a remove that already knew what to do. The fresh rows
+// validate BEFORE the unlink DELETE — a set() whose insert half
+// cannot succeed must not have destroyed the links it was replacing —
+// and the memo invalidates whenever either half was ATTEMPTED (a
+// failed insert after a landed delete still changed the link set, and
+// an adapter whose rowCount is untruthful for mutations must not talk
+// the accessor into keeping a stale answer).
 async function throughSet(def, inst, rel, acc, items, attrs) {
   const api = 'set' + acc[0].toUpperCase() + acc.slice(1) + '()';
   if (attrs != null && !isPlainObject(attrs)) {
@@ -1911,8 +2145,9 @@ async function throughSet(def, inst, rel, acc, items, attrs) {
   return { added: fresh.length, removed };
 }
 
-// Through the join model's own builder, so `deleteAll` alone decides
-// soft vs real delete (a `@softDelete` join soft-deletes).
+// Through the join model's own query builder, so a `@softDelete` join
+// soft-deletes and a plain one really deletes — one rule, stated once,
+// in `deleteAll`.
 function throughUnlink(def, rel, plan, targetIds) {
   const { joinNorm, ownerKey, targetKey } = plan.keys;
   const where = quoteIdent(ownerKey, joinNorm.columns, 'through owner key') + ' = ?' +
@@ -1941,8 +2176,9 @@ async function resolveRelation(def, rel, identity) {
       : [];
     const targetIds = [...new Set(pairs.map((p) => p[1]))];
     const found = targetIds.length ? await target.findMany(targetIds) : [];
-    // Pair order is the relation's one deterministic order (the eager path
-    // answers in it), so hasOne picks the same row on both paths.
+    // Pair order is the relation's one deterministic order, and the
+    // eager path already answers in it — re-order the findMany result
+    // to match, so hasOne picks the same row on both paths.
     const byId = new Map(found.map((r) => [r[targetNorm.primaryKey], r]));
     const ordered = [];
     for (const id of targetIds) {
@@ -1967,11 +2203,12 @@ async function runHook(def, inst, name) {
   if (fn) await fn.call(inst);
 }
 
-// After a successful save/destroy/restore/upsert: queues afterCommit /
-// afterRollback on the ambient transaction (with the pre-write state a
-// rollback restores), or fires afterCommit immediately when no transaction
-// is open. Only models declaring one of the two hooks pay any cost, which also
-// scopes rollback state restoration to instances with an observer.
+// After a successful save/destroy/restore/upsert: queue afterCommit/
+// afterRollback on the ambient transaction (with the pre-write state
+// a rollback restores), or fire afterCommit immediately when no
+// transaction is open. Only models declaring one of the two hooks pay
+// any cost here — which also scopes rollback state restoration to
+// exactly the instances with an observer.
 async function settleTxHooks(def, inst, restorePoint) {
   const hooks = def._normalize().hooks;
   if (!hooks.has('afterCommit') && !hooks.has('afterRollback')) return;
@@ -1981,8 +2218,11 @@ async function settleTxHooks(def, inst, restorePoint) {
 }
 
 async function save(def, inst) {
-  // A hook calling save() on its own instance would race the snapshot /
-  // savedChanges machinery and likely loop. Per-instance only.
+  // Re-entry guard: same-instance re-entry into save() — typically a
+  // hook on this very instance calling save() on `this` — would race
+  // the snapshot / savedChanges machinery and almost certainly loop.
+  // Per-instance: independent instances save in parallel freely;
+  // sequential saves on one instance work (finally clears the flag).
   if (inst._saving) {
     throw new Error(
       'schema: save() re-entered on the same ' + (def.name || 'instance') +
@@ -2007,8 +2247,9 @@ async function save(def, inst) {
     const src = validated.from || def;
     throw new SchemaError(validated.errors, src.name, src.kind);
   }
-  // Validation stages normalization in a separate graph; commit only after
-  // everything succeeds so a failed save leaves the instance intact.
+  // Existing-instance validation stages nested/enum normalization in a
+  // separate working graph. Commit only after every field and
+  // refinement succeeds, so a failed save leaves the instance intact.
   for (const [name] of norm.fields) {
     if (validated.value[name] !== inst[name]) inst[name] = validated.value[name];
   }
@@ -2018,16 +2259,20 @@ async function save(def, inst) {
   if (isNew) await runHook(def, inst, 'beforeCreate');
   else       await runHook(def, inst, 'beforeUpdate');
 
-  // The prior diff is kept so a refused UPDATE can put it back: the
-  // instance reports the last save that actually happened, like
-  // _snapshot and _dirty.
+  // savedChanges resets at the start of every save so it always
+  // reflects the most recent write; afterCreate/afterUpdate/afterSave
+  // read the just-completed diff. The prior diff is kept so a refused
+  // UPDATE can put it back — the instance then reports the last save
+  // that actually happened, exactly as _snapshot and _dirty do.
   const priorChanges = inst.savedChanges;
   inst.savedChanges = new Map();
 
   if (isNew) {
-    // After every before-hook, which is one more channel that can set the
-    // pk. A preset surrogate would let the RETURNING check below pass on a
-    // garbage response.
+    // Checked after every before-hook ran — a hook is one more channel
+    // that can set the pk, and both postures care which way it went.
+    // A natural key is the caller's to supply and the INSERT's to
+    // write; a surrogate is the runtime's, and a preset value would
+    // arm the RETURNING check below to pass on a garbage response.
     assertPkPosture(def, norm, inst, 'save()');
     const cols = [], placeholders = [], values = [];
     const writtenColumns = [];
@@ -2039,8 +2284,10 @@ async function save(def, inst) {
       values.push(serialize(v, field));
       writtenColumns.push([name, v]);
     }
-    // Empty `(…) VALUES (…)` lists are a syntax error; a row with no
-    // insertable values takes DEFAULT VALUES.
+    // A row with no insertable values (every field optional or
+    // defaulted, none supplied) is legal — it takes the table's
+    // column defaults. Empty `(…) VALUES (…)` lists are a syntax
+    // error, so the standard DEFAULT VALUES form emits instead.
     const sql = cols.length
       ? 'INSERT INTO ' + quoteIdent(norm.tableName, null, 'table') + ' (' + cols.join(', ') + ') VALUES (' + placeholders.join(', ') + ') RETURNING *'
       : 'INSERT INTO ' + quoteIdent(norm.tableName, null, 'table') + ' DEFAULT VALUES RETURNING *';
@@ -2048,9 +2295,12 @@ async function save(def, inst) {
     if (res.data?.[0] && res.columns) {
       absorbRow(inst, res.columns, res.data[0], 'row absorption', norm);
     }
-    // A malformed response would otherwise mark the instance persisted with
-    // an undefined id, and a later save() would UPDATE WHERE id = undefined.
-    // (upsert is exempt: ON CONFLICT DO NOTHING returns no row.)
+    // The RETURNING row must have produced the primary key — a
+    // malformed adapter response would otherwise mark this instance
+    // persisted with an undefined id, and a later save() would UPDATE
+    // WHERE id = undefined. Reject naming the response shape instead.
+    // (upsert is exempt by semantics: ON CONFLICT DO NOTHING
+    // legitimately returns no row.)
     if (inst[norm.primaryKey] == null) {
       throw new Error(
         'schema: INSERT INTO "' + norm.tableName + '" produced no ' + norm.primaryKey +
@@ -2061,26 +2311,31 @@ async function save(def, inst) {
             ', data: ' + (Array.isArray(res.data) ? res.data.length + ' rows' : typeof res.data) + '}'
           : String(res)));
     }
-    // Mirrors the hydrate path: !> eager-derived fields fire once, now that
-    // the RETURNING columns are on the instance. Snapshot BEFORE flipping
-    // _persisted so a save() never sees "_persisted = true, _snapshot =
-    // null" (which would fall through to a full-row UPDATE).
+    // With the RETURNING columns (id, timestamps, FKs) on the
+    // instance, !> eager-derived fields can see them — one firing, at
+    // end of construction, mirroring the hydrate path. Snapshot
+    // BEFORE flipping _persisted so a later save() can never observe
+    // "_persisted = true, _snapshot = null" (which would fall through
+    // to a full-row UPDATE).
     def._applyEagerDerived(inst);
     inst._snapshot = snapshot(norm, inst);
     inst._persisted = true;
-    // INSERT records [null, newValue] per written column; @times columns
-    // were assigned on this INSERT, so they join the diff.
+    // INSERT records [null, newValue] per written column; @times
+    // columns were assigned on this INSERT, so they join the diff.
     for (const [n, v] of writtenColumns) inst.savedChanges.set(n, [null, v]);
     if (norm.timestamps) {
       if (inst.createdAt != null) inst.savedChanges.set('createdAt', [null, inst.createdAt]);
       if (inst.updatedAt != null) inst.savedChanges.set('updatedAt', [null, inst.updatedAt]);
     }
   } else {
-    // Writes only fields changed per snapshot or marked dirty (in-place
-    // mutation of an object value that identity cannot see); a no-op save
-    // issues no SQL. `nextSnap` is built BEFORE the await and installed
-    // only on success: capturing after would let a concurrent mutation mark
-    // itself clean without being persisted.
+    // Column-targeted UPDATE: write only fields that changed since
+    // hydrate / last save (snapshot comparison) or were explicitly
+    // marked dirty (in-place mutations of object-valued fields, where
+    // value identity cannot see the change). No-op saves issue NO
+    // SQL. `nextSnap` builds from the values about to be written —
+    // BEFORE the await — and installs only on success: capturing
+    // after the await would let a concurrent mutation mark itself
+    // clean without ever being persisted.
     const sets = [], values = [];
     const snap = inst._snapshot;
     const dirty = inst._dirty;
@@ -2101,13 +2356,15 @@ async function save(def, inst) {
       changes.set(name, [old, written]);
       if (isDirty) dirtyVersions.set(name, inst._dirtyVersions.get(name));
     }
-    // Bump updated_at only when this UPDATE emits SQL. The column is never
-    // diffed (not in _snapshot); a user `updatedAt` field is rejected at
-    // normalize, so no duplicate SET arises.
+    // @times: bump updated_at iff this UPDATE will actually emit
+    // SQL — never on a no-op save. The column is not in _snapshot (it
+    // is always overwritten on real writes, never diffed); declaring
+    // updatedAt as a user field is rejected at normalize, so a
+    // duplicate SET cannot arise.
     let priorUpdatedAt = null;
     let tsBumped = false;
     if (norm.timestamps && sets.length > 0) {
-      const newTs = new Date();
+      const newTs = new Date(); // a real Date — the adapter encodes it at the wire
       const oldTs = inst.updatedAt != null ? inst.updatedAt : null;
       sets.push('"updated_at" = ?');
       values.push(newTs);
@@ -2126,15 +2383,19 @@ async function save(def, inst) {
       try {
         res = await runSQL(def, sql, values);
       } catch (e) {
-        // Nothing changed: restore the diff and timestamp to match the
-        // untouched _snapshot/_dirty.
+        // The database refused the write, so nothing changed: the
+        // reported diff and the managed timestamp go back to their
+        // pre-attempt values, matching the untouched _snapshot/_dirty.
         inst.savedChanges = priorChanges;
         if (tsBumped) inst.updatedAt = priorUpdatedAt;
         throw e;
       }
-      // An affirmed zero means the row is gone: restore as for a refused
-      // write and drop _persisted. A later save() rejects the retained pk as
-      // caller-supplied, like any unsaved instance carrying a surrogate id.
+      // An affirmed zero means the row is gone (the WHERE targets the
+      // snapshot pk): same restoration as a refused write, plus
+      // _persisted drops — the instance stops claiming a row the
+      // database revoked. A later save() on it rejects the retained
+      // pk as caller-supplied, exactly like any unsaved instance
+      // carrying a surrogate id.
       if (affirmedRowCount(res) === 0) {
         inst.savedChanges = priorChanges;
         if (tsBumped) inst.updatedAt = priorUpdatedAt;
@@ -2159,13 +2420,20 @@ async function save(def, inst) {
   }
 }
 
-// The DECLARED type decides coercion, never the value's shape. Harbor
-// already yields `Date`s; adapters answering strings or epoch milliseconds
-// would otherwise hydrate raw wire text whose meaning shifts by adapter.
-// Interpretation matches the harbor codec (decodeTemporal): naive
-// wall-clock is UTC, a zoned string is the instant it names, a bare date
-// is UTC midnight, so one row is one instant on every adapter. An
-// unreadable value is adapter breakage and rejects naming column and value.
+// Temporal columns hold instants; the DECLARED type (date/datetime)
+// decides coercion, never the value's shape. Harbor already decodes
+// temporals to real `Date`s at the wire seam — those pass through
+// untouched, no double conversion — but adapters that answer strings
+// (ISO-8601, DuckDB/SQLite 'YYYY-MM-DD HH:MM:SS[.fff]') or
+// epoch-millisecond numbers would otherwise hydrate a declared
+// temporal as raw wire text whose meaning shifts by adapter.
+// Interpretation MATCHES the harbor codec (decodeTemporal): a naive
+// wall-clock string is UTC, a zoned string is the instant it names, a
+// bare date is UTC midnight — one row means one instant on every
+// adapter. A value that cannot be read as an instant is adapter
+// breakage, not data: host-API normalization does not decide
+// validity, so it rejects naming the column and the value instead of
+// riding through as-is.
 function coerceTemporal(value, typeName, column, operation) {
   if (value == null || value instanceof Date) return value;
   if (typeof value === 'number' && Number.isFinite(value)) return new Date(value);
@@ -2180,10 +2448,10 @@ function coerceTemporal(value, typeName, column, operation) {
     '; temporal columns arrive as Date, ISO-8601 / SQL timestamp text, or epoch milliseconds');
 }
 
-// Validates one adapter row before any caller reads or absorbs it. Column
-// names canonicalize through the same snake→camel boundary as instances;
-// two spellings for one canonical key would let the later value silently
-// overwrite an identity or conflict target.
+// Validate one adapter row before any caller reads or absorbs it.
+// Column names canonicalize through the same snake→camel boundary as
+// instances; two spellings for one canonical key would otherwise let
+// the later value silently overwrite an identity or conflict target.
 function validateAdapterRow(columns, row, operation, norm) {
   if (!Array.isArray(columns) || !columns.length || !Array.isArray(row) ||
       row.length !== columns.length) {
@@ -2200,7 +2468,9 @@ function validateAdapterRow(columns, row, operation, norm) {
     }
     const canonical = norm ? fieldFor(norm, column.name) : camelCase(column.name);
     if (indexes.has(canonical)) {
-      // The fix is dropping or mapping one of two real columns, so name both.
+      // Naming the table and BOTH source columns is what makes this
+      // actionable: the fix is dropping or mapping one of two real
+      // columns, and the canonical name alone identifies neither.
       throw new Error(
         "schema: " + operation + " adapter invariant — duplicate canonical column '" +
         canonical + "'" + (norm ? " on table \"" + norm.tableName + '"' : '') +
@@ -2213,9 +2483,9 @@ function validateAdapterRow(columns, row, operation, norm) {
   return indexes;
 }
 
-// Absorbs a RETURNING row onto an instance: canonical camelCase own
-// properties plus non-enumerable snake_case aliases. Shared by the INSERT
-// path, upsert and hydrate's column loop.
+// Absorb a RETURNING row onto an instance: camelCase canonical own
+// properties plus non-enumerable snake_case aliases. Shared by the
+// INSERT path, upsert, and hydrate's column loop below.
 function absorbRow(inst, columns, row, operation = 'row absorption', norm = null) {
   validateAdapterRow(columns, row, operation, norm);
   if (typeof inst._relGeneration === 'number') {
@@ -2226,8 +2496,9 @@ function absorbRow(inst, columns, row, operation = 'row absorption', norm = null
     const snake = columns[i].name;
     const key = norm ? fieldFor(norm, snake) : camelCase(snake);
     let value = row[i];
-    // Coerce before landing so dirty tracking never diffs a wire string
-    // against its own coerced self.
+    // Coerce BEFORE the value lands on the instance, so the snapshot
+    // taken after absorption sees the Date — dirty tracking must never
+    // diff a wire string against its own coerced self.
     const temporal = norm && norm.temporalOf.get(key);
     if (temporal) value = coerceTemporal(value, temporal, snake, operation);
     if (!(key in inst)) {
@@ -2253,18 +2524,20 @@ async function destroy(def, inst, opts) {
   const hard = opts && opts.hard === true;
   await runHook(def, inst, 'beforeDestroy');
   if (norm.softDelete && !hard) {
-    const now = new Date();
+    const now = new Date(); // a real Date — the adapter encodes it at the wire
     const res = await runSQL(def, 'UPDATE ' + quoteIdent(norm.tableName, null, 'table') +
       ' SET "deleted_at" = ? WHERE ' + quoteIdent(norm.primaryKeyColumn, norm.columns, 'primary key') + ' = ?',
     [now, identity]);
-    // A row soft-deleted ELSEWHERE still matches and is re-stamped: a
-    // landed write, not staleness.
+    // A row soft-deleted ELSEWHERE still exists, so this UPDATE
+    // matches it and re-stamps deleted_at — a write that landed, not
+    // staleness. An affirmed zero means the row itself is gone.
     assertLanded(def, inst, res, 'destroy()', identity);
     inst.deletedAt = now;
   } else {
     const res = await runSQL(def, 'DELETE FROM ' + quoteIdent(norm.tableName, null, 'table') +
       ' WHERE ' + quoteIdent(norm.primaryKeyColumn, norm.columns, 'primary key') + ' = ?', [identity]);
-    // Already gone: must not run the after-destroy lifecycle twice.
+    // The row was already gone: this destroy destroyed nothing, so it
+    // must not run the after-destroy lifecycle a second time.
     assertLanded(def, inst, res, 'destroy()', identity);
     inst._persisted = false;
   }
@@ -2273,8 +2546,8 @@ async function destroy(def, inst, opts) {
   return inst;
 }
 
-// Soft-delete recovery (deleted_at = NULL). Fires the update lifecycle;
-// rejects loudly without @softDelete.
+// Soft-delete recovery: deleted_at = NULL, firing the update
+// lifecycle. Loud on models without @softDelete.
 async function restore(def, inst) {
   const norm = def._normalize();
   if (!norm.softDelete) {
@@ -2290,6 +2563,8 @@ async function restore(def, inst) {
   assertLanded(def, inst, res, 'restore()', identity);
   inst.deletedAt = null;
   await runHook(def, inst, 'afterUpdate');
+  // restore() completes the update lifecycle it began: afterCommit /
+  // afterRollback settle exactly as save() and destroy() settle.
   await settleTxHooks(def, inst, restorePoint);
   return inst;
 }
@@ -2297,7 +2572,8 @@ async function restore(def, inst) {
 async function reload(def, inst) {
   const norm = def._normalize();
   const identity = persistedIdentity(def, inst, 'reload()');
-  // Invalidates relation requests begun against the old instance image.
+  // Invalidate every relation request that began against the old
+  // instance image before the reload crosses its await boundary.
   inst._relGeneration++;
   const sql = 'SELECT * FROM ' + quoteIdent(norm.tableName, null, 'table') +
     ' WHERE ' + quoteIdent(norm.primaryKeyColumn, norm.columns, 'primary key') + ' = ?';
@@ -2326,15 +2602,19 @@ async function reload(def, inst) {
   return inst;
 }
 
-// A VARIANT is JSON at the wire in both directions.
+// The field types that hold a whole document: JSON columns, and a
+// VARIANT, which is JSON at the wire in both directions.
 function isDocument(field) {
   return !!field && (field.typeName === 'json' || field.typeName === 'any' || field.typeName === 'variant');
 }
 
-// A `json` or `any` column serializes objects and arrays only: a string
-// handed to it is already JSON text, which the column's own cast validates.
-// A `variant` binds through `?::JSON` and must read back what went in, so
-// every non-null value serializes and a bare string is a JSON string.
+// A document field is written as JSON text. For a `json` or `any` column
+// that is the objects and arrays only: a string handed to it is already
+// JSON text, and the column's own cast validates it. A `variant` field
+// binds through `?::JSON`, so what reaches the engine must be JSON, and a
+// value comes back exactly as it went in: an object, an array, a string,
+// a number or a boolean — so every non-null value is serialized, and a
+// bare string is a JSON string, not a document to parse.
 function serialize(v, field) {
   if (!field || v == null) return v;
   const type = field.typeName;
@@ -2343,10 +2623,11 @@ function serialize(v, field) {
   return shallowEnough(type === 'variant' || typeof v === 'object' ? JSON.stringify(v) : v, field);
 }
 
-// JSON.stringify answers `undefined` for a function or symbol and `null`
-// for NaN, ±Infinity and an Invalid Date, so the driver's guard never sees
-// them and the column would take SQL NULL for a computed value. Refused
-// here as a whole value; inside a document JSON.stringify's rules apply.
+// JSON.stringify answers `undefined` for a function or a symbol and the
+// text `null` for NaN, ±Infinity and an Invalid Date, so the driver's own
+// guard never sees the value: the column would take SQL NULL for a value
+// the caller computed. The whole value is refused here, naming the field;
+// inside a document JSON.stringify's own rules apply.
 function carriable(v, field) {
   const what =
     typeof v === 'function' ? 'a function' :
@@ -2360,11 +2641,15 @@ function carriable(v, field) {
   }
 }
 
-// 100 levels is the depth harbor binds in an object or array parameter (a
-// deeper one is its HTTP 400), so a stored document also travels as a
-// `where` parameter. A VARIANT UPDATE costs the square of the depth (15s at
-// 5,000 levels) and segfaults the engine at 20,000; the cast itself at
-// 40,000 (duckdb/duckdb#25967). Nothing upstream stops such a document.
+// A document nests at most 100 levels deep: far above any real document,
+// and the depth harbor binds in an object or array parameter (a deeper
+// one is its HTTP 400), so a document a model stored also travels as the
+// parameter of a `where`. An UPDATE of a VARIANT column costs the square
+// of the nesting depth, 15 seconds at 5,000 levels, and segfaults the
+// engine at 20,000; the cast itself segfaults at 40,000
+// (duckdb/duckdb#25967). JSON.parse reads any depth and JSON.stringify
+// writes tens of thousands, so nothing upstream of here stops such a
+// document. The scan is the text's own brackets, outside its strings.
 const MAX_DOCUMENT_DEPTH = 100;
 
 function shallowEnough(text, field) {
@@ -2386,13 +2671,17 @@ function shallowEnough(text, field) {
   return text;
 }
 
-// A VARIANT stores a bound string as a string, not the document it spells.
+// A VARIANT column stores a bound string as a string, not as the
+// document it spells, so its parameter is cast to JSON at the
+// placeholder; every other column takes the bare `?`.
 function placeholderFor(field) {
   return field?.typeName === 'variant' ? '?::JSON' : '?';
 }
 
-// Objects compare in their write representation; temporals by instant,
-// since adapters return fresh Date objects.
+// Compare values at the SQL adapter boundary without erasing type
+// identity. JSON objects take the same wire representation used for
+// writes; temporal values compare by their represented instant because
+// adapters return fresh Date objects. All other values remain exact.
 function canonicalDBValue(v, field) {
   const serialized = serialize(v, field);
   return serialized instanceof Date ? serialized.getTime() : serialized;
@@ -2416,12 +2705,14 @@ function returnedRow(res, operation, allowZero, norm) {
   return { columns, row, indexes };
 }
 
-// Caller-supplied surrogate primary keys are REJECTED on every insert path:
-// the pk is sequence-assigned and never written by the INSERT, so a caller
-// id would be silently dropped, and would defeat the
-// RETURNING-produced-the-pk check (`inst[pk] == null` passing on a garbage
-// response arms a later `UPDATE WHERE id = <caller value>`). Explicit-id
-// workflows run SQL through the adapter directly.
+// Caller-supplied primary keys are REJECTED on every insert path:
+// the INSERT never writes the pk (it is
+// sequence-assigned and comes back via RETURNING), so a caller id
+// would be silently dropped — and it would defeat the
+// RETURNING-produced-the-pk check, since the preset value makes
+// `inst[pk] == null` pass on a garbage adapter response, arming a
+// later `UPDATE WHERE id = <caller value>`. Explicit-id workflows
+// run SQL through the adapter directly.
 function callerPkError(def, api, pk) {
   return new Error(
     'schema: ' + api + ' on ' + (def.name || 'model') + ' received a caller-supplied ' + pk +
@@ -2431,8 +2722,10 @@ function callerPkError(def, api, pk) {
     'through the adapter.');
 }
 
-// The natural-key mirror, caught here rather than as a NOT NULL violation
-// because the reason is a declared posture, not a table constraint.
+// The natural-key mirror: the caller owns the identity, so an absent
+// one is not something the database will fill in. Caught here rather
+// than as a NOT NULL violation, because the reason is a posture the
+// model declared, not a constraint the table happens to carry.
 function missingPkError(def, api, pk) {
   return new SchemaError([{
     field: pk,
@@ -2504,6 +2797,10 @@ function canonicalInput(def, data, api) {
   return canonical;
 }
 
+// Runs caller input through the full async validation pipeline without
+// materializing a model instance. Answers the normalized plain value or
+// throws the SchemaError (or the eager-derived throw). `opts.api` names the
+// caller in errors; `opts.skipEnsures` defers @ensure refinements.
 async function normalizePersistenceInput(def, data, opts) {
   const canonical = canonicalInput(def, data, opts?.api || 'create()');
   const result = await def._runAsync(canonical, {
@@ -2518,6 +2815,9 @@ async function normalizePersistenceInput(def, data, opts) {
   throw new SchemaError(result.errors, src.name, src.kind);
 }
 
+// Builds an UNSAVED instance (not persisted, no validation) from
+// normalized input; keys the class does not declare still land as own
+// enumerable properties.
 function constructInputInstance(def, canonical) {
   const inst = new (def._getClass())(canonical, false);
   for (const [k, v] of Object.entries(canonical)) {
@@ -2536,13 +2836,17 @@ SchemaDef.prototype._assertModel = function (api) {
   }
 };
 
-// Primary-key lookup only; a conditions lookup is with()'s job. Routed
-// through the builder so @softDelete and @defaultScope apply;
-// `unscoped().where(id: …).first!` is the escape hatch.
+// find(pk) — primary-key lookup only. PKs are unique by construction,
+// so find needs no ambiguity story; a conditions lookup is with()'s
+// job, which enforces exactly-one. Routed through the builder so find
+// honors the same filters as every other read: the @softDelete filter
+// and @defaultScope. `unscoped().where(id: …).first!` is the escape
+// hatch.
 SchemaDef.prototype.find = async function (id) {
   this._assertModel('find');
   if (id === null || id === undefined) {
-    // Loud here, not a silent `WHERE pk IS NULL` miss downstream.
+    // A missing route param or a failed lookup feeding find() should
+    // be loud here, not a silent `WHERE pk IS NULL` miss downstream.
     throw new Error('schema: find() got ' + (id === null ? 'null' : 'undefined') +
       ' — pass a primary key; a conditions lookup is with(cond)');
   }
@@ -2556,11 +2860,14 @@ SchemaDef.prototype.find = async function (id) {
   return new SchemaQuery(this).where({ [norm.primaryKey]: id }).first();
 };
 
-// The exactly-one conditions lookup. LIMIT 2 makes the uniqueness check
-// free: two rows means the assumed-unique condition is not, thrown rather
-// than silently picking a winner (`where(cond).first!` is the explicit
-// "whichever comes first"). Routed through the builder, so @softDelete and
-// @defaultScope apply.
+// with(cond) — the exactly-one conditions lookup. cond is anything
+// where() accepts: a conditions object, or caller-authored SQL text
+// with its params. LIMIT 2 makes the uniqueness check free: zero rows
+// is a normal miss (null), one is the answer, and two means the
+// condition the caller assumed unique is not — a broken invariant,
+// thrown loudly rather than silently picking a winner.
+// `where(cond).first!` is the explicit "whichever comes first" read.
+// Routed through the builder, so @softDelete and @defaultScope apply.
 SchemaDef.prototype.with = async function (cond, ...params) {
   this._assertModel('with');
   if (cond === null || cond === undefined) {
@@ -2597,8 +2904,9 @@ SchemaDef.prototype.findMany = async function (ids) {
     .all();
 };
 
-// A chain may begin at any builder method (`Post.order(…).limit(2).all()`);
-// each keeps the declared arity of the builder method it starts.
+// The builder's chain starters are model statics too — a chain may
+// begin at any of them (`Post.order(…).limit(2).all()`).
+// Each keeps the declared arity of the builder method it starts.
 for (const starter of ['where', 'order', 'limit', 'offset']) {
   SchemaDef.prototype[starter] = function (first, ...rest) {
     this._assertModel(starter);
@@ -2614,8 +2922,10 @@ for (const starter of ['includes', 'withDeleted', 'onlyDeleted', 'unscoped', 'al
 
 SchemaDef.prototype.create = async function (data) {
   this._assertModel('create');
-  // Refinements run once, after beforeValidation inside save(), so hooks
-  // can affect the value they judge without transforms running twice.
+  // Normalize caller input before construction. Refinements run once
+  // after beforeValidation inside save(), so hooks can still affect
+  // the value they judge without transforms/coercions/defaults
+  // running a second time.
   const canonical = await normalizePersistenceInput(this, data, {
     skipEnsures: true,
     api: 'create()',
@@ -2625,20 +2935,20 @@ SchemaDef.prototype.create = async function (data) {
   return inst;
 };
 
-// INSERT … ON CONFLICT (target) DO UPDATE/NOTHING RETURNING *. Validation
-// and beforeSave run before the statement. A returned row completes the
-// save lifecycle; a DO NOTHING conflict
-// hydrates the authoritative row without save-completion hooks.
-// beforeCreate / beforeUpdate never fire: the database branch is unknown
-// before execution.
+// INSERT … ON CONFLICT (target) DO UPDATE/NOTHING RETURNING *.
+// Validation and beforeSave run before the statement. A returned row
+// completes the save lifecycle; a DO NOTHING conflict hydrates the
+// authoritative row without save-completion hooks. beforeCreate /
+// beforeUpdate never fire because the runtime cannot know the
+// database branch before execution.
 SchemaDef.prototype.upsert = async function (data, opts) {
   this._assertModel('upsert');
   const norm = this._normalize();
   const on = opts && (opts.on ?? opts.conflict);
   if (on == null) throw new Error('schema: upsert(data, on: :column) requires a conflict target');
-  // Conflict targets are STRUCTURED SQL and must name one complete declared
-  // unique tuple. Tuple order is irrelevant to the database's conflict
-  // inference; caller order is retained in the emitted SQL.
+  // Conflict targets are STRUCTURED SQL and must name one complete
+  // declared unique tuple. Tuple order is irrelevant for database
+  // conflict inference; caller order is retained in emitted SQL.
   const targetInputs = Array.isArray(on) ? on : [on];
   if (!targetInputs.length) {
     throw new Error('schema: upsert() conflict target must contain at least one column');
@@ -2651,7 +2961,8 @@ SchemaDef.prototype.upsert = async function (data, opts) {
     if (typeof text !== 'string' || !text.length) {
       throw new Error('schema: upsert() conflict target symbols must have a description');
     }
-    // Here, while the caller's spelling is still in hand for the rejection.
+    // Validated against the conflict-eligible set HERE, where the
+    // caller's own spelling is still in hand for the rejection.
     callerColumn(norm, text, norm.conflictColumns, 'upsert() conflict target');
     return columnFor(norm, text);
   });
@@ -2718,8 +3029,11 @@ SchemaDef.prototype.upsert = async function (data, opts) {
       const quoted = quoteIdent(c, norm.callerWritableColumns, 'upsert column');
       return quoted + ' = EXCLUDED.' + quoted;
     });
-    // UTC (see UTC_NOW). now(), not CURRENT_TIMESTAMP: DuckDB resolves a
-    // bare keyword in a DO UPDATE SET list as a COLUMN reference.
+    // UTC, like every other writer of these columns (see UTC_NOW).
+    // now(), not CURRENT_TIMESTAMP: DuckDB resolves a bare keyword in a
+    // DO UPDATE SET target list as a COLUMN reference, so the standard
+    // spelling fails here with "table has no column named
+    // CURRENT_TIMESTAMP".
     if (norm.timestamps) sets.push('"updated_at" = ' + UTC_NOW);
     conflict += ' DO UPDATE SET ' + sets.join(', ');
   } else {
@@ -2729,16 +3043,18 @@ SchemaDef.prototype.upsert = async function (data, opts) {
     cols.map((c) => quoteIdent(c, norm.callerWritableColumns, 'upsert column')).join(', ') + ')' +
     ' VALUES (' + placeholders.join(', ') + ')' + conflict + ' RETURNING *';
   const res = await runSQL(this, sql, values);
-  // Without `norm`, a {column:} field and a same-named-after-camelCase
-  // sibling look like one canonical key and a correct RETURNING * is
+  // `norm` canonicalizes column names through the model's own map: without
+  // it a {column:} field and a same-named-after-camelCase sibling look like
+  // two spellings of one canonical key, and a correct RETURNING * is
   // rejected as a duplicate column.
   const returned = returnedRow(res, 'upsert()', updateCols.length === 0, norm);
   if (returned) {
     absorbRow(inst, returned.columns, returned.row, 'upsert() RETURNING', norm);
     this._applyEagerDerived(inst);
     inst._snapshot = snapshot(norm, inst);
-    // Before marking persisted: a malformed response must not manufacture
-    // a persisted instance with no identity.
+    // The RETURNING row must have produced the primary key BEFORE the
+    // instance is marked persisted — a malformed adapter response must
+    // not manufacture a "persisted" instance with no identity.
     if (inst._snapshot[norm.primaryKey] == null) {
       throw new Error(
         'schema: upsert() RETURNING for ' + (this.name || 'model') + ' produced no ' +
@@ -2788,9 +3104,11 @@ SchemaDef.prototype.upsert = async function (data, opts) {
   return existing;
 };
 
-// The DB-free half of insertMany: collects ALL failures into one
-// SchemaError (issues prefixed [i].field) before any SQL. setX runs it
-// before its unlink DELETE.
+// The DB-free half of insertMany: canonicalize and validate every
+// row, collecting ALL failures into one SchemaError (issues prefixed
+// [i].field) before any SQL. setX runs it against the fresh join rows
+// BEFORE its unlink DELETE, so a set() that cannot insert has not yet
+// destroyed anything.
 async function validateInsertRows(def, rows) {
   const canonicalRows = [];
   const allErrs = [];
@@ -2828,8 +3146,10 @@ async function validateInsertRows(def, rows) {
   return canonicalRows;
 }
 
-// Bulk insert: validates EVERY row first, then one multi-VALUES INSERT …
-// RETURNING *. The bulk path: per-instance hooks are deliberately skipped.
+// Bulk insert: validates EVERY row first (all failures collect into
+// one SchemaError, issues prefixed [i].field, before any SQL), then
+// one multi-VALUES INSERT … RETURNING *. Per-instance hooks are
+// deliberately skipped — this is the bulk path.
 SchemaDef.prototype.insertMany = async function (rows) {
   this._assertModel('insertMany');
   if (!Array.isArray(rows)) throw new Error('schema: insertMany(rows) expects an array');
@@ -2837,7 +3157,8 @@ SchemaDef.prototype.insertMany = async function (rows) {
   const norm = this._normalize();
   const canonicalRows = await validateInsertRows(this, rows);
 
-  // Union of written columns; missing values insert as NULL / default.
+  // Column set = union of written columns across rows (missing values
+  // insert as NULL / column default).
   const colSet = new Set();
   for (const row of canonicalRows) {
     for (const { name } of WRITES.get(norm)) if (row[name] != null) colSet.add(name);
@@ -2866,20 +3187,27 @@ SchemaDef.prototype.insertMany = async function (rows) {
 
 SchemaDef.prototype._hydrate = function (columns, row) {
   this._assertModel('_hydrate');
-  // DB rows are trusted: no transforms, defaults, constraints or
-  // refinements. Column names arrive snake_case; properties live under
-  // camelCase with non-enumerable snake aliases. Values are stored as delivered, except a DECLARED
-  // temporal column, which coerces to a `Date` (coerceTemporal).
+  // DB rows are trusted: hydrate into a class instance without
+  // transforms, defaults, constraints, or refinements. Column names
+  // arrive snake_case; properties live under camelCase with
+  // non-enumerable snake aliases. Values are stored as delivered by
+  // the adapter, with ONE exception: a column whose DECLARED type is
+  // temporal coerces to a real `Date` (coerceTemporal) — an
+  // adapter that already decodes at the wire seam (harbor, keyed off
+  // duckdbType) passes through untouched, and one that answers wire
+  // text or epoch numbers hydrates the same instant.
   const norm = this._normalize();
-  // Two spellings for one canonical key (an externally-managed table with
-  // both `MRN_NBR` and `mrn`) would hydrate whichever came last, and a
-  // later save would write it back through the mapped column.
+  // The same adapter-row validation reload() runs: two spellings for
+  // one canonical key (an externally-managed table carrying both
+  // `MRN_NBR` and `mrn`) would otherwise hydrate whichever value came
+  // last — and a later save would write it back through the mapped
+  // column.
   validateAdapterRow(columns, row, 'row hydration', norm);
   const data = {};
   for (let i = 0; i < columns.length; i++) {
     const key = fieldFor(norm, columns[i].name);
-    // Before the snapshot, so dirty tracking never diffs a wire string
-    // against its own coerced Date.
+    // Coerced BEFORE the snapshot below, so dirty tracking never diffs
+    // a wire string against its own coerced Date.
     const temporal = norm.temporalOf.get(key);
     data[key] = temporal
       ? coerceTemporal(row[i], temporal, columns[i].name, 'row hydration')
@@ -2905,8 +3233,11 @@ SchemaDef.prototype._hydrate = function (columns, row) {
       });
     }
   }
-  // Eager-derived fields are not persisted; they recompute here.
+  // Eager-derived fields re-run on hydrate — they are not persisted
+  // and recompute from the declared fields now present.
   this._applyEagerDerived(inst);
+  // Capture the as-loaded values so save() emits a column-targeted
+  // UPDATE touching only what the caller actually mutated.
   inst._snapshot = snapshot(norm, inst);
   return inst;
 };
@@ -2926,7 +3257,8 @@ SchemaDef.prototype._getClass = function () {
   const klass = ({ [name]: class extends Base {
     constructor(data, persisted = false) {
       super(data);
-      // Non-enumerable so Object.keys(inst) lists only declared fields.
+      // Internal state is non-enumerable so Object.keys(inst) lists
+      // only declared fields that received a value.
       Object.defineProperty(this, '_dirty', { value: new Set(), enumerable: false, writable: false, configurable: true });
       Object.defineProperty(this, '_dirtyVersions', { value: new Map(), enumerable: false, writable: false, configurable: true });
       Object.defineProperty(this, '_dirtyVersion', { value: 0, enumerable: false, writable: true, configurable: true });
@@ -2934,8 +3266,9 @@ SchemaDef.prototype._getClass = function () {
       Object.defineProperty(this, '_snapshot', { value: null, enumerable: false, writable: true, configurable: true });
       Object.defineProperty(this, '_saving', { value: false, enumerable: false, writable: true, configurable: true });
       Object.defineProperty(this, '_relGeneration', { value: 0, enumerable: false, writable: true, configurable: true });
-      // The most recent save()'s diff: [old, new] per field ([null, new] on
-      // INSERT); empty after a no-op.
+      // Mirrors the most recent save()'s field-level diff: INSERT
+      // yields [null, newValue] per written field, UPDATE
+      // [oldValue, newValue] per changed field; empty after a no-op.
       Object.defineProperty(this, 'savedChanges', { value: new Map(), enumerable: false, writable: true, configurable: true });
     }
   } })[name];
@@ -2946,16 +3279,19 @@ SchemaDef.prototype._getClass = function () {
     value: Object.defineProperty(fn, 'name', { value: 'value' }),
   });
 
-  // Relation accessors: async, per-instance memoized (eager loading fills
-  // the same memo); {reload: true} busts the memo.
+  // Relation accessors: async, per-instance memoized (eager loading
+  // fills the same memo); {reload: true} busts the memo.
   for (const [acc, rel] of norm.relations) {
     Object.defineProperty(klass.prototype, acc, {
       enumerable: false, configurable: true,
       value: async function (opts) {
         const wantsReload = !!(opts && opts.reload === true);
         const identity = relationIdentity(def, this, rel);
-        // Bumping the generation drops in-flight reads' memo eligibility, so
-        // an older plain read never memoizes its stale image over the reload.
+        // A reload supersedes every read already in flight: bumping
+        // the generation drops their memo eligibility, while this
+        // read's own post-await check keys on the bumped value — an
+        // older plain read can never memoize its stale image over the
+        // reload's result.
         if (wantsReload) {
           this._relGeneration++;
           if (this._relMemo) this._relMemo.delete(acc);
@@ -2966,8 +3302,11 @@ SchemaDef.prototype._getClass = function () {
           return memo.value;
         }
         const v = await resolveRelation(def, rel, identity);
-        // Eligibility only: deriving the identity can throw (a hard destroy
-        // mid-read leaves none), which must not poison data already read.
+        // The re-check decides memo ELIGIBILITY only. Deriving the
+        // identity can itself throw — a hard destroy landing mid-read
+        // leaves no persisted identity — and that must not poison a
+        // read whose data already arrived: decline to memoize,
+        // return the value.
         let eligible = this._relGeneration === generation;
         if (eligible) {
           try {
@@ -2980,9 +3319,12 @@ SchemaDef.prototype._getClass = function () {
         return v;
       },
     });
-    // A `through` relation is the one kind the owner can WRITE, because the
-    // link is a row of its own. Three verbs, named off the ACCESSOR (`teams` → addTeams), the only name
-    // unique per relation; depluralizing an arbitrary `{as:}` would be a guess.
+    // A `through` relation is the one kind the owner can WRITE, because
+    // the link is a row of its own rather than a column on either end.
+    // Three verbs, named off the ACCESSOR — `teams` → addTeams —
+    // because the accessor is the only name guaranteed unique per
+    // relation: two relations to one target share a target name, and
+    // depluralizing an arbitrary `{as:}` would be a guess.
     if (rel.through) {
       const Acc = acc[0].toUpperCase() + acc.slice(1);
       const verb = (name, fn) => method(name + Acc, async function (items, attrs) { return fn(def, this, rel, acc, items, attrs); });
@@ -2993,15 +3335,20 @@ SchemaDef.prototype._getClass = function () {
   }
 
   method('save', async function () { return save(def, this); });
-  // Shared by set() and markDirty() so they cannot drift on what counts as
+  // A key names a WRITABLE property when it reaches a declared field
+  // or a belongsTo FK (either spelling). set() and markDirty() share
+  // the test, so the two verbs cannot drift on what counts as
   // declared. Returns the normalized field name, or null.
   const writableField = (nm, key) => {
     const n = fieldFor(nm, key);
     return WRITES.get(nm).some((w) => w.name === n) ? n : null;
   };
-  // An unknown key throws rather than assigning a property save() would
-  // never write. Assignment goes through the instance's own accessors, so
-  // dirty tracking matches manual assignment followed by save().
+  // set(attrs) — assign-and-save in one call (Ruby's update). Every
+  // key must name a declared field or belongsTo FK (either spelling);
+  // an unknown key throws rather than silently assigning a property
+  // save() would never write. Assignment goes through the instance's
+  // own accessors, so dirty tracking sees exactly what manual
+  // assignments followed by save() would.
   method('set', async function (attrs) {
     if (!isPlainObject(attrs)) {
       throw new Error('schema: set(attrs) takes a plain object of field values');
@@ -3021,9 +3368,10 @@ SchemaDef.prototype._getClass = function () {
   method('reload', async function () { return reload(def, this); });
   method('ok', function () { return def._validateFields(this, false); });
   method('errors', function () { return def._validateFields(this, true); });
-  // For in-place mutation of an object value, which identity cannot see.
-  // Persisted instances only: INSERT writes every set field, so a silent
-  // no-op would be a footgun.
+  // Force a column into the next UPDATE when value identity cannot
+  // see the change (in-place mutation of an object-valued field).
+  // Name-validated so typos throw; persisted instances only (INSERT
+  // writes every set field — a silent no-op would be a footgun).
   method('markDirty', function (name) {
     if (!this._persisted) {
       throw new Error(
@@ -3039,10 +3387,10 @@ SchemaDef.prototype._getClass = function () {
     this._dirtyVersions.set(n, ++this._dirtyVersion);
     return this;
   });
-  // Mirrors the own enumerable properties: the pk, declared fields,
-  // timestamp columns, deletedAt, FK columns and eager-derived values.
-  // Internal state is non-enumerable and
-  // methods/computed live on the prototype.
+  // toJSON mirrors the instance's own enumerable properties — by
+  // construction the pk, declared fields, timestamp columns,
+  // deletedAt, FK columns, and eager-derived values; internal state
+  // is non-enumerable and methods/computed live on the prototype.
   method('toJSON', function () {
     const out = {};
     for (const k of Object.keys(this)) out[k] = this[k];
@@ -3066,17 +3414,23 @@ const SQL_TYPES = {
   variant: 'VARIANT',
 };
 
-// Byte-identical to DuckDB's own spelling from `duckdb_columns()`, so an
-// unchanged column never reads as changed to the migration differ.
+// DuckDB spells an inline ENUM `ENUM('a', 'b')`, and reports it back
+// from `duckdb_columns()` in exactly that spelling — comma-space
+// between members, a doubled quote for an embedded one. Render it
+// byte-identically so a column the schema did not change never reads
+// as changed to the migration differ.
 function sqlEnumType(values) {
   return 'ENUM(' + values.map((v) => "'" + String(v).replace(/'/g, "''") + "'").join(', ') + ')';
 }
 
-// Splits `ENUM('a', 'b''c')` back into its member values, or null when the
-// type is not an ENUM. SQL string literals only, `''` being one escaped
-// quote (the form DuckDB emits and sqlEnumType writes). An ENUM's members ARE its type, so
-// the differ must keep the list rather than fold it away like a VARCHAR
-// width hint.
+// Split `ENUM('a', 'b''c')` back into its member values, or null when
+// the type is not an ENUM at all. SQL string literals only, `''`
+// being one escaped quote — the only form DuckDB emits and the only
+// form sqlEnumType writes. The differ needs this because an ENUM's
+// members ARE its type: `ENUM('draft','sent')` and
+// `ENUM('draft','sent','void')` are two different column types, so
+// the member list must survive normalization rather than be folded
+// away the way a VARCHAR width hint is.
 function sqlEnumMembers(type) {
   const s = String(type == null ? '' : type).trim();
   if (!/^enum\s*\(/i.test(s) || !s.endsWith(')')) return null;
@@ -3102,23 +3456,36 @@ function sqlEnumMembers(type) {
   return members.length ? members : null;
 }
 
-// A field's declared type → its column type, resolved at DDL time, the
-// last moment the registry can be asked. No catch-all: a VARCHAR fallback would turn a typo'd type name
-// (`amt! stirng`) into a shipped column nothing complains about. `def`
-// only lets the rejection say where.
+// A field's declared type → its column type. Every answer is
+// DELIBERATE: no catch-all, because a VARCHAR catch-all turns a
+// typo'd type name into a shipped column nothing complains about —
+// `amt! stirng` renders `"amt" VARCHAR` and validates every value it
+// is handed.
+//
+// Resolved at DDL time, which is the moment a column type is committed
+// and the last moment the registry can be asked. `def` is the model
+// being rendered, named only so the rejection can say where.
 function columnType(field, def) {
-  // A scalar element is DuckDB's own LIST (`tags? string[]` is
-  // `VARCHAR[]`, indexable, `list_contains` pushes down, and the wire
-  // carries it natively); an element with no scalar form stays JSON.
+  // An array whose element has a scalar column form is DuckDB's own
+  // LIST of that form — `tags? string[]` is `VARCHAR[]`, a type the
+  // database can index and `list_contains` can push down, and one the
+  // wire carries natively in both directions (harbor sends a real JSON
+  // array and binds one back). An element with no scalar form — a
+  // `json`/`any` document, a nested schema — has no list rendering, so
+  // it stays a JSON document.
   if (field.array) {
     const element = SQL_TYPES[field.typeName];
     return element && element !== 'JSON' ? element + '[]' : 'JSON';
   }
   const intrinsic = SQL_TYPES[field.typeName];
   if (intrinsic) return intrinsic;
-  // An inline literal union is a closed set of strings, which a DuckDB ENUM
-  // enforces. It lives on the field, not in the registry, so it answers
-  // first.
+  // An inline literal union (`status! "draft" | ["published"]`) is a
+  // closed set of strings — which is exactly what a DuckDB ENUM is,
+  // so the column enforces the set instead of taking any string a
+  // VARCHAR would have accepted. The parser admits string members
+  // only, so every member has an ENUM rendering. It lives on the
+  // field itself, never in the registry, so it answers before the
+  // registry is asked.
   if (field.typeName === 'literal-union') {
     if (!field.literals?.length) {
       throw new Error("schema: field type 'literal-union'" + ' (on ' + (def?.name || 'model') +
@@ -3135,10 +3502,14 @@ function columnType(field, def) {
       '. A type Rip cannot map has no column it could honestly render');
   }
   switch (nested.kind) {
-    // The column holds the member VALUE. Numbers and booleans have no
-    // ENUM form (members are strings), so the column takes their own type:
-    // a VARCHAR would hand `1` back as '1', matching no member. Mixed
-    // member types reject; a `null` member fits any.
+    // An enum materializes to its member VALUE, which is what the
+    // column holds — not the member name. A closed set of strings is
+    // a DuckDB ENUM. Numbers and booleans have no ENUM form (DuckDB
+    // enum members are strings), so the column takes the values' own
+    // type: a value read back must equal its member, and a VARCHAR
+    // would hand `1` back as '1', which no member matches. Members of
+    // different types share no column, and reject; a `null` member fits
+    // any of them.
     case 'enum': {
       const values = [...new Set(nested._normalize().enumMembers.values())].filter((v) => v !== null);
       if (!values.length) return 'VARCHAR';
@@ -3150,7 +3521,8 @@ function columnType(field, def) {
         [...new Set(values.map((v) => typeof v))].join(', ') + ') — a column holds one type, so give every ' +
         'member a value of the same type');
     }
-    // A nested schema is an object, so a JSON document, as for arrays.
+    // A nested schema is an object, so it is a JSON document — the
+    // array form's answer, for the same reason.
     case 'shape': case 'input': case 'union': return 'JSON';
     case 'model':
       throw new Error("schema: field type '" + field.typeName + "'" + where +
@@ -3165,8 +3537,11 @@ function columnType(field, def) {
 function columnSpec(column, field, def) {
   let base = columnType(field, def);
   if (base === 'VARCHAR' && field.constraints?.max != null) {
-    // `..2.5` is a fine validation bound but renders VARCHAR(2.5), which no
-    // database accepts, and rounding would guess the column's defining number.
+    // A VARCHAR width is a count of characters, so only a positive
+    // integer has a rendering. `..2.5` reads fine as a validation
+    // bound but renders as VARCHAR(2.5), which no database accepts —
+    // and picking 2 or 3 on the caller's behalf is guessing at the
+    // one number the column is defined by.
     const max = field.constraints.max;
     if (!Number.isSafeInteger(max) || max < 1) {
       throw new Error("schema: column '" + column + "' has a maximum length of " + String(max) +
@@ -3187,21 +3562,30 @@ function columnSpec(column, field, def) {
 
 // ── the shared sequence ───────────────────────────────────────────────
 //
-// By default each table's surrogate key draws from its OWN `<table>_seq`,
-// so ids collide across tables. `schema.sequence 'id'` makes every
-// surrogate key default from `nextval('id')` instead, so no two rows in
-// the database share an id. The column stays INTEGER and each table keeps
-// its own `id`; ids are merely sparse per table.
+// By default each table's surrogate key draws from its OWN
+// `<table>_seq`, so ids collide across tables: patient 1 and order 1
+// both exist, and an integer alone never says which row it names. A
+// database can declare one counter for all of them instead:
+//
+//   schema.sequence 'id'                 -- once, beside the models
+//
+// after which every surrogate key defaults from `nextval('id')` and no
+// two rows in the database share an id. Nothing else changes: the
+// column stays INTEGER, each table still has its own `id`, and the ids
+// are merely sparse rather than dense per table.
 //
 // It is stated ONCE, for the database, and deliberately not as a
-// per-model directive: a shared counter holds only if EVERY table draws
-// from it, and a per-model spelling would let one model keep its own
-// sequence with overlapping ids and nothing saying so.
+// per-model directive: a shared counter holds only if EVERY table
+// draws from it, and a per-model spelling would offer a way to get
+// that half right — one model keeps its own sequence, its ids overlap
+// everyone else's, and nothing anywhere says so.
 let sharedSequence = null;
 
-// `schema.sequence()` reads it back; `null` clears it. Re-stating the same
-// name is idempotent (two model files may each state the rule); a
-// different one throws, as it would silently re-key every table declared
+// `schema.sequence 'id'` sets it; `schema.sequence()` reads it back;
+// `schema.sequence null` clears it, back to a sequence per table.
+// Setting it twice with the same name is idempotent (two model files
+// may each state the database's rule); with a different one it throws,
+// because the second name would silently re-key every table declared
 // under the first.
 function sequenceSetting(name, options) {
   if (name === undefined) return sharedSequence && { ...sharedSequence };
@@ -3221,15 +3605,22 @@ function sequenceSetting(name, options) {
   return { ...sharedSequence };
 }
 
-// TIMESTAMP is zone-NAIVE. Three writers touch these columns (the column
-// DEFAULT, the ORM's JS Date on save, upsert's DO UPDATE SET), and a bare
-// CURRENT_TIMESTAMP or now() resolves in the SESSION's zone while a JS Date
-// serializes as UTC, so created_at/updated_at on one row would disagree by
-// the machine's offset. Every writer therefore states UTC explicitly: UTC in
-// the database, local at the edge.
+// TIMESTAMP is zone-NAIVE: it stores whatever wall clock wrote it and
+// remembers nothing about which one. Three writers touch these columns
+// — the column DEFAULT, the ORM's own JS Date on save, and upsert's DO
+// UPDATE SET — and a bare CURRENT_TIMESTAMP or now() resolves in the
+// SESSION's zone while a JS Date serializes as UTC. One table then
+// holds two clocks, and created_at/updated_at on the same row disagree
+// by the machine's offset: a row created and updated seconds apart
+// reads as hours apart, and any ordering across the two is fiction.
+//
+// So every writer states UTC explicitly. The rule is UTC in the
+// database, local at the edge — the only one that survives a server
+// moving zones, two servers in different zones, and daylight saving.
 const UTC_NOW = "timezone('UTC', now())";
 
-// One structure for DDL rendering and the migration differ's comparison.
+// The canonical table spec — one structure for DDL rendering (and,
+// for the migration differ, its comparison shape).
 SchemaDef.prototype._tableSpec = function (options) {
   this._assertModel('_tableSpec');
   const opts = options || {};
@@ -3238,7 +3629,7 @@ SchemaDef.prototype._tableSpec = function (options) {
   const shared = sharedSequence;
   const seq = shared ? shared.name : table + '_seq';
 
-  // Explicit option wins over @idStart wins over 1.
+  // Sequence seed: explicit option wins over @idStart wins over 1.
   let idStart = 1;
   for (const d of norm.directives) {
     if (d.name === 'idStart') idStart = d.args[0].value;
@@ -3249,9 +3640,10 @@ SchemaDef.prototype._tableSpec = function (options) {
     }
     idStart = opts.idStart;
   }
-  // A shared sequence is the DATABASE's counter: @idStart on one model
-  // would set where EVERY table starts. The database-wide seed is
-  // `schema.sequence 'id', start: 10001`.
+  // A shared sequence is the DATABASE's counter, so no one table gets
+  // to seed it — @idStart on any model would set where EVERY table
+  // starts, which is not what the model says. The database-wide seed
+  // is `schema.sequence 'id', start: 10001`.
   if (shared && idStart !== 1) {
     throw new Error("schema: " + (this.name || table) + " declares @idStart " + idStart +
       ", but this database shares one sequence ('" + shared.name + "') across every table — " +
@@ -3270,8 +3662,10 @@ SchemaDef.prototype._tableSpec = function (options) {
   }
   for (const [n, f] of norm.fields) {
     const col = columnSpec(norm.columnOf.get(n), f, this);
-    // A natural key is an ordinary column that is the identity: it takes
-    // PRIMARY KEY and nothing else, as no sequence generates it.
+    // A natural key is an ordinary column that happens to be the
+    // identity: its type, length, and default are the field's. It
+    // takes PRIMARY KEY and nothing else — no sequence exists to
+    // default from, because nothing generates it.
     if (norm.naturalKey && n === norm.primaryKey) {
       col.primary = true;
       col.notNull = true;
@@ -3284,12 +3678,15 @@ SchemaDef.prototype._tableSpec = function (options) {
   for (const [, rel] of norm.relations) {
     if (rel.kind !== 'belongsTo') continue;
     const targetDef = SchemaRegistry.get(rel.target);
-    // An unregistered target gets the convention's names and INTEGER surrogate.
+    // An unregistered target cannot say where it lives or what it is
+    // keyed by, so the convention answers — the same names and the
+    // same INTEGER surrogate it would have chosen.
     const targetNorm = targetDef && targetDef.kind === 'model' ? targetDef._normalize() : null;
     const refTable = targetNorm ? targetNorm.tableName : tableName(rel.target);
     const refColumn = targetNorm ? targetNorm.primaryKeyColumn : 'id';
-    // An FK is as wide as its target key: a natural `string` key needs a
-    // VARCHAR FK.
+    // An FK holds a copy of the key it points at, so it is exactly as
+    // wide: a target with a natural `string` key needs a VARCHAR FK,
+    // not the surrogate's INTEGER.
     columns.push({
       name: rel.foreignKey,
       type: targetNorm?.primaryKeyField
@@ -3297,8 +3694,9 @@ SchemaDef.prototype._tableSpec = function (options) {
         : 'INTEGER',
       notNull: !rel.optional, unique: false, default: null, was: null,
     });
-    // A cross-adapter target lives in another database, so it stays out of
-    // foreignKeys (which orders the dump's DDL); the accessor still works.
+    // A cross-adapter relation's target lives in another database, so
+    // it stays out of foreignKeys (which orders the dump's DDL stream);
+    // the accessor still works as a second query.
     const crossAdapter = targetDef &&
       (targetDef._adapter || null) !== (this._adapter || null);
     if (crossAdapter) continue;
@@ -3313,8 +3711,9 @@ SchemaDef.prototype._tableSpec = function (options) {
     columns.push({ name: 'deleted_at', type: 'TIMESTAMP', notNull: false, unique: false, default: null, was: null });
   }
 
-  // Index names derive from their column set, so a collision is always a
-  // redundant or contradictory schema.
+  // Index names derive from their column set, so two declarations on
+  // the same columns collide — always a redundant/contradictory
+  // schema; reject rather than emit duplicate CREATE INDEX.
   const indexes = [];
   const indexByName = new Map();
   const addIndex = (ix) => {
@@ -3338,14 +3737,19 @@ SchemaDef.prototype._tableSpec = function (options) {
     addIndex({ name: 'idx_' + table + '_' + cols.join('_'), columns: cols, unique: d.name === 'unique' });
   }
 
-  // A model any registered relation names as `{through:}` is a LINK table,
-  // and addX's unique-violation handling makes the database the race
-  // arbiter, so the DDL states the pair is UNIQUE. The asserting fact lives
-  // on the DECLARING model, a deliberate action-at-a-distance (owner
-  // decision), resolved through the registry so registration order never
-  // matters. An unresolvable pair derives nothing; the relation refuses
-  // loudly at use. Columns sort because a unique constraint has no order and
-  // a join model used `through` from BOTH ends must derive ONE index.
+  // A model any registered relation names as `{through:}` is a LINK
+  // table: one row per (owner, target) pair. addX treats a duplicate
+  // link as pathological and its unique-violation handling makes the
+  // database the race arbiter, so the DDL states what the runtime
+  // contract already claims — the pair is UNIQUE. The asserting fact
+  // lives on the DECLARING model, an action-at-a-distance that is
+  // deliberate (owner decision); the pair resolves here through the
+  // registry exactly as the relation resolves it at use, so
+  // registration order never matters. A pair that cannot resolve
+  // (missing/ambiguous @belongsTo on this model) derives nothing —
+  // the relation itself already refuses loudly at use. Column order
+  // is canonicalized by sort: a unique constraint has no order, and a
+  // join model used as `through` from BOTH ends must derive ONE index.
   const pairIndexOn = (pairKey) => indexes.find((ix) =>
     ix.columns.length === 2 && [...ix.columns].sort().join('\u0000') === pairKey);
   const derivedPairs = new Map();
@@ -3361,8 +3765,9 @@ SchemaDef.prototype._tableSpec = function (options) {
       const pairKey = pair.join('\u0000');
       const declared = pairIndexOn(pairKey);
       if (declared) {
-        // A declared @unique over the pair IS this index; a plain @index
-        // contradicts the link contract.
+        // A declared @unique over the pair (either order) IS this
+        // index — nothing to add. A plain @index over it contradicts
+        // the link contract the through declaration asserts.
         if (!declared.unique) {
           throw new Error(
             `Table '${table}': (${declared.columns.join(', ')}) is the link pair of a ` +
@@ -3392,22 +3797,26 @@ function renderColumn(spec, col, inlineUnique) {
     parts[0] = '  ' + column + ' ' + col.type + ' PRIMARY KEY';
   } else {
     if (col.notNull) parts.push('NOT NULL');
-    // Single-column uniqueness renders INLINE; renderCreate decides which
-    // columns qualify and drops their indexes.
+    // Single-column uniqueness renders INLINE; renderCreate decides
+    // which columns qualify and drops their indexes. See the note there.
     if (inlineUnique) parts.push('UNIQUE');
   }
-  // No REFERENCES clause, deliberately: DuckDB's FK enforcement is a net
-  // loss for an app database. An UPDATE of any indexed column on a
-  // referenced table runs as DELETE+INSERT and the DELETE trips the
-  // incoming FK (duckdb#13819/#20246); deletes are invisible to FK checks
+  // No REFERENCES clause, deliberately. DuckDB's FK enforcement is a
+  // net loss for an app database: an UPDATE of any indexed column on a
+  // referenced table is executed as DELETE+INSERT and the DELETE trips
+  // the incoming FK ("over-eager checking", documented + open issues
+  // duckdb#13819/#20246); deletes are invisible to FK verification
   // within a transaction; there is no deferral; and ALTER TABLE ADD
-  // CONSTRAINT does not exist, so constraints also block rebuilds.
-  // Referential integrity is the app's job; `foreignKeys` metadata still
-  // orders the dump.
+  // CONSTRAINT does not exist, so constraints also block every rebuild
+  // dance. Referential integrity is the app's job (@belongsTo still
+  // mints the typed column, NOT NULL, and the accessor — everything
+  // but the constraint), and `foreignKeys` metadata still orders the
+  // dump and names relations for tooling.
   if (col.default != null) parts.push('DEFAULT ' + col.default);
   return parts.join(' ');
 }
 
+// One CREATE [UNIQUE] INDEX statement for a spec's index entry.
 function renderIndex(spec, ix) {
   const u = ix.unique ? 'UNIQUE ' : '';
   return 'CREATE ' + u + 'INDEX ' + quoteIdent(ix.name, null, 'index') +
@@ -3418,34 +3827,48 @@ function renderIndex(spec, ix) {
 // Single-column uniqueness is emitted as an inline UNIQUE constraint;
 // everything else stays a named index.
 //
-// Not cosmetic: in DuckDB a standalone index is a catalog object the table
-// DEPENDS on, and DuckDB refuses to ALTER any table something depends on
-// ("Dependency Error: Cannot alter entry"), so one index freezes every
-// column of its table against migration. An inline constraint enforces the
-// same invariant, is still index-backed and serves ON CONFLICT, but carries
-// no dependency. (Uniqueness is not what costs: a plain @index blocks
-// identically.)
+// Not cosmetic. In DuckDB a standalone index is a catalog object the
+// table DEPENDS on, and DuckDB refuses to ALTER any table something
+// depends on — the WHOLE table, not merely the indexed column, and for
+// DROP, RENAME and type changes alike ("Dependency Error: Cannot alter
+// entry"). So one unique index freezes every column of its table
+// against migration. An inline constraint enforces the same invariant,
+// is still ART-index-backed for lookups and still serves ON CONFLICT,
+// but carries no dependency — the table stays alterable. (Uniqueness
+// is not what costs: a plain @index blocks identically.)
 //
-// COMPOSITE uniques stay indexes: a deployed composite CONSTRAINT is
-// invisible to duckdb_indexes(), so the differ would plan the index anyway.
-// Single-column uniqueness has no such gap: foldSpec and the contract both
-// fold it into the column's `unique` flag, so both shapes compare equal.
+// COMPOSITE uniques deliberately stay indexes. The differ models
+// composite uniqueness as a unique index — a deployed composite
+// CONSTRAINT is invisible to duckdb_indexes(), so it would plan the
+// index anyway and re-freeze the table. Single-column uniqueness has
+// no such gap: foldSpec folds an auto-named single-column unique index
+// into the column's `unique` flag, and the contract folds a deployed
+// single-column UNIQUE constraint into that SAME flag, so both shapes
+// compare equal.
 //
-// Uniqueness ADDED to an existing table is a table REBUILD (DuckDB has no
-// working ALTER TABLE ADD CONSTRAINT); renderCreate renders it inline.
+// Uniqueness ADDED to a table that already exists is a table REBUILD
+// (the add-unique step in the migration planner): DuckDB has no
+// working ALTER TABLE ADD CONSTRAINT, so the planner recreates the
+// table around the changed flag and renderCreate renders it inline.
 
-// One predicate, two consumers: renderCreate folds it into the inline
-// UNIQUE and the differ's foldSpec into the column flag. They MUST agree
-// or the differ would plan an index that already exists.
+// The ORM's own uniqueness index: single-column, auto-named. One
+// predicate, two consumers — renderCreate folds it into the column's
+// inline UNIQUE, and the differ's foldSpec folds it into the column
+// flag — and the two MUST agree or the differ would plan an index
+// that already exists.
 function isAutoUniqueIndex(spec, ix) {
   return ix.unique === true && ix.columns.length === 1 &&
     ix.name === 'idx_' + spec.name + '_' + ix.columns[0];
 }
 
+// The CREATE statements for one table spec: its per-table sequence, the
+// table (single-column uniques inline), then its remaining indexes.
 function renderCreate(spec) {
   const blocks = [];
-  // A SHARED sequence outlives every table drawing from it, so it renders
-  // once for the database (renderDump, the planner's create-sequence step).
+  // A per-table sequence is part of the table's own DDL. A SHARED one
+  // outlives every table that draws from it, so it is rendered once
+  // for the database (renderDump, and the planner's create-sequence
+  // step) rather than repeated here for each table.
   if (spec.sequence && !spec.sequence.shared) {
     blocks.push('CREATE SEQUENCE ' + quoteIdent(spec.sequence.name, null, 'sequence') +
       ' START ' + spec.sequence.start + ';');
@@ -3457,12 +3880,14 @@ function renderCreate(spec) {
     if (col && !col.primary) { inlineUnique.add(col.name); continue; }
     indexes.push(ix);
   }
-  // A FOLDED spec (the differ's) carries the fact as the column flag with
-  // no index left to read.
+  // A FOLDED spec (the differ's) carries that same fact as the column's
+  // own flag with no index left to read, so honour both spellings —
+  // renderCreate is what rebuilds a table from its deployed shape.
   for (const c of spec.columns) if (c.unique && !c.primary) inlineUnique.add(c.name);
   const lines = spec.columns.map((c) => renderColumn(spec, c, inlineUnique.has(c.name)));
-  // Hand-written composite UNIQUE constraints ride the spec so a rebuild
-  // or dump does not silently stop enforcing them.
+  // A deployed composite UNIQUE constraint (hand-written DDL; the spec
+  // cannot declare one) rides the spec in compositeUniques — a rebuild
+  // or dump that dropped it would silently stop enforcing it.
   for (const cols of spec.compositeUniques ?? []) {
     lines.push('  UNIQUE (' + cols.map((c) => quoteIdent(c, null, 'unique column')).join(', ') + ')');
   }
@@ -3473,7 +3898,8 @@ function renderCreate(spec) {
   return blocks;
 }
 
-// An enum default names a member; the column holds its value.
+// An enum default names a member (`level Level, [:high]`), and the
+// column holds the member's value — the one an instance materializes.
 function columnDefault(field) {
   const nested = SchemaRegistry.get(field.typeName);
   const d = field.constraints.default;
@@ -3497,14 +3923,16 @@ SchemaDef.prototype.toSQL = function (options) {
   const blocks = [];
   if (header) blocks.push(header);
   if (dropFirst) {
-    // A shared sequence survives the table: others draw from it.
+    // A shared sequence survives the table: other tables draw from it,
+    // and dropping it would strip their defaults too.
     blocks.push('DROP TABLE IF EXISTS ' + quoteIdent(spec.name, null, 'table') + ' CASCADE;' +
       (spec.sequence && !spec.sequence.shared
         ? '\nDROP SEQUENCE IF EXISTS ' + quoteIdent(spec.sequence.name, null, 'sequence') + ';'
         : ''));
   }
-  // Standalone DDL must run, so it carries the shared sequence, IF NOT
-  // EXISTS because another table may have made it.
+  // Standalone DDL for one model still has to RUN, so it carries the
+  // shared sequence it defaults from — IF NOT EXISTS, because the
+  // sequence is the database's and another table may have made it.
   if (spec.sequence?.shared) {
     blocks.push('CREATE SEQUENCE IF NOT EXISTS ' + quoteIdent(spec.sequence.name, null, 'sequence') +
       ' START ' + spec.sequence.start + ';');
@@ -3522,8 +3950,10 @@ installPersistence({
   jsonSchemaModelColumns,
 });
 
-// The migration machinery is CLI-only; a program calling a migration verb
-// gets the fix named, never `undefined is not a function`.
+// The migration machinery is CLI-only (never delivered into
+// user output) — the namespace carries loud pointers, not the
+// differ. A program calling a migration verb gets the fix named,
+// never `undefined is not a function`.
 function migrationStub(api) {
   return function () {
     throw new Error(
@@ -3533,9 +3963,9 @@ function migrationStub(api) {
   };
 }
 
-// `schema.transaction! ->`, `schema.connect url: …`, `schema.setAdapter
-// adapter`: the namespace user code references; referencing it is what
-// delivers this runtime.
+// `schema.transaction! ->`, `schema.connect url: …`,
+// `schema.setAdapter adapter` — the namespace user code references;
+// referencing it is what delivers this runtime.
 const schema = {
   transaction: transaction,
   connect: connect,
@@ -3549,18 +3979,22 @@ const schema = {
   introspect: migrationStub('introspect'),
 };
 
-// normalizePersistenceInput and constructInputInstance are the
-// unsaved-instance seam rip/fake's factory composes with.
+// The last two are the build-an-unsaved-instance seam rip/fake's
+// factory composes with — normalize caller input, construct without
+// saving.
 export { schema, __schemaSetAdapter, transaction, adoptTransaction, txHandle, connect, runSQL, adapterFor, adapterConfigured, quoteIdent, renderCreate, renderIndex, isAutoUniqueIndex, normalizePersistenceInput, constructInputInstance, sqlEnumType, sqlEnumMembers, sequenceSetting };
 
-// Doorbell for packages that must not hard-import this file (rip/db):
-// `connect()` sets `globalThis.__ripDbAdapter` and calls
-// `__ripSchema.__schemaSetAdapter` if we are loaded; if models load later,
-// pick it up here so order does not matter.
+// Process doorbell for packages that must not hard-import this file
+// (e.g. rip/db). `connect()` sets `globalThis.__ripDbAdapter` and
+// calls `__ripSchema.__schemaSetAdapter` when we are already loaded;
+// if models load later, pick up that adapter here so order does not
+// matter.
 if (typeof globalThis !== 'undefined') {
   const g = globalThis;
   g.__ripSchema = g.__ripSchema || {};
   g.__ripSchema.__schemaSetAdapter = __schemaSetAdapter;
+  // So a transaction opened by rip/db can enroll model statements that
+  // run inside it, instead of letting them commit on their own.
   g.__ripSchema.adoptTransaction = adoptTransaction;
   g.__ripSchema.txHandle = txHandle;
   if (g.__ripDbAdapter && !adapterExplicit) {

@@ -56,17 +56,21 @@ import {
 } from './types.js';
 
 // ── Pipeline: post-scan passes ──────────────────────────────────────────
-// A retag pass (retagTape, tagPostfixConditionals) changes token KINDS in
-// place and never inserts or deletes, so tape indices and origins stay
-// stable. Length-changing passes avoid a splice per change: rewriteTypes
-// and rewriteRender build a fresh array; the implicit passes and
-// finishLayout's commas collect insertions and merge them backward once.
-// tagCompoundKeys alone splices, once per compound key.
+// A retag pass (retagTape, tagPostfixConditionals) takes the finished
+// TokenTape and changes token KINDS in place — never inserts or deletes
+// records — so tape indices and origins stay stable by construction.
+// The passes that change the tape's length do it without a splice per
+// change: rewriteTypes and rewriteRender build a fresh array; the
+// implicit passes and finishLayout's commas collect insertions against
+// original indices and apply them in one backward merge. tagCompoundKeys
+// is the exception: it collapses each compound key with one splice.
 
-// Arrow parameter lists, dynamic keys and definition-site void markers,
-// in ONE forward walk. No decision reads a kind another of them rewrites
-// except by class (`(`/PARAM_START and INDEX_START/`[` count alike in
-// every depth scan), so one walk retags exactly as three would.
+// The three retags the scanner's tape needs before any rewrite pass,
+// in ONE forward walk: arrow parameter lists, dynamic keys and
+// definition-site void markers. No decision reads a kind another of
+// them rewrites except by class — `(`/PARAM_START and INDEX_START/`[`
+// count alike in every depth scan — so walking them together retags
+// exactly as three walks in a row would.
 export function retagTape(tokens) {
   const ternary = new TernaryClaims();
   for (let i = 0; i < tokens.length; i++) {
@@ -80,19 +84,21 @@ export function retagTape(tokens) {
   return tokens;
 }
 
-// When an arrow follows a `)`, the matching plain `(` … `)` pair retags to
+// Arrow-function parameter tagging: when
+// an arrow follows a `)`, the matching plain `(` … `)` pair retags to
 // PARAM_START … PARAM_END. A CALL_START match means the parens belong to
-// a call: the arrow is parameterless and nothing retags.
+// a call — the arrow is parameterless and nothing retags.
 function tagParamsAt(tokens, i) {
   {
     let closeAt = i - 1;
     let close = tokens[closeAt];
     if (!close || close.kind === 'DO') return;
     if (close.kind !== ')') {
-      // A return-type annotation may sit between the param close and the
-      // arrow (`(a): T ->`): scan back over the balanced type run for a
-      // depth-0 ':' directly after ')'. rewriteTypes runs later and reads
-      // the PARAM_END this pass creates.
+      // A return-type annotation may sit between the param close and
+      // the arrow: `(a): T ->`. Scan backward over the (balanced) type
+      // run for a depth-0 ':' directly after ')' — that ')' is the
+      // param-list close. rewriteTypes
+      // runs later and reads the PARAM_END this pass creates.
       let depth = 0;
       let found = -1;
       for (let j = i - 1; j >= 0; j--) {
@@ -159,11 +165,14 @@ function tagParamsAt(tokens, i) {
   }
 }
 
-// An INDEX pair whose closing bracket is directly followed by ':' is an
-// object KEY (`{@[k]: v}`), not an index; both brackets retag to plain
-// kinds. A ternary's ':' must not trigger this (TernaryClaims: `a ? b[k] : c`
-// keeps its index). The matching scan is O(pair length) per INDEX_START:
-// quadratic only for pathologically nested index chains.
+// Dynamic-key detection: an INDEX pair whose closing bracket is directly
+// followed by ':' is an object KEY (`{@[k]: v}`, `{a[i]: v}` shapes), not
+// an index — both brackets retag to their plain kinds so the grammar's
+// dynamic-key rules see `[ Expression ]`. The one ':' that must NOT
+// trigger this is a ternary's (TernaryClaims: `a ? b[k] : c` keeps its
+// index). The inner matching scan is O(pair length) per INDEX_START —
+// quadratic only for pathologically nested index chains, linear for
+// normal programs (the tagPostfixConditionals bound).
 function tagDynamicKeyAt(tokens, i) {
   const close = closerOf(tokens, i);
   if (tokens[close + 1]?.kind === ':') {
@@ -172,20 +181,26 @@ function tagDynamicKeyAt(tokens, i) {
   }
 }
 
-// Inside a call, an arrow directly after a completed LITERAL argument
-// implies the comma: `get '/users' -> handler` is `get('/users', handler)`.
-// finishLayout inserts it as a zero-width ',' at the arrow's start.
-// Identifier-ended arguments do NOT trigger (`f x -> 1` keeps its reading).
+// Commaless call arguments: inside a call, an arrow directly after a
+// completed LITERAL argument reads as the next argument — the comma
+// is implied: `get '/users' -> handler` is `get('/users', handler)`.
+// The comma is a zero-width ',' at the arrow's start (a synthesized
+// separator, the zero-width row discipline). Identifier-ended
+// arguments do NOT trigger (`f x -> 1` keeps its reading: x is not a
+// literal, so explicit comma rules apply). finishLayout inserts it.
 export const ARROW_COMMA_AFTER = new Set([
   'STRING', 'STRING_END', 'REGEX', 'HEREGEX_END', 'NUMBER',
   'BOOL', 'NULL', 'UNDEFINED', ']', '}', 'SYMBOL',
 ]);
 
-// An IDENTIFIER/PROPERTY chain joined by `.` (any spacing) or `-` (tight
-// on both sides, so spaced subtraction keeps its reading) and followed
-// directly by `:` is ONE string key: `{ data-src: 1 }`, `{ www.amazon.com: 4 }`.
-// The chain collapses to a STRING spanning the written chain; spacing
-// around dots drops from the value. A ternary's `:` never claims.
+// Compound object keys: an IDENTIFIER/PROPERTY chain joined by `.`
+// (any spacing) or `-` (tight on both sides — spaced subtraction and
+// line-broken expressions keep their readings) and followed directly
+// by `:` is ONE string key: `{ data-src: 1 }`, `{ www.amazon.com: 4 }`,
+// `{ beta-site.amazon.com: 2 }`. The chain collapses to a STRING token
+// spanning the written chain; the value concatenates the parts
+// (spacing around dots drops). A ternary's `:` never claims —
+// `a ? b.c : d` keeps its member read (TernaryClaims).
 export function tagCompoundKeys(tokens) {
   const identish = (x) => x !== undefined && (x.kind === 'IDENTIFIER' || x.kind === 'PROPERTY');
   const ternary = new TernaryClaims();
@@ -217,11 +232,13 @@ export function tagCompoundKeys(tokens) {
 }
 
 // ── Definition-site void markers ─────────────────────────────────────
-// A trailing `!` on a function's NAME at a definition site means VOID
-// (implicit return suppressed). The scanner mints every unspaced post-name
-// `!` as DAMMIT (call-plus-await); this pass resolves the two definition
-// contexts one adjacency check decides. The LALR table cannot: it would
-// need the token AFTER the bang to choose between reduce and shift.
+// A trailing `!` on a function's NAME at a definition site means the
+// function is VOID (implicit return suppressed). The scanner mints
+// every unspaced post-name `!` as DAMMIT (call-plus-await sugar); this
+// retag pass resolves the two definition contexts one adjacency check
+// decides — the LALR table cannot (an `Identifier . DAMMIT` state would
+// need the token AFTER the bang to choose between the dammit reduce
+// and a definition shift):
 //   - assign definition: DAMMIT directly before a `=` or `=!` token
 //     (`save! = ->`, `save! =! ->`; a spaced `!` never lexes DAMMIT, `!=` after a
 //     name is a scan-time rejection, `==` lexes COMPARE whole)
@@ -252,10 +269,11 @@ const KEYWORDS = {
   await: 'AWAIT', yield: 'YIELD',
   // `do` is the immediate invocation of the function literal that follows.
   do: 'DO',
-  // `component` and `render` are keywords everywhere (property/key
-  // positions capture first, so `x.render` and `render: 1` stay legal);
-  // `offer`/`accept` are keywords only inside a component body, which the
-  // scanner's `component` mode frame decides, never this table.
+  // Components. `component` and `render` are keywords
+  // everywhere (property/key positions capture first, so `x.render`
+  // and `render: 1` stay legal); `offer`/`accept` are CONTEXT-
+  // sensitive — keywords only lexically inside a component body
+  // (the scanner's `component` mode frame decides, never this table).
   component: 'COMPONENT', render: 'RENDER',
 };
 
@@ -267,11 +285,13 @@ const STATEMENTS = new Set(['break', 'continue', 'debugger']);
 // PRIVATE at the head of a member line and reserved everywhere else;
 // `enum` and `new` reject naming the forms that cover them — `new` is
 // otherwise `new.target` and a TS constructor type, `new () => T`).
-// They must never reach the parser as IDENTIFIER: with implicit calls,
-// `new Date` would compile silently to a CALL of a reserved word. Property
-// positions (`a.new`, `new: 1`) stay legal. They scan as RESERVED so a
-// type-annotation run can absorb them (`(cb: () => void)`); any RESERVED
-// token that survives rewriteTypes rejects loudly from its own position.
+// They must never reach the parser as IDENTIFIER: with implicit calls
+// live, `new Date` would otherwise compile silently to a CALL of a
+// reserved word — invalid or wrong JS. Property positions (`a.new`,
+// `new: 1`) stay legal. They scan as RESERVED
+// tokens so a type-annotation run can absorb them (`(cb: () => void)`
+// — TS types legitimately spell reserved words); any RESERVED token
+// that survives rewriteTypes rejects loudly from its own position.
 const RESERVED_WORDS = new Set([
   'default', // contextual: DEFAULT inside import/export lines only
   'function', 'var', 'let', 'const', 'void', 'with', 'case',
@@ -305,9 +325,10 @@ const OPS3 = {
   '**=': 'COMPOUND_ASSIGN', '&&=': 'COMPOUND_ASSIGN', '||=': 'COMPOUND_ASSIGN', '??=': 'COMPOUND_ASSIGN',
   '<<=': 'COMPOUND_ASSIGN', '>>=': 'COMPOUND_ASSIGN', '//=': 'COMPOUND_ASSIGN', '%%=': 'COMPOUND_ASSIGN',
   '>>>': 'SHIFT', '...': '...',
-  // Two-way binding, claimed before OPS2's `<=` + `>` reading (which no
-  // legal program carries). No grammar production: the render rewrite
-  // consumes it inside render blocks; elsewhere it is a loud parse error.
+  // Two-way binding: `value <=> name` is one token, claimed
+  // before OPS2's `<=` + `>` reading (which no legal program carries).
+  // The token has no grammar production: the render rewrite pass consumes
+  // it inside render blocks; anywhere else it stays a loud parse rejection.
   '<=>': 'BIND',
 };
 const OPS2 = {
@@ -315,17 +336,23 @@ const OPS2 = {
   '**': '**', '&&': '&&', '||': '||', '??': '??', '..': '..',
   '+=': 'COMPOUND_ASSIGN', '-=': 'COMPOUND_ASSIGN', '*=': 'COMPOUND_ASSIGN', '/=': 'COMPOUND_ASSIGN',
   '%=': 'COMPOUND_ASSIGN', '&=': 'COMPOUND_ASSIGN', '^=': 'COMPOUND_ASSIGN', '|=': 'COMPOUND_ASSIGN',
-  // `:=` and `~=` have no other legal reading (a bare `: =` or `~ =` run
-  // is a parse error), so claiming them before ':' and '~' changes no
-  // program's meaning.
+  // Reactive declaration heads: `:=` (state) and `~=` (computed)
+  // are single tokens, claimed before the bare ':' and '~' scanners.
+  // Neither character pair has any other
+  // reading (a bare `: =` or `~ =` run is a parse error), so the
+  // claim can never change a program's meaning.
   ':=': 'REACTIVE_ASSIGN', '~=': 'COMPUTED_ASSIGN',
-  // Only the ADJACENT pair is one token; a spaced `< ~` stays comparison
-  // plus bitwise negation.
+  // Render-ready gate: only the ADJACENT pair is one token. A spaced
+  // `< ~` run keeps the ordinary comparison followed by unary bitwise
+  // negation, so existing programs retain that reading.
   '<~': 'GATE',
-  // Readonly: only an ADJACENT `=!` declares (`x =! 5`, `x=!5`); whitespace
-  // between the two characters is assignment of negation (`x = !5`).
-  // `==` is claimed first, so `a ==!b` stays COMPARE + negation, and a
-  // post-name `!` scans DAMMIT before the `=`, so `save! = ->` is untouched.
+  // Readonly: ADJACENT `=!` is one token,
+  // spacing around the pair free (`x =! 5`,
+  // `x =!5`, `x=!5` all declare; only whitespace BETWEEN the two
+  // characters yields assignment-of-negation, `x = !5`). `==` is
+  // claimed by its own entry first, so `a ==!b` keeps its COMPARE +
+  // negation reading; a post-name `!` scans DAMMIT before the `=`
+  // is ever reached, so `save! = ->` (void marker) is untouched.
   '=!': 'READONLY_ASSIGN',
   '<<': 'SHIFT', '>>': 'SHIFT',
   // '//' floor division and '%%' true modulo are MATH like '*' and '%'.
@@ -348,8 +375,8 @@ const OPS2 = {
 // Token kinds that leave the line UNFINISHED at a newline: the next line
 // continues the same logical line (no TERMINATOR, no indent change).
 // '??' continues like its operator family ('&&'/'||'): a multi-line nullish
-// chain is one logical line. Deliberately excludes '=': it continues through the grammar's dedicated
-// `= TERMINATOR` / `= INDENT` rules instead.
+// chain is one logical line. Deliberately excludes '=': it continues
+// through the grammar's dedicated `= TERMINATOR` / `= INDENT` rules instead.
 const UNFINISHED = new Set([
   '.', '?.', 'UNARY', 'DO', 'MATH', 'UNARY_MATH', '+', '-', '**', 'SHIFT',
   'RELATION', 'COMPARE', '&', '^', '|', '&&', '||', '??', 'TERNARY', 'EXTENDS',
@@ -399,6 +426,7 @@ export const headsTemplateLine = (tokens, k) => {
   return SELECTOR_BRANCH_HEADS.has(tokens[j].kind);
 };
 
+// The index of the first byte at or after `at` that is not a space or tab.
 const skipBlanks = (text, at) => {
   while (text[at] === ' ' || text[at] === '\t') at++;
   return at;
@@ -452,12 +480,15 @@ function closesDefParams(tokens, end) {
 const SYMBOL_SUFFIX_BOUNDARY = /[\s,)\]};:]/;
 const DIGIT = /[0-9]/;
 
-// Binary/octal/hex with optional BigInt suffix; decimal integers and floats
-// with `_` separators and exponents. Leading-dot floats (`.5`) are numbers: the scanner dispatches on a digit
-// OR a '.' directly followed by one, claiming the number before the member
-// operator or range dots (`1..5` stays NUMBER '..' NUMBER).
+// The numeric-literal matcher: binary/octal/hex with optional BigInt suffix,
+// decimal integers/floats with `_` separators and exponents, including
+// leading-dot floats (`.5`, `.5e2`): the scanner dispatches on a digit OR a
+// '.' directly followed by one, so a number is claimed before the '.' member
+// operator or the range dots can be (`1..5` stays NUMBER '..' NUMBER: the
+// two-dot run fails the guard).
 const NUMBER_RE = /^0b[01](?:_?[01])*n?|^0o[0-7](?:_?[0-7])*n?|^0x[\da-f](?:_?[\da-f])*n?|^\d+(?:_\d+)*n|^(?:\d+(?:_\d+)*)?\.?\d+(?:_\d+)*(?:e[+-]?\d+(?:_\d+)*)?/i;
 
+// The regex-literal matcher and division disambiguation sets.
 const REGEX_RE = /^\/(?!\/)((?:[^[\/\n\\]|\\[^\n]|\[(?:\\[^\n]|[^\]\n\\])*\])*)(\/)?/;
 const REGEX_FLAGS_RE = /^\w*/;
 const VALID_FLAGS_RE = /^(?!.*(.).*\1)[gimsuy]*$/;
@@ -510,13 +541,16 @@ const schemaPragmaAt = (text, at) => {
 // {message, start, end} shape as the parser's) and an open bracket or block
 // at end of input is closed with synthesized tokens.
 export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) {
-  // Re-read per call so a COUNT-ratio gate measures exactly one run.
+  // The RIP_COUNT_OPS flag re-reads per call (and resets the count) so
+  // a COUNT-ratio gate measures exactly one tokenize run.
   syncCounterFlag();
   const source = new SourceFile(text, path);
   const tokens = [];
   const trivia = [];
-  // Tolerant mode records rejections here instead of throwing, in the
-  // parser's {message, start, end} shape; empty when `tolerant` is off.
+  // Tolerant-mode lexer diagnostics — rejections recorded instead of
+  // thrown, same {message, start, end} shape the parser's diagnostics
+  // carry; the tolerant parse merges them into its own list. Empty
+  // (and never appended to) when `tolerant` is off.
   const lexDiagnostics = [];
   // Indentation is a LITERAL PREFIX, not a width: each entry is the
   // exact whitespace string opening that block. A nested block's prefix
@@ -526,7 +560,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // mixed files nest by textual containment; inconsistent mixes —
   // including a tab and spaces that merely LOOK equal at some editor
   // tab width — reject loudly.
-  const indents = [''];
+  const indents = [''];  // indentation-prefix stack
   // Open-bracket frames: {kind, depth} where kind is 'call' | 'group' |
   // 'index' | 'array' | 'object' | 'interp' and depth is the indent-stack
   // size at open — the frame's indentation FLOOR. Layout runs inside
@@ -535,9 +569,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // frame, and a dedent can never cross the innermost frame's floor.
   const parens = [];
   let pos = 0;
-  // A `:` a pending `?` claims is its ELSE, so the word before it never
-  // keys (`c ? a - b : d`) and the word after it never mints a symbol
-  // (`c ? a :b`).
+  // Pending ternaries, fed by every token push (TernaryClaims — the
+  // rewriters' own judgment): a `:` a pending `?` claims is its ELSE,
+  // so the word before it never keys (`c ? a - b : d`) and the word
+  // after it never mints a symbol (`c ? a :b`).
   const ternary = new TernaryClaims();
   let atLineStart = true;
   // The __DATA__ section: { start, text } once a marker line ends the
@@ -620,6 +655,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           indents.length < f.depth) closeMode(k);
     }
   };
+  // Where a module line's specifier begins: after its brace, after a
+  // comma, or at the head of a line inside the braces.
   const specifierStart = (prev) => prev?.kind === '{' || prev?.kind === ',' ||
     ((prev?.kind === 'INDENT' || prev?.kind === 'TERMINATOR') && parens.length > 0);
   // A word the scanner reads as anything but a name.
@@ -635,15 +672,19 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   let nextId = 0; // stable token ids, creation order
   const pendingOrigin = []; // synthetic tokens awaiting the next real token's id
 
-  // The message is pre-formatted so direct tokenize() callers see a
-  // positioned error; the bare reason and span ride as fields.
+  // Rejections carry the bare reason plus the offset span as structured
+  // fields — compile() formats them at the diagnostics boundary. The
+  // message itself is pre-formatted so direct tokenize() callers see a
+  // positioned error too.
   const fail = (message, at, end = at) => {
     throw source.error(message, at, end);
   };
 
-  // Input ENDED while a delimiter was open, so more input can complete the
-  // program (classifyCompleteness consumes the flag). The span points at
-  // the opener, never a pretend position at end of input.
+  // The end-state variant: the input ENDED while a delimiter was
+  // still open (an unclosed bracket, an unterminated string/heredoc,
+  // an open heregex), so more input can complete the program. The
+  // structured fact classifyCompleteness consumes — the span still
+  // points at the opener, never a pretend position at end of input.
   const failOpenAtEnd = (message, at, end = at) => {
     try {
       fail(message, at, end);
@@ -654,17 +695,19 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   };
 
   const push = (kind, value, start, end, extra = {}) => {
-    // `from` scans as an IDENTIFIER and retags only when the module source
-    // STRING follows, so `from = 1` and `x = from + as` stay identifiers.
+    // Lazy FROM tagging: `from` scans as an IDENTIFIER; the module
+    // source STRING that follows retags it — so `from` stays a plain
+    // identifier everywhere else (`from = 1`, `x = from + as`).
     if ((kind === 'STRING' || kind === 'STRING_START') && (inMode('import') || inMode('export'))) {
       const prevTok = tokens[tokens.length - 1];
       if (prevTok?.kind === 'IDENTIFIER' && prevTok.value === 'from') prevTok.kind = 'FROM';
     }
-    // `yield from`: contextual, like the module form.
+    // `yield from` — the delegation keyword pair: `from` right after
+    // YIELD is the FROM token (contextual, like the module form).
     if (kind === 'IDENTIFIER' && value === 'from' && tokens[tokens.length - 1]?.kind === 'YIELD') {
       kind = 'FROM';
     }
-    // `accept name from Provider`: the same contextual FROM.
+    // `accept name from Provider` — the same contextual FROM.
     if (kind === 'IDENTIFIER' && value === 'from' &&
         tokens[tokens.length - 1]?.kind === 'IDENTIFIER' && tokens[tokens.length - 2]?.kind === 'ACCEPT') {
       kind = 'FROM';
@@ -702,6 +745,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     pendingNewLine = false;
   };
 
+  // Push a token spanning the next `n` bytes and step past them.
   const eat = (kind, value, n = 1) => {
     push(kind, value, pos, pos + n);
     pos += n;
@@ -719,6 +763,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
 
   const last = () => tokens[tokens.length - 1] ?? null;
 
+  // The identifier word after spaces and tabs from `at`, or ''.
   const wordAfter = (at) => {
     at = skipBlanks(text, at);
     if (!IDENT_START.test(text[at] ?? '')) return '';
@@ -727,9 +772,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return text.slice(at, j);
   };
 
-  // Is the trailing `.`-chain rooted at a template tag or a bare line-start
-  // dot? Member chains (rooted at `@`, a value, or a non-tag name) answer
-  // false, so hyphen consumption never rewrites a value expression.
+  // Is the trailing `.`-chain a class SELECTOR chain — rooted at a
+  // template tag or at a bare line-start dot? Walks the emitted
+  // `.PROPERTY` pairs back to the chain root. Member chains (rooted
+  // at `@`, a value, or a non-tag name) answer false, so hyphen
+  // consumption never rewrites a value expression.
   const classSelectorChain = () => {
     let j = tokens.length - 1; // the '.' this word follows
     while (j >= 2 && tokens[j].kind === '.' && tokens[j - 1].kind === 'PROPERTY' && tokens[j - 2].kind === '.') j -= 2;
@@ -808,8 +855,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return /^:(?![=:])|^[^\S\n]+:(?![=:])[^\S\n]/.test(text.slice(j)) ? null : j;
   };
 
-  // An arrow straight after an element head (`div ->`, `div.row ->`) opens
-  // template children; any other arrow (`@click: ->`, `f = ->`) opens code.
+  // Is tokens[k] an arrow opening a FUNCTION body inside render? An
+  // arrow straight after an element head (`div ->`, `Card ->`,
+  // `div.row ->`) opens the element's children, which are template; any
+  // other arrow (`@click: ->`, `(e) ->`, `f = ->`) opens code.
   const codeArrowAt = (k) => {
     const t = tokens[k];
     if (!t || (t.kind !== '->' && t.kind !== '=>')) return false;
@@ -817,6 +866,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return !(t.kind === '->' && before && (before.kind === 'IDENTIFIER' || before.kind === 'PROPERTY') && !before.generated);
   };
 
+  // Does a function arrow earlier on the line open a one-line code body?
   const codeArrowOnLine = () => {
     for (let k = tokens.length - 1; k >= 0 && !LINE_BOUNDS.has(tokens[k].kind); k--) {
       if (codeArrowAt(k)) return true;
@@ -871,20 +921,27 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return body || false;
   };
 
-  // `offer`/`accept` are keywords only inside a component body, at any
-  // depth. The frame lives exactly as long as its block, so an earlier
-  // component never turns later words into keywords; the opening line is
-  // scanned for COMPONENT wherever it sits, so `… = component extends
-  // button` opens one like the plain form.
+  // Context-sensitive `offer`/`accept`: keywords only lexically inside a
+  // component body, at any depth. A component frame lives exactly as long
+  // as its block, so a component closed earlier in the file never turns
+  // later words into keywords; the opening line is scanned for COMPONENT
+  // wherever it sits, so the extends form (`… = component extends
+  // button` + INDENT) opens one like the plain form.
   const insideComponentBody = () => inMode('component');
 
-  // Directly inside a CLASS body, not in a block nested under one: a
-  // method's body, a field's indented value and deeper blocks answer no.
+  // Is the scanner inside a CLASS body — directly, not in a block
+  // nested under one? The innermost open block decides: it is a class
+  // body when the line that opened it carries CLASS. A method's body, a
+  // field's indented value, and every deeper block answer no.
   const insideClassBody = () => modeFrame('class')?.depth === indents.length;
 
-  // O(1) from the innermost bracket frame. PROPERTY-tagged keys skip
-  // keyword classification, so keyword-named keys (`user.{type, class}`)
-  // lex as plain key words.
+  // Pick-key position, answered in O(1) from the open-bracket frame:
+  // the innermost bracket is a tight-keyed pick body and the previous
+  // token leaves the scanner at a key position — list start/
+  // separator, a rename colon, or a layout boundary inside the body.
+  // PROPERTY-tagged keys skip keyword classification, so
+  // keyword-named keys (`user.{type, class}`) lex as plain key words
+  // (the token-stream tests pin the kinds).
   const inPickKeyPos = () => {
     const frame = parens[parens.length - 1];
     if (!frame?.pickKeys) return false;
@@ -895,7 +952,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
 
   // ── String scanning machinery ─────────────────────────────────────────
 
-  // Advances pos past the closer; returns the raw content.
+  // Scan raw content from pos to the closing delimiter (escape-aware).
+  // Advances pos past the closer; returns the raw content text.
   const scanStringRaw = (delim, opener) => {
     const contentStart = pos;
     while (pos < text.length && !text.startsWith(delim, pos)) {
@@ -909,7 +967,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return content;
   };
 
-  // Escapes unescaped backticks and `${`; existing backslash pairs pass.
+  // Template-content escaping for backtick-delimited values: escape
+  // unescaped backticks and ${ (existing backslash pairs pass through).
   const escapeTemplateContent = (s) =>
     s.replace(/\\[\s\S]|`|\$\{/g, (m) => (m[0] === '\\' ? m : `\\${m}`));
 
@@ -964,10 +1023,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return stripHeredoc([content], content.slice(content.lastIndexOf('\n') + 1))[0];
   };
 
-  // Ends at the closing delimiter (final chunk: STRING or STRING_END) or at
-  // an unescaped `#{`; the main loop
-  // tokenizes the interpolation, and its matching `}` resumes the next
-  // chunk via the bracket stack.
+  // Scan one double-quoted chunk from pos: ends at the closing delimiter
+  // (final chunk: STRING or STRING_END) or at an unescaped `#{` (the main
+  // loop tokenizes the interpolation, and its matching `}` resumes the next
+  // chunk via the bracket stack).
   const scanDoubleChunk = (ctx) => {
     const chunkStart = pos;
     let hash = -1;
@@ -1024,14 +1083,17 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // Post-process a completed interpolated heredoc: strip the baseline
   // indentation from every chunk VALUE (spans stay raw), drop the leading
   // newline from the first chunk and the trailing newline-plus-whitespace
-  // from the last. minIndent reads the concatenated chunk text (the shallowest-line rule
-  // spans interpolation seams); the closer column reads the SOURCE line
+  // from the last. minIndent reads the concatenated chunk text
+  // (the shallowest-line rule spans interpolation seams); the closer column reads the SOURCE line
   // before the closer, so an interpolation there makes the closer inline
   // even when the chunk's own text is whitespace.
   const stripHeredocChunks = (ctx) => {
     const closer = tokens[tokens.length - 1];
-    // Read backwards from the closer (LF, CRLF or a lone CR opens a line),
-    // so cost tracks that line, not the bytes before it.
+    // The closer's own line, read backwards from the closer: any of LF,
+    // CRLF or a lone CR opens a line, so the nearer of the two searches
+    // is the boundary. Reading the line directly keeps this proportional
+    // to that line — a heredoc late in a file does not re-walk every
+    // byte before it.
     const lineFrom = closer.start - 1;
     const lineBreak = lineFrom < 0 ? -1
       : Math.max(text.lastIndexOf('\n', lineFrom), text.lastIndexOf('\r', lineFrom));
@@ -1059,7 +1121,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // stripped) body spells `(?:)` — a bare `//` would be a JS comment.
   // Flags validate on every form.
 
-  // Stops at `///`, `#{`, or end of input; returns the processed text and
+  // Scan one stripped chunk from pos; stops at `///` (close), `#{`
+  // (interpolation), or end of input. Returns the processed text and
   // where interpolation begins (-1 otherwise).
   const scanHeregexChunk = (ctx) => {
     const chunkStart = pos;
@@ -1110,6 +1173,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return { out, chunkStart, interpAt };
   };
 
+  // Scan from the current chunk to the literal's close (or the next
+  // interpolation, yielding to the main loop via the bracket stack).
   const scanHeregexPart = (ctx) => {
     const { out, chunkStart, interpAt } = scanHeregexChunk(ctx);
     if (interpAt >= 0) {
@@ -1124,8 +1189,9 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       return;
     }
     if (!text.startsWith('///', pos)) {
-      // Only end of input stops the scan without the closer, so
-      // continuation input can still close the literal.
+      // The chunk scan stops only at the closer, an interpolation, or
+      // end of input — reaching here without the closer IS end of
+      // input, so continuation input can still close the literal.
       failOpenAtEnd('missing /// (unclosed heregex)', ctx.opener);
     }
     const bodyEnd = pos;
@@ -1142,7 +1208,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     pos = end;
   };
 
-  // Where a block's content actually ends, past any trailing trivia.
+  // End offset of the last REAL (non-generated) token — where a block's
+  // content actually ends, past any trailing trivia.
   const lastRealEnd = () => {
     for (let i = tokens.length - 1; i >= 0; i--) {
       if (!tokens[i].generated) return tokens[i].end;
@@ -1151,17 +1218,24 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   };
 
   // ── Bracket frames ─────────────────────────────────────────────────────
-  // A closer first DROPS a trailing TERMINATOR (it separates nothing) and
-  // then CLOSES any indent blocks opened inside the frame, so the tape
-  // always reads `… content OUTDENT closer`, the shape the INDENT-bearing
-  // list rules parse. `at` is where an unclosed-bracket rejection points
-  // (the interp sites pass the `#{`'s own offset; the cursor is past it).
+  // Every open bracket records the indent-stack size at open (its
+  // indentation floor). Its closer first DROPS any trailing statement
+  // separator (a TERMINATOR directly before a closer separates nothing)
+  // and then CLOSES any indent blocks opened inside the frame, so the
+  // tape always reads `… content OUTDENT closer` — the shape the
+  // INDENT-bearing list rules parse.
+  // `at` is the opener's source offset — the position an unclosed-
+  // bracket rejection points to (the interp sites pass the `#{`'s own
+  // offset; the scan cursor has already moved past it there).
   const openBracket = (kind, at, extra = {}) => {
     parens.push({ kind, at, depth: indents.length, ...extra });
   };
 
-  // closesTypeGeneric's incremental state for this run: one map lookup per
-  // trailing-angle line, every token processed once.
+  // Inside a type body (the `type` mode frame): the O(1) answer
+  // closesTypeGeneric needs for trailing generic closes,
+  // wrapped-across-lines generics included.
+  // The closesTypeGeneric incremental state for this run (one map
+  // lookup per trailing-angle line; every token processed once).
   const typeGenericMemo = { upTo: 0, ref: null, level: 0, answers: new Map() };
   const insideTypeBody = () => {
     const frame = modeFrame('type');
@@ -1200,14 +1274,19 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   };
 
   // ── Template-literal types ─────────────────────────────────────────
-  // A backticked TYPE (`` `${number}${Unit}` ``) is pushed as ONE opaque
-  // token; the declaration re-slices its text from source. Keeping it
-  // unsplit stops a `>` or `{` inside a chunk from reaching the
-  // angle-balance and brace scanners. Each scan returns the offset PAST
-  // its construct. A line break ends every scan and an ESCAPE never
-  // swallows it: crossing a newline would skip an indentation boundary
-  // `insideTypeBody` reads, and a stray backtick on the next line would
-  // take a whole statement into the erased type.
+  // A backticked TYPE (`` `${number}${Unit}` ``) is scanned whole and
+  // pushed as ONE opaque token. The declaration re-slices its text
+  // from source, so the interior never needs tokens of its own — and
+  // keeping it unsplit is what stops a `>` or `{` inside a chunk from
+  // reaching the angle-balance and brace scanners that read the tape.
+  // Each of the three returns the offset PAST the construct it scans.
+  // The literal stays on one line: consuming a newline here would
+  // carry the scan past an indentation boundary the indent stack
+  // never sees, and `insideTypeBody` reads that stack.
+  // A line break ends every one of these scans, and an ESCAPE can
+  // never swallow it: `i += 2` stepping over a newline would carry the
+  // literal onto the next line, where a stray backtick closes it and
+  // takes a whole statement into the erased type with it.
   const lineBreakAt = (j) => text[j] === '\n' || text[j] === '\r';
 
   const scanTypeTemplateEnd = (start) => {
@@ -1815,14 +1894,19 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       while (pos < text.length && (text[pos] === ' ' || text[pos] === '\t')) pos++;
       const prefix = text.slice(lineStart, pos);
 
-      // Trivia only. lastNewlinePos stays on the newline that ended the
-      // previous LOGICAL line, the span the next TERMINATOR must carry.
+      // Blank line or comment-only line: trivia, no tokens, no indent
+      // change. lastNewlinePos is untouched — it stays on the newline that
+      // ended the previous LOGICAL line, which is the span the next
+      // TERMINATOR must carry.
       if (pos >= text.length) break;
-      // A line that is exactly `__DATA__` ends the program as if the file
-      // ended before it; the rest is raw text. Seen only where a line
-      // starts, so a `__DATA__` line inside a string or block comment is
-      // that token's text. The file's own final newline ends the file, not
-      // the section's text.
+      // A line that is exactly `__DATA__` ends the program, and the
+      // scanner reads no further: everything after the marker line is
+      // the __DATA__ section, raw text. The program scans as if the file
+      // ended before the marker line. The marker is seen only where a
+      // line starts, so a `__DATA__` line inside a string or block
+      // comment is that token's text. The section is its lines as
+      // written: the file's own final newline ends the file, not the
+      // text.
       if (prefix === '' && text.startsWith('__DATA__', pos)) {
         const after = pos + 8;
         const eol = after === text.length ? 0 : text[after] === '\n' ? 1 : text[after] === '\r' && text[after + 1] === '\n' ? 2 : -1;
@@ -1841,18 +1925,23 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         pos += nlLen;
         continue;
       }
-      // In render blocks a TIGHT `#word` line is an element id (`#main` →
-      // div#main), so it falls through to the indent machinery. It must sit
-      // DEEPER than the render statement; a shallower line has left the block.
+      // In render blocks a TIGHT `#word` line is an element id
+      // (`#main` → div#main), never a comment: fall through to
+      // normal line handling so the indent machinery runs first. The
+      // line must sit DEEPER than the render statement itself — a
+      // shallower `#…` line has already left the block.
       const renderIdLine = inMode('render') && text[pos] === '#' && IDENT_START.test(text[pos + 1] ?? '') &&
         prefix.length > (indents[modeFrame('render').depth - 1] ?? '').length;
       if (text[pos] === '#' && !renderIdLine) {
         let end = pos;
-        // `###` (not a fourth hash) opens a BLOCK comment to the next `###`.
-        // Only whitespace or a line comment may follow the closer: a comment
-        // must never swallow code silently. An unclosed block rejects at its
-        // opener (`__DATA__` spells "the rest is not code"). `####…` is a
-        // line comment.
+        // A `###` line (three hashes then anything but a fourth) opens
+        // a BLOCK comment that runs to the next `###`, however many
+        // lines away, and only whitespace or a line comment may follow
+        // the closer on its line — code there would be swallowed
+        // silently, and a comment must never swallow code. An unclosed
+        // block rejects at its opener, like an unterminated heredoc
+        // (`__DATA__` is the spelling for "the rest is not code").
+        // `####…` is a line comment like any other.
         if (text.startsWith('###', pos) && text[pos + 3] !== '#') {
           const close = text.indexOf('###', pos + 3);
           if (close < 0) failOpenAtEnd('unclosed `###` block comment — close it with `###`', pos, pos + 3);
@@ -1872,34 +1961,44 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         continue;
       }
 
-      // A trailing unfinished operator, or a line starting with ',' or a
-      // member '.'/'?.', continues the previous LOGICAL line (`.5` is a
-      // number and `..`/`...` are range dots, never continuers). EXCEPTION:
-      // a trailing '>' that closes a generic in a return-type annotation
-      // ends its line, so `def f(a): Map<K, V>` opens its body block.
+      // Line-continuation suppression: a trailing unfinished operator, or
+      // a line starting with ',' or a member '.'/'?.', continues the
+      // previous LOGICAL line — no TERMINATOR, no indent change. (`.5` is
+      // a number and `..`/`...` are range dots, never continuers.)
+      // EXCEPTION: a trailing '>' (or '>>'/'>>>') that closes a generic
+      // in a return-type annotation ends its line — `def f(a): Map<K, V>`
+      // must open its body block, not swallow it.
       const current = indents[indents.length - 1];
       const prev = last();
-      // A DANGLING member dot. A trailing '.' normally continues a wrapped
-      // member chain, but it is also what stands there while a member access
-      // is being typed above another construct, and continuing would swallow
-      // that construct (`foo.` above `export y = 1` reads as
-      // `foo.export(y = 1)`). TypeScript's discriminator: past the line
-      // break, a word followed by ANOTHER word opens a new construct; a word
-      // followed by '(', '.' or a literal is still a property.
+      // A DANGLING member dot. A trailing '.' leaves its line unfinished,
+      // which is what a member chain wrapped across lines needs — but the
+      // same spelling is what stands there the instant a member access is
+      // typed above another construct, and continuing swallows that
+      // construct into the chain (`foo.` above `export y = 1` reads as
+      // `foo.export(y = 1)`). The discriminator is TypeScript's: past the
+      // line break, a word followed by ANOTHER word on the same line opens
+      // a new construct, never a property. A word followed by anything
+      // else — '(', '.', a literal — is still a property, so a chain
+      // whose next line calls or reaches on continues to continue.
       //
-      // Rip needs one more guard because `bar baz` IS a property call here
-      // (implicit parens). A real continuation indents past the statement it
-      // continues, so only a line at or above the current indent can dangle.
+      // Rip needs one guard TypeScript does not, because here `bar baz` IS
+      // a property call — implicit parens make two words a call, so that
+      // test alone would break every wrapped chain ending in one. A real
+      // continuation indents past the statement it continues, so only a
+      // line at or above the current indent can dangle.
       const danglingDot = () => {
         if (prev == null || (prev.kind !== '.' && prev.kind !== '?.')) return false;
-        // Inside brackets indentation carries nothing, so the guard below
-        // cannot tell a continuation from a new construct; none begins there.
+        // Inside brackets indentation carries nothing — a continuation
+        // there needs no indent, so the guard below cannot tell one from
+        // a new construct, and a bracket is not where a construct begins.
         if (parens.length > 0) return false;
-        // Render blocks read a line-leading identifier as an ELEMENT, so two
-        // words at the same indent are a sibling element and its argument
-        // (the leading-dot rule below excludes them too). What a trailing dot
-        // means there is the render grammar's to say, except a `.` alone on
-        // its line, an element (implicit `div`), whose line ends there.
+        // Render blocks read a line-leading identifier as an ELEMENT, so
+        // two words at the same indent are a sibling element and its
+        // argument, not a new construct — the same reason the leading-dot
+        // rule below excludes them. What a trailing dot means there is
+        // the render grammar's to say, and it is not saying it here —
+        // except a `.` alone on its line, which is an element (an implicit
+        // `div`), so its line ends there.
         if (inMode('render')) {
           const before = tokens[tokens.length - 2];
           return !before || LINE_BOUNDS.has(before.kind);
@@ -1916,8 +2015,9 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         && !danglingDot();
       const commaCont = text[pos] === ',';
       const dotAt = text[pos] === '?' && text[pos + 1] === '.' ? pos + 1 : (text[pos] === '.' ? pos : -1);
-      // In render blocks a line-leading '.' is a NEW element (`.card`), never
-      // a member-chain continuation.
+      // Inside render blocks a line-leading '.' is a NEW element
+      // (`.card` — implicit-div class selector), never a member-chain
+      // continuation.
       const dotCont = dotAt >= 0 && text[dotAt + 1] !== '.' && !DIGIT.test(text[dotAt + 1] ?? '') && !inMode('render');
       if (commaCont && !prevUnfinished && prefix.length < current.length) {
         // A comma at a LOWER indent continues the enclosing list: the
@@ -1937,8 +2037,9 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       const deeper = prefix !== current && prefix.startsWith(current);
       if (openModes.schema > 0) schemaLineStart(deeper);
       if (deeper) {
-        // A type-body head's block is type text (nested indents inherit via
-        // the depth comparison), a code arrow's block in render is code, and
+        // The block may open a mode: a type-body head's block is type
+        // text (nested layout indents inherit through the depth
+        // comparison), a code arrow's block inside render is code, and
         // a class or component line's block is that body.
         const opensType = !inMode('type') && typeBodyHead();
         const opensCode = inMode('render') && !inMode('render-code') && codeArrowAt(tokens.length - 1);
@@ -1946,7 +2047,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         if (opensType) openMode('type');
         if (opensCode) openMode('render-code');
         const body = openBodyModes();
-        // A block's $self span begins at its content, not the line start.
+        // Anchor at the first real token of the deeper line, not the line
+        // start — a block's $self span begins at its content.
         synth('INDENT', pos);
         if (body) bodyKinds.set(last().id, body);
         // A schema header's first deeper line opens its body block.
@@ -2002,8 +2104,9 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       pos++;
       continue;
     }
-    // '\r\n' is one terminator whose span covers both characters; input is
-    // never normalized. A bare '\r' is not a line ending.
+    // A line ends at '\n' or at the two-character '\r\n' (one
+    // terminator; spans cover both characters — offsets stay raw, the
+    // input is never normalized). A bare '\r' is not a line ending.
     if (ch === '\r' && text[pos + 1] !== '\n') {
       fail('bare carriage return (not followed by a newline) is not supported', pos);
     }
@@ -2117,10 +2220,13 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         }
       }
       if (prev && (prev.kind === '.' || prev.kind === '?.' || (prev.kind === '@' && !pendingSpaced))) {
-        // A class-SELECTOR chain (rooted at a template tag or a bare
-        // line-start dot) consumes tight hyphens: `.counter-display` is ONE
-        // class name, unless the run keys a pair. Member chains in value
-        // positions keep subtraction (`@box.w-pad` is `this.box.value.w - pad`).
+        // Render blocks: a `.class-name` chain consumes tight hyphens
+        // (`.counter-display` is ONE class name); never when
+        // the run keys a pair, and ONLY on class-SELECTOR chains — a
+        // chain rooted at a template tag (`div.counter-display`) or a
+        // bare line-start dot (`.counter-display`). Member chains in
+        // value positions keep the subtraction reading (`@box.w-pad`
+        // is `this.box.value.w - pad`).
         let value = word;
         if (inMode('render') && prev.kind === '.' && !keysColon && classSelectorChain()) {
           while (text[pos] === '-' && IDENT_START.test(text[pos + 1] ?? '')) {
@@ -2134,15 +2240,18 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       } else if (keysColon || inPickKeyPos()) {
         push('PROPERTY', word, start, pos);
       } else if (customElementEnd(prev, pos) !== null) {
-        // The platform requires the hyphen, so a tight-hyphen word at a
-        // render child position is ONE tag name (`x-icon`, `do-it`), never a
+        // A tight-hyphen word at a render child position names a custom
+        // element (`x-icon`, `do-it`, `sl-button.primary`) — the platform
+        // requires the hyphen, so the run is ONE tag name, never a
         // subtraction, whatever its first word spells.
         pos = customElementEnd(prev, pos);
         push('IDENTIFIER', text.slice(start, pos), start, pos);
       } else if (word !== 'default' && word !== 'as' && foreignModuleName(prev, afterWord)) {
-        // A specifier's FOREIGN side names something in another module, so it
-        // is a name whatever it spells, like a word after a dot
-        // (`{ render as draw }`, `{ draw as render }`).
+        // A specifier's FOREIGN side names something in another module,
+        // never a binding here — the imported name before `as`, the
+        // exported name after it — so it is a name whatever it spells,
+        // the way a word after a dot is (`{ render as draw }`,
+        // `{ draw as render }`). JavaScript reads both sides the same.
         push('IDENTIFIER', word, start, pos);
       } else if (inMode('import') && word !== 'default' && word !== 'type' && reservedSpelling(word) &&
                  (specifierStart(prev) || prev?.kind === 'AS' || prev?.kind === 'IMPORT')) {
@@ -2164,11 +2273,15 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         if (!inMode('export')) openMode('export');
         push('EXPORT', word, start, pos);
       } else if (word === 'type' && prev?.kind === 'IMPORT' && (() => {
-        // `import type` is a TYPE-ONLY import: the whole statement (side
-        // effects included) erases from the JS. TypeScript's lookahead rule:
-        // `type` followed by `{`, `*`, or an identifier that is not `from`
-        // is the keyword; `import type from 'mod'` and `import { type } from
-        // 'mod'` keep `type` as an identifier.
+        // Contextual: `import type` opens a TYPE-ONLY import — the
+        // author's declaration that the module is needed for types
+        // alone, so the whole statement (side effects included) erases
+        // from the JS. TypeScript's lookahead rule disambiguates, and
+        // both plain readings must survive: `type` followed by `{`,
+        // `*`, or an identifier that is not `from` is the keyword;
+        // `import type from 'mod'` (a default binding named `type`)
+        // and `import { type } from 'mod'` (prev is `{`, not IMPORT)
+        // stay identifiers.
         const next = wordAfter(pos);
         if (next !== '') return next !== 'from';
         const glyph = text[skipBlanks(text, pos)];
@@ -2184,11 +2297,12 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       })()) {
         push('TYPE_ONLY', word, start, pos);
       } else if (word === 'type' && parens[parens.length - 1]?.specifiers === true && (() => {
-        // TypeScript's per-name `{ type A, B }` has no Rip spelling (type-only
-        // is the statement's), while `{ type }`, `{ type, A }` and
-        // `{ type as T }` bind a name called `type`. Left alone it would parse
-        // as a call, `type(A)`, and the rejection would name a parenthesis the
-        // author never wrote.
+        // TypeScript's per-name `{ type A, B }` has no rip spelling:
+        // type-only is the statement's. `type` followed by a name is
+        // that spelling, where `{ type }`, `{ type, A }`, and
+        // `{ type as T }` bind a name called `type`. Left alone it
+        // parses as a call, `type(A)`, and the rejection names a
+        // parenthesis the author never wrote.
         const next = wordAfter(pos);
         return next !== '' && next !== 'as';
       })()) {
@@ -2252,7 +2366,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
             fail("'is not' compares against a negation — `x is not y` reads as `x === !y`; spell the negated comparison `x isnt y`", start, pos + not[0].length);
           }
         }
-        // `and=` / `or=`: the span covers word + '='.
+        // Word compound assignments: `and=` / `or=` are COMPOUND_ASSIGN
+        // with the operator value, span covering word + '='.
         if ((word === 'and' || word === 'or') && text[pos] === '=' && text[pos + 1] !== '=') {
           pos++;
           push('COMPOUND_ASSIGN', `${value}=`, start, pos);
@@ -2299,7 +2414,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       continue;
     }
 
-    // ── Numbers ──
+    // ── Numbers: radix prefixes, BigInt, separators, exponents,
+    // leading-dot floats — with radix-prefix validation ──
     if (DIGIT.test(ch) || (ch === '.' && DIGIT.test(text[pos + 1] ?? ''))) {
       // `div.2xl` / `.2xl` at the head of a line: a class starting with a
       // digit, which the shorthand cannot hold.
@@ -2318,15 +2434,20 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     }
 
     // ── Strings and heredocs ──
-    // Double-quoted forms interpolate: STRING_START, STRING chunks
-    // alternating with fully tokenized INTERPOLATION_START … END
-    // sub-streams, STRING_END, all with REAL source spans. `#{` pushes an
-    // interpolation frame on the bracket stack and yields to the main loop;
-    // the matching `}` resumes chunk scanning.
+    // Double-quoted forms interpolate: their token stream is
+    // STRING_START, STRING chunks alternating with fully tokenized
+    // INTERPOLATION_START … INTERPOLATION_END sub-streams, STRING_END —
+    // every token carrying REAL source spans. The scan is recursive by
+    // construction: `#{` pushes an interpolation frame on the bracket
+    // stack and yields to the main loop; the matching `}` resumes chunk
+    // scanning. Heredoc values strip the closing delimiter's line
+    // indentation from every line, drop the newline after
+    // the opener and the one before the closer; spans stay raw.
     if (ch === '"' || ch === "'") {
-      // A string RIGHT AGAINST a value token is a tagged template (`tag"x"`,
-      // `f(1)"x"`); the zero-width TEMPLATE_TAG marks the boundary. A SPACED
-      // string keeps its implicit-call reading (`tag "x"` → tag("x")).
+      // A string RIGHT AGAINST a value token (no gap) is a tagged
+      // template: `tag"x"`, `obj.fn"x"`, `f(1)"x"`. The zero-width
+      // TEMPLATE_TAG marks the boundary; a SPACED string keeps its
+      // implicit-call reading (`tag "x"` → tag("x")).
       const prevTok = tokens[tokens.length - 1];
       if (prevTok && TAGGABLE.has(prevTok.kind) && prevTok.end === pos) {
         // In a template, an element's tag or selector heading its line is
@@ -2341,9 +2462,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       const start = pos;
       pos += delim.length;
       if (delim[0] === "'") {
-        // Never interpolates. Heredoc values are backtick-delimited (the
-        // delimiter kind lives in the value itself; there is no metadata
-        // channel); plain values normalize to double-quoted form.
+        // Single-quote family: never interpolates. Heredoc values are
+        // backtick-delimited (the delimiter kind lives in the value's
+        // own delimiters — no metadata channel); plain values normalize to
+        // double-quoted form (unescape ', escape ").
         const raw = scanStringRaw(delim, start);
         const processed = heredocProcess(raw, delim).replace(/\\'/g, "'");
         const value = delim.length === 3
@@ -2450,8 +2572,9 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     }
 
     // ── Operators and punctuation (longest match first) ──
-    // Rip has no `!~`: `s !~ /re/` would read as the call `s(!~/re/)`. The
-    // prefix `!~x` (the indexOf idiom) stays legal.
+    // `s !~ /re/` (Ruby's no-match) would read as the call `s(!~/re/)`:
+    // an operand, a space, `!~`, a space. Rip has no `!~`; the prefix
+    // `!~x` (the indexOf idiom) stays legal.
     if (text.startsWith('!~', pos) && pendingSpaced && INDEXABLE.has(last()?.kind) && /\s/.test(text[pos + 2] ?? '')) {
       fail("Rip has no '!~' operator — write `not (s =~ /re/)`", pos, pos + 2);
     }
@@ -2461,8 +2584,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       continue;
     }
     const three = text.slice(pos, pos + 3);
-    // All four spellings mean strict equality (COMPARE values EMIT strict);
-    // there is no loose-equality surface.
+    // The literal strict spellings normalize to the two-character
+    // COMPARE values (which EMIT strict): all four spellings mean
+    // strict equality — there is no loose-equality surface. A tight
+    // `===` had no other reading, so the claim is safe.
     if (three === '===' || three === '!==') {
       eat('COMPARE', three.slice(0, 2), 3);
       continue;
@@ -2472,21 +2597,24 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       continue;
     }
     const two = text.slice(pos, pos + 2);
-    // `?=` is `??=`'s short spelling: the token VALUE is '??=' while the span
-    // covers the two source characters.
+    // `?=` assigns when the target is nullish — the `??=` compound's
+    // short spelling. The token VALUE is '??=' (one operator
+    // downstream); the span covers the two source characters.
     if (two === '?=' && text[pos + 2] !== '=') {
       eat('COMPOUND_ASSIGN', '??=', 2);
       continue;
     }
-    // ADJACENT `*{` marks a MAP (`*{a: 1}`). Only the STAR is claimed; the
-    // `{` scans as a normal brace, so brace matching and the implicit passes
-    // see no special opener. A spaced `* {` keeps multiplication.
+    // Map literals: ADJACENT `*{` marks the brace as a MAP (`*{a: 1}` →
+    // new Map([["a", 1]])). The `*{` claims only the STAR (span one char) —
+    // the `{` scans next as a normal brace, so brace matching and the
+    // implicit passes never see a special opener. A spaced `* {` keeps
+    // multiplication.
     if (two === '*{') {
       eat('MAP_START', '*');
       continue;
     }
-    // A tight `.=` names no property, and the assignment it reads as spells
-    // its target twice.
+    // A tight `.=` names no property, so no legal program spells it;
+    // the assignment it reads as spells its target twice.
     if (two === '.=') fail('`.=` is not an operator; write the assignment out: `x = x.trim()`', pos, pos + 2);
     if (OPS2[two]) {
       // Unspaced `!=` directly after a name is the bang sigil
@@ -2517,8 +2645,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       continue;
     }
     if (ch === '!' || ch === '~') {
-      // An unspaced `!` directly after a name is call-plus-await sugar
-      // (`fetchUsers!` → `await fetchUsers()`).
+      // The dammit operator: an unspaced `!` directly after a name is
+      // call-plus-await sugar (`fetchUsers!` → `await fetchUsers()`,
+      // `obj.method!`) — a real token, resolved by the grammar into a
+      // real node.
       if (ch === '!' && !pendingSpaced && (last()?.kind === 'IDENTIFIER' || last()?.kind === 'PROPERTY' || last()?.kind === 'DYNAMIC_IMPORT')) {
         eat('DAMMIT', '!');
         continue;
@@ -2584,9 +2714,13 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           eat('?', '?');
           continue;
         }
-        // A mapped type's optionality MODIFIER (`]-?:` / `]+?:`, TS's own
-        // Required<T>). Nothing value-shaped scans this sequence, so the
-        // plain token is safe and the type vocabulary judges the rest.
+        // A mapped type's optionality MODIFIER: `]-?:` / `]+?:` — the
+        // spelling behind TS's own Required<T>. The `?` rides the
+        // `-`/`+` directly after the mapped row's `]`, with the member
+        // `:` right behind it; nothing value-shaped ever scans this
+        // sequence (it would hit the ternary rejection below), so the
+        // plain token is safe to emit and
+        // the type vocabulary judges the rest.
         const beforePrev = tokens[tokens.length - 2] ?? null;
         if (prev && (prev.kind === '-' || prev.kind === '+') && !prev.spaced &&
             (beforePrev?.kind === ']' || beforePrev?.kind === 'INDEX_END') &&
@@ -2634,13 +2768,18 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       continue;
     }
     if (ch === '{') {
-      // A tight `.`/`?.` after an INDEXABLE token (a PICK_END receiver stays
-      // a member dot; chained picks reject at parse). The dot pops off the
-      // tape, this brace scans as PICK_START/OPTPICK_START, and the matching
-      // `}` reads its PICK_END identity from THIS frame in O(1): a per-pick
-      // forward rescan is quadratic on nested picks (the count gate pins
-      // it). `pickKeys`: keys lex as PROPERTY only when the brace also sits
-      // TIGHT against its first key (`o.{a}`; `o.{ a }` is IDENTIFIER).
+      // A pick operator's brace: a tight `.`/`?.` after an INDEXABLE
+      // token (a PICK_END receiver stays a member dot — chained picks
+      // reject at parse). The whole retag happens at the brackets: the
+      // dot pops off the tape here, this brace scans as
+      // PICK_START/OPTPICK_START, and the matching `}` reads its
+      // PICK_END identity from THIS frame in O(1) — no matching walk
+      // exists (a per-pick forward rescan is quadratic exactly on
+      // nested picks; the count gate pins the shape). `pickKeys`
+      // carries the key-tagging spacing rule: keys lex as PROPERTY
+      // only when the brace also sits TIGHT against its first key
+      // (`o.{a}` — PROPERTY; `o.{ a }` — IDENTIFIER; both parse, the
+      // token-stream tests pin the kinds).
       const dot = last();
       const isPick = dot != null && (dot.kind === '.' || dot.kind === '?.') &&
         !pendingSpaced && !dot.newLine &&
@@ -2675,12 +2814,17 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       eat(open.pick ? 'PICK_END' : '}', '}');
       continue;
     }
-    // `A::m` is `A.prototype.m`: three minted tokens all spanning the two
-    // `::` bytes, so mapping rows over the expansion classify as covers. A
-    // tight existence token ahead makes the SOAK form (`a?::b`): the `?`
-    // retags to the optional-member link and widens over the `::`. Any other
-    // doubled colon, and any `::` in a scanner-known type position, is a
-    // type-spelling mistake and rejects with the fix.
+    // `::` — prototype access when an identifier character follows
+    // immediately (`A::m` reads as `A.prototype.m`): three minted
+    // tokens all spanning the two `::` bytes, so mapping rows over the
+    // expansion classify as honest covers (emitted `.prototype.` never
+    // matches the source bytes). A tight existence token ahead makes
+    // it the SOAK form (`a?::b` reads as `a?.prototype.b`): the `?`
+    // retags to the optional-member link and widens over the `::`
+    // bytes. Any other doubled colon is a type-spelling mistake and
+    // rejects with the fix; in the scanner-known type positions (a
+    // type body, an alias RHS) the prototype reading never applies,
+    // so `::` rejects there too.
     if (ch === ':' && text[pos + 1] === ':') {
       if (!insideTypeBody() && !aliasHeadOpen() && IDENT_START.test(text[pos + 2] ?? '')) {
         const prev = tokens[tokens.length - 1];
@@ -2700,14 +2844,21 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       }
       fail("type annotations use a single ':' (e.g. `x: number`), not '::'", pos, pos + 2);
     }
-    // Symbol literals (`:name`, `:domain.name`, `:kebab-name`, `:save!`) mint
-    // only where the colon CANNOT be structural: after a value-ending token it
-    // is a key/annotation/ternary colon (`{a:b}`, `c ? a :b`). A SPACED colon
-    // after a callable head is an implicit call's argument (`x.y :z`), unless
-    // a pending ternary claims it (`c ? x.y :z`) or the head closes a
-    // parameter list whose return type follows (`(a) :T ->`, told apart from
-    // a call only at the arrow; `def f(a) :T`). Schema mode owns its own
-    // symbols, and type bodies use colons structurally.
+    // Symbol literals: `:name`, `:domain.name`, `:kebab-name`, and a
+    // single trailing `!`/`?` (`:save!`, `:valid?`, claimed only at a
+    // clear boundary — symbolNameEnd) become one interned name — only
+    // where the
+    // colon CANNOT be structural: after a value-ending token the
+    // colon is a key/annotation/ternary colon (`{a:b}`, `x:number`,
+    // `c ? a :b` all keep their readings). A SPACED colon after a
+    // callable head is the argument of an implicit call, never a key —
+    // `x.y :z`, `@y :z` and `x[0] :z` call as `f :z` does — unless a
+    // pending ternary claims it (`c ? x.y :z`), or the head closes a
+    // parameter list whose return type follows: a plain `)` may close
+    // an arrow's (`(a) :T ->`, told apart from a call only at the
+    // arrow), and a CALL_END may close a def's (`def f(a) :T`). A
+    // schema's kind and its body's symbols are schema mode's own. Type
+    // bodies use colons structurally and never mint.
     if (ch === ':' && IDENT_START.test(text[pos + 1] ?? '') &&
         !insideTypeBody() && !aliasHeadOpen()) {
       const prevTok = tokens[tokens.length - 1];
@@ -2739,10 +2890,12 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       continue;
     }
 
-    // A backtick in a scanner-known TYPE position (a type-body block, or a
-    // `type Name =` alias head's line) opens a template-literal type, carried
-    // verbatim. In VALUE position it is not Rip syntax and falls through to
-    // the rejection below.
+    // A backtick in a TYPE position opens a template-literal type —
+    // TS type text Rip carries through verbatim. Type positions are
+    // the scanner-known ones: inside a type-body block, or on a
+    // `type Name =` alias head's own line. In VALUE position a
+    // backtick is not Rip syntax at all — strings are quote-based —
+    // and falls through to the raw rejection below.
     if (ch === '`' && (insideTypeBody() || aliasHeadOpen())) {
       const end = scanTypeTemplateEnd(pos);
       push('TYPE_TEMPLATE', text.slice(pos, end), pos, end);
@@ -2753,24 +2906,30 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     fail(`cannot tokenize '${ch}'`, pos);
   }
 
-  // Unclosed brackets reject at the OUTERMOST unclosed opener (every frame
-  // still open at EOF nests inside it), so the caret lands on the bracket
-  // to fix, not at end of input.
+  // Unclosed brackets reject at the OUTERMOST unclosed opener — the
+  // FIRST opener in source order that never finds its closer (every
+  // frame still open at EOF nests inside it) — with the opener's own
+  // glyph and span, so the caret lands on the bracket to fix, not at
+  // end of input.
   if (parens.length > 0) {
-    // Tolerant mode synthesizes the closer an open bracket implies,
-    // innermost first, each recorded as a diagnostic, as the OUTDENT loop
-    // below does for blocks. Interp frames keep the throw: the scan is
-    // suspended inside a string literal there.
+    // In tolerant mode, an open bracket at end of input synthesizes the
+    // closer its frame implies — innermost first, each recorded as a
+    // diagnostic — instead of rejecting the whole scan. The OUTDENT loop
+    // below is this exact move for blocks; brackets extend it. Interp
+    // frames keep the throw (the scan is suspended inside a string
+    // literal there; resuming it is the string scanner's business).
     const tolerable = tolerant && parens.every((f) => f.kind !== 'interp');
     if (!tolerable) {
       const open = parens[0];
       const glyph = FRAME_GLYPH[open.kind];
       failOpenAtEnd(`unclosed '${glyph}' — never closed by end of input`, open.at, open.at + glyph.length);
     }
-    // Everything synthesized here anchors where the CURSOR pauses (past
-    // trailing intraline whitespace, before trailing newlines), so a hole's
-    // zero-width row IS the position a completion or signature request
-    // carries, and every closer sits at or after the content it closes.
+    // Everything synthesized here anchors where the CURSOR pauses — past
+    // trailing intraline whitespace, before trailing newlines — so a
+    // hole's zero-width row IS the position a completion or signature
+    // request carries, and every closer sits at or after the content it
+    // closes (a closer anchored earlier would put the hole outside its
+    // own frame's role span, where no claim can reach it).
     let cursorEnd = text.length;
     while (cursorEnd > 0 && (text[cursorEnd - 1] === '\n' || text[cursorEnd - 1] === '\r')) cursorEnd--;
     while (parens.length > 0) {
@@ -2783,21 +2942,28 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       const closerKind = frame.pick ? 'PICK_END' : FRAME_CLOSER[frame.kind];
       closeBracket();
       // A synthetic closer directly after a comma would let the grammar's
-      // trailing-comma tolerance swallow the in-progress argument slot, and
-      // the emitted face would drop the position signature help's
-      // activeParameter is computed from. A zero-width IDENTIFIER hole keeps
-      // the slot.
+      // trailing-comma tolerance swallow the in-progress argument slot —
+      // and the emitted face would drop the comma, losing the position
+      // signature help's activeParameter is computed from. A zero-width
+      // IDENTIFIER hole keeps the slot.
       //
-      // The same holds for an EMPTY bracket (`add(`, `items[`, the first
-      // keystroke of every call and index): a closer straight after the
-      // opener emits a complete `add()` with no position between the parens.
-      // Only `call` and `index` qualify: an empty IDENTIFIER would fabricate
-      // a property name in an object literal and an element in an array.
-      // The probe reaches PAST the structure tokens closeBracket just minted:
-      // a multiline call's trailing comma sits behind the OUTDENT that closed
-      // its argument block, and the hole splices before that structure, where
-      // a real argument would sit. Single-line streams have none, so the
-      // splice degenerates to a plain append.
+      // The SAME slot has to be kept when the bracket is still EMPTY —
+      // `add(` and `items[`, the first keystroke of every call and every
+      // index. A closer straight after the opener emits `add()`, a
+      // complete zero-argument call with no position between the
+      // parens, so the cursor resolves to nothing and signature help
+      // answers null. Only `call` and `index` qualify: an empty
+      // IDENTIFIER is a legal argument and a legal subscript, where in
+      // an object literal it would fabricate a property name and in an
+      // array an element the user has not typed.
+      // The probe reaches PAST the structure tokens closeBracket just
+      // minted: a multiline call's trailing comma sits behind the
+      // OUTDENT that closed its argument block, and the slot must be
+      // kept INSIDE that block — the hole splices before the structure,
+      // where a real argument would sit — or the face completes the
+      // call without the position activeParameter is computed from.
+      // Single-line streams have no trailing structure, so the splice
+      // degenerates to the plain append.
       let at = tokens.length;
       while (at > 0 && (tokens[at - 1].kind === 'OUTDENT' || tokens[at - 1].kind === 'INDENT' ||
                         tokens[at - 1].kind === 'TERMINATOR')) at--;
@@ -2946,9 +3112,12 @@ export function rejectReservedWords(tokens, text, fail) {
   }
 }
 
-// An IF/UNLESS that reaches its statement end (TERMINATOR, OUTDENT, or end
-// of tape) before any INDENT guards the expression before it and retags to
-// POST_IF/POST_UNLESS; a prefix conditional always opens its block first.
+// Postfix-conditional tagging:
+// an IF/UNLESS that reaches its statement end (TERMINATOR, OUTDENT, or
+// end of tape) before any INDENT is a postfix conditional — the guard of
+// the expression before it — and retags to POST_IF/POST_UNLESS. A
+// prefix conditional always opens its block (INDENT) first. Retag-only,
+// per the retag-pass contract.
 export function tagPostfixConditionals(tokens) {
   for (let i = 0; i < tokens.length; i++) {
     if (counter.on) counter.n++;
@@ -2956,13 +3125,17 @@ export function tagPostfixConditionals(tokens) {
     if (kind !== 'IF' && kind !== 'UNLESS') continue;
     let postfix = true;
     let depth = 0;
-    // The scan runs to the conditional's line end, skipping BALANCED regions
-    // (bracket pairs and nested single-liner bodies: an INDENT directly
-    // after an arrow/ELSE/TRY/FINALLY belongs to that introducer). A depth-0
-    // INDENT under any other predecessor is a block, so the conditional is a
-    // prefix if (a then-body if too: THEN has already retagged to its
-    // block's INDENT). O(line length) per IF/UNLESS, quadratic only for one
-    // unterminated line of chained postfix conditionals (`a if b if c …`).
+    // The inner scan runs to the conditional's line end, skipping
+    // BALANCED regions (bracket pairs and nested single-liner bodies —
+    // an INDENT directly after an arrow/ELSE/TRY/FINALLY belongs to
+    // that introducer, not to the conditional). A depth-0 INDENT under
+    // any other predecessor is a block: the conditional is a prefix if
+    // (a then-body if is one too — THEN has already retagged to its
+    // block's INDENT with the condition's last token before it). The
+    // scan's bound is O(line length) per IF/UNLESS — quadratic only
+    // for a single unterminated line of chained postfix conditionals
+    // (`a if b if c if …` with no newline), which is valid input;
+    // linear for every program with normal lines.
     for (let j = i + 1; j < tokens.length; j++) {
       if (counter.on) counter.n++;
       const k = tokens[j].kind;

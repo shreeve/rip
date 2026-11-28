@@ -1,11 +1,15 @@
 // The identifier vocabulary — one definition, for the whole repository.
 //
 // What counts as an identifier character is a fact about Rip's surface
-// syntax that many modules need (emitter, type-text renderer, `rip check`,
-// the REPL, the sites monitor, the audit's masking). A leaf with no
-// imports, so none of them has to depend on the lexer to get a name test.
-// IDENT_START / IDENT_PART are exported for the scanner, which walks
-// characters rather than calling the helpers.
+// syntax, and six other modules need it: the emitter (scaffold names),
+// the type-text renderer, `rip check`, the REPL, the sites monitor, and
+// the audit's masking. Living here keeps each of them from importing a
+// 3,900-line lexer for thirty lines of regex.
+//
+// A leaf with no imports, so nothing that needs a name test has to
+// depend on the lexer to get one. IDENT_START / IDENT_PART are exported
+// for the scanner itself, which walks characters rather than calling
+// these helpers.
 
 // Identifier characters ([$\w\x7f-\uffff]):
 // Unicode BMP letters and astral surrogate pairs are identifier text.

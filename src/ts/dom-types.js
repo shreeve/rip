@@ -1,39 +1,54 @@
-// The intrinsic-element TYPE surfaces: the emitter casts each element
-// receiver to `__RipEl_<tag>` (TS-only), so the render lowering's existing
-// `setAttribute`/`addEventListener` calls and property assignments type-check
-// natively at their source-mapped bytes. Every region is tsOnly (held by the
-// strip gate), so no shipped byte changes.
+// The intrinsic-element TYPE surfaces — the generated declarations that
+// make the render lowering's OWN byte positions typed. The emitter
+// casts each element receiver to `__RipEl_<tag>` (TS-only), so the
+// existing `setAttribute`/`toggleAttribute`/`removeAttribute`/
+// `addEventListener` calls and property assignments check, complete,
+// and hover natively at the source-mapped bytes; nothing here changes
+// a shipped byte (every region is tsOnly, held by the strip gate).
 //
-// The vocabulary is src/dom.js's `attributeNamesFor`, the same set
-// `knownBareAttribute` accepts, so the typed surface and the bare-shorthand
-// validator cannot disagree (dom-types.test.js pins the lockstep).
+// The vocabulary is src/dom.js's spec-derived tables, read through
+// `attributeNamesFor` — the SAME set `knownBareAttribute` accepts, so
+// the typed surface and the bare-shorthand validator can never
+// disagree (dom-types.test.js pins the lockstep).
 //
 // Value policy (docs/TYPES.md § Intrinsic element typing):
-//   - attribute road (`setAttribute`): the DOM property's type WIDENED by
-//     `| string`, since attributes are serializations (`width: '400'`
-//     passes, `alt: 42` errors); no matching property falls back to `string`.
-//   - property road (`.value =`, `className`): the property's own type, strict.
-//   - SVG attributes: uniform `string | number` (the DOM properties are
-//     readonly `SVGAnimated*` objects describing the live value).
-//   - `class`/`className`: clsx vocabulary MINUS `number`, which __clsx
-//     silently drops.
-//   - `style`: lib.dom's CSSStyleProperties less the live object's members,
-//     values raw: the runtime appends no unit, so a number passes only on
-//     unitless properties and as 0.
-//   - `data-*`/`aria-*`: template keys, `string | number | boolean`; any
-//     suffix is legal by design, so a misspelled `aria-labl` passes.
+//   - attribute road (`setAttribute`): the DOM property's type WIDENED
+//     by `| string` — attributes are string serializations, so
+//     `width: '400'` passes while `alt: 42` still errors; names with
+//     no matching property fall back to plain `string`.
+//   - property road (`.value =`, `.checked =`, `.innerHTML =`,
+//     `className`): the property's own type, strict.
+//   - SVG attributes: uniform `string | number` (the DOM-side
+//     properties are readonly `SVGAnimated*` objects — their types
+//     describe the live object, never the serialization written).
+//   - `class`/`className`: `__RipClassValue` — clsx vocabulary MINUS
+//     `number` (the runtime's __clsx silently drops numbers, so a
+//     number here is a real bug, not a serialization).
+//   - `style`: `__RipCSSProperties | string` — the declaration
+//     vocabulary (lib.dom's CSSStyleProperties less the live object's
+//     own members), camelCased, values raw: the runtime appends no
+//     unit, so a number passes only on the unitless properties and as
+//     0 anywhere.
+//   - `data-*`/`aria-*`: template keys, `string | number | boolean`
+//     (serializable primitives; any suffix is legal by design, so a
+//     misspelled `aria-labl` passes).
 //
-// An attribute has ONE spelling, as src/dom.js stores it (HTML lowercase,
-// SVG verbatim). The camelCase DOM property (CAMEL) only locates the VALUE
-// type: `maxLength:` is no attribute name and rejects with TS2345,
-// re-worded at publish (src/emit/face.js unknownAttrMessage).
+// An attribute answers to ONE spelling — its own, as src/dom.js stores
+// it: the HTML spec's lowercase form, and SVG's verbatim case. The
+// DOM property's camelCase name (the CAMEL table) is how the VALUE
+// type is looked up, never a key an author may write: `maxLength:` is
+// not an attribute name, and rejects against the setAttribute road's
+// name union — TS2345, re-worded at publish to name the spelling that
+// works (src/emit/face.js unknownAttrMessage).
 
 import { isIdentifierName } from '../ident.js';
 import { attributeNamesFor, GLOBAL_ATTRS, SVG_ATTRS, SVG_TAGS, HTML_TAGS } from '../dom.js';
 
-// The attribute→property bridge for the guarded value lookup: keys are what
-// an author writes, values are where the type comes from. `for` → `htmlFor`
-// is the one rename rather than a case fold.
+// Attribute spellings whose DOM property is camelCased — the
+// attribute→property bridge the guarded value lookup reads through.
+// Keys are attribute names (what an author writes), values are
+// property names (where the type comes from); `for` maps to `htmlFor`
+// (the one rename rather than a case fold).
 export const CAMEL = {
   __proto__: null,
   maxlength: 'maxLength', minlength: 'minLength', readonly: 'readOnly',
@@ -54,30 +69,39 @@ export const CAMEL = {
   allowfullscreen: 'allowFullscreen',
 };
 
-// What __clsx flattens, EXCEPT number, which it drops silently.
+// The class-value vocabulary: everything the
+// runtime's __clsx flattens — strings, nested arrays, truthiness-keyed
+// objects — EXCEPT number, which __clsx drops silently.
 export const CLASS_VALUE_DECL =
   'type __RipClassValue = string | boolean | null | undefined | Record<string, boolean | null | undefined> | __RipClassValue[];';
 
-// The runtime's own admission for `slot` (renderSlot: a Node as-is, any other
-// non-null value through String()). The editor scrubs the name to `Children`
-// and the doc rides the alias for the hover. `Node` goes through globalThis
-// because the alias lives in the author's module, which may declare its own.
+// What a component projects through `slot`: the DOM the parent built for
+// it — an element, a fragment, a text node — or a value the runtime
+// renders as text. The union is the runtime's own admission (renderSlot:
+// a Node as-is, any other non-null value through String()); the name is
+// what the editor shows, scrubbed to `Children`, and its doc rides the
+// alias so a hover on the name explains it. `Node` is spelled through
+// globalThis: the alias lives in the author's module, which may declare a
+// `Node` of its own.
 export const CHILDREN_DECL =
   '/** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */\n' +
   'type __RipChildren = globalThis.Node | string | number | boolean | null;';
 
 // The `__clsx` signature for the runtime-destructure types assertion
-// (RUNTIME_TABLE `types`); it types every merged `class:` value in the face.
+// (RUNTIME_TABLE `types`) — the one entry that types every merged
+// `class:` value in the face.
 export const CLSX_TYPE = '(...args: (__RipClassValue | __RipClassValue[])[]) => string';
 
-// __RipAV is the ATTRIBUTE road; __RipProp the PROPERTY road, whose `any`
-// fallback for a missing property makes no claim, unlike `never`.
+// The guarded lookups. __RipAV is the ATTRIBUTE road (widened
+// `| string`); __RipProp is the PROPERTY road (strict, `any` where the
+// tag has no such property — a claim-free fallback, never `never`).
 const HELPER_DECLS =
   "type __RipAV<E, P extends PropertyKey, F = string> = E extends Record<P, infer V> ? V | string : F;\n" +
   'type __RipProp<E, P extends PropertyKey> = E extends Record<P, infer V> ? V : any;';
 
-// The properties CSS reads as a bare number. The runtime writes values as
-// given, so on any other a non-zero number is a declaration the browser drops.
+// The properties CSS reads as a bare number. Everything else takes a
+// unit, and the runtime writes values as given, so on those a number
+// other than 0 would be an invalid declaration the browser drops.
 export const UNITLESS = [
   'animationIterationCount', 'aspectRatio', 'borderImageOutset', 'borderImageSlice', 'borderImageWidth',
   'columnCount', 'columns', 'flex', 'flexGrow', 'flexShrink', 'fontWeight',
@@ -87,10 +111,11 @@ export const UNITLESS = [
   'webkitLineClamp',
 ];
 const unitlessUnion = UNITLESS.map((name) => `'${name}'`).join(' | ');
-// An inline style as an object: lib.dom's CSSStyleProperties less
-// CSSStyleDeclarationBase (the live object's own members, cssText and kin),
-// camelCased, plus `--custom` keys. The face names the alias (shown as `CSSProperties`); the declaration
-// road spells the same type inline.
+// An inline style as an object: lib.dom's declaration vocabulary
+// (CSSStyleProperties less CSSStyleDeclarationBase — the live object's
+// own members, cssText and its kin), camelCased, plus `--custom` keys.
+// The face names the alias (the editor shows it as `CSSProperties`);
+// the declaration road spells the same type inline.
 const cssPropertiesBody = (unitless) =>
   `{ [K in Exclude<keyof CSSStyleProperties, keyof CSSStyleDeclarationBase>]?: K extends ${unitless} ? string | number : string | 0 } & { [k: \`--\${string}\`]: string | number }`;
 export const CSS_PROPERTIES_DECL =
@@ -99,7 +124,8 @@ export const CSS_PROPERTIES_DECL =
   `type __RipCSSProperties = ${cssPropertiesBody('__RipUnitless')};`;
 export const CSS_PROPERTIES_TEXT = `(${cssPropertiesBody(unitlessUnion)})`;
 export const STYLE_TYPE = '__RipCSSProperties | string';
-// Includes the null/undefined absence the style road removes on.
+// The style road's runtime writer, typed for the runtime-destructure
+// assertion: what `style:` admits, plus the absence the road removes on.
 export const STYLE_FN_TYPE = '(el: object, value: __RipCSSProperties | string | null | undefined) => void';
 
 export const CLASS_TYPE = '__RipClassValue | __RipClassValue[]';
@@ -109,36 +135,42 @@ const TEMPLATE_ROWS =
 
 const keyText = (name) => (isIdentifierName(name) ? name : `'${name}'`);
 
-// Dual-namespace tags (a, script, style, title) carry distinct surfaces per namespace.
+// The generated names, one scheme both halves use. Dual-namespace tags
+// (a, script, style, title) carry distinct surfaces per namespace.
 export const attrValsName = (tag, svg) => `__RipAttrVals_${svg ? 'svg_' : ''}${tag}`;
 export const elSurfaceName = (tag, svg) => `__RipEl_${svg ? 'svg_' : ''}${tag}`;
 export const hostText = (tag, svg) =>
   `${svg ? 'SVGElementTagNameMap' : 'HTMLElementTagNameMap'}['${tag}']`;
 
-// A tag is surfaceable only when it is a string in the namespace's tag set.
+// A tag is emittable when the cast text would be legal TS and the tag
+// map can answer for it — the tag-name shape the render walk records.
 export const surfaceableTag = (tag, svg) =>
   typeof tag === 'string' && (svg ? SVG_TAGS.has(tag) : HTML_TAGS.has(tag));
 
-// One HTML attribute member: the attribute's own spelling, valued through
-// its DOM property (lib.dom carries no `readonly`, only `readOnly`). The
-// bridge names the TYPE and never a key, so the surface cannot drift from
-// the bare validator.
+// One HTML attribute member: the attribute's own spelling, valued
+// through its DOM property (the CAMEL bridge — lib.dom carries no
+// `readonly`, only `readOnly`). The bridge names the TYPE and never a
+// key, so the surface answers to exactly the names the tables hold and
+// cannot drift from the bare validator — the lockstep test reads the
+// two back against each other.
 function htmlMemberRows(attr, host) {
   const prop = CAMEL[attr] ?? attr;
   const value = attr === 'class' ? CLASS_TYPE : attr === 'style' ? STYLE_TYPE : `__RipAV<${host}, '${prop}'>`;
   return [`  ${keyText(attr)}: ${value};`];
 }
 
-// The HTML GLOBAL base; value lookups guard against HTMLElement, where
-// globals live.
+// The HTML GLOBAL base — shared by every HTML surface; per-tag
+// interfaces extend it with the tag's own content attributes. The
+// value lookups guard against HTMLElement (what globals live on).
 function globalAttrValsDecl() {
   const rows = [];
   for (const attr of GLOBAL_ATTRS) rows.push(...htmlMemberRows(attr, 'HTMLElement'));
   return `interface __RipGlobalAttrVals {\n${rows.join('\n')}\n${TEMPLATE_ROWS}\n}`;
 }
 
-// class and style are excepted from the uniform `string | number`: both roads
-// write through the runtime, on either namespace.
+// The SVG shared base — the global + SVG attribute set every SVG tag
+// takes, uniformly `string | number` (class and style excepted: both
+// roads write through the runtime, on either namespace).
 function svgAttrValsDecl() {
   const rows = [];
   for (const attr of new Set([...GLOBAL_ATTRS, ...SVG_ATTRS])) {
@@ -147,8 +179,9 @@ function svgAttrValsDecl() {
   return `interface __RipSvgAttrVals {\n${rows.join('\n')}\n${TEMPLATE_ROWS}\n}`;
 }
 
-// The members `attributeNamesFor` adds BEYOND the shared base; a
-// dual-namespace SVG tag's HTML-side extras are valued as SVG.
+// One tag's attribute-values interface: the members `attributeNamesFor`
+// adds BEYOND the shared base (the per-tag content attributes; for a
+// dual-namespace SVG tag, its HTML-side extras valued as SVG).
 function attrValsDecl(tag, svg) {
   const base = svg ? '__RipSvgAttrVals' : '__RipGlobalAttrVals';
   const baseNames = svg ? new Set([...GLOBAL_ATTRS, ...SVG_ATTRS]) : GLOBAL_ATTRS;
@@ -162,12 +195,17 @@ function attrValsDecl(tag, svg) {
   return `interface ${attrValsName(tag, svg)} extends ${base} {${body}}`;
 }
 
-// One tag's receiver surface: only the members the lowering touches through
-// the cast, so an emitter regression reaching any other draws TS2339 instead
-// of passing through a broad interface. addEventListener has the typed
-// event-map overload (event intersected with the HOST as target/
-// currentTarget) plus a string overload for custom events, since an explicit
-// `@name:` binding is never gated on the vocabulary (src/dom.js).
+// One tag's receiver surface — the members the lowering actually
+// touches through the cast, and nothing more (an emitter regression
+// that reaches any other member draws TS2339 instead of passing
+// silently through a broad interface):
+//   - the attribute roads, name-constrained to the tag's vocabulary;
+//   - addEventListener: the typed event-map overload (handler event
+//     intersected with the HOST element as target/currentTarget) plus
+//     the string overload that admits custom events (src/dom.js — an
+//     explicit `@name:` binding is never gated on the vocabulary);
+//   - the strict writable property surface (className on HTML — the
+//     class-value contract; value/checked/innerHTML family guarded).
 function elSurfaceDecl(tag, svg) {
   const vals = attrValsName(tag, svg);
   const host = hostText(tag, svg);
@@ -186,10 +224,12 @@ function elSurfaceDecl(tag, svg) {
   return `interface ${elSurfaceName(tag, svg)} {\n${rows.join('\n')}\n}`;
 }
 
-// The generated block for one module's used surfaces; `used` is an
-// iterable of `{ tag, svg }`, deduplicated here. `needsClassValue` forces
-// the __RipClassValue alias even with no surfaces, since the __clsx types
-// assertion references it wherever the components runtime delivers inline.
+// The whole generated block for one module's used surfaces.
+// `used` is an iterable of `{ tag, svg }`, deduplicated here; helpers
+// and shared bases emit once, only when something needs them.
+// `needsClassValue` forces the __RipClassValue alias even with no
+// surfaces (the __clsx types assertion references it wherever the
+// components runtime delivers inline).
 export function domSurfaceDecls(used, { needsClassValue = false, needsCssProperties = false, needsRefCell = false, needsChildren = false, extra = [] } = {}) {
   const surfaces = new Map();
   for (const { tag, svg } of used) {
@@ -198,7 +238,8 @@ export function domSurfaceDecls(used, { needsClassValue = false, needsCssPropert
   const parts = [];
   if (surfaces.size > 0 || needsClassValue) parts.push(CLASS_VALUE_DECL);
   if (needsChildren) parts.push(CHILDREN_DECL);
-  // Every HTML surface and every rest alias carries a `style` member.
+  // Every HTML surface carries the global `style` row, and every rest
+  // alias a `style` member, so the alias declares where either reads it.
   if (needsCssProperties || [...surfaces.values()].some((s) => !s.svg) || extra.length > 0) parts.push(CSS_PROPERTIES_DECL);
   for (const line of extra) parts.push(line);
   if (surfaces.size > 0) {
@@ -215,17 +256,23 @@ export function domSurfaceDecls(used, { needsClassValue = false, needsCssPropert
   return parts.length ? `\n${parts.join('\n')}\n` : '';
 }
 
-// The ref-cell admission, a nominal element-type test. A cell passes when:
-//   1. it is `any` (unannotated) or exactly `null` (the `el := null` idiom);
-//   2. the tag's EXACT element type is one of V's constituents (a rich
-//      sibling extracts to never); or
+// The ref-cell admission — a nominal element-type test, plus two
+// blessed arms: `V = any` (an unannotated cell) and
+// `V = null` (the documented `el := null` idiom). A cell passes when:
+//   1. it is `any` or exactly `null`-typed (the blessed arms);
+//   2. the tag's EXACT element type is one of V's constituents — a
+//      union containing it admits, a rich sibling extracts to never;
 //   3. NonNullable<V> IS a recognized base element type (the exact
-//      `__RipEqEl` test; a plain extends would readmit every sibling) AND
-//      the tag's element derives from it. Member-less interfaces
-//      (HTMLSpanElement) are type-identical to their base and admit AS it
-//      (dom-typing-pins.test.js pins the boundary).
-// A rejected cell draws TS2345 on the user's own binding name. Teardown
-// writes null, so a NON-nullable cell is never admitted (`null extends V`).
+//      `__RipEqEl` test — a plain extends would readmit every sibling)
+//      AND the tag's element really derives from it. Featureless
+//      interfaces the lib leaves member-less (HTMLSpanElement) are
+//      type-identical to their base and admit AS the base — the same
+//      admission the checker makes (dom-typing-pins.test.js pins the
+//      boundary).
+// A rejected cell draws TS2345 anchored on the cell argument — the
+// user's own binding name. The return type is what the lowering's real
+// write checks against; teardown writes null, so a NON-nullable cell
+// is rejected by arm 2/3 (never admitted, `null extends V` gates).
 const REF_CELL_DECLS = [
   'type __RipEqEl<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;',
   'type __RipBaseEl<T> = __RipEqEl<T, EventTarget> extends true ? true : __RipEqEl<T, Node> extends true ? true : __RipEqEl<T, Element> extends true ? true : __RipEqEl<T, HTMLElement> extends true ? true : __RipEqEl<T, SVGElement> extends true ? true : __RipEqEl<T, HTMLMediaElement> extends true ? true : __RipEqEl<T, SVGGraphicsElement> extends true ? true : false;',
