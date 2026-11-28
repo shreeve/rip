@@ -263,14 +263,13 @@ function collectBlocks(tokens, mintId) {
     if (counter.on) counter.n++;
     closePendingAt(i);
     const t = tokens[i];
-    const bodyNext = tokens[i + 1] && tokens[i + 1].kind !== 'INDENT';
     // An arrow's single-line body, or the inline else-body of a closed
     // block: only an ELSE that follows a closed block is one (the OUTDENT
     // guard). A postfix conditional's ELSE (`b if c else d`) follows a
     // plain expression and stays unwrapped — it belongs to the
     // postfix-ternary grammar rule.
-    if (bodyNext && (t.kind === '->' || t.kind === '=>' ||
-        (t.kind === 'ELSE' && tokens[i + 1].kind !== 'IF' && (lastClosedAt === i || tokens[i - 1]?.kind === 'OUTDENT')))) {
+    if ((t.kind === '->' || t.kind === '=>' || t.kind === 'ELSE') && tokens[i + 1] && tokens[i + 1].kind !== 'INDENT' &&
+        (t.kind !== 'ELSE' || (tokens[i + 1].kind !== 'IF' && (lastClosedAt === i || tokens[i - 1]?.kind === 'OUTDENT')))) {
       const body = measureBody(i + 1);
       insertions.push({ at: i + 1, token: makeBlockToken('INDENT', body.openAt, body.firstReal ? body.firstReal.id : null) });
       pending.push(body);

@@ -2259,8 +2259,7 @@ function collectBlocks(tokens, mintId) {
       counter.n++;
     closePendingAt(i);
     const t = tokens[i];
-    const bodyNext = tokens[i + 1] && tokens[i + 1].kind !== "INDENT";
-    if (bodyNext && (t.kind === "->" || t.kind === "=>" || t.kind === "ELSE" && tokens[i + 1].kind !== "IF" && (lastClosedAt === i || tokens[i - 1]?.kind === "OUTDENT"))) {
+    if ((t.kind === "->" || t.kind === "=>" || t.kind === "ELSE") && tokens[i + 1] && tokens[i + 1].kind !== "INDENT" && (t.kind !== "ELSE" || tokens[i + 1].kind !== "IF" && (lastClosedAt === i || tokens[i - 1]?.kind === "OUTDENT"))) {
       const body = measureBody(i + 1);
       insertions.push({ at: i + 1, token: makeBlockToken("INDENT", body.openAt, body.firstReal ? body.firstReal.id : null) });
       pending.push(body);
@@ -36179,7 +36178,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "42fbdd686b765388";
+var compilerBuild = () => "2de7b7273163b93f";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
