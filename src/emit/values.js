@@ -11,7 +11,7 @@
 
 import { isList, isNode, isNone, wordOf } from '../sexpr.js';
 import { CTRL_ALL } from './helpers.js';
-import { branchStmts, ifIsSimple, inPlaceValue, isBlock, isComprehensionNode, isFunc, isIf, isLoopNode, statementOnly } from './tree.js';
+import { branchStmts, ifBranches, ifIsSimple, inPlaceValue, isBlock, isComprehensionNode, isFunc, isIf, isLoopNode, statementOnly } from './tree.js';
 import { annotationText, containsAwait, containsCtrl, containsReturn, containsYield, emitOperand, expr, grouped, isEffectDecl, isReactiveDecl, isReadonlyDecl, lexicallyBound, mark, needsGrouping, positionedError, repeatSafeValue, replSlot, statement, withTarget } from './core.js';
 import { bareRewrite, effectBranchWrites, effectTailWrites, isSeededName } from './reactive.js';
 import { inCtrl, liveScope, liveStmts, liveTemp, loopTempName } from './scope.js';
@@ -129,24 +129,20 @@ export function returnifyIf(cx, node, ind, effect = false, into = null) {
 // it, whether its position lays it out in place or lowers it to a
 // function, so a construct means the same everywhere.
 export function rejectEscapes(cx, node) {
+  if (cx.valueChecked.has(node)) return;
   // A ternary-shaped if is a value whose construct arms were each a
   // value of their own.
   if (isIf(node) && ifIsSimple(node)) {
-    for (let cur = node; ;) {
-      rejectArm(cx, cur[3]);
-      if (isNone(cur[4])) return;
-      if (!isIf(cur[4])) return rejectArm(cx, cur[4]);
-      cur = cur[4];
+    for (const branch of ifBranches(node)) {
+      const arm = branchStmts(branch)[0];
+      if (inPlaceValue(arm) !== null) rejectEscapes(cx, arm);
     }
+  } else {
+    if (isComprehensionNode(node)) checkChainedClauses(cx, node);
+    rejectYield(cx, node);
+    rejectCapturedCtrl(cx, node);
   }
-  if (isComprehensionNode(node)) checkChainedClauses(cx, node);
-  rejectYield(cx, node);
-  rejectCapturedCtrl(cx, node);
-}
-
-function rejectArm(cx, branch) {
-  const stmt = branchStmts(branch)[0];
-  if (inPlaceValue(stmt) !== null) rejectEscapes(cx, stmt);
+  cx.valueChecked.add(node);
 }
 
 export function rejectYield(cx, node) {
@@ -384,6 +380,7 @@ function accumulateTail(cx, stmt, ind, into) {
   } else if (stmt[0] === 'switch') {
     switchStatement(cx, stmt, ind, into);
   } else if (isNone(stmt[4])) {
+    // A try with no finally (its slot 4): each branch pushes directly.
     tryStatement(cx, stmt, ind, into);
   } else {
     // A finally runs after a branch's push and may throw or jump past

@@ -67,6 +67,23 @@ describe('processRipScripts', () => {
     }
   });
 
+  test('a page binding named after a runtime leaves generated code its runtime', async () => {
+    globalThis.__value = null;
+    const { host } = makeHost({
+      scripts: [
+        { text: '__in = 1\n__mod = 2\n__range = 3\n__state = 4' },
+        { text: 'x := 5\nglobalThis.__value = [2 in [2], -7 %% 3, [1..2], x, __in + __mod + __range + __state]' },
+      ],
+    });
+    try {
+      const result = await processRipScripts(host);
+      expect(result.failures).toEqual([]);
+      expect(globalThis.__value).toEqual([true, 2, [1, 2], 5, 10]);
+    } finally {
+      delete globalThis.__value;
+    }
+  });
+
   test('a compile failure drops its own script, named and positioned, and the page still runs', async () => {
     globalThis.__ran = [];
     const { host, reported } = makeHost({

@@ -405,7 +405,7 @@ const CONST_RESTORE = new Set(['state', 'computed', 'effect', 'readonly', 'impor
 // The ctx parameter and the outer result slot are minted against the
 // inventory, the runtime names, the emission's own minted slot, and
 // every identifier the entry spells.
-export function buildWrapper({ code, source, replResultName = null, replImportResolver = null, priorKinds = new Map(), lineBindings = [], rtNames = [] }) {
+export function buildWrapper({ code, source, replResultName = null, replImportResolver = null, priorKinds = new Map(), lineBindings = [], rtNames = [], rtAliases = [] }) {
   const used = new Set();
   // The lexer's identifier vocabulary — Unicode names dodge exactly
   // like ASCII ones (one identifier definition in the repository).
@@ -413,6 +413,7 @@ export function buildWrapper({ code, source, replResultName = null, replImportRe
   for (const name of priorKinds.keys()) used.add(name);
   for (const { name } of lineBindings) used.add(name);
   for (const name of rtNames) used.add(name);
+  for (const { local } of rtAliases) used.add(local);
   if (replResultName !== null) used.add(replResultName);
   if (replImportResolver !== null) used.add(replImportResolver);
   const ctxName = mintFresh('__rip', used);
@@ -425,6 +426,9 @@ export function buildWrapper({ code, source, replResultName = null, replImportRe
   if (replImportResolver !== null) lines.push(`const ${replImportResolver} = ${ctxName}.resolveImport;`);
   const exposed = rtNames.filter((n) => n !== '_' && !priorKinds.has(n));
   if (exposed.length > 0) lines.push(`const { ${exposed.join(', ')} } = ${ctxName}.rt;`);
+  // A runtime name the line's own binding claims reaches the generated
+  // code under the alias the compile minted.
+  if (rtAliases.length > 0) lines.push(`const { ${rtAliases.map(({ name, local }) => `${name}: ${local}`).join(', ')} } = ${ctxName}.rt;`);
   // `_` is the REPL's last-result binding — excluded from the
   // inventory-driven save/restore below (the loop assigns it after
   // display); an entry's own match write (`=~`) hoists a fresh
@@ -547,6 +551,7 @@ export class Session {
       priorKinds: this.bindings,
       lineBindings: result.bindings,
       rtNames: Object.keys(this.ctx.rt),
+      rtAliases: result.runtimeAliases,
     });
     const fn = new AsyncFunction(ctxName, body);
     let value = await fn(this.ctx);

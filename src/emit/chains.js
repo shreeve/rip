@@ -10,7 +10,7 @@
 // mark order, and inTarget/deopt state transitions exactly.
 
 import { isCall, isSuperCall, isDynamicImport, isDammit, isMaybeDammit, isPlainCall, isOptCall, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { guardOperand, isRubyNew, isRange, optionalGuard, rereadsPickSource } from './tree.js';
+import { guardOperand, isRubyNew, optionalGuard, rereadsPickSource, slicesRange } from './tree.js';
 import { beginMark, chainHeadSlot, containsAwait, containsYield, emitLeaf, endMark, expr, grouped, head, isIntegerLiteral, mark, needsGrouping, operand, positionedError, positionedErrorInMark, pureSpine, replResolver, withExpression } from './core.js';
 import { asReference, boundMethodRead, emitBoundMethod, memberIsReactive, notePlainRenderRead, renderSyncGuard, thisMemberKindOf } from './reactive.js';
 import { refPlan } from './assign.js';
@@ -256,7 +256,9 @@ export function pick(cx, node, bare = false) {
   }
   const optional = form === '?.{}';
   const simple = rereadsPickSource(source);
-  // A captured source's defaults never await or yield: a language rule.
+  // The arrow a captured source falls back to cannot carry an await or a
+  // yield, and a pick means the same wherever it stands, so a captured
+  // source's defaults never await or yield.
   if (!simple) {
     for (const item of items) {
       const def = item[4];
@@ -308,8 +310,8 @@ export function pick(cx, node, bare = false) {
 }
 
 // A pick whose source binds once: to its reference plan's hoisted
-// temp, or, in a parameter default (where no scope can hoist one), to
-// an arrow's parameter.
+// temp, or, where the planner hoists none (a parameter default, a
+// render template's read), to an arrow's parameter.
 function capturedPick(cx, node, optional, body) {
   const source = node[2];
   const temp = refPlan(cx, node).recv;
@@ -350,7 +352,7 @@ export function callArg(cx, arg) {
 // assignment target). A range key lowers to .slice().
 function indexTail(cx, node, opt, isWrite) {
   const key = node[3];
-  if (!opt && isRange(key)) {
+  if (!opt && slicesRange(node)) {
     mark(cx, node, 'key', () => slice(cx, key));
   } else if (negativeLiteralKey(key)) {
     // `.at(-n)` is a CALL — it has no assignment-target form.

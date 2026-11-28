@@ -1,6 +1,6 @@
 // Compiler-only intrinsic operations: the helpers lowerings call. Each
 // constructor is reached through a literal so inline delivery cannot
-// resolve a source binding named Object, Array, Math, or globalThis.
+// resolve a source binding named Object or Array.
 const {
   defineProperty: __definePropertyIntrinsic,
   getOwnPropertyNames: __getOwnPropertyNamesIntrinsic,
@@ -35,9 +35,12 @@ const __mod = (n, d) => {
 };
 
 // `[from..to]` (or `[from...to]`, `exclusive`), counting down when `to`
-// is below `from`.
+// is below `from`. A range counts in numbers: the unary plus throws a
+// TypeError for BigInt bounds rather than build a list of mixed types.
+// Each element reads both bounds again, and a bound's valueOf observes
+// every read, so the direction is not hoisted out of the element step.
 const __range = (from, to, exclusive) => {
-  const d = to - from;
+  const d = +(to - from);
   const span = d < 0 ? -d : d;
   const length = exclusive ? (span > 0 ? span : 0) : span + 1;
   return __arrayFromIntrinsic({ length }, (_, i) => from + (i * (from <= to ? 1 : -1)));

@@ -2,10 +2,10 @@
 // forms, relations, ternaries, the synthesized arithmetic and match
 // operators, await, yield and the dammit calls.
 
-import { isAwaitedCall, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
+import { isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { JS_OP } from './helpers.js';
 import { isBinary, isRubyNew, isChainLink, isRange, isFunc, isUpdate, isPostfixTernary, optionalGuard, isMembership } from './tree.js';
-import { beginMark, checkExportedConstWrite, checkImportWrite, endMark, expr, grouped, head, isStrRepeat, mark, needsGrouping, operand, positionedError, repeatSafeValue, ternaryHoists, withTarget } from './core.js';
+import { beginMark, checkExportedConstWrite, checkImportWrite, emitsBareUnary, endMark, expr, grouped, head, isStrRepeat, jsTier, mark, needsGrouping, operand, positionedError, repeatSafeValue, ternaryHoists, withTarget } from './core.js';
 import { asReference, checkMemberWrite, isReactiveName, renderSyncGuard } from './reactive.js';
 import { runtimeName } from './scope.js';
 import { checkNameWrite, emitPlanCaptures, planTarget, refPlan } from './assign.js';
@@ -82,12 +82,10 @@ export function binary(cx, node) {
   }
   const inner = spine[spine.length - 1];
   // JS forbids an unparenthesized unary expression as the LEFT
-  // operand of `**`. The word-form unaries the operand context
-  // emits bare (typeof, `not`, await, dammit) group here; symbol
-  // unaries parse OUTSIDE the power and never reach this slot.
+  // operand of `**`; symbol unaries parse OUTSIDE the power and never
+  // reach this slot.
   const l = inner[2];
-  const bareUnaryLeft = isNode(l) && (l[0] === '!' || l[0] === 'typeof' || l[0] === 'await' || isAwaitedCall(l));
-  if (inner[0] === '**' && bareUnaryLeft) {
+  if (inner[0] === '**' && jsTier(l) === 'unary' && emitsBareUnary(l)) {
     cx.b.emit('(');
     operand(cx, inner, 'left', l);
     cx.b.emit(')');

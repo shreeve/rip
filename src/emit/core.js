@@ -135,6 +135,10 @@ export class Context {
     // key of the runtime it comes from. Filled by delivery before the
     // program emits.
     this.injected = new Map();
+    // The constructs rejectEscapes has passed. Its verdict is the
+    // subtree's own, and a nested chain of ternary-shaped ifs asks it
+    // again of each inner arm at every level.
+    this.valueChecked = new WeakSet();
     // While a compiled schema callable's text re-emits here, the names
     // that callable binds (its parameters, its locals): a word among
     // them is the callable's own, whatever the enclosing scopes say.
@@ -1348,9 +1352,7 @@ export function jsTier(x) {
 export function needsGrouping(child, context, stores) {
   const tier = jsTier(child);
   if (context === 'operand' || context === 'return') {
-    if (tier === 'unary') {
-      return !(child[0] === '!' || child[0] === '!in' || child[0] === 'typeof' || child[0] === 'await' || isAwaitedCall(child));
-    }
+    if (tier === 'unary') return !emitsBareUnary(child);
     if (tier === 'yield') return context === 'operand';
     return tier === 'binary' || tier === 'ternary' || tier === 'assign' || tier === 'function';
   }
@@ -1369,6 +1371,12 @@ export function needsGrouping(child, context, stores) {
     (isTernary(child) && !ternaryHoists(child, stores)) ||
     (tier === 'unary' && child[0] === 'delete');
 }
+
+// The unary-tier constructs an operand context emits without grouping.
+// Each binds tighter than any binary, but JS still rejects one bare as
+// the LEFT operand of `**`, so the power groups exactly this set.
+export const emitsBareUnary = (x) =>
+  x[0] === '!' || x[0] === '!in' || x[0] === 'typeof' || x[0] === 'await' || isAwaitedCall(x);
 
 // `*` with a string-LITERAL left operand is repetition — it emits
 // `lit.repeat(n)`, a call: the primary tier, never a spine member.

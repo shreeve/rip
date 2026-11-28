@@ -130,6 +130,15 @@ export function isMatchArm(c) {
   return isNode(c) && (c[0] === 'here-regex' || ((c[0] === '..' || c[0] === '...') && c.length === 4));
 }
 
+// The ranges a lowering reads by their bounds and never builds: an index
+// key lowers to a slice, a for-in source to a counted loop, and a `when`
+// test to a bounds comparison. Every other range value builds its list
+// through the __range intrinsic, which analysis delivers from these same
+// predicates.
+export const slicesRange = (node) => node[0] === '[]' && node.length === 4 && isRange(node[3]);
+export const countsRange = (clause) => clause[1].over === 'in' && isRange(clause[3]);
+export const testedRanges = (node) => node[3].flatMap((when) => (isNode(when) && when[0] === 'when' ? when[2].filter(isRange) : []));
+
 // The [local, imported] pairs an import statement binds, in source
 // order: a default import's local imports 'default', a namespace's '*'.
 export function importBindings(x) {
@@ -328,52 +337,72 @@ export function statementOnly(stmt) {
   return isNode(stmt) && (stmt[0] === 'return' || stmt[0] === 'throw' || stmt[0] === 'def');
 }
 
-// The constructs an operand lowers to a value IIFE: 'collect' for a
-// loop or an array comprehension, 'arms' for a multi-line if, a try or
-// a switch; null otherwise.
+// The construct a sink (an assignment, a return, a function tail, a
+// collection push) lays out as statements rather than as a value:
+// 'collect' for a loop or an array comprehension; 'arms' for a try, a
+// switch, or an if that is not ternary-shaped or has an arm a tail lays
+// out; null otherwise. An operand lowers 'collect', a try, a switch and
+// a multi-line if to a value IIFE, and a ternary-shaped if to a ternary.
+// Memoized per node: the if rule asks it of every arm, and sinks ask it
+// again at each level of a nested chain.
+const placeKinds = new WeakMap();
 export function inPlaceValue(x) {
-  if (isLoopNode(x) || isComprehensionNode(x)) return 'collect';
-  if (isIf(x)) return ifIsSimple(x) && !layoutArm(x) ? null : 'arms';
-  const arms = isNode(x) && (x[0] === 'try' || (x[0] === 'switch' && x.length === 5));
-  return arms ? 'arms' : null;
+  if (!isNode(x)) return null;
+  let kind = placeKinds.get(x);
+  if (kind === undefined) placeKinds.set(x, (kind = placeKind(x)));
+  return kind;
 }
 
-// Whether a ternary-shaped if is an arms construct: an arm is a
-// construct a tail lays out in place, and no arm is a loop that would
-// stand as a statement there.
-function layoutArm(node) {
-  const arms = [];
-  for (let cur = node; ;) {
-    arms.push(branchStmts(cur[3])[0]);
-    if (isNone(cur[4])) break;
-    if (!isIf(cur[4])) { arms.push(branchStmts(cur[4])[0]); break; }
-    cur = cur[4];
+function placeKind(x) {
+  if (isLoopNode(x) || isComprehensionNode(x)) return 'collect';
+  if (isIf(x)) return ifIsSimple(x) && !hasLayoutArm(x) ? null : 'arms';
+  return x[0] === 'try' || (x[0] === 'switch' && x.length === 5) ? 'arms' : null;
+}
+
+// A ternary-shaped if has a layout arm when an arm is a construct a tail
+// lays out, and no arm is a loop that would stand as a statement there.
+function hasLayoutArm(node) {
+  let lays = false;
+  for (const branch of ifBranches(node)) {
+    const arm = branchStmts(branch)[0];
+    const kind = inPlaceValue(arm);
+    if (kind === 'collect' && !collectsAtTail(arm)) return false;
+    lays ||= kind !== null;
   }
-  return arms.some(laysOutTail) && !arms.some((s) => inPlaceValue(s) === 'collect' && !laysOutTail(s));
+  return lays;
 }
 
 // A construct a function tail lays out as statements rather than as a
-// value IIFE. A `while` or `loop` forever tail stands as a statement
-// and collects nothing, so it is never one.
+// value IIFE.
 export function laysOutTail(x) {
   const kind = inPlaceValue(x);
-  return kind === 'arms' || (kind === 'collect' && x[0] !== 'while' && x[1].over !== 'forever');
+  return kind === 'arms' || (kind === 'collect' && collectsAtTail(x));
+}
+
+// A `while` or `loop` forever tail stands as a statement and collects
+// nothing.
+const collectsAtTail = (x) => x[0] !== 'while' && x[1].over !== 'forever';
+
+// The branches of an if's else-if chain: each link's then branch, then
+// the final else when there is one.
+export function ifBranches(node) {
+  const branches = [];
+  for (let cur = node; ;) {
+    branches.push(cur[3]);
+    const rest = cur[4];
+    if (isNone(rest)) return branches;
+    if (!isIf(rest)) return [...branches, rest];
+    cur = rest;
+  }
 }
 
 // An if lowers to a ternary when every branch of its else-if chain holds
 // exactly one live statement that a ternary arm can carry.
 export function ifIsSimple(node) {
-  const simple = (branch) => {
+  return ifBranches(node).every((branch) => {
     const stmts = branchStmts(branch);
     return stmts.length === 1 && !statementOnly(stmts[0]);
-  };
-  for (let cur = node; ;) {
-    if (!simple(cur[3])) return false;
-    const rest = cur[4];
-    if (isNone(rest)) return true;
-    if (!isIf(rest)) return simple(rest);
-    cur = rest;
-  }
+  });
 }
 
 // Tag + static classes + id from a dot-chain (`div.card.active`,

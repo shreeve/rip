@@ -167,6 +167,10 @@ test 'range with variables', '''
 
 test 'range with expressions', '[1 + 1..2 * 3]', [2, 3, 4, 5, 6]
 
+# A range counts in numbers: BigInt bounds throw, an empty one included.
+test 'an empty BigInt range throws', 'try [1n...1n] catch e then e.name', 'TypeError'
+test 'a BigInt range throws', 't = (f) -> try f() catch e then e.name\n[t(-> [1n..3n]), t(-> [3n..1n]), t(-> [1n..1n])]', ['TypeError', 'TypeError', 'TypeError']
+
 # A range value is the intrinsic `__range` under a minted alias: a
 # parameter named Math or Array, or a binding named `__range`, never
 # answers the lowering.

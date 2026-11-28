@@ -58,7 +58,7 @@ import { schemaCodeSites, paramsOf, SCHEMA_TREES } from '../schema.js';
 import { identifierMatches, isIdentifierName } from '../ident.js';
 import { componentPathText, isComponentName } from '../render.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { clsxTagExpr, isTagHead, templateClasses, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, isMatchArm, isMembership, isRange, isSourceLoop, rereadsPickSource, isSymbol, optionalGuard } from './tree.js';
+import { clsxTagExpr, isTagHead, templateClasses, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, testedRanges, rereadsPickSource, isSymbol, optionalGuard } from './tree.js';
 import { CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, RENDER_BINDING_HEADS, SPINE_HEADS } from './helpers.js';
 import { COMPONENT_HOOKS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
@@ -920,8 +920,8 @@ class Analysis {
   generic(x, hv, m, cs, rs) {
     this.noteNode(x, hv, m);
     if (hv === '%%' || hv === '%%=' || isMembership(x) || (isRange(x) && !this.held.has(x))) this.trig.intrinsic = true;
-    if (hv === '[]' && isRange(x[3])) this.held.add(x[3]);
-    if (hv === 'switch' && !isNone(x[2])) for (const w of x[3]) if (isNode(w) && w[0] === 'when') for (const t of w[2]) if (isRange(t)) this.held.add(t);
+    if (slicesRange(x)) this.held.add(x[3]);
+    if (hv === 'switch') for (const range of testedRanges(x)) this.held.add(range);
     // An update writes its name and declares nothing: the block rule and
     // the write-before-declaration rule read it. One in a class field's
     // value runs at construction, after the scope's declarations.
@@ -1773,7 +1773,7 @@ class Analysis {
     // `it` there reads them.
     const outerSource = this.loopSource;
     this.loopSource = this.env;
-    if (over === 'in' && isRange(x[3])) this.held.add(x[3]);
+    if (countsRange(x)) this.held.add(x[3]);
     this.visit(x[3], c, cs, rs);
     if (!isNone(x[4])) this.visit(x[4], c, cs, rs);
     this.loopSource = outerSource;
@@ -1824,7 +1824,7 @@ class Analysis {
     const outerSource = this.loopSource;
     this.loopSource = this.env;
     const over = clause[1].over;
-    if (over === 'in' && isRange(clause[3])) this.held.add(clause[3]);
+    if (countsRange(clause)) this.held.add(clause[3]);
     this.visit(clause[3], cc, cs, rs);
     if (over === 'in') {
       if (!isNone(clause[4])) this.visit(clause[4], cc & ~PLAN, cs, null);

@@ -236,6 +236,9 @@ test "membership beside a binding named __in", "__in = 5\n[1 in [1], 2 not in [1
 test "modulo beside a binding named __mod", "__mod = 'mine'\nx = -7\nx %%= 3\n[-7 %% 3, x, __mod]", [2, 2, "mine"]
 code "membership beside a binding named __in takes a minted alias", "__in = 5\nx = 1 in xs", "let __in = 5;\nlet x = __in_(1, xs);"
 
+# Membership reads its key, then its container: source order.
+test "membership evaluates the key before the container", "xs = [1]\nf = ->\n  xs = [2]\n  2\nf() in xs", true
+
 # Object literal should still use JavaScript 'in'
 code "property in object literal", "'key' in {key: 1}", "\"key\" in {key: 1};"
 
@@ -390,6 +393,8 @@ fail "a tight .= rejects by name", 's = " hi "\ns .= trim()', "`.=` is not an op
 
 code "typeof base of power parenthesized", "typeof x ** 2", "(typeof x) ** 2;"
 code "not base of power parenthesized", "not x ** 2", "(!x) ** 2;"
+code "negated membership base of power parenthesized", "(a not in b) ** 2", "(!__in(a, b)) ** 2;"
+test "negated membership base of power evaluates", "a = 1\nb = [2]\n(a not in b) ** 2", 1
 
 test "not base of power evaluates", "not 2 ** 2", 0
 test "power right assoc unchanged", "2 ** 3 ** 2", 512

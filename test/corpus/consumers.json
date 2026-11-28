@@ -2951,6 +2951,14 @@
   "js": "2s5gotbtj6m8h",
   "ts": "1yzmx2kknbazb"
  },
+ "row basic.rip › test an empty BigInt range throws": {
+  "js": "2r7u7eq18by2u",
+  "ts": "jny9dcbkey2b"
+ },
+ "row basic.rip › test a BigInt range throws": {
+  "js": "2d63ms3rc3sb5",
+  "ts": "29j1q7dkc1rv4"
+ },
  "row basic.rip › test range under parameters named Math and Array": {
   "js": "3hhjgw2g6a713",
   "ts": "22eju1kzskbjt"
@@ -12447,6 +12455,10 @@
   "js": "373dp29t039l8",
   "ts": "2t4jb0zg08pba"
  },
+ "row operators.rip › test membership evaluates the key before the container": {
+  "js": "2h11q0l7p0lvl",
+  "ts": "jxj1hqae1zf"
+ },
  "row operators.rip › code property in object literal": {
   "js": "osm6wh6ghbhw",
   "ts": "1ljy82zye9tbo"
@@ -12758,6 +12770,14 @@
  "row operators.rip › code not base of power parenthesized": {
   "js": "2kepazw4h6whz",
   "ts": "1j4kk54lpx7d1"
+ },
+ "row operators.rip › code negated membership base of power parenthesized": {
+  "js": "uqbv7hcq8fmi",
+  "ts": "3agvy38x44x7s"
+ },
+ "row operators.rip › test negated membership base of power evaluates": {
+  "js": "r59d6azmu2ka",
+  "ts": "1hvbwie6s34te"
  },
  "row operators.rip › test not base of power evaluates": {
   "js": "pgo05ho78x7x",

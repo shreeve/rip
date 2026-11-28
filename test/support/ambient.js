@@ -14,11 +14,10 @@
 // Reading the real types keeps the harness's environment the one a compiled
 // program gets.
 //
-// The NAME set stays curated and is deliberately NARROWER than the table: the
-// feature runtimes (reactive, schema, the M12 component family) and the
-// intrinsics lowerings spell, and not the
-// stdlib, so a fixture that leans on `p` or `zip` without delivering them is
-// still caught. Names the table types nothing for fall back to `any` — the face
+// The NAME set stays curated and is deliberately NARROWER than the table: it
+// holds the names the feature runtimes (reactive, schema, the M12 component
+// family) and the intrinsic lowerings spell, and none of the stdlib, so a
+// fixture that leans on `p` or `zip` without delivering them is still caught. Names the table types nothing for fall back to `any` — the face
 // never depends on their shape.
 import { _runtimeTable } from '../../src/emit/emitter.js';
 import { RUNTIME_TYPES, faceRuntimeType, faceClassDecls } from '../../src/ts/runtime-types.js';

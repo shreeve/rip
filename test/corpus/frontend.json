@@ -4427,6 +4427,18 @@
   "tolerant": "y1fk6hocncue",
   "complete": "6j7t1thlgyju"
  },
+ "row basic.rip › test an empty BigInt range throws": {
+  "tokens": "336rflvcig3iv",
+  "tree": "29r7bvipq76pt",
+  "tolerant": "3ohhaohqlafc6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row basic.rip › test a BigInt range throws": {
+  "tokens": "bf4ib0e19618",
+  "tree": "2gfiov9urnmll",
+  "tolerant": "38oet2hwzc65s",
+  "complete": "6j7t1thlgyju"
+ },
  "row basic.rip › test range under parameters named Math and Array": {
   "tokens": "dx0e7xivtrd9",
   "tree": "ech3ei3oe6km",
@@ -18671,6 +18683,12 @@
   "tolerant": "3mwxewcazu5yi",
   "complete": "6j7t1thlgyju"
  },
+ "row operators.rip › test membership evaluates the key before the container": {
+  "tokens": "1bf2jwfgnfuw8",
+  "tree": "33c1sak1gh4hj",
+  "tolerant": "1zbkb131xccw6",
+  "complete": "6j7t1thlgyju"
+ },
  "row operators.rip › code property in object literal": {
   "tokens": "5sry4rlymwc2",
   "tree": "3ow1wseo1tq7n",
@@ -19137,6 +19155,18 @@
   "tokens": "1grq35lwu6f5u",
   "tree": "3bikdorguigfa",
   "tolerant": "2lcwmhw1bc0l8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › code negated membership base of power parenthesized": {
+  "tokens": "270ax7zuyfvue",
+  "tree": "1rmi1cgh1j9kc",
+  "tolerant": "1dkmwcv9h58dj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › test negated membership base of power evaluates": {
+  "tokens": "2m4ydk32ub877",
+  "tree": "npjpmrv4ogj6",
+  "tolerant": "1vwfuuc34vusa",
   "complete": "6j7t1thlgyju"
  },
  "row operators.rip › test not base of power evaluates": {
