@@ -1,9 +1,9 @@
 // Whole-tree walks the lowerings share: which names a subtree references
-// and which it binds.
+// and which words it spells.
 
 import { isIdentifierName } from '../ident.js';
 import { isPlainCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { ASSIGNS, isHtmlTag } from './helpers.js';
+import { ASSIGNS, RENDER_BINDING_HEADS, isHtmlTag } from './helpers.js';
 import { childStart, isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop, isPostfixTypeIn } from './tree.js';
 
 // Does the tree REFERENCE any of `names` as a free identifier?
@@ -135,7 +135,9 @@ export const referencesNames = (sexpr, names, stores) => {
 // names (`ctx`, `__fr`, `__o`, the p() re-bind params, the swap's
 // consts, a listener's event param) must never capture a name the
 // user's code references — fixed names would silently collide.
-export function collectLeafNames(x, set) {
+// Mode 'reads' also skips a render binding's own target, which
+// declares rather than reads; mode 'all' skips nothing.
+export function collectLeafNames(x, set, mode = 'refs') {
   const word = wordOf(x);
   if (word !== undefined) {
     if (isIdentifierName(word)) set.add(word);
@@ -143,13 +145,13 @@ export function collectLeafNames(x, set) {
   }
   const start = childStart(x);
   if (start < 0) return;
-  if (isNode(x) && x[0] === ':' && x.length === 4 && wordOf(x[2]) !== undefined) {
-    collectLeafNames(x[3], set);
-    return;
+  if (mode !== 'all' && isNode(x) && x.length === 4) {
+    const h = x[0];
+    if (h === ':' && wordOf(x[2]) !== undefined) return collectLeafNames(x[3], set, mode);
+    if ((h === '.' || h === '?.') && wordOf(x[3]) !== undefined) return collectLeafNames(x[2], set, mode);
+    if (mode === 'reads' && RENDER_BINDING_HEADS.has(h) && x[1].void !== true && wordOf(x[2]) !== undefined) {
+      return collectLeafNames(x[3], set, mode);
+    }
   }
-  if (isNode(x) && (x[0] === '.' || x[0] === '?.') && x.length === 4 && wordOf(x[3]) !== undefined) {
-    collectLeafNames(x[2], set);
-    return;
-  }
-  for (let i = start; i < x.length; i++) collectLeafNames(x[i], set);
+  for (let i = start; i < x.length; i++) collectLeafNames(x[i], set, mode);
 }
