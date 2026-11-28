@@ -6,67 +6,28 @@
 // members onto Emitter, and the class itself is never constructed.
 
 import { isNode, isNone, wordOf } from '../sexpr.js';
-import { PATTERN_LITERALS } from './helpers.js';
 import { isErasedStmt, isTypedWrapper } from './tree.js';
 import { Emitter } from './core.js';
 
 export class ScopeMethods {
   // Every name bound by a destructuring pattern (array/object targets,
-  // nested patterns, defaults, rests). Elisions bind nothing.
-  // `binding` is true for BINDING patterns (params, loop variables):
-  // there the `rest x` sugar is a genuine rest element
-  // (`([rest a]) ->` compiles to `([...a])`) and its name collects. In
-  // TARGET patterns (assignment targets, catch bindings — catch lowers
-  // through an assignment) the same shape rejects: "Cannot use
-  // 'rest' expression as a destructuring target".
-  // `at` carries the nearest enclosing pattern NODE down the walk, and
-  // exists only so a rejected word can be positioned: a rejection never
-  // positions at a leaf, and an
-  // unpositioned error about `false` is unreadable in a file whose source
-  // says `no`. The enclosing node's span covers the pattern, which puts
-  // the caret on the text the author actually typed.
-  patternNames(p, out = [], binding = false, at = null) {
+  // nested patterns, defaults, rests). Elisions bind nothing. Analysis
+  // has already rejected every pattern that cannot bind
+  // (analyze.js's patternNames), so this only collects.
+  patternNames(p, out = []) {
     const word = wordOf(p);
-    if (word !== undefined) {
-      // A VALUE WORD reaches here already lowered — `no` is the word
-      // `false`, because the alias table rewrote it in the scanner before
-      // anything decided this was a binding site — the same law the
-      // scanner enforces where an annotation makes a value word a binding
-      // NAME, one layer over (lexer.js, `rejectValueWordBinding`). A
-      // literal is never a legal destructuring target, so the pattern is
-      // the place that can still tell: an identifier binds, a literal
-      // cannot. Without this the name enters the hoist line and the
-      // module emits `let false`, which no JavaScript engine parses.
-      if (PATTERN_LITERALS.has(word)) {
-        throw this.positionedError(at, `emitter: \`${word}\` cannot be a destructuring target — a value word lowers to its literal before scope exists, so the binding would be unreachable`);
-      }
-      if (at !== null) this.rejectNonTarget(p, at);
-      out.push(word);
-      return out;
-    }
+    if (word !== undefined) { out.push(word); return out; }
     if (!isNode(p) || isNone(p)) return out;
-    this.rejectCallTarget(p);
-    if (at !== null) this.rejectNonTarget(p, at);
     const [h, a] = p;
-    if (h === 'array') for (let i = 2; i < p.length; i++) this.patternNames(p[i], out, binding, p);
+    if (h === 'array') for (let i = 2; i < p.length; i++) this.patternNames(p[i], out);
     else if (h === 'object') {
       for (let i = 2; i < p.length; i++) {
         const pair = p[i];
-        if (pair[0] === ':' && pair[1].void !== true) this.patternNames(pair[1].shorthand === true ? pair[2] : pair[3], out, binding, p);
-        else if ((pair[0] === '=' && pair[1].void !== true) || pair[0] === '...') this.patternNames(pair[2], out, binding, p);
+        if (pair[0] === ':' && pair[1].void !== true) this.patternNames(pair[1].shorthand === true ? pair[2] : pair[3], out);
+        else if ((pair[0] === '=' && pair[1].void !== true) || pair[0] === '...') this.patternNames(pair[2], out);
       }
-    } else if (h === 'rest') {
-      if (!binding) throw this.positionedError(p, "emitter: Cannot use 'rest' expression as a destructuring target (destructuring rest is spelled '...name')");
-      this.patternNames(p[2], out, binding, p);
-    }
-    // A defaulted ELEMENT is a bare `=` node (`[flag = 5]`), not a
-    // `default`, in an array element and as a keyed pair's value alike;
-    // a cast or an annotation wraps the target without changing what
-    // binds (`[flag as T]` still writes `flag`). Each descends, or the
-    // name is invisible to every check keyed on the walk, the hoist
-    // included.
-    else if (h === '...' || h === 'default' || (h === '=' && a.void !== true) ||
-      h === 'cast' || h === 'satisfies' || h === 'typed-var') this.patternNames(p[2], out, binding, p);
+    } else if (h === 'rest' || h === '...' || h === 'default' || (h === '=' && a.void !== true) ||
+      h === 'cast' || h === 'satisfies' || h === 'typed-var') this.patternNames(p[2], out);
     return out;
   }
 
@@ -180,6 +141,8 @@ export class ScopeMethods {
   // and predicate bits — for each scope to find as it emits.
   useAnalysis(facts) {
     this.predicates = facts.predicateBits;
+    this.schemaBound = facts.schemaBound;
+    this.moduleBound = facts.moduleBound;
     for (const h of facts.hoists) {
       if (h.list === null) this.programHoist = h;
       else if (h.key !== null) {
@@ -210,7 +173,7 @@ export class ScopeMethods {
     for (const p of params) for (const n of this.patternNames(p, [], true)) names.add(n);
     entries = this.applyDeclareInPlace(entries, facts, node);
     this.attachSchemaConsts(entries, this.tsSchemaScopeOf(stmts)?.stories ?? null);
-    return { entries, names, itAssigned: facts?.itAssigned ?? false };
+    return { entries, names };
   }
 
   // The facts of the scope whose statement list is `stmts`, found by the

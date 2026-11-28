@@ -3,7 +3,7 @@
 
 import { isPlainCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { ASSIGNS, isHtmlTag } from './helpers.js';
-import { atParamField, importBindings, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop } from './tree.js';
+import { isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop } from './tree.js';
 import { Emitter } from './core.js';
 
 // Does the tree REFERENCE any of `names` as a free identifier?
@@ -55,11 +55,6 @@ export const referencesNames = (sexpr, names, stores) => {
     return referencesNames(body, new Set(live), stores);
   };
   const isTagWord = (w) => typeof w === 'string' && isHtmlTag(w);
-  const tagOf = (head) => {
-    if (isTagWord(wordOf(head))) return true;
-    if (isNode(head) && head[0] === '.') return isTagWord(Emitter.collectTemplateClasses(head).tag);
-    return false;
-  };
   // A render statement: a tag word or a tag call names an element, and
   // a tag call's children block is render, as a branch's or a loop's
   // body is. Anything else is an expression.
@@ -67,10 +62,10 @@ export const referencesNames = (sexpr, names, stores) => {
     const w = wordOf(x);
     if (w !== undefined) return !isTagWord(w) && names.has(w);
     if (isBlock(x)) return x.slice(2).some(walkRender);
-    if (isPlainCall(x) && tagOf(x[2])) {
+    if (isPlainCall(x) && isTagHead(x[2])) {
       return x.slice(3).some((a) => (isNode(a) && a[0] === 'children' && a.length === 3 ? walkRender(a[2]) : walk(a)));
     }
-    if (isNode(x) && x[0] === '.' && tagOf(x)) return false;
+    if (isNode(x) && x[0] === '.' && isTagHead(x)) return false;
     if (isIf(x)) return walk(x[2]) || walkRender(x[3]) || walkRender(x[4]);
     if (isSourceLoop(x)) return x[2].some(walkPattern) || walk(x[3]) || walk(x[4]) || walk(x[5]) || walkRender(x[6]);
     return walk(x);
@@ -128,82 +123,4 @@ export const referencesNames = (sexpr, names, stores) => {
     return false;
   };
   return walk(sexpr);
-};
-
-// Every name a tree binds, at any depth and in any scope, plus the
-// names `atoms` (patterns) bind: the declarations, parameters, loop
-// variables, catch bindings and assignment targets.
-export const boundNames = (emitter, tree, atoms) => {
-  const isDecl = (x) => Emitter.isReactiveDeclIn(emitter.stores, x) || Emitter.isEffectDeclIn(emitter.stores, x) ||
-    Emitter.isReadonlyDeclIn(emitter.stores, x) || Emitter.isGateDeclIn(emitter.stores, x);
-  const names = new Set();
-  const addPattern = (pattern) => {
-    for (const name of emitter.patternNames(pattern, [], true)) names.add(name);
-  };
-  const addWord = (x) => {
-    const w = wordOf(x);
-    if (w !== undefined) names.add(w);
-    return w !== undefined;
-  };
-  // A parameter binds its pattern's names (a promoted `@name` binds the
-  // bare name), and its default values and computed keys are
-  // expressions whose nested functions bind too.
-  const addParams = (params) => {
-    for (const param of params) {
-      const promoted = atParamField(param);
-      if (promoted !== null) names.add(promoted.name);
-      else addPattern(param);
-      walk(param);
-    }
-  };
-  const walk = (x) => {
-    if (isList(x)) { for (const el of x) walk(el); return; }
-    if (!isStruct(x)) return;
-    const head = x[0];
-    if (emitter.isModuleImport(x)) {
-      for (const [name] of importBindings(x)) names.add(name);
-      return;
-    }
-    if (isFunc(x)) {
-      addParams(x[2]);
-      walk(x[3]);
-      return;
-    }
-    if (head === 'def' && x.length === 5) {
-      addWord(x[2]);
-      addParams(x[3]);
-      walk(x[4]);
-      return;
-    }
-    if (head === 'class') {
-      addWord(x[2]);
-      walk(x[3]);
-      // A class-body `def` is a method: its name is a member, never a
-      // binding of the module (its parameters and body still walk).
-      const body = x[4];
-      for (const st of isBlock(body) ? body.slice(2) : [body]) {
-        if (isNode(st) && st[0] === 'def' && st.length === 5) {
-          addParams(st[3]);
-          walk(st[4]);
-        } else {
-          walk(st);
-        }
-      }
-      return;
-    }
-    if (isDecl(x)) {
-      if (!addWord(x[2]) && isStruct(x[2])) addPattern(x[2]);
-      walk(x[3]);
-      return;
-    }
-    if (ASSIGNS.has(head) && x.length === 4 && !addWord(x[2]) && Emitter.isPattern(x[2])) addPattern(x[2]);
-    if (isSourceLoop(x)) for (const pattern of x[2]) addPattern(pattern);
-    // A plain or annotated catch binding binds the handler's parameter,
-    // a pattern its destructured names.
-    if (head === 'try' && !isNone(x[3]) && !isNone(x[3][2])) addPattern(x[3][2]);
-    for (let i = 2; i < x.length; i++) walk(x[i]);
-  };
-  walk(tree);
-  for (const atom of atoms) addPattern(atom);
-  return names;
 };

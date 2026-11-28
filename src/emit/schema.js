@@ -18,7 +18,6 @@ import { islandSpan } from './names.js';
 import { isList, isNode, isNone, isStruct, mkNode } from '../sexpr.js';
 import { isComprehensionNode, isFunc, isLoopNode, isSourceLoop } from './tree.js';
 import { Emitter } from './core.js';
-import { boundNames } from './walks.js';
 
 // A schema body reaches the face only as descriptor string literals,
 // which carry no symbol — so nothing in it is a typed position of its
@@ -328,7 +327,7 @@ export class SchemaMethods {
   schemaFnCode(params, stmts, span = null) {
     const names = params.map((p) => p.name);
     if (stmts.length === 0) return { code: '(function() {})', thisAt: '(function('.length, annots: [], bound: new Set(names) };
-    const bound = boundNames(this, mkNode('program', ...stmts), names);
+    const bound = this.schemaBound.get(stmts[0]);
     const bodyNode = stmts.length === 1 ? stmts[0] : mkNode('block', ...stmts);
     const isAsync = this.containsAwait(bodyNode);
     const isGen = this.containsYield(bodyNode);
@@ -340,7 +339,6 @@ export class SchemaMethods {
     const { entries, names: scoped } = sub.scopedHoist(stmts, names);
     for (const n of sub.pushReactiveFrame(stmts, scoped)) scoped.add(n);
     sub.scopes.push(scoped);
-    sub.rejectUnboundIt(names, bodyNode, { fallback: span });
     let bodyText;
     if (stmts.length === 1) {
       const stmt = stmts[0];
