@@ -143,16 +143,16 @@ export function chain(cx, node) {
 
 // The `.name` half of a member link (the chain tail).
 function memberTail(cx, n) {
-  const head = n[0];
+  const form = n[0];
   const name = wordOf(n[3]);
   const ofThis = wordOf(n[2]) === 'this';
   // A string-literal PROPERTY (`@"a-b"` — a string-named member's
   // read) has no dot spelling: it brackets.
   if (name[0] === '"') {
-    mark(cx, n, 'operator', () => cx.b.emit(head === '?.' && !cx.deopt ? '?.' : ''));
+    mark(cx, n, 'operator', () => cx.b.emit(form === '?.' && !cx.deopt ? '?.' : ''));
     mark(cx, n, 'property', () => cx.b.emit(`[${name}]`));
   } else {
-    mark(cx, n, 'operator', () => cx.b.emit(cx.deopt && head === '?.' ? '.' : head));
+    mark(cx, n, 'operator', () => cx.b.emit(cx.deopt && form === '?.' ? '.' : form));
     mark(cx, n, 'property', () => {
       // A SYNTHESIZED member — one a lowering builds at emit time — has
       // no store row, so no frame opens here and the property would
@@ -250,11 +250,11 @@ function checkEmitRead(cx, node) {
 // (`f(o.{a})` → `f({a: o.a})` — the byte batteries pin the shape); a
 // captured source's comma sequence keeps its parens.
 export function pick(cx, node, bare = false) {
-  const [head, , source, ...items] = node;
+  const [form, , source, ...items] = node;
   if (cx.inPattern || cx.inTarget) {
     throw positionedError(cx, node, 'emitter: a pick expression is not an assignment target — it lowers to a fresh object literal (`({…}) = value` would be invalid JS)');
   }
-  const optional = head === '?.{}';
+  const optional = form === '?.{}';
   const simple = rereadsPickSource(source);
   // A captured source's defaults never await or yield: a language rule.
   if (!simple) {

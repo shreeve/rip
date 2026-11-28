@@ -257,8 +257,8 @@ export function unary(cx, node) {
 
 // `delete` takes a property reference that a delete can actually
 // remove.
-function rejectDeleteTarget(cx, node, operand) {
-  const name = wordOf(operand);
+function rejectDeleteTarget(cx, node, deleted) {
+  const name = wordOf(deleted);
   // A bare REACTIVE name is its own rejection class — no reading
   // exists for it at all.
   if (name !== undefined && isReactiveName(cx, name)) {
@@ -269,14 +269,14 @@ function rejectDeleteTarget(cx, node, operand) {
   // knowable. An optional reference (`delete o?.a`, `delete o?[k]`) is
   // a property reference: JavaScript answers true when the base is
   // nullish.
-  if (!(isNode(operand) && ['.', '[]', '?.', 'optindex'].includes(operand[0]))) {
+  if (!(isNode(deleted) && ['.', '[]', '?.', 'optindex'].includes(deleted[0]))) {
     throw positionedError(cx, node, "emitter: delete requires a property reference (delete obj.a / delete obj[k]) — deleting a plain binding is a strict-mode SyntaxError in modules");
   }
   // A negative-literal index reads through `.at(-n)` and a range
   // through `.slice()`: both are calls, so `delete` would answer true
   // and remove nothing.
-  if ((operand[0] === '[]' || operand[0] === 'optindex') && (isRange(operand[3]) || negativeLiteralKey(operand[3]))) {
-    const range = isRange(operand[3]);
+  if ((deleted[0] === '[]' || deleted[0] === 'optindex') && (isRange(deleted[3]) || negativeLiteralKey(deleted[3]))) {
+    const range = isRange(deleted[3]);
     throw positionedError(cx, node, `emitter: delete cannot target a ${range ? 'range' : 'negative-literal index'} — it reads through a call (${range ? '.slice()' : '.at(-n)'}), so nothing would be deleted; use splice or a computed index`);
   }
 }

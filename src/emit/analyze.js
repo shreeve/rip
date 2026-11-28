@@ -2284,7 +2284,7 @@ class Analysis {
     };
     if (scope === null) walk(RN_EXPR);
     else {
-      // A sub-emitter compiles the body where the schema emits: it starts
+      // A sub-context compiles the body where the schema emits: it starts
       // from that environment's scopes and frames, but not the module's
       // other bindings, its components' members or its source text.
       const sub = this.inSub;
@@ -2643,7 +2643,7 @@ class Analysis {
   }
 
   // The component members an enclosing component binds, which a scope
-  // never hoists. A schema body's sub-emitter knows only its own.
+  // never hoists. A schema body's sub-context knows only its own.
   memberNames(s) {
     const out = [];
     if (s.subRoot) return out;
@@ -2893,7 +2893,7 @@ class Analysis {
     }
     if (program.capture !== undefined) this.deactivate(program.capture);
     this.frame = null;
-    // Each schema callable body is its own tree; its sub-emitter has no
+    // Each schema callable body is its own tree; its sub-context has no
     // source text, so no annotation reaches the scan.
     this.annotates = false;
     for (const s of this.hscopes) {

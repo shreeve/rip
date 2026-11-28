@@ -127,8 +127,9 @@ faces, and `emit()` constructs the face's object:
   syntax. Every TS-only span is recorded (`tsRegions`), and deleting
   them reproduces the JavaScript face byte for byte, so the checked
   program is exactly the program that runs. Its class, `TsFace`
-  ([src/emit/face.js](../src/emit/face.js)), extends `JsFace`, and the
-  context's face alone decides the face.
+  ([src/emit/face.js](../src/emit/face.js)), extends `JsFace`. `emit()`
+  constructs one face per compile, and the shared lowerings never test
+  which face they run under: they call the hooks, and the face answers.
 
 A lowering both faces share reaches TS-only behavior through a face hook
 ([src/emit/hooks.js](../src/emit/hooks.js)) on the context's face

@@ -421,7 +421,7 @@ export function accumulateBlock(cx, block, ind, into) {
 // loop, guard as a wrapping if. The statement semicolon belongs to
 // the caller — a function body's direct statements carry none.
 export function plainLoopComprehension(cx, node, ind) {
-  const [, , expr, clause] = node;
+  const [, , loopBody, clause] = node;
   const guard = clause[5];
   const pad = '  '.repeat(ind);
   inLoop(cx, node, () => mark(cx, node, '$self', () => {
@@ -435,7 +435,7 @@ export function plainLoopComprehension(cx, node, ind) {
       inner += '  ';
     }
     cx.b.emit(inner);
-    statement(cx, expr, ind + (isNone(guard) ? 1 : 2));
+    statement(cx, loopBody, ind + (isNone(guard) ? 1 : 2));
     cx.b.emit('\n');
     if (!isNone(guard)) cx.b.emit(`${pad}  }\n`);
     cx.b.emit(`${pad}}`);
