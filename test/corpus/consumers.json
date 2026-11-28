@@ -20255,9 +20255,9 @@
   "js": "ywr5bcyrr76s",
   "ts": "ywr5bcyrr76s"
  },
- "row types.rip › fail an optional class field typed by a bare literal rejects": {
-  "js": "3l1wzsa2zrwg7",
-  "ts": "3l1wzsa2zrwg7"
+ "row types.rip › code an optional class field typed by a bare literal is a type": {
+  "js": "1t940hepwcnqs",
+  "ts": "2ukooui40jq50"
  },
  "row types.rip › fail a class field typed by a spaced negative number shows it tight": {
   "js": "1gn00a2hf7iyw",
@@ -20271,9 +20271,9 @@
   "js": "3apw4u1ojs963",
   "ts": "3apw4u1ojs963"
  },
- "row types.rip › fail an optional component prop typed by a bare string rejects": {
-  "js": "2cketfd3jvm8o",
-  "ts": "2cketfd3jvm8o"
+ "row types.rip › test an optional component prop typed by a bare string is a prop": {
+  "js": "2uf7or55syh71",
+  "ts": "1v92h7fkivzvj"
  },
  "row types.rip › fail a component prop typed by a negative number rejects": {
   "js": "3h5aj6so0wnjs",

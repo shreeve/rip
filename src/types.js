@@ -2091,14 +2091,15 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
                 t2 === 'REACTIVE_ASSIGN' || t2 === 'COMPUTED_ASSIGN' || t2 === 'READONLY_ASSIGN' || t2 === 'GATE' || t2 === 'EFFECT') break;
           }
         }
-        // A class field or component prop typed by one bare literal reads
-        // as a value with its `=` or `:=` forgotten (`y: 1` would erase to
-        // `y;`), so it rejects. A literal union, a parenthesized literal
+        // A required class field or component prop typed by one bare
+        // literal reads as a value with its `=` or `:=` forgotten (`y: 1`
+        // would erase to `y;`), so it rejects. An optional member (`y?: 1`)
+        // can only be a type, and a literal union, a parenthesized literal
         // or an initializer (`y: 1 = 1`) states the type on purpose.
         const lit = tokens[i + 1];
         const negative = lit?.kind === '-' && tokens[i + 2]?.kind === 'NUMBER' && end === i + 3;
         const prop = isAtName && classBodyKind() === 'component';
-        if ((prop || classBodyKind() === 'class') && (negative || (end === i + 2 && BARE_LITERALS.has(lit.kind)))) {
+        if (!marker && (prop || classBodyKind() === 'class') && (negative || (end === i + 2 && BARE_LITERALS.has(lit.kind)))) {
           const name = (isAtName ? '@' : '') + nameTok.value, field = name + (marker ? '?' : '');
           const written = negative ? '-' + text.slice(tokens[i + 2].start, tokens[i + 2].end) : text.slice(lit.start, tokens[end - 1].end);
           // A heredoc shows its first line only.
