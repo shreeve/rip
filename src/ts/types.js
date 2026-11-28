@@ -3,8 +3,10 @@
 // (side-table annotation spans and the lexer's opaque TYPE_DECL/def-sig
 // values), so they cannot drift in declaration STRUCTURE (alias/interface
 // bodies, signature shapes, rejection classes). Spelling is a narrower
-// guarantee: positions that must map EXACTLY render the source spelling,
-// lexer-value positions go through tidyType, so `number|string` may space
+// guarantee: positions that must map EXACTLY (the face's implementation-param
+// and hoist-line annotations) render the SOURCE spelling (annotationText's
+// normalized slice), while lexer-value positions (dts params, overload rows)
+// render the token value through tidyType, so `number|string` may space
 // differently across the two paths.
 //
 // Pure text/tree work: no stores, builder or I/O. Rejections throw
@@ -177,6 +179,7 @@ export const normalizeTypeText = (raw) => {
 // The OBJECT-MEMBER shapes a block alias body recognizes, checked on the
 // normalized member text:
 //   keyed property  — [readonly] KEY[?]: T
+//                     KEY = identifier | "string" | 'string' | number
 //   index signature — [readonly] [k: K]: T    (the colon after the key's
 //                     BALANCED close distinguishes it from a wrapped
 //                     TUPLE type; the key's brackets may nest)
@@ -413,9 +416,11 @@ export const renderTypeDecl = (rawText) => {
 
   // The alias '=' is the ONE block opener. A header with type text PAST the
   // '=' has begun the type, and what follows is that expression WRAPPED
-  // across lines (an open bracket, or a trailing operator), rejoined as a
-  // single-line alias. Reading the wrapped forms as members would classify
-  // them by CONTENT, rendering one shape three ways.
+  // across lines (an open bracket, `= A & {` … `}`, or a trailing operator,
+  // `= A &` …), rejoined as a single-line alias. Reading the wrapped forms as
+  // members would classify them by CONTENT, rendering one shape three ways:
+  // `= A &` over `| B` joined as a union, over `b: B` braced into an object,
+  // over `B &` rejected.
   const eq = aliasEq(header);
   // Slicing against -1 would silently emit a truncated, doubled declaration.
   if (eq === -1) throw new TypeTextError(`a type alias needs '=' — '${header}' declares no type`);
@@ -471,7 +476,9 @@ export const renderTypeDecl = (rawText) => {
 };
 
 // ── parameter rendering (signatures) ─────────────────────────────────
-// Binding patterns re-render from the tree with defaults DROPPED (illegal in
+// Renders a params array as fully-typed signature text, for declaration
+// files (every def/assign the dts declares) and TS-face overload signatures
+// (def-sig statements). Binding patterns re-render from the tree with defaults DROPPED (illegal in
 // ambient declarations, TS1039, and meaningless in an overload signature);
 // optionality moves to the declared type instead.
 // A typed wrapper's annotation text; '' for a bare optional (`title?`).
@@ -598,6 +605,9 @@ export const jsArityOptional = (params) => {
   return out;
 };
 
+// Returns the parenthesized parameter list text. `isOptional(param)` is the
+// shared optionality reader; `injected` is a type, or per-position types,
+// for bare untyped names.
 export const renderParams = (params, isOptional, injected = null) => {
   const arity = jsArityOptional(params);
   // An injected type applies by position and only to a bare untyped name;

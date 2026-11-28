@@ -3,8 +3,10 @@
 // SATISFIES token the program grammar shifts; the run rides beside it
 // (typeTape) for the grammar's types entry to parse. Nothing here survives
 // into JavaScript. Like schema.js it is a rewrite pass plus one construct's
-// compile-time surface, but a schema becomes CODE (so schema.js carries a
-// serializer) and a type becomes NOTHING.
+// compile-time surface, beside the renderer that turns the result into
+// TypeScript text (ts/types.js here, ts/schema.js there), but a schema
+// becomes CODE (so schema.js carries a serializer) and a type becomes
+// NOTHING.
 //
 // `tokenize` imports two things from here. `rewriteTypes` runs as a tail
 // pass after the scan. The four predicates below it (typeAliasEq,
@@ -31,6 +33,10 @@ import { syntheticToken } from './implicit.js';
 // implicit object, and a claimed `as`/`satisfies` can no longer become an
 // implicit call's callee or argument. Colons NOT in a type position (object
 // pairs, ternary branches, pattern renames) are untouched.
+//
+// This is the pipeline's one COLLAPSE pass: it removes each claimed run from
+// the tape and mints a fresh token in its place (ids stay stable for every
+// surviving token; indices are never stored).
 
 // `expr as T` (CAST, an assertion) and `expr satisfies T` (SATISFIES, a
 // check that leaves the value's own type in place) collapse the same way
@@ -83,6 +89,7 @@ const opensMemberRow = (tokens, j) => {
   return isReadonlyWord(t) && t.newLine === true && (after?.kind === 'PROPERTY' || after?.kind === 'IDENTIFIER');
 };
 
+// Bracket kinds a type run balances (depth counting in collectTypeRun and typedDeclEq).
 export const RUN_OPENERS = new Set(['(', 'CALL_START', 'PARAM_START', '[', 'INDEX_START', '{', 'PICK_START', 'OPTPICK_START']);
 export const RUN_CLOSERS = new Set([')', 'CALL_END', 'PARAM_END', ']', 'INDEX_END', '}', 'PICK_END']);
 
@@ -128,7 +135,10 @@ const ALIAS_STOPS = new Set([
 ]);
 
 // The TYPE-TOKEN VOCABULARY: everything a `type`/`interface` BODY may
-// contain (alias right-hand sides, block alias bodies, interface members).
+// contain (alias right-hand sides, block alias bodies, interface members):
+// names and qualified names, literal types, generics, unions/intersections,
+// function-type arrows, grouping parens, tuple/structural brackets and
+// braces, conditional-type tokens, `typeof`, and block layout.
 // `this` is a type atom like any name (TypeScript's polymorphic `this`:
 // `chain(): this`, `isFoo(): this is Foo`); where a position disallows it,
 // the checker says so. Code-shaped tokens (calls, `new`, `await`,
@@ -793,6 +803,11 @@ const TAPE_TYPE_STARTERS = new Set([
 const TAPE_RENAMES = new Map([['INDEX_START', '['], ['INDEX_END', ']'], ['TERNARY', '?'], ['OPT_MARKER', '?'], ['ES6_OPTIONAL_CALL', '?']]);
 const isTapeLayout = (t) => t.kind === 'INDENT' || t.kind === 'OUTDENT';
 
+// The flat token records (kind, value, start, end) of tokens[from, to) that
+// a collapsed TYPE/CAST/SATISFIES token carries for the grammar's types
+// entry. Layout tokens drop; `>>`/`>>>` split into single `>`, bracket and
+// optional kinds rename to their plain spellings (TAPE_RENAMES), and an
+// optional marker before `:` joins it into OPTIONAL_COLON.
 export const typeTape = (tokens, from, to) => {
   const tape = [];
   const groups = []; // open bracket kinds, innermost last
@@ -1129,6 +1144,9 @@ const syncTypeGenericMemo = (tokens, memo) => {
   memo.ref = tokens[tokens.length - 1] ?? null;
 };
 
+// Does the trailing `>`/`>>`/`>>>` on the tape close a type generic (so the
+// line ends there) rather than compare? True inside a type body; elsewhere
+// answered from `memo`, the per-run incremental state tokenize() owns.
 export const closesTypeGeneric = (tokens, inTypeBody, memo) => {
   const last = tokens[tokens.length - 1];
   if (!last) return false;

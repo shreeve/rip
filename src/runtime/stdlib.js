@@ -1,5 +1,6 @@
-// Helpers every Rip program can reference without an import. Delivery is
-// demand-driven through RUNTIME_TABLE: a program naming no helper carries
+// Helpers every Rip program can reference without an import: p, pp, pj,
+// pr, kind, sleep, rand, zip, assert, abort, raise, todo, warn, noop,
+// exit. Delivery is demand-driven through RUNTIME_TABLE: a program naming no helper carries
 // none, and a user binding that shadows a helper name suppresses it.
 //
 // `pr` falls back to console.dir for values with no Rip-literal form, so
@@ -58,6 +59,9 @@ const todo = (msg) => { throw new Error(msg || 'Not implemented'); };
 const warn = (...args) => console.warn(...args);
 const zip = (...a) => a[0].map((_, i) => a.map((b) => b[i]));
 // The match operator's receiver coercion: always a string, never a throw.
+// Matching is exactly JavaScript's: multi-line semantics are the regex's
+// own business (`^`/`$` cross lines only under /m), for decoded file
+// bytes and every other multi-line receiver alike.
 const toMatchable = (v) => {
   if (typeof v === 'string') return v;
   if (v == null) return '';

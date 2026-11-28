@@ -8,18 +8,26 @@
 //     (`{ value: T }`; a computed's is `{ readonly value: T }`);
 //     readonly/plain members and accept handles type the raw value.
 //   - an unannotated member types from its initializer where the form
-//     table can spell one; anything else types `{ value: any }` / `any`.
-//   - a prop accepts a snapshot OR a container, with a `__bind_x__`
-//     slot for the `<=>` channel; `@x: T` (annotated, no marker, no
-//     default) is REQUIRED, passable as either slot (a per-prop union arm).
-//   - `extends <tag>` adds the tag's attribute names plus data-/aria-
-//     template index signatures, so a misspelled DECLARED prop draws the
-//     excess-property did-you-mean instead of falling into a catch-all;
-//     excess-property checking stays on for non-extends components.
+//     table can spell one (`false` → boolean, a module name → its
+//     `typeof`), on the instance and props surfaces alike; anything
+//     else types `{ value: any }` / `any`.
+//   - the PROPS surface: a prop accepts a snapshot OR a container
+//     (`T | { value: T }`, the #135 sharing contract), with a
+//     `__bind_x__` slot for the `<=>` channel; `@x: T` (annotated, no
+//     marker, no default) is REQUIRED, passable as the plain slot or the
+//     bind slot (a per-prop union arm); everything else is optional, and
+//     `@x?: T` renders `x?: T | …`.
+//   - `extends <tag>`: the props surface gains the tag's attribute names
+//     (src/dom.js, the #125 table) and the data-/aria- template index
+//     signatures (undeclared rest props ride the templates), so a
+//     misspelled DECLARED prop draws the excess-property did-you-mean
+//     instead of falling through a catch-all; excess-property checking
+//     stays ON for non-extends components (the #131 fix's editor twin).
 //
 // Renderers produce SEGMENT lists ({ text } | { text, node, role }):
-// the face marks each named piece under its store row, dts joins the
-// same segments as plain text.
+// the face marks each named piece under its store row (the MappingBuilder
+// mark protocol decides exact vs cover), dts joins the same segments as
+// plain text.
 
 import { isIdentifierName } from '../ident.js';
 import { tidyType, roleTypeText, splitTopLevel, renderParams, optionalReader } from './types.js';
@@ -920,13 +928,16 @@ export const routeArgType = (union, tv) => {
 };
 
 // The router's ambient type, shared by the class declare and the companion
-// interface. With a route union, Omit the two navigation members and re-add
+// interface. Plain `import('rip/app').Router` without a route union; with
+// one, the union-checked construction: Omit the two navigation members and re-add
 // them in METHOD syntax. Not a generic `Router<R>`: arrow-typed properties
 // check contravariantly under strictFunctionTypes, so `Router<Union>` and
 // `Router<string>` would be mutually unassignable. Not an intersection
 // either, which unions an overloaded parameter and loses the narrowing.
 // Method syntax stays bivariant, so the typed router passes wherever a
-// plain Router is expected.
+// plain Router is expected. The conditional keys off the ARGUMENT'S SYNTAX
+// (routeArgType): dynamic strings, external URLs and query/hash strings
+// built as values fall through to P and pass.
 export const routerAmbienceType = (info) => {
   if (!info.routesUnion) return `import('rip/app').Router`;
   const nav = (name) =>
@@ -996,7 +1007,9 @@ export const hookParamTypes = (name) =>
 
 // The lines shared by the face's companion interface and the .d.ts: every
 // member (typed or explicit-any, so a consumer's legal call never draws
-// TS2339), then the runtime API. Each line is { segs, node?, role? }.
+// TS2339), then the __Component API the runtime provides (mount returns
+// the instance; static mount mirrors it on the constructor type). Each line
+// is { segs, node?, role? }.
 // Behavior-projected computeds carry their member's name node because their
 // ReturnType<> projection is where a type-level cycle surfaces (TS2502 on
 // the container's `value`); unanchored, the diagnostic would cover-map

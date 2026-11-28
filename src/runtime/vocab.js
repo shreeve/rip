@@ -40,6 +40,8 @@ const UNCOUNTABLE = new Set(['equipment', 'information', 'rice', 'money', 'speci
 
 const IRREGULAR = new Map([['person', 'people'], ['man', 'men'], ['woman', 'women'], ['child', 'children'], ['tooth', 'teeth'], ['foot', 'feet'], ['mouse', 'mice']]);
 
+// Irregular plurals answer in lowercase whatever the input's case; an
+// uncountable word returns unchanged.
 function pluralize(word) {
   const lw = word.toLowerCase();
   if (UNCOUNTABLE.has(lw)) return word;
@@ -145,7 +147,8 @@ const RELATION_DIRECTIVES = ['belongsTo', 'hasOne', 'hasMany'];
 // Known keys only, in both brackets — a typo'd option baked silently
 // into every downstream schema is worse than a hard error.
 
-//   column: without it the column is the field name snake_cased.
+//   column: the column this field reads and writes; without it the
+//           column is the field name snake_cased.
 //   was:    the column-rename annotation the migration differ consumes
 const FIELD_ATTRS = { __proto__: null, column: 'literal', was: 'column' };
 
@@ -156,7 +159,8 @@ const FIELD_ATTRS = { __proto__: null, column: 'literal', was: 'column' };
 //               to one model carry their own columns; hasOne/hasMany/
 //               through derive from the OWNER.
 //   through:    the join model a @hasMany/@hasOne reads through.
-//   targetKey:  `through` only; without it, the join model's own
+//   targetKey:  the join model's column pointing at the TARGET.
+//               `through` only; without it, the join model's own
 //               @belongsTo says.
 const RELATION_ATTRS = {
   __proto__: null,

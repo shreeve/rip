@@ -75,7 +75,10 @@ const specAlias = (s) => (isNode(s) && s[0] === 'as' ? wordOf(s[3]) : wordOf(s))
 
 // ── declaration generation ───────────────────────────────────────────
 
-// The LOCAL names an import binds (an alias when renamed).
+// The LOCAL names an import binds: the default name, the namespace name, or
+// each specifier's local (its alias when renamed); a side-effect import binds
+// nothing. An import node's specifiers are its default or namespace binding,
+// its braced list, and the extra one after a default.
 const importSpecs = (node) => [node[2], node[3]].filter((s) => !isNone(s));
 const importBoundNames = (node) => {
   const names = [];
@@ -86,6 +89,9 @@ const importBoundNames = (node) => {
   return names;
 };
 
+// Returns the declaration text ('' when the program is not a `program` node
+// or declares nothing). Throws DtsError on a schema type-name collision or a
+// type body that does not classify, or a class extending an expression.
 export function emitDeclarations({ sexpr, stores, source }) {
   if (!isNode(sexpr) || sexpr[0] !== 'program') return '';
   const program = sexpr.slice(2);
@@ -582,8 +588,10 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // emission can erase every module indicator the source carried (the face
   // preserves import/export bytes). Without `export {}` a non-empty .d.ts is
   // a global script whose bindings collide across files in a consumer
-  // program (TS2451/TS2300; same-named interfaces MERGE silently). Every
-  // emitted element is a top-level declaration, so its first bytes decide.
+  // program (TS2451/TS2300; same-named interfaces MERGE silently). Unless
+  // some emitted declaration is itself an import/export line the marker is
+  // appended; an artifact with no declarations stays empty. Every emitted
+  // element is a top-level declaration, so its first bytes decide.
   if (lines.length > 0 && !lines.some((l) => /^(export|import)\s/.test(l))) {
     lines.push('export {};');
   }

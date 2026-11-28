@@ -1,11 +1,14 @@
-// The DuckDB substrate: the one way anything in Rip talks to DuckDB. It
-// owns everything from the socket up to `{ columns, data, rowCount }`
+// The DuckDB substrate: the one way anything in Rip talks to DuckDB. This
+// is its driver section: the HTTP wire to duckdb-harbor, the session
+// lifecycle, NDJSON reading, the typed error taxonomy and the temporal
+// codec. It owns everything from the socket up to `{ columns, data, rowCount }`
 // (decoded per column type, typed errors thrown): URL resolution, NDJSON
 // reading, error classification, timeouts, cancellation and the session
 // lifecycle. How a statement's text is built and what a row becomes
 // belong to the caller.
 //
-// `src/runtime/orm.js` and `packages/db/db.rip` both call it, so there is
+// `src/runtime/orm.js` (the `schema :model` runtime) and `packages/db/db.rip`
+// (the rip/db client, CLI and MCP server) both call it, so there is
 // one wire client, one default port, one cancellation story and one
 // decode seam across both tiers.
 //
@@ -20,7 +23,8 @@ const CANCEL_TIMEOUT_MS = 2_000;
 
 const processEnv = () => (typeof process !== 'undefined' && process.env) || {};
 
-// Trailing slashes are trimmed so `${url}/sql` never doubles.
+// Explicit url wins, then RIP_DB_URL, then the default. Trailing slashes
+// are trimmed so `${url}/sql` never doubles.
 function resolveUrl(url, env) {
   if (arguments.length < 2) env = processEnv();
   return String(url || (env || {}).RIP_DB_URL || DEFAULT_URL).replace(/\/+$/, '');
@@ -114,7 +118,8 @@ function fnv1a32(str) {
   return (h & 0xffffffffn).toString(16).padStart(8, '0');
 }
 
-// A not-yet-created file canonicalizes its parent and keeps its own name.
+// The canonical identity of a database path, as harbor spells it: symlinks
+// resolved and absolutized. A not-yet-created file canonicalizes its parent and keeps its own name.
 function canonicalDb(fs, p) {
   try { return fs.realpathSync(p); } catch { /* the file may not exist yet */ }
   const cut = p.lastIndexOf('/');
@@ -182,7 +187,8 @@ function resolveHarborName(name, env) {
   return { base: 'http://harbor', unix, shown: `harbor:${name} (unix://${unix})` };
 }
 
-// The one resolver every dialer uses.
+// The one resolver every dialer uses. For plain http(s) URLs this is
+// exactly resolveUrl + displayUrl.
 function resolveTarget(url, env) {
   if (arguments.length < 2) env = processEnv();
   const raw = String(url || (env || {}).RIP_DB_URL || DEFAULT_URL).trim();
@@ -261,8 +267,9 @@ function temporalKind(duckdbType) {
   }
 }
 
-// Anything that is not a genuine temporal value returns unchanged, so a
-// column's type stays stable. Sub-millisecond precision is not preserved.
+// Null, non-strings, non-ISO shapes and anything that fails to parse
+// return unchanged, so a column's type stays stable except for genuine
+// temporal values. Sub-millisecond precision is not preserved.
 function decodeTemporal(value, kind) {
   if (!kind || typeof value !== 'string' || !ISO_SHAPE.test(value)) return value;
   // Canonical ISO 8601 keeps parsing engine-independent.
@@ -304,8 +311,10 @@ function decodeJson(value, column = null, row = null) {
   }
 }
 
-// `null` for every type that arrives already shaped. A column harbor
-// labels `encoding: 'json'` is how a VARIANT crosses the wire.
+// `null` for every type that arrives already shaped (scalars, LIST,
+// STRUCT, DECIMAL's lossless string). A JSON column is JSON text; so is
+// any column harbor labels `encoding: 'json'`, which is how a VARIANT
+// crosses the wire.
 function cellKind(column) {
   const type = String(column?.duckdbType ?? column?.type ?? '').trim().toUpperCase();
   return type === 'JSON' || column?.encoding === 'json' ? 'json' : temporalKind(type);
@@ -470,7 +479,10 @@ function newQueryId() {
   return `rip-${_queryN.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-// A bare-string column becomes `{ name }` rather than spreading into
+// Harbor's success envelope → the public result shape. Each column is
+// normalized to `{ name, type }` (aliasing `duckdbType`) with harbor's
+// per-column extras preserved; a write with no result set arrives as
+// empty columns and data. A bare-string column becomes `{ name }` rather than spreading into
 // char indices. A cell that cannot decode throws with the statement
 // stamped on the error.
 function toColumn(c) {
@@ -526,7 +538,8 @@ function harborAdapter(opts = {}) {
   // Not `??`: `null` is the opt-out and must survive.
   const timeoutMs = opts.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : opts.timeoutMs;
 
-  // NDJSON is requested explicitly: harbor's one-document shape cannot
+  // NDJSON is requested explicitly, though the reader handles either
+  // shape: harbor's one-document shape cannot
   // be flushed as it is built, so it has a size ceiling and refuses past
   // it with a 406, and this adapter buffers the response anyway.
   // No Authorization, ever: harbor authenticates nobody (a unix socket's
@@ -593,8 +606,9 @@ function harborAdapter(opts = {}) {
           signal: ctrl.signal,
         }));
       } catch (cause) {
-        // All ConnectionError so a retry loop catches the family; `code`
-        // tells them apart.
+        // Our own timer fired (TIMEOUT), the caller's signal fired (ABORTED),
+        // or the transport failed. All ConnectionError so a retry loop
+        // catches the family; `code` tells them apart.
         let error;
         if (timedOut) {
           error = new ConnectionError(`db: harbor at ${shown} timed out after ${deadline}ms`);
@@ -649,6 +663,8 @@ function harborAdapter(opts = {}) {
         if (sql != null) error.sql = sql;
         error.httpStatus = response.status;
         if (data.harborCode != null) error.code ??= data.harborCode;
+        // Harbor sends Retry-After when the wait is knowable (a transaction
+        // pool with nothing free); honouring it beats inventing a backoff.
         // Absent is not zero: `Number(null)` is 0, and `retryAfterMs = 0`
         // would read as a server instruction that skips the client's own
         // backoff, so only a header that is present speaks.
@@ -676,7 +692,9 @@ function harborAdapter(opts = {}) {
     toResult(await request('POST', '/sql', params?.length ? { sql, params: encodeParams(params) } : { sql },
       sql, opts?.signal, opts?.timeoutMs), sql);
 
-  // `GET /catalog` (duckdb-harbor >= 0.9.0): a stable JSON contract that
+  // `GET /catalog` (duckdb-harbor >= 0.9.0): the deployed schema in one
+// call — tables with columns, primary keys, genuine CREATE INDEX indexes,
+// structural foreign keys and sequences — as a stable JSON contract that
   // never varies with the DuckDB version harbor links. A 404 gets its own
   // words: the deployment predates the endpoint, so the fix is an
   // upgrade, never a retry.

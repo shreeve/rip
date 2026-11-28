@@ -33,7 +33,8 @@ function applyInsertions(tokens, collect, mintId, opened) {
 // Implicit-block insertion (single-liner normalization). Minted tokens are
 // zero-width and anchored inside the construct (INDENT at the first real
 // body token, OUTDENT at the last real body token's end), with origin set
-// to the anchoring real token's id.
+// to the anchoring real token's id. Ids are the stable identity (indices are
+// never stored), so insertion invalidates nothing.
 //
 // Triggers:
 //   - an arrow not followed by INDENT wraps its single-line body
@@ -46,6 +47,9 @@ function applyInsertions(tokens, collect, mintId, opened) {
 // Wrapped bodies sit on a pending stack while the walk is inside them; an
 // inner body's end never passes an enclosing pending end, so pops are
 // innermost-first, the token order the tape needs at a shared boundary.
+// THEN introduces a one-line body only when it sits in an if/unless (or
+// when/catch/while/for/class) head. Anywhere else it is the loose `and`
+// operator and must reach the parser as THEN.
 const BODY_THEN_HEADS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'WHEN', 'CATCH', 'FOR', 'LOOP', 'CLASS']);
 
 function thenIntroducesBody(tokens, i) {

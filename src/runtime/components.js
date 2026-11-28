@@ -1,6 +1,59 @@
 // The component runtime: the class components compile onto, the
 // component stack, context, and the render-DSL helpers.
 //
+//   __Component               - the base class (props/mount/unmount; an
+//                               explicit `children:` prop rides the
+//                               constructor and a body projection lands
+//                               through _setChildren, built under the
+//                               instance; `__bind_x__` keys carry shared
+//                               containers for declared props, and
+//                               `static __extends` opens the rest seam:
+//                               undeclared props collect into the
+//                               reactive `rest` view and forward onto the
+//                               inherited element; `asChild: true` there
+//                               makes the projected element the
+//                               inherited element)
+//   __pushComponent(c)        - make c the current component; returns prev
+//   __popComponent(prev)      - restore the previous component
+//   setContext(key, value)    - provide a context value on the current
+//                               component (init-time only)
+//   getContext(Provider, key) - read a context value from the nearest
+//                               ancestor instance of Provider
+//   hasContext(Provider, key) - does such an ancestor answer the key?
+//   __gateBind(self, index)   - computed last-good app-data binding
+//                               (resolves the renderer's captured source
+//                               through __gateMetadata)
+//   __hmrRegistry             - id → { definition, instances }
+//   __hmrLookup(id)           - registry entry or undefined
+//   __hmrRegisterDefinition(c)- record/replace a component definition
+//   __hmrClassify(old, next)  - 'patch' | 'migrate' | 'remount'
+//   __hmrInitDiff(old, next)  - `:=` slots whose compiled initializer changed
+//   __hmrPreserveState(a, b)  - copy intersecting __hmrSig.state .value (a
+//                               slot whose initializer changed keeps the
+//                               new instance's value)
+//   __hmrPatch(inst, NewCtor) - prototype swap + _hmrRerender; changed
+//                               initializers re-run on the instance
+//   __hmrMigrateRemount(...)  - new instance + preserve (app remounts)
+//   __hmrSnapshotUi()         - focus/selection/scroll snapshot
+//   __hmrRestoreUi(snap)      - restore a snapshot
+//   __clsx(...args)           - flatten strings/arrays/objects to a class
+//                               string
+//   __lis(arr)                - longest increasing subsequence indices
+//   __reconcile(...)          - keyed-LIS list reconciliation over block
+//                               handles
+//   __transition(el, name, dir, done) - CSS enter/leave transition with
+//                               injected presets
+//   __handleComponentError(e, c) - walk the parent chain to the nearest
+//                               onError boundary; rethrow past the root
+//   __hostOf(inst, event)     - the inherited element a parent's
+//                               `@event:` listens on
+//   __mountChild(self, name, ...) / __setupChild(inst, node, name, block)
+//                             - a render site's child, create and setup
+//   __reportChildFailure(name, e) - the report for a child the construct
+//                               site contained (no boundary took its
+//                               error); prints and continues unless a host
+//                               swapped the reporter
+//
 // The block-handle contract (what __reconcile drives and render-factory
 // emission produces):
 //   c()                    - create the block's nodes, detached
@@ -11,6 +64,8 @@
 //                            ancestor is coming down whole)
 //   _first                 - the block's FIRST node: the anchor
 //                            __reconcile inserts and moves against
+//                            (phase 3a's insertion point, phase 4's
+//                            LIS move walk)
 //   _s                     - the static flag: a block with no
 //                            item-dependent parts; __reconcile skips
 //                            p() on it entirely
@@ -126,6 +181,7 @@ function __hmrClassify(oldCtor, newCtor) {
   return 'patch';
 }
 
+// Named-state migrate diff: kept / added / removed (orphaned) slots.
 function __hmrMigrateDiff(oldSig, newSig) {
   const prev = Array.isArray(oldSig?.state) ? oldSig.state : [];
   const next = Array.isArray(newSig?.state) ? newSig.state : [];
@@ -1132,6 +1188,8 @@ class __Component {
     if (rendererAuthorized) {
       __gateMetadata.set(this, mount);
       if (mount.parent) this._parent = mount.parent;
+      // Inject before `_init`: gated/route members read `@stash`,
+      // `@router`, `@params`, and `@query` during construction.
       if (mount.stash != null) this.stash = mount.stash;
       if (mount.router != null) {
         this.router = mount.router;
@@ -1156,12 +1214,16 @@ class __Component {
     if ('children' in props) this.children = props.children;
     if (this.constructor.__hmrId) this._hmrPropKeys = __hmrPropKeys(props);
     if (this.constructor.__extends != null) {
-      // Set BEFORE _init so member initializers and effects can read it.
+      // The reactive rest view: reads (`@rest.disabled`) track through
+      // `this.rest.value`; `_setRestProp` mutates and touches. Set
+      // BEFORE _init so member initializers and effects can read it.
       this._rest = rest ?? {};
       this.rest = __state(__restView(this._rest));
       this._asChild = __asChildOf(this.constructor, this._rest);
     }
-    // NON-nested: cross-component teardown is the _children cascade.
+    // NON-nested: cross-component teardown is the _children cascade. Alive
+    // from _init through unmount; every __effect created inside _init /
+    // _create / _setup / hooks registers its disposer here.
     this._frame = __ownerFrame({ nested: false });
     const prevC = __pushComponent(this);
     const prevO = __pushOwner(this._frame);

@@ -5,13 +5,15 @@
 // that module is absent.
 //
 // Delivery: this file is both the shared module toolchain paths import
-// and the body standalone output inlines once (IIFE-wrapped; the emitter
-// strips the export line below), so it is plain JavaScript: a runtime
-// cannot depend on its own injection.
+// (the emitter injects `import { __schema, SchemaError } from …` on the
+// loader path) and the body standalone output inlines once (IIFE-wrapped;
+// the emitter strips the export line below), so it is plain JavaScript: a
+// runtime cannot depend on its own injection.
 //
 // Sentinel: two standalone copies would not share the registry or
 // SchemaError identity, silently breaking propagation, so a second copy
-// rejects loudly.
+// rejects loudly. The shared module evaluates once per process (module
+// cache), so toolchain-path programs never trip it.
 
 import { isCanonicalName } from './vocab.js';
 
@@ -427,6 +429,7 @@ function fieldRecord(e) {
   };
 }
 
+// The entry points' pipeline options. Shared: nothing writes them.
 const PARSE = { materialize: true, materializeNested: true, derived: 'throw' };
 const SAFE = { materialize: true, materializeNested: true, derived: 'issue' };
 const OK = { materialize: false, materializeNested: false, derived: 'issue' };
@@ -1098,9 +1101,9 @@ class SchemaDef {
   // throw, which parse propagates raw and safe reports as an issue).
   // `materialize: false` stops root materialization after stage 9;
   // `materializeNested` controls the stage-10 graph walk. Stages 7–8
-  // run fused inside _validateFields: a nested value validates through the child's
-  // full pipeline exactly once, and that same run's normalized value
-  // writes back into the parent working value.
+  // run fused inside _validateFields: a nested value validates through
+  // the child's full pipeline exactly once, and that same run's normalized
+  // value writes back into the parent working value.
   _runSync(data, opts) {
     if (this.kind === 'union') {
       const r = this._unionResolve(data);
@@ -1142,7 +1145,8 @@ class SchemaDef {
     return this._finish(working, null, opts);
   }
 
-  // Answers the transform and coercion issues.
+  // Stages 3–6 on the working copy: transforms, coercions, defaults,
+  // dates. Answers the transform and coercion issues.
   _prepare(raw, working, failed) {
     const early = this._applyTransforms(raw, working);
     for (const issue of this._applyCoercions(working, failed)) early.push(issue);
@@ -1429,9 +1433,10 @@ class SchemaDef {
 }
 
 // ── JSON Schema export (draft 2020-12) ───────────────────────────────
-// Nested registry schemas become cycle-safe `$ref`s under `$defs`;
-// transforms and refinements export as `description` annotations, never
-// silently dropped.
+// Field types map per the reference table; nested registry schemas
+// become cycle-safe `$ref`s under `$defs`; enums map to `enum`, unions to
+// `oneOf` + a discriminator. Transforms and refinements export as
+// `description` annotations, never silently dropped.
 
 // Null-prototype: indexed by the user's field type name (see `types`).
 const JSON_TYPES = {

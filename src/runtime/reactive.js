@@ -29,7 +29,10 @@
 //                                  for async effect failures; returns
 //                                  the previous reporter
 //
-// Queued effects flush synchronously after a write, or once at the end of
+// Reading a state/computed inside an effect or a recomputing computed
+// subscribes it as a dependency; writing a state notifies subscribers
+// (computeds mark dirty and propagate; effects queue). Queued effects
+// flush synchronously after a write, or once at the end of
 // the enclosing __batch. The flush is owner-ordered: an effect never runs
 // before an effect whose owner frame encloses its own, so a render swap
 // disposes the block it owns before any binding inside it re-runs.
@@ -40,7 +43,9 @@
 // computed reached through another computed is marked CHECK rather than
 // DIRTY, and an effect reached only through computeds pull-checks them
 // before running; if no version moved there is no run, and the effect's
-// edges, cleanup and AbortSignal stay as the previous run left them.
+// edges, cleanup and AbortSignal stay as the previous run left them. A
+// state write reaching an effect or computed directly is always a change
+// (state already refuses same-value writes).
 // Identity is the rule: a computed that returns the same object after an
 // in-place mutation reports no change — return a new value to signal one.
 //
@@ -118,7 +123,9 @@ function __setEffectErrorReporter(reporter) {
   return prev;
 }
 
-// A write during the flush enqueues into the same queue and its nested
+// Flush all pending effects (after a state write, or at the end of a
+// batch). Disposed effects are skipped here as well as in run(), so a
+// known-dead effect is never even called. A write during the flush enqueues into the same queue and its nested
 // flush drains it shallowest-first, so an owner queued by the outer write
 // still runs before anything it owns. An effect that throws aborts the
 // flush: the exception propagates to the writer and the effects still
@@ -596,7 +603,8 @@ class Effect {
   }
 
   // Made on first read: a controller per run is the larger part of a
-  // small effect's cost and most effects never ask.
+  // small effect's cost and most effects never ask. Aborts on re-run /
+  // dispose; read after dispose, it arrives already aborted.
   get signal() {
     if (!this._controller && typeof AbortController !== 'undefined') {
       this._controller = new AbortController();
@@ -704,6 +712,8 @@ function __effect(fn) {
   return dispose;
 }
 
+// Defers the effect flush until fn returns (and while fn throws), then
+// answers fn's value. Nested calls join the outer batch.
 function __batch(fn) {
   if (__batching) return fn();
   __batching = true;

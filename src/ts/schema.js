@@ -1,12 +1,28 @@
 // The schema TYPE story, shared by declaration emission (src/ts/dts.js) and
 // the TS face (src/emit/face.js) so the two artifacts cannot drift.
 //
-// Renders the intrinsic type-level interfaces (the persistence tier only
-// where a :model exists), each schema's alias lines and binding type, and
-// the callable `this` types keyed by entry index: the instance for
-// method/computed/derived/hook, the query type for scope/defaultScope.
-// Ensure predicates and field transforms are honestly absent (the runtime
-// calls them unbound).
+// What renders:
+//   - the INTRINSIC declarations (SchemaIssue / SchemaSafeResult /
+//     ArraySchema / Schema / SchemaQuery / ModelSchema): type-level
+//     interfaces ONLY, per-file inline; the persistence tier
+//     (SchemaQuery/ModelSchema) emits only where a :model exists
+//   - per-schema alias lines and the binding's declared type:
+//       :enum   → bare literal-union type + validation const
+//       :mixin  → bare fields type only (no runtime value surface)
+//       :union  → constituent-union type + validation const
+//       :input  → bare name (Data split only where `!>` derived
+//                 exists) + Schema<Out, In> const
+//       :shape  → bare name (Data split only where behavior exists)
+//                 + Schema<Out, In> const
+//       :model  → NameData / NameCreate / bare Name instance type +
+//                 ModelSchema<Name, NameData, number, NameCreate>
+//                 const (& scope statics; NameQuery where scopes
+//                 exist)
+//   - the callable `this` types keyed by entry index: the instance type
+//     for method/computed/derived/hook (the runtime binds `this` to the
+//     instance), the query type for scope/defaultScope (the runtime
+//     applies them to a builder); ensure predicates and field
+//     transforms are honestly absent (the runtime calls them unbound)
 //
 // A field naming a schema declared in the module, or a binding the module
 // imports, renders that name; any other name renders `unknown`, never an
@@ -150,7 +166,10 @@ const VALIDATION_INTRINSICS = [
 // instantiable (src/runtime/schema.js: `parse` throws, `safe` always fails),
 // so the parse surface stays absent. The projection algebra stays:
 // `derive` refuses only `:union` and `:enum`, and a derivation from a mixin
-// is a plain, instantiable `:shape`. The second declaration MERGES into
+// is a plain, instantiable `:shape`, so pick/omit/partial/required/extend
+// answer here, each returning `Schema` over the projected shape. `Out` names
+// the shape the mixin contributes (the companion alias other schemas
+// intersect), not anything callable. The second declaration MERGES into
 // `Schema`, adding the mixin-argument overload of `extend` only where the
 // tier exists.
 const MIXIN_INTRINSICS = [
@@ -220,6 +239,10 @@ export const schemaIntrinsicLines = (withModel, withMixin = false) => [
 ];
 
 // ── collection ───────────────────────────────────────────────────────
+
+// The projection folder (buildSchemaTypeStory's derived bindings) lives with
+// the runtime's own algebra in src/schema.js, so the shape a derivation
+// TYPES is the shape the runtime BUILDS, computed once.
 
 // A schema node: ["schema", {}, ["schema-body", {}, descriptor, dsl]].
 const isSchemaNode = (x) =>
@@ -333,7 +356,7 @@ export function collectScopedSchemaDecls(programSexpr, hooks) {
 // How many times the module's top level BINDS each name with `=`. A
 // companion may only be stated for a name bound exactly once. Counted over
 // every `=` statement, not just foldable ones, so a name reassigned
-// something unprojectable is caught too.
+// something unprojectable is caught too. Returns a Map of name → count.
 export function collectAssignedNames(programSexpr) {
   const counts = new Map();
   for (const stmt of programStmts(programSexpr)) {
@@ -363,6 +386,8 @@ export function userTypeNamesOf(stmts) {
   return names;
 }
 
+// Map of name → { what, node } over the module's top-level statements; `what`
+// reads into the collision message and `node` positions it.
 export function collectUserTypeNames(programSexpr) {
   return userTypeNamesOf(programStmts(programSexpr));
 }
@@ -485,7 +510,8 @@ const modelCreateProps = (descriptor, known) => {
     // input may omit it; the runtime's `!` judges what it returned.
     const required = e.name === pkName ||
       (e.modifiers.includes('!') && e.constraints?.default === undefined && !e.transformTokens);
-    // A null default already puts null in the field's own type.
+    // An optional field takes null as absent, the way its column stores it;
+    // a null default already puts null in the field's own type.
     const nullable = e.name !== pkName && !e.modifiers.includes('!') && e.constraints?.default !== null;
     props.push(`${e.name}${required ? '' : '?'}: ${fieldType(e, known)}${nullable ? ' | null' : ''}`);
   }
@@ -516,14 +542,11 @@ const braced = (props) => (props.length ? `{ ${props.join('; ')} }` : '{}');
 
 // One schema's type story:
 //   aliasLines — the `type …` lines
-//   constType  — the declared type of the binding
+//   constType  — the declared type of the binding (every kind casts;
+//                :mixin's is MixinSchema: parse surface absent, projection
+//                algebra present)
 //   thisTypes  — entry index → the callable's `this` type
 //   typeNames  — every type name these lines bind (collision input)
-// Per kind: :enum and :union emit a bare union plus a validation const;
-// :mixin a bare fields type; :input and :shape a bare name (the Data split
-// only where `!>` derived or behavior exists) plus a Schema<Out, In> const;
-// :model NameData / NameCreate / Name plus ModelSchema (& scope statics,
-// NameQuery where scopes exist).
 export function schemaTypeStory(decl, byName, known, source = null) {
   const { name, descriptor } = decl;
   const kind = descriptor.kind;
@@ -535,8 +558,9 @@ export function schemaTypeStory(decl, byName, known, source = null) {
     const union = members.length
       ? members.map((v) => (typeof v === 'string' ? JSON.stringify(v) : String(v))).join(' | ')
       : 'never';
-    // A VALUED member's ok() also accepts the symbol name, which is outside
-    // the value union, so `data is` would lie.
+    // `ok` narrows (`data is`) only when every member materializes to its
+    // own name: a VALUED member's ok() also accepts the symbol name, which
+    // is outside the value union, so `data is` would lie.
     const bare = descriptor.entries.every((e) => e.tag !== 'enum-member' || e.value === undefined || e.value === e.name);
     return {
       aliasLines: [`type ${name} = ${union};`],
@@ -657,6 +681,8 @@ export function schemaTypeStory(decl, byName, known, source = null) {
     const pkEntry = isNaturalKey(descriptor)
       ? descriptor.entries.find((e) => e.tag === 'field' && e.name === primaryKeyName(descriptor))
       : null;
+    // `find(id)` takes whatever the key IS: the surrogate's number, or a
+    // natural key's own declared type.
     const idType = pkEntry ? fieldType(pkEntry, known) : 'number';
     let constType = `ModelSchema<${name}, ${dataName}, ${idType}, ${createName}${scopes.length ? `, ${queryName}` : ''}>`;
     if (scopes.length) {

@@ -17,9 +17,12 @@
 // positioned, read from the tree's NodeStore rows.
 //
 // Kinds: :input (default), :shape, :mixin, :enum, :union, :model. Every
-// persistence spelling (directives, relations, @scope, hooks, `{was:}`,
-// inline @unique, `on:`) is :model-only. The runtime (src/runtime/orm.js)
-// re-rejects at the root, since a descriptor is hand-buildable.
+// persistence spelling is :model-only: directives (@times, @softDelete,
+// relations, @unique/@index, @idStart, @tableWas), @scope/@defaultScope,
+// lifecycle hook binding, field attrs (`{was:}`), inline @unique, and the
+// `on:` declaration option (a per-schema adapter expression). The runtime
+// (src/runtime/orm.js) re-rejects at the root, since a descriptor is
+// hand-buildable.
 
 const VALID_KINDS = new Set(['input', 'shape', 'mixin', 'enum', 'union', 'model']);
 const KIND_DEFAULT = 'input';

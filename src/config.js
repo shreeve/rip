@@ -30,6 +30,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 
+// Reads the nearest `package.json#rip` block upward from `dir` and returns
+// { strict, noCheck, repl, lint, _configDir } with the defaults above for
+// anything absent or malformed; _configDir is the directory of the package.json found (null if none).
 export function readProjectConfig(dir) {
   const config = { strict: false, noCheck: [], repl: null, lint: null, _configDir: null };
   try {

@@ -22,6 +22,9 @@
 // leading indentation, no trailing blank/comment lines ($self
 // coverage). TERMINATOR carries the span of the newline character
 // that ended the previous logical line.
+//
+// Call parens: '(' directly after a callable token with no space becomes
+// CALL_START, and its paired closer becomes CALL_END.
 
 import { SourceFile } from './source.js';
 import { SCHEMA_SCAN, SCHEMA_PRAGMA_KEYS, finishSchemas, explainSchemaReject } from './schema.js';
@@ -247,6 +250,7 @@ const KEYWORDS = {
   try: 'TRY', catch: 'CATCH', finally: 'FINALLY', throw: 'THROW', loop: 'LOOP',
   then: 'THEN', when: 'WHEN', class: 'CLASS', extends: 'EXTENDS', super: 'SUPER',
   await: 'AWAIT', yield: 'YIELD',
+  // `do` is the immediate invocation of the function literal that follows.
   do: 'DO',
   // `component` and `render` are keywords everywhere (property/key
   // positions capture first, so `x.render` and `render: 1` stay legal);
@@ -343,7 +347,8 @@ const OPS2 = {
 
 // Token kinds that leave the line UNFINISHED at a newline: the next line
 // continues the same logical line (no TERMINATOR, no indent change).
-// Deliberately excludes '=': it continues through the grammar's dedicated
+// '??' continues like its operator family ('&&'/'||'): a multi-line nullish
+// chain is one logical line. Deliberately excludes '=': it continues through the grammar's dedicated
 // `= TERMINATOR` / `= INDENT` rules instead.
 const UNFINISHED = new Set([
   '.', '?.', 'UNARY', 'DO', 'MATH', 'UNARY_MATH', '+', '-', '**', 'SHIFT',
@@ -447,7 +452,8 @@ function closesDefParams(tokens, end) {
 const SYMBOL_SUFFIX_BOUNDARY = /[\s,)\]};:]/;
 const DIGIT = /[0-9]/;
 
-// Leading-dot floats (`.5`) are numbers: the scanner dispatches on a digit
+// Binary/octal/hex with optional BigInt suffix; decimal integers and floats
+// with `_` separators and exponents. Leading-dot floats (`.5`) are numbers: the scanner dispatches on a digit
 // OR a '.' directly followed by one, claiming the number before the member
 // operator or range dots (`1..5` stays NUMBER '..' NUMBER).
 const NUMBER_RE = /^0b[01](?:_?[01])*n?|^0o[0-7](?:_?[0-7])*n?|^0x[\da-f](?:_?[\da-f])*n?|^\d+(?:_\d+)*n|^(?:\d+(?:_\d+)*)?\.?\d+(?:_\d+)*(?:e[+-]?\d+(?:_\d+)*)?/i;
@@ -497,6 +503,12 @@ const schemaPragmaAt = (text, at) => {
   return { key: run.value, length: j + 1 - at };
 };
 
+// Scans `text` and runs every tape pass (see the post-scan pipeline). Returns
+// { tokens, trivia, source, lexDiagnostics, payloads, data,
+// islandLineKeywords, implicitOpeners, nextId }. A rejection throws a
+// positioned error; with `tolerant` it is recorded in lexDiagnostics (same
+// {message, start, end} shape as the parser's) and an open bracket or block
+// at end of input is closed with synthesized tokens.
 export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) {
   // Re-read per call so a COUNT-ratio gate measures exactly one run.
   syncCounterFlag();
@@ -940,9 +952,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     });
   };
 
+  // Strips the baseline indentation after every newline and drops a leading
+  // newline and the trailing newline-plus-whitespace before the closer.
   // Content MAY start on the opener's own line; that first line carries no
   // indentation to strip. Line endings normalize to '\n' in the VALUE only;
-  // spans stay raw-source offsets.
+  // spans stay raw-source offsets. Single-line heredocs pass through.
   const heredocProcess = (content, delim) => {
     if (delim.length === 1) return content;
     content = content.replace(/\r\n?/g, '\n');
@@ -950,7 +964,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return stripHeredoc([content], content.slice(content.lastIndexOf('\n') + 1))[0];
   };
 
-  // Ends at the closing delimiter or at an unescaped `#{`; the main loop
+  // Ends at the closing delimiter (final chunk: STRING or STRING_END) or at
+  // an unescaped `#{`; the main loop
   // tokenizes the interpolation, and its matching `}` resumes the next
   // chunk via the bracket stack.
   const scanDoubleChunk = (ctx) => {
@@ -1006,7 +1021,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     pos = hash + 2;
   };
 
-  // minIndent reads the concatenated chunk text (the shallowest-line rule
+  // Post-process a completed interpolated heredoc: strip the baseline
+  // indentation from every chunk VALUE (spans stay raw), drop the leading
+  // newline from the first chunk and the trailing newline-plus-whitespace
+  // from the last. minIndent reads the concatenated chunk text (the shallowest-line rule
   // spans interpolation seams); the closer column reads the SOURCE line
   // before the closer, so an interpolation there makes the closer inline
   // even when the chunk's own text is whitespace.
@@ -2994,6 +3012,9 @@ export function tagPostfixConditionals(tokens) {
 // parenthesis that holds it.
 const DO_HEADS = new Set(['->', '=>', 'PARAM_START', '(']);
 const DO_TAILS = new Set(['CALL_START', 'INDEX_START', 'ES6_OPTIONAL_CALL', 'ES6_OPTIONAL_INDEX', '.', '?.', '?', 'TEMPLATE_TAG', 'PICK_START', 'OPTPICK_START', 'DAMMIT', 'MAYBE_DAMMIT']);
+// Final layout pass over a finished tape (and each island's tokens): inserts
+// the implied commas (ARROW_COMMA_AFTER) in one merge, retags render
+// children arrows to CHILDREN, and rejects the `do (…)` tails above via `fail`.
 export function finishLayout(tokens, fail) {
   // Per nesting depth: unclaimed postfix conditionals, and whether the
   // statement already holds a loose operator.

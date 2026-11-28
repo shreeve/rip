@@ -32,7 +32,9 @@ export function isCustomElementName(value) {
 // Every identifier-shaped run in a text, for consumers that mint scaffold
 // names against everything a source spells. String.match with /g resets
 // lastIndex itself, so the shared regex stays stateless across calls;
-// IDENT_RE has no flags so `exec` carries no state either.
+// IDENT_RE (no flags) finds the first run with no `exec` state;
+// IDENT_SOURCE composes the run into larger patterns; identifierMatches
+// yields every run with its index.
 export const IDENT_SOURCE = `${IDENT_START.source}${IDENT_PART.source}*`;
 export const IDENT_RE = new RegExp(IDENT_SOURCE);
 const IDENT_RUN_RE = new RegExp(IDENT_SOURCE, 'g');

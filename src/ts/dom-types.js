@@ -20,7 +20,8 @@
 //   - `style`: lib.dom's CSSStyleProperties less the live object's members,
 //     values raw: the runtime appends no unit, so a number passes only on
 //     unitless properties and as 0.
-//   - `data-*`/`aria-*`: template keys, any suffix legal by design.
+//   - `data-*`/`aria-*`: template keys, `string | number | boolean`; any
+//     suffix is legal by design, so a misspelled `aria-labl` passes.
 //
 // An attribute has ONE spelling, as src/dom.js stores it (HTML lowercase,
 // SVG verbatim). The camelCase DOM property (CAMEL) only locates the VALUE
@@ -86,8 +87,9 @@ export const UNITLESS = [
   'webkitLineClamp',
 ];
 const unitlessUnion = UNITLESS.map((name) => `'${name}'`).join(' | ');
-// CSSStyleDeclarationBase holds the live object's own members (cssText and
-// kin). The face names the alias (shown as `CSSProperties`); the declaration
+// An inline style as an object: lib.dom's CSSStyleProperties less
+// CSSStyleDeclarationBase (the live object's own members, cssText and kin),
+// camelCased, plus `--custom` keys. The face names the alias (shown as `CSSProperties`); the declaration
 // road spells the same type inline.
 const cssPropertiesBody = (unitless) =>
   `{ [K in Exclude<keyof CSSStyleProperties, keyof CSSStyleDeclarationBase>]?: K extends ${unitless} ? string | number : string | 0 } & { [k: \`--\${string}\`]: string | number }`;
@@ -113,6 +115,7 @@ export const elSurfaceName = (tag, svg) => `__RipEl_${svg ? 'svg_' : ''}${tag}`;
 export const hostText = (tag, svg) =>
   `${svg ? 'SVGElementTagNameMap' : 'HTMLElementTagNameMap'}['${tag}']`;
 
+// A tag is surfaceable only when it is a string in the namespace's tag set.
 export const surfaceableTag = (tag, svg) =>
   typeof tag === 'string' && (svg ? SVG_TAGS.has(tag) : HTML_TAGS.has(tag));
 
