@@ -540,8 +540,8 @@ function renderSpreadError(cx, spread, component = null) {
 //                which shadows every reading below
 //   'reactive'   a reactive name or reactive member: live text
 //   'member'     a plain member: text
-//   'component'  a component name (a render line spells one as a call,
-//                so only a parenthesized branch's value meets it here)
+//   'component'  a component name: it mounts (a render line spells one
+//                as a call, so only a parenthesized word meets it here)
 //   'value'      any other value binding: text, even one spelled like
 //                a tag or `slot` — a name the program binds means its
 //                value
@@ -584,7 +584,7 @@ const MARKUP_READINGS = new Set(['slot', 'component', 'tag']);
 // Emission by reading: literal/local/loop -> static text; loop-reactive
 // and reactive -> live text; member -> static text, stringified; value ->
 // static text; slot -> the received children; tag -> an element;
-// unbound -> rejects; component -> unreachable (throws).
+// unbound -> rejects; component -> mounts it.
 // An unbound word reaches here only where no element owns the line (a
 // render root, a block's root), so no attribute can take it.
 function renderWord(cx, leaf, word, reading) {
@@ -593,6 +593,9 @@ function renderWord(cx, leaf, word, reading) {
       return null;
     case 'literal':
       if (word === 'this') throw wordError(cx, leaf, 'emitter: `this` is the component, not text — render a member with `= @name`');
+      // `true`/`false` are their spelling as text: a string literal,
+      // which the face's createTextNode(string) accepts.
+      if (word === 'true' || word === 'false') return renderStaticText(cx, null, () => emitQuotedWord(cx, leaf, word));
       return renderStaticText(cx, null, () => (/^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf)));
     case 'local': case 'loop':
       return renderStaticText(cx, null, () => emitLeaf(cx, leaf, word));
@@ -604,6 +607,8 @@ function renderWord(cx, leaf, word, reading) {
       return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, leaf)));
     case 'value':
       return renderStaticText(cx, null, () => expr(cx, leaf));
+    case 'component':
+      return renderChildComponent(cx, leaf, word, []);
     case 'slot':
       return renderSlot(cx, leaf, []);
     case 'tag': {
@@ -613,14 +618,15 @@ function renderWord(cx, leaf, word, reading) {
     case 'unbound':
       throw unboundWordError(cx, leaf, word);
   }
-  // 'component': a render line spells a component name as a call.
-  throw new Error(`emitter: no render word reads as '${reading}'`);
 }
 
-// An unbound word reads nothing, as markup or as a value.
-function unboundWordError(cx, leaf, word) {
-  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows exactly ` +
-    `the elements TypeScript's DOM types know; write \`"${word}"\` for the text, or \`= ${word}\` to read a global`);
+// An unbound word reads nothing, as markup or as a value. `inValue`:
+// the word is a parenthesized value's branch, where `= expr` is no
+// form and a global reads through `globalThis`.
+function unboundWordError(cx, leaf, word, inValue = false) {
+  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` +
+    `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` +
+    `\`${inValue ? 'globalThis.' : '= '}${word}\` to read a global`);
 }
 
 // A rejection at a render word: positioned at the word's own NodeStore
@@ -649,7 +655,7 @@ function renderNode(cx, sexpr, probe = false) {
   if (word !== undefined) {
     const reading = wordReading(cx, word, sexpr);
     if (probe) {
-      if (reading === 'unbound') throw unboundWordError(cx, sexpr, word);
+      if (reading === 'unbound') throw unboundWordError(cx, sexpr, word, true);
       return MARKUP_READINGS.has(reading);
     }
     return renderWord(cx, sexpr, word, reading);
