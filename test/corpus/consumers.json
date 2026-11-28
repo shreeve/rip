@@ -16599,6 +16599,14 @@
   "js": "9oow0fcoldq5",
   "ts": "2f5v4m3l967c"
  },
+ "row schema.rip › test a nested model with an errors scope validates as a schema": {
+  "js": "1x3gnvjjxxm5t",
+  "ts": "2on9vhodlg5pw"
+ },
+ "row schema.rip › test an ensure result whose then getter throws fails the ensure, sync or async": {
+  "js": "rnslx182i77l",
+  "ts": "1zoro7wtc47ji"
+ },
  "row schema.rip › test forward reference to a later schema resolves": {
   "js": "2yqb3sek33lu9",
   "ts": "2czh2snc7a1ol"

@@ -24899,6 +24899,18 @@
   "tolerant": "1pbfocm1a2k0h",
   "complete": "6j7t1thlgyju"
  },
+ "row schema.rip › test a nested model with an errors scope validates as a schema": {
+  "tokens": "1z340gc80j5o0",
+  "tree": "czw7trdgacpv",
+  "tolerant": "23xlbfaq5s90h",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › test an ensure result whose then getter throws fails the ensure, sync or async": {
+  "tokens": "39ts5x0neheu3",
+  "tree": "d93lytrdqujf",
+  "tolerant": "d4112d3h4qz2",
+  "complete": "6j7t1thlgyju"
+ },
  "row schema.rip › test forward reference to a later schema resolves": {
   "tokens": "1l2km0iah5qet",
   "tree": "2xdbele76x6ff",
