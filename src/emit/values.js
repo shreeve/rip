@@ -485,7 +485,6 @@ export class ValueMethods {
     else this.intoWrite(into, `${acc};`);
   }
 
-  // A loop collects each iteration's tail.
   collectLoop(node, ind, acc) {
     if (isComprehensionNode(node)) {
       this.mark(node, '$self', () => this.comprehensionLoop(node, ind, null, acc));
