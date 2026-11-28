@@ -34,7 +34,7 @@ import { array, heregex, mapLiteral, negativeLiteralKey, object, range, spread, 
 import { classExpr, classStatement } from './classes.js';
 import { func } from './functions.js';
 
-// What a sub-emitter (a schema callable body) shares with its parent: the
+// What a sub-context (a schema callable body) shares with its parent: the
 // one temp allocator per module (both emit into the same output module,
 // so chain temps draw from one name pool); the minted runtime aliases,
 // which a callable body must spell rather than the public helper names a
@@ -279,7 +279,7 @@ export class Context {
     // keys each allocation on the chain's middle operand; `used` holds
     // every identifier the module's trees spell (filled by emit() before
     // any allocation) so fresh names never collide; `n` is the monotonic
-    // allocation cursor. Shared with sub-emitters (schema callable bodies).
+    // allocation cursor. Shared with sub-contexts (schema callable bodies).
     this.temps = { used: new Set(), n: 0, byNode: new WeakMap() };
     // Live-range reservations (liveTemp), innermost last: each entry is
     // [set, name] — the used set the name joined and the name itself —
@@ -298,7 +298,7 @@ export class Context {
     // it (`r: number` … `r = 5` → `let r: number = 5;` in the TS face):
     // applyDeclareInPlace decides, assign() reads. Per emission, since a
     // REPL entry declares differently from a file; shared with
-    // sub-emitters.
+    // sub-contexts.
     this.declaresInPlace = new WeakSet();
     this.inlineOwners = new WeakMap();
     // The declare-in-place writes that may declare bare ahead of a
@@ -470,10 +470,10 @@ export function positionedErrorAt(start, end, message) {
 // real source span.
 export function positionedErrorInMark(cx, node, message, ...fallbacks) {
   const err = positionedError(cx, node, message, ...fallbacks);
-  const mark = cx.b.currentMark;
-  if (typeof err.start !== 'number' && mark) {
-    err.start = mark.sourceStart;
-    err.end = mark.sourceEnd;
+  const activeMark = cx.b.currentMark;
+  if (typeof err.start !== 'number' && activeMark) {
+    err.start = activeMark.sourceStart;
+    err.end = activeMark.sourceEnd;
   }
   return err;
 }
@@ -961,17 +961,17 @@ export const STATEMENT_FORMS = {
   'export-from': (cx, node, ind) => (exportStatement(cx, node, ind), true),
 };
 
-// THE construction seam for nested emitters (schema callable
-// bodies). Everything the parent threads into a sub-emitter goes
+// THE construction seam for nested contexts (schema callable
+// bodies). Everything the parent threads into a sub-context goes
 // through here: the stores (a body's nodes are the parse's own, with
 // the semanticKinds the kind-checked paths dispatch on), the enclosing
 // scope chain, and the reactive frames — a body reading or writing
 // an outer reactive name unwraps to `n.value` exactly like any
 // other function body; its params shadow like any other params.
-// The sub-emitter's builder has no source, so a body maps nowhere:
+// The sub-context's builder has no source, so a body maps nowhere:
 // the schema node's cover rows are the construct's mapping story.
 // Runtime delivery needs NO reporting seam: emit() walks every code
-// site's statements before any code emits, so the sub-emitter's
+// site's statements before any code emits, so the sub-context's
 // output can reference only runtimes the parent already delivered.
 // A new parent↔sub concern belongs in this function, not at a call site.
 export function subEmitter(cx) {
@@ -1481,9 +1481,9 @@ function exprCore(cx, node) {
   const word = wordOf(node);
   if (word !== undefined) return leafExpr(cx, node, word);
   if (!Array.isArray(node)) return cx.b.emit(node);
-  const head = node[0];
+  const form = node[0];
   const n = node.length;
-  switch (head) {
+  switch (form) {
     case 'call': if (isCall(node)) return call(cx, node); break;
     case 'str': return strTemplate(cx, node);
     case 'tagged-template': if (n === 4) return taggedTemplate(cx, node); break;
@@ -1550,7 +1550,7 @@ function exprCore(cx, node) {
     // reject.
     case 'state': case 'computed':
       if (isReactiveDecl(cx, node)) {
-        const op = head === 'state' ? ':=' : '~=';
+        const op = form === 'state' ? ':=' : '~=';
         throw positionedError(cx, node, `emitter: a reactive declaration ('${wordOf(node[2]) ?? '…'} ${op} …') is a statement — it lowers to a const declaration, which has no expression form`);
       }
       break;
@@ -1622,13 +1622,13 @@ function exprCore(cx, node) {
       });
       return;
     case 'def': case 'return': case 'program':
-      throw positionedError(cx, node, `emitter: '${head}' is not supported in expression position`);
+      throw positionedError(cx, node, `emitter: '${form}' is not supported in expression position`);
     // Erased type statements never emit as expressions — every
     // statement list filters them (liveStmts). Reaching here means a
     // list was missed; failing loudly beats emitting a silent call of
     // the node head.
     case 'type-decl': case 'typed-var':
-      if (head === 'type-decl' || n === 4) throw positionedError(cx, node, 'emitter: an erased type statement reached expression position — a statement list missed its filter');
+      if (form === 'type-decl' || n === 4) throw positionedError(cx, node, 'emitter: an erased type statement reached expression position — a statement list missed its filter');
       break;
     // The grammar takes a children block as any call's argument; only
     // an element's or a component's call has a reading for it.
@@ -1636,11 +1636,11 @@ function exprCore(cx, node) {
       if (n === 3) throw positionedError(cx, node, 'emitter: a children block has no reading in a value — only an element or a component heading a template line takes one');
       break;
     default:
-      if (isAssignHead(head) && n === 4) return assignExpr(cx, node);
-      if (BINOPS.has(head) && n === 4) return binary(cx, node);
+      if (isAssignHead(form) && n === 4) return assignExpr(cx, node);
+      if (BINOPS.has(form) && n === 4) return binary(cx, node);
       if (isUnary(node)) return unary(cx, node);
   }
-  throw positionedError(cx, node, `emitter: no expression emission for a '${typeof head === 'string' ? head : typeof head}' node`);
+  throw positionedError(cx, node, `emitter: no expression emission for a '${typeof form === 'string' ? form : typeof form}' node`);
 }
 
 // An assignment in value position. A slice target reaches here only

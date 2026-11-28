@@ -10,8 +10,9 @@
 //
 // The shared lowerings reach this file through the face seam alone: the
 // hooks (src/emit/hooks.js), whose members TsFace overrides. A TsFace is
-// per compile and keeps the face's own state; every member takes the
-// compile's context first, like every shared lowering. The class lays out
+// per compile and keeps the face's own state; a member that reads the
+// compile takes its context first, like every shared lowering, and the
+// few that read only their arguments do not. The class lays out
 // in hooks.js's sections, every hook override first, then the face-only
 // members each section's overrides call. The browser build, which emits
 // JS alone, replaces this module with one whose TsFace is null.

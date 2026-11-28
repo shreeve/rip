@@ -135,7 +135,7 @@ export function object(cx, node) {
     }
   }
   // Capture the statement indent ONCE: emitting an earlier pair's
-  // method body mutates this.ind.
+  // method body mutates cx.ind.
   const objInd = cx.ind;
   // The pair join: `, ` until the first method; the method and every
   // pair after it start their own line (`,\n`, no indent).

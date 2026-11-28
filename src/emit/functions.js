@@ -227,7 +227,7 @@ function emitFunc(cx, node) {
   }));
   cx.scopes.pop();
   cx.rframes.pop();
-  // Body statements moved this.ind; a sibling expression after this
+  // Body statements moved cx.ind; a sibling expression after this
   // function must not inherit the deeper level.
   cx.ind = ind;
 }
