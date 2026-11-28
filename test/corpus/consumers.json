@@ -16595,6 +16595,10 @@
   "js": "2jmx1q36ej1kj",
   "ts": "1fpociqhc9dri"
  },
+ "row schema.rip › test a field that fails its type check reports no constraint issue, sync or async": {
+  "js": "9oow0fcoldq5",
+  "ts": "2f5v4m3l967c"
+ },
  "row schema.rip › test forward reference to a later schema resolves": {
   "js": "2yqb3sek33lu9",
   "ts": "2czh2snc7a1ol"

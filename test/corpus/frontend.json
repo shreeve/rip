@@ -24893,6 +24893,12 @@
   "tolerant": "32q7w6hf71yan",
   "complete": "6j7t1thlgyju"
  },
+ "row schema.rip › test a field that fails its type check reports no constraint issue, sync or async": {
+  "tokens": "2o98tz2qi22hd",
+  "tree": "24e53lr5iv2d9",
+  "tolerant": "1pbfocm1a2k0h",
+  "complete": "6j7t1thlgyju"
+ },
  "row schema.rip › test forward reference to a later schema resolves": {
   "tokens": "1l2km0iah5qet",
   "tree": "2xdbele76x6ff",
