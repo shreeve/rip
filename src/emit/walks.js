@@ -1,9 +1,10 @@
 // Whole-tree walks the lowerings share: which names a subtree references
 // and which it binds.
 
+import { isIdentifierName } from '../ident.js';
 import { isPlainCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { ASSIGNS, isHtmlTag } from './helpers.js';
-import { isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop, isPostfixTypeIn } from './tree.js';
+import { childStart, isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop, isPostfixTypeIn } from './tree.js';
 
 // Does the tree REFERENCE any of `names` as a free identifier?
 // Identifier references are words in VALUE position; the walk skips
@@ -123,3 +124,32 @@ export const referencesNames = (sexpr, names, stores) => {
   };
   return walk(sexpr);
 };
+
+// Every bare word a subtree spells that could be an IDENTIFIER
+// reference — liberal (a false hit only moves a minted scaffold
+// name to its next candidate, never changes meaning), except the
+// pure NAME positions that can never reference: plain pair KEYS and
+// member PROPERTY slots (always behind a dot — skipping them keeps
+// the scaffold bytes stable when an attribute or property spells
+// `show`/`anchor`). The reserved-name mechanism: emitted SCAFFOLD
+// names (`ctx`, `__fr`, `__o`, the p() re-bind params, the swap's
+// consts, a listener's event param) must never capture a name the
+// user's code references — fixed names would silently collide.
+export function collectLeafNames(x, set) {
+  const word = wordOf(x);
+  if (word !== undefined) {
+    if (isIdentifierName(word)) set.add(word);
+    return;
+  }
+  const start = childStart(x);
+  if (start < 0) return;
+  if (isNode(x) && x[0] === ':' && x.length === 4 && wordOf(x[2]) !== undefined) {
+    collectLeafNames(x[3], set);
+    return;
+  }
+  if (isNode(x) && (x[0] === '.' || x[0] === '?.') && x.length === 4 && wordOf(x[3]) !== undefined) {
+    collectLeafNames(x[2], set);
+    return;
+  }
+  for (let i = start; i < x.length; i++) collectLeafNames(x[i], set);
+}

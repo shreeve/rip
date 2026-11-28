@@ -27,7 +27,7 @@ import { restAliasName, restOfComponentText, restViewOfComponentText, memberDecl
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { PATTERN_LITERALS, typeIdentifierTokens } from './helpers.js';
 import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isPostfixTypeIn, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField, isBlock, isObjectShape } from './tree.js';
-import { referencesNames } from './walks.js';
+import { collectLeafNames, referencesNames } from './walks.js';
 import { bareSpecifier } from './runtimes.js';
 import { SCHEMA_BODY_KINDS, schemaBodyReference } from './schema.js';
 import { bindTarget, unquoteKey, renderTagOf, rehomeDirectives, renderExpr, withRecordContext } from './render.js';
@@ -35,9 +35,9 @@ import { annotationText, capturedExprText, chainHeadSlot, containsAwait, contain
 import { JsFace } from './hooks.js';
 import { binderOf, computedBody, frameOwning, importSpecOf, isComputedName, isReactiveName, isRenderLoopName, noteLoopVarRead } from './reactive.js';
 import { hoistName, inScope } from './scope.js';
+import { mintName } from './names.js';
 import { emitImportAttributes, emitImportClause, emitModuleSource, emitSpecifiers, importSpecs, specifierLocal } from './modules.js';
 import { emitMemberValue, gateChain, gateSource, isComponentDecl } from './components.js';
-import { collectLeafNames, mintName } from './render-dynamic.js';
 import { isPrivateMember } from './classes.js';
 import { emitParam } from './functions.js';
 

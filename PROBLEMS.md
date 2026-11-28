@@ -185,7 +185,7 @@ duplicate name in one pattern rejects.
 emits no `touch`, so dependents (`count ~= todos.filter …`) and sibling
 text never update. `<=> user.name` does call `touch` (docs/TYPES.md
 says a bind into a chain calls it). Cause: `bindRootTouch`
-(src/emit/render-dynamic.js) returns null for loop variables. The rejection
+(src/emit/render.js) returns null for loop variables. The rejection
 for `input value <=> s` (a bare loop variable) recommends binding "a
 chain into row data" — this broken path.
 
