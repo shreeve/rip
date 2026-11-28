@@ -34,7 +34,9 @@ export const RUNTIME_TABLE = locateRuntimes(RUNTIME_DIR);
 const RUNTIME_EXPORT_LINE = /^export \{([^}]*)\};\s*$/gm;
 const SIBLING_IMPORT_LINE = /^import \{[^}]*\} from '\.\/[a-z-]+\.js';\s*$/gm;
 
-// Inline-mode body text, lazily read and cached per runtime.
+// Inline-mode body text, lazily read and cached per runtime: the module
+// source minus its export line and sibling imports. Takes a RUNTIME_TABLE
+// row; throws when a top-level import/export survives the strips.
 const runtimeBodies = new Map();
 export const runtimeText = (rt) => {
   if (!runtimeBodies.has(rt.key)) {
@@ -57,6 +59,7 @@ export const runtimeText = (rt) => {
   return runtimeBodies.get(rt.key);
 };
 
+// Test seam: the table as the emitter reads it.
 export const _runtimeTable = () => RUNTIME_TABLE;
 // The names a runtime module exports, read off its export line.
 export const _runtimeExports = (rt) => [...readFileSync(rt.url, 'utf8').matchAll(RUNTIME_EXPORT_LINE)]

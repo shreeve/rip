@@ -29,6 +29,8 @@ import { childStart, isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceL
 // loop variable or member shadows is that component's own name, and
 // any other is the element. Every other function-scope binding
 // suppresses nothing: a reference under one still counts.
+// Returns a boolean; `names` is a Set of words, `stores` the NodeStore
+// that answers semanticKindIn / isPostfixTypeIn.
 export const referencesNames = (sexpr, names, stores) => {
   if (names.size === 0) return false;
   // The names a parameter list binds: a bare name, the target of a

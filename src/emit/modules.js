@@ -249,6 +249,13 @@ function replImportStatement(cx, node) {
   cx.b.emit(';\n');
 }
 
+// The export heads, by node[0]:
+//   export-all     `export * [as ns] from 'm';`   (alias recorded in cx.namespaceExports)
+//   export-from    `export { … } from 'm';`       (or erased when type-only)
+//   export-default `export default <spec>;`
+//   export         a specifier list or a declaration (exportDeclaration)
+// Rejects positioned in script and REPL modes, and anywhere but the top
+// level (`ind` > 0 or under a postfix guard).
 export function exportStatement(cx, node, ind) {
   if (cx.options.script) {
     throw positionedError(cx, node, 'emitter: exports are not available in a script tag — drop the export keyword; script sources share one scope');
@@ -319,7 +326,8 @@ export function exportStatement(cx, node, ind) {
   });
 }
 
-// `export` over a specifier list or a declaration.
+// `export` over a specifier list or a declaration: by spec head, a
+// class, def, `:=`, `=!`, `~>` or a plain/void `=` (exportAssign).
 function exportDeclaration(cx, node, ind) {
   const spec = node[2];
   if (isList(spec) && spec.length === 0) {

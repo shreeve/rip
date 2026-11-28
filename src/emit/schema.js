@@ -250,6 +250,8 @@ export function schemaExpr(cx, node) {
   cx.schemaPinNode = null;
 }
 
+// The failure sink paramsOf takes: throws `schema: <message>`, with the
+// token offset on `err.start`.
 function schemaFail(message, at) {
   const err = new Error(`schema: ${message}`);
   err.start = at;
@@ -281,6 +283,8 @@ function schemaBodies(cx, descriptor, dsl) {
   });
 }
 
+// The parameter list a code site's function takes: none for the `on:`
+// adapter, `it` for a field, else the entry's own declared parameters.
 function schemaBodyParams(cx, entry) {
   if (entry.tag === 'adapter') return [];
   if (entry.tag === 'field') return [{ name: 'it', type: null }];

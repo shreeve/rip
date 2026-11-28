@@ -55,6 +55,8 @@ export class Builder {
     return this;
   }
 
+  // beginMark/endMark push and pop one open frame; mark() pairs them
+  // around `fn`.
   beginMark(nodeId, role) {
     this.frames.push(nodeId, role);
   }
@@ -70,7 +72,8 @@ export class Builder {
   }
 
   // A mark whose source span the caller supplies, for the roles the
-  // RoleStore does not hold (CALLER_SPAN_ROLES).
+  // RoleStore does not hold (CALLER_SPAN_ROLES); any other role throws
+  // (spanRole). This base ignores the span; MappingBuilder records it.
   markSpan(nodeId, role, sourceStart, sourceEnd, fn) {
     spanRole(role);
     this.beginMark(nodeId, role);
@@ -85,6 +88,9 @@ export class Builder {
     this.emit(text);
   }
 
+  // Run `fn`; what it emits is TS-face-only text, recorded as one
+  // [start, end) region in tsRegions (nested calls merge into the
+  // outermost region).
   tsOnly(fn) {
     const start = this.length;
     this.tsDepth++;
@@ -93,6 +99,8 @@ export class Builder {
     if (this.tsDepth === 0 && this.length > start) this.tsRegions.push([start, this.length]);
   }
 
+  // Run `fn`; what it emits is a face echo, recorded in echoSpans as
+  // [start, end).
   echo(fn) {
     const start = this.length;
     fn();
