@@ -1378,6 +1378,32 @@ code 'an optional class field typed by a bare literal is a type', "class A\n  y?
     y;
   }
 '''
+# The TS face keeps a field's `?`; the JS face drops it with the type.
+code 'an optional class field keeps its marker (TS face)', "class A\n  y?: number\n  z?: \"a\"", """
+  class A {
+    y?: number;
+    z?: "a";
+  }
+  export {};
+""", { face: 'ts' }
+code 'an optional class field typed by a union keeps its marker (TS face)', "class A\n  w?: number | string", """
+  class A {
+    w?: number | string;
+  }
+  export {};
+""", { face: 'ts' }
+code 'an optional class field with a default keeps its marker (TS face)', "class A\n  v?: number = 1", """
+  class A {
+    v?: number = 1;
+  }
+  export {};
+""", { face: 'ts' }
+code 'an optional static class field keeps its marker (TS face)', "class A\n  @s?: number", """
+  class A {
+    static s?: number;
+  }
+  export {};
+""", { face: 'ts' }
 fail 'a class field typed by a spaced negative number shows it tight', "class A\n  y: - 1", 'a class field `y: -1` types the field as the literal -1'
 fail 'a class field typed by a heredoc shows its first line', "class A\n  y: '''\n    text\n  '''", "a class field `y: ''' …` types the field as the literal ''' …"
 fail 'a component prop typed by a bare number rejects', "A = component\n  @y: 1", ':2:7: a component prop `@y: 1` types the prop as the literal 1 and gives it no default — write `@y := 1` for a default, or `@y: T` for a type'
