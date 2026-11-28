@@ -83,6 +83,7 @@ const LITERAL_WORDS = { __proto__: null, true: true, yes: true, false: false, no
 import { isIdentifierName, identifierRunAt } from './ident.js';
 import { isNone, isPlainCall, leafValue } from './sexpr.js';
 import { normalizeTypeText } from './ts/types.js';
+import { NESTING } from './implicit.js';
 // The schema vocabulary and naming rules, shared verbatim with the two
 // runtimes that also need them (src/runtime/schema.js validates
 // declared names, src/runtime/orm.js validates hand-built descriptors).
@@ -1422,14 +1423,8 @@ export function splitTopLevelByComma(tokens) {
   let cur = [];
   let depth = 0;
   for (const t of tokens) {
-    const tag = t.kind;
-    if (tag === '(' || tag === '[' || tag === '{' ||
-        tag === 'CALL_START' || tag === 'INDEX_START' ||
-        tag === 'PARAM_START' || tag === 'INDENT') depth++;
-    if (tag === ')' || tag === ']' || tag === '}' ||
-        tag === 'CALL_END' || tag === 'INDEX_END' ||
-        tag === 'PARAM_END' || tag === 'OUTDENT') depth--;
-    if (tag === ',' && depth === 0) {
+    depth += NESTING[t.kind] ?? 0;
+    if (t.kind === ',' && depth === 0) {
       if (cur.length) parts.push(cur);
       cur = [];
       continue;
