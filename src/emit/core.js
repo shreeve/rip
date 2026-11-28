@@ -73,18 +73,13 @@ export class Context {
       // production emission must stay byte-identical when hmr is false.
       hmr: hmr === true,
       modulePath: typeof modulePath === 'string' && modulePath.length > 0 ? modulePath : null,
-      // The __DATA__ section's text, or null when the module has none.
-      dataPayload,
     };
     this.replResultName = null;
     this.replImportResolver = null;
-    this.dataFn = null;
-    this.dataBodyAt = 0;
-    // The local bindings of the app barrel's accessors (`currentStash`,
-    // `currentRouter` imported as values from 'rip/app'), null for one
-    // the module does not import. A call of either is a checked
-    // receiver alongside the ambient `@stash` / `@router`.
-    this.appAccessors = { stash: null, router: null };
+    // The __DATA__ section: its text (null when the module has none),
+    // the minted name of the function that returns it, and where the
+    // program body begins.
+    this.data = { payload: dataPayload, fn: null, bodyAt: 0 };
     // The names this module publishes with `export * as`: tsgo emits no
     // token for a binding that resolves to a module, so an importer's
     // editor colors it from this record.
@@ -108,10 +103,6 @@ export class Context {
     // diagnostic standing there means the runtime did not resolve or
     // carries no declaration, which leaves every injected name `any`.
     this.runtimeImports = [];
-    // Imported bindings the running program never references — the face
-    // keeps them (they are real types there), the JS emission does not
-    // (analyze.js's typeOnlyImports).
-    this.typeOnlyImports = new Set();
     // Names the scan reports as pinnable (still hoisted + nested
     // occurrence) collect here for the emit() result, whatever face is
     // running; the TS face's `pins` answer them.
@@ -151,11 +142,19 @@ export class Context {
     // faces), and the file-level `@ts-nocheck` record.
     this.tsDirectiveMap = new Map();
     this.tsNocheck = null;
-    // Analysis's scope facts (useAnalysis): each hoisting scope's by its
+    // Analysis's facts (useAnalysis): each hoisting scope's by its
     // statement list's first node id, the program's, each class field
-    // value's reference plans by the value's id, and the predicate bits
-    // of every node by its id.
-    this.facts = { hoists: new Map(), programHoist: null, fieldPlans: new Map(), schemaBound: null, frames: new Map(), predicates: null };
+    // value's reference plans by the value's id, the predicate bits of
+    // every node by its id; the module bindings outside the hoist line
+    // (exports, classes, defs — the child-component name resolution's
+    // second channel); the imported bindings the running program never
+    // references (the face keeps them, since they are real types there;
+    // the JS emission does not); and the local bindings of the app
+    // barrel's accessors (`currentStash`, `currentRouter` imported as
+    // values from 'rip/app'), null for one the module does not import —
+    // a call of either is a checked receiver alongside the ambient
+    // `@stash` / `@router`.
+    this.facts = { hoists: new Map(), programHoist: null, fieldPlans: new Map(), schemaBound: null, frames: new Map(), predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null };
     // Inside an emission that WRITES A NAME BEING DECLARED (a parameter,
     // a class member). The token-correction channels record references,
     // and a declaration of the same spelling is not one — see
@@ -163,11 +162,11 @@ export class Context {
     this.declaringName = false;
     // Source spans the compiler CONSUMES as its own vocabulary: words that are
     // syntax in their position and reach no face entity, so no honest mapping
-    // row can exist for them. Recorded (TS face only) so the mapping census can
-    // subtract them from a population of reads that SHOULD resolve — never so a
-    // read that could have a row is excused from having one. Each carries the
-    // kind that says why, and the audit judges its exclusion table against the
-    // kinds that actually appear.
+    // row can exist for them. Recorded (it fills only when the face places a
+    // word) so the mapping census can subtract them from a population of
+    // reads that SHOULD resolve — never so a read that could have a row is
+    // excused from having one. Each carries the kind that says why, and the
+    // audit judges its exclusion table against the kinds that actually appear.
     this.vocabulary = [];
     // Source spans where the EDITOR declines rather than describing what
     // the lowering put there — a different question from `vocabulary`,
@@ -181,7 +180,7 @@ export class Context {
     // The bare member names the open narrowing guard covers
     // (tsNarrowedReadNames): live only inside an effect body that opened
     // a guard, never a nested function's.
-    this._narrowedReads = null;
+    this.narrowedReads = null;
     // Module-scope component binding names → their component node
     // (BOTH modes): a name bound to a second component rejects — the
     // rebinding clobbers the first class silently, and the typed
@@ -204,11 +203,11 @@ export class Context {
     this.funcBodyStmt = undefined;
     this.replayPad = undefined;
     this.rstate = undefined;
-    this._componentTypeParams = undefined;
+    this.componentTypeParams = undefined;
     this.schemaPins = undefined;
     this.schemaPinNode = undefined;
-    this._chainMarkNode = undefined;
-    this._narrowNext = undefined;
+    this.chainMarkNode = undefined;
+    this.narrowNext = undefined;
     // The class-method name being emitted — bare super calls resolve
     // through it (super(...) in the constructor, super.<name>(...)
     // elsewhere); null outside class methods.
@@ -266,7 +265,7 @@ export class Context {
     this.renderRecord = null;
     this.postfixGuardDepth = 0;
     // The binding name a schema value takes (assignment threading).
-    this._schemaName = null;
+    this.schemaBinding = null;
     // The descriptor words of the schema emitting now, by spelling.
     this.schemaWords = null;
     // Each schema code site's program, keyed by the token array the
@@ -331,11 +330,8 @@ export class Context {
     // class body rebinds `this` away from the innermost component.
     this.thisBoundaries = [];
     // The binding name a component value takes (assignment threading —
-    // the _schemaName pattern); drives the data-part attribute.
-    this._componentName = null;
-    // Module bindings outside the hoist line (exports, classes, defs)
-    // — the child-component name resolution's second channel.
-    this.moduleBound = new Set();
+    // the schemaBinding pattern); drives the data-part attribute.
+    this.componentBinding = null;
     // The render-factory self prefix: null everywhere except
     // inside a block factory's deferred emission, where component
     // members and `this`/`@` chains read through the factory's `ctx`
@@ -868,23 +864,23 @@ export function program(cx, sexpr) {
 // ahead of the code. The function is `__data__`, minted so a user's
 // own `__data__` keeps its name.
 function emitDataBinding(cx) {
-  if (cx.options.dataPayload == null) return;
-  cx.dataFn = mintName('__data__', cx.temps.used);
-  cx.b.emit(`let DATA = ${cx.dataFn}();\n\n`);
-  cx.dataBodyAt = cx.b.offset;
+  if (cx.data.payload == null) return;
+  cx.data.fn = mintName('__data__', cx.temps.used);
+  cx.b.emit(`let DATA = ${cx.data.fn}();\n\n`);
+  cx.data.bodyAt = cx.b.offset;
 }
 
 // The raw section text, as the `__data__` function the binding calls.
 function emitDataSection(cx) {
-  if (cx.options.dataPayload == null) return;
-  if (cx.b.offset !== cx.dataBodyAt) cx.b.emit('\n\n');
-  cx.b.emit(`function ${cx.dataFn}() {\n  return ${JSON.stringify(cx.options.dataPayload)};\n}`);
+  if (cx.data.payload == null) return;
+  if (cx.b.offset !== cx.data.bodyAt) cx.b.emit('\n\n');
+  cx.b.emit(`function ${cx.data.fn}() {\n  return ${JSON.stringify(cx.data.payload)};\n}`);
 }
 
 // The names a module scope binds before its statements: the
 // __DATA__ marker's DATA.
 function moduleSeeds(cx) {
-  return cx.options.dataPayload == null ? [] : ['DATA'];
+  return cx.data.payload == null ? [] : ['DATA'];
 }
 
 // Every module-scope component under one export, whether or not the
@@ -925,7 +921,7 @@ export function statements(cx, list, ind, mode) {
 // Null-prototype: the dispatch key is a sexpr HEAD, which for call
 // nodes is user identifier text — an inherited Object.prototype
 // member must never dispatch (`valueOf 2` is a call statement).
-export const STATEMENT_FORMS = {
+const STATEMENT_FORMS = {
   __proto__: null,
   'if': (cx, node, ind) => (ifStatement(cx, node, ind), true),
   'def': (cx, node, ind) => node.length === 5 && (defStatement(cx, node, ind), true),
@@ -995,7 +991,7 @@ export const STATEMENT_FORMS = {
 // site's statements before any code emits, so the sub-context's
 // output can reference only runtimes the parent already delivered.
 // A new parent↔sub concern belongs in this function, not at a call site.
-export function subEmitter(cx) {
+export function subContext(cx) {
   const sub = new Context(cx.stores, new MappingBuilder(cx.stores, null, { record: false }), new JsFace());
   sub.scopes = [...cx.scopes];
   sub.rframes = [...cx.rframes];
@@ -1751,7 +1747,7 @@ export function repeatSafeValue(cx, x, extra = null) {
 // a reactive frame's reactive/bound/member name, a scope-chain
 // hoist/param/import, or a module-level class/def/export binding?
 export function lexicallyBound(cx, name) {
-  return binderOf(cx, name) !== null || inScope(cx, name) || cx.moduleBound.has(name);
+  return binderOf(cx, name) !== null || inScope(cx, name) || cx.facts.moduleBound.has(name);
 }
 
 // An iterable a loop header re-reads must be repeat-safe, or a

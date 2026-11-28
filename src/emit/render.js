@@ -217,12 +217,12 @@ function replaySetups(cx, rec, pad) {
 // Emission under the active record's narrowed reads: the chains its
 // enclosing branches tested, which the face may read as non-null.
 function withNarrowedReads(cx, fn) {
-  const prev = cx._narrowedReads;
-  cx._narrowedReads = cx.face.tsNarrowedReadNames(cx);
+  const prev = cx.narrowedReads;
+  cx.narrowedReads = cx.face.tsNarrowedReadNames(cx);
   try {
     fn();
   } finally {
-    cx._narrowedReads = prev;
+    cx.narrowedReads = prev;
   }
 }
 
@@ -486,7 +486,7 @@ function chainRootsLive(cx, n) {
   if (name === 'this') return true;
   if (name === undefined || renderVarKind(cx, name) !== null) return false;
   const r = resolveBareRead(cx, name);
-  return r === 'member' || (r === null && (inScope(cx, name) || cx.moduleBound.has(name)));
+  return r === 'member' || (r === null && (inScope(cx, name) || cx.facts.moduleBound.has(name)));
 }
 
 // Is the chain `n`, optional links included, rooted at a loop variable
@@ -2116,7 +2116,7 @@ function renderChildComponent(cx, node, name, args) {
   let ctorRef;
   if (ref !== null) {
     if (renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null &&
-        !inScope(cx, root) && !cx.moduleBound.has(root)) {
+        !inScope(cx, root) && !cx.facts.moduleBound.has(root)) {
       throw positionedError(cx, markNode ?? node,
         `emitter: component '${name}' is not defined in this module — a child component's path starts at a module ` +
         `binding, an import, or a component member, and '${root}' is none of these`, cx.rstate.node);
@@ -2138,7 +2138,7 @@ function renderChildComponent(cx, node, name, args) {
       };
     } else if (r === 'reactive') {
       ctorRef = () => { noteUse(emitName()); cx.b.emit('.value'); };
-    } else if (inScope(cx, name) || cx.moduleBound.has(name)) {
+    } else if (inScope(cx, name) || cx.facts.moduleBound.has(name)) {
       ctorRef = () => noteUse(emitName());
     } else {
       throw positionedError(cx, markNode ?? node,
@@ -2797,9 +2797,9 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null) {
     readVars: new Set(),
     // The chains this block's reads may treat as non-null on the TS
     // face: every enclosing branch's tested chains plus this one's.
-    narrowed: [...(parent.narrowed ?? []), ...(cx._narrowNext ?? [])],
+    narrowed: [...(parent.narrowed ?? []), ...(cx.narrowNext ?? [])],
   };
-  cx._narrowNext = null;
+  cx.narrowNext = null;
   if (loopEntry !== null) loopEntry.owner = rec;
   R.records.push(rec);
   const prevSlot = R.transitionSlot;
@@ -2899,22 +2899,22 @@ function isDotChain(n) {
 function renderCond(cx, node, markNode = node) {
   // A switch's synthetic if-chain re-enters here per else-link with
   // the DEFAULT markNode (the minted chain node, no store id) — the
-  // author's switch node threads through _chainMarkNode so every
+  // author's switch node threads through chainMarkNode so every
   // link's diagnostics map to the statement the author wrote.
-  if (rowIdOf(cx, markNode) === null && cx._chainMarkNode) markNode = cx._chainMarkNode;
+  if (rowIdOf(cx, markNode) === null && cx.chainMarkNode) markNode = cx.chainMarkNode;
   const [, , cond, thenPart] = node;
   const elsePart = isNone(node[4]) ? null : node[4];
   checkBlockHead(cx, cond, markNode);
   const anchorVar = newRenderVar(cx, 'anchor');
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('if')`));
-  cx._narrowNext = narrowConjuncts(cx, cond);
+  cx.narrowNext = narrowConjuncts(cx, cond);
   const thenRec = walkFactory(cx, thenPart, 'branch', markNode);
-  const prevChain = cx._chainMarkNode;
+  const prevChain = cx.chainMarkNode;
   if (isNode(elsePart) && elsePart[0] === 'if' && rowIdOf(cx, elsePart) === null) {
-    cx._chainMarkNode = markNode;
+    cx.chainMarkNode = markNode;
   }
   const elseRec = elsePart !== null ? walkFactory(cx, elsePart, 'branch', markNode) : null;
-  cx._chainMarkNode = prevChain;
+  cx.chainMarkNode = prevChain;
   const hasRef = thenRec.refs.length > 0 || (elseRec !== null && elseRec.refs.length > 0);
   const sink = cx.rstate.sink;
   // Both branches are called with one argument list, so each takes

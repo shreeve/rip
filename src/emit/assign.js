@@ -251,18 +251,18 @@ export function planTarget(cx, plan, t, owner) {
 // TYPE_PARAMS role rides from `owner` to the lowered class
 // (componentExpr) through the same channel.
 export function withBindingName(cx, owner, name, value, fn) {
-  const prev = [cx._schemaName, cx._componentName, cx._componentTypeParams];
-  cx._componentTypeParams = null;
+  const prev = [cx.schemaBinding, cx.componentBinding, cx.componentTypeParams];
+  cx.componentTypeParams = null;
   if (name !== undefined) {
-    if (isNode(value) && value[0] === 'schema') cx._schemaName = name;
+    if (isNode(value) && value[0] === 'schema') cx.schemaBinding = name;
     if (isComponentDecl(cx, value)) {
-      cx._componentName = name;
+      cx.componentBinding = name;
       const text = annotationText(cx, owner, 'typeParams');
-      cx._componentTypeParams = text === null ? null : { text, owner };
+      cx.componentTypeParams = text === null ? null : { text, owner };
     }
   }
   fn();
-  [cx._schemaName, cx._componentName, cx._componentTypeParams] = prev;
+  [cx.schemaBinding, cx.componentBinding, cx.componentTypeParams] = prev;
 }
 
 // `const <target>[: T] = `, its target and operator under their roles

@@ -131,9 +131,9 @@ export function emitParams(cx, params, injectedTypes = null, jsArity = true) {
 export function func(cx, node) {
   // A nested function body is not narrowed (a handler can fire after
   // the flip), so no read inside it records.
-  const prev = cx._narrowedReads;
-  cx._narrowedReads = null;
-  try { return emitFunc(cx, node); } finally { cx._narrowedReads = prev; }
+  const prev = cx.narrowedReads;
+  cx.narrowedReads = null;
+  try { return emitFunc(cx, node); } finally { cx.narrowedReads = prev; }
 }
 
 // func's emission: `->` → `function`, `=>` → arrow, with the implicit-`it`

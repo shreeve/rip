@@ -235,7 +235,7 @@ function rejectJoinedClassRead(cx, node) {
 // its callee, a member chain through its object slot; the root is
 // whatever neither shape opens.
 function checkEmitRead(cx, node) {
-  if (!(cx.cframes?.length > 0) || thisMemberKindOf(cx, 'emit') !== null) return;
+  if (!(cx.cframes.length > 0) || thisMemberKindOf(cx, 'emit') !== null) return;
   let root = node;
   while (isNode(root)) {
     if (isCall(root)) root = root[2];

@@ -40,8 +40,8 @@ import {
   renderParams, paramTyped, optionalReader,
 } from './types.js';
 import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
-import { isFunc, isTypedWrapper } from '../emit/tree.js';
-import { protoMemberTarget, PROTO_GENERIC_PARAMS, moduleSourceText, isModuleImportNode, ctorAtFields, containsYield, containsAwait } from '../emit/emitter.js';
+import { awaitsWithin, isFunc, isTypedWrapper, yieldsWithin } from '../emit/tree.js';
+import { protoMemberTarget, PROTO_GENERIC_PARAMS, moduleSourceText, isModuleImportNode, ctorAtFields } from '../emit/emitter.js';
 import { isPlainCall, isList, isNode, isNone, isStruct, mkLeaf, mkNode, wordOf } from '../sexpr.js';
 import {
   componentTypeInfo, componentCtorMembers, instanceTypeLines, containerType, MINTED, DOM_LIB_GLOBALS,
@@ -200,8 +200,8 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // that has something to say answers with a type, never null.
   const returnTypeOf = (fnNode, body, isVoid) => {
     const declared = roleType(fnNode, 'returnType');
-    const isGen = containsYield(body);
-    const isAsync = containsAwait(body, stores);
+    const isGen = yieldsWithin(body);
+    const isAsync = awaitsWithin(body, stores);
     if (declared !== null) {
       return isAsync && !isGen && !/^Promise\s*</.test(declared) ? `Promise<${declared}>` : declared;
     }

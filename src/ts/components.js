@@ -41,7 +41,7 @@ import { tidyType, roleTypeText, splitTopLevel, renderParams, optionalReader } f
 import { attributeNamesFor, BOOLEAN_ATTRS, SVG_ONLY_TAGS } from '../dom.js';
 import { componentPathText, restReadKeys } from '../render.js';
 import { isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
-import { isBlock, isFunc, thisField, memberTarget, containsAwait, containsYield } from '../emit/tree.js';
+import { isBlock, isFunc, thisField, memberTarget, awaitsWithin, yieldsWithin } from '../emit/tree.js';
 import { CAMEL, CLASS_TYPE, STYLE_TYPE, CSS_PROPERTIES_TEXT, hostText } from './dom-types.js';
 import { COMPONENT_HOOKS } from '../emit/names.js';
 
@@ -344,7 +344,7 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
     // face/dts diff can see it, and both are valid TS, so no tsc gate
     // can either. Read the role; never assume.
     isOptionalParam: optionalReader(stores),
-    awaits: (body) => containsAwait(body, stores),
+    awaits: (body) => awaitsWithin(body, stores),
   };
 }
 
@@ -1255,7 +1255,7 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
       // unreachable. `any` is what an unannotated member already
       // publishes; a generator joins them rather than claiming a
       // return it does not make.
-      const isGen = containsYield(m.func[3]);
+      const isGen = yieldsWithin(m.func[3]);
       const base = declared ?? (m.isVoid && !isGen ? 'void' : 'any');
       const ret = info.awaits(m.func[3]) && !isGen && !/^Promise\s*</.test(base) ? `Promise<${base}>` : base;
       lines.push({ segs: [{ text: `${m.name}${renderParams(m.func[2], info.isOptionalParam, hookParamTypes(m.name))}: ${ret};` }] });

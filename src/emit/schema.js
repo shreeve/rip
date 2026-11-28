@@ -4,7 +4,7 @@
 // (src/schema.js). Emission is one `__schema({...})` call —
 // the byte-pinned descriptor literal — with callable/
 // transform/ensure bodies compiled from the trees the parse built for
-// them (the schema entry's code) through a nested emission (subEmitter). The
+// them (the schema entry's code) through a nested emission (subContext). The
 // whole call is one generated manifestation of the schema node
 // ($self + the body role as cover rows); per-token mappings inside
 // compiled callables do not exist.
@@ -14,7 +14,7 @@ import { isIdentifierName, IDENT_START, IDENT_PART } from '../ident.js';
 import { islandSpan } from './names.js';
 import { isNode, isNone, mkNode } from '../sexpr.js';
 import { isComprehensionNode, isLoopNode } from './tree.js';
-import { containsAwait, containsYield, emitWordAt, expr, mark, positionedError, statement, subEmitter } from './core.js';
+import { containsAwait, containsYield, emitWordAt, expr, mark, positionedError, statement, subContext } from './core.js';
 import { pushReactiveFrame } from './reactive.js';
 import { hoistLine, scopedHoist } from './scope.js';
 import { implicitReturn } from './functions.js';
@@ -187,7 +187,7 @@ export function schemaExpr(cx, node) {
       'supply your own factory (the suppression hatch)',
     );
   }
-  const schemaName = cx._schemaName ?? null;
+  const schemaName = cx.schemaBinding ?? null;
   const fns = new Map();
   for (const { entry: e, index: i, tokens, stmts, value } of schemaBodies(cx, descriptor, body[3])) {
     if (value) {
@@ -320,7 +320,7 @@ function schemaFnCode(cx, params, stmts, span = null) {
   const bodyNode = stmts.length === 1 ? stmts[0] : mkNode('block', ...stmts);
   const isAsync = containsAwait(cx, bodyNode);
   const isGen = containsYield(cx, bodyNode);
-  const sub = subEmitter(cx);
+  const sub = subContext(cx);
   // The compact body hoists exactly like the block form — a single
   // statement can still assign (`(y = 5) and y`, a match write's `_`),
   // and the emitted function is a real (strict module) scope where an
@@ -376,7 +376,7 @@ function schemaValueCode(cx, stmts, at) {
   if (stmts.length !== 1) {
     schemaFail(`'on:' takes one adapter expression`, at);
   }
-  const sub = subEmitter(cx);
+  const sub = subContext(cx);
   expr(sub, stmts[0]);
   return sub.b.code;
 }

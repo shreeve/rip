@@ -40,11 +40,11 @@ export function emitSpecifiers(cx, list, specifier = null) {
   // reaches the JS, where importing a name the module does not export
   // is a module that fails to load. The region carries the separator
   // too, or stripping would leave a dangling comma.
-  const kept = list.filter((s) => !cx.typeOnlyImports.has(specifierLocal(s)));
+  const kept = list.filter((s) => !cx.facts.typeOnlyImports.has(specifierLocal(s)));
   let emitted = 0;
   let erased = 0;
   list.forEach((s) => {
-    const gone = cx.typeOnlyImports.has(specifierLocal(s));
+    const gone = cx.facts.typeOnlyImports.has(specifierLocal(s));
     // The declaration joins the imported-reference channel, marked as one:
     // the editor colors an import line uniformly, and a read by kind.
     const note = (start, imported) => cx.face.tsNoteImportDecl(cx, start, imported, specifier);
@@ -158,7 +158,7 @@ export function importStatement(cx, node) {
     // module. Dropping the statement outright would silently discard
     // its side effects, so the clause and its `from` ride the region
     // and the specifier stays.
-    const erased = (s) => cx.typeOnlyImports.has(specifierLocal(s));
+    const erased = (s) => cx.facts.typeOnlyImports.has(specifierLocal(s));
     const allErased = specs.length > 0 && specs.every((spec) => (isList(spec) ? spec.length > 0 && spec.every(erased) : erased(spec)));
     if (specs.length > 0) {
       if (!allErased) emitImportClause(cx, specs, node);
