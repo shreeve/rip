@@ -565,13 +565,14 @@ export function freshCtrl(cx, fn) {
 }
 
 // Every runtime identifier the compiler itself emits is registered
-// in RUNTIME_TABLE.generatedNames before emission begins. Source
-// bindings may keep the public spelling for their own references;
-// generated calls always use the collision-free module alias.
+// in RUNTIME_TABLE.generatedNames, and its runtime delivered, before
+// emission begins. Source bindings may keep the public spelling for
+// their own references; generated calls always use the collision-free
+// module alias.
 export function runtimeName(cx, name) {
   const alias = cx.runtimeAliases.get(name);
   if (alias === undefined) {
-    throw new Error(`emitter invariant: generated runtime name '${name}' is not registered`);
+    throw new Error(`emitter invariant: generated runtime name '${name}' is not registered, or analysis did not deliver its runtime`);
   }
   return alias;
 }

@@ -1,11 +1,12 @@
-// Compiler-only intrinsic operations. The Object constructor is reached
-// through an object literal so inline delivery cannot resolve a source
-// binding named Object, Reflect, or globalThis.
+// Compiler-only intrinsic operations: the helpers lowerings call. Each
+// constructor is reached through a literal so inline delivery cannot
+// resolve a source binding named Object, Array, Math, or globalThis.
 const {
   defineProperty: __definePropertyIntrinsic,
   getOwnPropertyNames: __getOwnPropertyNamesIntrinsic,
   getOwnPropertySymbols: __getOwnPropertySymbolsIntrinsic,
 } = ({}).constructor;
+const { from: __arrayFromIntrinsic, isArray: __isArrayIntrinsic } = [].constructor;
 
 const __toPropertyKey = (value) => {
   const holder = { [value]: 0 };
@@ -21,4 +22,25 @@ const __defineOwnDataProperty = (target, key, value) =>
     writable: true,
   });
 
-export { __toPropertyKey, __defineOwnDataProperty };
+// `key in container`: a list or string contains the key; any other
+// container has it as a property.
+const __in = (key, container) =>
+  __isArrayIntrinsic(container) || typeof container === 'string' ? container.includes(key) : key in container;
+
+// True modulo: the result takes the divisor's sign.
+const __mod = (n, d) => {
+  n = +n;
+  d = +d;
+  return (n % d + d) % d;
+};
+
+// `[from..to]` (or `[from...to]`, `exclusive`), counting down when `to`
+// is below `from`.
+const __range = (from, to, exclusive) => {
+  const d = to - from;
+  const span = d < 0 ? -d : d;
+  const length = exclusive ? (span > 0 ? span : 0) : span + 1;
+  return __arrayFromIntrinsic({ length }, (_, i) => from + (i * (from <= to ? 1 : -1)));
+};
+
+export { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range };

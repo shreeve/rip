@@ -167,6 +167,13 @@ test 'range with variables', '''
 
 test 'range with expressions', '[1 + 1..2 * 3]', [2, 3, 4, 5, 6]
 
+# A range value is the intrinsic `__range` under a minted alias: a
+# parameter named Math or Array, or a binding named `__range`, never
+# answers the lowering.
+test 'range under parameters named Math and Array', 'g = (Math, Array, n) -> [[1..n], [n...0]]\ng(null, null, 3)', [[1, 2, 3], [3, 2, 1]]
+test 'range beside a binding named __range', '__range = 7\n[[1..2], __range]', [[1, 2], 7]
+code 'range beside a binding named __range takes a minted alias', '__range = 7\ny = [1...n]', 'let __range = 7;\nlet y = __range_(1, n, true);'
+
 # ==============================================================================
 # Ranges in Loops
 # ==============================================================================

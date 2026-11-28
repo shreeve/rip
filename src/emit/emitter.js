@@ -83,11 +83,14 @@ export function emit(parseResult, { source = '', mappings = true, runtimeDeliver
   // module-level alias minted against every source binding: the public
   // runtime name by default, preserving bytes and source-spelled
   // references, and a suffixed name on a binding collision, which
-  // delivery imports or destructures into.
+  // delivery imports or destructures into. Only a delivered runtime's
+  // names register, so a lowering whose runtime analysis did not
+  // trigger fails at its spelling (runtimeName).
   cx.temps.used = facts.atoms;
   const { bindings, bindingNames, runtimes } = facts;
   const aliasUsed = new Set(bindingNames);
   for (const rt of RUNTIME_TABLE) {
+    if (!runtimes.has(rt.key)) continue;
     for (const name of rt.generatedNames ?? []) {
       cx.runtimeAliases.set(name, mintName(name, aliasUsed));
     }

@@ -836,14 +836,14 @@ code "spread a call index with an indented key", '''
   '''
 
 code "spread an awaited call", '{...f!}', '({...await f()});'
-code "spread a pick of a call", '{...f().{a}}', '({...((_) => ({a: _.a}))(f())});'
-code "spread an optional pick of a call", '{...f()?.{a}}', '({...((_) => _ == null ? undefined : ({a: _.a}))(f())});'
+code "spread a pick of a call", '{...f().{a}}', '({...(_ref = f(), {a: _ref.a})});'
+code "spread an optional pick of a call", '{...f()?.{a}}', '({...(_ref = f(), _ref == null ? undefined : {a: _ref.a})});'
 code "spread an indented pick of a call", '''
   {...f().{
     a
   }}
   ''', '''
-  ({...((_) => ({a: _.a}))(f())});
+  ({...(_ref = f(), {a: _ref.a})});
   '''
 
 code "spread an indented optional pick of a call", '''
@@ -851,7 +851,7 @@ code "spread an indented optional pick of a call", '''
     a
   }}
   ''', '''
-  ({...((_) => _ == null ? undefined : ({a: _.a}))(f())});
+  ({...(_ref = f(), _ref == null ? undefined : {a: _ref.a})});
   '''
 
 

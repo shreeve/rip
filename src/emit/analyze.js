@@ -58,7 +58,7 @@ import { schemaCodeSites, paramsOf, SCHEMA_TREES } from '../schema.js';
 import { identifierMatches, isIdentifierName } from '../ident.js';
 import { componentPathText, isComponentName } from '../render.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { clsxTagExpr, isTagHead, templateClasses, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, isMatchArm, isSourceLoop, isSymbol, optionalGuard } from './tree.js';
+import { clsxTagExpr, isTagHead, templateClasses, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, isMatchArm, isMembership, isRange, isSourceLoop, rereadsPickSource, isSymbol, optionalGuard } from './tree.js';
 import { CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, RENDER_BINDING_HEADS, SPINE_HEADS } from './helpers.js';
 import { COMPONENT_HOOKS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
@@ -420,7 +420,10 @@ class Analysis {
     this.words = new Map();
     this.importBound = [];
     this.shadow = new Map();
-    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, objectComprehension: false, matchRead: false };
+    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, intrinsic: false, matchRead: false };
+    // The ranges a loop bounds or a slice or match arm reads, which
+    // spell no intrinsic.
+    this.held = new WeakSet();
     this.trees = [];         // [{ names: Set, atoms }] in delivery order
     this.tree = null;        // the tree being walked
     this.scopes = [];
@@ -797,7 +800,7 @@ class Analysis {
     // An update writes its bare name without hoisting it: an implicit
     // `it` it updates is the function's declared binding.
     if ((hv === '++' || hv === '--') && (m & HOIST) && x.length === 3 && wordOf(x[2]) === 'it') this.hs.itUpdated = true;
-    if ((hv === '//=' || hv === '%%=') && (m & PLAN)) this.planSite(x, hv, m);
+    if ((hv === '//=' || hv === '%%=' || hv === '.{}' || hv === '?.{}') && (m & PLAN)) this.planSite(x, hv, m);
     if (isMatchWrite(x)) this.matchWrite(x, m);
   }
 
@@ -897,10 +900,15 @@ class Analysis {
   }
 
   // An assignment that re-reads parts of its target (an optional link,
-  // a synthesized compound): a site the planner decides once the
-  // scope's names are known.
+  // a synthesized compound), or a pick that reads its source per key: a
+  // site the planner decides once the scope's names are known.
   planSite(x, h, m) {
-    if (!(m & PLAN) || this.quiet || x.length !== 4) return;
+    if (!(m & PLAN) || this.quiet) return;
+    if (h === '.{}' || h === '?.{}') {
+      if (x.length >= 4 && !rereadsPickSource(x[2])) this.ps.planSites.push({ node: x, pick: true });
+      return;
+    }
+    if (x.length !== 4) return;
     const synth = h === '//=' || h === '%%=';
     const target = x[2];
     const optLink = optionalGuard(target);
@@ -911,6 +919,9 @@ class Analysis {
 
   generic(x, hv, m, cs, rs) {
     this.noteNode(x, hv, m);
+    if (hv === '%%' || hv === '%%=' || isMembership(x) || (isRange(x) && !this.held.has(x))) this.trig.intrinsic = true;
+    if (hv === '[]' && isRange(x[3])) this.held.add(x[3]);
+    if (hv === 'switch' && !isNone(x[2])) for (const w of x[3]) if (isNode(w) && w[0] === 'when') for (const t of w[2]) if (isRange(t)) this.held.add(t);
     // An update writes its name and declares nothing: the block rule and
     // the write-before-declaration rule read it. One in a class field's
     // value runs at construction, after the scope's declarations.
@@ -1699,7 +1710,7 @@ class Analysis {
       const pair = x[2];
       const k = pair[2];
       const keyOk = wordOf(k) !== undefined || (isNode(k) && k[0] === 'dynamicKey');
-      if (keyOk && isNode(pair[3]) && pair[3][0] === 'comprehension' && pair[3][3][1].over === 'of') this.trig.objectComprehension = true;
+      if (keyOk && isNode(pair[3]) && pair[3][0] === 'comprehension' && pair[3][3][1].over === 'of') this.trig.intrinsic = true;
     }
     const rn = m & RN;
     const c = childMode(m, 'object');
@@ -1762,6 +1773,7 @@ class Analysis {
     // `it` there reads them.
     const outerSource = this.loopSource;
     this.loopSource = this.env;
+    if (over === 'in' && isRange(x[3])) this.held.add(x[3]);
     this.visit(x[3], c, cs, rs);
     if (!isNone(x[4])) this.visit(x[4], c, cs, rs);
     this.loopSource = outerSource;
@@ -1811,8 +1823,9 @@ class Analysis {
     this.visitVars(clause[2], atRn(cc & ~(HOIST | PLAN), RN_PAT) | ((m & (HOIST | HMATCH)) ? HMATCH : 0), cs);
     const outerSource = this.loopSource;
     this.loopSource = this.env;
-    this.visit(clause[3], cc, cs, rs);
     const over = clause[1].over;
+    if (over === 'in' && isRange(clause[3])) this.held.add(clause[3]);
+    this.visit(clause[3], cc, cs, rs);
     if (over === 'in') {
       if (!isNone(clause[4])) this.visit(clause[4], cc & ~PLAN, cs, null);
     }
@@ -2146,6 +2159,8 @@ class Analysis {
   renderChild(x, sink) {
     this.renderPos.delete(x);
     const hv = headOf(x);
+    // A render loop reconciles over its range as a list value.
+    if (hv === 'for-in' && isRange(x[3])) this.trig.intrinsic = true;
     const branch = () => renderSink(new Set(), sink.loops, sink);
     if (RENDER_BINDING_HEADS.has(hv) && x.length === 4 && isIdentifierName(wordOf(x[2]))) {
       if (hv === '=') sink.locals.add(wordOf(x[2]));
@@ -2647,6 +2662,10 @@ class Analysis {
     if (s.planSites.length === 0) return EMPTY_ARRAY;
     const plans = [];
     for (const site of s.planSites) {
+      if (site.pick) {
+        plans.push({ node: site.node, recv: true, obj: false, key: false });
+        continue;
+      }
       const safe = (x) => {
         const w = wordOf(x);
         if (w === undefined) return false;

@@ -16,7 +16,7 @@ import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
-import { isBinary, isUnary, isAssign, isRelation, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
+import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 import { bareRewrite, binderOf, checkBareRest, effectStatement, effectValue, importSpecOf, memberRead, notePlainRenderRead, pushReactiveFrame, reactiveDecl, reactiveRead, readonlyDecl } from './reactive.js';
 import { applyDeclareInPlace, classDeclNames, hoistEntries, hoistLine, inScope, isPattern, liveStmts, patternNames, rejectDuplicateDefault } from './scope.js';
 import { exportStatement, importStatement } from './modules.js';
@@ -1303,6 +1303,8 @@ export function jsTier(x) {
   // Postfix existence emits a `!=` comparison — the binary tier.
   if (x[0] === '?' && x.length === 3) return 'binary';
   if (isStrRepeat(x)) return 'primary';
+  // Membership emits a call, negated a `!` before it.
+  if (isMembership(x)) return x[0] === 'in' ? 'primary' : 'unary';
   if (isBinary(x) || isRelation(x)) return 'binary';
   if (isUnary(x)) return 'unary';
   // await-expressions (and dammit sugar, which EMITS one) sit in the
@@ -1350,7 +1352,7 @@ export function needsGrouping(child, context, stores) {
   const tier = jsTier(child);
   if (context === 'operand' || context === 'return') {
     if (tier === 'unary') {
-      return !(child[0] === '!' || child[0] === 'typeof' || child[0] === 'await' || isAwaitedCall(child));
+      return !(child[0] === '!' || child[0] === '!in' || child[0] === 'typeof' || child[0] === 'await' || isAwaitedCall(child));
     }
     if (tier === 'yield') return context === 'operand';
     return tier === 'binary' || tier === 'ternary' || tier === 'assign' || tier === 'function';

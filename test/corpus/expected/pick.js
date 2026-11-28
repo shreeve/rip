@@ -1,3 +1,5 @@
+let _ref, _ref1, _ref2, _ref3, _ref4, _ref5;
+
 let user = {id: 7, name: "ada", role: "admin"};
 let basic = ({id: user.id, name: user.name});
 let renamed = ({label: user.name});
@@ -10,13 +12,13 @@ let calls = [];
 let fetch = function() {
   return (calls.push(1), {a: 1, b: 2});
 };
-let fromCall = ((_) => ({a: _.a, b: _.b}))(fetch());
-let fromCallOpt = ((_) => _ == null ? undefined : ({a: _.a}))(fetch());
+let fromCall = (_ref = fetch(), {a: _ref.a, b: _ref.b});
+let fromCallOpt = (_ref1 = fetch(), _ref1 == null ? undefined : {a: _ref1.a});
 let box = {inner: {v: 3, w: 4}};
-let fromMember = ((_) => ({v: _.v}))(box.inner);
+let fromMember = (_ref2 = box.inner, {v: _ref2.v});
 let table = [{k: 9}];
-let fromIndex = ((_) => ({k: _.k}))(table[0]);
-let either = ((_) => ({role: _.role}))((user || missing));
+let fromIndex = (_ref3 = table[0], {k: _ref3.k});
+let either = (_ref4 = user || missing, {role: _ref4.role});
 let guarded = ({role: (user.role ?? ("guest" || "none"))});
 let firstKey = ({id: user.id, name: user.name}).id;
 let keyCount = Object.keys({id: user.id, name: user.name}).length;
@@ -25,5 +27,5 @@ let trailing = ({id: user.id});
 let spaced = ({id: user.id, name: user.name});
 let merged = {...({id: user.id, name: user.name}), extra: 1};
 let optSpread = {...(missing == null ? undefined : {id: missing.id}), tag: 2};
-let callSpread = {...((_) => ({a: _.a}))(fetch()), b: 9};
+let callSpread = {...(_ref5 = fetch(), {a: _ref5.a}), b: 9};
 let deepSpread = {...({id: user.id, role: user.role}), last: true};

@@ -141,7 +141,7 @@ describe('pick rejections: loud where the lowering has no valid form', () => {
     emitFails('o.{a} = 5', /a pick expression is not an assignment target/);
   });
 
-  test('await/yield in a default cannot cross the single-evaluation IIFE', () => {
+  test('await/yield in a default beside a captured source reject', () => {
     emitFails('main = -> f().{a = await g()}', /a pick default cannot await/);
     emitFails('gen = -> x = f().{a = yield 1}', /a pick default cannot yield/);
     // SIMPLE sources have no IIFE: awaits and yields stay legal.

@@ -3,6 +3,7 @@
 // declaration pipeline (src/ts/dts.js) reads the module-edge ones too, so
 // both emissions answer from one predicate.
 
+import { isIdentifierName } from '../ident.js';
 import { isCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, ASSIGNS, COMPARISONS, isHtmlTag } from './helpers.js';
 
@@ -22,6 +23,15 @@ export const isUnary = (x) => isNode(x) && x.length === 3 && UNARY_HEADS.has(x[0
 // an `=` with the `void` flag.
 export const isAssign = (x) => isNode(x) && ASSIGNS.has(x[0]) && x.length === 4;
 export const isRelation = (x) => isNode(x) && x.length === 4 && RELATION_HEADS.has(x[0]);
+// A membership test the intrinsic `__in` decides: a container literal
+// that is an object takes plain JavaScript `in`.
+export const isMembership = (x) => isNode(x) && x.length === 4 && (x[0] === 'in' || x[0] === '!in') && !isObjectShape(x[3]);
+// A pick source read once per key: a bare name or `this`. Any other
+// source binds once to its reference plan's temp.
+export const rereadsPickSource = (source) => {
+  const word = wordOf(source);
+  return word !== undefined && (word === 'this' || isIdentifierName(word));
+};
 export const isIf = (x) => isNode(x) && x[0] === 'if' && x.length === 5;
 export const isRange = (x) => isNode(x) && (x[0] === '..' || x[0] === '...') && x.length === 4;
 export const isSpread = (x) => isNode(x) && x[0] === '...' && x.length === 3;

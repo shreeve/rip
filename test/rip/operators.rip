@@ -183,9 +183,9 @@ test "string in string present", "str = 'hello world'\n'world' in str", true
 test "string in string missing", "str = 'hello'\n'world' in str", false
 test "newline in string", "str = 'line1\\nline2'\n'\\n' in str", true
 
-# Code generation test - runtime check for string/array vs object
-code "string literal in variable uses runtime check", "'\\n' in action", "Array.isArray(action) || typeof action === 'string' ? action.includes(\"\\n\") : (\"\\n\" in action);"
-code "property in identifier also uses runtime check", "'key' in obj", "Array.isArray(obj) || typeof obj === 'string' ? obj.includes(\"key\") : (\"key\" in obj);"
+# Code generation test - the intrinsic decides string/array vs object
+code "string literal in variable uses runtime check", "'\\n' in action", "__in(\"\\n\", action);"
+code "property in identifier also uses runtime check", "'key' in obj", "__in(\"key\", obj);"
 
 # ==============================================================================
 # Array Membership Tests (Issue #60)
@@ -215,20 +215,26 @@ test "number 1 not as value", "1 in [5, 9]", false
 # Empty array
 test "value in empty array", "'x' in []", false
 
-# Code generation - all non-object cases should use runtime check
-code "variable in variable uses runtime check", "val in list", "Array.isArray(list) || typeof list === 'string' ? list.includes(val) : (val in list);"
-# A CONSTRUCTED container (a literal list, a call) evaluates exactly
-# once — membership dispatches through the helper call. A plain-name
-# container keeps the inline dispatch (the rows above).
-code "literal in literal dispatches through the helper", "'x' in ['a', 'b']", "((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : k in c)(\"x\", [\"a\", \"b\"]);"
-code "variable in literal dispatches through the helper", "val in ['a', 'b']", "((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : k in c)(val, [\"a\", \"b\"]);"
+# Code generation - every non-object container takes the intrinsic,
+# which evaluates each operand once.
+code "variable in variable uses runtime check", "val in list", "__in(val, list);"
+code "literal in literal dispatches through the helper", "'x' in ['a', 'b']", "__in(\"x\", [\"a\", \"b\"]);"
+code "variable in literal dispatches through the helper", "val in ['a', 'b']", "__in(val, [\"a\", \"b\"]);"
+code "negated membership is a bare not of the call", "x = val not in list", "x = !__in(val, list);"
 
-# A low-precedence left operand keeps its grouping in the object arm of
-# the inline dispatch, where it sits beside JavaScript's own `in`.
+# A low-precedence left operand is a plain argument of the intrinsic.
 test "grouped or in a plain-name container", "k = 'x'\nd = 'y'\nb = {y: 1}\n(k or d) in b", false
 test "grouped comparison in a plain-name container", "a = 1\nc = 1\nb = {true: 1}\n(a == c) in b", true
 test "existence in a plain-name container", "a = 1\nb = {}\na? in b", false
-code "grouped or keeps its parens beside in", "(k or d) in b", "Array.isArray(b) || typeof b === 'string' ? b.includes(k || d) : ((k || d) in b);"
+code "grouped or keeps its parens beside in", "(k or d) in b", "__in(k || d, b);"
+
+# Membership and true modulo are intrinsics under minted aliases: a
+# parameter named Array, or a binding named after the intrinsic, never
+# answers the lowering.
+test "membership under a parameter named Array", "f = (Array, x) -> 1 in x\n[f(null, [1, 2]), f(null, 'a1'), f(null, {1: 0}), f(null, {})]", [true, true, true, false]
+test "membership beside a binding named __in", "__in = 5\n[1 in [1], 2 not in [1], __in]", [true, true, 5]
+test "modulo beside a binding named __mod", "__mod = 'mine'\nx = -7\nx %%= 3\n[-7 %% 3, x, __mod]", [2, 2, "mine"]
+code "membership beside a binding named __in takes a minted alias", "__in = 5\nx = 1 in xs", "let __in = 5;\nlet x = __in_(1, xs);"
 
 # Object literal should still use JavaScript 'in'
 code "property in object literal", "'key' in {key: 1}", "\"key\" in {key: 1};"
