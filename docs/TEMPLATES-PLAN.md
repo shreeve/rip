@@ -125,7 +125,7 @@ code; in a template position only `@word:` (a listener) is legal. `/` is divisio
 tag or selector chain or opening a line; anywhere else a comment. `.` is
 a class tight after a tag or opening a line; anywhere else member
 access. A bare word means: bound → value, tag → element, uppercase
-initial → component, else attribute; literals are text. `=` opens text at a
+initial → component, else attribute; literals are text, `this` rejects. `=` opens text at a
 line head and declares a render local as `name =`. `:` separates a key;
 on a native element a function value for a non-`@` key or an `on*:` key
 rejects. `->` is always a function; as a template argument it rejects.

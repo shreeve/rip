@@ -1006,6 +1006,37 @@ fail 'a second slot names the fix', 'A = component\n  render\n    div\n      slo
 fail 'a transition on a child component names the fix', 'Kid = component\n  @label := "k"\n  render\n    div\n      = @label\nApp = component\n  vis := true\n  render\n    div\n      if vis\n        Kid ~fade', ":11:14: emitter: a transition directive has no child-component reading — the enter/leave phases animate ELEMENTS; put it on the branch's first element, inside the child's own render"
 fail 'a child bind to a plain member names the fix', 'Kid = component\n  @label := "k"\n  render\n    div\n      = @label\nApp = component\n  note = "p"\n  render\n    Kid label <=> note', ":9:9: emitter: `label <=> …` on a child component shares a reactive CONTAINER, and 'note' is a plain member; declare it with ':=' to share it"
 fail 'a bind to a non-reactive field names the fix', 'A = component\n  p = 1\n  render\n    input value <=> @p', ":4:11: emitter: '<=>' targets '@p', a non-reactive member — writes would never notify; declare it with ':='"
+# A child component's children are its DOM, never the branch's _first:
+# a `~name` among them animates nothing it names, as `Kid ~fade` would not.
+fail 'a transition on the first element of a child component\'s children rejects', '''
+  Card = component
+    render
+      section
+        slot
+  export App = component
+    vis := true
+    render
+      if vis
+        Card
+          div ~fade
+            "a"
+''', ':10:14: emitter: a transition (`~name`) runs where a conditional branch enters or leaves, and this directive sits on a nested position'
+
+fail 'a transition after text among a child component\'s children rejects', '''
+  Card = component
+    render
+      section
+        slot
+  export App = component
+    vis := true
+    render
+      if vis
+        Card
+          "lead"
+          div ~fade
+            "a"
+''', ':11:14: emitter: a transition (`~name`) runs where a conditional branch enters or leaves, and this directive sits on a nested position'
+
 fail 'a transition on a static element names the fix', 'A = component\n  render\n    div ~fade', ':3:10: emitter: a transition (`~name`) runs where a conditional branch enters or leaves, and this directive sits on a static element; put it on the FIRST top-level element of an if/else branch'
 fail 'a render local assigning a loop variable names the fix', 'A = component\n  xs := [1]\n  render\n    ul\n      for x in xs\n        x = 2\n        li x', ":6:9: emitter: 'x' is a loop variable — a render local cannot re-declare or assign it; give the local another name"
 fail 'a render loop binding one name twice names the fix', 'A = component\n  xs := [1]\n  render\n    ul\n      for x, x in xs\n        li x', ":5:7: emitter: a render loop cannot bind 'x' as BOTH item and index — one name cannot hold two row facts; name them apart (`for item, i in items`)"
@@ -5300,10 +5331,10 @@ fail 'ref to a plain (=) member is rejected', '''
 # member; the rows define their children in-file. Bare words in a child's
 # arg list are boolean-prop shorthand — an HTML tag name included: the
 # props type judges whether the component takes it, and names it in the
-# error when it does not. The one rejection left is a tag word that ALSO
-# names a module value, where the value wins silently and no type sees it.
+# error when it does not. A word that names a value in scope is that
+# value, rendered as a text child, whatever it spells.
 
-fail 'a bare tag word that also names a module value is ambiguous', '''
+code 'a bare tag word that also names a module value is the value', '''
   link = "TEXT"
   Btn = component
     render
@@ -5312,7 +5343,32 @@ fail 'a bare tag word that also names a module value is ambiguous', '''
     render
       Btn
         link
-  ''', "ambiguous"
+''', '''
+  let link = "TEXT";
+  let Btn = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('button');
+      this._el0.setAttribute('data-part', 'Btn');
+      return this._el0;
+    }
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      [this._inst0, this._el1] = __mountChild(this, 'Btn', () => new Btn({}), null, undefined, null, (__host) => {
+        this._t0 = document.createTextNode(link);
+        return this._t0;
+      });
+      return this._el1;
+    }
+    _setup() {
+      this._el1 = __setupChild(this._inst0, this._el1, 'Btn');
+    }
+  };
+'''
 
 code 'child component with static props', '''
   Child = component
@@ -7483,6 +7539,518 @@ code 'a literal standing as a render child is text, never a tag', '''
     }
   };
   '''
+
+# A bare word reads one way at every render child position: on its own
+# line it reads as the inline spelling does. A bound word is text, a
+# render loop variable or local is text at its own spelling, and an
+# unbound word that names no tag has no reading where no element owns
+# the line.
+code 'an own-line bound word under an element is text, as inline', '''
+  greeting = 'hi'
+  export A = component
+    render
+      div
+        greeting
+      p greeting
+  ''', '''
+  let greeting = "hi";
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._el1 = document.createElement('div');
+      this._t0 = document.createTextNode(greeting);
+      this._el1.appendChild(this._t0);
+      this._frag0.appendChild(this._el1);
+      this._el2 = document.createElement('p');
+      this._t1 = document.createTextNode(greeting);
+      this._el2.appendChild(this._t1);
+      this._frag0.appendChild(this._el2);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+  '''
+
+code 'a bound word at the render root is text', '''
+  greeting = 'hi'
+  export A = component
+    render
+      greeting
+  ''', '''
+  let greeting = "hi";
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._t0 = document.createTextNode(greeting);
+      return this._t0;
+    }
+  };
+  '''
+
+code 'a bound word at a branch root is text', '''
+  greeting = 'hi'
+  export A = component
+    ok := true
+    render
+      if ok
+        greeting
+  ''', '''
+  let greeting = "hi";
+  export const A = class extends __Component {
+    _init(__given) {
+      this.ok = __state(true);
+    }
+    _create() {
+      this._anchor0 = document.createComment('if');
+      return this._anchor0;
+    }
+    _setup() {
+      {
+        const anchor = this._anchor0;
+        let currentBlock = null;
+        let showing = null;
+        __effect(() => {
+          const show = !!(this.ok.value);
+          const want = show ? 'then' : null;
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_0(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+    }
+    create_block_0(ctx) {
+      let _t0;
+      return {
+        c() {
+          _t0 = document.createTextNode(greeting);
+          this._first = _t0;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_t0, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_t0);
+        }
+      };
+    }
+  };
+  '''
+
+code 'an own-line loop variable and render local read at their own spelling, as inline', '''
+  export A = component
+    render
+      ul
+        for item in ['a', 'b']
+          note = item
+          li
+            item
+          li
+            note
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('ul');
+      this._el0.setAttribute('data-part', 'A');
+      this._anchor1 = document.createComment('for');
+      this._el0.appendChild(this._anchor1);
+      return this._el0;
+    }
+    _setup() {
+      {
+        const __s = { blocks: [], keys: [] };
+        __effect(() => {
+          __reconcile(this._anchor1, __s, ["a", "b"], this, this.create_block_0, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+    }
+    create_block_0(ctx, item, i) {
+      let _frag2, note, _el3, _t0, _el4, _t1;
+      return {
+        _s: true,
+        c() {
+          _frag2 = document.createDocumentFragment();
+          note = item;
+          _el3 = document.createElement('li');
+          _t0 = document.createTextNode(item);
+          _el3.appendChild(_t0);
+          _frag2.appendChild(_el3);
+          _el4 = document.createElement('li');
+          _t1 = document.createTextNode(note);
+          _el4.appendChild(_t1);
+          _frag2.appendChild(_el4);
+          this._first = _el3;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el3, anchor);
+          if (target) target.insertBefore(_el4, anchor);
+        },
+        p() {
+        },
+        d(detaching) {
+          if (detaching) __detach(_el3);
+          if (detaching) __detach(_el4);
+        }
+      };
+    }
+  };
+  '''
+
+code 'a parenthesized branch whose value is a bound word is a value', '''
+  greeting = 'hi'
+  export A = component
+    ok := true
+    render
+      p (if ok then greeting else 'no')
+  ''', '''
+  let greeting = "hi";
+  export const A = class extends __Component {
+    _init(__given) {
+      this.ok = __state(true);
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = (this.ok.value ? greeting : "no"); });
+    }
+  };
+  '''
+
+code 'true and false are text at the root and under an element, never a bare attribute', '''
+  export A = component
+    render
+      true
+      p true
+      div
+        false
+''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._t0 = document.createTextNode(true);
+      this._frag0.appendChild(this._t0);
+      this._el1 = document.createElement('p');
+      this._t1 = document.createTextNode(true);
+      this._el1.appendChild(this._t1);
+      this._frag0.appendChild(this._el1);
+      this._el2 = document.createElement('div');
+      this._t2 = document.createTextNode(false);
+      this._el2.appendChild(this._t2);
+      this._frag0.appendChild(this._el2);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+'''
+
+code 'a member named slot under an element keeps its text reading', '''
+  export A = component
+    slot =! 'text'
+    render
+      div
+        slot
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+      this.slot = "text";
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(String(this.slot));
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  '''
+
+fail 'an unbound word as a parenthesized branch value reads nothing', '''
+  export A = component
+    ok := true
+    render
+      p (if ok then zork else 'no')
+  ''', ":4:19: emitter: 'zork' names no element, component or value in scope"
+
+code 'a literal word under a child component is boolean-prop shorthand', '''
+  Kid = component
+    render
+      div 'k'
+  export A = component
+    render
+      Kid true
+      Kid
+        false
+        this
+  ''', '''
+  let Kid = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'Kid');
+      this._t0 = document.createTextNode("k");
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      [this._inst1, this._el2] = __mountChild(this, 'Kid', () => new Kid({ true: true }));
+      this._frag0.appendChild(this._el2);
+      [this._inst3, this._el4] = __mountChild(this, 'Kid', () => new Kid({ false: true, this: true }));
+      this._frag0.appendChild(this._el4);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+    _setup() {
+      this._el2 = __setupChild(this._inst1, this._el2, 'Kid');
+      this._el4 = __setupChild(this._inst3, this._el4, 'Kid');
+    }
+  };
+  '''
+
+code 'a type-only import names no value: under an element it is a bare attribute', '''
+  import type { thing } from './t.rip'
+  export A = component
+    render
+      div thing
+        thing
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._el0.setAttribute('thing', '');
+      this._el0.setAttribute('thing', '');
+      return this._el0;
+    }
+  };
+  '''
+
+fail 'a type-only import names no value at the render root', '''
+  import type { thing } from './t.rip'
+  export A = component
+    render
+      thing
+  ''', ":4:5: emitter: 'thing' names no element, component or value in scope"
+
+fail 'an unbound word at the render root names no element', '''
+  export A = component
+    render
+      zork
+  ''', ":3:5: emitter: 'zork' names no element, component or value in scope — Rip knows exactly the elements TypeScript's DOM types know; write `\"zork\"` for the text, or `= zork` to read a global"
+
+fail 'an unbound word at a branch root names no element', '''
+  export A = component
+    ok := true
+    render
+      if ok
+        zork
+  ''', ":5:7: emitter: 'zork' names no element, component or value in scope"
+
+fail 'an unbound word at a loop body root names no element', '''
+  export A = component
+    render
+      ul
+        for item in ['a']
+          zork
+  ''', ":5:9: emitter: 'zork' names no element, component or value in scope"
+
+code 'a module binding spelled like a tag renders its value', '''
+  title = 'x'
+  export A = component
+    render
+      div
+        title
+      title
+''', '''
+  let title = "x";
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._el1 = document.createElement('div');
+      this._t0 = document.createTextNode(title);
+      this._el1.appendChild(this._t0);
+      this._frag0.appendChild(this._el1);
+      this._t1 = document.createTextNode(title);
+      this._frag0.appendChild(this._t1);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+'''
+
+code 'a module binding named slot renders its value', '''
+  slot = 1
+  export A = component
+    render
+      div
+        slot
+''', '''
+  let slot = 1;
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(slot);
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+'''
+
+code 'a parameter, catch binding and loop variable spelled like a tag render their values', '''
+  def make(label)
+    component
+      render
+        div
+          label
+  try
+    make 1
+  catch title
+    B = component
+      render
+        ul
+          title
+          for option in ['a']
+            li
+              option
+''', '''
+  let B;
+
+  function make(label) {
+    return class extends __Component {
+      _init(__given) {
+      }
+      _create() {
+        this._el0 = document.createElement('div');
+        this._t0 = document.createTextNode(label);
+        this._el0.appendChild(this._t0);
+        return this._el0;
+      }
+    };
+  }
+  try {
+    make(1);
+  } catch (title) {
+    B = class extends __Component {
+      _init(__given) {
+      }
+      _create() {
+        this._el0 = document.createElement('ul');
+        this._el0.setAttribute('data-part', 'B');
+        this._t0 = document.createTextNode(title);
+        this._el0.appendChild(this._t0);
+        this._anchor1 = document.createComment('for');
+        this._el0.appendChild(this._anchor1);
+        return this._el0;
+      }
+      _setup() {
+        {
+          const __s = { blocks: [], keys: [] };
+          __effect(() => {
+            __reconcile(this._anchor1, __s, ["a"], this, this.create_block_0, null);
+          });
+          __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+        }
+      }
+      create_block_0(ctx, option, i) {
+        let _el2, _t1;
+        return {
+          _s: true,
+          c() {
+            _el2 = document.createElement('li');
+            _t1 = document.createTextNode(option);
+            _el2.appendChild(_t1);
+            this._first = _el2;
+          },
+          m(target, anchor) {
+            if (target) target.insertBefore(_el2, anchor);
+          },
+          p() {
+          },
+          d(detaching) {
+            if (detaching) __detach(_el2);
+          }
+        };
+      }
+    };
+  }
+'''
+
+fail '`this` inline under an element rejects, pointing to a member', '''
+  export A = component
+    render
+      span this
+''', ":3:10: emitter: `this` is the component, not text — render a member with `= @name`"
+
+fail '`this` on its own line under an element rejects', '''
+  export A = component
+    render
+      div
+        this
+''', ":4:7: emitter: `this` is the component, not text — render a member with `= @name`"
+
+fail '`this` at the render root rejects', '''
+  export A = component
+    render
+      this
+''', ":3:5: emitter: `this` is the component, not text — render a member with `= @name`"
+
+fail 'math names no element Rip knows', '''
+  export A = component
+    render
+      math
+''', ":3:5: emitter: 'math' names no element, component or value in scope — Rip knows exactly the elements TypeScript's DOM types know"
+
+fail 'selectedcontent names no element Rip knows', '''
+  export A = component
+    render
+      selectedcontent
+''', ":3:5: emitter: 'selectedcontent' names no element, component or value in scope — Rip knows exactly the elements TypeScript's DOM types know"
+
+fail 'param names no element Rip knows', '''
+  export A = component
+    render
+      param
+''', ":3:5: emitter: 'param' names no element, component or value in scope — Rip knows exactly the elements TypeScript's DOM types know"
 
 fail 'a parenthesized postfix conditional whose value reads as render markup has no reading', '''
   A = component

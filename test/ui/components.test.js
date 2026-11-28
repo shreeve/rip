@@ -957,11 +957,12 @@ describe('the static render DSL: emission pins', () => {
       .toContain('this.user.value.name');
   });
 
-  test('text children: reactive members bind live; plain members stringify once; an own-line module binding is a TAG , an arg-position one renders text', () => {
+  test('text children: reactive members bind live; plain members stringify once; a module binding renders text on its own line and as an argument', () => {
     const { code } = compile('lbl = "static"\nP = component\n  count := 0\n  note = "n"\n  render\n    div\n      count\n      note\n      lbl\n');
     expect(code).toContain('__effect(() => { this._t0.data = this.count.value; });');
     expect(code).toContain('this._t1 = document.createTextNode(String(this.note));');
-    expect(code).toContain("this._el1 = document.createElement('lbl');");
+    expect(code).toContain('this._t2 = document.createTextNode(lbl);');
+    expect(code).not.toContain("createElement('lbl')");
     const arg = compile('lbl = "static"\nP = component\n  render\n    em lbl\n').code;
     expect(arg).toContain('this._t0 = document.createTextNode(lbl);');
   });
@@ -1030,9 +1031,8 @@ describe('the static render DSL: emission pins', () => {
     expect(code).toContain(`{ const __v = ("x" || undefined); if (__v != null) this._el2.setAttribute('lang', __v); }`);
   });
 
-  test('unknown lowercase words: a BARE line is a custom element; with args it is a CALL rendered as text (\'s rules, both)', () => {
-    expect(compile('P = component\n  render\n    widget\n').code)
-      .toContain("document.createElement('widget')");
+  test('unknown lowercase words: a BARE line names no element and rejects; with args it is a CALL rendered as text', () => {
+    emitFails('P = component\n  render\n    widget\n', /'widget' names no element, component or value in scope/);
     expect(compile('P = component\n  render\n    widget "x"\n').code)
       .toContain('document.createTextNode(String(widget("x")))');
   });
@@ -1312,12 +1312,11 @@ describe('render locals: \'s scope rules plus the structural loudness edges', ()
     expect(code).toContain('total = this.items.value.length;');
     expect(code).toContain('total += 1;');
     expect(code).toContain('createTextNode(String(total))');
-    // A local shadowing a tag name: reads are values, never elements —
-    // own-line reads take the String() wrap (the emitNode shape), the
-    // same-line arg position stays raw (the appendChildren shape).
+    // A local shadowing a tag name: reads are values, never elements,
+    // and the own-line read is the same-line argument's.
     const shadow = compile('T = component\n  render\n    code = 42\n    span\n      code\n').code;
     expect(shadow).toContain('code = 42;');
-    expect(shadow).toContain('createTextNode(String(code))');
+    expect(shadow).toContain('createTextNode(code)');
     expect(shadow).not.toContain("createElement('code')");
     const arg = compile('T = component\n  render\n    code = 42\n    span code\n').code;
     expect(arg).toContain('createTextNode(code)');
@@ -1554,6 +1553,12 @@ describe('transitions: loud or working, never inert ', () => {
     expect(code).toContain('this._t = "slide";');
     expect(code).toContain("__transition(currentBlock._first, currentBlock._t, 'enter', undefined);");
     expect(code).toContain("__transition(leaving._first, leaving._t, 'leave', () => leaving.d(true));");
+  });
+
+  test('a branch inside a child component\'s children opens its own transition slot', () => {
+    const { code } = compile('Card = component\n  render\n    section\n      slot\nT = component\n  vis := true\n  inner := true\n' +
+      '  render\n    if vis\n      Card\n        if inner\n          div ~fade\n            "a"\n');
+    expect(code).toContain('this._t = "fade";');
   });
 
   test('same-line content after a transition directive separates ', () => {
@@ -2315,12 +2320,13 @@ App = component
     expect(code).toContain('() => new Card({ children: "explicit" }));');
   });
 
-  test('a bare TEMPLATE-TAG word rejects whatever it resolves to', () => {
-    // Module-bound (hoisted and exported spellings): the old runtime renders TEXT.
-    emitFails('div = "TEXT"\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card div\n',
-      /bare 'div' under a child component is ambiguous/s);
-    emitFails('export div = "TEXT"\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card div\n',
-      /bare 'div' under a child component is ambiguous/);
+  test('a bare TEMPLATE-TAG word naming a value is that value, a text child', () => {
+    // Module-bound (hoisted and exported spellings): the binding wins.
+    for (const decl of ['div = "TEXT"', 'export div = "TEXT"']) {
+      const { code } = compile(`${decl}\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card div\n`);
+      expect(code).toContain('document.createTextNode(div)');
+      expect(code).not.toContain('div: true');
+    }
     // Render locals and loop variables keep the shadow-to-text rule.
     const loopVar = compile('Card = component\n  render\n    section\n      slot\nApp = component\n  items := ["x"]\n  render\n    section\n      for div in items\n        Card div\n').code;
     expect(loopVar).toContain('_t0 = document.createTextNode(');
@@ -2393,18 +2399,9 @@ App = component
     // against the component's own props type, at the word, which names
     // the prop and the type the emitter could only call ambiguous — and
     // does so for an IMPORTED component too, where the emitter can see
-    // no props at all. The refusal is kept for the one reading the type
-    // layer cannot see (below).
+    // no props at all.
     const { code } = compile('Card = component\n  render\n    div\n      slot\nApp = component\n  render\n    Card\n      div\n');
     expect(code).toContain('div: true');
-  });
-
-  test('a bare TEMPLATE-TAG word that ALSO names a module value rejects — the value would win silently', () => {
-    // The reading the props type cannot judge: a value passed as children
-    // is well-typed, so `Card div` beside `div = "TEXT"` renders the
-    // string with no element and no error anywhere.
-    emitFails('div = "TEXT"\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card\n      div\n',
-      /bare 'div' under a child component is ambiguous/s);
   });
 
   test('props, events, and children mix in the indented body (\'s split)', () => {

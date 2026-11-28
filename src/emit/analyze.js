@@ -3765,7 +3765,8 @@ class Analysis {
     } else if (h === 'import') {
       if (!isNone(st[2]) || !isNone(st[3]) || !isNone(st[4])) {
         if (scope.importSpecs === EMPTY_MAP) scope.importSpecs = new Map();
-        importSpecs(st, scope.importSpecs);
+        const id = this.idOf(st);
+        importSpecs(st, scope.importSpecs, id !== null && this.stores.role(id, 'typeOnly') !== null);
       }
     }
     this.noteDeclared(scope, st);
@@ -4111,12 +4112,13 @@ function frame(owner, parent, scope, nest, flavor, tailOk, loop, tail) {
   return { owner, parent, scope, nest, flavor, tailOk, loop, tail, cur: null };
 }
 
-// Each imported local with the module and the name it came from.
-function importSpecs(x, specs) {
+// Each imported local with the module and the name it came from, and
+// whether an `import type` bound it (a type, never a value).
+function importSpecs(x, specs, typeOnly) {
   const src = wordOf(x[5]);
   if (typeof src !== 'string') return;
   const specifier = bareSpecifier(src);
-  for (const [local, importedName] of importBindings(x)) specs.set(local, { specifier, importedName });
+  for (const [local, importedName] of importBindings(x)) specs.set(local, { specifier, importedName, typeOnly });
 }
 
 // The def and class names a statement list declares at its own level,
