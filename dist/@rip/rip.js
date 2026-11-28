@@ -19890,6 +19890,61 @@ function renderExpr(cx, value) {
 function renderSpreadError(cx, spread, component = null) {
   return positionedError(cx, spread, component !== null ? "emitter: a spread has no reading on a child component — pass each prop as a named pair; to forward the " + `caller's undeclared props onto '${component}', declare the wrapper \`component extends ${component}\` and ` + "construct it in the render" : "emitter: a spread has no render reading — an element takes named attribute pairs, and `= expr` renders ONE value", cx.rstate.node);
 }
+function wordReading(cx, word, leaf) {
+  if (isNothing(word))
+    return "nothing";
+  const base = word.split("#")[0];
+  if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base)))
+    return "literal";
+  const kind = base === word ? renderVarKind(cx, word, leaf) : null;
+  if (kind !== null)
+    return kind;
+  const r = resolveBareRead(cx, word);
+  if (r === "reactive" || r === "member-reactive")
+    return "reactive";
+  if (isComponentName(word))
+    return "component";
+  if (r === "member")
+    return "member";
+  if (word === "slot")
+    return "slot";
+  if (isHtmlTag(base))
+    return "tag";
+  return wordBound(cx, word) ? "value" : "unbound";
+}
+function wordBound(cx, name) {
+  return bindsName(cx, name) || inScope(cx, name) || cx.moduleBound.has(name);
+}
+var MARKUP_READINGS = new Set(["slot", "component", "tag"]);
+function renderWord(cx, leaf, word, reading) {
+  switch (reading) {
+    case "literal":
+      return renderStaticText(cx, null, () => /^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf));
+    case "local":
+    case "loop":
+      return renderStaticText(cx, null, () => emitLeaf(cx, leaf, word));
+    case "loop-reactive":
+      return renderLiveText(cx, null, () => emitLeaf(cx, leaf, word));
+    case "reactive":
+      return renderLiveText(cx, null, () => expr(cx, leaf));
+    case "member":
+      return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, leaf)));
+    case "value":
+      return renderStaticText(cx, null, () => expr(cx, leaf));
+    case "slot":
+      return renderSlot(cx, leaf, []);
+    case "component":
+      return renderChildComponent(cx, leaf, word, []);
+    case "tag": {
+      const [tag, id] = word.split("#");
+      return renderElement(cx, leaf, { tag: tag || "div", id });
+    }
+  }
+  const message = `emitter: '${word}' names no element, component or binding here — it is not an HTML or SVG tag, a ` + `custom element (which needs a hyphen) or a name in scope, so this line has no render reading; correct the tag, ` + `write \`"${word}"\` for the text, or declare the name`;
+  const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
+  const span = id === null ? null : cx.stores.selfSpan(id);
+  throw span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
+}
 function renderNode(cx, sexpr, probe = false) {
   if (isRenderBinding(sexpr))
     return probe || renderBinding(cx, sexpr);
@@ -19900,31 +19955,10 @@ function renderNode(cx, sexpr, probe = false) {
   }
   const word = wordOf(sexpr);
   if (word !== undefined) {
-    if (isNothing(word))
-      return probe ? false : null;
-    const base = word.split("#")[0];
-    if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base))) {
-      return !probe && renderStaticText(cx, null, () => cx.b.emit(word));
-    }
-    const kind = renderVarKind(cx, word, sexpr);
-    if (kind !== null) {
-      if (probe)
-        return false;
-      return kind === "loop-reactive" ? renderLiveText(cx, null, () => cx.b.emit(word)) : renderStaticText(cx, null, () => emitString(cx, () => cx.b.emit(word)));
-    }
-    const r = resolveBareRead(cx, word);
+    const reading = wordReading(cx, word, sexpr);
     if (probe)
-      return r !== "reactive" && r !== "member-reactive" && r !== "member";
-    if (r === "reactive" || r === "member-reactive")
-      return renderLiveText(cx, null, () => expr(cx, sexpr));
-    if (word === "slot")
-      return renderSlot(cx, sexpr, []);
-    if (isComponentName(word))
-      return renderChildComponent(cx, sexpr, word, []);
-    if (r === "member")
-      return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, sexpr)));
-    const [tagStr, idStr] = word.split("#");
-    return renderElement(cx, sexpr, { tag: tagStr || "div", id: idStr });
+      return MARKUP_READINGS.has(reading);
+    return reading === "nothing" ? null : renderWord(cx, sexpr, word, reading);
   }
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, "emitter: unsupported render child");
@@ -20273,8 +20307,7 @@ function renderElement(cx, node, { tag, id, args = [], classes = [], classExprs 
   if (road.plainWrite !== null && parts.length === 1) {
     renderLine(cx, node, road.plainWrite);
   } else if (parts.length > 0) {
-    const recv = road.typedReceiver ? cx.face.tsElReceiver(cx, el).emit : () => cx.b.emit(el);
-    emitClassEffect(cx, node, recv, isSvg, parts, R.pendingClassKeys ?? []);
+    emitClassEffect(cx, node, cx.face.tsElReceiver(cx, el).emit, isSvg, parts, R.pendingClassKeys ?? []);
   }
   closeClassMerge(cx, outer);
   return el;
@@ -20283,8 +20316,7 @@ function selectorClassRoad(cx, el, isSvg, classes) {
   const list = classes.join(" ");
   return {
     parts: [`'${list}'`],
-    plainWrite: () => cx.b.emit(isSvg ? `${el}.setAttribute('class', '${list}')` : `${el}.className = '${list}'`),
-    typedReceiver: true
+    plainWrite: () => cx.b.emit(isSvg ? `${el}.setAttribute('class', '${list}')` : `${el}.className = '${list}'`)
   };
 }
 function dynamicClassRoad(cx, node, classes, classExprs) {
@@ -20292,8 +20324,7 @@ function dynamicClassRoad(cx, node, classes, classExprs) {
     checkCrossScopeLocals(cx, e, node);
   return {
     parts: [...classes.map((c) => `'${c}'`), ...classExprs.map((e) => () => renderExpr(cx, e))],
-    plainWrite: null,
-    typedReceiver: false
+    plainWrite: null
   };
 }
 function emitClassEffect(cx, node, recv, isSvg, parts, keys) {
@@ -20336,11 +20367,12 @@ function renderChildrenOf(cx, el, args, owner) {
         const child = block[j];
         if (isObjectShape(child)) {
           renderAttributes(cx, el, child);
-        } else if (!renderOwnLineWord(cx, el, child, block, j, owner)) {
+        } else if (wordOf(child) !== undefined) {
+          renderElementWord(cx, el, block, j, owner);
+        } else {
           const v = renderNode(cx, child);
-          if (v == null)
-            continue;
-          renderAppend(cx, el, v);
+          if (v != null)
+            renderAppend(cx, el, v);
         }
       }
       continue;
@@ -20349,43 +20381,8 @@ function renderChildrenOf(cx, el, args, owner) {
       renderAttributes(cx, el, arg);
       continue;
     }
-    const word = wordOf(arg);
-    if (isNothing(word))
-      continue;
-    if (word !== undefined) {
-      const base = word.split(/[#.]/)[0];
-      const scopeKind = base === word ? renderVarKind(cx, word, arg) : null;
-      if (scopeKind !== null) {
-        const emitName = () => emitLeaf(cx, arg, word);
-        renderAppend(cx, el, scopeKind === "loop-reactive" ? renderLiveText(cx, null, emitName) : renderStaticText(cx, null, emitName));
-        continue;
-      }
-      if (isHtmlTag(base || "div")) {
-        const v = renderNode(cx, arg);
-        renderAppend(cx, el, v);
-        continue;
-      }
-      if (isComponentName(base) && base === word) {
-        const v = renderChildComponent(cx, arg, word, []);
-        renderAppend(cx, el, v);
-        continue;
-      }
-      if (isIdentifierName(word) && resolveBareRead(cx, word) === null && !inScope(cx, word)) {
-        renderBareAttribute(cx, el, word, args, k, owner);
-        continue;
-      }
-      const quoted = /^["'`]/.test(word);
-      const r = quoted ? null : resolveBareRead(cx, word);
-      let t;
-      if (quoted)
-        t = renderStaticText(cx, null, () => cx.b.emit(word));
-      else if (r === "reactive" || r === "member-reactive")
-        t = renderLiveText(cx, null, () => expr(cx, arg));
-      else if (r === "member")
-        t = renderStaticText(cx, null, () => emitString(cx, () => expr(cx, arg)));
-      else
-        t = renderStaticText(cx, null, () => expr(cx, arg));
-      renderAppend(cx, el, t);
+    if (wordOf(arg) !== undefined) {
+      renderElementWord(cx, el, args, k, owner);
       continue;
     }
     if (arg != null) {
@@ -20416,18 +20413,14 @@ function renderBareAttribute(cx, el, name, siblings, k, owner) {
     cx.b.emit(", '')");
   });
 }
-function renderOwnLineWord(cx, el, child, siblings, k, owner) {
-  const word = wordOf(child);
-  if (word === undefined || !isIdentifierName(word) || isNothing(word))
-    return false;
-  if (isHtmlTag(word) || isComponentName(word))
-    return false;
-  if (renderVarKind(cx, word, child) !== null)
-    return false;
-  if (resolveBareRead(cx, word) !== null || inScope(cx, word))
-    return false;
-  renderBareAttribute(cx, el, word, siblings, k, owner);
-  return true;
+function renderElementWord(cx, el, siblings, k, owner) {
+  const leaf = siblings[k];
+  const word = wordOf(leaf);
+  const reading = wordReading(cx, word, leaf);
+  if (reading === "unbound")
+    renderBareAttribute(cx, el, word, siblings, k, owner);
+  else if (reading !== "nothing")
+    renderAppend(cx, el, renderWord(cx, leaf, word, reading));
 }
 function rehomeDirectives(cx, obj, firstPair) {
   const attached = takeTsDirectives(cx, obj);
@@ -21092,7 +21085,7 @@ function renderChildComponent(cx, node, name, args) {
   let forwardSlot = false;
   const isTextChild = (arg) => {
     const word = wordOf(arg);
-    return word !== undefined && !((isHtmlTag(word.split(/[#.]/)[0]) || isComponentName(word.split(/[#.]/)[0])) && renderVarKind(cx, word) === null && resolveBareRead(cx, word) === null);
+    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, word));
   };
   const classifyChild = (arg) => {
     if (arg == null)
@@ -21100,18 +21093,18 @@ function renderChildComponent(cx, node, name, args) {
     if (isSpread(arg))
       throw renderSpreadError(cx, arg, name);
     const word = wordOf(arg);
-    if (isNothing(word))
+    const reading = word === undefined ? null : wordReading(cx, word);
+    if (reading === "nothing")
       return;
-    const isBareWord = word !== undefined && isIdentifierName(word) && renderVarKind(cx, word) === null && resolveBareRead(cx, word) === null;
-    if (isBareWord && (isHtmlTag(word) || word === "slot") && (inScope(cx, word) || cx.moduleBound.has(word))) {
+    const bound = MARKUP_READINGS.has(reading) && wordBound(cx, word);
+    if (bound && reading !== "component")
       rejectTagWord(markNode ?? cx.rstate.node, word);
-    }
-    if (isBareWord && word === "slot") {
+    if (reading === "slot") {
       forwardSlot = true;
       domItems.push(arg);
       return;
     }
-    if (isBareWord && !inScope(cx, word) && !cx.moduleBound.has(word)) {
+    if (isIdentifierName(word) && (reading === "unbound" || MARKUP_READINGS.has(reading) && !bound)) {
       addBareWord(arg, word);
       return;
     }
@@ -34458,7 +34451,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "8c5b930d918bbc99";
+var compilerBuild = () => "640b7cc8633f60c0";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
