@@ -1032,7 +1032,7 @@ describe('the static render DSL: emission pins', () => {
   });
 
   test('unknown lowercase words: a BARE line names no element and rejects; with args it is a CALL rendered as text', () => {
-    emitFails('P = component\n  render\n    widget\n', /'widget' names no element the render DSL builds, no component and no value in scope/);
+    emitFails('P = component\n  render\n    widget\n', /'widget' names no element, component or value in scope/);
     expect(compile('P = component\n  render\n    widget "x"\n').code)
       .toContain('document.createTextNode(String(widget("x")))');
   });
@@ -2320,12 +2320,13 @@ App = component
     expect(code).toContain('() => new Card({ children: "explicit" }));');
   });
 
-  test('a bare TEMPLATE-TAG word rejects whatever it resolves to', () => {
-    // Module-bound (hoisted and exported spellings): the old runtime renders TEXT.
-    emitFails('div = "TEXT"\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card div\n',
-      /bare 'div' under a child component is ambiguous/s);
-    emitFails('export div = "TEXT"\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card div\n',
-      /bare 'div' under a child component is ambiguous/);
+  test('a bare TEMPLATE-TAG word naming a value is that value, a text child', () => {
+    // Module-bound (hoisted and exported spellings): the binding wins.
+    for (const decl of ['div = "TEXT"', 'export div = "TEXT"']) {
+      const { code } = compile(`${decl}\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card div\n`);
+      expect(code).toContain('document.createTextNode(div)');
+      expect(code).not.toContain('div: true');
+    }
     // Render locals and loop variables keep the shadow-to-text rule.
     const loopVar = compile('Card = component\n  render\n    section\n      slot\nApp = component\n  items := ["x"]\n  render\n    section\n      for div in items\n        Card div\n').code;
     expect(loopVar).toContain('_t0 = document.createTextNode(');
@@ -2398,18 +2399,9 @@ App = component
     // against the component's own props type, at the word, which names
     // the prop and the type the emitter could only call ambiguous — and
     // does so for an IMPORTED component too, where the emitter can see
-    // no props at all. The refusal is kept for the one reading the type
-    // layer cannot see (below).
+    // no props at all.
     const { code } = compile('Card = component\n  render\n    div\n      slot\nApp = component\n  render\n    Card\n      div\n');
     expect(code).toContain('div: true');
-  });
-
-  test('a bare TEMPLATE-TAG word that ALSO names a module value rejects — the value would win silently', () => {
-    // The reading the props type cannot judge: a value passed as children
-    // is well-typed, so `Card div` beside `div = "TEXT"` renders the
-    // string with no element and no error anywhere.
-    emitFails('div = "TEXT"\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card\n      div\n',
-      /bare 'div' under a child component is ambiguous/s);
   });
 
   test('props, events, and children mix in the indented body (\'s split)', () => {

@@ -534,16 +534,19 @@ function renderSpreadError(cx, spread, component = null) {
 // In precedence order:
 //   'nothing'    `null` / `undefined`: no node
 //   'literal'    a quoted string, `true`/`false`/`this`, any spelling
-//                that is no identifier or tag
+//                that is no identifier or tag (renderWord rejects
+//                `this`: the component is no text)
 //   'local', 'loop', 'loop-reactive'   a render local or loop variable,
 //                which shadows every reading below
 //   'reactive'   a reactive name or reactive member: live text
 //   'member'     a plain member: text
 //   'component'  a component name (a render line spells one as a call,
 //                so only a parenthesized branch's value meets it here)
+//   'value'      any other value binding: text, even one spelled like
+//                a tag or `slot` — a name the program binds means its
+//                value
 //   'slot'       `slot`: the received children
 //   'tag'        an HTML or SVG tag or a custom element (`tag#id` too)
-//   'value'      any other value binding: text
 //   'unbound'    an identifier naming no value in scope
 // With `leaf`, a render local of an enclosing scope rejects there.
 function wordReading(cx, word, leaf) {
@@ -556,9 +559,9 @@ function wordReading(cx, word, leaf) {
   if (r === 'reactive' || r === 'member-reactive') return 'reactive';
   if (r === 'member') return 'member';
   if (isComponentName(word)) return 'component';
+  if (valueBound(cx, word)) return 'value';
   if (word === 'slot') return 'slot';
-  if (isHtmlTag(base)) return 'tag';
-  return valueBound(cx, word) ? 'value' : 'unbound';
+  return isHtmlTag(base) ? 'tag' : 'unbound';
 }
 
 // Does `name` bind a value here? A name an `import type` binds is a
@@ -578,6 +581,7 @@ function renderWord(cx, leaf, word, reading) {
     case 'nothing':
       return null;
     case 'literal':
+      if (word === 'this') throw wordError(cx, leaf, 'emitter: `this` is the component, not text — render a member with `= @name`');
       return renderStaticText(cx, null, () => (/^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf)));
     case 'local': case 'loop':
       return renderStaticText(cx, null, () => emitLeaf(cx, leaf, word));
@@ -602,11 +606,15 @@ function renderWord(cx, leaf, word, reading) {
   throw new Error(`emitter: no render word reads as '${reading}'`);
 }
 
-// An unbound word reads nothing, as markup or as a value: positioned at
-// the word's own NodeStore span, on either face.
+// An unbound word reads nothing, as markup or as a value.
 function unboundWordError(cx, leaf, word) {
-  const message = `emitter: '${word}' names no element the render DSL builds, no component and no value in scope — ` +
-    `write \`"${word}"\` for the text, or \`= ${word}\` to read a global`;
+  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows exactly ` +
+    `the elements TypeScript's DOM types know; write \`"${word}"\` for the text, or \`= ${word}\` to read a global`);
+}
+
+// A rejection at a render word: positioned at the word's own NodeStore
+// span, on either face.
+function wordError(cx, leaf, message) {
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
   const span = id === null ? null : cx.stores.selfSpan(id);
   return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
@@ -2255,34 +2263,15 @@ function renderChildComponent(cx, node, name, args) {
     addChildProp(cx, props, updaters, pair, key, cleanKey, value);
   };
 
-  // A bare TEMPLATE-TAG word (or `slot`) under a child component that
-  // ALSO names a module value: the element reading and the value
-  // reading collide, and the value wins SILENTLY — `Card div` beside
-  // `div = "TEXT"` renders the string, no element, no error. Nothing
-  // downstream can see it: a value passed as children is well-typed.
-  //
-  // The word that resolves to NOTHING is not refused here. It becomes
-  // boolean-prop shorthand, and if the component declares no such prop
-  // the type layer says so exactly — TS2353, naming the prop and the
-  // props type, at the word itself, across files as well as within
-  // one. That is the same fact this refusal would report, from the
-  // instrument that can also tell a DECLARED prop from an undeclared
-  // one; refusing ahead of it costs every legitimate `Button link`
-  // whose component declares `link`.
-  // Render locals and loop variables keep the established
-  // shadow-to-text rule; members keep their text reading.
-  const rejectTagWord = (owner, word) => {
-    throw positionedError(cx, owner,
-      `emitter: bare '${word}' under a child component is ambiguous — it names an HTML element AND a ` +
-      `value in scope, and the value would win silently; render the value with \`= ${word}\`, ` +
-      'or give the element content or attributes',
-      cx.rstate.node);
-  };
+  // A bare word resolving to NOTHING is boolean-prop shorthand
+  // (`Button outline` ⇒ `outline: true`); in-scope values fall through
+  // to the children build as text. It is not refused: if the component
+  // declares no such prop, the type layer says so exactly — TS2353,
+  // naming the prop and the props type, at the word itself, across
+  // files as well as within one — and it can also tell a DECLARED prop
+  // from an undeclared one, which a refusal here could not. The word's
+  // face row is its own token.
   const addBareWord = (leaf, word) => {
-    // A bare word resolving to NOTHING is boolean-prop shorthand
-    // (`Button outline` ⇒ `outline: true`); in-scope values fall
-    // through to the children build as text. The word's face row is
-    // its own token.
     declareKey(word, null);
     props.push({ pair: null, key: word, span: cx.face.tsMappedLeafSpan(cx, leaf, word), fn: () => cx.b.emit('true') });
   };
@@ -2336,7 +2325,6 @@ function renderChildComponent(cx, node, name, args) {
     const word = wordOf(arg);
     const reading = word === undefined ? null : wordReading(cx, word);
     if (reading === 'nothing') return;
-    if ((reading === 'tag' || reading === 'slot') && valueBound(cx, word)) rejectTagWord(markNode ?? cx.rstate.node, word);
     // A nested `slot` is the received children, forwarded — never
     // a boolean-shorthand prop named `slot`. Alone, it passes the
     // member itself (the children build below); beside body
