@@ -1,23 +1,17 @@
-// The schema VALIDATION runtime — the first feature runtime
-// through the delivery machinery: the pure validation core every
-// compiled `__schema({...})` call needs. The persistence surface
-// (:model, ORM, hydration, relations) lives in its sibling module,
-// src/runtime/orm.js, which installs through the persistence
-// seam below; kind 'model' rejects loudly wherever that module is
-// absent .
+// The schema VALIDATION runtime: the pure validation core every compiled
+// `__schema({...})` call needs. The persistence surface (:model, ORM,
+// hydration, relations) lives in src/runtime/orm.js, which installs
+// through the persistence seam below; kind 'model' rejects loudly where
+// that module is absent.
 //
-// Delivery: this file is BOTH the shared module toolchain paths
-// import (the emitter injects `import { __schema, SchemaError } from
-// …` on the loader path) and the body standalone output inlines once
-// (IIFE-wrapped; the emitter strips the export line below). It is
-// plain JavaScript — the runtime compiles inject-free by construction
-// (it cannot depend on its own injection).
+// Delivery: this file is both the shared module toolchain paths import
+// and the body standalone output inlines once (IIFE-wrapped; the emitter
+// strips the export line below), so it is plain JavaScript: a runtime
+// cannot depend on its own injection.
 //
-// Process-wide sentinel: two standalone copies meeting in one process
-// would not share the registry or SchemaError identity — silent
-// non-propagation. Loading a second copy therefore rejects LOUDLY
-// with instructions. The shared module evaluates once per process
-// (module cache), so toolchain-path programs never trip it.
+// Sentinel: two standalone copies would not share the registry or
+// SchemaError identity, silently breaking propagation, so a second copy
+// rejects loudly.
 
 import { isCanonicalName } from './vocab.js';
 
@@ -32,10 +26,9 @@ if (globalThis[__RIP_SCHEMA_SENTINEL]) {
 }
 globalThis[__RIP_SCHEMA_SENTINEL] = true;
 
-// The persistence seam : src/runtime/orm.js installs
-// its model machinery here at load. Kind 'model' is rejected loudly
-// until it does — a hand-built model descriptor in a process without
-// the persistence runtime has no working reading. The seam carries:
+// The persistence seam: src/runtime/orm.js installs its model machinery
+// here at load. Kind 'model' rejects loudly until it does. The seam
+// carries:
 //   finishModelNorm(def, norm)     — relations, tableName, reserved
 //                                    and directive validation
 //   decorateDef(def, desc)         — scope statics, the on: adapter
@@ -96,19 +89,17 @@ const types = {
   any:      () => true,
 };
 
-// Built-in types whose values normalize before they validate. An email
-// is matched without regard to case or surrounding space, so every
-// email field holds it trimmed and lower-cased.
+// Built-in types whose values normalize before they validate: every email
+// field holds it trimmed and lower-cased.
 const normalizers = {
   __proto__: null,
   email: (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v),
 };
 
-// Strict coercion tables for the `~type` marker — "coerce, then
-// validate". Deliberately narrow: `~integer` rejects "12.5" and NaN,
-// `~boolean` accepts exactly six tokens, `~date` accepts ISO-8601
-// strings and finite epoch numbers. A failed coercion is
-// {error: 'coerce'}, distinct from {error: 'type'}.
+// Deliberately narrow: `~integer` rejects "12.5" and NaN, `~boolean`
+// accepts exactly six tokens, `~date` accepts ISO-8601 strings and finite
+// epoch numbers. A failed coercion is {error: 'coerce'}, distinct from
+// {error: 'type'}.
 const COERCERS = {
   integer(v) {
     if (typeof v === 'number') return Number.isInteger(v) ? { ok: true, value: v } : { ok: false };
@@ -153,22 +144,17 @@ function dayExists(s) {
 }
 
 
-// An object schema's input must BE an object — a primitive, null, or
-// an array would spread into a valid-looking empty instance when every
-// field is optional. Returns the structured issue, or null for a real
-// object.
+// A primitive, null or array would spread into a valid-looking empty
+// instance when every field is optional. Returns the issue, or null.
 function objectIssue(data) {
   if (data !== null && typeof data === 'object' && !Array.isArray(data)) return null;
   const kind = data === null ? 'null' : Array.isArray(data) ? 'an array' : 'a ' + typeof data;
   return { field: '', error: 'object', message: 'input must be an object; got ' + kind };
 }
 
-// Named-coercer registry for the `~:name` field syntax. A coercer is a
-// function (wireValue) → coercedValue, where null/undefined means
-// "didn't convert" → {error: 'coerce'}. `false` is a legitimate
-// coerced value (a boolean vocabulary must produce it). `opts.raw`
-// passes the value through un-stringified (coercers over
-// arrays/objects).
+// A coercer is (wireValue) → coercedValue; null/undefined means "didn't
+// convert" → {error: 'coerce'}, while `false` is a legitimate result.
+// `opts.raw` skips stringification (coercers over arrays/objects).
 const namedCoercers = new Map();
 
 function registerCoercer(name, fn, opts) {
@@ -182,11 +168,9 @@ function registerCoercer(name, fn, opts) {
   const raw = opts?.raw === true;
   const existing = namedCoercers.get(name);
   if (existing) {
-    // Same policy as schema names: a re-evaluation of the same module
-    // (browser reboot, hot reload) re-registers the same definition and
-    // is tolerated; a DIFFERENT definition is a genuine foreign claim
-    // and rejects loudly. Coercers are pure by contract, so identical
-    // source text means identical behavior.
+    // As with schema names: re-registering the same definition (hot
+    // reload) is tolerated, a different one rejects. Coercers are pure,
+    // so identical source text means identical behavior.
     if (existing.raw === raw && String(existing.fn) === String(fn)) return fn;
     throw new Error("registerCoercer: coercer '~:" + name + "' is already registered");
   }
@@ -194,23 +178,17 @@ function registerCoercer(name, fn, opts) {
   return fn;
 }
 
-// A field type that resolves to a schema with its OWN pipeline —
-// nested shapes, inputs, models, and unions. These validate through
-// the child's full contract and return normalized values; enums and
-// primitives validate inline.
+// Nested shapes, inputs, models and unions validate through the child's
+// full contract; enums and primitives validate inline.
 function nestedDef(typeName) {
   if (types[typeName]) return null;
   const d = SchemaRegistry.get(typeName);
   return d && (d.kind === 'shape' || d.kind === 'input' || d.kind === 'model' || d.kind === 'union') ? d : null;
 }
 
-// Nested field validation runs the child's FULL sync pipeline —
-// structure, transforms, coercions, defaults, dates, fields,
-// refinements — and returns the child's NORMALIZED value so the
-// parent writes it back (a parent must never retain raw input its
-// child's own schema would transform). Returns { value } on success,
-// { errors } on failure; issues arrive unprefixed and the caller
-// prefixes once at the field boundary.
+// Returns the child's normalized value so the parent writes it back (a
+// parent must never retain raw input its child's schema would transform):
+// { value } or { errors }, issues unprefixed for the caller to prefix once.
 function validateValue(v, typeName, opts) {
   const prim = types[typeName];
   if (prim) {
@@ -234,8 +212,8 @@ function validateValue(v, typeName, opts) {
   return nestedOutcome(opts?.existing ? t._runExistingSync(v, childOpts) : t._runSync(v, childOpts), opts);
 }
 
-// The async twin: nested children await their own async pipelines, so
-// an @ensure! at any depth is awaited, never silently accepted.
+// Awaits the child's async pipeline, so an @ensure! at any depth is never
+// silently accepted.
 async function validateValueAsync(v, typeName, opts) {
   const subDef = nestedDef(typeName);
   if (subDef === null) return validateValue(v, typeName, opts);
@@ -295,10 +273,8 @@ function literalIssue(n, f) {
   return { field: n, error: 'enum', message: n + ' must be one of ' + f.literals.map((l) => JSON.stringify(l)).join(', ') };
 }
 
-// Adds a value's min/max (and a string's pattern) issues to `out`,
-// which is null until the first one; answers `out`. An array's bounds
-// count items — the minItems/maxItems the JSON Schema face advertises —
-// a string's count characters, a number's bound it.
+// `out` is null until the first issue; answers `out`. An array's bounds
+// count items (the JSON Schema minItems/maxItems), a string's characters.
 function constraintIssues(out, n, v, c, isArray) {
   if (!c) return out;
   if (isArray) {
@@ -379,10 +355,9 @@ function signature(def) {
   return parts.join('|');
 }
 
-// Registry generation: bumped on every registration or scope swap.
-// Transitive async-status memos key on it, so a schema that becomes
-// reachable-async through a LATER registration is re-planned on next
-// use rather than trusting a stale answer.
+// Bumped on every registration or scope swap; async-status memos key on
+// it, so a schema that becomes reachable-async through a later
+// registration is re-planned.
 let registryGen = 0;
 
 const SchemaRegistry = {
@@ -414,8 +389,7 @@ const SchemaRegistry = {
   has(name) { return this._entries.has(name); },
   names() { return [...this._entries.keys()]; },
   reset() { this._entries.clear(); registryGen++; },
-  // Run `fn` against a fresh, empty registry; restore afterward
-  // (success, throw, or async rejection) — the test-scoping seam.
+  // The test-scoping seam; restores on success, throw or rejection.
   scope(fn) {
     const saved = this._entries;
     this._entries = new Map();
@@ -433,10 +407,8 @@ const SchemaRegistry = {
   },
 };
 
-// A field entry's normalized record. unique/primary/attrs are
-// persistence metadata riding the field (inline @unique/@primary,
-// {was:} column renames) — inert for validation, read by the
-// persistence layer.
+// unique/primary/attrs are persistence metadata (inline @unique/@primary,
+// {was:} renames): inert for validation.
 function fieldRecord(e) {
   return {
     name: e.name,
@@ -455,7 +427,6 @@ function fieldRecord(e) {
   };
 }
 
-// The entry points' pipeline options. Shared: nothing writes them.
 const PARSE = { materialize: true, materializeNested: true, derived: 'throw' };
 const SAFE = { materialize: true, materializeNested: true, derived: 'issue' };
 const OK = { materialize: false, materializeNested: false, derived: 'issue' };
@@ -655,25 +626,20 @@ class SchemaDef {
       hasAsyncEnsures: ensures.some((r) => r.async),
       unionOn, unionMembers,
     };
-    // Kind 'model' cannot exist without the persistence runtime (the
-    // constructor rejects), so the seam is present here by
-    // construction: relations, tableName, reserved-name enforcement,
-    // and the directive/argument validation (#102–#105) attach now.
+    // A model kind cannot exist without the persistence runtime (the
+    // constructor rejects), so the seam is present by construction.
     //
-    // CACHE ONLY ON SUCCESS. finishModelNorm is where every model-level
-    // rejection lives — the column-ownership gate, the natural-key
-    // posture, attr validation, duplicate directives, unknown @index
-    // columns — and caching before it ran latched a norm with
-    // `columns`, `columnOf`, `fieldOf` and `relations` all undefined.
-    // The schema then reported NO error on every later call and failed
-    // as a TypeError deep in a query instead. A rejected model must
-    // keep rejecting, with the same message, forever.
+    // CACHE ONLY ON SUCCESS. finishModelNorm holds every model-level
+    // rejection; caching a norm before it ran would leave `columns`,
+    // `columnOf`, `fieldOf` and `relations` undefined, so later calls
+    // would report no error and fail as a TypeError deep in a query. A
+    // rejected model keeps rejecting with the same message.
     if (this.kind === 'model') persistence.finishModelNorm(this, norm);
     this._norm = norm;
     return this._norm;
   }
 
-  // ── :union dispatch (lazy plan: value → constituent map) ───────────
+  // ── :union dispatch ────────────────────────────────────────────────
 
   _unionPlan() {
     if (this._unionPlanCache && this._unionPlanCache.gen === registryGen) {
@@ -724,10 +690,9 @@ class SchemaDef {
     return { def };
   }
 
-  // Eager-derived entries (!>) — one pass, declaration order,
-  // materialized once at instance creation (use ~> for live
-  // recomputation). Own enumerable properties, so they round-trip
-  // through Object.keys / JSON.stringify.
+  // Eager-derived entries (!>) materialize once at creation (~> recomputes
+  // live) as own enumerable properties, so they round-trip through
+  // Object.keys / JSON.stringify.
   _applyEagerDerived(inst) {
     const norm = this._normalize();
     if (!norm.derived.size) return;
@@ -808,10 +773,8 @@ class SchemaDef {
     return this._materializeValidatedValue(working, original, existing);
   }
 
-  // `@ensure` predicates — schema-level cross-field invariants,
-  // running AFTER per-field validation against typed, defaulted data.
-  // Truthy → pass; falsy or thrown → the declared message. All run;
-  // declaration order preserved.
+  // Run after per-field validation, against typed, defaulted data. All
+  // run, in declaration order; falsy or thrown yields the declared message.
   _applyEnsures(data) {
     const ensures = this._normalize().ensures;
     if (!ensures.length) return [];
@@ -841,8 +804,8 @@ class SchemaDef {
     }
   }
 
-  // Async-aware pass: plain refinements answer inline, @ensure! ones run
-  // CONCURRENTLY; issues surface in declaration order.
+  // @ensure! checks run concurrently; issues still surface in declaration
+  // order.
   async _applyEnsuresAsync(data) {
     const ensures = this._normalize().ensures;
     if (!ensures.length) return [];
@@ -852,14 +815,11 @@ class SchemaDef {
     return ensures.filter((r, i) => !passed[i]).map(ensureIssue);
   }
 
-  // Transitive async status: can this schema REACH a schema with an
-  // async refinement — through nested fields, array element types, or
-  // union constituents? Reachability over a possibly-cyclic, mutable
-  // graph: a revisited node contributes "not proven async" (the root's
-  // DFS still visits every reachable node, so the root's answer is
-  // exact), and only the queried root memoizes, keyed on the registry
-  // generation — a later registration invalidates every memo, so a
-  // schema that becomes reachable-async re-plans on next use.
+  // Can this schema reach an async refinement through nested fields, array
+  // elements or union constituents? The graph may be cyclic: a revisited
+  // node contributes "not proven async" (the root's DFS still visits every
+  // reachable node, so the root's answer is exact), and only the queried
+  // root memoizes, keyed on the registry generation.
   _transitiveAsync() {
     if (this._taGen === registryGen) return this._taCache;
     const seen = new Set();
@@ -886,11 +846,9 @@ class SchemaDef {
     return this._taCache;
   }
 
-  // Field types resolve at first validation, not at declaration: by
-  // then the module's later schemas have registered, so a forward
-  // reference resolves and a name that still resolves to nothing is a
-  // misspelling or a missing import. Memoized on the registry
-  // generation; only success is remembered.
+  // Resolved at first validation, not declaration, so a forward reference
+  // works and a name still unresolved is a misspelling or missing import.
+  // Memoized on the registry generation; only success is remembered.
   _assertFieldTypes() {
     if (this._ftGen === registryGen) return;
     const issues = [];
@@ -945,10 +903,8 @@ class SchemaDef {
     return klass;
   }
 
-  // Coerce ISO date strings to Date for date/datetime fields — over
-  // JSON a date is a string. Only ISO-shaped strings coerce (a lax
-  // `new Date("5")` would let bad input slip through as a bogus
-  // Date). Array fields coerce element-wise.
+  // Over JSON a date is a string. Only ISO-shaped strings coerce: a lax
+  // `new Date("5")` would let bad input through as a bogus Date.
   _coerceDates(working) {
     const norm = this._normalize();
     const isoShaped = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(s);
@@ -970,14 +926,10 @@ class SchemaDef {
     }
   }
 
-  // Field validation, and — because nested values validate through
-  // the child schema's FULL pipeline — nested normalization: on
-  // success the child's normalized value writes back into `data`
-  // (always a replacement, never an in-place write, since `data` is a
-  // working copy whose array/object values are still shared with
-  // caller input). Without `collect` the first issue answers false:
-  // `errors` is then null, and constraintIssues answers non-null only
-  // once it has added an issue.
+  // A nested child's normalized value writes back into `data` as a
+  // replacement, never in place: `data` is a working copy whose
+  // array/object values are still shared with caller input. Without
+  // `collect` the first issue answers false and `errors` is null.
   _validateFields(data, collect, skip, opts) {
     const norm = this._normalize();
     this._assertFieldTypes();
@@ -1048,9 +1000,8 @@ class SchemaDef {
     return data;
   }
 
-  // Inline field transforms run once during parse (and safe/ok). Each
-  // receives the whole raw input as `it`; its return becomes the
-  // field's candidate value before default + validation.
+  // Each transform receives the whole raw input as `it`; its return is
+  // the field's candidate before default + validation.
   _applyTransforms(raw, working) {
     const norm = this._normalize();
     const errors = [];
@@ -1065,9 +1016,8 @@ class SchemaDef {
     return errors;
   }
 
-  // `~type` / `~:name` coercions: the wire value converts before
-  // defaults and validation, so range checks see the coerced value.
-  // Failed coercions land in `failed` so per-field validation doesn't
+  // Converts before defaults and validation, so range checks see the
+  // coerced value. Failures land in `failed` so field validation does not
   // double-report. Mutually exclusive with transforms at compile time.
   _applyCoercions(working, failed) {
     const norm = this._normalize();
@@ -1148,8 +1098,7 @@ class SchemaDef {
   // throw, which parse propagates raw and safe reports as an issue).
   // `materialize: false` stops root materialization after stage 9;
   // `materializeNested` controls the stage-10 graph walk. Stages 7–8
-  // run fused inside
-  // _validateFields: a nested value validates through the child's
+  // run fused inside _validateFields: a nested value validates through the child's
   // full pipeline exactly once, and that same run's normalized value
   // writes back into the parent working value.
   _runSync(data, opts) {
@@ -1173,10 +1122,8 @@ class SchemaDef {
     return this._finish(working, null, opts);
   }
 
-  // Async twin: identical stages, but nested/union-typed fields await
-  // the children's async pipelines — an @ensure! at any depth is
-  // awaited, never silently accepted — and refinements await per
-  // _applyEnsuresAsync.
+  // Async twin: nested/union fields await their children's pipelines, and
+  // refinements await per _applyEnsuresAsync.
   async _runAsync(data, opts) {
     if (this.kind === 'union') {
       const r = this._unionResolve(data);
@@ -1195,10 +1142,7 @@ class SchemaDef {
     return this._finish(working, null, opts);
   }
 
-  // Stages 3–6 on the working copy: transforms, coercions, defaults,
-  // dates. Answers the transform and coercion issues; `failed` collects
-  // the fields whose coercion failed, so field validation does not
-  // report them twice.
+  // Answers the transform and coercion issues.
   _prepare(raw, working, failed) {
     const early = this._applyTransforms(raw, working);
     for (const issue of this._applyCoercions(working, failed)) early.push(issue);
@@ -1220,10 +1164,8 @@ class SchemaDef {
     }
   }
 
-  // Async field validation is one declaration-order walk. Nested
-  // children are awaited at their field position rather than appended
-  // after all primitive issues, so the issue stream remains the schema's
-  // written order at every depth.
+  // Nested children are awaited at their field position, so the issue
+  // stream stays in written order at every depth.
   async _validateFieldsAsync(working, failed, opts) {
     const norm = this._normalize();
     this._assertFieldTypes();
@@ -1401,8 +1343,7 @@ class SchemaDef {
     return this._runSync(data, OK).ok;
   }
 
-  // Async entry points — work on EVERY schema (sync-only ones resolve
-  // immediately); REQUIRED when @ensure! refinements are reachable.
+  // Work on every schema; required when @ensure! refinements are reachable.
   async parseAsync(data) {
     if (this.kind === 'mixin') throw notInstantiable(this);
     return parsed(this, await this._runAsync(data, PARSE));
@@ -1488,10 +1429,9 @@ class SchemaDef {
 }
 
 // ── JSON Schema export (draft 2020-12) ───────────────────────────────
-// Field types map per the reference table; nested registry schemas
-// become `$ref`s under `$defs` (cycle-safe); enums map to `enum`,
-// unions to `oneOf` + a discriminator. Transforms and refinements
-// export as `description` annotations, never silently dropped.
+// Nested registry schemas become cycle-safe `$ref`s under `$defs`;
+// transforms and refinements export as `description` annotations, never
+// silently dropped.
 
 // Null-prototype: indexed by the user's field type name (see `types`).
 const JSON_TYPES = {
@@ -1686,11 +1626,9 @@ function __schema(descriptor) {
 
 export { __schema, SchemaError, SchemaRegistry, registerCoercer, SchemaDef, installPersistence };
 
-// Console doorbell: after a repl.rip loads an app, the REPL binds
-// every registered schema by name — and it must not hard-import this
-// runtime to ask (that would evaluate the runtime into every session,
-// schemas or not). Load order does not matter: the REPL reads only
-// after its preload import completes.
+// Console doorbell: after a repl.rip loads an app, the REPL binds every
+// registered schema by name. It must not hard-import this runtime to ask,
+// which would evaluate it into every session.
 if (typeof globalThis !== 'undefined') {
   globalThis.__ripSchema = globalThis.__ripSchema || {};
   globalThis.__ripSchema.SchemaRegistry = SchemaRegistry;

@@ -1,19 +1,14 @@
-// Declaration emission (the canonical pipeline): the typed
-// surface of a compiled module rendered as TypeScript declaration text.
-// In-memory ONLY — the compiler never writes declaration files;
-// persistence is CLI packaging (bin/rip --dts / --dts-dir).
+// Declaration emission: the typed surface of a compiled module rendered as
+// TypeScript declaration text. In-memory ONLY; persistence is CLI packaging
+// (bin/rip --dts / --dts-dir).
 //
-// This is the mapping tables' first big internal consumer: every type annotation's
-// source span sits in the side tables (RoleStore rows recorded by
-// pattern labels, typed-var wrapper nodes for params), and declaration
-// text PASSES THOSE SPANS THROUGH — sliced from the source, whitespace-
-// normalized, never re-derived from generated code and never scanned
-// out of the emitted JS (the never-list). The text machinery itself
-// (normalization, the block-body member grammar, parameter rendering)
-// is shared with the TS-face emission through src/ts/types.js — one
-// renderer, two consumers.
+// Every annotation's source span sits in the side tables (RoleStore rows,
+// typed-var wrapper nodes for params), and declaration text PASSES THOSE
+// SPANS THROUGH, never re-derived from or scanned out of generated code
+// (the never-list). The text machinery is shared with the TS face through
+// src/ts/types.js.
 //
-// What declares (the `declare`-prefix convention):
+// What declares:
 //   x: T = v                → declare let x: T;
 //   export x: T = v         → export declare let x: T;
 //   r: T (bare forward)     → declare let r: T;
@@ -24,15 +19,12 @@
 //   save! = (x: T) ->       → declare function save(x: T): void;
 //   type/interface          → re-emitted as TS declarations
 //   class with typed members→ declare class N { x: T; m(a: T): R; }
-// Untyped constructs declare NOTHING: a file with no types yields the
-// trivial (empty) declaration — the zero-cost gate's dts face.
-// Function-internal locals never declare — a d.ts is a MODULE
-// boundary, and a local has no ambient address.
+// Untyped constructs declare NOTHING: a file with no types yields the empty
+// declaration. Function-internal locals never declare (a d.ts is a MODULE
+// boundary).
 //
-// Missing annotations inside a declared function render as EXPLICIT
-// `any`: a declaration file reports implicit-any as an error under
-// tsc's default CLI configuration (TS7006/TS7010), so a bare untyped
-// parameter has no valid declaration spelling.
+// Missing annotations inside a declared function render as EXPLICIT `any`:
+// tsc reports implicit-any in a declaration file (TS7006/TS7010).
 
 import { IDENT_PART } from '../ident.js';
 import {
@@ -56,14 +48,11 @@ export class DtsError extends Error {
   }
 }
 
-// An annotation slot's text: a type value's raw text, '' when absent.
 const typeText = (t) => (isNone(t) ? '' : wordOf(t));
-// A class body statement's method pairs, every spelling read as the
-// pair form the emitter reads it as: a pair object's pairs, a `def`
-// (one pair, void when the def is), and a `get`/`set` accessor (a
-// call of that word on a one-pair object). Each comes with its form
-// and the node its type roles (return type, type parameters) hang on:
-// a def's own statement, otherwise the pair's function.
+// A class body statement's method pairs, each spelling read as the pair
+// form the emitter reads: a pair object's pairs, a `def`, and a `get`/`set`
+// accessor (a call of that word on a one-pair object). `typed` is the node
+// its type roles hang on: a def's own statement, otherwise the pair's function.
 const classMethodPairs = (stmt) => {
   if (!isNode(stmt)) return [];
   if (stmt[0] === 'object') return stmt.slice(2).map((pair) => ({ pair, form: null, typed: pair[3] }));
@@ -77,22 +66,16 @@ const classMethodPairs = (stmt) => {
   }
   return [];
 };
-// A `key: value` pair, void or not; neither a shorthand, a default nor
-// a spread.
 const isMethodPair = (pair) => isNode(pair) && pair[0] === ':' && pair[1].shorthand !== true && pair.length === 4;
-// `@name`, spelled `@name` or `this.name`.
 const isStaticKey = (k) => isNode(k) && k[0] === '.' && k.length === 4 && wordOf(k[2]) === 'this' && wordOf(k[3]) !== undefined;
 const memberName = (k) => (isStaticKey(k) ? wordOf(k[3]) : wordOf(k));
-// An ["as", {}, name, alias] specifier's two words, or a bare one's word
-// for both.
+// A bare specifier's word serves as both name and alias.
 const specName = (s) => (isNode(s) && s[0] === 'as' ? wordOf(s[2]) : wordOf(s));
 const specAlias = (s) => (isNode(s) && s[0] === 'as' ? wordOf(s[3]) : wordOf(s));
 
 // ── declaration generation ───────────────────────────────────────────
 
-// An import node's specifiers (its default or namespace binding, its
-// braced list, and the extra one after a default), and the LOCAL names
-// it binds.
+// The LOCAL names an import binds (an alias when renamed).
 const importSpecs = (node) => [node[2], node[3]].filter((s) => !isNone(s));
 const importBoundNames = (node) => {
   const names = [];
@@ -107,11 +90,8 @@ export function emitDeclarations({ sexpr, stores, source }) {
   if (!isNode(sexpr) || sexpr[0] !== 'program') return '';
   const program = sexpr.slice(2);
 
-  // The schema type story: module-level named schema
-  // declarations project their shapes — the intrinsic block prepends
-  // once, each schema contributes its alias lines and a typed const
-  // at its own program position. Collisions on the emitted type
-  // names reject here; JS output never carries them.
+  // The intrinsic block prepends once; each schema contributes its alias
+  // lines and a typed const at its own program position.
   let schemaStory = null;
   try {
     schemaStory = buildSchemaTypeStory(sexpr, source,
@@ -127,10 +107,9 @@ export function emitDeclarations({ sexpr, stores, source }) {
     for (const d of schemaStory.derivations) schemaDerivedByNode.set(stores.idOf(d.decl.node), d);
   }
 
-  // One schema declaration's lines: exported schemas export their
-  // aliases (the instance TYPE is part of the module's surface) and
-  // the const; a :mixin has no const (its runtime value is not a
-  // user surface — parse/safe reject on it by design).
+  // Exported schemas export their aliases (the instance TYPE is module
+  // surface) and the const; a :mixin has no const, since parse/safe reject
+  // on it by design.
   const schemaDecl = (story, exported) => {
     const exp = exported ? 'export ' : '';
     for (const line of story.aliasLines) pass.lines.push(`${exp}${line}`);
@@ -149,27 +128,20 @@ export function emitDeclarations({ sexpr, stores, source }) {
     }
   };
 
-  // The recorded span for (node, role), stripped of its annotation
-  // sigil (the leading ':' of a TYPE run) and layout-normalized.
   const roleType = (node, role) => roleTypeText(stores, source, stores.idOf(node), role);
 
-  // Whether a class member carries the `private` modifier (the
-  // visibility side-band role). It declares as TypeScript's own emit
-  // spells it — the name alone, no type: a private member shapes
-  // assignability and is never a consumer's call.
+  // A private member declares as TypeScript's own emit spells it, the name
+  // alone: it shapes assignability but is never a consumer's call.
   const isPrivate = (node) => {
     const id = stores.idOf(node);
     return id !== null && stores.role(id, 'visibility') !== null;
   };
 
-  // The SHARED optionality reader — the same one the TS face uses, so
-  // the declaration and the face cannot drift on `?` (see types.js).
+  // Shared with the TS face so the two cannot drift on `?` (see types.js).
   const isOptionalParam = optionalReader(stores);
 
   // ── declaring statements ───────────────────────────────────────────
 
-  // A definition's generic parameter list (`def add<T>(…)`) rides the
-  // typeParams role — the declaration repeats it verbatim.
   const typeParamsOf = (node) => {
     const id = stores.idOf(node);
     if (id === null) return '';
@@ -178,23 +150,15 @@ export function emitDeclarations({ sexpr, stores, source }) {
     return source.slice(row.sourceStart, row.sourceEnd);
   };
 
-  // A callable's declared return type, spelled the way the TS face
-  // spells it (TsFace's tsReturnAnnotation). The two artifacts describe
-  // ONE API, and every rule here is a rule there:
-  //
-  //   · async wraps as Promise<T> — a caller awaits what the annotation
-  //     names, and a declaration carries no `async` keyword to imply it.
-  //     An author who already spelled the Promise keeps their spelling.
-  //   · a GENERATOR takes neither the wrap nor the void spelling: it
-  //     returns its iterator, which a Promise and a `void` both misname.
-  //     Unspelled, it publishes `any` — the face lets TS infer the exact
-  //     iterator, which a declaration has no way to compute.
-  //   · a void definition without an annotation declares `void`
-  //     (`Promise<void>` when async).
-  //
-  // Returning null means "no return type to declare", which the callers
-  // read as a reason to emit NO declaration at all — so every branch
-  // that has something to say answers with a type, never null.
+  // A callable's declared return type, the way the TS face spells it
+  // (tsReturnAnnotation): the two artifacts describe ONE API.
+  //   · async wraps as Promise<T>, since a declaration carries no `async`
+  //     keyword; an author's own Promise spelling is kept.
+  //   · a GENERATOR takes neither the wrap nor `void`; unspelled it is `any`,
+  //     since a declaration cannot compute the iterator the face infers.
+  //   · a void definition without an annotation declares `void`.
+  // Null means "declare nothing", so every branch with something to say
+  // answers with a type.
   const returnTypeOf = (fnNode, body, isVoid) => {
     const declared = roleType(fnNode, 'returnType');
     const isGen = containsYield(body);
@@ -240,8 +204,6 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push(`${exp}declare function ${target}${typeParamsOf(value)}${rendered(() => renderParams(params, isOptionalParam))}: ${returnType ?? 'any'};`);
   };
 
-  // A plain `=` (not the void definition) whose target is a name or an
-  // `@name`.
   const isFieldAssign = (stmt) => isNode(stmt) && stmt[0] === '=' && stmt.length === 4 && stmt[1].void !== true &&
     (wordOf(stmt[2]) !== undefined || isStaticKey(stmt[2]));
 
@@ -251,17 +213,12 @@ export function emitDeclarations({ sexpr, stores, source }) {
     if (name === undefined) return;
     const members = [];
     const stmts = isNode(body) && body[0] === 'block' ? body.slice(2) : isNone(body) ? [] : [body];
-    // Every field the BODY declares, scanned before any member is
-    // pushed. A promoted parameter declares the field it implies unless
-    // the body already does — and the body's declaration counts wherever
-    // it sits, so asking `members` (which holds only what has been
-    // pushed so far) sees one before the constructor and misses one
-    // after it, shipping the name twice.
+    // Scanned before any member is pushed: a promoted parameter declares its
+    // field unless the body does, wherever the body's declaration sits, and
+    // `members` would miss one after the constructor and ship the name twice.
     const bodyFields = new Set();
     for (const stmt of stmts) {
-      // The three shapes a field takes below: a bare typed forward, an
-      // annotated initializer, and a pair inside a member object. Only
-      // INSTANCE fields count — a static shares no name space with the
+      // Only INSTANCE fields count: a static shares no name space with the
       // property a promotion assigns.
       if (isTypedWrapper(stmt) && wordOf(stmt[2]) !== undefined) bodyFields.add(wordOf(stmt[2]));
       else if (isFieldAssign(stmt) && !isStaticKey(stmt[2])) {
@@ -274,11 +231,9 @@ export function emitDeclarations({ sexpr, stores, source }) {
         }
       }
     }
-    // Instance method bodies, for the `@field = …` walk below. A field a
-    // helper establishes is the class's just as surely as one the
-    // constructor inlines, and the declaration must say so or a consumer
-    // publishes TS2339 cross-module on a property the runtime really has.
-    // Statics are excluded — their `this` is the class.
+    // For the `@field = …` walk below: a field a helper establishes is the
+    // class's too, or a consumer draws TS2339 on a property the runtime has.
+    // Statics are excluded; their `this` is the class.
     const instanceMethodBodies = [];
     for (const stmt of stmts) {
       for (const { pair } of classMethodPairs(stmt)) {
@@ -305,19 +260,15 @@ export function emitDeclarations({ sexpr, stores, source }) {
           let params = value[2];
           const returnType = returnTypeOf(typed, value[3], pair[1].void === true);
           if (mName === 'constructor') {
-            // The fields the constructor implies, exactly as the TS
-            // face declares them (the emitter's own walkers, not a
-            // copy) — a consumer type-checks against this declaration,
-            // and a property the face and the runtime really have must
-            // not publish TS2339 cross-module. `declared` accumulates
-            // so promotions, body declarations and `@field =` walks
-            // yield ONE declaration per name.
+            // The fields the constructor implies, through the emitter's own
+            // walkers as the TS face does. `declared` accumulates so
+            // promotions, body declarations and `@field =` walks yield ONE
+            // declaration per name.
             const declared = new Set(bodyFields);
-            // Promoted parameters (`(@url: string)`) declare BOTH the
-            // class field and a plain constructor parameter — the
-            // strip mirrors the emitter's. An untyped promotion still
-            // declares: the declaration pipeline has no constructor
-            // body to infer from, so its honest spelling is `any`.
+            // A promoted parameter (`(@url: string)`) declares BOTH the class
+            // field and a plain constructor parameter, as the emitter's strip
+            // does. An untyped one is `any`: there is no constructor body
+            // to infer from.
             params = params.map((pp) => {
               let x = pp;
               let dflt = null;
@@ -333,12 +284,9 @@ export function emitDeclarations({ sexpr, stores, source }) {
               const plain = typed !== null ? mkNode('typed-var', mkLeaf('name', n), typed[3]) : mkLeaf('name', n);
               return dflt !== null ? mkNode('default', plain, dflt[3]) : plain;
             });
-            // Constructor-body `@field = value` assignments declare
-            // the same way (bound arrows included — the emitter's
-            // boundary doctrine rides in with the walker). The
-            // author's annotation when there is one; `any` otherwise —
-            // a declaration file cannot repeat the constructor
-            // inference the face relies on.
+            // Constructor-body `@field = value` assignments declare the same
+            // way, with the author's annotation or `any` (a declaration
+            // cannot repeat the inference the face relies on).
             for (const at of ctorAtFields([value[3], ...instanceMethodBodies])) {
               if (declared.has(at.name)) continue;
               declared.add(at.name);
@@ -352,8 +300,6 @@ export function emitDeclarations({ sexpr, stores, source }) {
           }
           if (returnType === null && !params.some(paramTyped)) continue;
           const staticPrefix = isStaticKey(key) ? 'static ' : '';
-          // An accessor declares as one: `get x(): T;` / `set x(v: T);`
-          // (a setter has no return type to declare).
           if (form === 'get') members.push(`${staticPrefix}get ${mName}(): ${returnType ?? 'any'};`);
           else if (form === 'set') members.push(`${staticPrefix}set ${mName}${rendered(() => renderParams(params, isOptionalParam))};`);
           else members.push(`${staticPrefix}${mName}${form === 'def' ? typeParamsOf(typed) : ''}${rendered(() => renderParams(params, isOptionalParam))}: ${returnType ?? 'any'};`);
@@ -391,22 +337,16 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push('}');
   };
 
-  // A four-slot declaration node whose head AND recorded semantic kind
-  // are one of `heads`.
   const declIs = (x, ...heads) => {
     if (!isNode(x) || !heads.includes(x[0]) || x.length !== 4) return false;
     const id = stores.idOf(x);
     return heads.includes(id !== null ? stores.node(id)?.semanticKind : null);
   };
 
-  // A typed reactive declaration declares its CONTAINER: the module's
-  // export surface is the container object the lowering binds
-  // (imported reactive names never auto-unwrap — the cross-module
-  // contract), so the annotation types the `.value` slot, and the
-  // container carries the `read(): T` structural brand (the runtime's
-  // detection predicate — src/ts/components.js has the doctrine).
-  // A computed's container is read-only from the outside; both bind
-  // `const`.
+  // A typed reactive declaration declares its CONTAINER: imported reactive
+  // names never auto-unwrap, so the annotation types the `.value` slot and
+  // the container carries the `read(): T` brand (see src/ts/components.js).
+  // A computed's container is read-only from the outside.
   const reactiveDecl = (node, exported) => {
     const name = wordOf(node[2]);
     if (name === undefined) return;
@@ -416,27 +356,21 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${containerType(annotation, ro, MINTED)};`);
   };
 
-  // Which module names a member's `typeof` spelling may root at — set by
-  // the declaring pass below, read at each component declaration.
+  // Set by the declaring pass below, read at each component declaration.
   let spellable = null;
 
-  // A component declaration: the component is a STRUCTURAL
-  // construct — it declares without carrying an annotation. The shape is the companion-interface pattern the face
-  // uses: `interface Name { …instance surface… }` (TS's separate
-  // type/value namespaces make the same-name pairing legal, and a
-  // consumer's `c: Name` annotation finds a type) beside the binding's
-  // constructor type — the props surface (src/ts/components.js, the
-  // renderer the face marks through) plus the static mount mirror.
+  // A component is a STRUCTURAL construct and declares without an
+  // annotation, as the companion-interface pattern the face uses:
+  // `interface Name { …instance surface… }` (TS's separate type/value
+  // namespaces make the same-name pairing legal) beside the binding's
+  // constructor type.
   const componentDecl = (node, name, exported, stmt) => {
     const info = componentTypeInfo(stores, source, node, null, { spellable });
     const exp = exported ? 'export ' : '';
-    // A GENERIC component: the members already reference the parameter,
-    // so the list has to reach both shipped declarations or the file
-    // does not compile at all. The interface header carries the list
-    // with its constraints; every self-reference and the constructor
-    // apply the bare NAMES, and the constructor restates the list
-    // because the binding it sits on is a value, not a type — the
-    // same split the face's own companion makes.
+    // A GENERIC component's list must reach both declarations or the file
+    // does not compile. The interface header carries it with constraints;
+    // self-references apply the bare NAMES, and the constructor restates
+    // the list because the binding is a value, not a type.
     const typeParams = typeParamsOf(stmt);
     const self = `${name}${selfArgsOf(typeParams)}`;
     pass.lines.push(`${exp}interface ${name}${typeParams} {`);
@@ -447,9 +381,8 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push('};');
   };
 
-  // A typed BOUND effect (`h: T ~> body`) declares its dispose handle
-  // AS the annotated type — the handle is a plain const, no container
-  // wrapping (unlike the reactive declarations above).
+  // A typed BOUND effect (`h: T ~> body`) declares its dispose handle AS the
+  // annotated type, with no container wrapping.
   const effectDecl = (node, exported) => {
     const name = wordOf(node[2]);
     if (name === undefined) return;
@@ -459,15 +392,9 @@ export function emitDeclarations({ sexpr, stores, source }) {
   };
 
   // ── module edges ─────────────────────────────────────────────────
-  // The declaration artifact must describe the SAME module surface as
-  // the emitted JavaScript: imports whose names the declarations
-  // reference, the default export, re-export lists, and star
-  // re-exports all carry through. Dropping an edge makes a consumer's
-  // type-check lie — a declaration referencing an unimported name
-  // (TS2304), or a module face missing exports the runtime has.
-  // Everything the declaring pass accumulates, created together: a
-  // rerun starts from a fresh object, so nothing the first run
-  // collected outlives it.
+  // The declaration must describe the SAME module surface as the emitted
+  // JavaScript; a dropped edge yields an unimported name (TS2304) or missing
+  // exports. The pass state is created together so a rerun starts fresh.
   let pass = null;
   const startPass = () => {
     pass = {
@@ -481,10 +408,8 @@ export function emitDeclarations({ sexpr, stores, source }) {
   const specListText = (list) =>
     list.map((s) => (isNode(s) && s[0] === 'as' ? `${specName(s)} as ${specAlias(s)}` : wordOf(s))).join(', ');
 
-  // The attributes clause (`with { type: 'json' }`) is the import's
-  // ["with", {}, object] node. The declaration keeps it after the source
-  // — a JSON import without it does not resolve under NodeNext — printed
-  // from the object's string-literal pairs.
+  // A JSON import without its `with { type: 'json' }` clause does not
+  // resolve under NodeNext.
   const importAttributesText = (node) => {
     const clause = node[4];
     if (isNone(clause)) return '';
@@ -505,17 +430,12 @@ export function emitDeclarations({ sexpr, stores, source }) {
     return `import ${specs.join(', ')} from ${moduleSourceText(wordOf(node[5]))}${importAttributesText(node)};`;
   };
 
-  // The names an import binds locally: the default name, the
-  // namespace name, or each specifier's local (its alias when
-  // renamed). A side-effect import binds nothing.
-  // The emitter's own predicate, not a copy of it.
   const isModuleImport = (x) => isModuleImportNode(x);
 
   const stmtDecl = (stmt, exported) => {
     if (!isStruct(stmt)) return;
     const head = stmt[0];
     if (head === 'export') {
-      // An export's payload is a declaration, or its specifier list.
       if (isList(stmt[2])) pass.pendingExportLists.push(stmt[2]);
       else stmtDecl(stmt[2], true);
       return;
@@ -539,8 +459,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     if (head === 'export-default') {
       const name = wordOf(stmt[2]);
       if (name !== undefined) pass.pendingDefaults.push(name);
-      // A non-identifier default carries no annotation, so it
-      // contributes no declaration (the untyped-export rule).
+      // A non-identifier default carries no annotation, so declares nothing.
       return;
     }
     if (declIs(stmt, 'state', 'computed')) {
@@ -564,13 +483,10 @@ export function emitDeclarations({ sexpr, stores, source }) {
     } else if (plainAssign && wordOf(stmt[2]) !== undefined && declIs(stmt[3], 'component')) {
       componentDecl(stmt[3], wordOf(stmt[2]), exported, stmt);
     } else if (plainAssign && protoMemberTarget(stmt) !== null) {
-      // A typed prototype member on an OUTSIDE type (`String::m: T =
-      // v`): the module's runtime patches the global, so its
-      // declaration says so — `declare global` augmentation, the
-      // face's twin. A module-declared head declares nothing here (its
-      // own class declaration is the merge target, a face-only
-      // concern); an untyped write declares nothing (no annotation, no
-      // ambient spelling).
+      // A typed prototype member on an OUTSIDE type (`String::m: T = v`)
+      // is a `declare global` augmentation, the face's twin. A
+      // module-declared head declares nothing here (its class declaration
+      // is the merge target).
       const proto = protoMemberTarget(stmt);
       const t = roleType(stmt, 'annotation');
       if (t !== null && !moduleHeads.has(proto.head)) {
@@ -580,11 +496,9 @@ export function emitDeclarations({ sexpr, stores, source }) {
     else if (head === 'class') classDecl(stmt, exported);
   };
 
-  // A top-level statement, unwrapped from its `export`.
   const unexported = (s) => (isNode(s) && s[0] === 'export' && isNode(s[2]) ? s[2] : s);
 
-  // Module-declared heads, for the prototype-augmentation split: a
-  // name declared in this module is never `declare global` material.
+  // A name declared in this module is never `declare global` material.
   const moduleHeads = new Set();
   for (const s of program) {
     const t = unexported(s);
@@ -593,8 +507,6 @@ export function emitDeclarations({ sexpr, stores, source }) {
     if ((t[0] === 'class' || t[0] === 'typed-var' || t[0] === '=') && name !== undefined) moduleHeads.add(name);
   }
 
-  // The module-scope names the source binds, a destructuring pattern
-  // walked to its leaves.
   const BINDING_HEADS = new Set(['=', 'state', 'computed', 'readonly', 'effect', 'def', 'class', 'typed-var', 'def-sig']);
   const patternNames = (p, out) => {
     const w = wordOf(p);
@@ -619,14 +531,12 @@ export function emitDeclarations({ sexpr, stores, source }) {
     .filter((s) => isNode(s) && s[0] === 'export' && isNode(s[2]) && s[2][0] === 'def' && s[2].length === 5)
     .map((s) => wordOf(s[2][2])));
 
-  // A member's `typeof` names a module binding, and this file declares
-  // only its typed bindings: a root the source binds that no
-  // declaration here spells is TS2304 for every consumer, so such a
-  // member ships `any`. A root the source never binds is a global,
-  // which the consumer's own lib resolves. Which names get declared is
-  // known only once the pass has run and never depends on how a member
-  // is typed, so the pass runs once recording the roots and, if any
-  // fail to resolve, again with those roots refused.
+  // A member's `typeof` names a module binding, but this file declares only
+  // typed bindings: a root the source binds that no declaration spells is
+  // TS2304 for every consumer, so such a member ships `any`. A root the
+  // source never binds is a global the consumer's lib resolves. Which names
+  // get declared never depends on how a member is typed, so the pass runs
+  // once recording the roots and again with the unresolved ones refused.
   startPass();
   const roots = new Set();
   spellable = (name) => { roots.add(name); return true; };
@@ -642,11 +552,9 @@ export function emitDeclarations({ sexpr, stores, source }) {
   const lines = [...(schemaStory?.intrinsicLines ?? []), ...pass.lines];
   const { pendingImports, pendingDefaults, pendingExportLists } = pass;
 
-  // Deferred edges resolve against the FULL declaration text: a
-  // default export or bare export list names a binding whose
-  // declaration may sit anywhere in the module (modules hoist), and
-  // an untyped binding has no declaration to reference — its
-  // specifier drops (the untyped-export rule), never a dangling name.
+  // Deferred edges resolve against the FULL declaration text, since a
+  // binding's declaration may sit anywhere in the module; an untyped binding
+  // has none, so its specifier drops rather than dangle.
   const declaredName = (name) => {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`\\b(?:let|const|function|class|interface|type) ${escaped}\\b`).test(lines.join('\n'));
@@ -658,10 +566,8 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const kept = list.filter((s) => declaredName(specName(s)));
     if (kept.length > 0) lines.push(`export { ${specListText(kept)} };`);
   }
-  // An import is retained when a declaration references one of its
-  // bound names; text the declarations never mention imports nothing
-  // (retention errs toward keeping — an unused import in a
-  // declaration file is inert, a missing one breaks every consumer).
+  // Retention errs toward keeping: an unused import in a declaration file
+  // is inert, a missing one breaks every consumer.
   const bodyText = lines.join('\n');
   const referenced = (name) => {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -672,30 +578,20 @@ export function emitDeclarations({ sexpr, stores, source }) {
     .map(importText);
   if (keptImports.length > 0) lines.unshift(...keptImports);
 
-  // The module marker (ARTIFACT-gated): declaration emission can
-  // erase every module indicator the source carried when nothing
-  // above retained one — and an untyped export contributes no declaration —
-  // so the gate reads the EMITTED lines, not the source shape (the
-  // face's gate; faces preserve import/export bytes). Unless some
-  // emitted declaration is itself an import/export line, a non-empty
-  // .d.ts appends `export {}`: without it the artifact is a global
-  // script whose `declare` bindings — and, for schema files,
-  // intrinsic aliases — collide across files in one consumer program
-  // (TS2451/TS2300, and same-named interfaces MERGE silently),
-  // misrepresenting the loader's ES-module runtime semantics. An
-  // artifact with no declarations stays empty. Every emitted element
-  // is a top-level declaration, so its first bytes decide.
+  // The gate reads the EMITTED lines, not the source shape, since this
+  // emission can erase every module indicator the source carried (the face
+  // preserves import/export bytes). Without `export {}` a non-empty .d.ts is
+  // a global script whose bindings collide across files in a consumer
+  // program (TS2451/TS2300; same-named interfaces MERGE silently). Every
+  // emitted element is a top-level declaration, so its first bytes decide.
   if (lines.length > 0 && !lines.some((l) => /^(export|import)\s/.test(l))) {
     lines.push('export {};');
   }
-  // A DOM global the declarations name (the minted component surfaces —
-  // DOM_LIB_GLOBALS) resolves only against the `dom` lib, so the file
-  // declares that dependency itself: a consumer compiled with the
-  // language lib alone still resolves every name the file uses. A
-  // module naming none stays directive-free. The directive is a
-  // file-head pragma, so it goes before the retained imports.
-  // The surfaces spell some of these through globalThis (an author's own
-  // `Node` must not capture them), and that spelling needs the lib too.
+  // A DOM global the declarations name (DOM_LIB_GLOBALS) resolves only
+  // against the `dom` lib, so the file declares that dependency itself for
+  // a consumer compiled with the language lib alone. The directive is a
+  // file-head pragma, so it precedes the imports. The surfaces spell some
+  // names through globalThis, which needs the lib too.
   const namesGlobal = (name) => referenced(name) || new RegExp(`(?<!${IDENT_PART.source})globalThis\\.${name}(?!${IDENT_PART.source})`).test(bodyText);
   if (DOM_LIB_GLOBALS.some(namesGlobal)) lines.unshift('/// <reference lib="dom" />');
   return lines.length > 0 ? lines.join('\n') + '\n' : '';

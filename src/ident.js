@@ -1,16 +1,11 @@
 // The identifier vocabulary — one definition, for the whole repository.
 //
 // What counts as an identifier character is a fact about Rip's surface
-// syntax, and six other modules need it: the emitter (scaffold names),
-// the type-text renderer, `rip check`, the REPL, the sites monitor, and
-// the audit's masking. It lived in lexer.js because the scanner is its
-// first consumer, which made every one of those an import from a
-// 3,900-line module for thirty lines of regex.
-//
-// A leaf with no imports, so nothing that needs a name test has to
-// depend on the lexer to get one. IDENT_START / IDENT_PART are exported
-// for the scanner itself, which walks characters rather than calling
-// these helpers.
+// syntax that many modules need (emitter, type-text renderer, `rip check`,
+// the REPL, the sites monitor, the audit's masking). A leaf with no
+// imports, so none of them has to depend on the lexer to get a name test.
+// IDENT_START / IDENT_PART are exported for the scanner, which walks
+// characters rather than calling the helpers.
 
 // Identifier characters ([$\w\x7f-\uffff]):
 // Unicode BMP letters and astral surrogate pairs are identifier text.
@@ -34,14 +29,10 @@ export function isCustomElementName(value) {
   return typeof value === 'string' && value.includes('-') && value.split('-').every(isIdentifierName);
 }
 
-// Every identifier-shaped run in a text — built from the SAME
-// IDENT_START/IDENT_PART classes (one identifier vocabulary in the
-// repository), for consumers that mint scaffold names against
-// everything a source spells. String.match with /g resets lastIndex
-// itself, so the shared regex stays stateless across calls.
-// IDENT_SOURCE composes the run into larger patterns; IDENT_RE (no flags,
-// so `exec` carries no state) finds the first run; identifierMatches
-// yields every run with its index.
+// Every identifier-shaped run in a text, for consumers that mint scaffold
+// names against everything a source spells. String.match with /g resets
+// lastIndex itself, so the shared regex stays stateless across calls;
+// IDENT_RE has no flags so `exec` carries no state either.
 export const IDENT_SOURCE = `${IDENT_START.source}${IDENT_PART.source}*`;
 export const IDENT_RE = new RegExp(IDENT_SOURCE);
 const IDENT_RUN_RE = new RegExp(IDENT_SOURCE, 'g');
