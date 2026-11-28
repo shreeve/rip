@@ -1918,6 +1918,44 @@ describe('migrate: the statement splitter', () => {
     expect(mig.splitStatements('SELECT 1;SELECT 2')).toEqual(['SELECT 1', 'SELECT 2']);
     expect(mig.splitStatements('SELECT 1;;SELECT 2;')).toEqual(['SELECT 1', 'SELECT 2']);
   });
+
+  test('scanner edges: unterminated quotes and comments, comment-only fragments, dollar tags, CRLF', () => {
+    const cases = [
+      ["SELECT 'unterminated; still;", ["SELECT 'unterminated; still;"]],
+      ["SELECT \"unterminated; still;", ["SELECT \"unterminated; still;"]],
+      ["SELECT /* open; ; ", ["SELECT /* open; ;"]],
+      ["SELECT $$ open; ;", ["SELECT $$ open; ;"]],
+      ["SELECT $t$ open; $x$ ; ", ["SELECT $t$ open; $x$ ;"]],
+      ["SELECT 1 -- trailing comment no newline; x", ["SELECT 1 -- trailing comment no newline; x"]],
+      ["SELECT 1; -- tail\n", ["SELECT 1"]],
+      ["SELECT 1;-- c\nSELECT 2;", ["SELECT 1","-- c\nSELECT 2"]],
+      ["-- only\n;;\n-- more\n", []],
+      ["SELECT /*/ ; */ 1;", ["SELECT /*/ ; */ 1"]],
+      ["SELECT /* a /* b */ ; */ 2;", ["SELECT /* a /* b */ ; */ 2"]],
+      ["SELECT 1 /* c */;SELECT 2", ["SELECT 1 /* c */","SELECT 2"]],
+      ["SELECT 1 - 2 / 3;SELECT 4", ["SELECT 1 - 2 / 3","SELECT 4"]],
+      ["SELECT '--', '/*', ';' ;SELECT 2", ["SELECT '--', '/*', ';'","SELECT 2"]],
+      ["SELECT \"--\", \"/*\" ;SELECT 2", ["SELECT \"--\", \"/*\"","SELECT 2"]],
+      ["SELECT $$--$$, $$/*$$;SELECT 2", ["SELECT $$--$$, $$/*$$","SELECT 2"]],
+      ["SELECT $a$x$a$$b$y$b$;SELECT 2", ["SELECT $a$x$a$$b$y$b$","SELECT 2"]],
+      ["SELECT $ ; SELECT 2", ["SELECT $","SELECT 2"]],
+      ["SELECT $$;$$$$;$$;", ["SELECT $$;$$$$;$$"]],
+      ["SELECT '''';SELECT 2", ["SELECT ''''","SELECT 2"]],
+      ["SELECT \"\"\"\";SELECT 2", ["SELECT \"\"\"\"","SELECT 2"]],
+      ["SELECT ''';' ;x", ["SELECT ''';'","x"]],
+      [";", []],
+      [" \n\t ", []],
+      ["SELECT 1;\n\n  \n; \nSELECT 2 ;  ", ["SELECT 1","SELECT 2"]],
+      ["a;/* c */;b", ["a","b"]],
+      ["a /* c */ ; /* d */ b", ["a /* c */","/* d */ b"]],
+      ["/* x */ ;\n/* y */", []],
+      ["SELECT\r\n1;\r\nSELECT 2", ["SELECT\r\n1","SELECT 2"]],
+      ["SELECT 1 -- a\r\n; SELECT 2", ["SELECT 1 -- a","SELECT 2"]],
+      ["SELECT $$a$$ b $$c;$$;", ["SELECT $$a$$ b $$c;$$"]],
+      ["SELECT 1 /* unterminated /* nested ; ", ["SELECT 1 /* unterminated /* nested ;"]],
+    ];
+    for (const [input, expected] of cases) expect(mig.splitStatements(input)).toEqual(expected);
+  });
 });
 
 // ════════════════════════════════════════════════════════════════════
@@ -2281,6 +2319,54 @@ describe('migrate: redaction', () => {
       .toBe('ALTER TABLE "patients" ADD COLUMN "middle_name" VARCHAR DEFAULT ?;');
     // A digit inside a name is part of the name, not a literal.
     expect(mig.sqlSkeleton('SELECT col3 FROM t1')).toBe('SELECT col3 FROM t1');
+  });
+
+  test('scanner edges: comments, unterminated runs, dollar tags, and where a number can start', () => {
+    const cases = [
+      ["SELECT 'unterminated", "SELECT ?"],
+      ["SELECT \"unterminated", "SELECT \"unterminated"],
+      ["SELECT /* open", "SELECT"],
+      ["SELECT 1 /* open /* nested */ still", "SELECT ?"],
+      ["SELECT $$ open", "SELECT ?"],
+      ["SELECT $t$ open $x$ y", "SELECT ?"],
+      ["a--c\nb", "a b"],
+      ["a/**/b", "ab"],
+      ["a /* c */ b", "a b"],
+      ["a -- c\nb", "a b"],
+      ["a --\nb", "a b"],
+      ["a -- c", "a"],
+      ["SELECT /*/ x */ 1", "SELECT ?"],
+      ["x - 1 / 2", "x - ? / ?"],
+      ["SELECT '--', '/*' , 1", "SELECT ?, ? , ?"],
+      ["SELECT \"--\", \"/*\"", "SELECT \"--\", \"/*\""],
+      ["SELECT $$--$$ , $$/*$$", "SELECT ? , ?"],
+      ["SELECT $a$x$a$$b$y$b$", "SELECT ??"],
+      ["SELECT $", "SELECT $"],
+      ["SELECT $1", "SELECT $1"],
+      ["SELECT '''' , ''''''", "SELECT ? , ?"],
+      ["SELECT \"\"\"\" , \"a\"\"b\"", "SELECT \"\"\"\" , \"a\"\"b\""],
+      ["SELECT 1.5e10, 1_000, 5.", "SELECT ?, ?, ?"],
+      ["SELECT a1, \"t1\", _1, $1, x$1", "SELECT a1, \"t1\", _1, $1, x$1"],
+      ["(1),(2)", "(?),(?)"],
+      ["x=1", "x=?"],
+      ["id=7 AND n='x'", "id=? AND n=?"],
+      ["a\t\n  b\r\n c", "a b c"],
+      ["", ""],
+      ["   ", ""],
+      ["-- only", ""],
+      ["/* only */", ""],
+      ["SELECT x -- one\n, y -- two\n", "SELECT x , y"],
+      ["SELECT 1,\n2", "SELECT ?, ?"],
+      ["1", "?"],
+      ["9\"x\"9", "?\"x\"9"],
+      ["9'x'9", "???"],
+      ["e1 1e1", "e1 ?"],
+      ["SELECT 'é' , \"é\" , é1", "SELECT ? , \"é\" , é?"],
+    ];
+    for (const [input, expected] of cases) expect(mig.sqlSkeleton(input)).toBe(expected);
+    // Longer than the cap: cut at 200 characters, then an ellipsis.
+    expect(mig.sqlSkeleton('A'.repeat(210))).toBe('A'.repeat(200) + '…');
+    expect(mig.sqlSkeleton('SELECT ' + 'x, '.repeat(80) + '1')).toBe(('SELECT ' + 'x, '.repeat(80) + '?').slice(0, 200) + '…');
   });
 
   test('the ENGINE leaks the row too, and that is closed separately', () => {

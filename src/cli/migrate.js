@@ -1966,60 +1966,11 @@ export function sqlSkeleton(sql) {
   let i = 0;
   while (i < src.length) {
     const ch = src[i];
-    // `--` to end of line: gone, and the newline with it.
-    if (ch === '-' && src[i + 1] === '-') {
-      while (i < src.length && src[i] !== '\n') i++;
-      continue;
-    }
-    // `/* … */`, NESTED — the PostgreSQL-family lexing DuckDB follows,
-    // matching splitStatements above.
-    if (ch === '/' && src[i + 1] === '*') {
-      let depth = 1;
-      i += 2;
-      while (i < src.length && depth > 0) {
-        if (src[i] === '/' && src[i + 1] === '*') { depth++; i += 2; continue; }
-        if (src[i] === '*' && src[i + 1] === '/') { depth--; i += 2; continue; }
-        i++;
-      }
-      continue;
-    }
-    // A single-quoted string, '' escaping included.
-    if (ch === "'") {
-      i++;
-      while (i < src.length) {
-        if (src[i] === "'") {
-          if (src[i + 1] === "'") { i += 2; continue; }
-          i++;
-          break;
-        }
-        i++;
-      }
-      out += '?';
-      continue;
-    }
-    // `$$…$$` and `$tag$…$tag$`, closed only by their own tag.
-    if (ch === '$') {
-      const m = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(src.slice(i));
-      if (m) {
-        const end = src.indexOf(m[0], i + m[0].length);
-        i = end < 0 ? src.length : end + m[0].length;
-        out += '?';
-        continue;
-      }
-    }
-    // A quoted identifier is schema, not data — kept whole.
-    if (ch === '"') {
-      out += ch;
-      i++;
-      while (i < src.length) {
-        out += src[i];
-        if (src[i] === '"') {
-          if (src[i + 1] === '"') { out += '"'; i += 2; continue; }
-          i++;
-          break;
-        }
-        i++;
-      }
+    const end = sqlRun(src, i, ch);
+    if (end >= 0) {
+      if (ch === '"') out += src.slice(i, end);
+      else if (ch !== '-' && ch !== '/') out += '?';
+      i = end;
       continue;
     }
     // A numeric literal — but only where a number can START, so the
@@ -2054,6 +2005,56 @@ export function engineComplaint(e) {
   return line.length > ENGINE_COMPLAINT_MAX ? line.slice(0, ENGINE_COMPLAINT_MAX) + '…' : line;
 }
 
+// The end offset of the comment, quoted run or dollar-quoted body that
+// starts at `i` with character `ch`, or -1 when `i` starts none. The one
+// lexer both readers share, with the DuckDB/PostgreSQL rules: `--` to end
+// of line (the newline stays outside), `/* … */` nested, `''` and `""`
+// escaping, `$$…$$` and `$tag$…$tag$` closed only by their own tag. An
+// unterminated run ends at the end of the text. `sqlRun` is the cheap
+// first-character filter that lets the JIT inline it into the per-character
+// loops; `scanRun` does the lexing.
+const DOLLAR_TAG = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/y;
+
+function sqlRun(src, i, ch) {
+  return ch === "'" || ch === '"' || ch === '$' || ch === '-' || ch === '/' ? scanRun(src, i, ch) : -1;
+}
+
+function scanRun(src, i, ch) {
+  if (ch === '-' && src[i + 1] === '-') {
+    const nl = src.indexOf('\n', i);
+    return nl < 0 ? src.length : nl;
+  }
+  if (ch === '/' && src[i + 1] === '*') {
+    let depth = 1;
+    let j = i + 2;
+    while (j < src.length && depth > 0) {
+      if (src[j] === '/' && src[j + 1] === '*') { depth++; j += 2; }
+      else if (src[j] === '*' && src[j + 1] === '/') { depth--; j += 2; }
+      else j++;
+    }
+    return j;
+  }
+  if (ch === "'" || ch === '"') {
+    const q = src.charCodeAt(i);
+    let j = i + 1;
+    while (j < src.length) {
+      if (src.charCodeAt(j) !== q) j++;
+      else if (src.charCodeAt(j + 1) === q) j += 2;
+      else return j + 1;
+    }
+    return j;
+  }
+  if (ch === '$') {
+    DOLLAR_TAG.lastIndex = i;
+    const m = DOLLAR_TAG.exec(src);
+    if (m) {
+      const end = src.indexOf(m[0], i + m[0].length);
+      return end < 0 ? src.length : end + m[0].length;
+    }
+  }
+  return -1;
+}
+
 export function splitStatements(sql) {
   const out = [];
   let cur = '';
@@ -2067,74 +2068,20 @@ export function splitStatements(sql) {
     cur = '';
     hasExec = false;
   };
-  let inLine = false;
-  let blockDepth = 0;
-  let inString = false;
-  let inIdent = false;
-  let dollarTag = null;
   let i = 0;
   while (i < sql.length) {
     const ch = sql[i];
-    if (inLine) {
-      cur += ch;
-      if (ch === '\n') inLine = false;
-      i++;
+    const end = sqlRun(sql, i, ch);
+    if (end >= 0) {
+      cur += sql.slice(i, end);
+      if (ch !== '-' && ch !== '/') hasExec = true;
+      i = end;
       continue;
     }
-    if (blockDepth > 0) {
-      if (ch === '*' && sql[i + 1] === '/') { cur += '*/'; i += 2; blockDepth--; continue; }
-      if (ch === '/' && sql[i + 1] === '*') { cur += '/*'; i += 2; blockDepth++; continue; }
-      cur += ch;
-      i++;
-      continue;
-    }
-    if (inString) {
-      cur += ch;
-      i++;
-      if (ch === "'") {
-        if (sql[i] === "'") { cur += "'"; i++; }
-        else inString = false;
-      }
-      continue;
-    }
-    if (inIdent) {
-      cur += ch;
-      i++;
-      if (ch === '"') {
-        if (sql[i] === '"') { cur += '"'; i++; }
-        else inIdent = false;
-      }
-      continue;
-    }
-    if (dollarTag !== null) {
-      if (ch === '$' && sql.startsWith(dollarTag, i)) {
-        cur += dollarTag;
-        i += dollarTag.length;
-        dollarTag = null;
-        continue;
-      }
-      cur += ch;
-      i++;
-      continue;
-    }
-    if (ch === "'") { inString = true; hasExec = true; cur += ch; i++; continue; }
-    if (ch === '"') { inIdent = true; hasExec = true; cur += ch; i++; continue; }
-    if (ch === '-' && sql[i + 1] === '-') { inLine = true; cur += '--'; i += 2; continue; }
-    if (ch === '/' && sql[i + 1] === '*') { blockDepth = 1; cur += '/*'; i += 2; continue; }
-    if (ch === '$') {
-      const m = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
-      if (m) {
-        dollarTag = m[0];
-        hasExec = true;
-        cur += m[0];
-        i += m[0].length;
-        continue;
-      }
-    }
-    if (ch === ';') { push(); i++; continue; }
+    i++;
+    if (ch === ';') { push(); continue; }
     if (!/\s/.test(ch)) hasExec = true;
     cur += ch;
-    i++;
   }
   push();
   return out;
