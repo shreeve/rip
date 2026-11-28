@@ -16,7 +16,7 @@ import { wordSafety } from './names.js';
 import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { BINOPS, CALL_KINDS, isAssignHead, PATTERN_HEADS, SPINE_HEADS } from './helpers.js';
+import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
 import { isBinary, isUnary, isAssign, isRelation, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 
 // The member kinds whose own name is their minted word (memberLabel).
@@ -223,6 +223,7 @@ export class Emitter {
     // that callable binds (its parameters, its locals): a word among
     // them is the callable's own, whatever the enclosing scopes say.
     this.schemaBodyBound = null;
+    this.schemaBodyDeep = null;
     // Which face this emitter is, owned by the class: false here, true
     // on TsEmitter (src/emit/face.js), whose constructor sets it.
     this.ts = false;
@@ -238,6 +239,7 @@ export class Emitter {
     this.hoists = new Map();
     this.programHoist = null;
     this.fieldPlans = new Map();
+    this.schemaBound = null;
     this.frames = new Map();
     this.predicates = null;
     // Inside an emission that WRITES A NAME BEING DECLARED (a parameter,
@@ -440,13 +442,6 @@ export class Emitter {
     // Module bindings outside the hoist line (exports, classes, defs)
     // — the child-component name resolution's second channel.
     this.moduleBound = new Set();
-    // The frame name sets of parameterless functions that bound an
-    // implicit `it` they never assign: theirs answers no other
-    // function's bare `it`.
-    this.implicitItScopes = new WeakSet();
-    // A sub-emitter's parent source: its own builder has none, and the
-    // body's nodes index the parent's.
-    this.parentSource = null;
     // The render-factory self prefix: null everywhere except
     // inside a block factory's deferred emission, where component
     // members and `this`/`@` chains read through the factory's `ctx`
@@ -509,40 +504,6 @@ export class Emitter {
     if (!isNode(x) || (x[0] !== 'cast' && x[0] !== 'satisfies') || x.length !== 4) return false;
     const id = stores.idOf(x);
     return id === null || stores.node(id)?.semanticKind === x[0];
-  }
-
-  // A call standing where a destructuring pattern needs a write target.
-  // The pattern is an Array/Object literal reinterpreted as a target, so
-  // the grammar parses any element there. A call's result is never
-  // assignable.
-  rejectCallTarget(p) {
-    if (CALL_KINDS.has(semanticKindIn(this.stores, p))) {
-      throw this.positionedError(p, "emitter: a call cannot be a destructuring target — a pattern element writes a name or a member, and a call's result is neither");
-    }
-  }
-
-  // A pattern element writes a name or a member; anything else the
-  // grammar parses there would ship as invalid JavaScript (`[a + b] = x`,
-  // `[a?.b] = x`), and a literal would reach the hoist line as `let 1`.
-  // `at` is the enclosing pattern, which positions a leaf.
-  rejectNonTarget(p, at) {
-    const reject = (what, why = 'a pattern element writes a name or a member, and this is neither') => {
-      throw this.positionedError(p, `emitter: ${what} cannot be a destructuring target — ${why}`, at);
-    };
-    const word = wordOf(p);
-    if (word !== undefined) {
-      if (!isIdentifierName(word)) reject(`the literal \`${word}\``);
-      return;
-    }
-    if (!isNode(p) || PATTERN_HEADS.has(p[0])) return;
-    if (!SPINE_HEADS.has(p[0])) reject(`a '${p[0]}' expression`);
-    for (let link = p; isNode(link) && SPINE_HEADS.has(link[0]); link = link[2]) {
-      if (link[0] === '?.' || link[0] === 'optindex') reject('an optional chain', "JavaScript has no write through '?.'");
-    }
-    const key = p[3];
-    if (p[0] === '[]' && (isRange(key) || wordOf(key)?.[0] === '/')) {
-      reject('a range or regex index', "its read lowers to a call, and a call's result is not assignable");
-    }
   }
 
   // An object literal.
@@ -1099,7 +1060,6 @@ export class Emitter {
       this.attachSchemaConsts(entries, this.schemaModuleStories);
       const names = new Set([...entries.map(([n]) => n), ...imported]);
       for (const n of this.pushReactiveFrame(all, names)) names.add(n);
-      this.moduleBound = Emitter.moduleBoundNames(rest);
       this.moduleClassNames = Emitter.classDeclNames(rest);
       this.rejectDuplicateDefault(rest);
       this.scopes.push(names);
@@ -1255,10 +1215,6 @@ export class Emitter {
     const sub = new Emitter(this.stores, new MappingBuilder(this.stores, null, { record: false }));
     sub.scopes = [...this.scopes];
     sub.rframes = [...this.rframes];
-    // The frames' implicit-`it` marks, and the source the body's spans
-    // index (the sub's own builder has none), for the bare-`it` check.
-    sub.implicitItScopes = this.implicitItScopes;
-    sub.parentSource = this.b.source ?? this.parentSource;
     // One temp allocator per module: chain temps in a callable body
     // draw from the same name pool as the parent's (both emit into
     // the same output module).
@@ -1274,6 +1230,7 @@ export class Emitter {
     sub.fieldPlans = this.fieldPlans;
     sub.frames = this.frames;
     sub.predicates = this.predicates;
+    sub.schemaBound = this.schemaBound;
     sub.declaresInPlace = this.declaresInPlace;
     sub.inlineOwners = this.inlineOwners;
     sub.splitDeclares = this.splitDeclares;
@@ -1508,8 +1465,7 @@ export class Emitter {
   // references the bare identifier `it` binds it as the single
   // parameter (`xs.map -> it * 2` → `function(it) { return it * 2 }`).
   // Nested functions decide for themselves (each zero-param arrow owns
-  // its own `it`), and an effect, computed or render body checks its own
-  // (rejectUnboundIt); member names and object keys are not references.
+  // its own `it`); member names and object keys are not references.
   containsBareIt(x) {
     return (this.predicateBits(x) & P_IT) !== 0;
   }
@@ -1560,13 +1516,6 @@ export class Emitter {
   static isIntegerLiteral(x) {
     // The first-char test keeps the common `a.b` receiver off the regex.
     return typeof x === 'string' && x.charCodeAt(0) >= 48 && x.charCodeAt(0) <= 57 && /^[0-9][0-9_]*$/.test(x);
-  }
-
-  // An effect, a computed or a render: a body that checks its own bare
-  // `it` reads.
-  static isItBody(n) {
-    const head = n[0];
-    return ((head === 'effect' || head === 'computed') && n.length === 4) || (head === 'render' && n.length === 3);
   }
 
   // The bare names a non-empty object literal holds, one per pair —
@@ -2013,12 +1962,7 @@ export class Emitter {
   // a reactive frame's reactive/bound/member name, a scope-chain
   // hoist/param/import, or a module-level class/def/export binding?
   lexicallyBound(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name) || f.bound.has(name)) return true;
-      if (f.members !== undefined && f.members.has(name)) return true;
-    }
-    return this.inScope(name) || this.moduleBound.has(name);
+    return this.binderOf(name) !== null || this.inScope(name) || this.moduleBound.has(name);
   }
 
   // An iterable a loop header re-reads must be repeat-safe, or a

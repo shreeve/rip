@@ -56,9 +56,9 @@ import { normalizeTypeText } from '../ts/types.js';
 import { isAttrs, LEAF_KINDS, isNode, isNone, wordOf, isStruct } from '../sexpr.js';
 import { schemaCodeSites, paramsOf, SCHEMA_TREES } from '../schema.js';
 import { identifierMatches, isIdentifierName } from '../ident.js';
-import { isComponentName } from '../render.js';
+import { componentPathText, isComponentName } from '../render.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { clsxTagExpr, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, isMatchArm, isSourceLoop, isSymbol, optionalGuard } from './tree.js';
+import { clsxTagExpr, isTagHead, templateClasses, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, isMatchArm, isSourceLoop, isSymbol, optionalGuard } from './tree.js';
 import { CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, RENDER_BINDING_HEADS, SPINE_HEADS } from './helpers.js';
 import { COMPONENT_HOOKS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
@@ -155,10 +155,8 @@ const COMPONENT_LINE_HEADS = new Set(['offer', 'accept', 'gate', 'state', 'compu
 // The first member or index target a binding's positions hold (the
 // binding itself, a rest's operand, a pattern's elements, a default's,
 // annotation's or cast's target), or null. A default's value and a
-// computed key are expressions. Unlike Emitter.memberInPattern, a void
-// `=` and a void pair hold a target here too: `{k!: a.b}` as a parameter
-// or loop variable rejects in this pass, before emission runs its own
-// check.
+// computed key are expressions. A void `=` and a void pair hold a target
+// too: `{k!: a.b}` as a parameter or loop variable rejects here.
 function memberInPattern(p) {
   if (!isNode(p)) return null;
   const h = p[0];
@@ -233,7 +231,7 @@ export function analyze(parseResult, { source = '', face = 'js', ambientBindings
 }
 
 // The ambientBindings option, checked with the emitter's messages.
-function normalizeAmbient(ambientBindings) {
+export function normalizeAmbient(ambientBindings) {
   if (ambientBindings == null) return [];
   if (!Array.isArray(ambientBindings)) {
     throw new Error(`emitter: ambientBindings must be an array of {name, kind}; got ${typeof ambientBindings}`);
@@ -438,6 +436,7 @@ class Analysis {
     this.preempted = 0;        // inside a component line the emitter rejects first
     this.pointErrs = [];       // rejections between two scopes' checks
     this.siteTrees = new Map();
+    this.schemaBound = new Map();  // a schema code site's first statement → { own: every name its body binds, deep: own plus every nested schema site's }
     this.renderPos = new Map();
     this.caseBlocks = new Map();  // a switch case body block → the switch's block unit
     this.loopSource = null;       // the binding frame of the loop whose source the walk is in
@@ -564,6 +563,9 @@ class Analysis {
     for (let link = p; isNode(link) && SPINE_HEADS.has(link[0]); link = link[2]) {
       if (link[0] === '?.' || link[0] === 'optindex') reject('an optional chain', "JavaScript has no write through '?.'");
     }
+    if (h === '.' && (p[2] === 'import' || p[2] === 'new')) {
+      reject(`\`${p[2]}.${wordOf(p[3])}\``, 'a meta property is a value, never a write target');
+    }
     const key = p[3];
     if (h === '[]' && ((isNode(key) && (key[0] === '..' || key[0] === '...') && key.length === 4) || wordOf(key)?.[0] === '/')) {
       reject('a range or regex index', "its read lowers to a call, and a call's result is not assignable");
@@ -615,7 +617,7 @@ class Analysis {
   }
 
   beginTree(atoms) {
-    const tree = { names: new Set(), atoms, outer: this.tree, shadow: this.shadow, itScope: this.itScope, itFence: this.itFence };
+    const tree = { names: new Set(), nested: new Set(), atoms, outer: this.tree, shadow: this.shadow, itScope: this.itScope, itFence: this.itFence };
     this.trees.push(tree);
     this.tree = tree;
     this.shadow = new Map();
@@ -1326,7 +1328,7 @@ class Analysis {
     const hv = x[0];
     const rn = m & RN;
     const c = childMode(m, hv);
-    if (rn === RN_RENDER && hv === '.' && this.tagOf(x)) {
+    if (rn === RN_RENDER && hv === '.' && isTagHead(x)) {
       this.visit(x[2], c & ~RN, cs, rs);
       this.visit(x[3], (c & ~RN) | NOIT, cs, rs);
       return;
@@ -2092,7 +2094,7 @@ class Analysis {
   visitCall(x, m, cs, rs) {
     const c = childMode(m, 'call');
     const a = x[1];
-    if ((m & RN) !== RN_RENDER || a.opt === true || a.await === true || !this.tagOf(x[2])) {
+    if ((m & RN) !== RN_RENDER || a.opt === true || a.await === true || !isTagHead(x[2])) {
       for (let i = 2; i < x.length; i++) this.visit(x[i], c, cs, rs);
       return;
     }
@@ -2102,23 +2104,6 @@ class Analysis {
       if (isChildren(x[i])) this.visitChildren(x[i], c, RN_RENDER);
       else this.visit(x[i], c, cs, rs);
     }
-  }
-
-  tagOf(head) {
-    const w = wordOf(head);
-    if (w !== undefined) return isTagWord(w);
-    if (isNode(head) && head[0] === '.' && head.length === 4) {
-      let cur = head;
-      while (isNode(cur) && cur[0] === '.' && cur.length === 4) {
-        if (wordOf(cur[3]) === undefined) return false;
-        cur = cur[2];
-      }
-      const t = wordOf(cur);
-      if (t === undefined) return false;
-      const [tag] = t.split('#');
-      return isTagWord(tag || 'div');
-    }
-    return false;
   }
 
   visitDoIife(x, m, cs, rs) {
@@ -2193,7 +2178,7 @@ class Analysis {
     const args = x.slice(3);
     if (name === 'slot') return;
     if (name !== undefined && isComponentName(name)) return this.renderTagArgs(args, sink);
-    if (componentPathOf(callee)) return this.renderTagArgs(args, sink);
+    if (componentPathText(callee) !== null) return this.renderTagArgs(args, sink);
     if (name !== undefined) {
       if (isHtmlTag(name) && !sink.bound.has(name)) this.renderTagArgs(args, sink);
       return;
@@ -2201,11 +2186,11 @@ class Analysis {
     const tagExpr = clsxTagExpr(callee);
     if (tagExpr !== null) {
       const t = wordOf(tagExpr);
-      const tag = t !== undefined ? (t.split('#')[0] || 'div') : templateTag(tagExpr).tag;
+      const tag = t !== undefined ? (t.split('#')[0] || 'div') : templateClasses(tagExpr).tag;
       if (tag !== null && isHtmlTag(tag)) this.renderTagArgs(args, sink);
       return;
     }
-    const { tag, classes } = templateTag(callee);
+    const { tag, classes } = templateClasses(callee);
     if (tag !== null && isHtmlTag(tag) && !sink.bound.has(tag)) {
       if (classes.length > 0 && classes[classes.length - 1] === '__clsx') return;
       this.renderTagArgs(args, sink);
@@ -2298,6 +2283,10 @@ class Analysis {
       this.endScope(scope);
     }
     if (this.itFence !== null && this.itFence.hit !== null) this.itFences.push(this.itFence);
+    const own = new Set([...names, ...this.tree.names]);
+    const deep = new Set([...own, ...this.tree.nested]);
+    this.schemaBound.set(stmts[0], { own, deep });
+    for (const n of deep) this.tree.outer.nested.add(n);
     this.endTree();
   }
 
@@ -3709,11 +3698,13 @@ class Analysis {
       bindingNames: [...aliasUsed],
       runtimes,
       bound,
+      moduleBound: this.moduleBound(),
       programHoist: hoistNames.map((n) => [n, this.idOf(hoist.get(n))]),
       typeOnlyImports: this.typeOnlyImports(),
       appAccessors: this.appAccessors(),
       scopes,
       hoists: this.hscopes.map((s) => this.hoistFacts(s)),
+      schemaBound: this.schemaBound,
       fieldPlans: this.fieldScopes.filter((f) => f.plans.length !== 0).map((f) => ({ value: f.value, plans: f.plans })),
       predicateBits: predicateReader(this.preds, this.predsFar),
     });
@@ -3729,7 +3720,7 @@ class Analysis {
       owner: s.owner, list, first, key: first === null ? null : this.idOf(first), raw: s.raw, entries: s.entries, matchWrite: s.matchWrite,
       declareInPlace: s.declareInPlace, annotations: s.annotations, forwards: this.face === 'ts' ? forwards ?? EMPTY_ARRAY : EMPTY_ARRAY,
       chains: s.chains, plans: s.plans, facts: scanned ? s.captures : null, classBindings: scanned ? s.classBindings : EMPTY_ARRAY,
-      pinnable: scanned ? s.pinnable : EMPTY_ARRAY, itAssigned: s.itAssigned,
+      pinnable: scanned ? s.pinnable : EMPTY_ARRAY,
     });
     if (s.slots !== undefined) {
       for (const slot of s.slots) if (slot.state) (facts.slots ??= new Map()).set(this.idOf(slot.value), this.slotFacts(slot));
@@ -3873,11 +3864,10 @@ class Analysis {
 //                    null where the scan met no occurrence
 //   classBindings    the kept targets whose first write is a class or
 //                    component, and pinnable: [name, first write, path]
-//   itAssigned       the body writes its implicit `it`
 //   slots            a component's `_init`: each state initializer's id →
 //                    its HMR thunk's facts
 class HoistFacts {
-  constructor({ owner, list, first = null, key = null, raw = list, entries, matchWrite = false, declareInPlace, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY, itAssigned = false }) {
+  constructor({ owner, list, first = null, key = null, raw = list, entries, matchWrite = false, declareInPlace, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
     this.owner = owner;
     this.list = list;
     this.first = first;
@@ -3893,7 +3883,6 @@ class HoistFacts {
     this.facts = facts;
     this.classBindings = classBindings;
     this.pinnable = pinnable;
-    this.itAssigned = itAssigned;
     this.slots = null;
   }
 
@@ -4126,35 +4115,4 @@ function declaredNames(stmts) {
     if (isNode(s) && s[0] === 'export' && isStruct(s[2])) declared(s[2]);
   }
   return names;
-}
-
-// A dot chain's tag and static classes (the render lowering's reading
-// of `div.card#main`); tag null when the chain is not one.
-function templateTag(x) {
-  const classes = [];
-  let cur = x;
-  while (isNode(cur) && cur[0] === '.' && cur.length === 4) {
-    const w = wordOf(cur[3]);
-    if (w === undefined) return { tag: null, classes };
-    classes.unshift(w);
-    cur = cur[2];
-  }
-  const t = wordOf(cur);
-  if (t === undefined) return { tag: null, classes };
-  const [tag] = t.split('#');
-  return { tag: tag || 'div', classes: classes.map((c) => (c.includes('#') ? c.slice(0, c.indexOf('#')) : c)).filter((c) => c !== '') };
-}
-
-// A member path whose last segment names a component (`ui.Button`):
-// property access only, rooted at an identifier other than `this`.
-function componentPathOf(x) {
-  if (!isNode(x) || x[0] !== '.' || x.length !== 4) return false;
-  if (!isComponentName(wordOf(x[3]))) return false;
-  let cur = x;
-  while (isNode(cur) && cur[0] === '.' && cur.length === 4) {
-    if (wordOf(cur[3]) === undefined) return false;
-    cur = cur[2];
-  }
-  const root = wordOf(cur);
-  return typeof root === 'string' && root !== 'this' && isIdentifierName(root);
 }

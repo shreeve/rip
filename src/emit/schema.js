@@ -18,7 +18,6 @@ import { islandSpan } from './names.js';
 import { isList, isNode, isNone, isStruct, mkNode } from '../sexpr.js';
 import { isComprehensionNode, isFunc, isLoopNode, isSourceLoop } from './tree.js';
 import { Emitter } from './core.js';
-import { boundNames } from './walks.js';
 
 // A schema body reaches the face only as descriptor string literals,
 // which carry no symbol — so nothing in it is a typed position of its
@@ -53,6 +52,33 @@ function schemaWordIndex(descriptor) {
   }
   for (const list of index.values()) list.sort((a, b) => a.sourceStart - b.sourceStart);
   return index;
+}
+
+// The offset past the `)` closing the call whose `(` sits at `open`:
+// brackets inside strings and template holes never count.
+function schemaCallEnd(text, open) {
+  let depth = 0, i = open;
+  const skipQuoted = (q) => {
+    for (i++; i < text.length && text[i] !== q; i++) {
+      if (text[i] === '\\') i++;
+      else if (q === '`' && text[i] === '$' && text[i + 1] === '{') { i++; skipHole(); }
+    }
+  };
+  const skipHole = () => {
+    for (let d = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === '"' || c === "'" || c === '`') skipQuoted(c);
+      else if (c === '{') d++;
+      else if (c === '}' && --d === 0) return;
+    }
+  };
+  for (; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') skipQuoted(c);
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return i + 1;
+  }
+  return text.length;
 }
 
 export class SchemaMethods {
@@ -104,7 +130,18 @@ export class SchemaMethods {
         // vocabulary. Expression/member identifiers and shorthand values are
         // source-carried occurrences.
         if (text[k] === ':' && !body) { this.b.emit(word); lastKey = word; }
-        else this.emitSchemaWord(word);
+        else if (body && word === '__schema' && text[j] === '(' && this.schemaBodyDeep !== null) {
+          // A nested schema's callables bind names the enclosing text does
+          // not: its words resolve against the whole nested site.
+          const end = schemaCallEnd(text, j);
+          const bound = this.schemaBodyBound;
+          this.emitSchemaWord(word);
+          this.schemaBodyBound = this.schemaBodyDeep;
+          this.emitSchemaText(text.slice(j, end), true);
+          this.schemaBodyBound = bound;
+          i = end;
+          continue;
+        } else this.emitSchemaWord(word);
         i = j;
         continue;
       }
@@ -244,8 +281,9 @@ export class SchemaMethods {
           // Compiled body text: the author's words, keys included.
           else if (seg.body !== undefined) {
             this.schemaBodyBound = seg.bound ?? null;
+            this.schemaBodyDeep = seg.deep ?? null;
             this.emitSchemaText(seg.body, true);
-            this.schemaBodyBound = null;
+            this.schemaBodyBound = this.schemaBodyDeep = null;
           }
           // A face segment carrying a source span marks there — a
           // wrong-typed default's diagnostic anchors on the literal the
@@ -327,8 +365,13 @@ export class SchemaMethods {
   // scopes, which know none of them. `span` is the site's source span.
   schemaFnCode(params, stmts, span = null) {
     const names = params.map((p) => p.name);
-    if (stmts.length === 0) return { code: '(function() {})', thisAt: '(function('.length, annots: [], bound: new Set(names) };
-    const bound = boundNames(this, mkNode('program', ...stmts), names);
+    if (stmts.length === 0) {
+      const bound = new Set(names);
+      return { code: '(function() {})', thisAt: '(function('.length, annots: [], bound, deep: bound };
+    }
+    const site = this.schemaBound.get(stmts[0]);
+    if (site === undefined) throw new Error('emitter: a schema code site opens that analysis never met');
+    const { own: bound, deep } = site;
     const bodyNode = stmts.length === 1 ? stmts[0] : mkNode('block', ...stmts);
     const isAsync = this.containsAwait(bodyNode);
     const isGen = this.containsYield(bodyNode);
@@ -340,7 +383,6 @@ export class SchemaMethods {
     const { entries, names: scoped } = sub.scopedHoist(stmts, names);
     for (const n of sub.pushReactiveFrame(stmts, scoped)) scoped.add(n);
     sub.scopes.push(scoped);
-    sub.rejectUnboundIt(names, bodyNode, { fallback: span });
     let bodyText;
     if (stmts.length === 1) {
       const stmt = stmts[0];
@@ -379,7 +421,7 @@ export class SchemaMethods {
       else if (p.optional) annots.push([at, '?']);
       if (i < params.length - 1) at += ', '.length;
     });
-    return { code: `${head}${names.join(', ')}) ${bodyText})`, thisAt: head.length, annots, bound };
+    return { code: `${head}${names.join(', ')}) ${bodyText})`, thisAt: head.length, annots, bound, deep };
   }
 
   // Compile a VALUE-expression code site (the `on:` adapter) — one

@@ -1895,6 +1895,14 @@
   "js": "j32576xd2om5",
   "ts": "j32576xd2om5"
  },
+ "row assignment.rip › fail destructure: import.meta as target": {
+  "js": "al6yd8ystkxe",
+  "ts": "al6yd8ystkxe"
+ },
+ "row assignment.rip › fail destructure: new.target as target": {
+  "js": "38ezhmjbkoxs0",
+  "ts": "38ezhmjbkoxs0"
+ },
  "row assignment.rip › fail destructure: optional index as target": {
   "js": "j32576xd2om5",
   "ts": "j32576xd2om5"

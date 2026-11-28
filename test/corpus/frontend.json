@@ -2843,6 +2843,18 @@
   "tolerant": "17amzfrmzy87n",
   "complete": "6j7t1thlgyju"
  },
+ "row assignment.rip › fail destructure: import.meta as target": {
+  "tokens": "m7vgurd8wvdj",
+  "tree": "h4y8mp0qqzq6",
+  "tolerant": "yfoulz8z8gcf",
+  "complete": "6j7t1thlgyju"
+ },
+ "row assignment.rip › fail destructure: new.target as target": {
+  "tokens": "3dkq39cokvlar",
+  "tree": "28j7v78hwtvr9",
+  "tolerant": "bydasgv6qg3",
+  "complete": "6j7t1thlgyju"
+ },
  "row assignment.rip › fail destructure: optional index as target": {
   "tokens": "3cvboiu0e80xf",
   "tree": "1lp1gndzq6bev",

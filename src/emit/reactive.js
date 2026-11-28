@@ -93,14 +93,17 @@ export class ReactiveMethods {
   // shadow members; members shadow module names — within one frame
   // the reactive set wins (the declaration IS the binding).
   resolveBareRead(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name)) return 'reactive';
-      if (f.bound.has(name)) return null;
-      if (f.members !== undefined && f.members.has(name)) {
-        return f.memberReactive.has(name) ? 'member-reactive' : 'member';
-      }
-    }
+    const f = this.binderOf(name);
+    if (f === null) return null;
+    if (f.reactive.has(name)) return 'reactive';
+    if (f.bound.has(name)) return null;
+    return f.memberReactive.has(name) ? 'member-reactive' : 'member';
+  }
+
+  // The innermost reactive frame that binds `name`, or null: every
+  // resolution below reads the answering frame's own sets.
+  binderOf(name) {
+    for (let i = this.rframes.length - 1; i >= 0; i--) if (binds(this.rframes[i], name)) return this.rframes[i];
     return null;
   }
 
@@ -113,15 +116,13 @@ export class ReactiveMethods {
   // authority for their names — a member with no kind of its own
   // answers null, never a module binding that shares the spelling.
   kindOfName(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive?.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
-      if (f.readonly?.has(name)) return 'readonly';
-      if (f.handles?.has(name)) return 'effect';
-      if (f.bound?.has(name)) return null;   // shadowed by a plain binding
-      if (f.members !== undefined && f.members.has(name)) return f.memberKinds?.get(name) ?? null;
-    }
-    return null;
+    const f = this.binderOf(name);
+    if (f === null) return null;
+    if (f.reactive.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
+    if (f.readonly?.has(name)) return 'readonly';
+    if (f.handles?.has(name)) return 'effect';
+    if (f.bound.has(name)) return null;   // shadowed by a plain binding
+    return f.memberKinds?.get(name) ?? null;
   }
 
   isReactiveName(name) {
@@ -150,8 +151,7 @@ export class ReactiveMethods {
   }
 
   bindsName(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) if (binds(this.rframes[i], name)) return true;
-    return false;
+    return this.binderOf(name) !== null;
   }
 
   // The innermost frame whose `own` set (`classes`, `loopVars`,
@@ -207,13 +207,8 @@ export class ReactiveMethods {
   // The computed (`~=`) subset of the innermost frame that binds
   // `name`: a computed derives — it has no legal write.
   isComputedName(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name)) return f.computed !== undefined && f.computed.has(name);
-      if (f.bound.has(name)) return false;
-      if (f.members !== undefined && f.members.has(name)) return false;
-    }
-    return false;
+    const f = this.binderOf(name);
+    return f !== null && f.reactive.has(name) && f.computed !== undefined && f.computed.has(name);
   }
 
   // A readonly (`=!`) name, in-file or seeded, at the innermost frame
@@ -222,30 +217,14 @@ export class ReactiveMethods {
   // naming a SEEDED readonly: that keeps the runtime backstop
   // (checkPatternNameWrites; pinned in the ambient-bindings tests).
   isAmbientReadonly(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name)) return false;
-      if (f.ambientReadonly !== undefined && f.ambientReadonly.has(name)) return true;
-      // A frame's own `=!` declarations sit in `bound` too, so they
-      // must answer before the bound check does.
-      if (f.readonly !== undefined && f.readonly.has(name)) return true;
-      if (f.bound.has(name)) return false;
-      if (f.members !== undefined && f.members.has(name)) return false;
-    }
-    return false;
+    const f = this.binderOf(name);
+    return f !== null && !f.reactive.has(name) && (f.ambientReadonly?.has(name) || f.readonly?.has(name)) === true;
   }
 
   // Does `name` resolve to the REPL's ambient seed — no frame of the
   // program binds it before the seed frame does?
   isSeededName(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.ambientReadonly !== undefined && (f.reactive.has(name) || f.bound.has(name))) return true;
-      if (f.reactive.has(name) || f.bound.has(name)) return false;
-      if (f.readonly !== undefined && f.readonly.has(name)) return false;
-      if (f.members !== undefined && f.members.has(name)) return false;
-    }
-    return false;
+    return this.binderOf(name)?.ambientReadonly !== undefined;
   }
 
   // The component-member KIND a bare name resolves to here (state /
@@ -253,12 +232,8 @@ export class ReactiveMethods {
   // a local, param, or reactive declaration shadows it, or when no
   // enclosing component declares it. The walk mirrors resolveBareRead.
   memberKindOf(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name) || f.bound.has(name)) return null;
-      if (f.members !== undefined && f.members.has(name)) return f.members.get(name);
-    }
-    return null;
+    const f = this.binderOf(name);
+    return f === null || f.reactive.has(name) || f.bound.has(name) ? null : f.members.get(name);
   }
 
   // The kind of `this.<name>` against the INNERMOST component — a
@@ -340,7 +315,6 @@ export class ReactiveMethods {
       return out;
     }
     if (!isNode(p) || isNone(p)) return out;
-    this.rejectCallTarget(p);
     const h = p[0];
     const field = thisField(p);
     if (field !== null) out.push([field, this.thisMemberKindOf(field)]);
@@ -639,7 +613,6 @@ export class ReactiveMethods {
     const { entries, names } = this.scopedHoist(block.slice(2), []);
     for (const n of this.pushReactiveFrame(stmts, names)) names.add(n);
     this.scopes.push(names);
-    this.rejectUnboundIt([], block, { root: owner });
     this.funcBlock(owner, block, stmts, ind, entries, false, effectTail);
     this.scopes.pop();
     this.rframes.pop();
@@ -654,7 +627,6 @@ export class ReactiveMethods {
       this.blockFunctionBody(node, value, ind, false);
       return;
     }
-    this.rejectUnboundIt([], value, { root: node });
     this.operandExpr(value, true);
   }
 
@@ -846,20 +818,17 @@ export class ReactiveMethods {
   // caller opened, returning the expression as the cleanup unless it is
   // a statement. Still its own function scope: a new name it assigns
   // hoists INSIDE the wrapper.
-  // A component body effect passes the block it unwraps (`block`): the
-  // unbound-`it` check reads the written form, and no schema scope is
-  // placed.
-  effectExpressionBody(node, body, ind, block = null) {
+  // A component body effect places no schema scope (`placeScope` false).
+  effectExpressionBody(node, body, ind, placeScope = true) {
     const { entries, names } = this.scopedHoist([body], []);
     this.scopes.push(names);
     this.rframes.push({ reactive: new Set(), bound: names });
-    this.rejectUnboundIt([], block ?? body, { root: node });
     this.b.emit('{ ');
     if (entries.length) {
       this.hoistLine(entries);
       this.b.emit(' ');
     }
-    if (block === null) this.tsPlaceSchemaScope([body], '');
+    if (placeScope) this.tsPlaceSchemaScope([body], '');
     if (this.effectBranchWrites(body)) {
       this.mark(node, 'value', () => this.withExpression(() => this.implicitReturn(body, ind, true)));
       this.b.emit(' }');

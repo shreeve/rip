@@ -492,7 +492,6 @@ export class ClassMethods {
     const { entries: hoist, names } = this.scopedHoist(stmts, funcNode[2]);
     for (const n of this.pushReactiveFrame(stmts, names, funcNode)) names.add(n);
     this.scopes.push(names);
-    this.rejectUnboundIt(funcNode[2], block);
     const outerMethod = this.methodName;
     this.methodName = methodName;
     this.withVoidBody(voidBody, voidReason, () => this.mark(block, '$self', () => {

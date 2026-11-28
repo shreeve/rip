@@ -6,31 +6,10 @@
 
 import { bareSpecifier } from './runtimes.js';
 import { isList, isNode, isNone, wordOf } from '../sexpr.js';
-import { ASSIGNS, moduleSourceText } from './helpers.js';
+import { moduleSourceText } from './helpers.js';
 import { Emitter } from './core.js';
 
 export class ModuleMethods {
-  // Module bindings that never ride the hoist line — exported value
-  // declarations (`export const`), classes, defs — which the
-  // child-component resolution consults beside the scope chain.
-  // DESTRUCTURED export targets (`export [A, B] = pair`) are not
-  // collected: a component class bound that way draws the resolution's
-  // rejection, which is loud and names the working spellings (a plain
-  // binding or import). A re-export specifier list (`export {A} from
-  // './m.js'`) binds nothing locally, and a local `export {A}` list
-  // re-exports a binding the scope chain already answers.
-  static moduleBoundNames(stmts) {
-    const names = new Set();
-    for (const n of stmts) {
-      const spec = isNode(n) && n[0] === 'export' ? n[2] : n;
-      if (!isNode(spec)) continue;
-      const binds = (ASSIGNS.has(spec[0]) && spec.length === 4) || spec[0] === 'class' || spec[0] === 'def';
-      const name = binds ? wordOf(spec[2]) : undefined;
-      if (name !== undefined) names.add(name);
-    }
-    return names;
-  }
-
   // An import's attributes clause (`with { type: 'json' }`), the
   // ["with", {}, object] node before the source — or null.
   static importAttributes(node) {
