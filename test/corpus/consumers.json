@@ -24,8 +24,8 @@
   "ts": "1v3jr5k15l3hj"
  },
  "pkg packages/ai/lib/store.rip": {
-  "js": "1eqmwc6tgyga0",
-  "ts": "3pbyhxyrdmsl9"
+  "js": "1fxiy7paw4uje",
+  "ts": "2dbutzat0m67v"
  },
  "pkg packages/ai/lib/tools.rip": {
   "js": "1g4qxckmri6tk",
@@ -44,8 +44,8 @@
   "ts": "14o7bubby5xww"
  },
  "pkg packages/app/components.rip": {
-  "js": "2qxh2h37qgcwh",
-  "ts": "233bcqbys8os2"
+  "js": "1txxd56usc3m3",
+  "ts": "3lh75xn39rowr"
  },
  "pkg packages/app/feed.rip": {
   "js": "1mqfoyclwyly",
@@ -140,16 +140,16 @@
   "ts": "ecve4dvu5f0t"
  },
  "pkg packages/barcodes/pdf417.rip": {
-  "js": "fy5xlaar7x7m",
-  "ts": "16k0734f2hgt3"
+  "js": "2z1rt5nen00mn",
+  "ts": "2xel5a5fj2ulp"
  },
  "pkg packages/barcodes/qr.rip": {
   "js": "igusvqscnexk",
   "ts": "3sn6ibvyju8at"
  },
  "pkg packages/barcodes/test.rip": {
-  "js": "2czaepf7eufo4",
-  "ts": "3373jp49jad9y"
+  "js": "2j7krev5fpokl",
+  "ts": "2r456s0wua1hn"
  },
  "pkg packages/barcodes/test/bench.rip": {
   "js": "3qjo019dytvb7",
@@ -184,16 +184,16 @@
   "ts": "2ozllpt6utbp0"
  },
  "pkg packages/csv/csv.rip": {
-  "js": "e2gig67iaylj",
-  "ts": "e9865mqq8beh"
+  "js": "1ia2bml756u1u",
+  "ts": "19fmtob1ogh4q"
  },
  "pkg packages/csv/test.rip": {
   "js": "25b1n84chhso9",
   "ts": "30kz5292owqve"
  },
  "pkg packages/db/db.rip": {
-  "js": "2i0sknedhhj34",
-  "ts": "3ns15b1ffnsyq"
+  "js": "22fljyxagtt78",
+  "ts": "3x15ot7zeysk"
  },
  "pkg packages/db/example.rip": {
   "js": "28rj7k7pk9zb3",
@@ -212,8 +212,8 @@
   "ts": "135zoowo2v21b"
  },
  "pkg packages/email/cli.rip": {
-  "js": "2k2qb8rtor434",
-  "ts": "2z1sxeek0clmv"
+  "js": "2rtx4rkszaegu",
+  "ts": "2nyluzqjyo2aw"
  },
  "pkg packages/email/dom.rip": {
   "js": "l86vai9wika3",
@@ -276,8 +276,8 @@
   "ts": "4y1mqtwg8kmd"
  },
  "pkg packages/emdb/test.rip": {
-  "js": "1kxjulep9h1o7",
-  "ts": "2nmz5xa0gwz1o"
+  "js": "22q14onyiaed0",
+  "ts": "24unwojb5rn05"
  },
  "pkg packages/fake/fake.rip": {
   "js": "17mr743f06k4q",
@@ -540,12 +540,12 @@
   "ts": "kt604s7zvhl5"
  },
  "pkg packages/sites/manager.rip": {
-  "js": "2uwsnp5w5d86j",
-  "ts": "q7zo2ozlo87v"
+  "js": "3a44ua6b1mab0",
+  "ts": "3ecks4rvxm2f8"
  },
  "pkg packages/sites/middleware.rip": {
-  "js": "2lwbkv669a8cy",
-  "ts": "3h4gg80js7bqz"
+  "js": "13lk8odrj4567",
+  "ts": "bmlncca94stl"
  },
  "pkg packages/sites/monitor.rip": {
   "js": "1awax56z8mnq1",
@@ -620,16 +620,16 @@
   "ts": "4fjtme2b8khl"
  },
  "pkg packages/sites/test/manager-boundary/test.rip": {
-  "js": "p5o04kejdhy9",
-  "ts": "308cseq0ug4to"
+  "js": "27hk1370vma32",
+  "ts": "2z2e64qbgba59"
  },
  "pkg packages/sites/test/middleware/test.rip": {
   "js": "ah4wv3q5afnl",
   "ts": "3ckgiass1vi15"
  },
  "pkg packages/sites/test/monitor/test.rip": {
-  "js": "1sgukqp5mt5la",
-  "ts": "19ib267wbhqfo"
+  "js": "jad3hjdcjjo9",
+  "ts": "kw4jeyxl9dfg"
  },
  "pkg packages/sites/test/operations/test.rip": {
   "js": "3hxow1steoazx",
@@ -688,16 +688,16 @@
   "ts": "11emofkp4jm6f"
  },
  "pkg packages/stamp/directives/container.rip": {
-  "js": "28saduohy9i5u",
-  "ts": "28nbpq59ijhn0"
+  "js": "3cqnjk51d7j3v",
+  "ts": "3pp90xi21ub22"
  },
  "pkg packages/stamp/directives/dataset.rip": {
   "js": "yk3d6o58v3zf",
   "ts": "1zca44f4ydv6p"
  },
  "pkg packages/stamp/directives/ensure.rip": {
-  "js": "1fskcw4opbigl",
-  "ts": "tmpkis85ea8q"
+  "js": "ogalq5jhv3tm",
+  "ts": "2spaqkchlwul8"
  },
  "pkg packages/stamp/directives/firewall.rip": {
   "js": "1izo3mfkjxh4u",
@@ -820,8 +820,8 @@
   "ts": "hqov4jxjxfhl"
  },
  "pkg packages/swarm/test.rip": {
-  "js": "2354aqbb2lsua",
-  "ts": "20z4ja2rt9uqw"
+  "js": "25uhik15eal2p",
+  "ts": "omvtsndc3vph"
  },
  "pkg packages/testing/app.rip": {
   "js": "1qaee08qwfvfv",
@@ -860,8 +860,8 @@
   "ts": "2vs6aqt0unznl"
  },
  "pkg packages/tray/tray.rip": {
-  "js": "nrhfzi219h0q",
-  "ts": "3jvjxm44e68zm"
+  "js": "2ktmna66e0fhj",
+  "ts": "rzhg1esqmg5c"
  },
  "pkg packages/tui/bench/bench.rip": {
   "js": "251afex7hxe9w",
@@ -872,8 +872,8 @@
   "ts": "j209ok5m6uuk"
  },
  "pkg packages/tui/bench/harness.rip": {
-  "js": "fm1a17ntft25",
-  "ts": "1z0xbmzelbq3l"
+  "js": "336ys8d5xxe64",
+  "ts": "xqkee49730nn"
  },
  "pkg packages/tui/bench/hit.rip": {
   "js": "1q6j45wr4xnyp",
@@ -916,8 +916,8 @@
   "ts": "2qhmxrc6cbuiw"
  },
  "pkg packages/tui/demo/hn/api.rip": {
-  "js": "1bk8wnleh652y",
-  "ts": "1fycuaq1cpr41"
+  "js": "a8zxoij2u9gw",
+  "ts": "2xz884fsqtx5w"
  },
  "pkg packages/tui/demo/hn/app.rip": {
   "js": "1sa4fw0yeoxy",
@@ -944,8 +944,8 @@
   "ts": "3sm3bt2cordn7"
  },
  "pkg packages/tui/demo/hn/spinner.rip": {
-  "js": "wf5ta6wywczz",
-  "ts": "2mt3cjivexjh1"
+  "js": "2mfogalvzd61k",
+  "ts": "cq2f0vnfj6rd"
  },
  "pkg packages/tui/demo/hn/store.rip": {
   "js": "167opqn73d16h",
@@ -1216,8 +1216,8 @@
   "ts": "167lpn5gk4inn"
  },
  "pkg packages/tui/test/input.rip": {
-  "js": "1xy12awuzvs9s",
-  "ts": "2nzc1zuuyft52"
+  "js": "28rl4ntt90fl4",
+  "ts": "a58o4vg75h12"
  },
  "pkg packages/tui/test/input/harness.rip": {
   "js": "1f68i0n8gnyh3",
@@ -1248,8 +1248,8 @@
   "ts": "2aqfgctuaidrr"
  },
  "pkg packages/tui/test/terminal.rip": {
-  "js": "2xbahtehqglmd",
-  "ts": "29sjhu3mdasn4"
+  "js": "382cfa4b8f75n",
+  "ts": "5oc6lwx81ibt"
  },
  "pkg packages/tui/test/terminal/child.rip": {
   "js": "a5a48ixfz53c",
@@ -1384,8 +1384,8 @@
   "ts": "117ec8i0q1v0j"
  },
  "pkg packages/vista/vista.rip": {
-  "js": "3oto9yw06ouyu",
-  "ts": "2emthgmyvw060"
+  "js": "9io9fap9prfo",
+  "ts": "23kj9kbcon2vt"
  },
  "pkg packages/x12/test.rip": {
   "js": "1e3yjdnbgku9e",
@@ -6152,8 +6152,8 @@
   "ts": "1kiqvz5o04tet"
  },
  "row components.rip › test an awaited for-as inside a handler function owns its await": {
-  "js": "4wr1bt0g9ii",
-  "ts": "3ljfbze6uzeku"
+  "js": "32hxjsg93bucc",
+  "ts": "1398nrqx2ginn"
  },
  "row components.rip › test an effect value in render owns its await, as a local and as an attribute": {
   "js": "mkklv7lzm5t9",
@@ -6308,20 +6308,20 @@
   "ts": "28oryp9jss9be"
  },
  "row comprehensions.rip › test simple comprehension": {
-  "js": "10ejs95bn1y0x",
-  "ts": "3jj42phqbqeqt"
+  "js": "280r8a3bj661z",
+  "ts": "32pf3jlsclk7g"
  },
  "row comprehensions.rip › test comprehension with string": {
-  "js": "ebhayztvarl6",
-  "ts": "wso6ovnia4tl"
+  "js": "3m68zrliz75uk",
+  "ts": "3iyc42vgbk8l9"
  },
  "row comprehensions.rip › test comprehension when": {
-  "js": "2f3tcuwke475v",
-  "ts": "bb2lc3igpvqq"
+  "js": "tjpvjkmfsczl",
+  "ts": "1j5is34qmhf81"
  },
  "row comprehensions.rip › test comprehension multiple guards": {
-  "js": "2bkhxgaynfscw",
-  "ts": "2cnu1wipj9ioe"
+  "js": "lay88l8pqhi3",
+  "ts": "1jyillxh60itw"
  },
  "row comprehensions.rip › fail comprehension if filter is rejected": {
   "js": "13u8lqqwrru9",
@@ -6360,8 +6360,8 @@
   "ts": "3a5ah8ynxhkpc"
  },
  "row comprehensions.rip › test comprehension when filter works": {
-  "js": "3gp7wml49al3r",
-  "ts": "an6bctk9zwud"
+  "js": "34gkno4677ran",
+  "ts": "uevbtl2ccfrl"
  },
  "row comprehensions.rip › test comprehension guarded by unrelated cond": {
   "js": "1jy6k67ddevfm",
@@ -6376,28 +6376,28 @@
   "ts": "2k0hvw701pckk"
  },
  "row comprehensions.rip › test comprehension with index": {
-  "js": "ak74wwbd3p2q",
-  "ts": "16lh13438sszh"
+  "js": "1jvapi9grjpaw",
+  "ts": "1bfr0jgy4jcfn"
  },
  "row comprehensions.rip › test nested comprehension": {
-  "js": "cah2pfa0lb6l",
-  "ts": "234u0jypofh74"
+  "js": "18xu6lnc52jah",
+  "ts": "20iigw07a0151"
  },
  "row comprehensions.rip › test comprehension range": {
-  "js": "eivtgkx1vm1b",
-  "ts": "2ot3eapnblopd"
+  "js": "rlnrxqa749ml",
+  "ts": "2p62k4dqiz872"
  },
  "row comprehensions.rip › test string comprehension": {
-  "js": "2368ip6op9s2f",
-  "ts": "12gguehwer36n"
+  "js": "2kqwq35c2r45z",
+  "ts": "9m12jbyhpb3n"
  },
  "row comprehensions.rip › test comprehension with array destructuring": {
-  "js": "2a5m6gjepwcwi",
-  "ts": "1yx90v71ausse"
+  "js": "36ea8jky4qv16",
+  "ts": "u0w48xon5u1a"
  },
  "row comprehensions.rip › test empty comprehension": {
-  "js": "vy3eu7m2xqf4",
-  "ts": "30fzlyt8y35z2"
+  "js": "2plsjc75cni89",
+  "ts": "1onglkmemtcmi"
  },
  "row comprehensions.rip › test comprehension with break": {
   "js": "2e2he6p56p0yg",
@@ -6416,8 +6416,8 @@
   "ts": "2xuj4otwc1u4t"
  },
  "row comprehensions.rip › code comprehension": {
-  "js": "3c1lhbn5k1rw9",
-  "ts": "z2fkro00ldbl"
+  "js": "13nfgkgh5mo9o",
+  "ts": "3bjt3iy3pspqy"
  },
  "row comprehensions.rip › test object comprehension": {
   "js": "3dhyl3o1l16qu",
@@ -6512,24 +6512,24 @@
   "ts": "2np5tz453n8vv"
  },
  "row comprehensions.rip › test a nested block loop accumulates like the paren form": {
-  "js": "m4yuswswwchp",
-  "ts": "1517fbw8l42km"
+  "js": "339pmevwf84jr",
+  "ts": "3lbn69s0ljgut"
  },
  "row comprehensions.rip › test a tail loop with a return inside stays a statement (the return crosses out)": {
   "js": "fr65o4s4ex4s",
   "ts": "10mzt41izscv2"
  },
  "row comprehensions.rip › test comprehension by 2": {
-  "js": "2tfpwpah8u2m4",
-  "ts": "q07na4qqh763"
+  "js": "lwa7c5920c0v",
+  "ts": "t8dycky9ox11"
  },
  "row comprehensions.rip › test comprehension by 3": {
-  "js": "trsymq2w0ira",
-  "ts": "2amorl0kyf908"
+  "js": "3iuk9fr1fjta5",
+  "ts": "ks8rcc36j9t3"
  },
  "row comprehensions.rip › test comprehension by step with guard": {
-  "js": "3oxaty1r80s6l",
-  "ts": "tsruiejtaa2x"
+  "js": "1nwe681yezkyd",
+  "ts": "he23p2sxboh9"
  },
  "row comprehensions.rip › test ranged by negative literal descends": {
   "js": "2ctuimzs19i5i",
@@ -6612,32 +6612,32 @@
   "ts": "2gzh4tzbepad0"
  },
  "row comprehensions.rip › test comprehension variable start above end is empty": {
-  "js": "2zrn482pyx1ei",
-  "ts": "2tzaz2lzrzgm3"
+  "js": "niq80iv6yx07",
+  "ts": "1ll0gmjbjr7i4"
  },
  "row comprehensions.rip › test comprehension variable range descends with by -1": {
-  "js": "2etgu6vpx7ppf",
-  "ts": "2d84kgyg2eajc"
+  "js": "cxkh3faf7nf9",
+  "ts": "a9du0aiwofhw"
  },
  "row comprehensions.rip › test comprehension negative literal bounds": {
-  "js": "kzix3f2g09fy",
-  "ts": "1qvjdzfr21f28"
+  "js": "10nd8s31tagn7",
+  "ts": "3e2thc7do1i8p"
  },
  "row comprehensions.rip › test comprehension fractional bound compares directly": {
-  "js": "15lic3yd1nnrd",
-  "ts": "2blhby85hrsa1"
+  "js": "1edmfp73vycec",
+  "ts": "1gy9sp51n3oat"
  },
  "row comprehensions.rip › test comprehension two-variable range binds the index": {
-  "js": "2v4vvd9fznbaa",
-  "ts": "32wlqe1rzlaju"
+  "js": "3pcv0nsi1t59h",
+  "ts": "qwth7fpau8nz"
  },
  "row comprehensions.rip › test comprehension bigint bounds": {
-  "js": "1ceqrttdh0r0l",
-  "ts": "249o5cafvuhg3"
+  "js": "1r4qijdstdafh",
+  "ts": "z09bds064ptx"
  },
  "row comprehensions.rip › test comprehension nested literal ranges": {
-  "js": "t08591uw8xvz",
-  "ts": "es673r35bqwt"
+  "js": "11iajxzu7acox",
+  "ts": "2rq6zppgnky9u"
  },
  "row comprehensions.rip › test chained independent clauses nest with the last clause outermost": {
   "js": "24xqq78yi7byv",
@@ -6704,8 +6704,8 @@
   "ts": "2oyhzgizkp5ad"
  },
  "row comprehensions.rip › code postfix range binds an impure bound once": {
-  "js": "2yfo4pwjch1cu",
-  "ts": "2zbum6kr7spr1"
+  "js": "qkn90jxasyti",
+  "ts": "1tn11e7exuz6i"
  },
  "row comprehensions.rip › test closure in a comprehension value assigns the clause variable": {
   "js": "1x6tyfev78a9y",
@@ -8158,6 +8158,82 @@
  "row control.rip › fail a yield in a tail counted loop rejects": {
   "js": "1npo20hr6h3pq",
   "ts": "1npo20hr6h3pq"
+ },
+ "row control.rip › test a collecting tail try pushes from each arm": {
+  "js": "3r86dsoek3g7z",
+  "ts": "20ocnlal95irz"
+ },
+ "row control.rip › test a collecting tail loop pushes its own collection": {
+  "js": "3rvy71uftlnjf",
+  "ts": "2xwy0039vhb92"
+ },
+ "row control.rip › test a collecting tail switch pushes from each arm": {
+  "js": "2rmoo9q35c2ca",
+  "ts": "16zyv2p3lljsn"
+ },
+ "row control.rip › test a collecting tail if with a construct arm pushes per arm": {
+  "js": "2i2pfpfkpf6ch",
+  "ts": "35a0mqyl2z1ce"
+ },
+ "row control.rip › code a collecting tail try pushes in each arm": {
+  "js": "2fuapz02njeia",
+  "ts": "oo4p5i1afyt0"
+ },
+ "row control.rip › fail a yield in a collecting tail try rejects": {
+  "js": "rt0rhixqifgz",
+  "ts": "rt0rhixqifgz"
+ },
+ "row control.rip › fail a return in a collecting tail switch arm rejects": {
+  "js": "3pvhg0a32cdve",
+  "ts": "3pvhg0a32cdve"
+ },
+ "row control.rip › test a concise arrow over a comprehension returns the collection": {
+  "js": "15o6t6fxk7xmv",
+  "ts": "1nmr3da69llgk"
+ },
+ "row control.rip › test a concise arrow over a try returns either arm": {
+  "js": "3sfgo2rmtcle7",
+  "ts": "3t9woag3zgnfn"
+ },
+ "row control.rip › code a concise arrow over a comprehension takes a braced body": {
+  "js": "1swzl9ec5rs71",
+  "ts": "3oir6bbvshigt"
+ },
+ "row control.rip › fail a return in a concise arrow try still rejects": {
+  "js": "2n2tobbtrc7ys",
+  "ts": "2n2tobbtrc7ys"
+ },
+ "row control.rip › test a final comprehension is the program value": {
+  "js": "myw8vbdt8tsc",
+  "ts": "3pj5fannte618"
+ },
+ "row control.rip › test a tail if with a comprehension arm returns per arm": {
+  "js": "177s0946b5kwc",
+  "ts": "2qpttmqxnrxsq"
+ },
+ "row control.rip › code a tail if with a comprehension arm lays out its arms": {
+  "js": "106za8cct95bt",
+  "ts": "k3ukwixepmn0"
+ },
+ "row control.rip › test an operand if with a comprehension arm stays a value": {
+  "js": "6ycfa3iyc5z3",
+  "ts": "36jm6o6ys3fgw"
+ },
+ "row control.rip › test a tail if with a while arm keeps its value": {
+  "js": "3vhnucznphtmf",
+  "ts": "tift4lj9f8g9"
+ },
+ "row control.rip › fail a return in a tail if comprehension arm rejects": {
+  "js": "24rl6m313k5l5",
+  "ts": "24rl6m313k5l5"
+ },
+ "row control.rip › fail a yield in a tail if loop arm rejects at the loop": {
+  "js": "5fg2ohqgz06h",
+  "ts": "5fg2ohqgz06h"
+ },
+ "row control.rip › test a yield in a tail if condition stays legal": {
+  "js": "38q7v7kcv1cxo",
+  "ts": "251jyuome5reo"
  },
  "row data.rip › test data marker length": {
   "js": "3o853ot8vg8zi",
@@ -10400,8 +10476,8 @@
   "ts": "2ai575gy5yrcy"
  },
  "row loops.rip › test a tail loop whose body switches between tail loops collects each": {
-  "js": "1zjux3phlgibt",
-  "ts": "vim7vsxsrg1c"
+  "js": "o9x0cmw4c4rx",
+  "ts": "3htbury59owu3"
  },
  "row loops.rip › code sibling stepped loops share one temp spelling": {
   "js": "r7025nc2fmfp",
@@ -10524,8 +10600,8 @@
   "ts": "3ngwh8uyr30en"
  },
  "row loops.rip › test range loop variable is captured per iteration": {
-  "js": "1dbdfc8slz85",
-  "ts": "331km8ugnxb61"
+  "js": "28xhcoa8sr57g",
+  "ts": "1eg4asuycmjig"
  },
  "row loops.rip › test range tail loop returns the collected values": {
   "js": "nqfiyp4lzanc",
@@ -10840,8 +10916,8 @@
   "ts": "3ioggt38rbg00"
  },
  "row loops.rip › test a comprehension value variable may read a source bound once": {
-  "js": "15fqjyso4wz8e",
-  "ts": "236ypws1sk2z"
+  "js": "2txi9a53ikwss",
+  "ts": "2dhfdr5vq9e7z"
  },
  "row loops.rip › test an element variable may read a source bound once before the loop": {
   "js": "1bly0r2so4uco",
@@ -19104,12 +19180,12 @@
   "ts": "sbs3fsmby4c2"
  },
  "row sweep.rip › code comprehension with guard then step": {
-  "js": "23apn32o4wf1a",
-  "ts": "fu8z50cda03m"
+  "js": "eahlwnxndylo",
+  "ts": "1xevuci6wjfdu"
  },
  "row sweep.rip › code iterator comprehension with a guard": {
-  "js": "3i7g8yqlvvm5",
-  "ts": "33b3czk9ogoie"
+  "js": "2axf50927n22f",
+  "ts": "20amyu580p85u"
  },
  "row sweep.rip › code for-await comprehension": {
   "js": "34rfadtv3kcxf",

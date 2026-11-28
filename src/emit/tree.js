@@ -328,6 +328,38 @@ export function statementOnly(stmt) {
   return isNode(stmt) && (stmt[0] === 'return' || stmt[0] === 'throw' || stmt[0] === 'def');
 }
 
+// The constructs an operand lowers to a value IIFE: 'collect' for a
+// loop or an array comprehension, 'arms' for a multi-line if, a try or
+// a switch; null otherwise.
+export function inPlaceValue(x) {
+  if (isLoopNode(x) || isComprehensionNode(x)) return 'collect';
+  if (isIf(x)) return ifIsSimple(x) && !layoutArm(x) ? null : 'arms';
+  const arms = isNode(x) && (x[0] === 'try' || (x[0] === 'switch' && x.length === 5));
+  return arms ? 'arms' : null;
+}
+
+// Whether a ternary-shaped if is an arms construct: an arm is a
+// construct a tail lays out in place, and no arm is a loop that would
+// stand as a statement there.
+function layoutArm(node) {
+  const arms = [];
+  for (let cur = node; ;) {
+    arms.push(branchStmts(cur[3])[0]);
+    if (isNone(cur[4])) break;
+    if (!isIf(cur[4])) { arms.push(branchStmts(cur[4])[0]); break; }
+    cur = cur[4];
+  }
+  return arms.some(laysOutTail) && !arms.some((s) => inPlaceValue(s) === 'collect' && !laysOutTail(s));
+}
+
+// A construct a function tail lays out as statements rather than as a
+// value IIFE. A `while` or `loop` forever tail stands as a statement
+// and collects nothing, so it is never one.
+export function laysOutTail(x) {
+  const kind = inPlaceValue(x);
+  return kind === 'arms' || (kind === 'collect' && x[0] !== 'while' && x[1].over !== 'forever');
+}
+
 // An if lowers to a ternary when every branch of its else-if chain holds
 // exactly one live statement that a ternary arm can carry.
 export function ifIsSimple(node) {

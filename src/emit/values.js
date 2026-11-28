@@ -11,7 +11,7 @@
 
 import { isList, isNode, isNone, wordOf } from '../sexpr.js';
 import { CTRL_ALL } from './helpers.js';
-import { branchStmts, ifIsSimple, isBlock, isComprehensionNode, isFunc, isIf, isLoopNode, statementOnly } from './tree.js';
+import { branchStmts, ifIsSimple, inPlaceValue, isBlock, isComprehensionNode, isFunc, isIf, isLoopNode, statementOnly } from './tree.js';
 import { annotationText, containsAwait, containsCtrl, containsReturn, containsYield, emitOperand, expr, grouped, isEffectDecl, isReactiveDecl, isReadonlyDecl, lexicallyBound, mark, needsGrouping, positionedError, repeatSafeValue, replSlot, statement, withTarget } from './core.js';
 import { bareRewrite, effectBranchWrites, effectTailWrites, isSeededName } from './reactive.js';
 import { inCtrl, liveScope, liveStmts, liveTemp, loopTempName } from './scope.js';
@@ -129,9 +129,24 @@ export function returnifyIf(cx, node, ind, effect = false, into = null) {
 // it, whether its position lays it out in place or lowers it to a
 // function, so a construct means the same everywhere.
 export function rejectEscapes(cx, node) {
+  // A ternary-shaped if is a value whose construct arms were each a
+  // value of their own.
+  if (isIf(node) && ifIsSimple(node)) {
+    for (let cur = node; ;) {
+      rejectArm(cx, cur[3]);
+      if (isNone(cur[4])) return;
+      if (!isIf(cur[4])) return rejectArm(cx, cur[4]);
+      cur = cur[4];
+    }
+  }
   if (isComprehensionNode(node)) checkChainedClauses(cx, node);
   rejectYield(cx, node);
   rejectCapturedCtrl(cx, node);
+}
+
+function rejectArm(cx, branch) {
+  const stmt = branchStmts(branch)[0];
+  if (inPlaceValue(stmt) !== null) rejectEscapes(cx, stmt);
 }
 
 export function rejectYield(cx, node) {
@@ -341,39 +356,36 @@ export function accumulateBody(cx, body, ind, into) {
 }
 
 // A collecting body's tail at `ind`, pushing its value into `into`;
-// false when the tail stays a plain statement.
+// false when the tail stays a plain statement. A tail construct lays
+// out in place: a loop or comprehension collects into its own temp,
+// which pushes, and each arm of an if, try or switch pushes its own
+// tail. Control flow a push cannot carry keeps the tail a statement:
+// a loop's `return`, any other value's break/continue/return; an arm
+// that jumps stays the jump.
 function accumulateTail(cx, stmt, ind, into) {
-  // A tail LOOP accumulates like any tail expression — the nested
-  // loop's own value (its accumulator array) pushes, so block-form
-  // nesting agrees with the parenthesized comprehension — UNLESS a
-  // `return` sits inside (it must cross to the enclosing function,
-  // which a push's IIFE would capture). The loop's own
-  // break/continue bind inside it and never cross the push.
-  if (isLoopNode(stmt)) {
-    if (containsReturn(cx, stmt)) return false;
-    cx.b.emit(`${into}.push(`);
-    expr(cx, stmt);
-    cx.b.emit(');');
+  const kind = inPlaceValue(stmt);
+  if (kind === 'collect') {
+    if (isLoopNode(stmt) ? containsReturn(cx, stmt) : containsCtrl(cx, stmt)) return false;
+    rejectEscapes(cx, stmt);
+    collectInto(cx, stmt, ind, (acc) => cx.b.emit(`${into}.push(${acc});`));
     return true;
   }
-  // A tail statement carrying control flow stays a statement: its
-  // break/continue/return cannot cross a push.
-  if (!statementOnly(stmt) && !containsCtrl(cx, stmt)) {
+  const ctrl = containsCtrl(cx, stmt);
+  if (kind === null && !(ctrl && isIf(stmt))) {
+    if (statementOnly(stmt) || ctrl) return false;
     cx.b.emit(`${into}.push(`);
     emitOperand(cx, stmt);
     cx.b.emit(');');
-  } else if (isIf(stmt)) {
-    // A tail `if` whose arms jump (`if a is 1 then continue else
-    // a * 10`): each arm accumulates its own tail, and a jumping arm
-    // stays the jump.
+    return true;
+  }
+  if (!ctrl) rejectEscapes(cx, stmt);
+  if (isIf(stmt)) {
     mark(cx, stmt, '$self', () => accumulateIf(cx, stmt, ind, into));
-  } else if (isNode(stmt) && stmt[0] === 'switch' && stmt.length === 5) {
+  } else if (stmt[0] === 'switch') {
     switchStatement(cx, stmt, ind, into);
-  } else if (isNode(stmt) && stmt[0] === 'try') {
-    if (isNone(stmt[4])) {
-      tryStatement(cx, stmt, ind, into);
-      return true;
-    }
+  } else if (isNone(stmt[4])) {
+    tryStatement(cx, stmt, ind, into);
+  } else {
     // A finally runs after a branch's push and may throw or jump past
     // it: the branches collect into a temp the loop takes only once
     // the whole try completes.
@@ -383,8 +395,6 @@ function accumulateTail(cx, stmt, ind, into) {
     cx.b.emit(`const ${tmp} = [];\n${pad}`);
     tryStatement(cx, stmt, ind, tmp);
     cx.b.emit(`\n${pad}${into}.push(...${tmp});`);
-  } else {
-    return false;
   }
   return true;
 }
@@ -456,7 +466,7 @@ export function returnifyLoop(cx, node, ind, into = null) {
 // writing it. The temp of a statement's loop (`owner`) or of a case
 // clause's stays reserved until the enclosing block closes, so a later
 // collection in the block mints its own.
-function collectInto(cx, node, ind, finish, owner = null) {
+export function collectInto(cx, node, ind, finish, owner = null) {
   const pad = '  '.repeat(ind);
   const held = owner !== null || cx.liveKinds.at(-1) === 'switch' ? liveTemp(cx, '_result') : null;
   inLoop(cx, node, () => {
@@ -496,16 +506,6 @@ export function collectLoop(cx, node, ind, acc) {
 //
 // A construct whose value one statement returns or writes lays out as
 // statements, sparing the value IIFE an operand needs.
-
-// The constructs an operand lowers to a value IIFE: 'collect' for a
-// loop or an array comprehension, 'arms' for a multi-line if, a try or
-// a switch; null otherwise.
-export function inPlaceValue(x) {
-  if (isLoopNode(x) || isComprehensionNode(x)) return 'collect';
-  if (isIf(x)) return ifIsSimple(x) ? null : 'arms';
-  const arms = isNode(x) && (x[0] === 'try' || (x[0] === 'switch' && x.length === 5));
-  return arms ? 'arms' : null;
-}
 
 export function returnInPlace(cx, node, ind) {
   const value = node[2];

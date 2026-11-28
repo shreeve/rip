@@ -38,10 +38,8 @@ for (let x of items) {
 }
 let picked = _result1;
 let total = 0;
-(() => {
-  const result = [];
-  for (let x of doubled) {
-    result.push((total += x));
-  }
-  return result;
-})();
+const _result2 = [];
+for (let x of doubled) {
+  _result2.push((total += x));
+}
+_result2;

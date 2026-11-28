@@ -12239,6 +12239,120 @@
   "tolerant": "1sq9p9k9m9c9u",
   "complete": "6j7t1thlgyju"
  },
+ "row control.rip › test a collecting tail try pushes from each arm": {
+  "tokens": "71uhe9jinsvr",
+  "tree": "3frmixdce1tup",
+  "tolerant": "1qay2ypx4d3td",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a collecting tail loop pushes its own collection": {
+  "tokens": "2rr424zzbvl3n",
+  "tree": "3h1styu7omjqq",
+  "tolerant": "2utcnj3wjfab1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a collecting tail switch pushes from each arm": {
+  "tokens": "2lve7awrux1sx",
+  "tree": "5nnskd4apxpf",
+  "tolerant": "cddapkevzpds",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a collecting tail if with a construct arm pushes per arm": {
+  "tokens": "27rru520uacwl",
+  "tree": "1g0b2paggpxvd",
+  "tolerant": "16w2eemlxd0fh",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a collecting tail try pushes in each arm": {
+  "tokens": "2if71dqmb1yrc",
+  "tree": "3nvid1lkml7t",
+  "tolerant": "195nmrm3xy7zb",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a yield in a collecting tail try rejects": {
+  "tokens": "259nhm6ji73wq",
+  "tree": "3t6110dlvg1ck",
+  "tolerant": "3cted8x6qkm8w",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a collecting tail switch arm rejects": {
+  "tokens": "aur0i6qjif2c",
+  "tree": "1vwkb46av4dk4",
+  "tolerant": "vf1y8gcjvvu3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a concise arrow over a comprehension returns the collection": {
+  "tokens": "1tt8uotjraaml",
+  "tree": "2b93yu19zltah",
+  "tolerant": "gmvjeutdpmtj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a concise arrow over a try returns either arm": {
+  "tokens": "1ihkoto411e1",
+  "tree": "24sw87kk7pwm2",
+  "tolerant": "1zv3uxogev7y3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a concise arrow over a comprehension takes a braced body": {
+  "tokens": "1n3q8kjd3zb0v",
+  "tree": "fgcirt1t8dlz",
+  "tolerant": "elys0ck5a04g",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a concise arrow try still rejects": {
+  "tokens": "2hhwn6ekegwi6",
+  "tree": "81sl84w104ag",
+  "tolerant": "15q12ibio1ya3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a final comprehension is the program value": {
+  "tokens": "1v2mp51joaswh",
+  "tree": "1owqp4qrdhiy9",
+  "tolerant": "2xx239wlrfzge",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a tail if with a comprehension arm returns per arm": {
+  "tokens": "18nvmy0hceg01",
+  "tree": "3sw4z89ha4k9o",
+  "tolerant": "3q96uh2kgk75l",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a tail if with a comprehension arm lays out its arms": {
+  "tokens": "1xvxecn8qiiuw",
+  "tree": "10qw1ynqikqul",
+  "tolerant": "3k3erk1txth15",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test an operand if with a comprehension arm stays a value": {
+  "tokens": "x1m51hzvl3to",
+  "tree": "2qr6a39uwtvbm",
+  "tolerant": "1hm7fqvzjt4em",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a tail if with a while arm keeps its value": {
+  "tokens": "cja5bz18mwue",
+  "tree": "wjuh1d0hj7gu",
+  "tolerant": "1770m16vysij7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a tail if comprehension arm rejects": {
+  "tokens": "1i6uscwxbe0ef",
+  "tree": "ps4iij8tebv5",
+  "tolerant": "2pfx82s0w2iiw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a yield in a tail if loop arm rejects at the loop": {
+  "tokens": "2gb8ydtqwwt9s",
+  "tree": "12baqe62pin1b",
+  "tolerant": "33shbizo2ffg4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a yield in a tail if condition stays legal": {
+  "tokens": "3pp4nfzwmedd4",
+  "tree": "j7gqo6jxcqe7",
+  "tolerant": "3qzkc4y0x8jhk",
+  "complete": "6j7t1thlgyju"
+ },
  "row data.rip › test data marker length": {
   "tokens": "1tn02ynx7j6h5",
   "tree": "310xxjnwjajfn",

@@ -24,7 +24,7 @@ import { schemaExpr } from './schema.js';
 import { defStatement, ifStatement, loopStatement, returnGuardStatement, returnStatement, throwStatement, tryStatement, whileStatement } from './control.js';
 import { switchStatement } from './match.js';
 import { collectValue, forLoop } from './loops.js';
-import { assignInPlace, plainLoopComprehension, rejectEscapes, valueIf, valueSwitch, valueTry } from './values.js';
+import { assignInPlace, collectInto, plainLoopComprehension, rejectEscapes, valueIf, valueSwitch, valueTry } from './values.js';
 import { assign, middleRestAssign, middleRestPattern, optionalAssign, sliceAssignError, sliceAssignStatement, sliceTarget } from './assign.js';
 import { componentExpr, isAcceptNode, isComponentDecl, isOfferNode, isRenderNode } from './components.js';
 import { mintName } from './render-dynamic.js';
@@ -918,19 +918,17 @@ export const STATEMENT_FORMS = {
   'try': (cx, node, ind) => (tryStatement(cx, node, ind), true),
   'throw': (cx, node) => (throwStatement(cx, node), true),
   // Statement-position comprehensions: the value-usage rule — the
-  // PROGRAM'S FINAL statement keeps the accumulator IIFE (its value
-  // is the program result); everywhere else the result is unused and
-  // a plain loop emits. The plain loop carries a statement semicolon
-  // everywhere EXCEPT as a function body's direct statement.
+  // PROGRAM'S FINAL statement collects in place and ends on the
+  // collection (its value is the program result, which repl mode
+  // captures like any final expression); everywhere else the result is
+  // unused and a plain loop emits. The plain loop carries a statement
+  // semicolon everywhere EXCEPT as a function body's direct statement.
   'comprehension': (cx, node, ind) => {
     if (!isComprehensionNode(node)) return false;
     cx.ind = ind;
     if (node === cx.lastProgramStmt) {
-      // Its value IS the program result, so repl mode captures it
-      // like any final expression.
-      if (cx.options.repl) cx.b.emit(`const ${replSlot(cx)} = `);
-      collectValue(cx, node, ind);
-      cx.b.emit(';');
+      rejectEscapes(cx, node);
+      collectInto(cx, node, ind, (acc) => cx.b.emit(cx.options.repl ? `const ${replSlot(cx)} = ${acc};` : `${acc};`));
     } else {
       const inFuncBody = cx.funcBodyStmt;
       plainLoopComprehension(cx, node, ind);
