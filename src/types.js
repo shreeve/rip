@@ -23,6 +23,7 @@
 
 import { counter } from './counter.js';
 import { isIdentifierName } from './ident.js';
+import { syntheticToken } from './implicit.js';
 
 // ── Type-annotation collapse pass ───────────────────────────────────
 // Rip types are erased annotations: a single-colon
@@ -100,7 +101,7 @@ const opensMemberRow = (tokens, j) => {
   return isReadonlyWord(t) && t.newLine === true && (after?.kind === 'PROPERTY' || after?.kind === 'IDENTIFIER');
 };
 
-const RUN_OPENERS = new Set(['(', 'CALL_START', 'PARAM_START', '[', 'INDEX_START', '{', 'PICK_START', 'OPTPICK_START']);
+export const RUN_OPENERS = new Set(['(', 'CALL_START', 'PARAM_START', '[', 'INDEX_START', '{', 'PICK_START', 'OPTPICK_START']);
 export const RUN_CLOSERS = new Set([')', 'CALL_END', 'PARAM_END', ']', 'INDEX_END', '}', 'PICK_END']);
 
 // Depth-0 enders of every type run. `=` ends a typed declaration's or
@@ -110,7 +111,10 @@ export const RUN_CLOSERS = new Set([')', 'CALL_END', 'PARAM_END', ']', 'INDEX_EN
 // `h: Function ~> body`); `->` is the arrow
 // operator (a function TYPE spells `=>`, which stops only in
 // arrow-return position).
-export const RUN_STOPS = new Set(['TERMINATOR', 'INDENT', 'OUTDENT', ',', '=', 'COMPOUND_ASSIGN', 'REACTIVE_ASSIGN', 'COMPUTED_ASSIGN', 'READONLY_ASSIGN', 'GATE', 'EFFECT', '->']);
+// The tokens that head a binding or effect: where a bare type run stops.
+const BIND_HEADS = ['=', 'COMPOUND_ASSIGN', 'REACTIVE_ASSIGN', 'COMPUTED_ASSIGN', 'READONLY_ASSIGN', 'GATE', 'EFFECT'];
+export const RUN_STOPS = new Set(['TERMINATOR', 'INDENT', 'OUTDENT', ',', '->', ...BIND_HEADS]);
+const BIND_STOPS = new Set(['INDENT', 'OUTDENT', ...BIND_HEADS]);
 
 // Extra depth-0 stops for the cast's type run: the postfix cast lives
 // inside a larger expression, so any binary/relational/ternary operator
@@ -1326,8 +1330,9 @@ const methodValueAhead = (tokens, j) => {
 // The end of a candidate bare-declaration line: the index of the
 // depth-0 TERMINATOR that closes it, or -1 when the line opens a
 // block, carries a binding `=`, or runs to EOF — none of which is
-// the bare form.
-const bareDeclLineEnd = (tokens, i) => {
+// the bare form. A class field's line also ends at the OUTDENT that closes
+// its block (`outdentEnds`).
+const bareDeclLineEnd = (tokens, i, outdentEnds = false) => {
   let depth = 0;
   for (let j = i + 1; j < tokens.length; j++) {
     if (counter.on) counter.n++;
@@ -1337,9 +1342,8 @@ const bareDeclLineEnd = (tokens, i) => {
       if (depth === 0) return -1;
       depth--;
     } else if (depth === 0) {
-      if (kd === 'TERMINATOR') return j;
-      if (kd === 'INDENT' || kd === 'OUTDENT' || kd === '=' || kd === 'COMPOUND_ASSIGN' ||
-          kd === 'REACTIVE_ASSIGN' || kd === 'COMPUTED_ASSIGN' || kd === 'READONLY_ASSIGN' || kd === 'GATE' || kd === 'EFFECT') return -1;
+      if (kd === 'TERMINATOR' || (outdentEnds && kd === 'OUTDENT')) return j;
+      if (BIND_STOPS.has(kd)) return -1;
     }
   }
   return -1;
@@ -1500,6 +1504,12 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     fail(`'${nameTok.value}' cannot name a binding — every read of '${nameTok.value}' ` +
       `lowers to \`${lowered}\`, so the binding would be unreachable`,
       nameTok.start, nameTok.end);
+  };
+  // A claimed annotation retypes the key-colon's PROPERTY name to the
+  // binding it is, unless the site keeps reads as property accesses.
+  const nameBinding = (nameTok, rejects = true) => {
+    if (rejects) rejectValueWordBinding(nameTok);
+    nameTok.kind = 'IDENTIFIER';
   };
 
   // Class-HEAD generic tracking: armed at CLASS with the bracket
@@ -1807,11 +1817,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
             const crlf = gap[nl - 1] === '\r';
             const at = cast.end + nl - (crlf ? 1 : 0);
             const len = crlf ? 2 : 1;
-            out.push({
-              id: mintId(), kind: 'TERMINATOR', value: text.slice(at, at + len),
-              start: at, end: at + len, spaced: false, newLine: false,
-              generated: true, origin: null,
-            });
+            out.push(syntheticToken(mintId(), 'TERMINATOR', text.slice(at, at + len), at, at + len, null));
           }
         }
         continue;
@@ -1889,8 +1895,11 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         if (last >= 0) { i = last; continue; }
       }
 
-      // Return type on a def with parameters: `def f(…): T`.
-      if (prev.kind === 'CALL_END' && defParamEnds.has(prev)) {
+      // Return type on a def with parameters (`def f(…): T`) or on a
+      // parameterless GENERIC or VOID def (`def g<T>: T`, `def tick!: T`,
+      // `def g!<T>: T`).
+      if ((prev.kind === 'CALL_END' && defParamEnds.has(prev)) ||
+          ((prev.kind === 'TYPE_PARAMS' || prev.kind === 'VOID_MARKER') && endsDefHead(out, out.length - 1))) {
         const last = claim('TYPE', tok, i + 1, { returns: true });
         if (last >= 0) { i = last; continue; }
       }
@@ -1902,20 +1911,10 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
           // The keys-colon read the name as a PROPERTY; a plain def
           // name is an identifier (the static `@name` keeps PROPERTY —
           // that is the ThisProperty shape).
-          if (prev.kind === 'PROPERTY' && beforePrev?.kind === 'DEF') {
-            rejectValueWordBinding(prev);
-            prev.kind = 'IDENTIFIER';
-          }
+          if (prev.kind === 'PROPERTY' && beforePrev?.kind === 'DEF') nameBinding(prev);
           i = last;
           continue;
         }
-      }
-
-      // Return type on a parameterless GENERIC or VOID def:
-      // `def g<T>: T`, `def tick!: T`, `def g!<T>: T`.
-      if ((prev.kind === 'TYPE_PARAMS' || prev.kind === 'VOID_MARKER') && endsDefHead(out, out.length - 1)) {
-        const last = claim('TYPE', tok, i + 1, { returns: true });
-        if (last >= 0) { i = last; continue; }
       }
 
       // A catch binding's annotation: `catch error: any`. Claimed here,
@@ -1927,10 +1926,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         // The inline handler (`catch e: any then …`) ends the run at `then`.
         const last = claim('TYPE', tok, i + 1, { stopAtThen: true });
         if (last >= 0) {
-          if (prev.kind === 'PROPERTY') {
-            rejectValueWordBinding(prev);
-            prev.kind = 'IDENTIFIER';
-          }
+          if (prev.kind === 'PROPERTY') nameBinding(prev);
           i = last;
           continue;
         }
@@ -1973,14 +1969,12 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
             if (optMarker) {
               prev.kind = 'OPT_MARKER';
               if (beforePrev.kind === 'PROPERTY') beforePrev.kind = 'IDENTIFIER';
-            } else if (prev.kind === 'PROPERTY' &&
-                       tokens[i - 2]?.kind !== '@') {
+            } else if (prev.kind === 'PROPERTY' && tokens[i - 2]?.kind !== '@') {
               // A promoted parameter's name stays PROPERTY — the
               // ThisProperty grammar reads `@ Property` (`(@url:
               // string)`); every other annotated param name reads
               // as a plain Identifier.
-              rejectValueWordBinding(prev);
-              prev.kind = 'IDENTIFIER';
+              nameBinding(prev);
             }
             f.sawType = true;
             i = last;
@@ -2011,21 +2005,6 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         atStatementBoundary(out, nameBoundaryAt);
       if (atStatementLevel() && namedColon && !isAtName) curLineKV = true;
 
-      // An annotated SOAK prototype write (`X?::m: T = v`): the
-      // augmentation declares that the member EXISTS on the type — a
-      // conditional write cannot carry that claim. Reject shaped,
-      // naming the fix.
-      if (atStatementLevel() && prev.kind === 'PROPERTY' &&
-          out[out.length - 2]?.kind === '.' &&
-          out[out.length - 3]?.kind === 'PROPERTY' && out[out.length - 3].value === 'prototype' &&
-          out[out.length - 4]?.kind === '?.' &&
-          out[out.length - 5]?.kind === 'IDENTIFIER' &&
-          atStatementBoundary(out, out.length - 6) &&
-          typedDeclEq(tokens, i) >= 0) {
-        fail('an annotated prototype member requires the unconditional chain (`X::m: T = v`) — ' +
-          'the soak form cannot carry the annotation', tok.start, tok.end);
-      }
-
       // Typed prototype member: `X.prototype.m: T = v` (the `::`
       // spelling reads identically after the scanner's expansion) at a
       // statement boundary. The chain shape is exact — head
@@ -2033,13 +2012,21 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
       // the face's interface augmentation, so hovers and calls of the
       // added member resolve to the declared type. The member keeps
       // its PROPERTY tag (the member-chain grammar shape requires it).
+      // The SOAK form (`X?::m: T = v`) declares that the member EXISTS
+      // on the type, which a conditional write cannot carry: it rejects,
+      // naming the fix.
+      const protoLink = out[out.length - 4]?.kind;
       if (atStatementLevel() && prev.kind === 'PROPERTY' &&
           out[out.length - 2]?.kind === '.' &&
           out[out.length - 3]?.kind === 'PROPERTY' && out[out.length - 3].value === 'prototype' &&
-          out[out.length - 4]?.kind === '.' &&
+          (protoLink === '.' || protoLink === '?.') &&
           out[out.length - 5]?.kind === 'IDENTIFIER' &&
           atStatementBoundary(out, out.length - 6) &&
           typedDeclEq(tokens, i) >= 0) {
+        if (protoLink === '?.') {
+          fail('an annotated prototype member requires the unconditional chain (`X::m: T = v`) — ' +
+            'the soak form cannot carry the annotation', tok.start, tok.end);
+        }
         const last = claim('TYPE', tok, i + 1, {});
         if (last >= 0) { i = last; continue; }
       }
@@ -2057,8 +2044,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
             // A class FIELD so named stays reachable (`@off` reads it);
             // a component member's reads are bare, a statement
             // binding's always are — both reject.
-            if (classBodyKind() !== 'class') rejectValueWordBinding(nameTok);
-            nameTok.kind = 'IDENTIFIER';
+            nameBinding(nameTok, classBodyKind() !== 'class');
           }
           curLineKV = false;
           i = last;
@@ -2077,20 +2063,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
       // `@onPick?: (item: Item) => void` — not an arrow value.
       if (atStatementLevel() && inClassBody() && namedColon &&
           ((isAtName && classBodyKind() === 'component') || !methodValueAhead(tokens, i + 1))) {
-        let end = -1, depth = 0;
-        for (let j = i + 1; j < tokens.length; j++) {
-          if (counter.on) counter.n++;
-          const t2 = tokens[j].kind;
-          if (RUN_OPENERS.has(t2)) depth++;
-          else if (RUN_CLOSERS.has(t2)) {
-            if (depth === 0) break;
-            depth--;
-          } else if (depth === 0) {
-            if (t2 === 'TERMINATOR' || t2 === 'OUTDENT') { end = j; break; }
-            if (t2 === 'INDENT' || t2 === '=' || t2 === 'COMPOUND_ASSIGN' ||
-                t2 === 'REACTIVE_ASSIGN' || t2 === 'COMPUTED_ASSIGN' || t2 === 'READONLY_ASSIGN' || t2 === 'GATE' || t2 === 'EFFECT') break;
-          }
-        }
+        const end = bareDeclLineEnd(tokens, i, true);
         // A required class field or component prop typed by one bare
         // literal reads as a value with its `=` or `:=` forgotten (`y: 1`
         // would erase to `y;`), so it rejects. An optional member (`y?: 1`)
@@ -2116,8 +2089,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
               // Same split as the initializer claim above: a class
               // field's reads are property accesses; a component
               // member's are bare.
-              if (classBodyKind() === 'component') rejectValueWordBinding(nameTok);
-              nameTok.kind = 'IDENTIFIER';
+              nameBinding(nameTok, classBodyKind() === 'component');
             }
             i = last;
             continue;
@@ -2140,10 +2112,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         if (decision) {
           const last = claim('TYPE', tok, i + 1, {});
           if (last >= 0) {
-            if (prev.kind === 'PROPERTY') {
-              rejectValueWordBinding(prev);
-              prev.kind = 'IDENTIFIER';
-            }
+            if (prev.kind === 'PROPERTY') nameBinding(prev);
             curLineKV = false;
             i = last;
             continue;

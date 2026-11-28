@@ -35,6 +35,13 @@ export class SourceFile {
     return { line: hi, col: offset - starts[hi] };
   }
 
+  // A positioned Error carrying the bare reason and its span as fields;
+  // the message is pre-formatted so a direct caller sees the position too.
+  error(message, at, end = at) {
+    const { line, col } = this.lineColAt(at);
+    return Object.assign(new Error(`${this.path}:${line + 1}:${col + 1}: ${message}`), { reason: message, start: at, end });
+  }
+
   // {line, col} (0-based) → offset. Out-of-range lines/cols are clamped.
   offsetAt(line, col) {
     if (line < 0) return 0;

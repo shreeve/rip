@@ -6514,3 +6514,13 @@ fail 'an @ensure with two messages keeps the parser message', '''
   S = schema :shape
     @ensure "m" "n"
 ''', "2:15: Unexpected 'a string'"
+
+# A comma inside a parameter annotation's interpolation belongs to that
+# interpolation: the parameter list splits only at its own top-level commas.
+code 'a comma inside an interpolated parameter annotation does not split the list', '''
+  X = schema :shape
+    name! string
+    greet: (a: "#{x, y}", b) -> a
+  ''', '''
+  let X = __schema({kind: "shape", name: "X", entries: [{tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}, {tag: "method", name: "greet", fn: (function(a, b) { return a; })}]});
+  ''', opts
