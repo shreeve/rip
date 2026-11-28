@@ -20334,7 +20334,7 @@ function emitClassEffect(cx, node, recv, isSvg, parts, keys) {
     const gen = cx.b.offset + 1;
     cx.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
     for (const k of keys)
-      cx.face.tsNoteIntrinsic(cx, k, isSvg ? "attr" : "classkey", gen, isSvg ? "class" : null);
+      cx.face.tsNoteIntrinsic(cx, k.span, isSvg ? "attr" : "classkey", gen, isSvg ? "class" : k.key);
     parts.forEach((p, i) => {
       if (i > 0)
         cx.b.emit(", ");
@@ -21253,8 +21253,10 @@ ${cx.replayPad}}` : " }");
   if (projection !== null) {
     const outerHost = cx.projectionHost;
     const outerParam = cx.projectionParam;
+    const outerSlot = R.transitionSlot;
     cx.projectionHost = instVar;
     cx.projectionParam = { rec, name: paramName };
+    R.transitionSlot = null;
     const from = rec.setups.length;
     const firstLine = rec.creates.length;
     let childrenVar;
@@ -21263,6 +21265,7 @@ ${cx.replayPad}}` : " }");
     } finally {
       cx.projectionHost = outerHost;
       cx.projectionParam = outerParam;
+      R.transitionSlot = outerSlot;
     }
     line(() => cx.b.emit(`return ${childrenVar};`));
     for (const c of rec.creates.slice(firstLine))
@@ -34451,7 +34454,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "640b7cc8633f60c0";
+var compilerBuild = () => "093e8b8a6b1bdf84";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
