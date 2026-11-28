@@ -2012,14 +2012,18 @@ export function engineComplaint(e) {
 // escaping, `$$…$$` and `$tag$…$tag$` closed only by their own tag. An
 // unterminated run ends at the end of the text. `sqlRun` is the cheap
 // first-character filter that lets the JIT inline it into the per-character
-// loops; `scanRun` does the lexing.
+// loops; `scanRun` does the lexing. `exact` is the splitter's: a `;`
+// inside an E-string or after a `$` in a name must not cut the statement,
+// so it reads DuckDB's lexing exactly. The redactor keeps the wider
+// reading, which fails closed.
 const DOLLAR_TAG = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/y;
+const SQL_IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
 
-function sqlRun(src, i, ch) {
-  return ch === "'" || ch === '"' || ch === '$' || ch === '-' || ch === '/' ? scanRun(src, i, ch) : -1;
+function sqlRun(src, i, ch, exact = false) {
+  return ch === "'" || ch === '"' || ch === '$' || ch === '-' || ch === '/' ? scanRun(src, i, ch, exact) : -1;
 }
 
-function scanRun(src, i, ch) {
+function scanRun(src, i, ch, exact) {
   if (ch === '-' && src[i + 1] === '-') {
     const nl = src.indexOf('\n', i);
     return nl < 0 ? src.length : nl;
@@ -2036,15 +2040,20 @@ function scanRun(src, i, ch) {
   }
   if (ch === "'" || ch === '"') {
     const q = src.charCodeAt(i);
+    // With `exact`, `E'…'` (any case, not the tail of a longer name)
+    // takes backslash escapes: `\'` does not end the string.
+    const backslash = exact && ch === "'" && (src[i - 1] === 'E' || src[i - 1] === 'e') && !SQL_IDENT_CHAR.test(src[i - 2] ?? ' ');
     let j = i + 1;
     while (j < src.length) {
-      if (src.charCodeAt(j) !== q) j++;
+      if (backslash && src.charCodeAt(j) === 92) j += 2;
+      else if (src.charCodeAt(j) !== q) j++;
       else if (src.charCodeAt(j + 1) === q) j += 2;
       else return j + 1;
     }
-    return j;
+    return src.length;
   }
-  if (ch === '$') {
+  // `$` inside a name (`a$b$c`) is part of the name, not a quote opener.
+  if (ch === '$' && !(exact && SQL_IDENT_CHAR.test(src[i - 1] ?? ' '))) {
     DOLLAR_TAG.lastIndex = i;
     const m = DOLLAR_TAG.exec(src);
     if (m) {
@@ -2071,7 +2080,7 @@ export function splitStatements(sql) {
   let i = 0;
   while (i < sql.length) {
     const ch = sql[i];
-    const end = sqlRun(sql, i, ch);
+    const end = sqlRun(sql, i, ch, true);
     if (end >= 0) {
       cur += sql.slice(i, end);
       if (ch !== '-' && ch !== '/') hasExec = true;
