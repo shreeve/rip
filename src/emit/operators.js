@@ -519,19 +519,9 @@ export class OperatorMethods {
       const seq = member && (plan.obj !== null || plan.key !== null);
       if (seq) {
         this.b.emit('(');
-        if (plan.obj !== null) {
-          this.b.emit(`${plan.obj} = `);
-          this.mark(t, 'object', () => this.withExpression(() => this.expr(t[2])));
-          this.b.emit(', ');
-        }
-        if (plan.key !== null) {
-          this.b.emit(`${plan.key} = `);
-          this.mark(t, 'key', () => this.withExpression(() => this.expr(t[3])));
-          this.b.emit(', ');
-        }
+        this.emitPlanCaptures(plan, t, false);
       }
-      const temp = (name, x) => (name === null ? x : mkLeaf('name', name));
-      const ref = member ? this.stores.alias([t[0], t[1], temp(plan.obj, t[2]), temp(plan.key, t[3])], t) : t;
+      const ref = member ? this.planTarget(plan, t, t) : t;
       this.synthRespell(node, () => this.mark(node, 'target', () => this.withTarget(() => this.expr(ref))));
       if (seq) this.b.emit(')');
     });

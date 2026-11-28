@@ -74,8 +74,8 @@ const INVENTORY = [
   { sig: "() => ${this.runtimeName('__detachRef')}", count: 1,
     site: 'render ref cleanup registration',
     policy: 'emitter-owned statement only — no user expression embeds' },
-  { sig: "if (${instVar}) ${target}.addEventListener('${event}', (${ev}", count: 1,
-    site: 'child-component event prop listener (head; the wrapper param takes a TS-only `: any` before the arrow tail)',
+  { sig: "${receiver}.addEventListener('${event}', (${ev}", count: 1,
+    site: 'element and child-component event listener head (tsListenerHead\'s JS answer; the wrapper param takes a TS-only `: any` before the arrow tail)',
     policy: 'handler expressions are covered by renderSyncGuard; function handlers pass through with their own context' },
   { sig: ") => ${this.runtimeName('__batch')}(() => (`);", count: 1,
     site: 'child-component event prop listener (arrow tail)',
@@ -86,9 +86,6 @@ const INVENTORY = [
   { sig: "this.b.emit(`, (${paramName}) => {`);", count: 1,
     site: 'child-component body projection (the runtime calls it once, under the new instance, which it passes as the minted parameter)',
     policy: 'the body is render DSL: its embedded expressions are covered by renderSyncGuard, and render statements carry no control transfer' },
-  { sig: "${el}.addEventListener('${eventName}', (${ev}", count: 1,
-    site: 'element event listener (head; the wrapper param takes a TS-only `: any` before the arrow tail)',
-    policy: 'handler expressions are covered by renderSyncGuard; function handlers pass through with their own context' },
   { sig: ") => ${this.runtimeName('__batch')}(() => `);", count: 1,
     site: 'element event listener (arrow tail)',
     policy: 'handler expressions are covered by renderSyncGuard; function handlers pass through with their own context' },
@@ -222,7 +219,7 @@ function scopeLiterals(source, { outputOnly = true } = {}) {
     const lineStart = source.lastIndexOf('\n', start - 1) + 1;
     const lineEnd = source.indexOf('\n', start);
     const line = source.slice(lineStart, lineEnd === -1 ? source.length : lineEnd);
-    return /\.emit\s*\(/.test(line) ||
+    return /\.(?:emit|tsEmit)\s*\(/.test(line) ||
       /\bstatic\s+(?:MODULO|MEMBER_IN)\s*=/.test(line) ||
       /[?:]\s*['"]\(\(s,\s*e\)\s*=>/.test(line);
   };

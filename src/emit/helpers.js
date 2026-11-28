@@ -110,7 +110,7 @@ export const EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, han
 // spec-derived vocabulary; PascalCase names (an interior lowercase
 // letter distinguishes `Counter` from ALLCAPS constants) are
 // component references.
-export const isHtmlTag = (name) => { const tag = String(name).split('#')[0]; return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag); };
+export { isHtmlTag } from '../render.js';
 // Module source strings emit single-quoted; the token value carries
 // normalized double quotes, so embedded single quotes (and
 // backslashes) must escape or the emitted specifier breaks the

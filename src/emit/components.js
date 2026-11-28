@@ -46,15 +46,8 @@ export class ComponentMethods {
   // A property path's words, root first, or null when anything but a
   // word roots it.
   static gateChain(node) {
-    const segments = [];
-    let current = node;
-    for (; isNode(current) && current[0] === '.' && current.length === 4 && wordOf(current[3]) !== undefined; current = current[2]) {
-      segments.unshift(wordOf(current[3]));
-    }
-    const root = wordOf(current);
-    if (root === undefined) return null;
-    segments.unshift(root);
-    return segments;
+    const words = chainLeaves(node).map(wordOf);
+    return words[0] === undefined ? null : words;
   }
 
   // The leaf of a one-word gate path (`@stash.orders`); a dotted path
@@ -342,9 +335,8 @@ export class ComponentMethods {
       (hook ? model.hooks : model.methods).push({ name, func, isVoid, node: owner });
     };
 
-    const categorize = (stmt, offered) => {
+    const categorize = (stmt) => {
       if (this.isRenderNode(stmt)) {
-        if (offered) rejectOffer(stmt);
         if (model.renderNode !== null) {
           throw this.positionedError(stmt,
             'emitter: duplicate render block — a component takes exactly one', node);
@@ -353,7 +345,6 @@ export class ComponentMethods {
         return;
       }
       if (this.isAcceptNode(stmt)) {
-        if (offered) rejectOffer(stmt);
         this.tsNoteHeadKeyword('context-channel', 'accept', stmt);
         const name = wordOf(stmt[2]);
         if (isNone(stmt[3])) {
@@ -380,7 +371,6 @@ export class ComponentMethods {
         return;
       }
       if (this.isGateDecl(stmt)) {
-        if (offered) rejectOffer(stmt);
         const target = memberTarget(stmt[2]);
         if (target === null) {
           gateError(stmt, 'target', stmt[2],
@@ -442,7 +432,6 @@ export class ComponentMethods {
         return;
       }
       if (this.isEffectDecl(stmt)) {
-        if (offered) rejectOffer(stmt);
         if (!isNone(stmt[2])) {
           throw this.positionedError(stmt,
             `emitter: a bound effect ('${wordOf(stmt[2]) ?? '…'} ~> …') has no component-body reading — ` +
@@ -457,16 +446,11 @@ export class ComponentMethods {
         model.effects.push(stmt);
         return;
       }
-      if (isNode(stmt) && stmt[0] === '?' && stmt.length === 3) {
+      const optional = isNode(stmt) && stmt[0] === '?' && stmt.length === 3;
+      if (optional || isTypedWrapper(stmt)) {
         const t = memberTarget(stmt[2]);
         if (t === null || !t.isPublic) rejectBody(stmt);
-        declareProp(stmt, t.name, false);
-        return;
-      }
-      if (isTypedWrapper(stmt)) {
-        const t = memberTarget(stmt[2]);
-        if (t === null || !t.isPublic) rejectBody(stmt);
-        declareProp(stmt, t.name, true);
+        declareProp(stmt, t.name, !optional);
         return;
       }
       const field = thisField(stmt);
@@ -480,7 +464,6 @@ export class ComponentMethods {
         if (t === null) rejectBody(stmt);
         const isVoid = stmt[1].void === true;
         if (COMPONENT_HOOKS.has(t.name)) {
-          if (offered) rejectOffer(stmt);
           if (!isFunc(stmt[3])) {
             throw this.positionedError(stmt,
               `emitter: the lifecycle hook '${t.name}' takes a function value — \`${t.name} = -> …\``, node);
@@ -501,7 +484,6 @@ export class ComponentMethods {
       // Colon-method groups (`save: (e) -> …` lines wrap into one
       // implicit object statement).
       if (this.isObject(stmt)) {
-        if (offered) rejectOffer(stmt);
         for (let i = 2; i < stmt.length; i++) {
           const pair = stmt[i];
           const name = wordOf(pair[2]);
@@ -518,11 +500,11 @@ export class ComponentMethods {
         const payload = stmt[2];
         if (!(this.isReactiveDecl(payload) && payload[0] === 'state')) rejectOffer(stmt);
         this.tsNoteHeadKeyword('context-channel', 'offer', stmt);
-        categorize(payload, true);
+        categorize(payload);
         model.offeredVars.push(memberTarget(payload[2]).name);
         continue;
       }
-      categorize(stmt, false);
+      categorize(stmt);
     }
     // Declared props — the names a parent may pass; the runtime's
     // constructor validates incoming keys against this set (the

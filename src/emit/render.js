@@ -868,32 +868,10 @@ export class RenderMethods {
           ? `${el}.setAttribute('class', '${classes.join(' ')}')`
           : `${el}.className = '${classes.join(' ')}'`));
       } else {
-        const merged = R.pendingClassArgs.slice(1);
-        const mergedKeys = R.pendingClassKeys ?? [];
-        const mergeRecv = this.tsElReceiver(el);
-        this.renderEffect(node, () => {
-          const clsx = this.runtimeName('__clsx');
-          if (isSvg) {
-            mergeRecv.emit();
-            const gen = this.b.offset + 1;
-            this.b.emit(`.setAttribute('class', ${clsx}('${classes.join(' ')}', `);
-            for (const k of mergedKeys) this.intrinsics.push({ start: k[0], end: k[1], kind: 'attr', name: 'class', gen });
-          } else {
-            // Through the tag's own receiver, so the merged write lands on a
-            // typed `className` — the position the key's ruled hover reads,
-            // and the same answer the unmerged spelling already gives.
-            mergeRecv.emit();
-            this.b.emit('.');
-            const gen = this.b.offset;
-            this.b.emit(`className = ${clsx}('${classes.join(' ')}', `);
-            for (const k of mergedKeys) this.intrinsics.push({ start: k[0], end: k[1], kind: 'classkey', gen });
-          }
-          merged.forEach((fn, i) => {
-            if (i > 0) this.b.emit(', ');
-            fn();
-          });
-          this.b.emit(isSvg ? '));' : ');');
-        });
+        // Through the tag's own receiver, so the merged write lands on a
+        // typed `className` — the position the key's ruled hover reads,
+        // and the same answer the unmerged spelling already gives.
+        this.emitClassEffect(node, this.tsElReceiver(el).emit, isSvg, R.pendingClassArgs, R.pendingClassKeys ?? []);
       }
       this.closeClassMerge(outer);
     }
@@ -923,27 +901,32 @@ export class RenderMethods {
     // same), or a pair under a dynamic-class element leaks its keys
     // into the next enclosing merge.
     const keys = R.pendingClassKeys ?? [];
-    if (parts.length > 0) {
-      this.renderEffect(node, () => {
-        const clsx = this.runtimeName('__clsx');
-        this.b.emit(`${el}`);
-        const gen = this.b.offset + 1;
-        this.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
-        for (const k of keys) {
-          this.intrinsics.push(isSvg
-            ? { start: k[0], end: k[1], kind: 'attr', name: 'class', gen }
-            : { start: k[0], end: k[1], kind: 'classkey', gen });
-        }
-        parts.forEach((p, i) => {
-          if (i > 0) this.b.emit(', ');
-          if (typeof p === 'string') this.b.emit(p);
-          else p();
-        });
-        this.b.emit(isSvg ? '));' : ');');
-      });
-    }
+    if (parts.length > 0) this.emitClassEffect(node, () => this.b.emit(el), isSvg, parts, keys);
     this.closeClassMerge(outer);
     return el;
+  }
+
+  // One `__clsx` class write through `recv`: `.className = __clsx(…)`, or
+  // SVG's setAttribute. A part is a quoted class string or an emitter;
+  // each merged `class:` key's span records against the write.
+  emitClassEffect(node, recv, isSvg, parts, keys) {
+    this.renderEffect(node, () => {
+      const clsx = this.runtimeName('__clsx');
+      recv();
+      const gen = this.b.offset + 1;
+      this.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
+      for (const k of keys) {
+        this.intrinsics.push(isSvg
+          ? { start: k[0], end: k[1], kind: 'attr', name: 'class', gen }
+          : { start: k[0], end: k[1], kind: 'classkey', gen });
+      }
+      parts.forEach((p, i) => {
+        if (i > 0) this.b.emit(', ');
+        if (typeof p === 'string') this.b.emit(p);
+        else p();
+      });
+      this.b.emit(isSvg ? '));' : ');');
+    });
   }
 
   // A block of template children (a conditional branch, a loop body).
@@ -1783,9 +1766,7 @@ export class RenderMethods {
           // hijack _first: the reconciler uses _first as an
           // insertBefore reference against the block's PARENT, and an
           // interior node is no child of it.
-          const fragChildren = this.rstate.fragChildren.get(rec.root);
-          const firstNode = fragChildren !== undefined ? fragChildren[0] : rec.root;
-          if (rec.kind !== 'class' && firstNode === elVar) this.b.emit(', this');
+          if (rec.kind !== 'class' && this.blockNodes(rec)[0] === elVar) this.b.emit(', this');
           this.b.emit(');');
         };
         if (markNode !== null) this.mark(markNode, '$self', emitLatch);

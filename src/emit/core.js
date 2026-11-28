@@ -21,6 +21,15 @@ import { isBinary, isUnary, isAssign, isRelation, isIf, isRange, isObjectShape, 
 // The member kinds whose own name is their minted word (memberLabel).
 const LABELED_MEMBER_KINDS = new Set(['state', 'computed', 'readonly', 'gate', 'accept']);
 
+// What a sub-emitter (a schema callable body) shares with its parent: the
+// one temp allocator per module (both emit into the same output module,
+// so chain temps draw from one name pool); the minted runtime aliases,
+// which a callable body must spell rather than the public helper names a
+// parameter or local may shadow; and the side tables and analysis facts
+// a nested schema inside the body reads.
+const SUB_SHARED = ['temps', 'runtimeAliases', 'schemaCode', 'hoists', 'fieldPlans', 'frames', 'predicates', 'schemaBound',
+  'declaresInPlace', 'inlineOwners', 'splitDeclares', 'pinWrites'];
+
 export class Emitter {
   constructor(stores, builder, { script = false, browserModule = false, repl = false, hmr = false, tolerant = false, modulePath = null } = {}) {
     this.stores = stores;
@@ -1153,26 +1162,7 @@ export class Emitter {
     const sub = new Emitter(this.stores, new MappingBuilder(this.stores, null, { record: false }));
     sub.scopes = [...this.scopes];
     sub.rframes = [...this.rframes];
-    // One temp allocator per module: chain temps in a callable body
-    // draw from the same name pool as the parent's (both emit into
-    // the same output module).
-    sub.temps = this.temps;
-    // Generated runtime helpers are delivered and aliased at module
-    // scope. Callable bodies must spell the parent's minted aliases,
-    // never the public helper names a parameter/local may shadow.
-    sub.runtimeAliases = this.runtimeAliases;
-    // A nested schema inside a callable body reads its code from the
-    // same side table, and its scopes' facts from the same analysis.
-    sub.schemaCode = this.schemaCode;
-    sub.hoists = this.hoists;
-    sub.fieldPlans = this.fieldPlans;
-    sub.frames = this.frames;
-    sub.predicates = this.predicates;
-    sub.schemaBound = this.schemaBound;
-    sub.declaresInPlace = this.declaresInPlace;
-    sub.inlineOwners = this.inlineOwners;
-    sub.splitDeclares = this.splitDeclares;
-    sub.pinWrites = this.pinWrites;
+    for (const k of SUB_SHARED) sub[k] = this[k];
     return sub;
   }
 
@@ -1683,7 +1673,7 @@ export class Emitter {
       case '.': case '?.': if (n === 4) return this.member(node); break;
       case '.{}': case '?.{}': if (n >= 4) return this.pick(node); break;
       case '[]': if (n === 4) return this.index(node); break;
-      case 'optindex': if (n === 4) return this.optIndex(node); break;
+      case 'optindex': if (n === 4) return this.chain(node); break;
       case '->': case '=>': if (n === 4) return this.func(node); break;
       case '++': case '--': if (n === 3) return this.update(node); break;
       case '?:': if (n === 5) return this.ternary(node); break;

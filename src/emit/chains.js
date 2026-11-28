@@ -375,11 +375,6 @@ export class ChainMethods {
     this.chain(node);
   }
 
-  // ["optindex", {}, object, key] — optional index (`a?.[k]`, `a?.at(-n)`).
-  optIndex(node) {
-    this.chain(node);
-  }
-
   // A range key's `.slice()`: an inclusive end adds 1 — folded into the
   // literal when the end is numeric, spelled `+e + 1 || 9e9` otherwise —
   // and an open end drops its argument.

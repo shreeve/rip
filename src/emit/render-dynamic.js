@@ -102,45 +102,51 @@ export class RenderDynamicMethods {
   // almost always an element line (`li = item` means a local named
   // `li`, never an <li>).
   closeRenderScope(rec) {
-    for (const [name, decl] of rec.localDecls) {
-      let reads = 0;
-      const walk = (x) => {
-        const word = wordOf(x);
-        if (word !== undefined) {
-          if (word === name) reads++;
+    if (rec.localDecls.size === 0) return;
+    const reads = new Set();
+    const walk = (x) => {
+      const word = wordOf(x);
+      if (word !== undefined) {
+        reads.add(word);
+        return;
+      }
+      const start = childStart(x);
+      if (start < 0) return;
+      if (isNode(x)) {
+        // A binding's own target slot is a declaration, not a read.
+        if (RENDER_BINDING_HEADS.has(x[0]) && x.length === 4 && x[1].void !== true && wordOf(x[2]) !== undefined) {
+          walk(x[3]);
           return;
         }
-        const start = childStart(x);
-        if (start < 0) return;
-        if (isNode(x)) {
-          // The binding's own target slot is a declaration, not a read.
-          if (RENDER_BINDING_HEADS.has(x[0]) && x.length === 4 && x[1].void !== true && wordOf(x[2]) === name) {
-            walk(x[3]);
-            return;
-          }
-          // NAME positions are never reads: a pair's word KEY (`div x:
-          // "attr"` must not count as a read of local `x`) and a member
-          // PROPERTY slot. Dynamic keys and computed accesses are nodes
-          // and walk normally.
-          if (x[0] === ':' && x.length === 4 && wordOf(x[2]) !== undefined) {
-            walk(x[3]);
-            return;
-          }
-          if ((x[0] === '.' || x[0] === '?.') && x.length === 4 && wordOf(x[3]) !== undefined) {
-            walk(x[2]);
-            return;
-          }
+        // NAME positions are never reads: a pair's word KEY (`div x:
+        // "attr"` must not count as a read of local `x`) and a member
+        // PROPERTY slot. Dynamic keys and computed accesses are nodes
+        // and walk normally.
+        if (x[0] === ':' && x.length === 4 && wordOf(x[2]) !== undefined) {
+          walk(x[3]);
+          return;
         }
-        for (let i = start; i < x.length; i++) walk(x[i]);
-      };
-      for (const s of rec.stmts) walk(s);
-      if (reads === 0) {
+        if ((x[0] === '.' || x[0] === '?.') && x.length === 4 && wordOf(x[3]) !== undefined) {
+          walk(x[2]);
+          return;
+        }
+      }
+      for (let i = start; i < x.length; i++) walk(x[i]);
+    };
+    for (const s of rec.stmts) walk(s);
+    for (const [name, decl] of rec.localDecls) {
+      if (!reads.has(name)) {
         throw this.positionedError(decl,
           `emitter: render local '${name}' is never read — a dead local renders NOTHING (if this line meant an ` +
           `element with expression text, spell it \`${name}\` + indented \`= expr\`: inside render \`${name} = expr\` ` +
           'declares a local named the tag)', this.rstate.node);
       }
     }
+  }
+
+  // A block's top-level nodes: a fragment's children, else its root.
+  blockNodes(rec) {
+    return this.rstate.fragChildren.get(rec.root) ?? [rec.root];
   }
 
   // Every bare word a subtree spells that could be an IDENTIFIER
@@ -927,8 +933,7 @@ export class RenderDynamicMethods {
         const prevReads = this._narrowedReads;
         this._narrowedReads = this.tsNarrowedReadNames();
         try { this.replayCreates(rec, p4); } finally { this._narrowedReads = prevReads; }
-        const fragChildren = this.rstate.fragChildren.get(rec.root);
-        const firstNode = fragChildren !== undefined ? fragChildren[0] : rec.root;
+        const nodes = this.blockNodes(rec);
         // The handle's `_first`/`_t` slots write onto the object
         // literal from inside its own methods — the face casts `this`
         // (the literal's contextual type has only c/m/p/d; the slots
@@ -937,7 +942,7 @@ export class RenderDynamicMethods {
         this.tsEmit('(');
         this.b.emit('this');
         this.tsEmit(' as any)');
-        this.b.emit(`._first = ${firstNode};\n`);
+        this.b.emit(`._first = ${nodes[0]};\n`);
         this.b.emit(`${p3}},\n`);
         // m(): insert before the anchor; dynamic refs write AFTER
         // insertion so no subscriber observes a detached node.
@@ -946,13 +951,7 @@ export class RenderDynamicMethods {
         this.b.emit(', anchor');
         this.tsScaffoldAny();
         this.b.emit(') {\n');
-        if (fragChildren !== undefined) {
-          for (const child of fragChildren) {
-            this.b.emit(`${p4}if (target) target.insertBefore(${child}, anchor);\n`);
-          }
-        } else {
-          this.b.emit(`${p4}if (target) target.insertBefore(${rec.root}, anchor);\n`);
-        }
+        for (const child of nodes) this.b.emit(`${p4}if (target) target.insertBefore(${child}, anchor);\n`);
         for (const r of rec.refs) {
           this.b.emit(p4);
           // The same typed channel the class road wears: the cell
@@ -1021,13 +1020,7 @@ export class RenderDynamicMethods {
           }
           this.b.emit(`${p4}});\n`);
         }
-        if (fragChildren !== undefined) {
-          for (const child of fragChildren) {
-            this.b.emit(`${p4}if (detaching) ${this.runtimeName('__detach')}(${child});\n`);
-          }
-        } else {
-          this.b.emit(`${p4}if (detaching) ${this.runtimeName('__detach')}(${rec.root});\n`);
-        }
+        for (const child of nodes) this.b.emit(`${p4}if (detaching) ${this.runtimeName('__detach')}(${child});\n`);
         this.b.emit(`${p3}}\n`);
         this.b.emit(`${p2}};\n`);
         this.b.emit(`${pad}}\n`);

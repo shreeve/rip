@@ -603,13 +603,7 @@ export class ReactiveMethods {
       throw this.positionedError(node, `emitter: a readonly declaration takes a plain name — '<target> =! …' cannot declare a ${isPatternNode(targetNode) ? 'destructuring pattern' : 'member or index target'}`);
     }
     this.mark(node, 'voidMarker', () => this.mark(node, 'annotation', () => this.mark(node, '$self', () => {
-      this.b.emit('const ');
-      this.mark(node, 'target', () => this.b.emit(target));
-      this.tsNoteKind(node, 'target', 'readonly');
-      this.tsAnnotation(node);
-      this.b.emit(' ');
-      this.mark(node, 'operator', () => this.b.emit('='));
-      this.b.emit(' ');
+      this.emitConstHead(node, target, 'readonly');
       this.mark(node, 'value', () => this.withExpression(() => this.operandExpr(value)));
     })));
     this.b.emit(';');
@@ -650,13 +644,7 @@ export class ReactiveMethods {
     }
     this.mark(node, 'annotation', () => this.mark(node, '$self', () => {
       if (target !== null) {
-        this.b.emit('const ');
-        this.mark(node, 'target', () => this.b.emit(target));
-        this.tsNoteKind(node, 'target', 'effect');
-        this.tsAnnotation(node);
-        this.b.emit(' ');
-        this.mark(node, 'operator', () => this.b.emit('='));
-        this.b.emit(' ');
+        this.emitConstHead(node, target, 'effect');
         this.effectValue(node, body, ind, false);
       } else {
         this.effectValue(node, body, ind, true);

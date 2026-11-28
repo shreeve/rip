@@ -376,29 +376,8 @@ export class ModuleMethods {
     }
     this.b.emit('export ');
     this.mark(spec, 'voidMarker', () => this.mark(spec, 'annotation', () => this.mark(spec, '$self', () => {
-      this.b.emit('const ');
-      this.mark(spec, 'target', () => this.b.emit(name));
-      this.tsAnnotation(spec);
-      this.b.emit(' ');
-      this.mark(spec, 'operator', () => this.b.emit('='));
-      this.b.emit(' ');
-      const prevSchemaName = this._schemaName;
-      const prevComponentName = this._componentName;
-      const prevComponentTypeParams = this._componentTypeParams;
-      this._componentTypeParams = null;
-      if (isNode(value) && value[0] === 'schema') this._schemaName = name;
-      if (this.isComponentDecl(value)) {
-        this._componentName = name;
-        // Exported generic component: the ExportAssign's TYPE_PARAMS
-        // role rides to the lowered class, same channel as the Assign
-        // path.
-        const text = this.annotationText(spec, 'typeParams');
-        this._componentTypeParams = text === null ? null : { text, owner: spec };
-      }
-      this.mark(spec, 'value', () => this.withExpression(() => this.expr(value)));
-      this._schemaName = prevSchemaName;
-      this._componentName = prevComponentName;
-      this._componentTypeParams = prevComponentTypeParams;
+      this.emitConstHead(spec, name);
+      this.withBindingName(spec, name, value, () => this.mark(spec, 'value', () => this.withExpression(() => this.expr(value))));
     })));
     this.b.emit(';');
     this.tsExportTail(value, name, spec);
