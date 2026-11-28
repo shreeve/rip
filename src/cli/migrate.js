@@ -1965,14 +1965,14 @@ export function sqlSkeleton(sql) {
   let out = '';
   let i = 0;
   while (i < src.length) {
-    const run = sqlRun(src, i);
-    if (run) {
-      if (run.kind === 'string' || run.kind === 'dollar') out += '?';
-      else if (run.kind === 'ident') out += src.slice(i, run.end);
-      i = run.end;
+    const ch = src[i];
+    const end = sqlRun(src, i, ch);
+    if (end >= 0) {
+      if (ch === '"') out += src.slice(i, end);
+      else if (ch !== '-' && ch !== '/') out += '?';
+      i = end;
       continue;
     }
-    const ch = src[i];
     // A numeric literal — but only where a number can START, so the
     // `3` in `col3` and the `1` in `"t1"` are left alone.
     if (ch >= '0' && ch <= '9' && !/[A-Za-z0-9_"$]/.test(src[i - 1] ?? ' ')) {
@@ -2005,19 +2005,23 @@ export function engineComplaint(e) {
   return line.length > ENGINE_COMPLAINT_MAX ? line.slice(0, ENGINE_COMPLAINT_MAX) + '…' : line;
 }
 
-// Where a comment, quoted run or dollar-quoted body starts at `i`: its
-// kind and end offset, or null for any other character. The one lexer
+// The end offset of the comment, quoted run or dollar-quoted body that
+// starts at `i` with character `ch` (which tells its kind), or -1 for any
+// other character. The one lexer
 // both readers share — the DuckDB/PostgreSQL rules: `--` to end of line
 // (the newline stays outside), `/* … */` nested, `''` and `""` escaping,
 // `$$…$$` and `$tag$…$tag$` closed only by their own tag. An unterminated
 // run ends at the end of the text.
 const DOLLAR_TAG = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/y;
 
-function sqlRun(src, i) {
-  const ch = src[i];
+function sqlRun(src, i, ch) {
+  return ch === "'" || ch === '"' || ch === '$' || ch === '-' || ch === '/' ? scanRun(src, i, ch) : -1;
+}
+
+function scanRun(src, i, ch) {
   if (ch === '-' && src[i + 1] === '-') {
     const nl = src.indexOf('\n', i);
-    return { kind: 'comment', end: nl < 0 ? src.length : nl };
+    return nl < 0 ? src.length : nl;
   }
   if (ch === '/' && src[i + 1] === '*') {
     let depth = 1;
@@ -2027,26 +2031,27 @@ function sqlRun(src, i) {
       else if (src[j] === '*' && src[j + 1] === '/') { depth--; j += 2; }
       else j++;
     }
-    return { kind: 'comment', end: j };
+    return j;
   }
   if (ch === "'" || ch === '"') {
+    const q = src.charCodeAt(i);
     let j = i + 1;
     while (j < src.length) {
-      if (src[j] !== ch) j++;
-      else if (src[j + 1] === ch) j += 2;
-      else { j++; break; }
+      if (src.charCodeAt(j) !== q) j++;
+      else if (src.charCodeAt(j + 1) === q) j += 2;
+      else return j + 1;
     }
-    return { kind: ch === "'" ? 'string' : 'ident', end: j };
+    return j;
   }
   if (ch === '$') {
     DOLLAR_TAG.lastIndex = i;
     const m = DOLLAR_TAG.exec(src);
     if (m) {
       const end = src.indexOf(m[0], i + m[0].length);
-      return { kind: 'dollar', end: end < 0 ? src.length : end + m[0].length };
+      return end < 0 ? src.length : end + m[0].length;
     }
   }
-  return null;
+  return -1;
 }
 
 export function splitStatements(sql) {
@@ -2064,14 +2069,15 @@ export function splitStatements(sql) {
   };
   let i = 0;
   while (i < sql.length) {
-    const run = sqlRun(sql, i);
-    if (run) {
-      cur += sql.slice(i, run.end);
-      if (run.kind !== 'comment') hasExec = true;
-      i = run.end;
+    const ch = sql[i];
+    const end = sqlRun(sql, i, ch);
+    if (end >= 0) {
+      cur += sql.slice(i, end);
+      if (ch !== '-' && ch !== '/') hasExec = true;
+      i = end;
       continue;
     }
-    const ch = sql[i++];
+    i++;
     if (ch === ';') { push(); continue; }
     if (!/\s/.test(ch)) hasExec = true;
     cur += ch;
