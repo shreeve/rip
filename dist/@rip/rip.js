@@ -2787,18 +2787,10 @@ function fkName(model) {
   return snakeCase(model) + "_id";
 }
 function isCanonicalName(name) {
-  if (typeof name !== "string" || !/^[a-z][a-zA-Z0-9]*$/.test(name))
-    return false;
-  if (/[A-Z]{2,}/.test(name))
-    return false;
-  return true;
+  return typeof name === "string" && /^[a-z][a-zA-Z0-9]*$/.test(name) && !/[A-Z]{2,}/.test(name);
 }
 function isCanonicalTarget(target) {
-  if (typeof target !== "string" || !/^[A-Z][a-zA-Z0-9]*$/.test(target))
-    return false;
-  if (/[A-Z]{2,}/.test(target))
-    return false;
-  return true;
+  return typeof target === "string" && /^[A-Z][a-zA-Z0-9]*$/.test(target) && !/[A-Z]{2,}/.test(target);
 }
 function isColumnName(col) {
   return typeof col === "string" && /^[a-z_][a-z0-9_]*$/.test(col);
@@ -11072,11 +11064,11 @@ var RUNTIMES = [
       "__detachRef"
     ],
     module: "components.js",
-    requires: "reactive",
+    requires: ["reactive"],
     trigger: "component"
   }
 ];
-var runtimeRequires = (rt) => rt.requires == null ? [] : Array.isArray(rt.requires) ? rt.requires : [rt.requires];
+var runtimeRequires = (rt) => rt.requires ?? [];
 var locateRuntimes = (base) => RUNTIMES.map((rt) => ({ ...rt, url: new URL(rt.module, base) }));
 
 // src/emit/helpers.js
@@ -26267,18 +26259,8 @@ var pr = (() => {
       const n = Symbol.keyFor(v);
       return n && BARE.test(n) ? ":" + n : null;
     }
-    if (Array.isArray(v)) {
-      if (v.length === 0)
-        return "[]";
-      const pad = "  ".repeat(d + 1), end = "  ".repeat(d);
-      const parts = v.map((x) => fmt(x, d + 1));
-      if (parts.some((x) => x === null))
-        return null;
-      return `[
-` + pad + parts.join(`
-` + pad) + `
-` + end + "]";
-    }
+    if (Array.isArray(v))
+      return v.length === 0 ? "[]" : block("[", v.map((x) => fmt(x, d + 1)), "]", d);
     if (t === "object") {
       const proto = Object.getPrototypeOf(v);
       if (proto !== Object.prototype && proto !== null)
@@ -26286,19 +26268,21 @@ var pr = (() => {
       const keys = Object.keys(v);
       if (keys.length === 0)
         return "{}";
-      const pad = "  ".repeat(d + 1), end = "  ".repeat(d);
-      const parts = keys.map((k) => {
+      return block("{", keys.map((k) => {
         const value = fmt(v[k], d + 1);
         return value === null ? null : ks(k) + ": " + value;
-      });
-      if (parts.some((x) => x === null))
-        return null;
-      return `{
-` + pad + parts.join(`
-` + pad) + `
-` + end + "}";
+      }), "}", d);
     }
     return null;
+  };
+  const block = (open, parts, close, d) => {
+    if (parts.some((x) => x === null))
+      return null;
+    const pad = "  ".repeat(d + 1);
+    return open + `
+` + pad + parts.join(`
+` + pad) + `
+` + "  ".repeat(d) + close;
   };
   return (v) => {
     const s = fmt(v, 0);
@@ -26431,12 +26415,7 @@ var COERCERS = {
       return Number.isNaN(v.getTime()) ? { ok: false } : { ok: true, value: v };
     if (typeof v === "number" && Number.isFinite(v))
       return { ok: true, value: new Date(v) };
-    const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null;
-    if (m) {
-      const mo = +m[2], day = +m[3];
-      const daysInMonth = new Date(Date.UTC(+m[1], mo, 0)).getUTCDate();
-      if (mo < 1 || mo > 12 || day < 1 || day > daysInMonth)
-        return { ok: false };
+    if (typeof v === "string" && dayExists(v)) {
       const d = new Date(v);
       if (!Number.isNaN(d.getTime()))
         return { ok: true, value: d };
@@ -26445,6 +26424,13 @@ var COERCERS = {
   }
 };
 COERCERS.datetime = COERCERS.date;
+function dayExists(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (!m)
+    return false;
+  const mo = +m[2], day = +m[3];
+  return mo >= 1 && mo <= 12 && day >= 1 && day <= new Date(Date.UTC(+m[1], mo, 0)).getUTCDate();
+}
 function objectIssue(data) {
   if (data !== null && typeof data === "object" && !Array.isArray(data))
     return null;
@@ -26493,49 +26479,33 @@ function validateValue(v, typeName, opts) {
   if (subDef.kind === "mixin") {
     return { errors: [{ field: "", error: "type", message: ":mixin " + typeName + " is not usable as a field type" }] };
   }
-  if (subDef.kind === "union") {
-    const r = subDef._unionResolve(v);
-    if (r.issue)
-      return { errors: [r.issue] };
-    const res = opts?.existing ? r.def._runExistingSync(v, { ...opts, materialize: false, materializeNested: false }) : r.def._runSync(v, { ...opts, materialize: false, materializeNested: false });
-    if (res.thrown) {
-      if (opts?.derived === "throw")
-        throw res.thrown;
-      return { errors: [{ field: "", error: "derived", message: res.thrown?.message || String(res.thrown) }] };
-    }
-    return res.ok ? { value: res.value } : { errors: res.errors };
-  }
-  if (v === null || typeof v !== "object" || Array.isArray(v)) {
-    return { errors: [{ field: "", error: "type", message: "must be a " + typeName + " object" }] };
-  }
-  const res = opts?.existing ? subDef._runExistingSync(v, { ...opts, materialize: false, materializeNested: false }) : subDef._runSync(v, { ...opts, materialize: false, materializeNested: false });
-  if (res.thrown) {
-    if (opts?.derived === "throw")
-      throw res.thrown;
-    return { errors: [{ field: "", error: "derived", message: res.thrown?.message || String(res.thrown) }] };
-  }
-  return res.ok ? { value: res.value } : { errors: res.errors };
+  const t = nestedTarget(subDef, v, typeName);
+  if (!(t instanceof SchemaDef))
+    return t;
+  const childOpts = { ...opts, materialize: false, materializeNested: false };
+  return nestedOutcome(opts?.existing ? t._runExistingSync(v, childOpts) : t._runSync(v, childOpts), opts);
 }
 async function validateValueAsync(v, typeName, opts) {
   const subDef = nestedDef(typeName);
   if (subDef === null)
     return validateValue(v, typeName, opts);
+  const t = nestedTarget(subDef, v, typeName);
+  if (!(t instanceof SchemaDef))
+    return t;
+  const childOpts = { ...opts, materialize: false, materializeNested: false };
+  return nestedOutcome(await (opts?.existing ? t._runExistingAsync(v, childOpts) : t._runAsync(v, childOpts)), opts);
+}
+function nestedTarget(subDef, v, typeName) {
   if (subDef.kind === "union") {
     const r = subDef._unionResolve(v);
-    if (r.issue)
-      return { errors: [r.issue] };
-    const res = opts?.existing ? await r.def._runExistingAsync(v, { ...opts, materialize: false, materializeNested: false }) : await r.def._runAsync(v, { ...opts, materialize: false, materializeNested: false });
-    if (res.thrown) {
-      if (opts?.derived === "throw")
-        throw res.thrown;
-      return { errors: [{ field: "", error: "derived", message: res.thrown?.message || String(res.thrown) }] };
-    }
-    return res.ok ? { value: res.value } : { errors: res.errors };
+    return r.issue ? { errors: [r.issue] } : r.def;
   }
   if (v === null || typeof v !== "object" || Array.isArray(v)) {
     return { errors: [{ field: "", error: "type", message: "must be a " + typeName + " object" }] };
   }
-  const res = opts?.existing ? await subDef._runExistingAsync(v, { ...opts, materialize: false, materializeNested: false }) : await subDef._runAsync(v, { ...opts, materialize: false, materializeNested: false });
+  return subDef;
+}
+function nestedOutcome(res, opts) {
   if (res.thrown) {
     if (opts?.derived === "throw")
       throw res.thrown;
@@ -26556,6 +26526,46 @@ function rewriteMessage(joinedField, childField, childMessage) {
   }
   return joinedField + ": " + childMessage;
 }
+function prefixIssues(errors, head, issues) {
+  for (const e of issues) {
+    const joined = joinField(head, e.field);
+    errors.push({ field: joined, error: e.error, message: rewriteMessage(joined, e.field, e.message) });
+  }
+}
+function literalIssue(n, f) {
+  return { field: n, error: "enum", message: n + " must be one of " + f.literals.map((l) => JSON.stringify(l)).join(", ") };
+}
+function constraintIssues(out, n, v, c, isArray) {
+  if (!c)
+    return out;
+  if (isArray) {
+    if (c.min != null && v.length < c.min)
+      out = addIssue(out, n, "min", " must have at least " + c.min + " items");
+    if (c.max != null && v.length > c.max)
+      out = addIssue(out, n, "max", " must have at most " + c.max + " items");
+  } else if (typeof v === "string") {
+    if (c.min != null && v.length < c.min)
+      out = addIssue(out, n, "min", " must be at least " + c.min + " chars");
+    if (c.max != null && v.length > c.max)
+      out = addIssue(out, n, "max", " must be at most " + c.max + " chars");
+    if (c.regex) {
+      if (c.regex.global || c.regex.sticky)
+        c.regex.lastIndex = 0;
+      if (!c.regex.test(v))
+        out = addIssue(out, n, "pattern", " is invalid");
+    }
+  } else if (typeof v === "number") {
+    if (c.min != null && v < c.min)
+      out = addIssue(out, n, "min", " must be >= " + c.min);
+    if (c.max != null && v > c.max)
+      out = addIssue(out, n, "max", " must be <= " + c.max);
+  }
+  return out;
+}
+function addIssue(out, field, error, message) {
+  (out ??= []).push({ field, error, message: field + message });
+  return out;
+}
 var MATERIALIZATION_ERROR = Symbol("schema.materialization-error");
 function materializationError(error, field) {
   if (error && error[MATERIALIZATION_ERROR]) {
@@ -26570,7 +26580,6 @@ function materializationError(error, field) {
 function unwrapMaterializationError(error) {
   return error && error[MATERIALIZATION_ERROR] ? { thrown: error.error, derivedField: error.field } : { thrown: error, derivedField: "" };
 }
-var validateCanonicalName = isCanonicalName;
 function signature(def) {
   const safe = (v) => JSON.stringify(v ?? null, (k, x) => x instanceof RegExp ? String(x) : typeof x === "function" ? "<fn>" : x);
   const parts = [def.kind];
@@ -26605,11 +26614,7 @@ var SchemaRegistry = {
     const existing = this._entries.get(def.name);
     if (existing && existing.def !== def && !this.replace) {
       if (signature(existing.def) !== signature(def)) {
-        throw new SchemaError([{
-          field: def.name,
-          error: "collision",
-          message: "schema name '" + def.name + "' is already registered with a different definition. " + "Schema names are app-global (they resolve nested field types and @mixin references), so two " + "different schemas cannot share one name. Rename one — or, for dev/HMR reload semantics, set " + "SchemaRegistry.replace = true before re-evaluating modules."
-        }], def.name, def.kind);
+        def._reject(def.name, "collision", "schema name '" + def.name + "' is already registered with a different definition. " + "Schema names are app-global (they resolve nested field types and @mixin references), so two " + "different schemas cannot share one name. Rename one — or, for dev/HMR reload semantics, set " + "SchemaRegistry.replace = true before re-evaluating modules.");
       }
     }
     this._entries.set(def.name, { def, kind: def.kind });
@@ -26652,6 +26657,54 @@ var SchemaRegistry = {
     }
   }
 };
+function fieldRecord(e) {
+  return {
+    name: e.name,
+    required: e.modifiers.includes("!"),
+    optional: e.modifiers.includes("?"),
+    unique: e.unique === true,
+    primary: e.primary === true,
+    attrs: e.attrs || null,
+    typeName: e.typeName,
+    literals: e.literals || null,
+    array: e.array === true,
+    coerce: e.coerce === true,
+    coercer: e.coercer || null,
+    constraints: e.constraints || null,
+    transform: e.transform || null
+  };
+}
+var PARSE = { materialize: true, materializeNested: true, derived: "throw" };
+var SAFE = { materialize: true, materializeNested: true, derived: "issue" };
+var OK = { materialize: false, materializeNested: false, derived: "issue" };
+function parsed(def, r) {
+  if (r.ok)
+    return r.value;
+  if (r.thrown)
+    throw r.thrown;
+  const src = r.from || def;
+  throw new SchemaError(r.errors, src.name, src.kind);
+}
+function verdict(r) {
+  if (r.ok)
+    return { ok: true, value: r.value, errors: null };
+  if (r.thrown) {
+    return { ok: false, value: null, errors: [{ field: r.derivedField || "", error: "derived", message: r.thrown?.message || String(r.thrown) }] };
+  }
+  return { ok: false, value: null, errors: r.errors };
+}
+function notInstantiable(def) {
+  return new Error(":mixin schema '" + (def.name || "anon") + "' is not instantiable");
+}
+function mixinVerdict() {
+  return { ok: false, value: null, errors: [{ field: "", error: "mixin", message: "not instantiable" }] };
+}
+function fromConstituent(res, def) {
+  return res.ok ? res : { ...res, from: res.from || def };
+}
+function ensureIssue(r) {
+  return { field: r.field || "", error: "ensure", message: r.message || "ensure failed" };
+}
 
 class SchemaDef {
   constructor(desc) {
@@ -26668,6 +26721,9 @@ class SchemaDef {
     if (desc.kind === "model")
       persistence.decorateDef(this, desc);
   }
+  _reject(field, error, message) {
+    throw new SchemaError([{ field, error, message }], this.name, this.kind);
+  }
   _normalize() {
     if (this._norm)
       return this._norm;
@@ -26681,12 +26737,7 @@ class SchemaDef {
     const directives = [];
     const enumMembers = new Map;
     const ensures = [];
-    const enumAmbiguity = (n, message) => {
-      throw new SchemaError([{ field: n, error: "enum", message }], this.name, this.kind);
-    };
-    const collision = (n, where) => {
-      throw new SchemaError([{ field: n, error: "collision", message: n + " collides with " + where }], this.name, this.kind);
-    };
+    const collision = (n, where) => this._reject(n, "collision", n + " collides with " + where);
     const noteCollision = (n) => {
       if (fields.has(n))
         collision(n, "field");
@@ -26699,39 +26750,16 @@ class SchemaDef {
       if (hooks.has(n))
         collision(n, "hook");
     };
-    const modelOnly = (what) => {
-      throw new SchemaError([{ field: "", error: "kind", message: what + " is :model-only (this schema is :" + this.kind + ")" }], this.name, this.kind);
-    };
+    const modelOnly = (what) => this._reject("", "kind", what + " is :model-only (this schema is :" + this.kind + ")");
     const baseDirectives = this.kind === "union" ? new Set(["on"]) : new Set(["mixin"]);
-    const requireCanonicalName = (n, kindLabel) => {
-      if (!validateCanonicalName(n)) {
-        throw new SchemaError([{
-          field: n,
-          error: "invalid-name",
-          message: kindLabel + " name '" + n + "' is not canonical camelCase. " + "Use a lowercase-first, alphanumeric identifier with no consecutive uppercase letters " + "(e.g. 'mdmId' not 'mdmID')."
-        }], this.name, this.kind);
-      }
-    };
     for (const e of this._desc.entries) {
       switch (e.tag) {
         case "field":
-          requireCanonicalName(e.name, "field");
+          if (!isCanonicalName(e.name)) {
+            this._reject(e.name, "invalid-name", "field name '" + e.name + "' is not canonical camelCase. " + "Use a lowercase-first, alphanumeric identifier with no consecutive uppercase letters " + "(e.g. 'mdmId' not 'mdmID').");
+          }
           noteCollision(e.name);
-          fields.set(e.name, {
-            name: e.name,
-            required: e.modifiers.includes("!"),
-            optional: e.modifiers.includes("?"),
-            unique: e.unique === true,
-            primary: e.primary === true,
-            attrs: e.attrs || null,
-            typeName: e.typeName,
-            literals: e.literals || null,
-            array: e.array === true,
-            coerce: e.coerce === true,
-            coercer: e.coercer || null,
-            constraints: e.constraints || null,
-            transform: e.transform || null
-          });
+          fields.set(e.name, fieldRecord(e));
           break;
         case "method":
           noteCollision(e.name);
@@ -26762,24 +26790,19 @@ class SchemaDef {
         case "defaultScope":
           if (this.kind !== "model")
             modelOnly("@defaultScope");
-          if (defaultScope) {
-            throw new SchemaError([{ field: "", error: "collision", message: "only one @defaultScope per model" }], this.name, this.kind);
-          }
+          if (defaultScope)
+            this._reject("", "collision", "only one @defaultScope per model");
           defaultScope = e.fn;
           break;
         case "directive":
           if (this.kind !== "model" && !baseDirectives.has(e.name)) {
-            throw new SchemaError([{
-              field: "",
-              error: "directive",
-              message: "unknown directive '@" + e.name + "' on :" + this.kind + " — legal here: " + [...baseDirectives].map((d) => "@" + d).join(", ")
-            }], this.name, this.kind);
+            this._reject("", "directive", "unknown directive '@" + e.name + "' on :" + this.kind + " — legal here: " + [...baseDirectives].map((d) => "@" + d).join(", "));
           }
           directives.push({ name: e.name, args: e.args || [] });
           break;
         case "enum-member":
           if (enumMembers.has(e.name))
-            enumAmbiguity(e.name, "enum member ':" + e.name + "' is declared twice");
+            this._reject(e.name, "enum", "enum member ':" + e.name + "' is declared twice");
           enumMembers.set(e.name, e.value !== undefined ? e.value : e.name);
           break;
         case "union-member":
@@ -26793,7 +26816,7 @@ class SchemaDef {
           });
           break;
         default:
-          throw new SchemaError([{ field: "", error: "entry", message: "unknown schema entry tag '" + e.tag + "'" }], this.name, this.kind);
+          this._reject("", "entry", "unknown schema entry tag '" + e.tag + "'");
       }
     }
     if (this.kind === "shape" || this.kind === "input" || this.kind === "mixin" || this.kind === "model") {
@@ -26804,7 +26827,7 @@ class SchemaDef {
     }
     for (const [n, v] of enumMembers) {
       if (typeof v === "string" && enumMembers.has(v) && enumMembers.get(v) !== v) {
-        enumAmbiguity(n, "enum member ':" + n + "' has the value " + JSON.stringify(v) + ", which is the name of member ':" + v + "' — an input " + JSON.stringify(v) + " would name both");
+        this._reject(n, "enum", "enum member ':" + n + "' has the value " + JSON.stringify(v) + ", which is the name of member ':" + v + "' — an input " + JSON.stringify(v) + " would name both");
       }
     }
     let unionOn = null;
@@ -26852,17 +26875,16 @@ class SchemaDef {
     const members = [];
     for (const name of norm.unionMembers) {
       const def = SchemaRegistry.get(name);
-      if (!def) {
-        throw new SchemaError([{ field: "", error: "union", message: "unknown union constituent: " + name + " (import the file that declares it)" }], this.name, this.kind);
-      }
+      if (!def)
+        this._reject("", "union", "unknown union constituent: " + name + " (import the file that declares it)");
       members.push(def);
       const f = def._normalize().fields.get(disc);
       if (!f || f.typeName !== "literal-union" || !f.literals?.length) {
-        throw new SchemaError([{ field: disc, error: "union", message: name + " must declare '" + disc + "' as a string-literal type (e.g. " + disc + '! "click") to join union ' + (this.name || "") }], this.name, this.kind);
+        this._reject(disc, "union", name + " must declare '" + disc + "' as a string-literal type (e.g. " + disc + '! "click") to join union ' + (this.name || ""));
       }
       for (const lit of f.literals) {
         if (map.has(lit)) {
-          throw new SchemaError([{ field: disc, error: "union", message: "duplicate discriminator value " + JSON.stringify(lit) + " in " + (map.get(lit).name || "anon") + " and " + name }], this.name, this.kind);
+          this._reject(disc, "union", "duplicate discriminator value " + JSON.stringify(lit) + " in " + (map.get(lit).name || "anon") + " and " + name);
         }
         map.set(lit, def);
       }
@@ -26965,68 +26987,41 @@ class SchemaDef {
     return this._materializeValidatedValue(working, original, existing);
   }
   _applyEnsures(data) {
-    const norm = this._normalize();
-    if (!norm.ensures.length)
+    const ensures = this._normalize().ensures;
+    if (!ensures.length)
       return [];
     const errs = [];
-    for (const r of norm.ensures) {
-      let ok = false;
-      try {
-        ok = this._syncEnsureVerdict(r, data);
-      } catch (err) {
-        if (err instanceof SchemaEnsureError)
-          throw err;
-        errs.push({ field: r.field || "", error: "ensure", message: r.message || "ensure failed" });
-        continue;
-      }
-      if (!ok) {
-        errs.push({ field: r.field || "", error: "ensure", message: r.message || "ensure failed" });
-      }
+    for (const r of ensures) {
+      if (!this._syncEnsureVerdict(r, data))
+        errs.push(ensureIssue(r));
     }
     return errs;
   }
   _syncEnsureVerdict(r, data) {
-    const result = r.fn(data);
-    if (result !== null && typeof result === "object" && typeof result.then === "function") {
-      throw new SchemaEnsureError("schema '" + (this.name || "anon") + `': @ensure "` + (r.message || "ensure") + `" answered with a promise, which a plain @ensure would read as passing — declare it '@ensure!' to await it`);
+    try {
+      const result = r.fn(data);
+      if (result !== null && typeof result === "object" && typeof result.then === "function") {
+        throw new SchemaEnsureError("schema '" + (this.name || "anon") + `': @ensure "` + (r.message || "ensure") + `" answered with a promise, which a plain @ensure would read as passing — declare it '@ensure!' to await it`);
+      }
+      return !!result;
+    } catch (err) {
+      if (err instanceof SchemaEnsureError)
+        throw err;
+      return false;
     }
-    return !!result;
   }
   async _applyEnsuresAsync(data) {
-    const norm = this._normalize();
-    if (!norm.ensures.length)
+    const ensures = this._normalize().ensures;
+    if (!ensures.length)
       return [];
-    const results = [];
-    const pending = [];
-    norm.ensures.forEach((r, idx) => {
-      const issue = () => ({ field: r.field || "", error: "ensure", message: r.message || "ensure failed" });
-      if (r.async) {
-        pending.push((async () => {
-          let ok = false;
-          try {
-            ok = !!await r.fn(data);
-          } catch {
-            ok = false;
-          }
-          if (!ok)
-            results.push({ idx, issue: issue() });
-        })());
-      } else {
-        let ok = false;
-        try {
-          ok = this._syncEnsureVerdict(r, data);
-        } catch (err) {
-          if (err instanceof SchemaEnsureError)
-            throw err;
-          ok = false;
-        }
-        if (!ok)
-          results.push({ idx, issue: issue() });
+    const passed = await Promise.all(ensures.map((r) => r.async ? (async () => {
+      try {
+        return !!await r.fn(data);
+      } catch {
+        return false;
       }
-    });
-    await Promise.all(pending);
-    results.sort((a, b) => a.idx - b.idx);
-    return results.map((r) => r.issue);
+    })() : this._syncEnsureVerdict(r, data)));
+    return ensures.filter((r, i) => !passed[i]).map(ensureIssue);
   }
   _transitiveAsync() {
     if (this._taGen === registryGen)
@@ -27114,11 +27109,6 @@ class SchemaDef {
   _coerceDates(working) {
     const norm = this._normalize();
     const isoShaped = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(s);
-    const dayExists = (s) => {
-      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-      const mo = +m[2], day = +m[3];
-      return mo >= 1 && mo <= 12 && day >= 1 && day <= new Date(Date.UTC(+m[1], mo, 0)).getUTCDate();
-    };
     const toDate = (s) => {
       if (!dayExists(s))
         return s;
@@ -27159,21 +27149,8 @@ class SchemaDef {
           errors.push({ field: n, error: "type", message: n + " must be an array" });
           continue;
         }
-        const ac = f.constraints;
-        if (ac) {
-          if (ac.min != null && v.length < ac.min) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "min", message: n + " must have at least " + ac.min + " items" });
-          }
-          if (ac.max != null && v.length > ac.max) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "max", message: n + " must have at most " + ac.max + " items" });
-          }
-        }
-        if (opts?.deferNested && nestedDef(f.typeName))
-          continue;
+        if (constraintIssues(errors, n, v, f.constraints, true) !== null && !collect)
+          return false;
         let bad = false;
         let changed = false;
         const out = new Array(v.length);
@@ -27182,15 +27159,7 @@ class SchemaDef {
           if (res.errors) {
             if (!collect)
               return false;
-            const head = n + "[" + i + "]";
-            for (const e of res.errors) {
-              const joined = joinField(head, e.field);
-              errors.push({
-                field: joined,
-                error: e.error,
-                message: rewriteMessage(joined, e.field, e.message)
-              });
-            }
+            prefixIssues(errors, n + "[" + i + "]", res.errors);
             bad = true;
           } else {
             out[i] = res.value;
@@ -27198,72 +27167,30 @@ class SchemaDef {
               changed = true;
           }
         }
-        if (bad)
-          continue;
-        if (changed)
+        if (!bad && changed)
           data[n] = out;
-      } else if (f.typeName === "literal-union") {
+        continue;
+      }
+      if (f.typeName === "literal-union") {
         if (!f.literals.includes(v)) {
           if (!collect)
             return false;
-          errors.push({ field: n, error: "enum", message: n + " must be one of " + f.literals.map((l) => JSON.stringify(l)).join(", ") });
+          errors.push(literalIssue(n, f));
           continue;
         }
       } else {
-        if (opts?.deferNested && nestedDef(f.typeName))
-          continue;
         const res = validateValue(v, f.typeName, opts);
         if (res.errors) {
           if (!collect)
             return false;
-          for (const e of res.errors) {
-            const joined = joinField(n, e.field);
-            errors.push({
-              field: joined,
-              error: e.error,
-              message: rewriteMessage(joined, e.field, e.message)
-            });
-          }
+          prefixIssues(errors, n, res.errors);
           continue;
         }
         if (res.value !== v)
           data[n] = v = res.value;
       }
-      const c = f.constraints;
-      if (c) {
-        if (typeof v === "string") {
-          if (c.min != null && v.length < c.min) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "min", message: n + " must be at least " + c.min + " chars" });
-          }
-          if (c.max != null && v.length > c.max) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "max", message: n + " must be at most " + c.max + " chars" });
-          }
-          if (c.regex) {
-            if (c.regex.global || c.regex.sticky)
-              c.regex.lastIndex = 0;
-            if (!c.regex.test(v)) {
-              if (!collect)
-                return false;
-              errors.push({ field: n, error: "pattern", message: n + " is invalid" });
-            }
-          }
-        } else if (typeof v === "number") {
-          if (c.min != null && v < c.min) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "min", message: n + " must be >= " + c.min });
-          }
-          if (c.max != null && v > c.max) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "max", message: n + " must be <= " + c.max });
-          }
-        }
-      }
+      if (f.constraints !== null && constraintIssues(errors, n, v, f.constraints, false) !== null && !collect)
+        return false;
     }
     return collect ? errors : true;
   }
@@ -27362,10 +27289,7 @@ class SchemaDef {
   _runSync(data, opts) {
     if (this.kind === "union") {
       const r = this._unionResolve(data);
-      if (r.issue)
-        return { ok: false, errors: [r.issue] };
-      const res = r.def._runSync(data, opts);
-      return res.ok ? res : { ...res, from: res.from || r.def };
+      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(r.def._runSync(data, opts), r.def);
     }
     if (this.kind === "enum") {
       const errs = this._validateEnum(data, true);
@@ -27374,72 +27298,52 @@ class SchemaDef {
     const objIssue = objectIssue(data);
     if (objIssue)
       return { ok: false, errors: [objIssue] };
-    const raw = data;
-    const working = { ...raw };
+    const working = { ...data };
     const failed = new Set;
-    const transformErrors = this._applyTransforms(raw, working);
-    const coerceErrors = this._applyCoercions(working, failed);
-    this._applyDefaults(working);
-    this._coerceDates(working);
-    const errs = this._orderFieldErrors(transformErrors, coerceErrors, this._validateFields(working, true, failed, opts));
+    const early = this._prepare(data, working, failed);
+    const errs = this._orderFieldErrors(early, this._validateFields(working, true, failed, opts));
     if (errs.length)
       return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : this._applyEnsures(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    if (opts?.materializeNested) {
-      try {
-        this._materializeNestedValues(working, null, false);
-      } catch (error) {
-        return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-      }
-    }
-    if (!opts?.materialize)
-      return { ok: true, value: working };
-    try {
-      return { ok: true, value: this._materializeOwnValidatedValue(working, null, false) };
-    } catch (error) {
-      return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-    }
+    return this._finish(working, null, opts);
   }
   async _runAsync(data, opts) {
     if (this.kind === "union") {
       const r = this._unionResolve(data);
-      if (r.issue)
-        return { ok: false, errors: [r.issue] };
-      const res = await r.def._runAsync(data, opts);
-      return res.ok ? res : { ...res, from: res.from || r.def };
+      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(await r.def._runAsync(data, opts), r.def);
     }
     if (this.kind === "enum")
       return this._runSync(data, opts);
     const objIssue = objectIssue(data);
     if (objIssue)
       return { ok: false, errors: [objIssue] };
-    const raw = data;
-    const working = { ...raw };
+    const working = { ...data };
     const failed = new Set;
-    const transformErrors = this._applyTransforms(raw, working);
-    const coerceErrors = this._applyCoercions(working, failed);
-    this._applyDefaults(working);
-    this._coerceDates(working);
-    const fieldErrs = await this._validateFieldsAsync(working, failed, opts);
-    const errs = this._orderFieldErrors(transformErrors, coerceErrors, fieldErrs);
+    const early = this._prepare(data, working, failed);
+    const errs = this._orderFieldErrors(early, await this._validateFieldsAsync(working, failed, opts));
     if (errs.length)
       return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : await this._applyEnsuresAsync(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    if (opts?.materializeNested) {
-      try {
-        this._materializeNestedValues(working, null, false);
-      } catch (error) {
-        return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-      }
-    }
-    if (!opts?.materialize)
-      return { ok: true, value: working };
+    return this._finish(working, null, opts);
+  }
+  _prepare(raw, working, failed) {
+    const early = this._applyTransforms(raw, working);
+    for (const issue of this._applyCoercions(working, failed))
+      early.push(issue);
+    this._applyDefaults(working);
+    this._coerceDates(working);
+    return early;
+  }
+  _finish(working, original, opts) {
+    const existing = original !== null;
     try {
-      return { ok: true, value: this._materializeOwnValidatedValue(working, null, false) };
+      if (opts?.materializeNested)
+        this._materializeNestedValues(working, original, existing);
+      return { ok: true, value: opts?.materialize ? this._materializeOwnValidatedValue(working, original, existing) : working };
     } catch (error) {
       return { ok: false, errors: null, ...unwrapMaterializationError(error) };
     }
@@ -27462,76 +27366,44 @@ class SchemaDef {
           errors.push({ field: n, error: "type", message: n + " must be an array" });
           continue;
         }
-        const ac = f.constraints;
-        if (ac?.min != null && v.length < ac.min) {
-          errors.push({ field: n, error: "min", message: n + " must have at least " + ac.min + " items" });
-        }
-        if (ac?.max != null && v.length > ac.max) {
-          errors.push({ field: n, error: "max", message: n + " must have at most " + ac.max + " items" });
-        }
+        constraintIssues(errors, n, v, f.constraints, true);
         const out = new Array(v.length);
         let bad = false;
         for (let i = 0;i < v.length; i++) {
           const res = await validateValueAsync(v[i], f.typeName, opts);
           if (res.errors) {
             bad = true;
-            const head = n + "[" + i + "]";
-            for (const e of res.errors) {
-              const joined = joinField(head, e.field);
-              errors.push({ field: joined, error: e.error, message: rewriteMessage(joined, e.field, e.message) });
-            }
+            prefixIssues(errors, n + "[" + i + "]", res.errors);
           } else {
             out[i] = res.value;
           }
         }
         if (!bad)
           working[n] = out;
-      } else if (f.typeName === "literal-union") {
+        continue;
+      }
+      if (f.typeName === "literal-union") {
         if (!f.literals.includes(v)) {
-          errors.push({ field: n, error: "enum", message: n + " must be one of " + f.literals.map((l) => JSON.stringify(l)).join(", ") });
+          errors.push(literalIssue(n, f));
+          continue;
         }
       } else {
         const res = await validateValueAsync(v, f.typeName, opts);
         if (res.errors) {
-          for (const e of res.errors) {
-            const joined = joinField(n, e.field);
-            errors.push({ field: joined, error: e.error, message: rewriteMessage(joined, e.field, e.message) });
-          }
-        } else {
-          working[n] = res.value;
+          prefixIssues(errors, n, res.errors);
+          continue;
         }
+        working[n] = res.value;
       }
-      const current = working[n];
-      const c = f.constraints;
-      if (c) {
-        if (typeof current === "string") {
-          if (c.min != null && current.length < c.min)
-            errors.push({ field: n, error: "min", message: n + " must be at least " + c.min + " chars" });
-          if (c.max != null && current.length > c.max)
-            errors.push({ field: n, error: "max", message: n + " must be at most " + c.max + " chars" });
-          if (c.regex) {
-            if (c.regex.global || c.regex.sticky)
-              c.regex.lastIndex = 0;
-            if (!c.regex.test(current))
-              errors.push({ field: n, error: "pattern", message: n + " is invalid" });
-          }
-        } else if (typeof current === "number") {
-          if (c.min != null && current < c.min)
-            errors.push({ field: n, error: "min", message: n + " must be >= " + c.min });
-          if (c.max != null && current > c.max)
-            errors.push({ field: n, error: "max", message: n + " must be <= " + c.max });
-        }
-      }
+      if (f.constraints !== null)
+        constraintIssues(errors, n, working[n], f.constraints, false);
     }
     return errors;
   }
   _runExistingSync(data, opts) {
     if (this.kind === "union") {
       const r = this._unionResolve(data);
-      if (r.issue)
-        return { ok: false, errors: [r.issue] };
-      const res = r.def._runExistingSync(data, opts);
-      return res.ok ? res : { ...res, from: res.from || r.def };
+      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(r.def._runExistingSync(data, opts), r.def);
     }
     if (this.kind === "enum")
       return this._runSync(data, opts);
@@ -27545,22 +27417,12 @@ class SchemaDef {
     const ensureErrs = opts?.skipEnsures ? [] : this._applyEnsures(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    if (opts?.materializeNested) {
-      try {
-        this._materializeNestedValues(working, data, true);
-      } catch (error) {
-        return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-      }
-    }
-    return this._finishExistingValue(data, working, opts);
+    return this._finish(working, data, opts);
   }
   async _runExistingAsync(data, opts) {
     if (this.kind === "union") {
       const r = this._unionResolve(data);
-      if (r.issue)
-        return { ok: false, errors: [r.issue] };
-      const res = await r.def._runExistingAsync(data, opts);
-      return res.ok ? res : { ...res, from: res.from || r.def };
+      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(await r.def._runExistingAsync(data, opts), r.def);
     }
     if (this.kind === "enum")
       return this._runSync(data, opts);
@@ -27574,48 +27436,13 @@ class SchemaDef {
     const ensureErrs = opts?.skipEnsures ? [] : await this._applyEnsuresAsync(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    if (opts?.materializeNested) {
-      try {
-        this._materializeNestedValues(working, data, true);
-      } catch (error) {
-        return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-      }
-    }
-    return this._finishExistingValue(data, working, opts);
-  }
-  _finishExistingValue(original, working, opts) {
-    if (!opts?.materialize)
-      return { ok: true, value: working };
-    const klass = this._getClass();
-    let unchanged = true;
-    for (const [n] of this._normalize().fields) {
-      if (working[n] !== original[n]) {
-        unchanged = false;
-        break;
-      }
-    }
-    if (unchanged)
-      return { ok: true, value: original };
-    const inst = new klass(working);
-    try {
-      this._applyEagerDerived(inst);
-    } catch (e) {
-      return { ok: false, errors: null, thrown: e };
-    }
-    return { ok: true, value: inst };
+    return this._finish(working, data, opts);
   }
   parse(data) {
-    if (this.kind === "mixin") {
-      throw new Error(":mixin schema '" + (this.name || "anon") + "' is not instantiable");
-    }
+    if (this.kind === "mixin")
+      throw notInstantiable(this);
     this._assertSyncValidatable("parse");
-    const r = this._runSync(data, { materialize: true, materializeNested: true, derived: "throw" });
-    if (r.ok)
-      return r.value;
-    if (r.thrown)
-      throw r.thrown;
-    const src = r.from || this;
-    throw new SchemaError(r.errors, src.name, src.kind);
+    return parsed(this, this._runSync(data, PARSE));
   }
   get array() {
     const elem = this;
@@ -27623,6 +27450,7 @@ class SchemaDef {
       const got = data === null ? "null" : data === undefined ? "undefined" : typeof data === "object" ? "an object with keys [" + Object.keys(data).join(", ") + "]" : typeof data;
       return { field: "", error: "not_array", message: "expected an array, received " + got };
     };
+    const at = (i, issue) => ({ ...issue, field: "[" + i + "]" + (issue.field ? "." + issue.field : "") });
     const collect = (results) => {
       const value = [];
       const errors = [];
@@ -27630,11 +27458,16 @@ class SchemaDef {
         if (r.ok)
           value.push(r.value);
         else
-          for (const e of r.errors) {
-            errors.push({ ...e, field: "[" + i + "]" + (e.field ? "." + e.field : "") });
-          }
+          for (const e of r.errors)
+            errors.push(at(i, e));
       });
       return { value, errors };
+    };
+    const itemFailed = (errors, i, e) => {
+      if (!(e instanceof SchemaError))
+        throw e;
+      for (const issue of e.issues)
+        errors.push(at(i, issue));
     };
     const parseItems = (data) => {
       const value = [];
@@ -27643,11 +27476,7 @@ class SchemaDef {
         try {
           value.push(elem.parse(x));
         } catch (e) {
-          if (!(e instanceof SchemaError))
-            throw e;
-          for (const issue of e.issues) {
-            errors.push({ ...issue, field: "[" + i + "]" + (issue.field ? "." + issue.field : "") });
-          }
+          itemFailed(errors, i, e);
         }
       });
       return { value, errors };
@@ -27659,46 +27488,41 @@ class SchemaDef {
         try {
           value.push(await elem.parseAsync(data[i]));
         } catch (e) {
-          if (!(e instanceof SchemaError))
-            throw e;
-          for (const issue of e.issues) {
-            errors.push({ ...issue, field: "[" + i + "]" + (issue.field ? "." + issue.field : "") });
-          }
+          itemFailed(errors, i, e);
         }
       }
       return { value, errors };
     };
+    const requireArray = (data) => {
+      if (!Array.isArray(data))
+        throw new SchemaError([notArray(data)], elem.name, elem.kind);
+      return data;
+    };
+    const parsedList = ({ value, errors }) => {
+      if (errors.length)
+        throw new SchemaError(errors, elem.name, elem.kind);
+      return value;
+    };
+    const safeList = ({ value, errors }) => errors.length ? { ok: false, value: null, errors } : { ok: true, value, errors: null };
     return {
       parse(data) {
-        if (!Array.isArray(data))
-          throw new SchemaError([notArray(data)], elem.name, elem.kind);
-        const { value, errors } = parseItems(data);
-        if (errors.length)
-          throw new SchemaError(errors, elem.name, elem.kind);
-        return value;
+        return parsedList(parseItems(requireArray(data)));
       },
       safe(data) {
         if (!Array.isArray(data))
           return { ok: false, value: null, errors: [notArray(data)] };
-        const { value, errors } = collect(data.map((x) => elem.safe(x)));
-        return errors.length ? { ok: false, value: null, errors } : { ok: true, value, errors: null };
+        return safeList(collect(data.map((x) => elem.safe(x))));
       },
       ok(data) {
         return Array.isArray(data) && data.every((x) => elem.ok(x));
       },
       async parseAsync(data) {
-        if (!Array.isArray(data))
-          throw new SchemaError([notArray(data)], elem.name, elem.kind);
-        const { value, errors } = await parseItemsAsync(data);
-        if (errors.length)
-          throw new SchemaError(errors, elem.name, elem.kind);
-        return value;
+        return parsedList(await parseItemsAsync(requireArray(data)));
       },
       async safeAsync(data) {
         if (!Array.isArray(data))
           return { ok: false, value: null, errors: [notArray(data)] };
-        const { value, errors } = collect(await Promise.all(data.map((x) => elem.safeAsync(x))));
-        return errors.length ? { ok: false, value: null, errors } : { ok: true, value, errors: null };
+        return safeList(collect(await Promise.all(data.map((x) => elem.safeAsync(x)))));
       },
       async okAsync(data) {
         return Array.isArray(data) && (await Promise.all(data.map((x) => elem.okAsync(x)))).every(Boolean);
@@ -27709,72 +27533,43 @@ class SchemaDef {
     };
   }
   safe(data) {
-    if (this.kind === "mixin") {
-      return { ok: false, value: null, errors: [{ field: "", error: "mixin", message: "not instantiable" }] };
-    }
+    if (this.kind === "mixin")
+      return mixinVerdict();
     this._assertSyncValidatable("safe");
-    const r = this._runSync(data, { materialize: true, materializeNested: true, derived: "issue" });
-    if (r.ok)
-      return { ok: true, value: r.value, errors: null };
-    if (r.thrown) {
-      return { ok: false, value: null, errors: [{ field: r.derivedField || "", error: "derived", message: r.thrown?.message || String(r.thrown) }] };
-    }
-    return { ok: false, value: null, errors: r.errors };
+    return verdict(this._runSync(data, SAFE));
   }
   ok(data) {
     if (this.kind === "mixin")
       return false;
     this._assertSyncValidatable("ok");
-    return this._runSync(data, { materialize: false, materializeNested: false, derived: "issue" }).ok;
+    return this._runSync(data, OK).ok;
   }
   async parseAsync(data) {
-    if (this.kind === "mixin") {
-      throw new Error(":mixin schema '" + (this.name || "anon") + "' is not instantiable");
-    }
-    const r = await this._runAsync(data, { materialize: true, materializeNested: true, derived: "throw" });
-    if (r.ok)
-      return r.value;
-    if (r.thrown)
-      throw r.thrown;
-    const src = r.from || this;
-    throw new SchemaError(r.errors, src.name, src.kind);
+    if (this.kind === "mixin")
+      throw notInstantiable(this);
+    return parsed(this, await this._runAsync(data, PARSE));
   }
   async safeAsync(data) {
-    if (this.kind === "mixin") {
-      return { ok: false, value: null, errors: [{ field: "", error: "mixin", message: "not instantiable" }] };
-    }
-    const r = await this._runAsync(data, { materialize: true, materializeNested: true, derived: "issue" });
-    if (r.ok)
-      return { ok: true, value: r.value, errors: null };
-    if (r.thrown) {
-      return { ok: false, value: null, errors: [{ field: r.derivedField || "", error: "derived", message: r.thrown?.message || String(r.thrown) }] };
-    }
-    return { ok: false, value: null, errors: r.errors };
+    if (this.kind === "mixin")
+      return mixinVerdict();
+    return verdict(await this._runAsync(data, SAFE));
   }
   async okAsync(data) {
     if (this.kind === "mixin")
       return false;
-    return (await this._runAsync(data, { materialize: false, materializeNested: false, derived: "issue" })).ok;
+    return (await this._runAsync(data, OK)).ok;
   }
   pick(...keys) {
     return derive(this, (src) => {
-      const names = flatten(keys);
       const out = new Map;
-      for (const k of names) {
-        if (!src.has(k))
-          throw new Error("pick: unknown field '" + k + "' on " + (this.name || "schema"));
+      for (const k of knownFields(this, src, keys, "pick"))
         out.set(k, src.get(k));
-      }
       return out;
     });
   }
   omit(...keys) {
     return derive(this, (src) => {
-      const drop = new Set(flatten(keys));
-      for (const k of drop) {
-        if (!src.has(k))
-          throw new Error("omit: unknown field '" + k + "' on " + (this.name || "schema"));
-      }
+      const drop = new Set(knownFields(this, src, keys, "omit"));
       const out = new Map;
       for (const [k, v] of src)
         if (!drop.has(k))
@@ -27792,11 +27587,7 @@ class SchemaDef {
   }
   required(...keys) {
     return derive(this, (src) => {
-      const req = new Set(flatten(keys));
-      for (const k of req) {
-        if (!src.has(k))
-          throw new Error("required: unknown field '" + k + "' on " + (this.name || "schema"));
-      }
+      const req = new Set(knownFields(this, src, keys, "required"));
       const out = new Map;
       for (const [k, v] of src)
         out.set(k, { ...v, required: req.has(k) ? true : v.required });
@@ -27892,12 +27683,13 @@ function fieldJSONSchema(f, ctx) {
   }
   if (c && c.default !== undefined)
     s.default = c.default;
-  if (f.coerce) {
-    s.description = ((s.description ? s.description + " " : "") + "Coerced from wire data (" + (f.coercer ? "~:" + f.coercer : "~" + f.typeName) + ").").trim();
-  }
-  if (f.transform) {
-    s.description = ((s.description ? s.description + " " : "") + "Derived via transform; the raw input may use different keys.").trim();
-  }
+  const note = (text) => {
+    s.description = (s.description ? s.description + " " : "") + text;
+  };
+  if (f.coerce)
+    note("Coerced from wire data (" + (f.coercer ? "~:" + f.coercer : "~" + f.typeName) + ").");
+  if (f.transform)
+    note("Derived via transform; the raw input may use different keys.");
   return s;
 }
 function jSONSchemaRef(def, ctx) {
@@ -27941,16 +27733,13 @@ function jSONSchemaBody(def, ctx) {
   }
   return out;
 }
-function flatten(keys) {
-  const out = [];
-  for (const k of keys) {
-    if (Array.isArray(k))
-      for (const kk of k)
-        out.push(kk);
-    else
-      out.push(k);
+function knownFields(def, src, keys, op) {
+  const names = keys.flat();
+  for (const k of names) {
+    if (!src.has(k))
+      throw new Error(op + ": unknown field '" + k + "' on " + (def.name || "schema"));
   }
-  return out;
+  return names;
 }
 function derive(source, transform) {
   if (source.kind === "union") {
@@ -27960,29 +27749,9 @@ function derive(source, transform) {
     throw new Error("schema algebra is not supported on :enum — an enum has no field set");
   }
   const src = source.kind === "model" ? persistence.projectableFields(source) : source._normalize().fields;
-  const derivedFields = transform(src);
   const entries = [];
-  for (const [, f] of derivedFields) {
-    const mods = [];
-    if (f.required)
-      mods.push("!");
-    if (f.optional && !f.required)
-      mods.push("?");
-    entries.push({
-      tag: "field",
-      name: f.name,
-      modifiers: mods,
-      unique: f.unique === true,
-      primary: f.primary === true,
-      attrs: f.attrs || null,
-      typeName: f.typeName,
-      array: f.array,
-      literals: f.literals || null,
-      coerce: f.coerce === true,
-      coercer: f.coercer || null,
-      constraints: f.constraints,
-      transform: f.transform || null
-    });
+  for (const [, f] of transform(src)) {
+    entries.push({ ...f, tag: "field", modifiers: f.required ? ["!"] : f.optional ? ["?"] : [] });
   }
   const name = (source.name || "Schema") + "Derived";
   const derived = new SchemaDef({ kind: "shape", name, entries });
@@ -27996,15 +27765,13 @@ function expandMixins(host, fields, directives, ctx) {
     const target = d.args[0].target;
     if (!target)
       continue;
-    if (ctx.stack.includes(target)) {
-      throw new SchemaError([{ field: "", error: "mixin-cycle", message: "mixin cycle: " + ctx.stack.concat(target).join(" -> ") }], host.name, host.kind);
-    }
+    if (ctx.stack.includes(target))
+      host._reject("", "mixin-cycle", "mixin cycle: " + ctx.stack.concat(target).join(" -> "));
     if (ctx.seen.has(target))
       continue;
     const mx = SchemaRegistry.getKind(target, "mixin");
-    if (!mx) {
-      throw new SchemaError([{ field: "", error: "mixin-missing", message: "unknown mixin: " + target }], host.name, host.kind);
-    }
+    if (!mx)
+      host._reject("", "mixin-missing", "unknown mixin: " + target);
     ctx.seen.add(target);
     ctx.stack.push(target);
     const childDirectives = mx._desc.entries.filter((e) => e.tag === "directive" && e.name === "mixin").map((e) => ({ name: e.name, args: e.args || [] }));
@@ -28012,30 +27779,16 @@ function expandMixins(host, fields, directives, ctx) {
     for (const e of mx._desc.entries) {
       if (e.tag !== "field")
         continue;
-      if (fields.has(e.name)) {
-        throw new SchemaError([{ field: e.name, error: "mixin-collision", message: e.name + " from mixin " + target + " collides with existing field" }], host.name, host.kind);
+      const from = e.name + " from mixin " + target;
+      if (fields.has(e.name))
+        host._reject(e.name, "mixin-collision", from + " collides with existing field");
+      if (e.primary === true) {
+        host._reject(e.name, "mixin-primary", from + " carries inline '@primary' — a mixin cannot declare the primary key; declare it on the :model");
       }
       if (host.kind !== "model" && (e.unique === true || e.attrs)) {
-        throw new SchemaError([{
-          field: e.name,
-          error: "mixin-persistence",
-          message: e.name + " from mixin " + target + " carries persistence metadata (@unique/attrs) — :model-only; a :" + host.kind + " cannot include it"
-        }], host.name, host.kind);
+        host._reject(e.name, "mixin-persistence", from + " carries persistence metadata (@unique/attrs) — :model-only; a :" + host.kind + " cannot include it");
       }
-      fields.set(e.name, {
-        name: e.name,
-        required: e.modifiers.includes("!"),
-        optional: e.modifiers.includes("?"),
-        unique: e.unique === true,
-        attrs: e.attrs || null,
-        typeName: e.typeName,
-        literals: e.literals || null,
-        array: e.array === true,
-        coerce: e.coerce === true,
-        coercer: e.coercer || null,
-        constraints: e.constraints || null,
-        transform: e.transform || null
-      });
+      fields.set(e.name, fieldRecord(e));
     }
     ctx.stack.pop();
   }
@@ -28757,15 +28510,13 @@ function __setErrorHandler(handler) {
   return prev;
 }
 function __handleError(error) {
-  if (__errorHandler) {
-    try {
-      __errorHandler(error);
-    } catch (handlerError) {
-      console.error("Error in error handler:", handlerError);
-      console.error("Original error:", error);
-    }
-  } else {
+  if (!__errorHandler)
     throw error;
+  try {
+    __errorHandler(error);
+  } catch (handlerError) {
+    console.error("Error in error handler:", handlerError);
+    console.error("Original error:", error);
   }
 }
 function __catchErrors(fn) {
@@ -28800,6 +28551,10 @@ function __hmrSameNames(a, b) {
       return false;
   return true;
 }
+function __hmrIdOf(ctor) {
+  const id = ctor?.__hmrId;
+  return typeof id === "string" && id ? id : null;
+}
 function __hmrLookup(id) {
   return __hmrRegistry.get(id);
 }
@@ -28807,8 +28562,8 @@ function __hmrEntries() {
   return [...__hmrRegistry.entries()];
 }
 function __hmrRegisterDefinition(ctor) {
-  const id = ctor?.__hmrId;
-  if (typeof id !== "string" || !id)
+  const id = __hmrIdOf(ctor);
+  if (id === null)
     return;
   let entry = __hmrRegistry.get(id);
   if (!entry) {
@@ -28820,20 +28575,10 @@ function __hmrRegisterDefinition(ctor) {
   return entry;
 }
 function __hmrRegisterInstance(instance) {
-  const id = instance?.constructor?.__hmrId;
-  if (typeof id !== "string" || !id)
-    return;
-  const entry = __hmrRegisterDefinition(instance.constructor);
-  entry.instances.add(instance);
+  __hmrRegisterDefinition(instance?.constructor)?.instances.add(instance);
 }
 function __hmrUnregisterInstance(instance) {
-  const id = instance?.constructor?.__hmrId;
-  if (typeof id !== "string" || !id)
-    return;
-  const entry = __hmrRegistry.get(id);
-  if (!entry)
-    return;
-  entry.instances.delete(instance);
+  __hmrRegistry.get(__hmrIdOf(instance?.constructor))?.instances.delete(instance);
 }
 function __hmrClassify(oldCtor, newCtor) {
   const a = oldCtor?.__hmrSig;
@@ -29002,10 +28747,7 @@ function __hmrRestoreUi(snap) {
   } catch {}
 }
 function __hmrSwapDefinition(instance, NewCtor) {
-  const oldId = instance.constructor?.__hmrId;
-  if (typeof oldId === "string" && oldId) {
-    __hmrRegistry.get(oldId)?.instances.delete(instance);
-  }
+  __hmrUnregisterInstance(instance);
   instance._hmrResetPending = __hmrInitDiff(instance.constructor?.__hmrSig, NewCtor.__hmrSig);
   Object.setPrototypeOf(instance, NewCtor.prototype);
   Object.defineProperty(instance, "constructor", {
@@ -29013,8 +28755,7 @@ function __hmrSwapDefinition(instance, NewCtor) {
     writable: true,
     configurable: true
   });
-  __hmrRegisterDefinition(NewCtor);
-  __hmrRegistry.get(NewCtor.__hmrId)?.instances.add(instance);
+  __hmrRegisterDefinition(NewCtor)?.instances.add(instance);
 }
 function __hmrPatch(instance, NewCtor) {
   if (!instance || !NewCtor) {
@@ -29240,24 +28981,6 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
       seen.add(k);
     }
   }
-  if (oldLen === 0) {
-    if (newLen > 0) {
-      const frag = document.createDocumentFragment();
-      for (let i = 0;i < newLen; i++) {
-        const block = factory(ctx, items[i], i, ...outer);
-        block.c();
-        block.m(frag, null);
-        if (!block._s)
-          block.p(ctx, items[i], i, ...outer);
-        newBlocks[i] = block;
-      }
-      parent.insertBefore(frag, anchor);
-    }
-    state.keys = hasKeyFn ? newKeys : items.slice();
-    state.items = items.slice();
-    state.blocks = newBlocks;
-    return;
-  }
   let start = 0;
   const minLen = oldLen < newLen ? oldLen : newLen;
   while (start < minLen && oldKeys[start] === newKeys[start]) {
@@ -29424,6 +29147,25 @@ function __setChildFailureReporter(reporter) {
 function __reportChildFailure(name, error) {
   __childFailureReporter(name, error);
 }
+function __report(label, error) {
+  console.error(`[Rip] ${label} error:`, error);
+}
+function __inScope(component, fn) {
+  const prevC = __pushComponent(component);
+  const prevO = __pushOwner(component._frame);
+  try {
+    return fn();
+  } finally {
+    __popOwner(prevO);
+    __popComponent(prevC);
+  }
+}
+function __nameOf(ctor) {
+  return ctor.name || "component";
+}
+function __unknownProp(ctor, what, name) {
+  return new Error(`${__nameOf(ctor)}: ${what} '${name}' — declared props are [${(ctor.__props ?? []).join(", ")}]`);
+}
 function __mountChild(self, name, make, kids, host, own, project) {
   const prev = host === undefined ? __pushComponent(self) : host._beginProjection(self);
   try {
@@ -29474,15 +29216,10 @@ function __handleComponentError(error, component) {
     visited.add(current);
     const hook = Object.getPrototypeOf(current)?.onError;
     if (typeof hook === "function") {
-      const prevC = __pushComponent(current);
-      const prevO = __pushOwner(current._frame);
       try {
-        hook.call(current, failure, component);
+        __inScope(current, () => hook.call(current, failure, component));
         return;
-      } catch (_) {} finally {
-        __popOwner(prevO);
-        __popComponent(prevC);
-      }
+      } catch (_) {}
     }
     current = current._parent;
   }
@@ -29494,17 +29231,17 @@ function __checkDeclaredProps(ctor, instance) {
     return;
   const declared = ctor.__props ?? [];
   if (!Array.isArray(declared)) {
-    throw new Error(`${ctor.name || "component"}: static __props must be an array of declared prop names`);
+    throw new Error(`${__nameOf(ctor)}: static __props must be an array of declared prop names`);
   }
   for (const name of declared) {
     if (typeof name !== "string" || name.length === 0) {
-      throw new Error(`${ctor.name || "component"}: static __props entries must be non-empty strings`);
+      throw new Error(`${__nameOf(ctor)}: static __props entries must be non-empty strings`);
     }
     if (name.startsWith("_")) {
-      throw new Error(`${ctor.name || "component"}: declared prop '${name}' collides with component internals — ` + "underscore-prefixed names are reserved for the runtime");
+      throw new Error(`${__nameOf(ctor)}: declared prop '${name}' collides with component internals — ` + "underscore-prefixed names are reserved for the runtime");
     }
     if (name in instance) {
-      throw new Error(`${ctor.name || "component"}: declared prop '${name}' collides with a component member ` + `(a method or lifecycle slot already answers '${name}')`);
+      throw new Error(`${__nameOf(ctor)}: declared prop '${name}' collides with a component member ` + `(a method or lifecycle slot already answers '${name}')`);
     }
   }
   __validatedProps.add(ctor);
@@ -29620,7 +29357,7 @@ function __splitProps(ctor, props) {
       const bound = key.slice(7, -2);
       if (declared.includes(bound))
         continue;
-      throw new Error(`${ctor.name || "component"}: cannot bind unknown prop '${bound}' — declared ` + `props are [${declared.join(", ")}]`);
+      throw __unknownProp(ctor, "cannot bind unknown prop", bound);
     }
     if (declared.includes(key))
       continue;
@@ -29628,7 +29365,7 @@ function __splitProps(ctor, props) {
       (rest ??= {})[__restKey(key)] = props[key];
       continue;
     }
-    throw new Error(`${ctor.name || "component"}: unknown prop '${key}' — declared props are ` + `[${declared.join(", ")}]`);
+    throw __unknownProp(ctor, "unknown prop", key);
   }
   return rest;
 }
@@ -29639,7 +29376,7 @@ function __asChildOf(ctor, rest) {
   if (value === true)
     return true;
   const shape = typeof value === "object" && typeof value.read === "function" ? "a reactive value" : `${typeof value} ${String(value)}`;
-  throw new Error(`${ctor.name || "component"}: asChild takes true or nothing, fixed at construction — got ${shape}`);
+  throw new Error(`${__nameOf(ctor)}: asChild takes true or nothing, fixed at construction — got ${shape}`);
 }
 function __projected(children) {
   return children != null && typeof children === "object" && typeof children.read === "function" ? children.value : children;
@@ -29655,6 +29392,12 @@ function __describeProjection(node) {
     return `a fragment of ${node.childNodes.length} nodes`;
   return typeof node === "object" ? "an object that is not a node" : `${typeof node} ${String(node)}`;
 }
+var __MOUNT_REFUSALS = {
+  mounting: "an instance whose mount is already in progress",
+  mounted: "an already-mounted instance — construct a new instance for another target",
+  failed: "a failed instance — its mount rolled back; construct a new instance",
+  unmounted: "an unmounted instance — its effects were disposed on unmount; construct a new instance"
+};
 
 class __Component {
   _bound(name) {
@@ -29755,7 +29498,7 @@ class __Component {
     const child = __projected(this.children);
     if (child != null && child.nodeType === 1)
       return child;
-    throw new Error(`${this.constructor.name || "component"}: asChild renders the projected element as the host, so the body must ` + `be exactly one element — got ${__describeProjection(child)}`);
+    throw new Error(`${__nameOf(this.constructor)}: asChild renders the projected element as the host, so the body must ` + `be exactly one element — got ${__describeProjection(child)}`);
   }
   _rehost() {
     const prev = this._inheritedEl;
@@ -29782,14 +29525,14 @@ class __Component {
         this._setRestProp(name, value);
         return;
       }
-      throw new Error(`${this.constructor.name || "component"}: cannot update unknown prop '${name}' — declared ` + `props are [${declared.join(", ")}]`);
+      throw __unknownProp(this.constructor, "cannot update unknown prop", name);
     }
     const member = this[name];
     if (member && typeof member === "object" && "value" in member) {
       member.value = value;
       return;
     }
-    throw new Error(`${this.constructor.name || "component"}: prop '${name}' is non-reactive — parent updates ` + `cannot reach it (declare it with ':=' to receive updates)`);
+    throw new Error(`${__nameOf(this.constructor)}: prop '${name}' is non-reactive — parent updates ` + `cannot reach it (declare it with ':=' to receive updates)`);
   }
   _setRestProp(key, value) {
     if (key.startsWith("__bind_"))
@@ -29797,7 +29540,7 @@ class __Component {
     if (this._state === "failed" || this._state === "unmounted")
       return;
     if (key === "asChild") {
-      throw new Error(`${this.constructor.name || "component"}: asChild is fixed at construction and takes no update`);
+      throw new Error(`${__nameOf(this.constructor)}: asChild is fixed at construction and takes no update`);
     }
     key = __restKey(key);
     this._rest || (this._rest = {});
@@ -29827,7 +29570,7 @@ class __Component {
       return own;
     if (own == null)
       return rest;
-    const name = this.constructor.name || "component";
+    const name = __nameOf(this.constructor);
     if (typeof own !== "object" || typeof rest !== "object") {
       throw new Error(`${name}: style merges by key, and a string style has none — the host line's style and the caller's must both be objects`);
     }
@@ -29916,17 +29659,7 @@ class __Component {
       this._state = "mounting";
       return;
     }
-    const name = this.constructor.name || "component";
-    if (this._state === "mounting") {
-      throw new Error(`${name}: cannot mount an instance whose mount is already in progress`);
-    }
-    if (this._state === "mounted") {
-      throw new Error(`${name}: cannot mount an already-mounted instance — construct a new instance for another target`);
-    }
-    if (this._state === "failed") {
-      throw new Error(`${name}: cannot mount a failed instance — its mount rolled back; construct a new instance`);
-    }
-    throw new Error(`${name}: cannot mount an unmounted instance — its effects were disposed on unmount; construct a new instance`);
+    throw new Error(`${__nameOf(this.constructor)}: cannot mount ${__MOUNT_REFUSALS[this._state] ?? __MOUNT_REFUSALS.unmounted}`);
   }
   _mountCreate() {
     this._beginMount();
@@ -29937,21 +29670,16 @@ class __Component {
     }
     const prevC = __pushComponent(this);
     const prevO = __pushOwner(this._frame);
-    let failure = null;
-    let failed = false;
     try {
       this._root = this._create();
     } catch (error) {
-      failure = error;
-      failed = true;
-    } finally {
       __popOwner(prevO);
       __popComponent(prevC);
-    }
-    if (failed) {
-      this._failMount(failure);
+      this._failMount(error);
       return false;
     }
+    __popOwner(prevO);
+    __popComponent(prevC);
     return true;
   }
   _mountSetup(failurePlaceholder = null) {
@@ -29959,8 +29687,6 @@ class __Component {
       return this._nodes?.[0] ?? this._root;
     const prevC = __pushComponent(this);
     const prevO = __pushOwner(this._frame);
-    let failure = null;
-    let failed = false;
     try {
       if (failurePlaceholder) {
         const first = this._nodes?.[0] ?? this._root;
@@ -29975,31 +29701,28 @@ class __Component {
         this.mounted();
       this._state = "mounted";
       __detach(failurePlaceholder);
-      this._hmrDrainOrphans((label, error) => console.error(`[Rip] ${label} error:`, error));
+      this._hmrDrainOrphans();
     } catch (error) {
-      failure = error;
-      failed = true;
-    } finally {
       __popOwner(prevO);
       __popComponent(prevC);
-    }
-    if (failed) {
-      this._failMount(failure);
+      this._failMount(error);
       return failurePlaceholder;
     }
+    __popOwner(prevO);
+    __popComponent(prevC);
     return this._nodes?.[0] ?? this._root;
   }
   _failMount(error) {
     this._teardown({ state: "failed", hooks: false, removeDOM: true });
     __handleComponentError(error, this);
   }
-  _dispose(report, unmountChild) {
+  _dispose(unmountChild) {
     if (this._children) {
       for (const child of this._children) {
         try {
           unmountChild(child);
         } catch (e) {
-          report("child teardown", e);
+          __report("child teardown", e);
         }
       }
       this._children = null;
@@ -30007,29 +29730,25 @@ class __Component {
     try {
       this._frame?.dispose();
     } catch (e) {
-      report("owner disposal", e);
+      __report("owner disposal", e);
     }
     if (this._restWriters) {
       for (const writer of Object.values(this._restWriters)) {
         try {
           writer();
         } catch (e) {
-          report("rest writer cleanup", e);
+          __report("rest writer cleanup", e);
         }
       }
-      this._restWriters = null;
     }
-    if (this._restHandlers) {
-      if (this._inheritedEl) {
-        for (const [key, handler] of Object.entries(this._restHandlers)) {
-          try {
-            this._inheritedEl.removeEventListener(key.slice(1).split(".")[0], handler);
-          } catch (e) {
-            report("rest handler cleanup", e);
-          }
+    if (this._restHandlers && this._inheritedEl) {
+      for (const [key, handler] of Object.entries(this._restHandlers)) {
+        try {
+          this._inheritedEl.removeEventListener(key.slice(1).split(".")[0], handler);
+        } catch (e) {
+          __report("rest handler cleanup", e);
         }
       }
-      this._restHandlers = null;
     }
     if (this._refCleanups) {
       const cleanups = this._refCleanups;
@@ -30040,12 +29759,12 @@ class __Component {
             try {
               c();
             } catch (e) {
-              report("ref cleanup", e);
+              __report("ref cleanup", e);
             }
           }
         });
       } catch (e) {
-        report("ref cleanup batch flush", e);
+        __report("ref cleanup batch flush", e);
       }
     }
     this._children = null;
@@ -30053,21 +29772,21 @@ class __Component {
     this._restWriters = null;
     this._restHandlers = null;
   }
-  _detachDOM(report, removeDOM) {
+  _detachDOM(removeDOM) {
     if (removeDOM) {
       if (this._nodes) {
         for (const n of this._nodes) {
           try {
             __detach(n);
           } catch (e) {
-            report("DOM detach", e);
+            __report("DOM detach", e);
           }
         }
       } else {
         try {
           __detach(this._root);
         } catch (e) {
-          report("DOM detach", e);
+          __report("DOM detach", e);
         }
       }
     }
@@ -30086,17 +29805,16 @@ class __Component {
     if (this.constructor.__hmrId)
       __hmrUnregisterInstance(this);
     this._state = state;
-    const report = (label, error) => console.error(`[Rip] ${label} error:`, error);
-    this._hmrDrainOrphans(report);
+    this._hmrDrainOrphans();
     if (hooks) {
       try {
         if (this.beforeUnmount)
           this.beforeUnmount();
       } catch (e) {
-        report("beforeUnmount", e);
+        __report("beforeUnmount", e);
       }
     }
-    this._dispose(report, (child) => {
+    this._dispose((child) => {
       if (hooks)
         child.unmount({ removeDOM });
       else
@@ -30111,54 +29829,48 @@ class __Component {
         if (this.unmounted)
           this.unmounted();
       } catch (e) {
-        report("unmounted", e);
+        __report("unmounted", e);
       }
     }
-    this._detachDOM(report, removeDOM);
+    this._detachDOM(removeDOM);
     this._target = null;
   }
   _hmrRelease(removeDOM = true) {
     __untracked(() => this._hmrReleaseUntracked(removeDOM));
   }
   _hmrReleaseUntracked(removeDOM) {
-    const report = (label, error) => console.error(`[Rip] ${label} error:`, error);
     try {
       if (this.beforeUnmount)
         this.beforeUnmount();
     } catch (e) {
-      report("beforeUnmount", e);
+      __report("beforeUnmount", e);
     }
     this._hmrOrphans = [];
     this._hmrReleasing = true;
     try {
-      this._dispose(report, (child) => child.unmount({ removeDOM: true }));
+      this._dispose((child) => child.unmount({ removeDOM: true }));
     } finally {
       this._hmrReleasing = false;
     }
-    this._detachDOM(report, removeDOM);
+    this._detachDOM(removeDOM);
     this._frame = __ownerFrame({ nested: false });
     this._state = "new";
   }
   _hmrRebind() {
-    const report = (label, error) => console.error(`[Rip] ${label} error:`, error);
     this._hmrReset = [];
-    const prevC = __pushComponent(this);
-    const prevO = __pushOwner(this._frame);
     try {
-      if (typeof this._hmrRefreshComputeds === "function")
-        this._hmrRefreshComputeds();
-      this._hmrApplyResets();
-      if (typeof this._hmrBindEffects === "function")
-        this._hmrBindEffects();
+      __inScope(this, () => {
+        if (typeof this._hmrRefreshComputeds === "function")
+          this._hmrRefreshComputeds();
+        this._hmrApplyResets();
+        if (typeof this._hmrBindEffects === "function")
+          this._hmrBindEffects();
+      });
     } catch (e) {
-      __popOwner(prevO);
-      __popComponent(prevC);
-      report("hmr rebind", e);
+      __report("hmr rebind", e);
       this._failMount(e);
       return false;
     }
-    __popOwner(prevO);
-    __popComponent(prevC);
     return true;
   }
   _hmrApplyResets() {
@@ -30179,7 +29891,7 @@ class __Component {
           continue;
         const value = thunk.call(this);
         if (value != null && typeof value === "object" && typeof value.read === "function") {
-          throw new Error(`${this.constructor.name || "component"}: the initializer of '${name}' yields a reactive container, which cannot replace the living slot`);
+          throw new Error(`${__nameOf(this.constructor)}: the initializer of '${name}' yields a reactive container, which cannot replace the living slot`);
         }
         slot.value = value;
         this._hmrReset.push(name);
@@ -30210,7 +29922,7 @@ class __Component {
       this._asChild = __asChildOf(this.constructor, this._rest);
     }
   }
-  _hmrDrainOrphans(report) {
+  _hmrDrainOrphans() {
     const orphans = this._hmrOrphans;
     if (!orphans)
       return;
@@ -30219,14 +29931,13 @@ class __Component {
       try {
         orphan.unmount({ removeDOM: true });
       } catch (e) {
-        report("orphan teardown", e);
+        __report("orphan teardown", e);
       }
     }
   }
   _hmrRerender() {
-    const name = this.constructor.name || "component";
     if (this._state !== "mounted") {
-      throw new Error(`${name}: _hmrRerender requires a mounted instance`);
+      throw new Error(`${__nameOf(this.constructor)}: _hmrRerender requires a mounted instance`);
     }
     const target = this._target;
     const nodes = this._nodes;
@@ -30239,7 +29950,7 @@ class __Component {
       return this;
     if (typeof this._create !== "function") {
       this._state = "mounted";
-      this._hmrDrainOrphans((label, error) => console.error(`[Rip] ${label} error:`, error));
+      this._hmrDrainOrphans();
       return this;
     }
     if (!this._mountCreate())
@@ -30298,7 +30009,7 @@ class __Component {
       return;
     }
     if (this._state === "mounting") {
-      throw new Error(`${this.constructor.name || "component"}: cannot unmount while mounting`);
+      throw new Error(`${__nameOf(this.constructor)}: cannot unmount while mounting`);
     }
     this._teardown({ state: "unmounted", hooks: this._state === "mounted", removeDOM });
   }
@@ -30314,7 +30025,7 @@ function __hostOf(inst, event) {
     if (cur._inheritedEl)
       return cur._inheritedEl;
   }
-  const name = inst.constructor.name || "component";
+  const name = __nameOf(inst.constructor);
   const cap = event.charAt(0).toUpperCase() + event.slice(1);
   throw new Error(`${name}: @${event}: has no element to listen on — ${name} extends no tag. ` + `A child notifies its parent through a callback prop: declare \`@on${cap}?: () => void\` and call \`on${cap}?()\``);
 }
@@ -34883,7 +34594,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "9351e2c99e58ddc0";
+var compilerBuild = () => "2c6e26f0ec082194";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -78,10 +78,10 @@ export const COMPONENT_CLASS = '{ '
   + '_applyRestToInheritedEl(): void; _mergeRestStyle<S extends __RipCSSProperties | string | null | undefined>(own: S): S | (this extends { rest?: { value: { style?: infer T } } } ? NonNullable<T> : never); '
   + '_applyInheritedProp(host: unknown, key: string, value: unknown): void; _applyPlainInheritedProp(host: unknown, key: string, value: unknown): void; '
   + '_beginMount(): void; _mountCreate(): boolean; _mountSetup(failurePlaceholder?: unknown): unknown; _failMount(error: unknown): void; '
-  + '_dispose(report: unknown, unmountChild: unknown): void; _detachDOM(report: unknown, removeDOM: unknown): void; '
+  + '_dispose(unmountChild: unknown): void; _detachDOM(removeDOM: unknown): void; '
   + '_teardown(options: __RipTeardown): void; _teardownUntracked(options: __RipTeardown): void; '
   + '_hmrRelease(removeDOM?: boolean): void; _hmrReleaseUntracked(removeDOM: boolean): void; _hmrRebind(): boolean; '
-  + '_hmrApplyResets(): void; _hmrApplyProps(props: Record<string, unknown>): void; _hmrDrainOrphans(report: unknown): void; _hmrRerender(): this'
+  + '_hmrApplyResets(): void; _hmrApplyProps(props: Record<string, unknown>): void; _hmrDrainOrphans(): void; _hmrRerender(): this'
   + ' }';
 
 // src/runtime/schema.js — the registry, the definition class, and the
@@ -112,7 +112,9 @@ const SCHEMA_DEF_CLASS = '{ '
   + '_validateFields(data: unknown, collect: unknown, skip: unknown, opts: unknown): unknown; _applyDefaults(data: unknown): unknown; _applyTransforms(raw: unknown, working: unknown): unknown[]; '
   + '_applyCoercions(working: unknown, failed: unknown): unknown[]; _orderFieldErrors(...groups: unknown[]): unknown[]; _validateEnum(data: unknown, collect: unknown): unknown; _materializeEnum(data: unknown): unknown; '
   + '_runSync(data: unknown, opts: unknown): unknown; _runAsync(data: unknown, opts: unknown): Promise<unknown>; _validateFieldsAsync(working: unknown, failed: unknown, opts: unknown): Promise<unknown[]>; '
-  + '_runExistingSync(data: unknown, opts: unknown): unknown; _runExistingAsync(data: unknown, opts: unknown): Promise<unknown>; _finishExistingValue(original: unknown, working: unknown, opts: unknown): unknown'
+  + '_runExistingSync(data: unknown, opts: unknown): unknown; _runExistingAsync(data: unknown, opts: unknown): Promise<unknown>; '
+  + '_reject(field: string, error: string, message: string): void; _prepare(raw: unknown, working: Record<string, unknown>, failed: Set<string>): unknown[]; '
+  + '_finish(working: unknown, original: unknown, opts: unknown): unknown'
   + ' }';
 
 export const RUNTIME_EXPORT_TYPES = {
