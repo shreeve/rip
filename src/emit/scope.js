@@ -64,24 +64,17 @@ export class ScopeMethods {
     return out;
   }
 
-  // Whole statements that ERASE: `type`/`interface` declarations
-  // (["type-decl", text]), bare typed forward declarations (the
-  // typed-var wrapper in statement position), and bodiless typed-def
-  // OVERLOAD signatures (["def-sig", {}, name, params, type] — read
-  // only by declaration emission) compile to NOTHING. Every statement
-  // list filters them before emission; each filtered statement
-  // records zero-width cover rows so its source span still resolves
-  // through bestAtSource.
-  static stripErased(list) {
-    return list.filter((s) => !isErasedStmt(s));
-  }
-
-  // The emission-path filter: live statements come back, erased ones
-  // record their rows at the current output position. An overload
-  // signature is COHERENT only when a def of the same name follows it
-  // in the same statement list — a sig with no implementation would
-  // ship a phantom declaration (its erasure leaves nothing to back
-  // it), so it rejects here instead.
+  // Whole statements that ERASE — `type`/`interface` declarations
+  // (["type-decl", text]), bare typed forward declarations (the typed-var
+  // wrapper in statement position), and bodiless typed-def OVERLOAD
+  // signatures (["def-sig", {}, name, params, type] — read only by
+  // declaration emission) — compile to NOTHING. The emission-path filter:
+  // live statements come back, and each erased one records zero-width
+  // cover rows at the current output position, so its source span still
+  // resolves through bestAtSource. An overload signature is COHERENT only
+  // when a def of the same name follows it in the same statement list — a
+  // sig with no implementation would ship a phantom declaration (its
+  // erasure leaves nothing to back it), so it rejects here instead.
   //
   // TS-face side channel: a def-sig registers on its implementing def
   // (pendingSigs — the def's emission prints the overload rows

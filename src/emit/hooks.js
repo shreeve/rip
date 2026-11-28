@@ -444,4 +444,104 @@ export class FaceHooks {
   tsInitTarget(m) {
     this.emitMemberName(m.node, m.name);
   }
+
+  // A narrowed block's guard assertions, emitted as their own line.
+  tsNarrowGuardLine() {}
+
+  // A parameter's echoed `: T`, emitted when there is one.
+  tsEchoType() {}
+
+  // A block factory's minted context alias and param types, or null.
+  tsFactoryTypes() {
+    return null;
+  }
+
+  // A loop block's iterable thunk, emitted.
+  tsIterThunk() {}
+
+  // A ref's typed write channel (`{ tag, svg }`), armed; or null.
+  tsRefTarget() {
+    return null;
+  }
+
+  // A ref's cell write: the cell (`cell`), then its `.value = el`.
+  tsRefWrite(typed, site, elVar, cell) {
+    cell();
+    this.b.emit(`.value = ${elVar}`);
+  }
+
+  // A bare attribute word's records (`at` its source span, or null).
+  tsNoteBareAttr() {}
+
+  // A child component use, recorded at its constructor reference's span
+  // (`use.span` keeps it for the casts).
+  tsNoteComponentUse() {}
+
+  // A child thunk's narrowing assertions, opened; returns whether any.
+  tsNarrowedThunk() {
+    return false;
+  }
+
+  // A child prop key's records (`start` its generated start).
+  tsNotePropKey() {}
+
+  // A boolean-shorthand prop with a face span, emitted; returns whether
+  // it was one.
+  tsShorthandProp() {
+    return false;
+  }
+
+  // A child listener's typed pieces (`known` event type, `receiver`), or
+  // null.
+  tsChildListener() {
+    return null;
+  }
+
+  // A listener's head through its parameter, `<receiver>.addEventListener('<event>', (<ev>`.
+  tsListenerHead(receiver, keyNode, event, ev) {
+    this.b.emit(`${receiver}.addEventListener('${event}', (${ev}`);
+  }
+
+  // A child prop whose href route-checks, as its props entry; or null.
+  tsRoutedProp() {
+    return null;
+  }
+
+  // Does an href value route-check? Arms the helper when it does.
+  tsRouteWrap() {
+    return false;
+  }
+
+  // An attribute object's directives, moved onto its first pair's line.
+  tsRehomeAttrDirectives() {}
+
+  // An element event key's record.
+  tsNoteEventKey() {}
+
+  // A member-name handler (`fn`), emitted; the override casts it to the
+  // event's function type.
+  tsCastMemberHandler(known, site, fn) {
+    fn();
+  }
+
+  // A merged `class:` key's span, kept for the element's clsx records.
+  tsNoteMergedClassKey() {}
+
+  // An attribute key's ruled hover type, recorded; with `el`, also the
+  // name a surfaced tag rejects.
+  tsNoteAttrType() {}
+
+  // A `satisfies` clause, emitted at its relation site.
+  tsSatisfies() {}
+
+  // A style write's scratch annotation, emitted.
+  tsStyleValueType() {}
+
+  // An attribute key's ruled hover record; returns whether it was made.
+  tsNoteAttrKey() {
+    return false;
+  }
+
+  // A nullable attribute's scratch annotation, emitted.
+  tsAttrValueType() {}
 }

@@ -18,18 +18,19 @@
 import { behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
 import { TypeTextError, tidyType, renderTypeDecl, renderParams, optionalReader, jsArityOptional } from '../ts/types.js';
-import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS } from '../dom.js';
+import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute } from '../dom.js';
 import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag } from '../ts/dom-types.js';
 import { buildSchemaTypeStory, isModuleShaped, SchemaTypeError } from '../ts/schema.js';
 import { RUNTIME_TYPES, faceRuntimeType, faceClassDecls } from '../ts/runtime-types.js';
 import { restAliasName, restOfComponentText, restViewOfComponentText, memberDeclareSegments, isDeclarableMember, ambientClassDeclares, OFFERS, offersRecordText, HOST, hostTypeText, propsTypeSegments, propsParamOptional, instanceTypeLines, restContainerType, runtimeApiDeclares, selfArgsOf, anyArgsOf, restPassthroughText, routeArgType, declaresContainer, componentCtorSegments, componentCtorMembers, componentTypeInfo, containerType, gateProjection, hookParamTypes, MINTED, plainBehaviorValued, propsTypeText, publicProps, readonlyCastType, stateBehaviorValued, syntacticLiteralType } from '../ts/components.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { PATTERN_LITERALS, typeIdentifierTokens } from './helpers.js';
-import { atParamField, chainLeaves, childStart, ctorAtFields, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, thisField } from './tree.js';
+import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField } from './tree.js';
 import { Emitter } from './core.js';
 import { referencesNames } from './walks.js';
 import { bareSpecifier } from './runtimes.js';
 import { SCHEMA_BODY_KINDS, schemaBodyReference } from './schema.js';
+import { bindTarget, unquoteKey } from './render.js';
 
 // A plain quoted string literal: the only argument a checked ask accepts.
 const isQuotedLiteral = (x) => {
@@ -1747,7 +1748,7 @@ export class TsEmitter extends Emitter {
       // arms; its node shape is told apart before the tag test because
       // `switch` is also an SVG tag (the render walk's own dispatch
       // order).
-      const tag = x[0] === 'switch' && x.length === 5 ? null : Emitter.templateHeadTag(x);
+      const tag = x[0] === 'switch' && x.length === 5 ? null : TsEmitter.templateHeadTag(x);
       // `object` is BOTH the object-literal node head and an HTML tag.
       // Direct `:` pairs, shorthand ones included, mark the LITERAL (an
       // element's pairs arrive wrapped in their own object child), and a literal is
@@ -2722,7 +2723,7 @@ export class TsEmitter extends Emitter {
   // A cast or `satisfies` prints its own group on the TS face, which is
   // the seal a constructed spine needs.
   tsSealsItself(ctor) {
-    return this.isPostfixType(ctor);
+    return Emitter.isPostfixTypeIn(this.stores, ctor);
   }
 
   tsOnly(fn) {
@@ -3115,6 +3116,394 @@ export class TsEmitter extends Emitter {
     });
     this.b.emit('.');
     this.mark(m.node, 'target', () => this.b.emit(m.name));
+  }
+
+  tsNarrowGuardLine(pad) {
+    if (!this.tsHasNarrow()) return;
+    this.b.tsOnly(() => { this.b.emit(pad); this.tsNarrowGuard('statement', { trailing: false }); this.b.emit('\n'); });
+  }
+
+  // A type a diagnostic there restates from elsewhere: echoed.
+  tsEchoType(text) {
+    if (text != null) this.b.tsOnly(() => this.b.echo(() => this.b.emit(`: ${text}`)));
+  }
+
+  // A block factory's face types: the alias minted for the instance type
+  // its p() method carries in, and its loop params' types — an item takes
+  // its loop's element type (tsLoopItemTypeText), an index the
+  // reconciler's counter, and a threaded projection receiver is scaffold
+  // state, like the block's node slots.
+  tsFactoryTypes(rec, used) {
+    const ctx = Emitter.mintName('__Ctx', used);
+    const params = new Map();
+    for (const entry of rec.loopStack) {
+      const t = this.tsLoopItemTypeText(entry, rec.self);
+      if (t !== null) params.set(entry.itemVar, t);
+      params.set(entry.indexVar, 'number');
+    }
+    for (const host of rec.hostParams) params.set(host, 'any');
+    return { ctx, params };
+  }
+
+  // A loop block's iterable thunk, emitted beside its factory.
+  tsIterThunk(rec, types, pad) {
+    const entry = rec.loopStack.at(-1);
+    const thunkName = this.tsIterThunkName(entry);
+    if (thunkName === null) return;
+    const outerNames = rec.paramNames.slice(2, rec.paramNames.length - rec.hostParams.length);
+    let text;
+    this.withRecordContext(rec, () => {
+      text = this.capturedExprText(() => this.expr(entry.iter), { source: this.b.source });
+    });
+    const params = [`${rec.self}: this`, ...outerNames.map((n) => types.params.has(n) ? `${n}: ${types.params.get(n)}` : n)];
+    this.b.tsOnly(() => this.b.echo(() => this.b.emit(`${pad}${thunkName}(${params.join(', ')}) { return ${text}; }\n`)));
+  }
+
+  // The typed channel, both roads: the WRITE wraps the cell bytes in a
+  // TS-only `__ripRefCell('<tag>', …)` call, whose declared constraint
+  // (src/ts/dom-types.js) accepts exactly the cells that can hold this
+  // tag's element — a mismatch draws TS2345 anchored on the cell's own
+  // name. The RHS cast stays: the assignment checks against the wrap's
+  // return (the tag's element, nullable — teardown writes null), and hover
+  // on the element var stays honest. Guarded on the tag-name shape; an
+  // unrecognized tag keeps the unwrapped, uncast write.
+  //
+  // The `ref` WORD's ruled hover — "writes <element type> into <cell>" —
+  // is served from this record (the word itself is spent by the lowering;
+  // no face symbol describes the channel).
+  tsRefTarget(el, pair, refName) {
+    const tag = this.renderTagOf(el);
+    if (!/^[a-z][a-z0-9-]*$/.test(tag)) return null;
+    const svg = this.rstate.svgEls?.has(el) === true;
+    this._needsRefCellHelper = true;
+    const word = this.tsWordSpanIn('ref', pair);
+    if (word !== null) this.intrinsics.push({ start: word[0], end: word[1], kind: 'ref', tag, svg, name: refName });
+    return { tag, svg };
+  }
+
+  // The wrap's cell argument is the pair's relation site: a cell that
+  // cannot hold this tag's element draws TS2345 there. The name is a
+  // verified state member, so nothing the value draws on its own can stand
+  // on the same span.
+  tsRefWrite(typed, site, elVar, cell) {
+    if (typed === null) return super.tsRefWrite(typed, site, elVar, cell);
+    this.tsEmit(`${typed.svg ? '__ripRefCellSvg' : '__ripRefCell'}('${typed.tag}', `);
+    const cellStart = this.b.offset;
+    cell();
+    site([cellStart, this.b.offset]);
+    this.tsEmit(')');
+    this.b.emit(`.value = ${elVar}`);
+    this.tsEmit(` as ${this.elementTypeText(typed.tag, typed.svg)} | null`);
+  }
+
+  // The tag a render node's HEAD names, or null — every head spelling
+  // the render walk dispatches on, resolved through templateClasses
+  // so the two never disagree: a bare string (`input`, `input#one`), a
+  // dot chain (`input.field`, `.cls`), a call whose head is either, and
+  // the dynamic-class call (`tag.(…)` — `__clsx` as the chain's last
+  // member, or a `__clsx`-headed call standing as the head). The tag is
+  // the spelling's, unchecked against the vocabulary.
+  static templateHeadTag(x) {
+    if (!isStruct(x) || !isNode(x)) return null;
+    if (isCall(x)) {
+      const callee = x[2];
+      const word = wordOf(callee);
+      if (word !== undefined) return word.length > 0 ? word.split('#')[0] || 'div' : null;
+      if (!isStruct(callee)) return null;
+      const tagExpr = clsxTagExpr(callee);
+      if (tagExpr !== null) {
+        const tagWord = wordOf(tagExpr);
+        if (tagWord !== undefined) return tagWord.split('#')[0] || 'div';
+        return templateClasses(tagExpr).tag;
+      }
+      return templateClasses(callee).tag;
+    }
+    const head = x[0];
+    if (head === '.') return templateClasses(x).tag;
+    return head.length > 0 ? head.split('#')[0] || 'div' : null;
+  }
+
+  // The reading a rejected attribute NAME gets. tsgo's own report is
+  // the generic-argument mismatch, whose parameter type is the tag's
+  // WHOLE name union — sixty names, elided, with the one the author
+  // meant among the hidden ones. Both roads record this instead: the
+  // nearest spelling when the tables hold one (a DOM property's
+  // camelCase name folds to its attribute, and that fold is certain),
+  // and otherwise the road's own admission.
+  unknownAttrMessage(tag, name, { bare, svg }) {
+    const near = suggestAttribute(tag, name);
+    if (near !== null) return `'${name}' is not a known attribute of <${tag}> — did you mean '${near}'?`;
+    if (bare) {
+      return `'${name}' is not a known attribute of <${tag}> — a bare word sets the boolean attribute it ` +
+        `names; render a value with \`= ${name}\`, or spell \`name: value\``;
+    }
+    // Each namespace spells its own vocabulary: HTML lowercases, SVG
+    // is verbatim and case-SENSITIVE. Naming the wrong rule would send
+    // an author to the wrong fix.
+    return `'${name}' is not a known attribute of <${tag}> — ` + (svg
+      ? 'SVG attribute names are the spec\'s own, case-sensitive (`viewBox`)'
+      : "HTML attribute names are the spec's own, lowercase") +
+      '; `data-`/`aria-` names take any suffix';
+  }
+
+  // The name a surfaced tag will reject, recorded so the mapper can say
+  // which spelling works.
+  noteUnknownAttr(span, tag, name, bare, el) {
+    if (knownBareAttribute(tag, name)) return;
+    this.intrinsics.push({
+      start: span[0], end: span[1], kind: 'unknown-attr', tag, name,
+      message: this.unknownAttrMessage(tag, name, { bare, svg: this.rstate.svgEls.has(el) }),
+    });
+  }
+
+  // The word answers the type its road admits: presence, spelled
+  // outright, for a boolean name; for any other, the value the
+  // instantiated call takes.
+  tsNoteBareAttr(recv, at, tag, name, gen, el) {
+    if (at === null) return;
+    if (recv.surfaced) {
+      this.intrinsics.push(Emitter.BOOLEAN_ATTRS.has(name)
+        ? { start: at[0], end: at[1], kind: 'attr', name, type: 'boolean | undefined' }
+        : { start: at[0], end: at[1], kind: 'attr', name, gen });
+    }
+    this.noteUnknownAttr(at, tag, name, true, el);
+  }
+
+  // The row carries the keys the site passes, a bind's minted key under
+  // the prop's own name, so a missing required prop is named from the
+  // record rather than from the checker's elided sentence.
+  tsNoteComponentUse(use, span, name, props) {
+    if (span === null) return;
+    use.span = span;
+    const keys = props.map(({ key }) => {
+      const k = unquoteKey(key);
+      return bindTarget(k) ?? k;
+    });
+    this.componentUses.push({ start: span[0], end: span[1], name, keys });
+  }
+
+  tsNarrowedThunk() {
+    if (!this.tsHasNarrow()) return false;
+    this.tsEmit('{ ');
+    this.tsNarrowGuard();
+    this.tsEmit('return ');
+    return true;
+  }
+
+  // Every spelling of a prop KEY records its generated span into the
+  // attrNames channel: the token-suppression correction is keyed by these
+  // spans, so a prop key loses its `property` token while an object
+  // literal inside the VALUE keeps every one of its own. The property
+  // NAME is the props-object road's relation site — TS2322 and TS2353
+  // both stand on it (WHERE A PAIR'S DIAGNOSTIC LANDS, in the intrinsic
+  // pair loop); the key's source span is the anchor.
+  tsNotePropKey(start, keySpan, pair) {
+    this.attrNames.push([start, this.b.offset]);
+    if (keySpan == null) return;
+    const pid = pair !== null ? this.rowIdOf(pair) : null;
+    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
+    const key = [keySpan[0], keySpan[1]];
+    this.renderPairs.push({ key, pair: extent ?? key, sites: [[start, this.b.offset]] });
+  }
+
+  // A boolean-shorthand key's derived span records a face row (the
+  // builder's verbatim comparison makes it EXACT — same bytes), so
+  // completions and diagnostics at the word's own position map into the
+  // ctor object. Face-only: JS-mode rows would revise the corpus map
+  // artifacts for an editor-consumer concern.
+  tsShorthandProp(p, markNode, recordAttr) {
+    const mid = this.rowIdOf(markNode);
+    if (p.span == null || mid === null) return false;
+    recordAttr(() => {
+      this.b.markSpan(mid, 'shorthandProp', p.span[0], p.span[1], () => this.b.emit(p.key));
+      return [p.span[0], p.span[1]];
+    });
+    this.b.emit(': ');
+    p.fn();
+    return true;
+  }
+
+  // The host is the child's declared `__host`. The `__hostOf` call
+  // asserts it by the direct index, which misses on a hostless child's
+  // `{}` whatever shape the handler takes; the handler's `target` and
+  // `currentTarget` are claimed through an Extract that resolves to never
+  // on that miss, so the site draws the one report. The event word's
+  // record serves the map entry (RULINGS.md, the event-word row). Every
+  // copy of the child's name in the casts maps to the constructor
+  // reference's span (`use`), so a rename of the child edits them with
+  // it; a member path spells as text. The pair's relation site is the
+  // listener's host cast: a hostless child's `{}` misses inside it, and
+  // the diagnostics road re-anchors that miss on the key
+  // (packages/vscode/src/diagnostics.js).
+  tsChildListener(pair, event, name, use) {
+    const childName = () => {
+      if (use !== null && use.span !== null) this.emitWordAt(name, use.span);
+      else this.b.emit(name);
+    };
+    const hostRecord = () => this.emitHostRecord(childName);
+    const host = () => { this.b.emit('Extract<'); hostRecord(); this.b.emit(", { el: unknown }>['el']"); };
+    const known = DOM_EVENTS.has(event)
+      ? () => {
+        this.b.emit(`HTMLElementEventMap['${event}'] & { target: `); host();
+        this.b.emit('; currentTarget: '); host(); this.b.emit(' }');
+      }
+      : null;
+    const keyNode = isStruct(pair[2]) ? pair[2] : null;
+    const keyId = keyNode !== null ? (this.rowIdOf(keyNode) ?? null) : null;
+    const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
+    if (keySpan !== null) {
+      this.intrinsics.push({
+        start: keySpan[0], end: keySpan[1], kind: 'event', name: event,
+        type: DOM_EVENTS.has(event) ? `HTMLElementEventMap['${event}']` : null,
+        child: name,
+      });
+    }
+    const rec = this.tsPairRelationRecord(pair);
+    const receiver = (target) => {
+      this.b.emit(`(${target}`);
+      const hostStart = this.b.offset;
+      this.b.emit(' as '); hostRecord(); this.b.emit("['el']");
+      if (rec !== null) rec.sites.push([hostStart, this.b.offset]);
+      this.b.emit(')');
+    };
+    return { known, receiver };
+  }
+
+  tsListenerHead(target, keyNode, event, ev, receiver) {
+    receiver(target);
+    this.b.emit('.addEventListener(');
+    this.emitQuotedWord(keyNode[3], event);
+    this.b.emit(`, (${ev}`);
+  }
+
+  // An `href:` prop on a child component route-checks the way an
+  // intrinsic anchor's does. A component's tag is invisible cross-module,
+  // so the PROP NAME is the key — `href` is a URL wherever it appears (a
+  // forwarding component types it plain `string`, which would otherwise
+  // let every literal escape). Only the ctor-object emission wraps; the
+  // `_updateProp` re-emission stays unwrapped — the construction site
+  // already reported the literal, once. `routeKey` is filled by the
+  // ctor-object emission when it emits this prop's key (emitPair's
+  // recordAttr), BEFORE fn runs — the two spans pair up into one
+  // routeWrapSpans entry here.
+  tsRoutedProp(pair, key, value) {
+    if (!this.tsRouteWrap(value)) return null;
+    const rec = { pair, key, routeKey: null };
+    rec.fn = () => {
+      this.tsEmit('__ripRoute(');
+      const valStart = this.b.offset;
+      this.renderExpr(value);
+      const valEnd = this.b.offset;
+      this.tsEmit(')');
+      if (rec.routeKey !== null) this.routeWrapSpans.push({ key: rec.routeKey, value: [valStart, valEnd] });
+    };
+    return rec;
+  }
+
+  // Armed only when the caller discovered routes; the wrap replaces
+  // nothing at runtime.
+  tsRouteWrap(value) {
+    const wrap = this.routesUnion !== null && this.isRouteLiteralValue(value);
+    if (wrap) this._needsRouteHelper = true;
+    return wrap;
+  }
+
+  // Does an element's attribute pair emit a replay line of its own? A
+  // `class:` merging into the element's clsx call and a factory-side
+  // `ref:` riding m() do not; an `@event:` pair's listener line does.
+  pairReplays(el, pair) {
+    const R = this.rstate;
+    const word = wordOf(pair[2]);
+    if (word === undefined) return true;
+    const key = unquoteKey(word);
+    if ((key === 'class' || key === 'className') && R.pendingClassArgs !== null && R.pendingClassEl === el) return false;
+    return !(key === 'ref' && R.sink.kind !== 'class');
+  }
+
+  tsRehomeAttrDirectives(el, objExpr) {
+    if (!this.tsDirectiveMap.has(objExpr)) return;
+    const firstPair = objExpr[2];
+    if (firstPair !== undefined && firstPair.length === 4 && !this.rstate.suppressedPairs.has(firstPair) &&
+        this.pairReplays(el, firstPair)) {
+      this.rehomeDirectives(objExpr, firstPair);
+    }
+  }
+
+  // The event WORD answers from the compiler's record (RULINGS.md, the
+  // event-word row): the key's face position is the listener call's
+  // string literal — no symbol for tsgo — so the handler signature the
+  // casts enforce is served from here.
+  tsNoteEventKey(keyNode, eventName, known, el) {
+    const keyId = this.rowIdOf(keyNode);
+    const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
+    if (keySpan === null) return;
+    this.intrinsics.push({
+      start: keySpan[0], end: keySpan[1], kind: 'event', name: eventName,
+      type: known, tag: this.rstate.tags.get(el) ?? null, svg: this.rstate.svgEls.has(el),
+    });
+  }
+
+  // The `as` expression (its closing paren excluded) is the pair's
+  // relation site — TS2352 stands on it.
+  tsCastMemberHandler(known, site, fn) {
+    this.tsEmit('(');
+    const castStart = this.b.offset;
+    fn();
+    this.tsEmit(known !== null ? ` as (e: ${known}) => unknown)` : ' as any)');
+    if (known !== null) site([castStart, this.b.offset - 1]);
+  }
+
+  // The merge dissolves this pair into one `__clsx` argument, so the key
+  // emits nothing of its own to claim a span from. The pair's extent
+  // starts at the key, which is the span the reader points at.
+  tsNoteMergedClassKey(pair, key) {
+    const pid = this.rowIdOf(pair);
+    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
+    if (extent !== null) (this.rstate.pendingClassKeys ??= []).push([extent[0], extent[0] + key.length]);
+  }
+
+  tsNoteAttrType(recv, span, key, type, el = null) {
+    if (!recv.surfaced || span === null) return;
+    this.intrinsics.push({ start: span[0], end: span[1], kind: 'attr', name: key, type });
+    if (el !== null) this.noteUnknownAttr(span, this.renderTagOf(el), key, false, el);
+  }
+
+  // The `satisfies` keyword is the pair's relation site — TS1360 stands
+  // on the keyword, never on the expression.
+  tsSatisfies(text, site) {
+    const satStart = this.b.offset + 1;
+    this.tsEmit(text);
+    site([satStart, satStart + 'satisfies'.length]);
+  }
+
+  tsStyleValueType(recv, keyNode, key) {
+    this.b.tsOnly(() => {
+      if (recv.surfaced) {
+        this.b.emit(`: ${recv.valsName}['`);
+        this.emitKeyLeaf(keyNode, key);
+        this.b.emit("'] | undefined");
+      } else {
+        this.b.emit(': any');
+      }
+    });
+  }
+
+  // A route-checked href answers the type this position actually admits —
+  // the project's route union the wrap checks against — rather than the
+  // road's generic string. No absence arm: the value is a leading-`/`
+  // literal by construction, never nullish. The name the surface will
+  // reject is recorded beside it, the same row the bare road keeps.
+  tsNoteAttrKey(recv, span, gen, el, key, routeWrap) {
+    if (!recv.surfaced) return false;
+    this.intrinsics.push(routeWrap
+      ? { start: span[0], end: span[1], kind: 'attr', name: key, type: this.routesUnion, route: true }
+      : { start: span[0], end: span[1], kind: 'attr', name: key, gen });
+    this.noteUnknownAttr(span, this.renderTagOf(el), key, false, el);
+    return true;
+  }
+
+  tsAttrValueType(recv, key) {
+    this.tsEmit(recv.surfaced ? `: ${recv.valsName}['${key}'] | undefined` : ': any');
   }
 }
 

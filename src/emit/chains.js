@@ -26,15 +26,6 @@ export class ChainMethods {
     return isNode(right) && right[0] === 'return';
   }
 
-  // A throw GUARD in statement position takes the same rewrite —
-  // `if (!(y = x)) throw e;` — cleaner bytes than the value form's
-  // IIFE. Value positions KEEP the IIFE (a throw propagates out of
-  // any scope, so both are correct there).
-  static throwGuard(x) {
-    const right = guardOperand(x);
-    return isNode(right) && right[0] === 'throw' && right.length === 3;
-  }
-
   // STATEMENT guards: `x or continue` / `x and break` / `x ?? debugger`.
   // The right operand is the bare word (lexer STATEMENT token), not
   // a node. Same statement rewrite as returnGuard.

@@ -674,7 +674,7 @@ export class RenderDynamicMethods {
       // A dynamic ref inside a branch writes its cell in m(): batch
       // the whole swap so observers see only the final cell value.
       if (hasRef) this.b.emit(`${p3}${this.runtimeName('__batch')}(() => {\n`);
-      if (this.tsHasNarrow()) this.b.tsOnly(() => { this.b.emit(p3); this.tsNarrowGuard('statement', { trailing: false }); this.b.emit('\n'); });
+      this.tsNarrowGuardLine(p3);
       this.b.emit(`${p3}const ${show} = !!(`);
       // $self fallback: a SWITCH lowers through this path with
       // markNode = the switch node, which has no 'condition' role —
@@ -760,9 +760,9 @@ export class RenderDynamicMethods {
           this.loopVars.push([at, this.b.offset]);
           this.loopVarDecls.push({ span: [at, this.b.offset], owner: rec, which: 'item' });
         } else this.b.emit(itemVar);
-        if (keyItemType !== null) this.b.tsOnly(() => this.b.echo(() => this.b.emit(`: ${keyItemType}`)));
+        this.tsEchoType(keyItemType);
         this.b.emit(`, ${indexVar}`);
-        if (this.ts) this.b.tsOnly(() => this.b.emit(': number'));
+        this.tsEmit(': number');
         this.b.emit(') => ');
         // The keyFn's binding frame carries loopVars too: its body reads
         // the loop's own variables, and it is the one generated
@@ -843,8 +843,7 @@ export class RenderDynamicMethods {
     // reconciler's counter, and the c/m/p/d plumbing plus the block's
     // node slots stay explicit `any` (tsScaffoldAny's posture: scaffold
     // state, not user code).
-    const ctxType = this.ts ? Emitter.mintName('__Ctx', used) : null;
-    const paramTypes = new Map();
+    const types = this.tsFactoryTypes(rec, used);
     // A loop-derived param marks with ITS loop's node, so a diagnostic
     // on it (an uninferrable item's implicit any) maps to the loop head
     // the author wrote — the line a directive there governs — never to
@@ -858,16 +857,6 @@ export class RenderDynamicMethods {
         paramNodes.set(entry.indexVar, entry.node);
       }
     });
-    if (this.ts) {
-      for (const entry of rec.loopStack) {
-        const t = this.tsLoopItemTypeText(entry, rec.self);
-        if (t !== null) paramTypes.set(entry.itemVar, t);
-        paramTypes.set(entry.indexVar, 'number');
-      }
-      // A threaded projection receiver is scaffold state, like the
-      // block's node slots.
-      for (const host of rec.hostParams) paramTypes.set(host, 'any');
-    }
     // A loop variable's DECLARATION is the `for` head's own occurrence of
     // it; the factory parameter that carries it marks that span, so a
     // definition from a body read lands on `for person in people`.
@@ -897,32 +886,20 @@ export class RenderDynamicMethods {
             if (this.isRenderLoopName(n)) this.loopVars.push([at, this.b.offset]);
             if (decl.owner !== undefined) this.loopVarDecls.push({ span: [at, this.b.offset], owner: decl.owner, which: decl.which });
           } else this.emitWordAt(n, null);
-          if (!this.ts) return;
-          const t = i === 0 ? selfType : typeOf(n, i);
-          if (t != null) this.b.tsOnly(() => this.b.echo(() => this.b.emit(`: ${t}`)));
+          if (types !== null) this.tsEchoType(i === 0 ? selfType : typeOf(n, i));
         };
         const owner = paramNodes.get(n);
         if (owner !== undefined) this.mark(owner, '$self', emitOne);
         else emitOne();
       });
     };
-    const ownEntry = rec.kind === 'loop' ? rec.loopStack.at(-1) : null;
-    const thunkName = ownEntry !== null ? this.tsIterThunkName(ownEntry) : null;
-    if (thunkName !== null) {
-      const outerNames = rec.paramNames.slice(2, rec.paramNames.length - rec.hostParams.length);
-      let text;
-      this.withRecordContext(rec, () => {
-        text = this.capturedExprText(() => this.expr(ownEntry.iter), { source: this.b.source });
-      });
-      const params = [`${self}: this`, ...outerNames.map((n) => paramTypes.has(n) ? `${n}: ${paramTypes.get(n)}` : n)];
-      this.b.tsOnly(() => this.b.echo(() => this.b.emit(`${pad}${thunkName}(${params.join(', ')}) { return ${text}; }\n`)));
-    }
+    if (rec.kind === 'loop') this.tsIterThunk(rec, types, pad);
     this.mark(renderNode, '$self', () => {
       this.withRecordContext(rec, () => {
         this.b.emit(`${pad}${rec.name}(`);
-        emitTypedParams(headerParams, 'this', (n) => paramTypes.get(n));
+        emitTypedParams(headerParams, 'this', (n) => types.params.get(n));
         this.b.emit(') {\n');
-        if (this.ts && needsP) this.b.tsOnly(() => this.b.emit(`${p2}type ${ctxType} = typeof ${self};\n`));
+        if (needsP && types !== null) this.tsEmit(`${p2}type ${types.ctx} = typeof ${self};\n`);
         if (rec.vars.size > 0) {
           this.b.emit(`${p2}let `);
           [...rec.vars].forEach((v, i) => {
@@ -946,7 +923,7 @@ export class RenderDynamicMethods {
         if (rec.isStatic) this.b.emit(`${p3}_s: true,\n`);
         // c(): build the block's nodes, detached.
         this.b.emit(`${p3}c() {\n`);
-        if (this.tsHasNarrow()) this.b.tsOnly(() => { this.b.emit(p4); this.tsNarrowGuard('statement', { trailing: false }); this.b.emit('\n'); });
+        this.tsNarrowGuardLine(p4);
         const prevReads = this._narrowedReads;
         this._narrowedReads = this.tsNarrowedReadNames();
         try { this.replayCreates(rec, p4); } finally { this._narrowedReads = prevReads; }
@@ -957,9 +934,9 @@ export class RenderDynamicMethods {
         // (the literal's contextual type has only c/m/p/d; the slots
         // are the handle contract's, read as `any` everywhere else).
         this.b.emit(p4);
-        if (this.ts) this.b.tsOnly(() => this.b.emit('('));
+        this.tsEmit('(');
         this.b.emit('this');
-        if (this.ts) this.b.tsOnly(() => this.b.emit(' as any)'));
+        this.tsEmit(' as any)');
         this.b.emit(`._first = ${firstNode};\n`);
         this.b.emit(`${p3}},\n`);
         // m(): insert before the anchor; dynamic refs write AFTER
@@ -984,19 +961,7 @@ export class RenderDynamicMethods {
           // element, nullable) — a dynamic ref checks exactly like a
           // static one.
           this.mark(r.node, '$self', () => {
-            const typed = this.ts && typeof r.tag === 'string';
-            if (typed) this.b.tsOnly(() => this.b.emit(`${r.svg ? '__ripRefCellSvg' : '__ripRefCell'}('${r.tag}', `));
-            const cellStart = this.b.offset;
-            this.b.emit(`${self}.`);
-            // The NAME claims its exact row and joins the value-first
-            // channel — a dynamic ref answers like a static one.
-            const span = this.emitLeaf(r.leaf, r.name);
-            if (span !== null) this.memberDecls.push({ start: span[0], end: span[1] });
-            // The cell argument is the pair's relation site (renderRef).
-            if (typed) r.site([cellStart, this.b.offset]);
-            if (typed) this.b.tsOnly(() => this.b.emit(')'));
-            this.b.emit(`.value = ${r.elVar}`);
-            if (typed) this.b.tsOnly(() => this.b.emit(` as ${this.elementTypeText(r.tag, r.svg)} | null`));
+            this.emitRefWrite(self, r.leaf, r.name, r.elVar, r.typed, r.site);
             this.b.emit(';');
           });
           this.b.emit('\n');
@@ -1012,7 +977,7 @@ export class RenderDynamicMethods {
         // author's loop-variable name would be a second, unread
         // declaration of that variable, faded onto the `for` head.
         this.b.emit(`${p3}p(`);
-        if (needsP) emitTypedParams(pParams, ctxType, (n, i) => `typeof ${rec.paramNames[i - 1]}`);
+        if (needsP) emitTypedParams(pParams, types?.ctx, (n, i) => `typeof ${rec.paramNames[i - 1]}`);
         this.b.emit(') {\n');
         if (needsP && rec.paramNames.length > 0) {
           this.b.emit(p4);
@@ -1097,9 +1062,9 @@ export class RenderDynamicMethods {
     const name = word.replace(/^["']|["']$/g, '');
     this.renderLine(pair, () => {
       // The handle-slot write's face cast (the `_first` twin above).
-      if (this.ts) this.b.tsOnly(() => this.b.emit('('));
+      this.tsEmit('(');
       this.b.emit('this');
-      if (this.ts) this.b.tsOnly(() => this.b.emit(' as any)'));
+      this.tsEmit(' as any)');
       this.b.emit(`._t = "${name}"`);
     });
   }
@@ -1124,47 +1089,9 @@ export class RenderDynamicMethods {
         : `emitter: ref: target '${refName}' must be a state cell declared with ':=' (e.g. \`${refName} := null\`)`,
         this.rstate.node);
     }
-    // The typed channel, both roads: the WRITE wraps the cell bytes in
-    // a TS-only `__ripRefCell('<tag>', …)` call, whose declared
-    // constraint (src/ts/dom-types.js) accepts exactly the cells that
-    // can hold this tag's element — a mismatch draws TS2345 anchored
-    // on the cell's own name. The RHS cast stays: the assignment
-    // checks against the wrap's return (the tag's element, nullable —
-    // teardown writes null), and hover on the element var stays
-    // honest. Guarded on the tag-name shape; an unrecognized tag
-    // keeps the unwrapped, uncast write.
-    const tag = this.renderTagOf(el);
-    const refTyped = this.ts && /^[a-z][a-z0-9-]*$/.test(tag);
-    const refSvg = this.rstate.svgEls?.has(el) === true;
-    if (refTyped) {
-      this._needsRefCellHelper = true;
-      // The `ref` WORD's ruled hover — "writes <element type> into
-      // <cell>" — is served from this record (the word itself is spent
-      // by the lowering; no face symbol describes the channel).
-      const word = this.tsWordSpanIn('ref', pair);
-      if (word !== null) {
-        this.intrinsics.push({ start: word[0], end: word[1], kind: 'ref', tag, svg: refSvg, name: refName });
-      }
-    }
+    const typed = this.tsRefTarget(el, pair, refName);
     if (this.rstate.sink.kind === 'class') {
-      this.renderLine(pair, () => {
-        if (refTyped) this.b.tsOnly(() => this.b.emit(`${refSvg ? '__ripRefCellSvg' : '__ripRefCell'}('${tag}', `));
-        // The wrap's cell argument is the pair's relation site: a cell
-        // that cannot hold this tag's element draws TS2345 there. The
-        // name is a verified state member, so nothing the value draws
-        // on its own can stand on the same span.
-        const cellStart = this.b.offset;
-        this.b.emit('this.');
-        // The NAME's exact row joins the value-first channel: hover at
-        // `ref: inputEl` answers the binding's own element type, never
-        // the container wrapper (RULINGS.md, the ref-name row).
-        const span = this.emitLeaf(value, refName);
-        if (span !== null) this.memberDecls.push({ start: span[0], end: span[1] });
-        if (refTyped) site([cellStart, this.b.offset]);
-        if (refTyped) this.b.tsOnly(() => this.b.emit(')'));
-        this.b.emit(`.value = ${el}`);
-        if (refTyped) this.b.tsOnly(() => this.b.emit(` as ${this.elementTypeText(tag, refSvg)} | null`));
-      });
+      this.renderLine(pair, () => this.emitRefWrite('this', value, refName, el, typed, site));
       this.renderLine(pair, () => {
         // The ref NAME maps to its own token on the TS face; JS spells the
         // same bytes plain.
@@ -1173,11 +1100,20 @@ export class RenderDynamicMethods {
         this.b.emit(`, ${el}))`);
       });
     } else {
-      this.rstate.sink.refs.push({
-        name: refName, leaf: value, elVar: el, node: pair,
-        tag: refTyped ? tag : null, svg: refSvg, site,
-      });
+      this.rstate.sink.refs.push({ name: refName, leaf: value, elVar: el, node: pair, typed, site });
     }
+  }
+
+  // A ref's cell write, `<self>.<name>.value = <el>`. The NAME claims its
+  // exact row and joins the value-first channel: hover at `ref: inputEl`
+  // answers the binding's own element type, never the container wrapper
+  // (RULINGS.md, the ref-name row); the TS face types the write
+  // (tsRefWrite).
+  emitRefWrite(self, leaf, name, elVar, typed, site) {
+    this.tsRefWrite(typed, site, elVar, () => {
+      this.b.emit(`${self}.`);
+      this.tsNoteValueRead(this.emitLeaf(leaf, name));
+    });
   }
 
   // Two-way binding (`value <=> target` → `__bind_value__: target`):
@@ -1238,7 +1174,7 @@ export class RenderDynamicMethods {
       // directions, which lets a number cell take a string on first input.
       const bindRecv = this.tsElReceiver(el);
       const evText = this.tsEventTypeText([event], bindRecv.hostText);
-      if (evText !== null) this.b.tsOnly(() => this.b.emit(`: ${evText}`));
+      if (evText !== null) this.tsEmit(`: ${evText}`);
       else this.tsScaffoldAny();
       this.b.emit(') => { ');
       // The write-back's left-hand side is the pair's relation site: a
@@ -1346,32 +1282,5 @@ export class RenderDynamicMethods {
         "emitter: '__bind_…__:' is the compiler's two-way-binding channel — spell the binding `name <=> container` " +
         '(`__`-prefixed names are the compiler/runtime namespace)', this.rstate.node);
     }
-  }
-
-  // The tag a render node's HEAD names, or null — every head spelling
-  // the render walk dispatches on, resolved through templateClasses
-  // so the two never disagree: a bare string (`input`, `input#one`), a
-  // dot chain (`input.field`, `.cls`), a call whose head is either, and
-  // the dynamic-class call (`tag.(…)` — `__clsx` as the chain's last
-  // member, or a `__clsx`-headed call standing as the head). The tag is
-  // the spelling's, unchecked against the vocabulary.
-  static templateHeadTag(x) {
-    if (!isStruct(x) || !isNode(x)) return null;
-    if (isCall(x)) {
-      const callee = x[2];
-      const word = wordOf(callee);
-      if (word !== undefined) return word.length > 0 ? word.split('#')[0] || 'div' : null;
-      if (!isStruct(callee)) return null;
-      const tagExpr = clsxTagExpr(callee);
-      if (tagExpr !== null) {
-        const tagWord = wordOf(tagExpr);
-        if (tagWord !== undefined) return tagWord.split('#')[0] || 'div';
-        return templateClasses(tagExpr).tag;
-      }
-      return templateClasses(callee).tag;
-    }
-    const head = x[0];
-    if (head === '.') return templateClasses(x).tag;
-    return head.length > 0 ? head.split('#')[0] || 'div' : null;
   }
 }

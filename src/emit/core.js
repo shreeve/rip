@@ -11,7 +11,6 @@
 
 import { MappingBuilder } from './mapping.js';
 import { isIdentifierName } from '../ident.js';
-import { suggestAttribute } from '../dom.js';
 import { wordSafety } from './names.js';
 import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
@@ -491,10 +490,6 @@ export class Emitter {
   // A postfix type operator: ["cast", {}, value, type] or
   // ["satisfies", {}, value, type]. The walks that skip the operator's
   // type slot ask this. A lowering's own (no row) counts.
-  isPostfixType(x) {
-    return Emitter.isPostfixTypeIn(this.stores, x);
-  }
-
   static isPostfixTypeIn(stores, x) {
     if (!isNode(x) || (x[0] !== 'cast' && x[0] !== 'satisfies') || x.length !== 4) return false;
     const id = stores.idOf(x);
@@ -707,29 +702,6 @@ export class Emitter {
   static memberLabel(m) {
     if (m.isPublic && (m.kind === 'prop' || m.kind === 'state')) return 'prop';
     return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
-  }
-
-  // The reading a rejected attribute NAME gets. tsgo's own report is
-  // the generic-argument mismatch, whose parameter type is the tag's
-  // WHOLE name union — sixty names, elided, with the one the author
-  // meant among the hidden ones. Both roads record this instead: the
-  // nearest spelling when the tables hold one (a DOM property's
-  // camelCase name folds to its attribute, and that fold is certain),
-  // and otherwise the road's own admission.
-  unknownAttrMessage(tag, name, { bare, svg }) {
-    const near = suggestAttribute(tag, name);
-    if (near !== null) return `'${name}' is not a known attribute of <${tag}> — did you mean '${near}'?`;
-    if (bare) {
-      return `'${name}' is not a known attribute of <${tag}> — a bare word sets the boolean attribute it ` +
-        `names; render a value with \`= ${name}\`, or spell \`name: value\``;
-    }
-    // Each namespace spells its own vocabulary: HTML lowercases, SVG
-    // is verbatim and case-SENSITIVE. Naming the wrong rule would send
-    // an author to the wrong fix.
-    return `'${name}' is not a known attribute of <${tag}> — ` + (svg
-      ? 'SVG attribute names are the spec\'s own, case-sensitive (`viewBox`)'
-      : "HTML attribute names are the spec's own, lowercase") +
-      '; `data-`/`aria-` names take any suffix';
   }
 
   // A leaf the lowering respells (the `__bind_x__` key emits as `x`): its
