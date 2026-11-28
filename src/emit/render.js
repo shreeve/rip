@@ -23,7 +23,7 @@ import { isCall, isList, isNode, isNone, isPlainCall, isStruct, mkNode, wordOf }
 import { isAssignHead, RENDER_BINDING_HEADS, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
 import { isComprehensionNode, isFunc, isIf, isSpread, isChildren, thisField, clsxTagExpr, templateClasses, isBlock, isObjectShape, isValuePair, optionalGuard } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
-import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, rowIdOf, takeTsDirectives, withExpression } from './core.js';
+import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression } from './core.js';
 import { asReference, bareRewrite, bindsName, firstAwaitIn, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead } from './reactive.js';
 import { inScope, loopTempName, runtimeName } from './scope.js';
 import { checkMatchSwitch, hasMatchArms, matchArmSexpr } from './match.js';
@@ -517,6 +517,81 @@ function renderSpreadError(cx, spread, component = null) {
   cx.rstate.node);
 }
 
+// How a bare word reads at a render child position — the one answer
+// every word site (a root or block line, an element's inline or
+// own-line child, a child component's child) maps to its emission.
+// In precedence order:
+//   'nothing'    `null` / `undefined`: no node
+//   'literal'    a quoted string, `true`/`false`/`this`, any spelling
+//                that is no identifier or tag
+//   'local', 'loop', 'loop-reactive'   a render local or loop variable,
+//                which shadows every reading below
+//   'reactive'   a reactive name or reactive member: live text
+//   'component'  a component name, however it is bound
+//   'member'     a plain member: text
+//   'slot'       `slot`: the received children
+//   'tag'        an HTML or SVG tag or a custom element (`tag#id` too)
+//   'value'      any other binding: text
+//   'unbound'    an identifier naming nothing in scope
+// With `leaf`, a render local of an enclosing scope rejects there.
+function wordReading(cx, word, leaf) {
+  if (isNothing(word)) return 'nothing';
+  const base = word.split('#')[0];
+  if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base))) return 'literal';
+  const kind = base === word ? renderVarKind(cx, word, leaf) : null;
+  if (kind !== null) return kind;
+  const r = resolveBareRead(cx, word);
+  if (r === 'reactive' || r === 'member-reactive') return 'reactive';
+  if (isComponentName(word)) return 'component';
+  if (r === 'member') return 'member';
+  if (word === 'slot') return 'slot';
+  if (isHtmlTag(base)) return 'tag';
+  return wordBound(cx, word) ? 'value' : 'unbound';
+}
+
+// Does `name` resolve to a binding anywhere in scope?
+function wordBound(cx, name) {
+  return bindsName(cx, name) || inScope(cx, name) || cx.moduleBound.has(name);
+}
+
+// The readings that build markup rather than text.
+const MARKUP_READINGS = new Set(['slot', 'component', 'tag']);
+
+// The node a word child renders as, by its reading. An unbound word
+// reaches here only where no element owns the line (a render root, a
+// block's root): it names nothing an element could be built from.
+function renderWord(cx, leaf, word, reading) {
+  switch (reading) {
+    case 'literal':
+      return renderStaticText(cx, null, () => (/^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf)));
+    case 'local': case 'loop':
+      return renderStaticText(cx, null, () => emitLeaf(cx, leaf, word));
+    case 'loop-reactive':
+      return renderLiveText(cx, null, () => emitLeaf(cx, leaf, word));
+    case 'reactive':
+      return renderLiveText(cx, null, () => expr(cx, leaf));
+    case 'member':
+      return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, leaf)));
+    case 'value':
+      return renderStaticText(cx, null, () => expr(cx, leaf));
+    case 'slot':
+      return renderSlot(cx, leaf, []);
+    case 'component':
+      return renderChildComponent(cx, leaf, word, []);
+    case 'tag': {
+      const [tag, id] = word.split('#');
+      return renderElement(cx, leaf, tag || 'div', [], id);
+    }
+  }
+  const message = `emitter: '${word}' names no element, component or binding here — it is not an HTML or SVG tag, a ` +
+    `custom element (which needs a hyphen) or a name in scope, so this line has no render reading; correct the tag, ` +
+    `write \`"${word}"\` for the text, or declare the name`;
+  // The word's own NodeStore span, on either face.
+  const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
+  const span = id === null ? null : cx.stores.selfSpan(id);
+  throw span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
+}
+
 // The main render-tree dispatch. Returns the created node's var
 // name, or null for a statement with no DOM child (a render local).
 // `probe` asks the same dispatch without emitting: true when the node
@@ -533,32 +608,9 @@ function renderNode(cx, sexpr, probe = false) {
   }
   const word = wordOf(sexpr);
   if (word !== undefined) {
-    if (isNothing(word)) return probe ? false : null;
-    // Quoted → static text, and so is a literal: it names no element.
-    const base = word.split('#')[0];
-    if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base))) {
-      return !probe && renderStaticText(cx, null, () => cx.b.emit(word));
-    }
-    // Render locals and loop variables shadow tags and members —
-    // an own-line read renders as text (the String() wrap); loop
-    // vars over a reactive collection bind LIVE.
-    const kind = renderVarKind(cx, word, sexpr);
-    if (kind !== null) {
-      if (probe) return false;
-      return kind === 'loop-reactive'
-        ? renderLiveText(cx, null, () => cx.b.emit(word))
-        : renderStaticText(cx, null, () => emitString(cx, () => cx.b.emit(word)));
-    }
-    const r = resolveBareRead(cx, word);
-    if (probe) return r !== 'reactive' && r !== 'member-reactive' && r !== 'member';
-    if (r === 'reactive' || r === 'member-reactive') return renderLiveText(cx, null, () => expr(cx, sexpr));
-    if (word === 'slot') return renderSlot(cx, sexpr, []);
-    if (isComponentName(word)) return renderChildComponent(cx, sexpr, word, []);
-    if (r === 'member') return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, sexpr)));
-    // Anything else is a TAG (custom elements included);
-    // `tag#id` splits.
-    const [tagStr, idStr] = word.split('#');
-    return renderElement(cx, sexpr, tagStr || 'div', [], idStr);
+    const reading = wordReading(cx, word, sexpr);
+    if (probe) return MARKUP_READINGS.has(reading);
+    return reading === 'nothing' ? null : renderWord(cx, sexpr, word, reading);
   }
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, 'emitter: unsupported render child');
@@ -1059,10 +1111,11 @@ function renderChildrenOf(cx, el, args, owner) {
         const child = block[j];
         if (isObjectShape(child)) {
           renderAttributes(cx, el, child);
-        } else if (!renderOwnLineWord(cx, el, child, block, j, owner)) {
+        } else if (wordOf(child) !== undefined) {
+          renderElementWord(cx, el, block, j, owner);
+        } else {
           const v = renderNode(cx, child);
-          if (v == null) continue;
-          renderAppend(cx, el, v);
+          if (v != null) renderAppend(cx, el, v);
         }
       }
       continue;
@@ -1071,43 +1124,8 @@ function renderChildrenOf(cx, el, args, owner) {
       renderAttributes(cx, el, arg);
       continue;
     }
-    const word = wordOf(arg);
-    if (isNothing(word)) continue;
-    if (word !== undefined) {
-      const base = word.split(/[#.]/)[0];
-      // Render locals and loop variables shadow the tag reading and
-      // the flag shorthand — an in-scope value renders as text (loop
-      // vars over a reactive collection bind live).
-      const scopeKind = base === word ? renderVarKind(cx, word, arg) : null;
-      if (scopeKind !== null) {
-        // The name is a source READ — a render loop variable at its use,
-        // which RULINGS.md wants answering a plain inferred type.
-        const emitName = () => emitLeaf(cx, arg, word);
-        renderAppend(cx, el, scopeKind === 'loop-reactive' ? renderLiveText(cx, null, emitName) : renderStaticText(cx, null, emitName));
-        continue;
-      }
-      if (isHtmlTag(base || 'div')) {
-        const v = renderNode(cx, arg);
-        renderAppend(cx, el, v);
-        continue;
-      }
-      if (isComponentName(base) && base === word) {
-        const v = renderChildComponent(cx, arg, word, []);
-        renderAppend(cx, el, v);
-        continue;
-      }
-      if (isIdentifierName(word) && resolveBareRead(cx, word) === null && !inScope(cx, word)) {
-        renderBareAttribute(cx, el, word, args, k, owner);
-        continue;
-      }
-      const quoted = /^["'`]/.test(word);
-      const r = quoted ? null : resolveBareRead(cx, word);
-      let t;
-      if (quoted) t = renderStaticText(cx, null, () => cx.b.emit(word));
-      else if (r === 'reactive' || r === 'member-reactive') t = renderLiveText(cx, null, () => expr(cx, arg));
-      else if (r === 'member') t = renderStaticText(cx, null, () => emitString(cx, () => expr(cx, arg)));
-      else t = renderStaticText(cx, null, () => expr(cx, arg));
-      renderAppend(cx, el, t);
+    if (wordOf(arg) !== undefined) {
+      renderElementWord(cx, el, args, k, owner);
       continue;
     }
     if (arg != null) {
@@ -1179,20 +1197,16 @@ function renderBareAttribute(cx, el, name, siblings, k, owner) {
   });
 }
 
-// The own-line child that is a bare attribute word (renderBareAttribute)
-// — true when it rendered as one. The precedence is the inline road's:
-// an in-scope value keeps its text reading, a tag word (`slot` among
-// them) and a component name keep their element readings, and only a
-// plain identifier resolving to nothing reaches the attribute arm.
-// Everything else (quoted text, a call, a chain) is renderNode's.
-function renderOwnLineWord(cx, el, child, siblings, k, owner) {
-  const word = wordOf(child);
-  if (word === undefined || !isIdentifierName(word) || isNothing(word)) return false;
-  if (isHtmlTag(word) || isComponentName(word)) return false;
-  if (renderVarKind(cx, word, child) !== null) return false;
-  if (resolveBareRead(cx, word) !== null || inScope(cx, word)) return false;
-  renderBareAttribute(cx, el, word, siblings, k, owner);
-  return true;
+// A bare word child of an element, `siblings[k]`: inline (`p name`)
+// and on its own line under the element, one reading. A word naming
+// nothing is the element's boolean attribute; every other reading
+// renders as renderWord's node.
+function renderElementWord(cx, el, siblings, k, owner) {
+  const leaf = siblings[k];
+  const word = wordOf(leaf);
+  const reading = wordReading(cx, word, leaf);
+  if (reading === 'unbound') renderBareAttribute(cx, el, word, siblings, k, owner);
+  else if (reading !== 'nothing') renderAppend(cx, el, renderWord(cx, leaf, word, reading));
 }
 
 // ── Attributes ────────────────────────────────────────────────────────
@@ -2265,35 +2279,31 @@ function renderChildComponent(cx, node, name, args) {
   // is child DOM).
   const domItems = [];
   let forwardSlot = false;
-  // A word that names no element or component in scope.
+  // A word reading as text here: no element, slot or component.
   const isTextChild = (arg) => {
     const word = wordOf(arg);
-    return word !== undefined && !((isHtmlTag(word.split(/[#.]/)[0]) || isComponentName(word.split(/[#.]/)[0])) &&
-      renderVarKind(cx, word) === null && resolveBareRead(cx, word) === null);
+    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, word));
   };
   const classifyChild = (arg) => {
     if (arg == null) return;
     if (isSpread(arg)) throw renderSpreadError(cx, arg, name);
     const word = wordOf(arg);
-    if (isNothing(word)) return;
-    const isBareWord = word !== undefined && isIdentifierName(word) &&
-      renderVarKind(cx, word) === null && resolveBareRead(cx, word) === null;
-    if (isBareWord && (isHtmlTag(word) || word === 'slot')
-        && (inScope(cx, word) || cx.moduleBound.has(word))) {
-      rejectTagWord(markNode ?? cx.rstate.node, word);
-    }
+    const reading = word === undefined ? null : wordReading(cx, word);
+    if (reading === 'nothing') return;
+    const bound = MARKUP_READINGS.has(reading) && wordBound(cx, word);
+    if (bound && reading !== 'component') rejectTagWord(markNode ?? cx.rstate.node, word);
     // A nested `slot` is the received children, forwarded — never
     // a boolean-shorthand prop named `slot`. Alone, it passes the
     // member itself (the children build below); beside body
     // content it materializes into the fragment like any slot line.
     // A `slot` that resolves to a value keeps the shadow-to-text
-    // rule (isBareWord is false for it).
-    if (isBareWord && word === 'slot') {
+    // rule (its reading is that value's).
+    if (reading === 'slot') {
       forwardSlot = true;
       domItems.push(arg);
       return;
     }
-    if (isBareWord && !inScope(cx, word) && !cx.moduleBound.has(word)) {
+    if (isIdentifierName(word) && (reading === 'unbound' || (MARKUP_READINGS.has(reading) && !bound))) {
       addBareWord(arg, word);
       return;
     }

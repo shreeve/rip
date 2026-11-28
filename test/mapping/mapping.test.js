@@ -68,6 +68,61 @@ describe('TS face: a word read owns its own exact row', () => {
   });
 });
 
+// A bare word on its own line under an element reads as the inline spelling
+// does, rows included: a render loop variable, a render local and a bound
+// word each own an exact row on either spelling, and a loop variable's read
+// joins the `loopVars` channel the editor repaints from.
+describe('TS face: an own-line render word owns the row its inline spelling owns', () => {
+  const src = [
+    "greeting = 'hi'",
+    'export A = component',
+    '  rows := [1]',
+    '  render',
+    '    ul',
+    "      for item in ['a']",
+    '        note = item',
+    '        li',
+    '          item',
+    '        li item',
+    '        li',
+    '          note',
+    '        li note',
+    '      for row in rows',
+    '        li',
+    '          row',
+    '        li row',
+    '    p',
+    '      greeting',
+  ].join('\n') + '\n';
+  const r = parser.parse(src);
+  const { code, mappings, loopVars } = emit(r, { source: src, face: 'ts' });
+  // Every whole-word occurrence of `name` at or past `from` in the source.
+  const uses = (name, from) =>
+    [...src.matchAll(new RegExp(`(?<![\\w$])${name}(?![\\w$])`, 'g'))].map((m) => m.index).filter((at) => at >= from);
+
+  test.each([
+    ['item', src.indexOf('li\n          item')],
+    ['note', src.indexOf('li\n          note')],
+    ['row', src.indexOf('li\n          row')],
+    ['greeting', src.indexOf('p\n')],
+  ])('%s owns an exact row at each spelling', (name, from) => {
+    const offsets = uses(name, from);
+    expect(offsets.length).toBeGreaterThan(0);
+    for (const at of offsets) {
+      const row = mappings.find((m) => m.mappingKind === 'exact' && m.sourceStart === at && m.sourceEnd === at + name.length);
+      expect(row, `no exact row for ${name} at ${at}`).toBeDefined();
+      expect(code.slice(row.generatedStart, row.generatedEnd)).toBe(name);
+    }
+  });
+
+  test.each(['item', 'row'])('each read of the loop variable %s joins loopVars', (name) => {
+    for (const at of uses(name, src.indexOf(`li\n          ${name}`))) {
+      const row = mappings.find((m) => m.mappingKind === 'exact' && m.sourceStart === at && m.sourceEnd === at + name.length);
+      expect(loopVars.some(([s, e]) => s === row.generatedStart && e === row.generatedEnd), `${name} at ${at}`).toBe(true);
+    }
+  });
+});
+
 // A comprehension lowers to an IIFE that emits its CLAUSE VARIABLE ahead of the
 // body that names it, so generated order and source order disagree. A claim
 // that walked occurrences in emission order would hand the clause variable the

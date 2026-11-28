@@ -6091,6 +6091,38 @@
   "js": "3re033wdxas9h",
   "ts": "2lofzv5o4xhgv"
  },
+ "row components.rip › code an own-line bound word under an element is text, as inline": {
+  "js": "2593xit3bth7l",
+  "ts": "i5dqmdo85rz0"
+ },
+ "row components.rip › code a bound word at the render root is text": {
+  "js": "254e768l3pikb",
+  "ts": "1l6sz8vq1v7q6"
+ },
+ "row components.rip › code a bound word at a branch root is text": {
+  "js": "1k6jend1vpgca",
+  "ts": "6arm59rjfxyi"
+ },
+ "row components.rip › code an own-line loop variable and render local read at their own spelling, as inline": {
+  "js": "fv5zfqnptznc",
+  "ts": "vzw29jar624h"
+ },
+ "row components.rip › code a parenthesized branch whose value is a bound word is a value": {
+  "js": "3d2y0u1dc7k73",
+  "ts": "11jme2402zbiu"
+ },
+ "row components.rip › fail an unbound word at the render root names no element": {
+  "js": "1dvz8sy4f4pr3",
+  "ts": "1dvz8sy4f4pr3"
+ },
+ "row components.rip › fail an unbound word at a branch root names no element": {
+  "js": "19dy1xnmfitou",
+  "ts": "19dy1xnmfitou"
+ },
+ "row components.rip › fail an unbound word at a loop body root names no element": {
+  "js": "w8cyt0iqriwu",
+  "ts": "w8cyt0iqriwu"
+ },
  "row components.rip › fail a parenthesized postfix conditional whose value reads as render markup has no reading": {
   "js": "qztlvv41iiw7",
   "ts": "qztlvv41iiw7"

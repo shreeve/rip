@@ -957,11 +957,12 @@ describe('the static render DSL: emission pins', () => {
       .toContain('this.user.value.name');
   });
 
-  test('text children: reactive members bind live; plain members stringify once; an own-line module binding is a TAG , an arg-position one renders text', () => {
+  test('text children: reactive members bind live; plain members stringify once; a module binding renders text on its own line and as an argument', () => {
     const { code } = compile('lbl = "static"\nP = component\n  count := 0\n  note = "n"\n  render\n    div\n      count\n      note\n      lbl\n');
     expect(code).toContain('__effect(() => { this._t0.data = this.count.value; });');
     expect(code).toContain('this._t1 = document.createTextNode(String(this.note));');
-    expect(code).toContain("this._el1 = document.createElement('lbl');");
+    expect(code).toContain('this._t2 = document.createTextNode(lbl);');
+    expect(code).not.toContain("createElement('lbl')");
     const arg = compile('lbl = "static"\nP = component\n  render\n    em lbl\n').code;
     expect(arg).toContain('this._t0 = document.createTextNode(lbl);');
   });
@@ -1030,9 +1031,8 @@ describe('the static render DSL: emission pins', () => {
     expect(code).toContain(`{ const __v = ("x" || undefined); if (__v != null) this._el2.setAttribute('lang', __v); }`);
   });
 
-  test('unknown lowercase words: a BARE line is a custom element; with args it is a CALL rendered as text (\'s rules, both)', () => {
-    expect(compile('P = component\n  render\n    widget\n').code)
-      .toContain("document.createElement('widget')");
+  test('unknown lowercase words: a BARE line names no element and rejects; with args it is a CALL rendered as text', () => {
+    emitFails('P = component\n  render\n    widget\n', /'widget' names no element, component or binding here/);
     expect(compile('P = component\n  render\n    widget "x"\n').code)
       .toContain('document.createTextNode(String(widget("x")))');
   });
@@ -1312,12 +1312,11 @@ describe('render locals: \'s scope rules plus the structural loudness edges', ()
     expect(code).toContain('total = this.items.value.length;');
     expect(code).toContain('total += 1;');
     expect(code).toContain('createTextNode(String(total))');
-    // A local shadowing a tag name: reads are values, never elements —
-    // own-line reads take the String() wrap (the emitNode shape), the
-    // same-line arg position stays raw (the appendChildren shape).
+    // A local shadowing a tag name: reads are values, never elements,
+    // and the own-line read is the same-line argument's.
     const shadow = compile('T = component\n  render\n    code = 42\n    span\n      code\n').code;
     expect(shadow).toContain('code = 42;');
-    expect(shadow).toContain('createTextNode(String(code))');
+    expect(shadow).toContain('createTextNode(code)');
     expect(shadow).not.toContain("createElement('code')");
     const arg = compile('T = component\n  render\n    code = 42\n    span code\n').code;
     expect(arg).toContain('createTextNode(code)');

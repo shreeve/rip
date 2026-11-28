@@ -7484,6 +7484,230 @@ code 'a literal standing as a render child is text, never a tag', '''
   };
   '''
 
+# A bare word reads one way at every render child position: on its own
+# line it reads as the inline spelling does. A bound word is text, a
+# render loop variable or local is text at its own spelling, and an
+# unbound word that names no tag has no reading where no element owns
+# the line.
+code 'an own-line bound word under an element is text, as inline', '''
+  greeting = 'hi'
+  export A = component
+    render
+      div
+        greeting
+      p greeting
+  ''', '''
+  let greeting = "hi";
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._el1 = document.createElement('div');
+      this._t0 = document.createTextNode(greeting);
+      this._el1.appendChild(this._t0);
+      this._frag0.appendChild(this._el1);
+      this._el2 = document.createElement('p');
+      this._t1 = document.createTextNode(greeting);
+      this._el2.appendChild(this._t1);
+      this._frag0.appendChild(this._el2);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+  '''
+
+code 'a bound word at the render root is text', '''
+  greeting = 'hi'
+  export A = component
+    render
+      greeting
+  ''', '''
+  let greeting = "hi";
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._t0 = document.createTextNode(greeting);
+      return this._t0;
+    }
+  };
+  '''
+
+code 'a bound word at a branch root is text', '''
+  greeting = 'hi'
+  export A = component
+    ok := true
+    render
+      if ok
+        greeting
+  ''', '''
+  let greeting = "hi";
+  export const A = class extends __Component {
+    _init(__given) {
+      this.ok = __state(true);
+    }
+    _create() {
+      this._anchor0 = document.createComment('if');
+      return this._anchor0;
+    }
+    _setup() {
+      {
+        const anchor = this._anchor0;
+        let currentBlock = null;
+        let showing = null;
+        __effect(() => {
+          const show = !!(this.ok.value);
+          const want = show ? 'then' : null;
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_0(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+    }
+    create_block_0(ctx) {
+      let _t0;
+      return {
+        c() {
+          _t0 = document.createTextNode(greeting);
+          this._first = _t0;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_t0, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_t0);
+        }
+      };
+    }
+  };
+  '''
+
+code 'an own-line loop variable and render local read at their own spelling, as inline', '''
+  export A = component
+    render
+      ul
+        for item in ['a', 'b']
+          note = item
+          li
+            item
+          li
+            note
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('ul');
+      this._el0.setAttribute('data-part', 'A');
+      this._anchor1 = document.createComment('for');
+      this._el0.appendChild(this._anchor1);
+      return this._el0;
+    }
+    _setup() {
+      {
+        const __s = { blocks: [], keys: [] };
+        __effect(() => {
+          __reconcile(this._anchor1, __s, ["a", "b"], this, this.create_block_0, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+    }
+    create_block_0(ctx, item, i) {
+      let _frag2, note, _el3, _t0, _el4, _t1;
+      return {
+        _s: true,
+        c() {
+          _frag2 = document.createDocumentFragment();
+          note = item;
+          _el3 = document.createElement('li');
+          _t0 = document.createTextNode(item);
+          _el3.appendChild(_t0);
+          _frag2.appendChild(_el3);
+          _el4 = document.createElement('li');
+          _t1 = document.createTextNode(note);
+          _el4.appendChild(_t1);
+          _frag2.appendChild(_el4);
+          this._first = _el3;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el3, anchor);
+          if (target) target.insertBefore(_el4, anchor);
+        },
+        p() {
+        },
+        d(detaching) {
+          if (detaching) __detach(_el3);
+          if (detaching) __detach(_el4);
+        }
+      };
+    }
+  };
+  '''
+
+code 'a parenthesized branch whose value is a bound word is a value', '''
+  greeting = 'hi'
+  export A = component
+    ok := true
+    render
+      p (if ok then greeting else 'no')
+  ''', '''
+  let greeting = "hi";
+  export const A = class extends __Component {
+    _init(__given) {
+      this.ok = __state(true);
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = (this.ok.value ? greeting : "no"); });
+    }
+  };
+  '''
+
+fail 'an unbound word at the render root names no element', '''
+  export A = component
+    render
+      zork
+  ''', ":3:5: emitter: 'zork' names no element, component or binding here — it is not an HTML or SVG tag, a custom element (which needs a hyphen) or a name in scope, so this line has no render reading; correct the tag, write `\"zork\"` for the text, or declare the name"
+
+fail 'an unbound word at a branch root names no element', '''
+  export A = component
+    ok := true
+    render
+      if ok
+        zork
+  ''', ":5:7: emitter: 'zork' names no element, component or binding here"
+
+fail 'an unbound word at a loop body root names no element', '''
+  export A = component
+    render
+      ul
+        for item in ['a']
+          zork
+  ''', ":5:9: emitter: 'zork' names no element, component or binding here"
+
 fail 'a parenthesized postfix conditional whose value reads as render markup has no reading', '''
   A = component
     ok := true

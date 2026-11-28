@@ -9137,6 +9137,54 @@
   "tolerant": "13k12vgqs0drq",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code an own-line bound word under an element is text, as inline": {
+  "tokens": "1znts2sxvxs7j",
+  "tree": "3lo0j3ehs3b89",
+  "tolerant": "c74znxwhjc5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a bound word at the render root is text": {
+  "tokens": "sqv7wlsi17xc",
+  "tree": "204i3cdp2l8np",
+  "tolerant": "2c8viuhxas8mt",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a bound word at a branch root is text": {
+  "tokens": "321o1ovxtzn03",
+  "tree": "1mde0l4wmr7gh",
+  "tolerant": "12kae1vvqvcqx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code an own-line loop variable and render local read at their own spelling, as inline": {
+  "tokens": "2smvd21mynxwr",
+  "tree": "1wp2z1d542tt",
+  "tolerant": "15a4rsgayvkqu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a parenthesized branch whose value is a bound word is a value": {
+  "tokens": "noj79jmhwqle",
+  "tree": "cf3a0m3gkkly",
+  "tolerant": "1m8ax6pe1ee3t",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound word at the render root names no element": {
+  "tokens": "1kgyzf8a1coai",
+  "tree": "1k6pcoydb42pu",
+  "tolerant": "b1faqhc8azkz",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound word at a branch root names no element": {
+  "tokens": "1pogdze1t7mgl",
+  "tree": "3ki3q2u6914i2",
+  "tolerant": "34kwxpmih7hsp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound word at a loop body root names no element": {
+  "tokens": "24amx6prry8a",
+  "tree": "nv5unu5pcn1w",
+  "tolerant": "az4ehto3y1ns",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a parenthesized postfix conditional whose value reads as render markup has no reading": {
   "tokens": "2snyfu8ztkgb8",
   "tree": "1ddiv86jtw4it",
