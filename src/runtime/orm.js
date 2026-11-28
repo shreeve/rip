@@ -837,7 +837,7 @@ function finishModelNorm(def, norm) {
     const fieldColumn = columnOf.get(norm.primaryKey);
     if (primaryKey?.column !== undefined && primaryKey.column !== fieldColumn) {
       throw modelError(def, norm.primaryKey, 'primary',
-        "@primaryKey names column '" + primaryKey.column + "' but field '" + norm.primaryKey +
+        "@primary names column '" + primaryKey.column + "' but field '" + norm.primaryKey +
         "' reads column '" + fieldColumn + "' — state the column once, on the field");
     }
     norm.primaryKeyColumn = fieldColumn;
