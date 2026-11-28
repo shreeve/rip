@@ -26411,6 +26411,12 @@
   "tolerant": "1s8ae06eqn583",
   "complete": "5ritiqsrxa1u"
  },
+ "row schema.rip › code a comma inside an interpolated parameter annotation does not split the list": {
+  "tokens": "1mji24gmjp9h6",
+  "tree": "5igosclptwsc",
+  "tolerant": "d1qphsz17kob",
+  "complete": "6j7t1thlgyju"
+ },
  "row semicolons.rip › code function declaration": {
   "tokens": "3ef7ijwet3dg1",
   "tree": "etymy6wukhyz",
