@@ -9179,6 +9179,24 @@
   "tolerant": "1m8ax6pe1ee3t",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code a literal word under an element is text, never a bare attribute": {
+  "tokens": "3dl3awsp1rjc2",
+  "tree": "aaquqaptcbph",
+  "tolerant": "2grjurhoeyxe4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a member named slot under an element keeps its text reading": {
+  "tokens": "3jt8h86ij0p7b",
+  "tree": "11f3hdkg3r6xd",
+  "tolerant": "2d9mm8lv6u62h",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound word as a parenthesized branch value reads nothing": {
+  "tokens": "3uwl0ogdj6rl2",
+  "tree": "111yogccsxssa",
+  "tolerant": "2g0zmylqwuzds",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail an unbound word at the render root names no element": {
   "tokens": "1kgyzf8a1coai",
   "tree": "1k6pcoydb42pu",

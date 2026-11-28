@@ -7717,6 +7717,65 @@ code 'a parenthesized branch whose value is a bound word is a value', '''
   };
   '''
 
+code 'a literal word under an element is text, never a bare attribute', '''
+  export A = component
+    render
+      p true
+      div
+        false
+      span this
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._el1 = document.createElement('p');
+      this._t0 = document.createTextNode(true);
+      this._el1.appendChild(this._t0);
+      this._frag0.appendChild(this._el1);
+      this._el2 = document.createElement('div');
+      this._t1 = document.createTextNode(false);
+      this._el2.appendChild(this._t1);
+      this._frag0.appendChild(this._el2);
+      this._el3 = document.createElement('span');
+      this._t2 = document.createTextNode(this);
+      this._el3.appendChild(this._t2);
+      this._frag0.appendChild(this._el3);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+  '''
+
+code 'a member named slot under an element keeps its text reading', '''
+  export A = component
+    slot =! 'text'
+    render
+      div
+        slot
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+      this.slot = "text";
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(String(this.slot));
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  '''
+
+fail 'an unbound word as a parenthesized branch value reads nothing', '''
+  export A = component
+    ok := true
+    render
+      p (if ok then zork else 'no')
+  ''', ":4:19: emitter: 'zork' names no element, component or binding here"
+
 fail 'an unbound word at the render root names no element', '''
   export A = component
     render

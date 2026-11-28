@@ -6119,6 +6119,18 @@
   "js": "3d2y0u1dc7k73",
   "ts": "11jme2402zbiu"
  },
+ "row components.rip › code a literal word under an element is text, never a bare attribute": {
+  "js": "1jshtbc0m0ywz",
+  "ts": "1hf0sjykwdq8g"
+ },
+ "row components.rip › code a member named slot under an element keeps its text reading": {
+  "js": "12ywe9f34xcdd",
+  "ts": "6oemld4itvxu"
+ },
+ "row components.rip › fail an unbound word as a parenthesized branch value reads nothing": {
+  "js": "1nn9jwbpx70cv",
+  "ts": "1nn9jwbpx70cv"
+ },
  "row components.rip › fail an unbound word at the render root names no element": {
   "js": "1dvz8sy4f4pr3",
   "ts": "1dvz8sy4f4pr3"

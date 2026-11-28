@@ -538,8 +538,9 @@ function renderSpreadError(cx, spread, component = null) {
 //   'local', 'loop', 'loop-reactive'   a render local or loop variable,
 //                which shadows every reading below
 //   'reactive'   a reactive name or reactive member: live text
-//   'component'  a component name, however it is bound
 //   'member'     a plain member: text
+//   'component'  a component name (a render line spells one as a call,
+//                so only a parenthesized branch's value meets it here)
 //   'slot'       `slot`: the received children
 //   'tag'        an HTML or SVG tag or a custom element (`tag#id` too)
 //   'value'      any other binding: text
@@ -553,8 +554,8 @@ function wordReading(cx, word, leaf) {
   if (kind !== null) return kind;
   const r = resolveBareRead(cx, word);
   if (r === 'reactive' || r === 'member-reactive') return 'reactive';
-  if (isComponentName(word)) return 'component';
   if (r === 'member') return 'member';
+  if (isComponentName(word)) return 'component';
   if (word === 'slot') return 'slot';
   if (isHtmlTag(base)) return 'tag';
   return wordBound(cx, word) ? 'value' : 'unbound';
@@ -594,13 +595,18 @@ function renderWord(cx, leaf, word, reading) {
       return renderElement(cx, leaf, { tag: tag || 'div', id });
     }
   }
+  throw unboundWordError(cx, leaf, word);
+}
+
+// An unbound word reads nothing, as markup or as a value: positioned at
+// the word's own NodeStore span, on either face.
+function unboundWordError(cx, leaf, word) {
   const message = `emitter: '${word}' names no element, component or binding here — it is not an HTML or SVG tag, a ` +
     `custom element (which needs a hyphen) or a name in scope, so this line has no render reading; correct the tag, ` +
     `write \`"${word}"\` for the text, or declare the name`;
-  // The word's own NodeStore span, on either face.
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
   const span = id === null ? null : cx.stores.selfSpan(id);
-  throw span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
+  return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
 }
 
 // The main render-tree dispatch. Returns the created node's var
@@ -620,6 +626,7 @@ function renderNode(cx, sexpr, probe = false) {
   const word = wordOf(sexpr);
   if (word !== undefined) {
     const reading = wordReading(cx, word, sexpr);
+    if (probe && reading === 'unbound') throw unboundWordError(cx, sexpr, word);
     if (probe) return MARKUP_READINGS.has(reading);
     return reading === 'nothing' ? null : renderWord(cx, sexpr, word, reading);
   }
