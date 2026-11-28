@@ -145,7 +145,7 @@ function emitSchemaTextMarked(cx, block, text, nodeId) {
     // a line-start match — and a module declaration of the same spelling
     // is the one it shadows, never its own.
     if (block.story?.scope) {
-      const own = cx.face.bindingNameSpan(cx, block.story.decl.node, 'target', block.story.decl.name);
+      const own = bindingNameSpan(cx, block.story.decl.node, 'target', block.story.decl.name);
       if (own !== null) named.set(block.story.decl.name, own.span);
     }
     // The alias head names the schema's binding: its declaration bytes
@@ -571,12 +571,12 @@ export class TsFace extends JsFace {
   // surfaces as TS2578 — visible and actionable, never a silent drop.
   tsWithDirectives(cx, node, pad, fn, padFirst = false) {
     const attached = takeTsDirectives(cx, node);
-    if (attached !== undefined) for (const d of attached) this.directiveLine(cx, d, pad, padFirst);
+    if (attached !== undefined) for (const d of attached) directiveLine(cx, d, pad, padFirst);
     fn();
   }
 
   tsDirectiveLines(cx, directives, pad, padFirst = false) {
-    for (const d of directives ?? []) this.directiveLine(cx, d, pad, padFirst);
+    for (const d of directives ?? []) directiveLine(cx, d, pad, padFirst);
   }
 
   // Directives inside RENDER bodies: a `# @ts-expect-error` above a
@@ -590,7 +590,7 @@ export class TsFace extends JsFace {
     if (node == null) return;
     const attached = takeTsDirectives(cx, node);
     if (attached === undefined) return;
-    for (const d of attached) this.directiveLine(cx, d, pad, true);
+    for (const d of attached) directiveLine(cx, d, pad, true);
   }
 
   // TS-face emission of the type/interface declarations a statement
@@ -650,10 +650,10 @@ export class TsFace extends JsFace {
       // The overload row reads the SAME optionalMarker role the face's
       // main param path and dts.js read, so the editor and the shipped
       // types agree on an optional parameter.
-      const params = this.renderedType(cx, sig, () => renderParams(sig[3], optionalReader(cx.stores)));
+      const params = renderedType(cx, sig, () => renderParams(sig[3], optionalReader(cx.stores)));
       // A directive above the signature follows it to its overload
       // row — the line its diagnostics land on.
-      for (const d of takeTsDirectives(cx, sig) ?? []) this.directiveLine(cx, d, '  '.repeat(ind));
+      for (const d of takeTsDirectives(cx, sig) ?? []) directiveLine(cx, d, '  '.repeat(ind));
       cx.b.tsOnly(() => {
         mark(cx, sig, '$self', () => {
           if (exported) cx.b.emit('export ');
@@ -686,7 +686,7 @@ export class TsFace extends JsFace {
   tsHoistEntries(cx, entries, facts, node) {
     entries.annotations = new Map();
     for (const [name, owner] of facts.annotations) entries.annotations.set(name, node(owner));
-    entries.directives = this.hoistDirectives(cx, facts.forwards);
+    entries.directives = hoistDirectives(cx, facts.forwards);
   }
 
   // A hoisted target's annotated owner marks its name (hoistName), its
@@ -766,7 +766,7 @@ export class TsFace extends JsFace {
     }
     const story = this.schemaStories?.get(node);
     if (story && !story.decl.exported && story.constType !== null) {
-      const bind = this.bindingNameSpan(cx, node, 'target', story.decl.name);
+      const bind = bindingNameSpan(cx, node, 'target', story.decl.name);
       cx.b.tsOnly(() => { cx.b.emit(': '); this.emitNamedCopies(cx, story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
     }
   }
@@ -834,7 +834,7 @@ export class TsFace extends JsFace {
   // alone emits, and TS infers the rest.
   tsTyped(cx, node) {
     this.tsOptionalMarker(cx, node);
-    const text = this.typedText(cx, node);
+    const text = typedText(cx, node);
     if (text !== '') this.emitAnnotation(cx, node, 'annotation', text);
   }
 
@@ -1011,7 +1011,7 @@ export class TsFace extends JsFace {
   // assignment forms whose JS-mode bytes emit bare here (`(a && b) as
   // T`, never `a && b as T`, which TS reads as `a && (b as T)`).
   tsPostfixType(cx, node) {
-    const spelled = this.postfixTypeSpelling(cx, node);
+    const spelled = postfixTypeSpelling(cx, node);
     mark(cx, node, '$self', () => {
       cx.b.tsOnly(() => cx.b.emit('('));
       const wrapValue = jsTier(node[2]) !== 'primary';
@@ -1095,7 +1095,7 @@ export class TsFace extends JsFace {
       declared.add(field.name);
       const typed = field.typed;
       const text = typed === null ? null
-        : this.typedText(cx, typed, null);
+        : typedText(cx, typed, null);
       // The field's name marks the promoted parameter's own bytes (its
       // first occurrence in the class body is the `@name` parameter), so
       // a definition from a read lands on the constructor's parameter.
@@ -1197,7 +1197,7 @@ export class TsFace extends JsFace {
     const start = cx.b.offset;
     cx.b.emit(value);
     if (isReactiveName(cx, value) && !isComputedName(cx, value)) { this.mutables.push([start, cx.b.offset]); return; }
-    if (this.isClassName(cx, value)) { this.classDecls.push([start, cx.b.offset]); return; }
+    if (isClassName(cx, value)) { this.classDecls.push([start, cx.b.offset]); return; }
     if (isRenderLoopName(cx, value)) {
       cx.loopVars.push([start, cx.b.offset]);
       noteLoopVarRead(cx, value);
@@ -1210,7 +1210,7 @@ export class TsFace extends JsFace {
     }
     const injected = cx.injected.get(value);
     if (injected !== undefined && !inScope(cx, value) && !cx.schemaBodyBound?.has(value)) {
-      this.runtimeRefs.push([start, cx.b.offset, value, injected, this.runtimeNameTyped(injected, value)]);
+      this.runtimeRefs.push([start, cx.b.offset, value, injected, runtimeNameTyped(injected, value)]);
     }
   }
 
@@ -1218,7 +1218,7 @@ export class TsFace extends JsFace {
   // `span`, when kindOfName knows one.
   tsNoteNameKind(cx, value, span) {
     if (!isIdentifierName(value)) return;
-    const k = this.kindOfName(cx, value);
+    const k = kindOfName(cx, value);
     const kind = typeof k === 'string' ? { label: k, optional: false } : k;
     if (kind !== null) this.kinds.push({ start: span[0], end: span[1], label: kind.label, name: value, optional: kind.optional });
   }
@@ -1254,7 +1254,7 @@ export class TsFace extends JsFace {
 
   // Records a property's source row in memberDecls.
   tsNotePropertyValueRead(cx, n) {
-    const row = this.propertyRow(cx, n);
+    const row = propertyRow(cx, n);
     if (row !== null) this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
   }
 
@@ -1264,12 +1264,12 @@ export class TsFace extends JsFace {
   // channel would never otherwise see it; this site covers every member
   // kind, where the `.value` unwrap sees only the reactive ones.
   tsNoteMemberName(cx, n, name, nameStart, ofThis) {
-    if (this.appStashSpec !== null && thisField(n[2]) === 'stash' && !this.shadowsProvision(cx, 'stash')) {
+    if (this.appStashSpec !== null && thisField(n[2]) === 'stash' && !shadowsProvision(cx, 'stash')) {
       this.stashMemberSpans.push([nameStart, cx.b.offset]);
     }
     if (!ofThis) return;
     const k = cx.cframes[cx.cframes.length - 1]?.memberKinds?.get(name) ?? null;
-    const row = this.propertyRow(cx, n);
+    const row = propertyRow(cx, n);
     if (k !== null && row !== null) {
       this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label: k.label, name, optional: k.optional });
     }
@@ -1293,7 +1293,7 @@ export class TsFace extends JsFace {
     }
     if (!isNode(root) || root[0] !== '.' || wordOf(root[2]) !== 'this') return;
     const name = wordOf(root[3]);
-    if ((name !== 'stash' && name !== 'router') || this.shadowsProvision(cx, name)) return;
+    if ((name !== 'stash' && name !== 'router') || shadowsProvision(cx, name)) return;
     const hit = this.tsLeafSpansIn(cx, root, name)[0];
     if (hit !== undefined && !this.kinds.some((k) => k.start === hit[0] && k.label === name)) {
       this.kinds.push({ start: hit[0], end: hit[1], label: name, name, optional: false });
@@ -1528,7 +1528,7 @@ export class TsFace extends JsFace {
     if (record === null || record.placed) return;
     record.placed = true;
     for (const s of record.stories) {
-      this.emitSchemaAliasBlock(cx, { node: s.decl.node, exported: false, story: s, lines: s.faceAliasLines ?? s.aliasLines }, '', pad, '\n');
+      emitSchemaAliasBlock(cx, { node: s.decl.node, exported: false, story: s, lines: s.faceAliasLines ?? s.aliasLines }, '', pad, '\n');
     }
   }
 
@@ -1602,7 +1602,7 @@ export class TsFace extends JsFace {
       // A function-local declaration is no line-start match; its name's
       // bytes are the binding ahead of the schema expression.
       const declared = story?.scope
-        ? this.bindingNameSpan(cx, node, 'target', schemaName)?.span ?? null
+        ? bindingNameSpan(cx, node, 'target', schemaName)?.span ?? null
         : this.moduleTypeDeclarationSpans(cx).get(schemaName) ?? null;
       pinSpan('name', declared, schemaName);
     }
@@ -1639,14 +1639,14 @@ export class TsFace extends JsFace {
     } else if (story !== null) {
       // A TS-only insert repeating the schema's NAME (`this: Parcel` on a
       // callable) marks the declaration, like every other copy.
-      const bind = this.bindingNameSpan(cx, story.decl.node, 'target', story.decl.name);
+      const bind = bindingNameSpan(cx, story.decl.node, 'target', story.decl.name);
       cx.b.tsOnly(() => this.emitNamedCopies(cx, seg.ts, story.decl.name, bind?.id ?? null, bind?.span ?? null));
     } else this.tsEmit(cx, seg.ts);
   }
 
   tsSchemaValueCast(cx, story) {
     if (story === null || story.constType === null) return;
-    const bind = this.bindingNameSpan(cx, story.decl.node, 'target', story.decl.name);
+    const bind = bindingNameSpan(cx, story.decl.node, 'target', story.decl.name);
     cx.b.tsOnly(() => { cx.b.emit(' as unknown as '); this.emitNamedCopies(cx, story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
   }
 
@@ -1733,7 +1733,7 @@ export class TsFace extends JsFace {
   }
 
   tsNoteComponentProps(cx, info) {
-    if (info !== null) this.componentProps[cx.componentBinding] = { required: this.requiredProps(info) };
+    if (info !== null) this.componentProps[cx.componentBinding] = { required: requiredProps(info) };
   }
 
   tsComponentCtor(cx, info, pad) {
@@ -1757,7 +1757,7 @@ export class TsFace extends JsFace {
     cx.b.emit('this');
     cx.b.tsOnly(() => {
       cx.b.emit(' as ');
-      this.emitDeclaredTypeCopies(cx, this.readonlyCastText(tm));
+      this.emitDeclaredTypeCopies(cx, readonlyCastText(tm));
       cx.b.emit(')');
     });
     cx.b.emit('.');
@@ -1779,7 +1779,7 @@ export class TsFace extends JsFace {
     if (info === null || info.behavior == null) return;
     const computed = kind === 'computed';
     const tm = info.members.find((x) => x.node === m.node && (!computed || x.kind === 'computed'));
-    if (tm === undefined || (computed ? tm.annotation != null : !this.behaviorValued(tm, kind))) return;
+    if (tm === undefined || (computed ? tm.annotation != null : !behaviorValued(tm, kind))) return;
     const code = computed
       ? capturedExprText(cx, () => computedBody(cx, m.node, m.value, 0))
       : capturedExprText(cx, () => emitMemberValue(cx, m.node, m.value));
@@ -1789,7 +1789,7 @@ export class TsFace extends JsFace {
   // With a face TWIN (emitGateTwin — a discovered stash), a gate's
   // segments have a real typed expression to answer from.
   tsGateTwinned(cx, gate, tsInfo) {
-    return tsInfo !== null && tsInfo.members.some((m) => m.node === gate.node && this.gateTwinSource(m, tsInfo) !== null);
+    return tsInfo !== null && tsInfo.members.some((m) => m.node === gate.node && gateTwinSource(m, tsInfo) !== null);
   }
 
   // A gate's cell type under a discovered stash: the stash projection,
@@ -1804,7 +1804,7 @@ export class TsFace extends JsFace {
   // (handlerEventsOf), a lifecycle hook's call arguments
   // (hookParamTypes).
   tsCallableParamTypes(cx, renderNode, members) {
-    const handlerEvents = this.handlerEventsOf(renderNode, members);
+    const handlerEvents = handlerEventsOf(renderNode, members);
     return (name) => {
       const evRec = handlerEvents.get(name);
       if (evRec === undefined) return hookParamTypes(name);
@@ -1819,7 +1819,7 @@ export class TsFace extends JsFace {
   // and container passes record in narrowedDecls.
   tsNarrowedReadNames(cx) {
     const names = new Set();
-    for (const { node, roots } of this.activeNarrowed(cx)) {
+    for (const { node, roots } of activeNarrowed(cx)) {
       const word = wordOf(node);
       if (word !== undefined && roots[0].owner === null) names.add(word);
       else if (thisField(node) !== null) names.add(thisField(node));
@@ -1851,7 +1851,7 @@ export class TsFace extends JsFace {
   }
 
   tsNarrowGuardClose(cx, opened, form = 'expression') {
-    if (opened) this.tsEmit(cx, form === 'thunk' ? '; }' : ')'.repeat(this.activeNarrowed(cx).length));
+    if (opened) this.tsEmit(cx, form === 'thunk' ? '; }' : ')'.repeat(activeNarrowed(cx).length));
   }
 
   // A container passed under a branch that tested its member (`if found`
@@ -1867,7 +1867,7 @@ export class TsFace extends JsFace {
     return () => {
       // Read at emission, like tsNarrowGuard: the record open then is the
       // block whose branches were tested.
-      const narrowed = this.activeNarrowed(cx).some(({ node }) => wordOf(node) === name || thisField(node) === name);
+      const narrowed = activeNarrowed(cx).some(({ node }) => wordOf(node) === name || thisField(node) === name);
       if (!narrowed) return emitRef();
       this.needs.add('narrowed');
       cx.b.tsOnly(() => cx.b.emit('__ripNarrowed('));
@@ -2031,7 +2031,7 @@ export class TsFace extends JsFace {
   // Armed only when the caller discovered routes; the wrap replaces
   // nothing at runtime.
   tsArmRoute(cx, value) {
-    const wrap = this.routesUnion !== null && this.isRouteLiteralValue(value);
+    const wrap = this.routesUnion !== null && isRouteLiteralValue(value);
     if (wrap) this.needs.add('route');
     return wrap;
   }
@@ -2040,7 +2040,7 @@ export class TsFace extends JsFace {
     if (!cx.tsDirectiveMap.has(objExpr)) return;
     const firstPair = objExpr[2];
     if (firstPair !== undefined && firstPair.length === 4 && !cx.rstate.suppressedPairs.has(firstPair) &&
-        this.pairReplays(cx, el, firstPair)) {
+        pairReplays(cx, el, firstPair)) {
       rehomeDirectives(cx, objExpr, firstPair);
     }
   }
@@ -2245,7 +2245,7 @@ export class TsFace extends JsFace {
       if (use !== null && use.span !== null) emitWordAt(cx, name, use.span);
       else cx.b.emit(name);
     };
-    const hostRecord = () => this.emitHostRecord(cx, childName);
+    const hostRecord = () => emitHostRecord(cx, childName);
     const host = () => { cx.b.emit('Extract<'); hostRecord(); cx.b.emit(", { el: unknown }>['el']"); };
     const known = DOM_EVENTS.has(event)
       ? () => {
@@ -2311,7 +2311,7 @@ export class TsFace extends JsFace {
   // must fall to `any`, never to a face error on a line the user
   // cannot see.
   tsLoopItemTypeText(cx, entry, self) {
-    const thunk = this.iterThunkName(cx, entry);
+    const thunk = iterThunkName(cx, entry);
     return thunk === null ? null : `NonNullable<ReturnType<typeof ${self}.${thunk}>> extends readonly (infer __E)[] ? __E : any`;
   }
 
@@ -2344,7 +2344,7 @@ export class TsFace extends JsFace {
   // A loop block's iterable thunk, emitted beside its factory.
   tsIterThunk(cx, rec, types, pad) {
     const entry = rec.loopStack.at(-1);
-    const thunkName = this.iterThunkName(cx, entry);
+    const thunkName = iterThunkName(cx, entry);
     if (thunkName === null) return;
     const outerNames = rec.paramNames.slice(2, rec.paramNames.length - rec.hostParams.length);
     let text;
@@ -2466,7 +2466,7 @@ export class TsFace extends JsFace {
     // where the declaration is.
     const declared = this.moduleTypeDeclarationSpans(cx);
     if (nameAt >= 0) declared.set(name, [nameAt, nameAt + name.length]);
-    const emitNamed = (text) => this.emitCopiesOf(cx, text, declared, compId);
+    const emitNamed = (text) => emitCopiesOf(cx, text, declared, compId);
     cx.b.tsOnly(() => {
       cx.b.emit('\n' + pad);
       mark(cx, compNode, '$self', () => {
@@ -2524,7 +2524,7 @@ export class TsFace extends JsFace {
         // is found.
         bodies.forEach(({ name: n, code, block }, i) => {
           cx.b.emit(`${i > 0 ? ',' : ''} ${n}: function (this: `);
-          if (nameAt >= 0) this.emitCopiesOf(cx, selfType, declared, compId);
+          if (nameAt >= 0) emitCopiesOf(cx, selfType, declared, compId);
           else cx.b.emit(selfType);
           cx.b.emit(`) ${block ? code : `{ return ${code}; }`}`);
         });
@@ -2563,7 +2563,7 @@ export class TsFace extends JsFace {
     const id = cx.stores.idOf(schemaNode);
     cx.b.tsOnly(() => cx.b.echo(() => {
       cx.b.emit('\n' + '  '.repeat(cx.ind));
-      if (id !== null) cx.b.mark(id, '$self', () => { const bind = this.bindingNameSpan(cx, story.decl.node, 'target', story.decl.name); this.emitNamedCopies(cx, text, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
+      if (id !== null) cx.b.mark(id, '$self', () => { const bind = bindingNameSpan(cx, story.decl.node, 'target', story.decl.name); this.emitNamedCopies(cx, text, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
       else cx.b.emit(text);
     }));
   }
@@ -2655,22 +2655,9 @@ export class TsFace extends JsFace {
     cx.b.emit(text.slice(generatedAt));
   }
 
-  // Shared-renderer rejections (src/ts/types.js), positioned on the
-  // offending statement: a malformed alias body fails the TS-face
-  // compile from the declaration's own span (rule 5), with the same
-  // message class the dts consumer raises.
-  renderedType(cx, stmt, fn) {
-    try {
-      return fn();
-    } catch (err) {
-      if (err instanceof TypeTextError) throw positionedError(cx, stmt, `emitter: ${err.message}`);
-      throw err;
-    }
-  }
-
   // One rendered type/interface declaration as a TS-only cluster line.
   typeDeclLine(cx, s, pad) {
-    const lines = this.renderedType(cx, s, () => renderTypeDecl(s[2]));
+    const lines = renderedType(cx, s, () => renderTypeDecl(s[2]));
     // A directive above the declaration follows it to its cluster
     // line — ONLY when the rendered declaration is a single
     // line, where a genuine error suppresses there and an unused
@@ -2679,7 +2666,7 @@ export class TsFace extends JsFace {
     // the directive cannot govern (place-or-decline).
     const directives = takeTsDirectives(cx, s);
     if (directives !== undefined && lines.length === 1) {
-      for (const d of directives) this.directiveLine(cx, d, pad, true);
+      for (const d of directives) directiveLine(cx, d, pad, true);
     }
     cx.b.tsOnly(() => {
       cx.b.emit(pad);
@@ -2687,55 +2674,6 @@ export class TsFace extends JsFace {
         this.emitTypeText(cx, s, 'declaration', lines.join('\n' + pad));
       }));
       cx.b.emit('\n');
-    });
-  }
-
-  //
-  // A whole-line Rip comment spelling a TypeScript directive —
-  // `# @ts-expect-error …`, `# @ts-ignore …`, or the file-level
-  // `# @ts-nocheck` — reaches the TS face as a TS-only comment line
-  // (`// @ts-…`) under a PLACE-OR-DECLINE rule: a directive places only
-  // where TypeScript's line-granular suppression is PRECISE — where the
-  // governed thing's diagnostics land on the one face line beneath the
-  // directive. Where they cannot, it declines: the comment stays an
-  // ordinary Rip comment, the error stays visible, and no spurious
-  // TS2578 appears. Placements, and what still declines:
-  //   - a live statement — ALWAYS, on its own head line, however many
-  //     lines the statement emits (`tsWithDirectives`) — declining on
-  //     multi-line emissions would silently delete the author's escape
-  //     hatch on the dominant case (an arrow assigned to a typed
-  //     binding, whose error lands on the head line the directive
-  //     governs). An error that lands on an INNER line of a
-  //     lowering is simply not suppressed, and surfaces as TS2578
-  //     (unused) — visible and actionable, not a silent drop;
-  //   - the scope's hoist line for a bare typed forward, ONLY when that
-  //     line declares a single name (their only manifestation —
-  //     `let a!: T`). A multi-name hoist line DECLINES (`hoistLine`):
-  //     one directive would also swallow the sibling names' unrelated
-  //     errors;
-  //   - the scope-top cluster line for a type declaration, ONLY when the
-  //     rendered declaration is a single line. A multi-line body (object
-  //     alias, interface) DECLINES (`typeDeclLine`): its errors land
-  //     on inner lines the directive cannot govern;
-  //   - the overload row for def-sig signatures (always one line).
-  // One directive line: `//` + the comment's own bytes past the `#`
-  // (description preserved verbatim), the newline, and the pad that
-  // keeps the surrounding indentation intact (`padFirst` places the
-  // pad before the directive where the caller has not emitted it yet
-  // — class member rows own their pads) — all one TS-only region, so
-  // stripping deletes the whole line. The mapping row rides the
-  // caller-span mark: the comment's real trivia span against the
-  // emitted `// …` bytes — cover by the builder's comparison (`#`
-  // versus `//` never matches verbatim), on the governed statement's
-  // node under the 'tsDirective' role (the runtime-injection
-  // precedent for rows whose role has no RoleStore entry).
-  directiveLine(cx, d, pad, padFirst = false) {
-    cx.b.tsOnly(() => {
-      if (padFirst) cx.b.emit(pad);
-      cx.b.markSpan(d.nodeId, 'tsDirective', d.t.start, d.t.end, () => {
-        cx.b.emit('//' + d.t.text.slice(1));
-      });
-      cx.b.emit(padFirst ? '\n' : '\n' + pad);
     });
   }
 
@@ -2764,22 +2702,7 @@ export class TsFace extends JsFace {
     if (id === null) { cx.b.emit(text); return; }
     const declared = this.moduleTypeDeclarationSpans(cx);
     if (name !== null && span !== null) declared.set(name, span);
-    this.emitCopiesOf(cx, text, declared, id);
-  }
-
-  // `text` in slices, each whole word `declared` names marked on (id)
-  // with the declaration's span.
-  emitCopiesOf(cx, text, declared, id) {
-    if (declared.size === 0) { cx.b.emit(text); return; }
-    let cursor = 0;
-    for (const m of identifierMatches(text)) {
-      const at = declared.get(m[0]);
-      if (at === undefined) continue;
-      cx.b.emit(text.slice(cursor, m.index));
-      cx.b.markSpan(id, 'identifier', at[0], at[1], () => cx.b.emit(m[0]));
-      cursor = m.index + m[0].length;
-    }
-    cx.b.emit(text.slice(cursor));
+    emitCopiesOf(cx, text, declared, id);
   }
 
   // The module's own type-shaped declarations, by name: `type`/`interface`
@@ -2842,25 +2765,6 @@ export class TsFace extends JsFace {
     return new Map(this._typeDeclSpans);
   }
 
-  // The span a binding's own name occupies in the source, from the node
-  // and role that declare it — null when the role covers more than the
-  // name (a pattern) or the node has no row.
-  bindingNameSpan(cx, node, role, name) {
-    const id = rowIdOf(cx, node);
-    if (id === null || cx.b.source === null) return null;
-    const r = cx.stores.role(id, role);
-    if (r?.sourceStart != null && cx.b.source.slice(r.sourceStart, r.sourceEnd) === name) return { id, span: [r.sourceStart, r.sourceEnd] };
-    // No role spells the bare name: the declaration is the nearest
-    // whole-word occurrence ahead of the node's own span (`Hop = schema`).
-    const self = cx.stores.selfSpan(id);
-    if (self === null) return null;
-    // `+ 1` so an occurrence starting exactly AT the span admits: a
-    // derivation's own span opens on its name (`UserPublic = User.pick(…)`),
-    // where a search strictly ahead of the span finds nothing.
-    const at = wordStartBefore(cx.b.source, name, self[0] + 1);
-    return at < 0 ? null : { id, span: [at, at + name.length] };
-  }
-
   // A hoisted target's face type, the first that answers: its recorded
   // annotation, its schema story's type, a forward-referenced
   // component's constructor type, or a probed pin.
@@ -2882,7 +2786,7 @@ export class TsFace extends JsFace {
     // never annotates.
     const constType = entries.schemaConsts?.get(name) ?? null;
     if (constType !== null) {
-      const bind = this.bindingNameSpan(cx, node, role, name);
+      const bind = bindingNameSpan(cx, node, role, name);
       // A binding assigned inside a block (`if c then S = schema …`)
       // and read after is legal Rip, so outside strict the declared
       // type carries the definite-assignment assertion the typed
@@ -2943,18 +2847,6 @@ export class TsFace extends JsFace {
     });
   }
 
-  // A scope's hoist line is the only manifestation of its bare typed
-  // forwards (`let a!: T`), so it takes their directives. Each remembers
-  // its forward: when the forward's annotation re-homes inline at a
-  // declaring write, applyDeclareInPlace moves the directive there.
-  hoistDirectives(cx, forwards) {
-    const out = [];
-    for (const f of forwards) {
-      for (const d of takeTsDirectives(cx, f) ?? []) { d.forwardOwner = f; out.push(d); }
-    }
-    return out;
-  }
-
   // True when source offset `at` lies in a string, regex or comment span.
   inOpaqueSpan(at) {
     return this.opaqueSpans.some(([start, end]) => at >= start && at < end);
@@ -2968,50 +2860,13 @@ export class TsFace extends JsFace {
     return end;
   }
 
-  // ── type syntax, face-only members ─────────────────────────────────
-
-  // The type text a typed form carries: its recorded annotation, else
-  // the lexer's opaque type value, else `missing`.
-  typedText(cx, node, missing = '') {
-    return annotationText(cx, node) ?? (isNone(node[3]) ? missing : tidyType(node[3][2]));
-  }
-
-  // A postfix type's spelling: the recorded source bytes (`as T` /
-  // `satisfies T`, the token's span) — byte-equal emission lets the
-  // builder classify the annotation row exact, the mapping contract's
-  // spelling at exact positions — else the rendered type.
-  postfixTypeSpelling(cx, node) {
-    const row = roleRow(cx, node, 'annotation');
-    return row && row.sourceStart != null && cx.b.source !== null
-      ? cx.b.source.slice(row.sourceStart, row.sourceEnd)
-      : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${tidyType(node[3][2])}`;
-  }
-
   // ── names, kinds and spans, face-only members ──────────────────────
-
-  // Does the face assert a signature for an injected runtime name?
-  runtimeNameTyped(runtime, name) {
-    const signature = RUNTIME_TYPES[runtime]?.types?.[name];
-    return signature !== undefined && signature !== 'any';
-  }
-
-  // A member's `property` role row when it carries a source span.
-  propertyRow(cx, n) {
-    const row = roleRow(cx, n, 'property');
-    return row && typeof row.sourceStart === 'number' ? row : null;
-  }
-
-  // The innermost component declares its own `name` member, which
-  // shadows the provision the runtime would otherwise answer it with.
-  shadowsProvision(cx, name) {
-    return cx.cframes.length > 0 && cx.cframes[cx.cframes.length - 1].members.has(name);
-  }
 
   // The source span of leaf `x` spelled as `text`, or null. A raw keyword
   // string resolves through keywordSpan; a node narrows to its tail when its
   // span carries a sigil or prefix.
   leafSpan(cx, x, text, within) {
-    if (typeof x === 'string') return this.keywordSpan(cx, text, within);
+    if (typeof x === 'string') return keywordSpan(cx, text, within);
     const id = cx.stores.idOf(x);
     if (id === null) return null;
     const n = cx.stores.node(id);
@@ -3023,50 +2878,6 @@ export class TsFace extends JsFace {
       if (spelled.endsWith(text) && !IDENT_PART.test(spelled[spelled.length - text.length - 1] ?? '')) start = end - text.length;
     }
     return [start, end];
-  }
-
-  // A keyword slot (`import` of `import.meta`, `default` of a specifier)
-  // is a raw string with no row of its own. Its token opens or closes the
-  // span of the node that holds it (`within`) or of the innermost frame:
-  // arithmetic on a recorded span, verified against the source at an
-  // identifier boundary, or no span at all.
-  keywordSpan(cx, text, within) {
-    const src = cx.b.source;
-    if (src === null) return null;
-    const at = (start, end) => {
-      if (end - start < text.length) return null;
-      if (src.startsWith(text, start) && !IDENT_PART.test(src[start + text.length] ?? '')) return [start, start + text.length];
-      if (src.startsWith(text, end - text.length) && !IDENT_PART.test(src[end - text.length - 1] ?? '')) return [end - text.length, end];
-      return null;
-    };
-    const id = within !== null ? rowIdOf(cx, within) : null;
-    const own = id !== null ? cx.stores.selfSpan(id) : null;
-    const hit = own !== null ? at(own[0], own[1]) : null;
-    if (hit !== null) return hit;
-    const f = cx.b.currentMark;
-    return f === null ? null : at(f.sourceStart, f.sourceEnd);
-  }
-
-  // Is `name` a class-expression binding here?
-  isClassName(cx, name) {
-    return frameOwning(cx, name, 'classes') !== null;
-  }
-
-  // The kind a name's own DECLARATION minted, asked at any occurrence — so a
-  // read answers the way its declaration does. `let count` at a read is the
-  // same leak as at the declaration: the binding is a const cell, and the
-  // author declared a state. The walk is resolveBareRead's: a local or
-  // param shadows a member, and a component's own members are the
-  // authority for their names — a member with no kind of its own
-  // answers null, never a module binding that shares the spelling.
-  kindOfName(cx, name) {
-    const f = binderOf(cx, name);
-    if (f === null) return null;
-    if (f.reactive.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
-    if (f.readonly?.has(name)) return 'readonly';
-    if (f.handles?.has(name)) return 'effect';
-    if (f.bound.has(name)) return null;   // shadowed by a plain binding
-    return f.memberKinds?.get(name) ?? null;
   }
 
   // ── calls and operators, face-only members ─────────────────────────
@@ -3088,8 +2899,8 @@ export class TsFace extends JsFace {
     const callee = node[2];
     if (!isNode(callee) || callee.length !== 4 || wordOf(callee[3]) !== 'source') return null;
     const recv = callee[2];
-    if (callee[0] === '.' && thisField(recv) === 'stash') return this.shadowsProvision(cx, 'stash') ? null : arg;
-    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(cx, recv, cx.facts.appAccessors.stash)) return arg;
+    if (callee[0] === '.' && thisField(recv) === 'stash') return shadowsProvision(cx, 'stash') ? null : arg;
+    if ((callee[0] === '.' || callee[0] === '?.') && isAccessorCall(cx, recv, cx.facts.appAccessors.stash)) return arg;
     return null;
   }
 
@@ -3112,72 +2923,9 @@ export class TsFace extends JsFace {
     const method = wordOf(callee[3]);
     if (method !== 'push' && method !== 'replace') return null;
     const recv = callee[2];
-    if (callee[0] === '.' && thisField(recv) === 'router') return this.shadowsProvision(cx, 'router') ? null : { arg, wrap: false };
-    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(cx, recv, cx.facts.appAccessors.router)) return { arg, wrap: true };
+    if (callee[0] === '.' && thisField(recv) === 'router') return shadowsProvision(cx, 'router') ? null : { arg, wrap: false };
+    if ((callee[0] === '.' || callee[0] === '?.') && isAccessorCall(cx, recv, cx.facts.appAccessors.router)) return { arg, wrap: true };
     return null;
-  }
-
-  // A zero-argument call of an accessor's local binding, reached
-  // through no inner scope that rebinds the name (a parameter of the
-  // same name is a different binding).
-  isAccessorCall(cx, x, local) {
-    if (local === null || !isPlainCall(x) || x.length !== 3 || wordOf(x[2]) !== local) return false;
-    return !cx.scopes.slice(1).some((sc) => sc.has(local));
-  }
-
-  // ── schema, face-only members ──────────────────────────────────────
-
-  // The scope-boundary classification the TS face's schema story
-  // places each schema's type declarations by (buildSchemaTypeStory's
-  // `boundary` hook): which scope owns a construct's names.
-  //
-  //   'skip'           nothing inside reaches this scope (a nested
-  //                    function, def, or component body)
-  //   'effect'         the body is its own function scope; only the
-  //                    handle name binds here
-  //   'reactive'       a reactive declaration — the value emits inline
-  //                    here UNLESS it is a multi-statement computed
-  //                    block (its own scope); the walker checks
-  //                    `n[0] === 'computed' && isBlock(n[3]) &&
-  //                    n[3].length > 3` for that split
-  //   'readonly'       the name const-binds; the value walks here
-  //   'class'          fields are members, not scope names; the head
-  //                    and field VALUES walk here
-  //   'loop'           for-in/of/as — vars declare in the for-head;
-  //                    the other slots walk here
-  //   'comprehension'  clause vars bind per-construct; value, clause
-  //                    sources, and guards walk here
-  //   'try'            catch patterns bind per-handler; parts walk
-  //   null             an ordinary node or a list — generic descent
-  scopeBoundary(cx, n) {
-    if (isList(n)) return null;
-    if (!isStruct(n)) return 'skip';
-    if (n[0] === 'def' || isFunc(n)) return 'skip';
-    if (n[0] === 'component' && n.length === 4) return 'skip';
-    if (isEffectDecl(cx, n)) return 'effect';
-    if (isReactiveDecl(cx, n)) return 'reactive';
-    if (isReadonlyDecl(cx, n)) return 'readonly';
-    if (n[0] === 'class') return 'class';
-    if (isSourceLoop(n)) return 'loop';
-    if (isComprehensionNode(n)) return 'comprehension';
-    if (n[0] === 'try') return 'try';
-    return null;
-  }
-
-  emitSchemaAliasBlock(cx, block, exp, pad, tail) {
-    const nodeId = cx.stores.idOf(block.node);
-    cx.b.tsOnly(() => {
-      cx.b.emit(pad);
-      const lines = () => {
-        const at = cx.b.offset;
-        const text = block.lines.map((l) => `${exp}${l}`).join('\n' + pad);
-        emitSchemaTextMarked(cx, block, text, nodeId);
-        recordSchemaFields(cx, block, text, at);
-      };
-      if (nodeId !== null) cx.b.mark(nodeId, '$self', lines);
-      else lines();
-      cx.b.emit(tail);
-    });
   }
 
   // ── components, face-only members ──────────────────────────────────
@@ -3224,7 +2972,7 @@ export class TsFace extends JsFace {
       if (m.name === 'children') hasChildren = true;
       if (!isDeclarableMember(m)) continue;
       this.noteMemberDecl(cx, m);
-      const twin = this.gateTwinSource(m, info);
+      const twin = gateTwinSource(m, info);
       if (twin !== null && m.annotation == null) {
         line(() => this.emitGateTwin(cx, m, twin));
         continue;
@@ -3297,18 +3045,6 @@ export class TsFace extends JsFace {
     // the instance at hand rather than a fixed spelling.
     for (const text of runtimeApiDeclares('this')) line(() => cx.b.emit(text));
     line(() => cx.b.emit('[key: `_${string}`]: any;'));
-  }
-
-  // The gate descriptor of a member that takes a face TWIN, or null.
-  // A bare gate under a discovered stash emits the read the author
-  // wrote instead of a projection formula; an annotated gate honors its
-  // annotation (the declare road), and without a stash `this.stash` is
-  // undeclared on the class, so a twin would publish an error on every
-  // gate.
-  gateTwinSource(m, info) {
-    if (m.kind !== 'gate' || !info.appStashSpec) return null;
-    const src = gateSource(m.node);
-    return src.error ? null : src;
   }
 
   // The gate's face twin. The read the author wrote
@@ -3430,111 +3166,18 @@ export class TsFace extends JsFace {
     if (declaresContainer(m)) this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
   }
 
-  // The props a construction must pass.
-  requiredProps(info) {
-    return publicProps(info).filter((m) => !m.optional && !m.hasDefault).map((m) => m.name);
-  }
-
   // `_init`'s props parameter type.
   initPropsType(cx, info) {
     cx.b.tsOnly(() => { cx.b.emit(': '); this.emitDeclaredTypeCopies(cx, propsTypeText(info, { road: 'face' })); });
-  }
-
-  // Does a plain (`'plain'`) or state (`'state'`) member take a behavior
-  // thunk the form table cannot spell?
-  behaviorValued(member, kind) {
-    return kind === 'plain' ? plainBehaviorValued(member) : stateBehaviorValued(member);
-  }
-
-  // The mutable type a readonly member's `_init` write casts `this` to.
-  readonlyCastText(member) {
-    return member ? readonlyCastType(member) : 'any';
-  }
-
-  // A named handler ref (`@submit: @handleSubmit`, or the bare
-  // `@submit: handleSubmit` spelling) types the METHOD's event
-  // parameter at its definition: the render tree is scanned for
-  // `@event: method` attribute pairs before the methods emit, and a
-  // matched method's first parameter — when the author left it a bare
-  // name — takes the event's face type (the union, when one method
-  // serves several events). An annotated parameter is the author's own
-  // claim and is never overridden.
-  handlerEventsOf(renderNode, members) {
-    const handlerEvents = new Map();
-    if (renderNode === null) return handlerEvents;
-    // The walk carries the nearest enclosing ELEMENT (tag + namespace)
-    // so the param's `target`/`currentTarget` can claim the host type
-    // (RULINGS.md § the render DSL). A component use clears the context
-    // — its listener attaches to the child's root, which this scan
-    // cannot name — and a method serving several hosts claims their
-    // union.
-    const scan = (x, host) => {
-      if (!isStruct(x) || (isNode(x) && (x[0] === 'type' || x[0] === 'schema'))) return;
-      let next = host;
-      // A render `switch` STATEMENT carries the host through to its
-      // arms; its node shape is told apart before the tag test because
-      // `switch` is also an SVG tag (the render walk's own dispatch
-      // order).
-      const tag = x[0] === 'switch' && x.length === 5 ? null : templateHeadTag(x);
-      // `object` is BOTH the object-literal node head and an HTML tag.
-      // Direct `:` pairs, shorthand ones included, mark the LITERAL (an
-      // element's pairs arrive wrapped in their own object child), and a literal is
-      // transparent — its element's context flows through to the
-      // handlers it carries. Anything else spelled `object` is
-      // ambiguous and clears the context: a real `<object>`'s handlers
-      // must not inherit the outer tag, and no wrong claim beats either
-      // right one.
-      if (tag === 'object') {
-        next = isObjectShape(x) && x.slice(2).some((p) => isNode(p) && p[0] === ':') ? host : null;
-      } else if (tag !== null && TEMPLATE_TAGS.has(tag)) {
-        next = { tag, svg: host?.svg === true || SVG_ONLY_TAGS.has(tag) };
-      } else if (isCall(x) && /^[A-Z]/.test(wordOf(x[2]) ?? '')) {
-        next = null;
-      }
-      // A shorthand `{@click}` is `@click: @click`, a handler as surely.
-      const event = isValuePair(x) ? thisField(x[2]) : null;
-      if (event !== null && DOM_EVENTS.has(event)) {
-        const handler = wordOf(x[3]) ?? thisField(x[3]);
-        if (handler != null && members.has(handler)) {
-          if (!handlerEvents.has(handler)) handlerEvents.set(handler, { events: new Set(), hosts: new Set(), unknownHost: false });
-          const rec = handlerEvents.get(handler);
-          rec.events.add(event);
-          if (host !== null && surfaceableTag(host.tag, host.svg)) {
-            rec.hosts.add(hostText(host.tag, host.svg));
-          } else {
-            rec.unknownHost = true;
-          }
-        }
-      }
-      for (let i = isNode(x) ? 2 : 0; i < x.length; i++) scan(x[i], next);
-    };
-    scan(renderNode, null);
-    return handlerEvents;
   }
 
 
 
   // ── render: narrowing, face-only members ───────────────────────────
 
-  // The claims the CURRENT record may assert: a claim whose chain root
-  // this record spells differently — a member shadowed by a loop
-  // variable or a render local, a loop variable rebound by an inner
-  // loop or renamed out of its way — would re-spell against the wrong
-  // value, so it drops here. A `this`-rooted chain has no such hazard.
-  activeNarrowed(cx) {
-    const rec = cx.renderRecord;
-    if (!rec || !(rec.narrowed?.length > 0)) return [];
-    return rec.narrowed.filter((claim) => claim.roots.every(({ name, owner, which }) => {
-      if (rec.locals.has(name)) return false;
-      if (owner === null) return !rec.bindings.has(name);
-      const entry = rec.loopStack.find((e) => e.owner === owner);
-      return entry !== undefined && (which === 'item' ? entry.itemVar : entry.indexVar) === name;
-    }));
-  }
-
   // True when activeNarrowed holds any claim.
   hasNarrow(cx) {
-    return this.activeNarrowed(cx).length > 0;
+    return activeNarrowed(cx).length > 0;
   }
 
   // The TS-only narrowing a block's function bodies open with — its
@@ -3556,7 +3199,7 @@ export class TsFace extends JsFace {
   // whose body is the one expression that follows, and
   // tsNarrowGuardClose closes what it opened.
   narrowGuard(cx, form, trailing) {
-    const chains = this.activeNarrowed(cx);
+    const chains = activeNarrowed(cx);
     if (chains.length === 0) return false;
     this.needs.add('narrow');
     // An echo claims no occurrence: the chain's reads are the branch
@@ -3581,106 +3224,478 @@ export class TsFace extends JsFace {
 
   // ── render: elements and attributes, face-only members ─────────────
 
-  // A SYNTACTICALLY `/`-leading string value — a quoted literal, or an
-  // interpolated template whose leading chunk is `/`-leading text.
-  // These alone wrap in `__ripRoute(...)` for route checking; anything
-  // dynamic (a binding, a computed expression, a template opening on an
-  // interpolation) must pass unchecked BY CONSTRUCTION — never wrapped,
-  // so no inference can tighten it. External URLs (`https:`, `mailto:`,
-  // `#frag`) fail the leading-`/` test and pass the same way.
-  isRouteLiteralValue(value) {
-    const leads = (s) => s !== undefined && /^["'`]\//.test(s);
-    return leads(wordOf(value)) || (isNode(value) && value[0] === 'str' && leads(wordOf(value[2])));
-  }
-
-  // The reading a rejected attribute NAME gets. tsgo's own report is
-  // the generic-argument mismatch, whose parameter type is the tag's
-  // WHOLE name union — sixty names, elided, with the one the author
-  // meant among the hidden ones. Both roads record this instead: the
-  // nearest spelling when the tables hold one (a DOM property's
-  // camelCase name folds to its attribute, and that fold is certain),
-  // and otherwise the road's own admission.
-  unknownAttrMessage(tag, name, { bare, svg }) {
-    const near = suggestAttribute(tag, name);
-    if (near !== null) return `'${name}' is not a known attribute of <${tag}> — did you mean '${near}'?`;
-    if (bare) {
-      return `'${name}' is not a known attribute of <${tag}> — a bare word sets the boolean attribute it ` +
-        `names; render a value with \`= ${name}\`, or spell \`name: value\``;
-    }
-    // Each namespace spells its own vocabulary: HTML lowercases, SVG
-    // is verbatim and case-SENSITIVE. Naming the wrong rule would send
-    // an author to the wrong fix.
-    return `'${name}' is not a known attribute of <${tag}> — ` + (svg
-      ? 'SVG attribute names are the spec\'s own, case-sensitive (`viewBox`)'
-      : "HTML attribute names are the spec's own, lowercase") +
-      '; `data-`/`aria-` names take any suffix';
-  }
-
   // The name a surfaced tag will reject, recorded so the mapper can say
   // which spelling works.
   noteUnknownAttr(cx, span, tag, name, bare, el) {
     if (knownBareAttribute(tag, name)) return;
     this.intrinsics.push({
       start: span[0], end: span[1], kind: 'unknown-attr', tag, name,
-      message: this.unknownAttrMessage(tag, name, { bare, svg: cx.rstate.svgEls.has(el) }),
+      message: unknownAttrMessage(tag, name, { bare, svg: cx.rstate.svgEls.has(el) }),
     });
   }
+}
 
-  // Does an element's attribute pair emit a replay line of its own? A
-  // `class:` merging into the element's clsx call and a factory-side
-  // `ref:` riding m() do not; an `@event:` pair's listener line does.
-  pairReplays(cx, el, pair) {
-    const R = cx.rstate;
-    const word = wordOf(pair[2]);
-    if (word === undefined) return true;
-    const key = unquote(word);
-    if ((key === 'class' || key === 'className') && R.pendingClassArgs !== null && R.pendingClassEl === el) return false;
-    return !(key === 'ref' && R.sink.kind !== 'class');
-  }
+// ── directives and type declarations, face-only helpers ────────────
 
-  // ── render: child components, face-only members ────────────────────
-
-  // A child's declared host record: `NonNullable<InstanceType<typeof
-  // Child>['__host']>`, the child's name emitted by `childName`.
-  emitHostRecord(cx, childName) {
-    cx.b.emit('NonNullable<InstanceType<typeof ');
-    childName();
-    cx.b.emit(`>['${HOST}']>`);
-  }
-
-  // ── render: blocks, loops and refs, face-only members ──────────────
-
-  // The face-only method a render loop's iterable re-emits into: its
-  // return type is the iterable's type, and `typeof ctx.<thunk>` is an
-  // entity name every consumer can spell, where `typeof` over the
-  // iterable itself takes an entity name alone (never a call, an
-  // index, or a literal). The header that types the loop's item is a
-  // class method the value never reaches — the iterable evaluates at
-  // the reconcile call one scope up — so a declaration the header can
-  // name is the one bridge. Null where the method would not see what
-  // the evaluation sees: the loop's own vars, the self param, a rename
-  // hazard, a render local of the enclosing block, or an async or
-  // generator context; the item then stays bare, an implicit `any` the
-  // strict gauge reports, where a name the method cannot see would
-  // type it `any` silently. A misspelled name is not such a case: the
-  // thunk re-spells it as an echo, the real copy at the reconcile call
-  // reports it, and the item takes `any` from the error type as a
-  // `for…of` binding would. Decided from the entry alone, so the
-  // header, the keyFn, and every nested factory threading the entry
-  // agree; each consumer runs after the walk, when the enclosing
-  // block's render locals are all known.
-  iterThunkName(cx, entry) {
-    const rec = entry.owner;
-    const { iter } = entry;
-    if (rec === undefined || iter === undefined) return null;
-    if (containsAwait(cx, iter) || containsYield(cx, iter)) return null;
-    if (referencesNames(iter, rec.parent.locals, cx.stores)) return null;
-    const leaves = new Set();
-    collectLeafNames(iter, leaves);
-    for (const n of [rec.self, entry.itemVar, entry.indexVar, ...rec.renameHazardNames]) if (leaves.has(n)) return null;
-    return `${rec.name}_iter`;
+// Shared-renderer rejections (src/ts/types.js), positioned on the
+// offending statement: a malformed alias body fails the TS-face
+// compile from the declaration's own span (rule 5), with the same
+// message class the dts consumer raises.
+function renderedType(cx, stmt, fn) {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof TypeTextError) throw positionedError(cx, stmt, `emitter: ${err.message}`);
+    throw err;
   }
 }
+
+// A whole-line Rip comment spelling a TypeScript directive —
+// `# @ts-expect-error …`, `# @ts-ignore …`, or the file-level
+// `# @ts-nocheck` — reaches the TS face as a TS-only comment line
+// (`// @ts-…`) under a PLACE-OR-DECLINE rule: a directive places only
+// where TypeScript's line-granular suppression is PRECISE — where the
+// governed thing's diagnostics land on the one face line beneath the
+// directive. Where they cannot, it declines: the comment stays an
+// ordinary Rip comment, the error stays visible, and no spurious
+// TS2578 appears. Placements, and what still declines:
+//   - a live statement — ALWAYS, on its own head line, however many
+//     lines the statement emits (`tsWithDirectives`) — declining on
+//     multi-line emissions would silently delete the author's escape
+//     hatch on the dominant case (an arrow assigned to a typed
+//     binding, whose error lands on the head line the directive
+//     governs). An error that lands on an INNER line of a
+//     lowering is simply not suppressed, and surfaces as TS2578
+//     (unused) — visible and actionable, not a silent drop;
+//   - the scope's hoist line for a bare typed forward, ONLY when that
+//     line declares a single name (their only manifestation —
+//     `let a!: T`). A multi-name hoist line DECLINES (`hoistLine`):
+//     one directive would also swallow the sibling names' unrelated
+//     errors;
+//   - the scope-top cluster line for a type declaration, ONLY when the
+//     rendered declaration is a single line. A multi-line body (object
+//     alias, interface) DECLINES (`typeDeclLine`): its errors land
+//     on inner lines the directive cannot govern;
+//   - the overload row for def-sig signatures (always one line).
+
+// One directive line: `//` + the comment's own bytes past the `#`
+// (description preserved verbatim), the newline, and the pad that
+// keeps the surrounding indentation intact (`padFirst` places the
+// pad before the directive where the caller has not emitted it yet
+// — class member rows own their pads) — all one TS-only region, so
+// stripping deletes the whole line. The mapping row rides the
+// caller-span mark: the comment's real trivia span against the
+// emitted `// …` bytes — cover by the builder's comparison (`#`
+// versus `//` never matches verbatim), on the governed statement's
+// node under the 'tsDirective' role (the runtime-injection
+// precedent for rows whose role has no RoleStore entry).
+function directiveLine(cx, d, pad, padFirst = false) {
+  cx.b.tsOnly(() => {
+    if (padFirst) cx.b.emit(pad);
+    cx.b.markSpan(d.nodeId, 'tsDirective', d.t.start, d.t.end, () => {
+      cx.b.emit('//' + d.t.text.slice(1));
+    });
+    cx.b.emit(padFirst ? '\n' : '\n' + pad);
+  });
+}
+
+// ── hoisting and declarations, face-only helpers ───────────────────
+
+// `text` in slices, each whole word `declared` names marked on (id)
+// with the declaration's span.
+function emitCopiesOf(cx, text, declared, id) {
+  if (declared.size === 0) { cx.b.emit(text); return; }
+  let cursor = 0;
+  for (const m of identifierMatches(text)) {
+    const at = declared.get(m[0]);
+    if (at === undefined) continue;
+    cx.b.emit(text.slice(cursor, m.index));
+    cx.b.markSpan(id, 'identifier', at[0], at[1], () => cx.b.emit(m[0]));
+    cursor = m.index + m[0].length;
+  }
+  cx.b.emit(text.slice(cursor));
+}
+
+// The span a binding's own name occupies in the source, from the node
+// and role that declare it — null when the role covers more than the
+// name (a pattern) or the node has no row.
+function bindingNameSpan(cx, node, role, name) {
+  const id = rowIdOf(cx, node);
+  if (id === null || cx.b.source === null) return null;
+  const r = cx.stores.role(id, role);
+  if (r?.sourceStart != null && cx.b.source.slice(r.sourceStart, r.sourceEnd) === name) return { id, span: [r.sourceStart, r.sourceEnd] };
+  // No role spells the bare name: the declaration is the nearest
+  // whole-word occurrence ahead of the node's own span (`Hop = schema`).
+  const self = cx.stores.selfSpan(id);
+  if (self === null) return null;
+  // `+ 1` so an occurrence starting exactly AT the span admits: a
+  // derivation's own span opens on its name (`UserPublic = User.pick(…)`),
+  // where a search strictly ahead of the span finds nothing.
+  const at = wordStartBefore(cx.b.source, name, self[0] + 1);
+  return at < 0 ? null : { id, span: [at, at + name.length] };
+}
+
+// A scope's hoist line is the only manifestation of its bare typed
+// forwards (`let a!: T`), so it takes their directives. Each remembers
+// its forward: when the forward's annotation re-homes inline at a
+// declaring write, applyDeclareInPlace moves the directive there.
+function hoistDirectives(cx, forwards) {
+  const out = [];
+  for (const f of forwards) {
+    for (const d of takeTsDirectives(cx, f) ?? []) { d.forwardOwner = f; out.push(d); }
+  }
+  return out;
+}
+
+// ── type syntax, face-only helpers ─────────────────────────────────
+
+// The type text a typed form carries: its recorded annotation, else
+// the lexer's opaque type value, else `missing`.
+function typedText(cx, node, missing = '') {
+  return annotationText(cx, node) ?? (isNone(node[3]) ? missing : tidyType(node[3][2]));
+}
+
+// A postfix type's spelling: the recorded source bytes (`as T` /
+// `satisfies T`, the token's span) — byte-equal emission lets the
+// builder classify the annotation row exact, the mapping contract's
+// spelling at exact positions — else the rendered type.
+function postfixTypeSpelling(cx, node) {
+  const row = roleRow(cx, node, 'annotation');
+  return row && row.sourceStart != null && cx.b.source !== null
+    ? cx.b.source.slice(row.sourceStart, row.sourceEnd)
+    : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${tidyType(node[3][2])}`;
+}
+
+// ── names, kinds and spans, face-only helpers ──────────────────────
+
+// Does the face assert a signature for an injected runtime name?
+function runtimeNameTyped(runtime, name) {
+  const signature = RUNTIME_TYPES[runtime]?.types?.[name];
+  return signature !== undefined && signature !== 'any';
+}
+
+// A member's `property` role row when it carries a source span.
+function propertyRow(cx, n) {
+  const row = roleRow(cx, n, 'property');
+  return row && typeof row.sourceStart === 'number' ? row : null;
+}
+
+// The innermost component declares its own `name` member, which
+// shadows the provision the runtime would otherwise answer it with.
+function shadowsProvision(cx, name) {
+  return cx.cframes.length > 0 && cx.cframes[cx.cframes.length - 1].members.has(name);
+}
+
+// A keyword slot (`import` of `import.meta`, `default` of a specifier)
+// is a raw string with no row of its own. Its token opens or closes the
+// span of the node that holds it (`within`) or of the innermost frame:
+// arithmetic on a recorded span, verified against the source at an
+// identifier boundary, or no span at all.
+function keywordSpan(cx, text, within) {
+  const src = cx.b.source;
+  if (src === null) return null;
+  const at = (start, end) => {
+    if (end - start < text.length) return null;
+    if (src.startsWith(text, start) && !IDENT_PART.test(src[start + text.length] ?? '')) return [start, start + text.length];
+    if (src.startsWith(text, end - text.length) && !IDENT_PART.test(src[end - text.length - 1] ?? '')) return [end - text.length, end];
+    return null;
+  };
+  const id = within !== null ? rowIdOf(cx, within) : null;
+  const own = id !== null ? cx.stores.selfSpan(id) : null;
+  const hit = own !== null ? at(own[0], own[1]) : null;
+  if (hit !== null) return hit;
+  const f = cx.b.currentMark;
+  return f === null ? null : at(f.sourceStart, f.sourceEnd);
+}
+
+// Is `name` a class-expression binding here?
+function isClassName(cx, name) {
+  return frameOwning(cx, name, 'classes') !== null;
+}
+
+// The kind a name's own DECLARATION minted, asked at any occurrence — so a
+// read answers the way its declaration does. `let count` at a read is the
+// same leak as at the declaration: the binding is a const cell, and the
+// author declared a state. The walk is resolveBareRead's: a local or
+// param shadows a member, and a component's own members are the
+// authority for their names — a member with no kind of its own
+// answers null, never a module binding that shares the spelling.
+function kindOfName(cx, name) {
+  const f = binderOf(cx, name);
+  if (f === null) return null;
+  if (f.reactive.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
+  if (f.readonly?.has(name)) return 'readonly';
+  if (f.handles?.has(name)) return 'effect';
+  if (f.bound.has(name)) return null;   // shadowed by a plain binding
+  return f.memberKinds?.get(name) ?? null;
+}
+
+// ── calls and operators, face-only helpers ─────────────────────────
+
+// A zero-argument call of an accessor's local binding, reached
+// through no inner scope that rebinds the name (a parameter of the
+// same name is a different binding).
+function isAccessorCall(cx, x, local) {
+  if (local === null || !isPlainCall(x) || x.length !== 3 || wordOf(x[2]) !== local) return false;
+  return !cx.scopes.slice(1).some((sc) => sc.has(local));
+}
+
+// ── schema, face-only helpers ──────────────────────────────────────
+
+// The scope-boundary classification the TS face's schema story
+// places each schema's type declarations by (buildSchemaTypeStory's
+// `boundary` hook): which scope owns a construct's names.
+//
+//   'skip'           nothing inside reaches this scope (a nested
+//                    function, def, or component body)
+//   'effect'         the body is its own function scope; only the
+//                    handle name binds here
+//   'reactive'       a reactive declaration — the value emits inline
+//                    here UNLESS it is a multi-statement computed
+//                    block (its own scope); the walker checks
+//                    `n[0] === 'computed' && isBlock(n[3]) &&
+//                    n[3].length > 3` for that split
+//   'readonly'       the name const-binds; the value walks here
+//   'class'          fields are members, not scope names; the head
+//                    and field VALUES walk here
+//   'loop'           for-in/of/as — vars declare in the for-head;
+//                    the other slots walk here
+//   'comprehension'  clause vars bind per-construct; value, clause
+//                    sources, and guards walk here
+//   'try'            catch patterns bind per-handler; parts walk
+//   null             an ordinary node or a list — generic descent
+function scopeBoundary(cx, n) {
+  if (isList(n)) return null;
+  if (!isStruct(n)) return 'skip';
+  if (n[0] === 'def' || isFunc(n)) return 'skip';
+  if (n[0] === 'component' && n.length === 4) return 'skip';
+  if (isEffectDecl(cx, n)) return 'effect';
+  if (isReactiveDecl(cx, n)) return 'reactive';
+  if (isReadonlyDecl(cx, n)) return 'readonly';
+  if (n[0] === 'class') return 'class';
+  if (isSourceLoop(n)) return 'loop';
+  if (isComprehensionNode(n)) return 'comprehension';
+  if (n[0] === 'try') return 'try';
+  return null;
+}
+
+function emitSchemaAliasBlock(cx, block, exp, pad, tail) {
+  const nodeId = cx.stores.idOf(block.node);
+  cx.b.tsOnly(() => {
+    cx.b.emit(pad);
+    const lines = () => {
+      const at = cx.b.offset;
+      const text = block.lines.map((l) => `${exp}${l}`).join('\n' + pad);
+      emitSchemaTextMarked(cx, block, text, nodeId);
+      recordSchemaFields(cx, block, text, at);
+    };
+    if (nodeId !== null) cx.b.mark(nodeId, '$self', lines);
+    else lines();
+    cx.b.emit(tail);
+  });
+}
+
+// ── components, face-only helpers ──────────────────────────────────
+
+// The gate descriptor of a member that takes a face TWIN, or null.
+// A bare gate under a discovered stash emits the read the author
+// wrote instead of a projection formula; an annotated gate honors its
+// annotation (the declare road), and without a stash `this.stash` is
+// undeclared on the class, so a twin would publish an error on every
+// gate.
+function gateTwinSource(m, info) {
+  if (m.kind !== 'gate' || !info.appStashSpec) return null;
+  const src = gateSource(m.node);
+  return src.error ? null : src;
+}
+
+// The props a construction must pass.
+function requiredProps(info) {
+  return publicProps(info).filter((m) => !m.optional && !m.hasDefault).map((m) => m.name);
+}
+
+// Does a plain (`'plain'`) or state (`'state'`) member take a behavior
+// thunk the form table cannot spell?
+function behaviorValued(member, kind) {
+  return kind === 'plain' ? plainBehaviorValued(member) : stateBehaviorValued(member);
+}
+
+// The mutable type a readonly member's `_init` write casts `this` to.
+function readonlyCastText(member) {
+  return member ? readonlyCastType(member) : 'any';
+}
+
+// A named handler ref (`@submit: @handleSubmit`, or the bare
+// `@submit: handleSubmit` spelling) types the METHOD's event
+// parameter at its definition: the render tree is scanned for
+// `@event: method` attribute pairs before the methods emit, and a
+// matched method's first parameter — when the author left it a bare
+// name — takes the event's face type (the union, when one method
+// serves several events). An annotated parameter is the author's own
+// claim and is never overridden.
+function handlerEventsOf(renderNode, members) {
+  const handlerEvents = new Map();
+  if (renderNode === null) return handlerEvents;
+  // The walk carries the nearest enclosing ELEMENT (tag + namespace)
+  // so the param's `target`/`currentTarget` can claim the host type
+  // (RULINGS.md § the render DSL). A component use clears the context
+  // — its listener attaches to the child's root, which this scan
+  // cannot name — and a method serving several hosts claims their
+  // union.
+  const scan = (x, host) => {
+    if (!isStruct(x) || (isNode(x) && (x[0] === 'type' || x[0] === 'schema'))) return;
+    let next = host;
+    // A render `switch` STATEMENT carries the host through to its
+    // arms; its node shape is told apart before the tag test because
+    // `switch` is also an SVG tag (the render walk's own dispatch
+    // order).
+    const tag = x[0] === 'switch' && x.length === 5 ? null : templateHeadTag(x);
+    // `object` is BOTH the object-literal node head and an HTML tag.
+    // Direct `:` pairs, shorthand ones included, mark the LITERAL (an
+    // element's pairs arrive wrapped in their own object child), and a literal is
+    // transparent — its element's context flows through to the
+    // handlers it carries. Anything else spelled `object` is
+    // ambiguous and clears the context: a real `<object>`'s handlers
+    // must not inherit the outer tag, and no wrong claim beats either
+    // right one.
+    if (tag === 'object') {
+      next = isObjectShape(x) && x.slice(2).some((p) => isNode(p) && p[0] === ':') ? host : null;
+    } else if (tag !== null && TEMPLATE_TAGS.has(tag)) {
+      next = { tag, svg: host?.svg === true || SVG_ONLY_TAGS.has(tag) };
+    } else if (isCall(x) && /^[A-Z]/.test(wordOf(x[2]) ?? '')) {
+      next = null;
+    }
+    // A shorthand `{@click}` is `@click: @click`, a handler as surely.
+    const event = isValuePair(x) ? thisField(x[2]) : null;
+    if (event !== null && DOM_EVENTS.has(event)) {
+      const handler = wordOf(x[3]) ?? thisField(x[3]);
+      if (handler != null && members.has(handler)) {
+        if (!handlerEvents.has(handler)) handlerEvents.set(handler, { events: new Set(), hosts: new Set(), unknownHost: false });
+        const rec = handlerEvents.get(handler);
+        rec.events.add(event);
+        if (host !== null && surfaceableTag(host.tag, host.svg)) {
+          rec.hosts.add(hostText(host.tag, host.svg));
+        } else {
+          rec.unknownHost = true;
+        }
+      }
+    }
+    for (let i = isNode(x) ? 2 : 0; i < x.length; i++) scan(x[i], next);
+  };
+  scan(renderNode, null);
+  return handlerEvents;
+}
+
+// ── render: narrowing, face-only helpers ───────────────────────────
+
+// The claims the CURRENT record may assert: a claim whose chain root
+// this record spells differently — a member shadowed by a loop
+// variable or a render local, a loop variable rebound by an inner
+// loop or renamed out of its way — would re-spell against the wrong
+// value, so it drops here. A `this`-rooted chain has no such hazard.
+function activeNarrowed(cx) {
+  const rec = cx.renderRecord;
+  if (!rec || !(rec.narrowed?.length > 0)) return [];
+  return rec.narrowed.filter((claim) => claim.roots.every(({ name, owner, which }) => {
+    if (rec.locals.has(name)) return false;
+    if (owner === null) return !rec.bindings.has(name);
+    const entry = rec.loopStack.find((e) => e.owner === owner);
+    return entry !== undefined && (which === 'item' ? entry.itemVar : entry.indexVar) === name;
+  }));
+}
+
+// ── render: elements and attributes, face-only helpers ─────────────
+
+// A SYNTACTICALLY `/`-leading string value — a quoted literal, or an
+// interpolated template whose leading chunk is `/`-leading text.
+// These alone wrap in `__ripRoute(...)` for route checking; anything
+// dynamic (a binding, a computed expression, a template opening on an
+// interpolation) must pass unchecked BY CONSTRUCTION — never wrapped,
+// so no inference can tighten it. External URLs (`https:`, `mailto:`,
+// `#frag`) fail the leading-`/` test and pass the same way.
+function isRouteLiteralValue(value) {
+  const leads = (s) => s !== undefined && /^["'`]\//.test(s);
+  return leads(wordOf(value)) || (isNode(value) && value[0] === 'str' && leads(wordOf(value[2])));
+}
+
+// The reading a rejected attribute NAME gets. tsgo's own report is
+// the generic-argument mismatch, whose parameter type is the tag's
+// WHOLE name union — sixty names, elided, with the one the author
+// meant among the hidden ones. Both roads record this instead: the
+// nearest spelling when the tables hold one (a DOM property's
+// camelCase name folds to its attribute, and that fold is certain),
+// and otherwise the road's own admission.
+function unknownAttrMessage(tag, name, { bare, svg }) {
+  const near = suggestAttribute(tag, name);
+  if (near !== null) return `'${name}' is not a known attribute of <${tag}> — did you mean '${near}'?`;
+  if (bare) {
+    return `'${name}' is not a known attribute of <${tag}> — a bare word sets the boolean attribute it ` +
+      `names; render a value with \`= ${name}\`, or spell \`name: value\``;
+  }
+  // Each namespace spells its own vocabulary: HTML lowercases, SVG
+  // is verbatim and case-SENSITIVE. Naming the wrong rule would send
+  // an author to the wrong fix.
+  return `'${name}' is not a known attribute of <${tag}> — ` + (svg
+    ? 'SVG attribute names are the spec\'s own, case-sensitive (`viewBox`)'
+    : "HTML attribute names are the spec's own, lowercase") +
+    '; `data-`/`aria-` names take any suffix';
+}
+
+// Does an element's attribute pair emit a replay line of its own? A
+// `class:` merging into the element's clsx call and a factory-side
+// `ref:` riding m() do not; an `@event:` pair's listener line does.
+function pairReplays(cx, el, pair) {
+  const R = cx.rstate;
+  const word = wordOf(pair[2]);
+  if (word === undefined) return true;
+  const key = unquote(word);
+  if ((key === 'class' || key === 'className') && R.pendingClassArgs !== null && R.pendingClassEl === el) return false;
+  return !(key === 'ref' && R.sink.kind !== 'class');
+}
+
+// ── render: child components, face-only helpers ────────────────────
+
+// A child's declared host record: `NonNullable<InstanceType<typeof
+// Child>['__host']>`, the child's name emitted by `childName`.
+function emitHostRecord(cx, childName) {
+  cx.b.emit('NonNullable<InstanceType<typeof ');
+  childName();
+  cx.b.emit(`>['${HOST}']>`);
+}
+
+// ── render: blocks, loops and refs, face-only helpers ──────────────
+
+// The face-only method a render loop's iterable re-emits into: its
+// return type is the iterable's type, and `typeof ctx.<thunk>` is an
+// entity name every consumer can spell, where `typeof` over the
+// iterable itself takes an entity name alone (never a call, an
+// index, or a literal). The header that types the loop's item is a
+// class method the value never reaches — the iterable evaluates at
+// the reconcile call one scope up — so a declaration the header can
+// name is the one bridge. Null where the method would not see what
+// the evaluation sees: the loop's own vars, the self param, a rename
+// hazard, a render local of the enclosing block, or an async or
+// generator context; the item then stays bare, an implicit `any` the
+// strict gauge reports, where a name the method cannot see would
+// type it `any` silently. A misspelled name is not such a case: the
+// thunk re-spells it as an echo, the real copy at the reconcile call
+// reports it, and the item takes `any` from the error type as a
+// `for…of` binding would. Decided from the entry alone, so the
+// header, the keyFn, and every nested factory threading the entry
+// agree; each consumer runs after the walk, when the enclosing
+// block's render locals are all known.
+function iterThunkName(cx, entry) {
+  const rec = entry.owner;
+  const { iter } = entry;
+  if (rec === undefined || iter === undefined) return null;
+  if (containsAwait(cx, iter) || containsYield(cx, iter)) return null;
+  if (referencesNames(iter, rec.parent.locals, cx.stores)) return null;
+  const leaves = new Set();
+  collectLeafNames(iter, leaves);
+  for (const n of [rec.self, entry.itemVar, entry.indexVar, ...rec.renameHazardNames]) if (leaves.has(n)) return null;
+  return `${rec.name}_iter`;
+}
+
 
 // The stash module's top-level keys, read off the binding's object
 // literal (a single-argument call around one — `createStash {…}` —
@@ -3762,7 +3777,7 @@ function schemaStory(cx, program, programId) {
   try {
     story = buildSchemaTypeStory(program, builder.source,
       importedNames(program.slice(2).filter((s) => isModuleImportNode(s))),
-      { boundary: (n) => face.scopeBoundary(cx, n), isBlock: (n) => isBlock(n) }, program);
+      { boundary: (n) => scopeBoundary(cx, n), isBlock: (n) => isBlock(n) }, program);
   } catch (err) {
     if (!(err instanceof SchemaTypeError)) throw err;
     const e = new Error(`emitter: ${err.message}`);
@@ -3811,7 +3826,7 @@ function schemaStory(cx, program, programId) {
   ];
   blocks.forEach((b, i) => {
     if (b.story !== null) face.schemaStories.set(b.node, b.story);
-    face.emitSchemaAliasBlock(cx, b, b.exported ? 'export ' : '', '', i === blocks.length - 1 ? '\n\n' : '\n');
+    emitSchemaAliasBlock(cx, b, b.exported ? 'export ' : '', '', i === blocks.length - 1 ? '\n\n' : '\n');
   });
   // A module whose only schemas are function-local emits the intrinsic
   // block alone; the blank line the last alias block otherwise carries
