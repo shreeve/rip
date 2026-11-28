@@ -179,7 +179,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
   };
 
   // A callable's declared return type, spelled the way the TS face
-  // spells it (Emitter's tsReturnAnnotation). The two artifacts describe
+  // spells it (TsFace's tsReturnAnnotation). The two artifacts describe
   // ONE API, and every rule here is a rule there:
   //
   //   · async wraps as Promise<T> — a caller awaits what the annotation

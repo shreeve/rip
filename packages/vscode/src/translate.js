@@ -1261,7 +1261,7 @@ export const inNoUserSymbolSpan = (spans, offset) =>
   spans.some(([start, end]) => offset >= start && offset < end);
 
 // How a component member's DECLARATION position should present, read off
-// the compiler's own record (`memberDecls`, src/emit/core.js):
+// the compiler's own record (`memberDecls`, src/emit/hooks.js):
 //
 //   'value'     — strip the container the face declares and answer the
 //                 member's value type. The author wrote `people := []`

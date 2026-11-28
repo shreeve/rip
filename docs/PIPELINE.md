@@ -113,11 +113,12 @@ on the tree. They live in side tables keyed by node id, built by
 ## 4. Emitter — one emission, two faces
 
 [src/emit/emitter.js](../src/emit/emitter.js) lowers the tree to output text
-and records every mapping as it writes. Its `Emitter` class
-([src/emit/core.js](../src/emit/core.js)) holds the dispatch, grouping and
-marks; the per-construct lowerings live in area modules beside it (one
-carrier class each, installed onto `Emitter` at load). It produces one of
-two faces, and `emit()` constructs the face's class:
+and records every mapping as it writes. The lowerings are plain functions
+over one per-compile `Context`
+([src/emit/core.js](../src/emit/core.js), which also holds the dispatch,
+grouping and marks), taken first, and spread across area modules beside
+it that import one another's functions directly. It produces one of two
+faces, and `emit()` constructs the face's object:
 
 - **JavaScript face** (`face: 'js'`, the default) is what runs. Types
   are erased by the emitter itself; TypeScript never touches the
@@ -125,24 +126,27 @@ two faces, and `emit()` constructs the face's class:
 - **TypeScript face** (`face: 'ts'`) is the same emission plus type
   syntax. Every TS-only span is recorded (`tsRegions`), and deleting
   them reproduces the JavaScript face byte for byte, so the checked
-  program is exactly the program that runs. Its class, `TsEmitter`
-  ([src/emit/face.js](../src/emit/face.js)), extends `Emitter`, and the
-  class alone decides the face.
+  program is exactly the program that runs. Its class, `TsFace`
+  ([src/emit/face.js](../src/emit/face.js)), extends `JsFace`. `emit()`
+  constructs one face per compile, and the shared lowerings never test
+  which face they run under: they call the hooks, and the face answers.
 
 A lowering both faces share reaches TS-only behavior through a face hook
-([src/emit/hooks.js](../src/emit/hooks.js)): the shared module calls it
-unconditionally, the hook's own body is the JS face's answer, and
-`TsEmitter` overrides it. TS bytes interleaved with shared bytes take a
-hook named for what they mean there, which a shared emission it
-surrounds is handed to. Every hook is named `ts…`, no other emitter
-member is, and `TsEmitter` overrides nothing else (checked at load). No
-shared module tests the face, reaches a face-only member, or spells type
-text: a tsface test scans for the second, and the bundle test pins the
-third, so the browser bundle carries no TS-only code.
+([src/emit/hooks.js](../src/emit/hooks.js)) on the context's face
+(`cx.face.tsCast(cx, …)`): the shared module calls it unconditionally,
+`JsFace`'s body is the JS face's answer, and `TsFace` overrides it. TS
+bytes interleaved with shared bytes take a hook named for what they mean
+there, which a shared emission it surrounds is handed to. Every hook is
+named `ts…`. Shared modules call one another's functions directly, so a
+face can change nothing but its hooks. The face also keeps the records
+only the editor reads, which the JS face leaves empty. No shared module
+tests the face, reaches a face-only member, or spells type text: a
+tsface test scans for the second, and the bundle test pins the third,
+so the browser bundle carries no TS-only code.
 
-`emit()` and `compile()` take the face's class from `faceEmitter(face)`,
+`emit()` and `compile()` take the face's class from `faceClass(face)`,
 which `compile()` calls before it parses. The browser bundle, which
-emits JS alone, replaces face.js with a module whose `TsEmitter` is
+emits JS alone, replaces face.js with a module whose `TsFace` is
 null, so face `'ts'` rejects there before the parse whatever the
 source, and none of face.js or the `src/ts/` modules it imports
 reaches the bundle. Two `src/ts/` modules are imported outside
