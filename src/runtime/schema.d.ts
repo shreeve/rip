@@ -122,7 +122,7 @@ export declare class SchemaDef {
   _validateFieldsAsync(working: unknown, failed: unknown, opts: unknown): Promise<unknown[]>;
   _runExistingSync(data: unknown, opts: unknown): unknown;
   _runExistingAsync(data: unknown, opts: unknown): Promise<unknown>;
-  _reject(field: string, error: string, message: string): never;
+  _reject(field: string, error: string, message: string): void;
   _prepare(raw: unknown): {
     working: Record<string, unknown>;
     failed: Set<string>;
