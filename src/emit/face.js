@@ -264,22 +264,12 @@ export class TsEmitter extends Emitter {
     this.routeParams = typeof routeParams === 'string' && routeParams.length > 0 ? routeParams : null;
     // The intrinsic-element surfaces this module's render lowering cast
     // to (`__RipEl_<tag>` — src/ts/dom-types.js), keyed by surface name;
-    // the tail declares exactly these, and each `_needs*` flag arms the
+    // the tail declares exactly these, and each `needs` entry arms the
     // declaration of one helper or alias the emission referenced
     // (emitHelperDecls).
     this.domSurfaces = new Map();
     this._restTags = new Set();
-    this._needsClassValue = false;
-    this._needsCssProperties = false;
-    this._needsChildren = false;
-    this._needsRefCellHelper = false;
-    this._needsAmbienceHelper = false;
-    this._needsIndexedHelper = false;
-    this._needsMemberKeyHelper = false;
-    this._needsNarrowHelper = false;
-    this._needsNarrowedHelper = false;
-    this._needsRouteHelper = false;
-    this._needsSourceKeyHelper = false;
+    this.needs = new Set();
     // Bodiless overload signatures (def-sig) keyed by the implementing
     // def node: the def's emission prints each signature immediately
     // above itself — TypeScript requires overload signatures adjacent
@@ -365,13 +355,13 @@ export class TsEmitter extends Emitter {
     const unitTypes = Object.assign({}, ...typed.map((t) => t.types));
     const decls = [...typed.filter((t) => t.decls).map((t) => t.decls), faceClassDecls(unitTypes)].filter(Boolean).join('\n');
     if (decls !== '') this.b.tsOnly(() => this.b.emit(`${decls}\n`));
-    if (decls.includes('__RipCSSProperties')) this._needsCssProperties = true;
+    if (decls.includes('__RipCSSProperties')) this.needs.add('cssProperties');
     const types = `{ ${slots.map(({ name }) => `${name}: ${faceRuntimeType(name, unitTypes[name] ?? 'any', unitTypes)}`).join('; ')} }`;
     // A signature in the assertion may reference a face-declared alias;
     // the tail emission arms it (declarations hoist, so the tail governs
     // this earlier position).
-    if (types.includes('__RipClassValue')) this._needsClassValue = true;
-    if (types.includes('__RipCSSProperties')) this._needsCssProperties = true;
+    if (types.includes('__RipClassValue')) this.needs.add('classValue');
+    if (types.includes('__RipCSSProperties')) this.needs.add('cssProperties');
     return types;
   }
 
@@ -859,7 +849,7 @@ export class TsEmitter extends Emitter {
     // `__RipChildren` alias (declared once per module, below the
     // surfaces) that the editor shows as `Children`.
     if (!hasChildren) line(() => this.b.emit('declare children?: __RipChildren;'));
-    this._needsChildren = true;
+    this.needs.add('children');
     line(() => this.b.emit(`declare ${OFFERS}: ${offersRecordText(info)};`));
     // The host record spells the host component's name as the rest line
     // does, unmarked: the extends head's bytes belong to `__ripHost`,
@@ -873,13 +863,13 @@ export class TsEmitter extends Emitter {
     // at an illegal function-scope position). Declares hoist, so the
     // tail position serves every class in the module.
     const ambientLines = ambientClassDeclares(info);
-    if (ambientLines.some((t) => t.includes('__ripAmbientStash('))) this._needsAmbienceHelper = true;
+    if (ambientLines.some((t) => t.includes('__ripAmbientStash('))) this.needs.add('ambience');
     for (const text of ambientLines) line(() => this.b.emit(text));
     if (info.extendsTag !== null) {
       // The rest view holds the passthrough object, named through the
       // per-tag alias the module declares once (restAliasName).
       this._restTags.add(info.extendsTag);
-      this._needsClassValue = true; // the alias types the view's `class`
+      this.needs.add('classValue'); // the alias types the view's `class`
       line(() => this.b.emit(`declare rest: ${restContainerType(restAliasName(info.extendsTag))};`));
     } else if (info.extendsComponent !== null) {
       // `_rest` is the object the rest view holds, which the lowering
@@ -2008,12 +1998,12 @@ export class TsEmitter extends Emitter {
     const sourceKey = this.sourceKeyArgOf(n);
     if (sourceKey !== null) {
       (this._sourceKeyArgs ??= new Set()).add(sourceKey);
-      this._needsSourceKeyHelper = true;
+      this.needs.add('sourceKey');
     }
     const routerArg = this.routerArgOf(n);
     if (routerArg !== null) {
       (this._routerArgs ??= new Map()).set(routerArg.arg, routerArg.wrap);
-      if (routerArg.wrap) this._needsRouteHelper = true;
+      if (routerArg.wrap) this.needs.add('route');
     }
   }
 
@@ -2265,7 +2255,7 @@ export class TsEmitter extends Emitter {
       // block whose branches were tested.
       const narrowed = this.activeNarrowed().some(({ node }) => wordOf(node) === name || thisField(node) === name);
       if (!narrowed) return emitRef();
-      this._needsNarrowedHelper = true;
+      this.needs.add('narrowed');
       this.b.tsOnly(() => this.b.emit('__ripNarrowed('));
       const span = emitRef();
       this.b.tsOnly(() => this.b.emit(')'));
@@ -2366,7 +2356,7 @@ export class TsEmitter extends Emitter {
   tsNarrowGuard(form = 'statement', { trailing = true } = {}) {
     const chains = this.activeNarrowed();
     if (chains.length === 0) return false;
-    this._needsNarrowHelper = true;
+    this.needs.add('narrow');
     // An echo claims no occurrence: the chain's reads are the branch
     // condition's, and a claim here would take the occurrence a later
     // emission in the same frame maps to.
@@ -2796,7 +2786,7 @@ export class TsEmitter extends Emitter {
   // never runs and any value may be sought; any other container's `in`
   // is a key test, which still takes only a property key.
   tsMemberKey(container, key) {
-    this._needsMemberKeyHelper = true;
+    this.needs.add('memberKey');
     this.b.tsOnly(() => { this.b.emit('__ripMemberKey<typeof '); container(); this.b.emit('>()('); });
     key();
     this.tsEmit(')');
@@ -2883,7 +2873,7 @@ export class TsEmitter extends Emitter {
     const of = `for ${names} of ${iterText}`;
     let report = true;
     return () => {
-      this._needsIndexedHelper = true;
+      this.needs.add('indexed');
       const wrapStart = this.b.offset;
       this.tsEmit('__ripIndexed(');
       const start = this.b.offset;
@@ -3173,7 +3163,7 @@ export class TsEmitter extends Emitter {
     const tag = this.renderTagOf(el);
     if (!/^[a-z][a-z0-9-]*$/.test(tag)) return null;
     const svg = this.rstate.svgEls?.has(el) === true;
-    this._needsRefCellHelper = true;
+    this.needs.add('refCell');
     const word = this.tsWordSpanIn('ref', pair);
     if (word !== null) this.intrinsics.push({ start: word[0], end: word[1], kind: 'ref', tag, svg, name: refName });
     return { tag, svg };
@@ -3402,7 +3392,7 @@ export class TsEmitter extends Emitter {
   // nothing at runtime.
   tsRouteWrap(value) {
     const wrap = this.routesUnion !== null && this.isRouteLiteralValue(value);
-    if (wrap) this._needsRouteHelper = true;
+    if (wrap) this.needs.add('route');
     return wrap;
   }
 
@@ -3680,7 +3670,7 @@ function emitHelperDecls(emitter) {
   // expression-valued components included). Named apart from the
   // runtime's `globalThis.__ripStash` so the face never shadows the
   // launch global's name.
-  if (emitter._needsAmbienceHelper === true) {
+  if (emitter.needs.has('ambience')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripAmbientStash<T>(v: T): T;\n'));
   }
   // The route helper, for every `__ripRoute(...)` wrap. The parameter
@@ -3689,7 +3679,7 @@ function emitHelperDecls(emitter) {
   // routes instead of a helper's name. The `const T` keeps a literal
   // argument literal, so a typo reports against the union rather than
   // widening to `string` and passing.
-  if (emitter._needsRouteHelper === true) {
+  if (emitter.needs.has('route')) {
     builder.tsOnly(() => builder.emit(`\ndeclare function __ripRoute<const T extends string>(s: ${routeArgType(emitter.routesUnion, 'T')}): T;\n`));
   }
   // The intrinsic-element surfaces (src/ts/dom-types.js): exactly the
@@ -3697,12 +3687,12 @@ function emitHelperDecls(emitter) {
   // shared helpers/bases they read, the __RipClassValue alias when the
   // runtime types assertion referenced it, and the __ripRefCell
   // declares when a ref wrap emitted.
-  if (emitter.domSurfaces.size > 0 || emitter._needsClassValue === true || emitter._needsCssProperties === true || emitter._needsRefCellHelper === true || emitter._needsChildren === true || emitter._restTags.size > 0) {
+  if (emitter.domSurfaces.size > 0 || emitter.needs.has('classValue') || emitter.needs.has('cssProperties') || emitter.needs.has('refCell') || emitter.needs.has('children') || emitter._restTags.size > 0) {
     const surfaceText = domSurfaceDecls(emitter.domSurfaces.values(), {
-      needsClassValue: emitter._needsClassValue === true,
-      needsCssProperties: emitter._needsCssProperties === true,
-      needsRefCell: emitter._needsRefCellHelper === true,
-      needsChildren: emitter._needsChildren === true,
+      needsClassValue: emitter.needs.has('classValue'),
+      needsCssProperties: emitter.needs.has('cssProperties'),
+      needsRefCell: emitter.needs.has('refCell'),
+      needsChildren: emitter.needs.has('children'),
       // One `__RipRest_<tag>` alias per extends tag the module uses.
       extra: [...emitter._restTags].sort().map((t) => `type ${restAliasName(t)} = ${restPassthroughText(t, 'face')};`),
     });
@@ -3712,10 +3702,10 @@ function emitHelperDecls(emitter) {
   // stash key, or a DOTTED path under one (legal, untyped at the package
   // surface). Spelled off the stash splice so it tracks the stash by
   // reference, never by copied text.
-  if (emitter._needsMemberKeyHelper === true) {
+  if (emitter.needs.has('memberKey')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripMemberKey<C>(): <K>(k: [C] extends [readonly unknown[] | string] ? K : K & PropertyKey) => PropertyKey;\n'));
   }
-  if (emitter._needsSourceKeyHelper === true) {
+  if (emitter.needs.has('sourceKey')) {
     const stashKeys = `keyof import(${JSON.stringify(emitter.appStashSpec)}).__RipStash & string`;
     builder.tsOnly(() => builder.emit(`\ndeclare function __ripSourceKey<const T extends ((${stashKeys}) | \`\${${stashKeys}}.\${string}\`)>(s: T): T;\n`));
   }
@@ -3733,7 +3723,7 @@ function emitHelperDecls(emitter) {
   // is not a string index signature answering for one. A refused
   // argument yields `ArrayLike<any>`, so the header's `.length` and the
   // body's `[i]` draw no second complaint about the same loop.
-  if (emitter._needsIndexedHelper === true) {
+  if (emitter.needs.has('indexed')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripIndexed<T>(xs: T & __RipIndexed<T>): [T] extends [never] ? T : [__RipIndexed<T>] extends [never] ? ArrayLike<any> : T;\ntype __RipIndexed<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;\n'));
   }
   // The narrowing assertion — an assertion signature over the condition
@@ -3741,7 +3731,7 @@ function emitHelperDecls(emitter) {
   // with narrows the claim's reads by control flow exactly as the tested
   // `if` would: a chain to its truthy part, a discriminant equality to
   // its arm.
-  if (emitter._needsNarrowHelper === true) {
+  if (emitter.needs.has('narrow')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripNarrow(c: unknown): asserts c;\n'));
   }
   // The narrowed-container helper: a cell with the null dropped from its
@@ -3749,7 +3739,7 @@ function emitHelperDecls(emitter) {
   // tested the member. A plain cell shape, not an intersection with the
   // argument: the editor's presenters collapse a cell to its value and
   // pass any other shape through raw.
-  if (emitter._needsNarrowedHelper === true) {
+  if (emitter.needs.has('narrowed')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripNarrowed<T extends { value: unknown }>(c: T): { readonly value: NonNullable<T[\'value\']>; read(): NonNullable<T[\'value\']> };\n'));
   }
 }

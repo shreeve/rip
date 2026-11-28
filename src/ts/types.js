@@ -30,12 +30,11 @@ export class TypeTextError extends Error {
   }
 }
 
-// Split type text on a DEPTH-0 delimiter character, string-aware
-// (a '|' inside quotes, brackets, or generic angles never splits).
-export const splitTopLevel = (t, delim) => {
-  const parts = [];
-  let depth = 0;
-  let start = 0;
+// Walk type text outside string literals: `visit(c, i)` sees every
+// other character, and the first non-undefined answer ends the walk.
+// A bracket inside a string-literal type is TEXT; every depth walk
+// below goes through here so none counts it.
+const scanCode = (t, visit) => {
   let inStr = null;
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
@@ -43,13 +42,27 @@ export const splitTopLevel = (t, delim) => {
       if (c === '\\') i++;
       else if (c === inStr) inStr = null;
     } else if (c === '"' || c === "'") inStr = c;
-    else if ('([{<'.includes(c)) depth++;
+    else {
+      const answer = visit(c, i);
+      if (answer !== undefined) return answer;
+    }
+  }
+};
+
+// Split type text on a DEPTH-0 delimiter character, string-aware
+// (a '|' inside quotes, brackets, or generic angles never splits).
+export const splitTopLevel = (t, delim) => {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  scanCode(t, (c, i) => {
+    if ('([{<'.includes(c)) depth++;
     else if (')]}'.includes(c) || (c === '>' && t[i - 1] !== '=')) depth--;
     else if (c === delim && depth === 0) {
       parts.push(t.slice(start, i));
       start = i + 1;
     }
-  }
+  });
   parts.push(t.slice(start));
   return parts.map((p) => p.trim());
 };
@@ -109,6 +122,15 @@ const isNamePosition = (raw, start, end, outBefore) => {
 };
 
 // ── type-text normalization ──────────────────────────────────────────
+// The type text a node's annotation-style role spans: the source slice
+// minus its leading ':' sigil, layout-normalized. Null when the node
+// carries no such span.
+export const roleTypeText = (stores, source, id, role) => {
+  const row = id === null ? null : stores.role(id, role);
+  if (!row || row.sourceStart == null) return null;
+  return normalizeTypeText(source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
+};
+
 // Annotation roles carry SPANS; the type text is the source slice with
 // its layout collapsed: comments dropped, whitespace runs (wrapped
 // generics, block-structural fields) folded to single spaces, and a
@@ -211,17 +233,10 @@ const isIndexSignature = (m) => {
   const s = m.replace(/^readonly\s+/, '');
   if (s[0] !== '[') return false;
   let depth = 0;
-  let inStr = null;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (inStr) {
-      if (c === '\\') i++;
-      else if (c === inStr) inStr = null;
-    } else if (c === '"' || c === "'") inStr = c;
-    else if (c === '[') depth++;
+  return scanCode(s, (c, i) => {
+    if (c === '[') depth++;
     else if (c === ']' && --depth === 0) return /^\s*:/.test(s.slice(i + 1));
-  }
-  return false;
+  }) ?? false;
 };
 const isObjectMember = (m) =>
   MEMBER_PROPERTY.test(m) || isIndexSignature(m) || MEMBER_SIGNATURE.test(m) || MEMBER_METHOD.test(m);
@@ -237,24 +252,15 @@ const isObjectMember = (m) =>
 const hasMemberColon = (m) => {
   let depth = 0;
   let ternary = 0;
-  let inStr = null;
-  for (let i = 0; i < m.length; i++) {
-    const c = m[i];
-    if (inStr) {
-      if (c === '\\') i++;
-      else if (c === inStr) inStr = null;
-      continue;
-    }
-    if (c === '"' || c === "'") inStr = c;
-    else if ('([{<'.includes(c)) depth++;
+  return scanCode(m, (c, i) => {
+    if ('([{<'.includes(c)) depth++;
     else if (')]}'.includes(c) || (c === '>' && m[i - 1] !== '=')) depth--;
     else if (depth === 0 && c === '?' && m[i + 1] !== ':') ternary++;
     else if (depth === 0 && c === ':') {
       if (ternary > 0) ternary--;
       else return true;
     }
-  }
-  return false;
+  }) ?? false;
 };
 
 // The KEY of a member colon at `at` — the run back to whatever opened
@@ -274,24 +280,15 @@ const memberKeyBefore = (t, at) => {
 // carries no type. Returns the offending key, or null.
 const untypedMemberColon = (t) => {
   let depth = 0;
-  let inStr = null;
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i];
-    if (inStr) {
-      if (c === '\\') i++;
-      else if (c === inStr) inStr = null;
-      continue;
-    }
-    if (c === '"' || c === "'") inStr = c;
-    else if ('([{<'.includes(c)) depth++;
+  return scanCode(t, (c, i) => {
+    if ('([{<'.includes(c)) depth++;
     else if (')]}'.includes(c) || (c === '>' && t[i - 1] !== '=')) depth--;
     else if (c === ':') {
       let j = i + 1;
       while (j < t.length && t[j] === ' ') j++;
       if (j >= t.length || ';,}'.includes(t[j])) return memberKeyBefore(t, i);
     }
-  }
-  return null;
+  }) ?? null;
 };
 
 // ── type/interface declaration rendering ─────────────────────────────
@@ -305,18 +302,10 @@ const untypedMemberColon = (t) => {
 // memberLines and the nesting fold both join continuation lines by.
 const netDepth = (text) => {
   let depth = 0;
-  let inStr = null;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inStr) {
-      if (c === '\\') i++;
-      else if (c === inStr) inStr = null;
-    } else if (c === '"' || c === "'") inStr = c;
-    else if ('([{'.includes(c)) depth++;
-    else if (')]}'.includes(c)) depth--;
-    else if (c === '<') depth++;
-    else if (c === '>' && text[i - 1] !== '=') depth--;
-  }
+  scanCode(text, (c, i) => {
+    if ('([{<'.includes(c)) depth++;
+    else if (')]}'.includes(c) || (c === '>' && text[i - 1] !== '=')) depth--;
+  });
   return depth;
 };
 
@@ -455,18 +444,8 @@ const memberLines = (body) => {
 // read, so no branch can emit it: the header text lands verbatim in
 // the interface line and in a block alias's head, and '#' is not
 // TypeScript.
-const stripHeaderComment = (text) => {
-  let inStr = null;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inStr) {
-      if (c === '\\') i++;
-      else if (c === inStr) inStr = null;
-    } else if (c === '"' || c === "'") inStr = c;
-    else if (c === '#') return text.slice(0, i).trimEnd();
-  }
-  return text;
-};
+const stripHeaderComment = (text) =>
+  scanCode(text, (c, i) => (c === '#' ? text.slice(0, i).trimEnd() : undefined)) ?? text;
 
 // The first depth-0 '=' of an alias header line (a generic
 // parameter default's '=' sits inside its angles). String-aware, like
@@ -476,18 +455,11 @@ const stripHeaderComment = (text) => {
 // '=' at all, and the caller slices the declaration against -1.
 const aliasEq = (text) => {
   let depth = 0;
-  let inStr = null;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inStr) {
-      if (c === '\\') i++;
-      else if (c === inStr) inStr = null;
-    } else if (c === '"' || c === "'") inStr = c;
-    else if ('<([{'.includes(c)) depth++;
+  return scanCode(text, (c, i) => {
+    if ('<([{'.includes(c)) depth++;
     else if ('>)]}'.includes(c) && text[i - 1] !== '=') depth--;
     else if (c === '=' && depth === 0 && text[i + 1] !== '>') return i;
-  }
-  return -1;
+  }) ?? -1;
 };
 
 // A TYPE_DECL statement's raw text → the rendered TS declaration lines

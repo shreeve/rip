@@ -36,7 +36,7 @@
 
 import { IDENT_PART } from '../ident.js';
 import {
-  TypeTextError, tidyType, normalizeTypeText, renderTypeDecl,
+  TypeTextError, tidyType, roleTypeText, renderTypeDecl,
   renderParams, paramTyped, optionalReader,
 } from './types.js';
 import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
@@ -151,13 +151,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
 
   // The recorded span for (node, role), stripped of its annotation
   // sigil (the leading ':' of a TYPE run) and layout-normalized.
-  const roleType = (node, role) => {
-    const id = stores.idOf(node);
-    if (id === null) return null;
-    const row = stores.role(id, role);
-    if (!row || row.sourceStart == null) return null;
-    return normalizeTypeText(source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
-  };
+  const roleType = (node, role) => roleTypeText(stores, source, stores.idOf(node), role);
 
   // Whether a class member carries the `private` modifier (the
   // visibility side-band role). It declares as TypeScript's own emit
@@ -397,6 +391,14 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push('}');
   };
 
+  // A four-slot declaration node whose head AND recorded semantic kind
+  // are one of `heads`.
+  const declIs = (x, ...heads) => {
+    if (!isNode(x) || !heads.includes(x[0]) || x.length !== 4) return false;
+    const id = stores.idOf(x);
+    return heads.includes(id !== null ? stores.node(id)?.semanticKind : null);
+  };
+
   // A typed reactive declaration declares its CONTAINER: the module's
   // export surface is the container object the lowering binds
   // (imported reactive names never auto-unwrap — the cross-module
@@ -414,13 +416,6 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${containerType(annotation, ro, MINTED)};`);
   };
 
-  const isReactiveDecl = (stmt) => {
-    if (!isNode(stmt) || (stmt[0] !== 'state' && stmt[0] !== 'computed') || stmt.length !== 4) return false;
-    const id = stores.idOf(stmt);
-    const kind = id !== null ? stores.node(id)?.semanticKind : null;
-    return kind === 'state' || kind === 'computed';
-  };
-
   // Which module names a member's `typeof` spelling may root at — set by
   // the declaring pass below, read at each component declaration.
   let spellable = null;
@@ -432,12 +427,6 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // consumer's `c: Name` annotation finds a type) beside the binding's
   // constructor type — the props surface (src/ts/components.js, the
   // renderer the face marks through) plus the static mount mirror.
-  const isComponentDecl = (x) => {
-    if (!isNode(x) || x[0] !== 'component' || x.length !== 4) return false;
-    const id = stores.idOf(x);
-    return (id !== null ? stores.node(id)?.semanticKind : null) === 'component';
-  };
-
   const componentDecl = (node, name, exported, stmt) => {
     const info = componentTypeInfo(stores, source, node, null, { spellable });
     const exp = exported ? 'export ' : '';
@@ -461,29 +450,12 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // A typed BOUND effect (`h: T ~> body`) declares its dispose handle
   // AS the annotated type — the handle is a plain const, no container
   // wrapping (unlike the reactive declarations above).
-  const isEffectDecl = (stmt) => {
-    if (!isNode(stmt) || stmt[0] !== 'effect' || stmt.length !== 4) return false;
-    const id = stores.idOf(stmt);
-    return (id !== null ? stores.node(id)?.semanticKind : null) === 'effect';
-  };
-
   const effectDecl = (node, exported) => {
     const name = wordOf(node[2]);
     if (name === undefined) return;
     const annotation = roleType(node, 'annotation');
     if (annotation === null) return;
     pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${annotation};`);
-  };
-
-  // A typed readonly declaration (`x: T =! e`) declares a plain
-  // const of the annotated type — `declare const` already makes a
-  // consumer reassignment a TS error, so no container or wrapper
-  // exists to surface (the effect-handle shape, not the reactive
-  // `{ value: T }` one).
-  const isReadonlyDecl = (stmt) => {
-    if (!isNode(stmt) || stmt[0] !== 'readonly' || stmt.length !== 4) return false;
-    const id = stores.idOf(stmt);
-    return (id !== null ? stores.node(id)?.semanticKind : null) === 'readonly';
   };
 
   // ── module edges ─────────────────────────────────────────────────
@@ -571,11 +543,11 @@ export function emitDeclarations({ sexpr, stores, source }) {
       // contributes no declaration (the untyped-export rule).
       return;
     }
-    if (isReactiveDecl(stmt)) {
+    if (declIs(stmt, 'state', 'computed')) {
       reactiveDecl(stmt, exported);
       return;
     }
-    if (isEffectDecl(stmt) || isReadonlyDecl(stmt)) {
+    if (declIs(stmt, 'effect') || declIs(stmt, 'readonly')) {
       effectDecl(stmt, exported);
       return;
     }
@@ -589,7 +561,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
       schemaDecl(schemaByNode.get(stmt[3]), exported);
     } else if (plainAssign && schemaDerivedByNode.has(stores.idOf(stmt))) {
       schemaDecl(schemaDerivedByNode.get(stores.idOf(stmt)), exported);
-    } else if (plainAssign && wordOf(stmt[2]) !== undefined && isComponentDecl(stmt[3])) {
+    } else if (plainAssign && wordOf(stmt[2]) !== undefined && declIs(stmt[3], 'component')) {
       componentDecl(stmt[3], wordOf(stmt[2]), exported, stmt);
     } else if (plainAssign && protoMemberTarget(stmt) !== null) {
       // A typed prototype member on an OUTSIDE type (`String::m: T =

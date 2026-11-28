@@ -1300,6 +1300,12 @@ function staleRowError(def, api, pk, identity) {
   }], def.name, def.kind);
 }
 
+function assertLanded(def, inst, res, api, identity) {
+  if (affirmedRowCount(res) !== 0) return;
+  inst._persisted = false;
+  throw staleRowError(def, api, def._normalize().primaryKey, identity);
+}
+
 // DuckDB's UPDATE and DELETE take a WHERE and nothing else — there is
 // no `DELETE ... LIMIT`, and the parser refuses one. These clauses are
 // assembled for a SELECT and were dropped on the way here, so a caller
@@ -2258,13 +2264,7 @@ async function save(def, inst) {
     // A natural key is the caller's to supply and the INSERT's to
     // write; a surrogate is the runtime's, and a preset value would
     // arm the RETURNING check below to pass on a garbage response.
-    if (norm.naturalKey) {
-      if (inst[norm.primaryKey] == null) {
-        throw missingPkError(def, 'save()', norm.primaryKey);
-      }
-    } else if (inst[norm.primaryKey] != null) {
-      throw callerPkError(def, 'save()', norm.primaryKey);
-    }
+    assertPkPosture(def, norm, inst, 'save()');
     const cols = [], placeholders = [], values = [];
     const writtenColumns = [];
     for (const [n, f] of norm.fields) {
@@ -2552,20 +2552,14 @@ async function destroy(def, inst, opts) {
     // A row soft-deleted ELSEWHERE still exists, so this UPDATE
     // matches it and re-stamps deleted_at — a write that landed, not
     // staleness. An affirmed zero means the row itself is gone.
-    if (affirmedRowCount(res) === 0) {
-      inst._persisted = false;
-      throw staleRowError(def, 'destroy()', norm.primaryKey, identity);
-    }
+    assertLanded(def, inst, res, 'destroy()', identity);
     inst.deletedAt = now;
   } else {
     const res = await runSQL(def, 'DELETE FROM ' + quoteIdent(norm.tableName, null, 'table') +
       ' WHERE ' + quoteIdent(norm.primaryKeyColumn, norm.columns, 'primary key') + ' = ?', [identity]);
     // The row was already gone: this destroy destroyed nothing, so it
     // must not run the after-destroy lifecycle a second time.
-    if (affirmedRowCount(res) === 0) {
-      inst._persisted = false;
-      throw staleRowError(def, 'destroy()', norm.primaryKey, identity);
-    }
+    assertLanded(def, inst, res, 'destroy()', identity);
     inst._persisted = false;
   }
   await runHook(def, inst, 'afterDestroy');
@@ -2587,10 +2581,7 @@ async function restore(def, inst) {
   const res = await runSQL(def, 'UPDATE ' + quoteIdent(norm.tableName, null, 'table') +
     ' SET "deleted_at" = NULL WHERE ' + quoteIdent(norm.primaryKeyColumn, norm.columns, 'primary key') + ' = ?',
   [identity]);
-  if (affirmedRowCount(res) === 0) {
-    inst._persisted = false;
-    throw staleRowError(def, 'restore()', norm.primaryKey, identity);
-  }
+  assertLanded(def, inst, res, 'restore()', identity);
   inst.deletedAt = null;
   await runHook(def, inst, 'afterUpdate');
   // restore() completes the update lifecycle it began: afterCommit /
@@ -2766,6 +2757,12 @@ function missingPkError(def, api, pk) {
   }], def.name, def.kind);
 }
 
+function assertPkPosture(def, norm, inst, api) {
+  const pk = norm.primaryKey;
+  if (norm.naturalKey && inst[pk] == null) throw missingPkError(def, api, pk);
+  if (!norm.naturalKey && inst[pk] != null) throw callerPkError(def, api, pk);
+}
+
 function canonicalInput(def, data, api) {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return data;
   const norm = def._normalize();
@@ -2927,63 +2924,21 @@ SchemaDef.prototype.findMany = async function (ids) {
     .all();
 };
 
-SchemaDef.prototype.where = function (cond, ...params) {
-  this._assertModel('where');
-  return new SchemaQuery(this).where(cond, ...params);
-};
-
-SchemaDef.prototype.includes = function (...specs) {
-  this._assertModel('includes');
-  return new SchemaQuery(this).includes(...specs);
-};
-
-SchemaDef.prototype.withDeleted = function () {
-  this._assertModel('withDeleted');
-  return new SchemaQuery(this).withDeleted();
-};
-
-SchemaDef.prototype.onlyDeleted = function () {
-  this._assertModel('onlyDeleted');
-  return new SchemaQuery(this).onlyDeleted();
-};
-
-SchemaDef.prototype.unscoped = function () {
-  this._assertModel('unscoped');
-  return new SchemaQuery(this).unscoped();
-};
-
-SchemaDef.prototype.all = function () {
-  this._assertModel('all');
-  return new SchemaQuery(this).all();
-};
-
-SchemaDef.prototype.first = function () {
-  this._assertModel('first');
-  return new SchemaQuery(this).first();
-};
-
-SchemaDef.prototype.count = function () {
-  this._assertModel('count');
-  return new SchemaQuery(this).count();
-};
-
 // The builder's chain starters are model statics too — a chain may
-// begin at any of them (`Post.order(…).limit(2).all()`), exactly as
-// where() starts one.
-SchemaDef.prototype.order = function (spec) {
-  this._assertModel('order');
-  return new SchemaQuery(this).order(spec);
-};
-
-SchemaDef.prototype.limit = function (n) {
-  this._assertModel('limit');
-  return new SchemaQuery(this).limit(n);
-};
-
-SchemaDef.prototype.offset = function (n) {
-  this._assertModel('offset');
-  return new SchemaQuery(this).offset(n);
-};
+// begin at any of them (`Post.order(…).limit(2).all()`).
+// Each keeps the declared arity of the builder method it starts.
+for (const starter of ['where', 'order', 'limit', 'offset']) {
+  SchemaDef.prototype[starter] = function (first, ...rest) {
+    this._assertModel(starter);
+    return new SchemaQuery(this)[starter](first, ...rest);
+  };
+}
+for (const starter of ['includes', 'withDeleted', 'onlyDeleted', 'unscoped', 'all', 'first', 'count']) {
+  SchemaDef.prototype[starter] = function (...args) {
+    this._assertModel(starter);
+    return new SchemaQuery(this)[starter](...args);
+  };
+}
 
 SchemaDef.prototype.create = async function (data) {
   this._assertModel('create');
@@ -3065,13 +3020,7 @@ SchemaDef.prototype.upsert = async function (data, opts) {
   await runHook(this, inst, 'afterValidation');
   await runHook(this, inst, 'beforeSave');
 
-  if (norm.naturalKey) {
-    if (inst[norm.primaryKey] == null) {
-      throw missingPkError(this, 'upsert()', norm.primaryKey);
-    }
-  } else if (inst[norm.primaryKey] != null) {
-    throw callerPkError(this, 'upsert()', norm.primaryKey);
-  }
+  assertPkPosture(this, norm, inst, 'upsert()');
 
   const cols = [], placeholders = [], values = [];
   const plannedValues = new Map();
@@ -3360,6 +3309,12 @@ SchemaDef.prototype._getClass = function () {
     }
   } })[name];
 
+  // Each function reads as `value` in `.name` and stack frames.
+  const method = (name, fn) => Object.defineProperty(klass.prototype, name, {
+    enumerable: false, configurable: true, writable: true,
+    value: Object.defineProperty(fn, 'name', { value: 'value' }),
+  });
+
   // Relation accessors: async, per-instance memoized (eager loading
   // fills the same memo); {reload: true} busts the memo.
   for (const [acc, rel] of norm.relations) {
@@ -3408,22 +3363,14 @@ SchemaDef.prototype._getClass = function () {
     // depluralizing an arbitrary `{as:}` would be a guess.
     if (rel.through) {
       const Acc = acc[0].toUpperCase() + acc.slice(1);
-      const verb = (name, fn) => {
-        Object.defineProperty(klass.prototype, name + Acc, {
-          enumerable: false, configurable: true, writable: true,
-          value: async function (items, attrs) { return fn(def, this, rel, acc, items, attrs); },
-        });
-      };
+      const verb = (name, fn) => method(name + Acc, async function (items, attrs) { return fn(def, this, rel, acc, items, attrs); });
       verb('add', throughAdd);
       verb('remove', throughRemove);
       verb('set', throughSet);
     }
   }
 
-  Object.defineProperty(klass.prototype, 'save', {
-    enumerable: false, configurable: true, writable: true,
-    value: async function () { return save(def, this); },
-  });
+  method('save', async function () { return save(def, this); });
   // A key names a WRITABLE property when it reaches a declared field
   // or a belongsTo FK (either spelling). set() and markDirty() share
   // the test, so the two verbs cannot drift on what counts as
@@ -3442,76 +3389,52 @@ SchemaDef.prototype._getClass = function () {
   // save() would never write. Assignment goes through the instance's
   // own accessors, so dirty tracking sees exactly what manual
   // assignments followed by save() would.
-  Object.defineProperty(klass.prototype, 'set', {
-    enumerable: false, configurable: true, writable: true,
-    value: async function (attrs) {
-      if (!isPlainObject(attrs)) {
-        throw new Error('schema: set(attrs) takes a plain object of field values');
+  method('set', async function (attrs) {
+    if (!isPlainObject(attrs)) {
+      throw new Error('schema: set(attrs) takes a plain object of field values');
+    }
+    const nm = def._normalize();
+    for (const key of Object.keys(attrs)) {
+      if (writableField(nm, key) === null) {
+        throw new Error("schema: set() — '" + key + "' is not a declared field or belongsTo FK on " +
+          (def.name || 'anon'));
       }
-      const nm = def._normalize();
-      for (const key of Object.keys(attrs)) {
-        if (writableField(nm, key) === null) {
-          throw new Error("schema: set() — '" + key + "' is not a declared field or belongsTo FK on " +
-            (def.name || 'anon'));
-        }
-      }
-      for (const [key, value] of Object.entries(attrs)) this[key] = value;
-      return save(def, this);
-    },
+    }
+    for (const [key, value] of Object.entries(attrs)) this[key] = value;
+    return save(def, this);
   });
-  Object.defineProperty(klass.prototype, 'destroy', {
-    enumerable: false, configurable: true, writable: true,
-    value: async function (opts) { return destroy(def, this, opts); },
-  });
-  Object.defineProperty(klass.prototype, 'restore', {
-    enumerable: false, configurable: true, writable: true,
-    value: async function () { return restore(def, this); },
-  });
-  Object.defineProperty(klass.prototype, 'reload', {
-    enumerable: false, configurable: true, writable: true,
-    value: async function () { return reload(def, this); },
-  });
-  Object.defineProperty(klass.prototype, 'ok', {
-    enumerable: false, configurable: true, writable: true,
-    value: function () { return def._validateFields(this, false); },
-  });
-  Object.defineProperty(klass.prototype, 'errors', {
-    enumerable: false, configurable: true, writable: true,
-    value: function () { return def._validateFields(this, true); },
-  });
+  method('destroy', async function (opts) { return destroy(def, this, opts); });
+  method('restore', async function () { return restore(def, this); });
+  method('reload', async function () { return reload(def, this); });
+  method('ok', function () { return def._validateFields(this, false); });
+  method('errors', function () { return def._validateFields(this, true); });
   // Force a column into the next UPDATE when value identity cannot
   // see the change (in-place mutation of an object-valued field).
   // Name-validated so typos throw; persisted instances only (INSERT
   // writes every set field — a silent no-op would be a footgun).
-  Object.defineProperty(klass.prototype, 'markDirty', {
-    enumerable: false, configurable: true, writable: true,
-    value: function (name) {
-      if (!this._persisted) {
-        throw new Error(
-          "schema: markDirty('" + name + "') is only valid on persisted instances; INSERT writes every set field");
-      }
-      const nm = def._normalize();
-      const n = writableField(nm, name);
-      if (n === null) {
-        throw new Error(
-          "schema: markDirty('" + name + "') — '" + fieldFor(nm, name) + "' is not a declared field or belongsTo FK on " + (def.name || 'anon'));
-      }
-      this._dirty.add(n);
-      this._dirtyVersions.set(n, ++this._dirtyVersion);
-      return this;
-    },
+  method('markDirty', function (name) {
+    if (!this._persisted) {
+      throw new Error(
+        "schema: markDirty('" + name + "') is only valid on persisted instances; INSERT writes every set field");
+    }
+    const nm = def._normalize();
+    const n = writableField(nm, name);
+    if (n === null) {
+      throw new Error(
+        "schema: markDirty('" + name + "') — '" + fieldFor(nm, name) + "' is not a declared field or belongsTo FK on " + (def.name || 'anon'));
+    }
+    this._dirty.add(n);
+    this._dirtyVersions.set(n, ++this._dirtyVersion);
+    return this;
   });
   // toJSON mirrors the instance's own enumerable properties — by
   // construction the pk, declared fields, timestamp columns,
   // deletedAt, FK columns, and eager-derived values; internal state
   // is non-enumerable and methods/computed live on the prototype.
-  Object.defineProperty(klass.prototype, 'toJSON', {
-    enumerable: false, configurable: true, writable: true,
-    value: function () {
-      const out = {};
-      for (const k of Object.keys(this)) out[k] = this[k];
-      return out;
-    },
+  method('toJSON', function () {
+    const out = {};
+    for (const k of Object.keys(this)) out[k] = this[k];
+    return out;
   });
 
   this._modelKlass = klass;

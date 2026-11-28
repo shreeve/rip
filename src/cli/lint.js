@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { compile } from '../compiler.js';
 import { readProjectConfig } from '../config.js';
+import { SourceFile } from '../source.js';
 import { applyEdits, lintFindingsOf, lintRulesOf } from '../lint.js';
 
 const HELP = `rip lint — check .rip files against the project's lint rules
@@ -138,15 +139,10 @@ function rulesFor(dir) {
 }
 
 function row(file, source, start, end, rule, message) {
-  const s = position(source, start);
-  const e = position(source, end);
-  return { file: path.relative(process.cwd(), file), line: s.line, column: s.column, endLine: e.line, endColumn: e.column, rule, message, source };
-}
-
-function position(source, offset) {
-  const before = source.slice(0, offset);
-  const line = before.split('\n').length;
-  return { line, column: offset - (before.lastIndexOf('\n') + 1) + 1 };
+  const text = new SourceFile(source);
+  const s = text.lineColAt(start);
+  const e = text.lineColAt(end);
+  return { file: path.relative(process.cwd(), file), line: s.line + 1, column: s.col + 1, endLine: e.line + 1, endColumn: e.col + 1, rule, message, source };
 }
 
 function* walk(dir) {
