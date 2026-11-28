@@ -598,7 +598,7 @@ export class LoopMethods {
   // A loop or a ["comprehension", {}, value, clause] as a value: an IIFE
   // collecting into an array. `keySpec` (a key, or a {expr, pair,
   // keyNode} record marking its pair) builds an object comprehension's
-  // object instead (`result[key] = expr`).
+  // object instead, one own data property per pair.
   collectValue(node, ind, keySpec = null) {
     this.inLoop(node, () => {
       const p1 = '  '.repeat(ind + 1);

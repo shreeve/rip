@@ -664,7 +664,8 @@ export class FunctionMethods {
       if (this.isReactiveDecl(stmt) || this.isReadonlyDecl(stmt)) return this.statement(stmt, ind);
       if (this.isEffectDecl(stmt) && !isNone(stmt[2])) return this.statement(stmt, ind);
       // A tail loop or comprehension returns the collection it builds in
-      // place (while and `loop` forever stand as statements above).
+      // place; `while` and `loop` forever collect nothing and stand as
+      // statements.
       if (isComprehensionNode(stmt)) this.rejectEscapes(stmt);
       if (isLoopNode(stmt) || isComprehensionNode(stmt)) return this.returnifyLoop(stmt, ind, into);
       if (h === 'def') {
