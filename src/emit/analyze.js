@@ -221,6 +221,11 @@ function headOf(x) {
 // program scope. `reserved` lists the module names the build claims
 // ([{ name, kind }]): no module-scope declaring form, write or update may
 // take one.
+// Takes the parser's result (`sexpr` required) and returns the emit's
+// facts (the header lists them); throws the emitter's positioned error
+// for a program it must reject. `stores` defaults to the parse's own.
+// `ambientBindings` seeds the REPL's prior-line bindings as an enclosing
+// scope. The pass reads, and never mutates, the tree.
 export function analyze(parseResult, { source = '', face = 'js', ambientBindings = null, repl = false, stores = null, dataLine = null, reserved = [] } = {}) {
   if (!parseResult.sexpr) throw new Error('analyze: cannot analyze a failed parse');
   const st = stores ?? new Stores(parseResult.stores);
@@ -257,6 +262,10 @@ export function normalizeAmbient(ambientBindings) {
 // body. Its frame sets record each name's declaring node; `forms` are
 // the redeclaration walk's declaring forms in that walk's order, with
 // any rejection the walk met in place.
+// Per scope: `forms` feed endScope (`decls` or `rejection`); `reactive`,
+// `computed`, `handles` and `readonly` map a name to its first declaring
+// node id (set by `record`); the hoist fields below exist once
+// `hoisting` has run.
 class Scope {
   // `body` is the owner's body (its live statements are the scope's
   // statements) or, for the program, a schema body and a single-
@@ -456,11 +465,13 @@ class Analysis {
     this.annotates = false;  // annotations reach the scan (not in a schema body)
   }
 
+  // The NodeStore semanticKind of a node, or null when it has no row.
   kindOf(x) {
     const id = this.stores.idOf(x);
     return id === null ? null : (this.stores.node(id)?.semanticKind ?? null);
   }
 
+  // The node's NodeStore id; null for a non-array or an unregistered one.
   idOf(x) {
     return Array.isArray(x) ? this.stores.idOf(x) : null;
   }
@@ -481,6 +492,8 @@ class Analysis {
     return err;
   }
 
+  // The 1-based source line of a node's start, or null without a span or
+  // source text.
   nodeLine(node) {
     const id = this.idOf(node);
     const span = id !== null ? this.stores.selfSpan(id) : null;
@@ -577,6 +590,10 @@ class Analysis {
 
   // ── trees ──────────────────────────────────────────────────────────
 
+  // The two-walk driver: the first walk visits every program statement
+  // (live ones with the program's collector and redeclaration scopes;
+  // erased ones quiet), endScope closes the program, then `settle` runs
+  // the second walk and the per-scope settling.
   run(sexpr) {
     const stmts = sexpr.slice(2);
     const live = stmts.filter((s) => !isErasedStmt(s));
@@ -619,6 +636,9 @@ class Analysis {
     this.settle();
   }
 
+  // A delivery tree: the program (no atoms), or a schema callable body
+  // (`atoms` its parameter names), with alias-binding names, shadow and bare-
+  // `it` state kept apart. endTree restores the outer tree's.
   beginTree(atoms) {
     const tree = { names: new Set(), nested: new Set(), atoms, outer: this.tree, shadow: this.shadow, itScope: this.itScope, itFence: this.itFence };
     this.trees.push(tree);
@@ -644,6 +664,10 @@ class Analysis {
     else if ((f | bits) !== f) this.words.set(w, f | bits);
   }
 
+  // A word the tree spells: always an atom; a use under USED; a free
+  // reference when the mode reads it as an expression (or a non-tag render
+  // word) and no parameter shadows it. A bare `it` marks the enclosing
+  // implicit-`it` scope unless NOIT.
   visitWord(w, m) {
     const rn = m & RN;
     let bits = W_ATOM | ((m & USED) ? W_USED : 0);
@@ -677,6 +701,7 @@ class Analysis {
     if (fence !== null) fence.inParams = false;
   }
 
+  // Mark `w` a free reference unless a parameter shadows it.
   free(w) {
     if (!this.shadow.has(w)) this.flag(w, W_FREE);
   }
@@ -698,6 +723,7 @@ class Analysis {
     }
   }
 
+  // A name the alias-binding walk records in the current tree (skipped under NORAB).
   rabName(w, m) {
     if (!(m & NORAB) && typeof w === 'string') this.tree.names.add(w);
   }
@@ -705,6 +731,22 @@ class Analysis {
   // ── the walk ───────────────────────────────────────────────────────
   // m: the mode word; cs: the frame collectors' scope (null outside
   // one); rs: the redeclaration walk's scope.
+  //
+  // The dispatch IS the boundary table: a node kind's row names the
+  // visitor that states what each consumer sees of its children, so a
+  // construct with its own scope rule is added here once. Order of
+  // precedence: a pending render child, then a pending hoist slot
+  // (`_init`'s state initializers), then leaves and type words, then
+  // the head switch below, then ASSIGNS, then FUNC_HEADS, else generic.
+  //   scopes opened     def, def-sig (erased), class + class body, component
+  //                     (`_init`), reactive blocks and effects, ->/=>,
+  //                     schema bodies, do-iife (its function)
+  //   declaring forms   `=`/compound writes, def, class, state/computed,
+  //                     readonly, import, export, loops, try, comprehension
+  //   render positions  render, tag calls, `if` under RN_RENDER, children
+  //   pattern parts     default, rest, expansion, `...` (arity 3)
+  //   type text         type-decl, typed-var, cast, satisfies
+  //   everything else   generic (one mode word for all children)
   visit(x, m, cs, rs) {
     if (x == null || typeof x !== 'object') {
       if (typeof x === 'string') this.visitWord(x, m);
@@ -804,6 +846,7 @@ class Analysis {
     if (isMatchWrite(x)) this.matchWrite(x, m);
   }
 
+  // A match write (`=~` and kin): the trig flag, plus `_` hoisted into the scope the walk is in.
   matchWrite(x, m) {
     this.trig.matchRead = true;
     if (m & (HOIST | HMATCH)) {
@@ -839,6 +882,7 @@ class Analysis {
     return c !== null && tw !== undefined && c.has(tw);
   }
 
+  // Record the first node writing `name` as a hoist target of the current scope.
   hoistAdd(name, node) {
     const t = this.hs.targets;
     if (!t.has(name)) t.set(name, node);
@@ -884,6 +928,7 @@ class Analysis {
     else (s.forwards ??= []).push(x);
   }
 
+  // Does the node carry a type-text role row with a source span (and is source text available)?
   annotated(node, role = 'annotation') {
     const id = this.idOf(node);
     const row = id === null ? null : this.stores.role(id, role);
@@ -917,6 +962,10 @@ class Analysis {
     this.ps.planSites.push({ node: x, synth, optLink, extra: this.extra });
   }
 
+  // The default rule: every child walks in the generic child mode. Also
+  // records a structural intrinsic (`%%`, membership, an un-held range),
+  // marks ranges held by a slice or switch, and an `++`/`--` update form
+  // for the redeclaration walk.
   generic(x, hv, m, cs, rs) {
     this.noteNode(x, hv, m);
     if (hv === '%%' || hv === '%%=' || isMembership(x) || (isRange(x) && !this.held.has(x))) this.trig.intrinsic = true;
@@ -967,6 +1016,7 @@ class Analysis {
     if (h === 'default') this.visit(x[3], c, cs, rs);
   }
 
+  // A plumbing list: its elements are children like any other.
   visitList(x, m, cs, rs) {
     const c = childMode(m, null);
     for (const el of x) this.visit(el, c, cs, rs);
@@ -1014,10 +1064,12 @@ class Analysis {
     return out;
   }
 
+  // Shadow `names` for the free-reference walk (counted, so nesting pops back correctly).
   pushShadow(names) {
     for (const n of names) this.shadow.set(n, (this.shadow.get(n) ?? 0) + 1);
   }
 
+  // Undo one pushShadow of `names`.
   popShadow(names) {
     for (const n of names) {
       const k = this.shadow.get(n) - 1;
@@ -1084,12 +1136,14 @@ class Analysis {
     return saved;
   }
 
+  // Close a body fence: keep it for settleIt when it met a read; restore the saved fence state.
   closeBodyFence(saved) {
     const fence = this.itFence;
     if (fence !== null && fence.hit !== null) this.itFences.push(fence);
     [this.itFence, this.itScope] = saved;
   }
 
+  // As closeBodyFence, for a function's fence; a fence inherited from an outer function is not re-kept.
   closeItFence(saved) {
     const fence = this.itFence;
     if (fence !== null && fence !== saved[0] && fence.hit !== null && fence.scope !== null) this.itFences.push(fence);
@@ -1170,6 +1224,7 @@ class Analysis {
     this.addHoist(scope);
   }
 
+  // Register a hoisting scope, noting whether it sits in a schema sub-context.
   addHoist(scope) {
     scope.sub = this.inSub;
     this.hscopes.push(scope);
@@ -1182,6 +1237,7 @@ class Analysis {
     this.leaveHoist(saved);
   }
 
+  // Make `scope` the hoist and planner target; returns the state leaveHoist restores.
   enterHoist(scope) {
     const saved = [this.hs, this.ps, this.env, this.extra, this.curTop];
     this.hs = scope;
@@ -1191,10 +1247,14 @@ class Analysis {
     return saved;
   }
 
+  // Restore the state enterHoist returned.
   leaveHoist(saved) {
     [this.hs, this.ps, this.env, this.extra, this.curTop] = saved;
   }
 
+  // A body's statements one by one: live ones feed noteStmt, the forward
+  // annotations and the scope's collector and redeclaration walks;
+  // erased ones walk quiet (see erasedMode).
   visitBlockBody(body, m, scope) {
     if (isNode(body) && body[0] === 'block') {
       for (let i = 2; i < body.length; i++) {
@@ -1226,12 +1286,17 @@ class Analysis {
     return m & ~(HOIST | HMATCH | PLAN);
   }
 
+  // A new Scope, registered in emission order (rejection() reads them in this order).
   openScope(owner, body, params, checkOnly = false) {
     const scope = new Scope(owner, body, params, checkOnly);
     this.scopes.push(scope);
     return scope;
   }
 
+  // [def, attrs, name, params, body]. The name is an authoritative form of
+  // the enclosing redeclaration scope (unless block-nested); params and body
+  // belong to a scope of the def's own, under a 'def' bare-`it` fence.
+  // `inClass`: a method, whose hoist reads its live statements.
   visitDef(x, m, rs, inClass) {
     const name = wordOf(x[2]);
     if (!inClass && name !== undefined) this.rabName(name, m);
@@ -1291,6 +1356,9 @@ class Analysis {
     if (preempted) this.preempted--;
   }
 
+  // A class body's members by shape: a def is a method scope, an assign
+  // a field (visitClassField), a typed-var a quiet typed field, anything
+  // else visitClassMember.
   visitClassBody(body, bm, rs) {
     for (let i = 2; i < body.length; i++) {
       const s = body[i];
@@ -1378,6 +1446,10 @@ class Analysis {
     this.extra = extra;
   }
 
+  // [component, attrs, parent, body]. Member names bind for the whole
+  // lowering; member initializers form the frameless `_init` scope whose
+  // HoistSlots hold each initializer's hoist (a state's also its HMR thunk);
+  // body lines then walk in source order, effects under `_init`'s env.
   visitComponent(x, m) {
     this.trig.component = true;
     const parent = isNone(x[2]) ? null : x[2];
@@ -1501,6 +1573,10 @@ class Analysis {
     return tw;
   }
 
+  // state (`:=`) and computed (`~=`): the name is a reactive binding the
+  // collector records (a rejection when block-nested), an authoritative
+  // form for the redeclaration walk, and never a hoist target. A computed
+  // block is its own scope; a computed value reads under a body fence.
   visitReactive(x, m, cs, rs) {
     this.trig.reactive = true;
     const hv = x[0];
@@ -1542,6 +1618,11 @@ class Analysis {
     this.closeBodyFence(saved);
   }
 
+  // An effect (`~>`), optionally named: the name is a handle binding the
+  // collector records (a rejection when block-nested). A function body walks
+  // as a function; a block is a scope of its own, except a component
+  // member's one-statement block (visitSingleEffect); a single expression is
+  // a check-only scope hoisting that expression. `member`: a component member.
   visitEffect(x, m, cs, rs, member) {
     this.trig.reactive = true;
     const target = isNone(x[2]) ? null : x[2];
@@ -1610,6 +1691,7 @@ class Analysis {
     this.closeBodyFence(saved);
   }
 
+  // `=!`: an authoritative readonly binding (a rejection when block-nested); the value is an expression.
   visitReadonly(x, m, cs, rs) {
     const name = this.declTarget(x, m);
     if (m & HOIST && name !== undefined) this.hs.hreactive.add(name);
@@ -1631,6 +1713,8 @@ class Analysis {
     this.visit(x[3], atRn(m, RN_EXPR), cs, rs);
   }
 
+  // [gate, attrs, target, source, ...args]: the target is recorded by the alias walk and read as no
+  // scope's form; the source and arguments are expressions.
   visitGate(x, m, cs, rs) {
     const c = childMode(m, 'gate');
     const target = x[2];
@@ -1698,6 +1782,7 @@ class Analysis {
     this.visit(value, vm, cs, rs);
   }
 
+  // A `name: ->` pair: an identifier key whose value is a thin-arrow function.
   isMethodPair(x) {
     const hv = headOf(x);
     if (hv !== ':' && hv !== 'void-pair') return false;
@@ -1705,6 +1790,7 @@ class Analysis {
     return typeof k === 'string' && isIdentifierName(k) && isNode(x[3]) && x[3][0] === '->';
   }
 
+  // An object: pairs through visitPair (as 'object', or as a pattern's pairs under RN_PAT); a lone comprehension pair over `of` needs the intrinsic.
   visitObject(x, m, cs, rs) {
     if (x.length === 3 && isNode(x[2]) && headOf(x[2]) === ':') {
       const pair = x[2];
@@ -1722,6 +1808,7 @@ class Analysis {
     }
   }
 
+  // An array: an elided slot is the ',' word; elements keep the pattern or expression mode.
   visitArray(x, m, cs, rs) {
     const rn = m & RN;
     const c = childMode(m, 'array');
@@ -1732,6 +1819,7 @@ class Analysis {
     }
   }
 
+  // A string or here-regex: interpolations from child `from` on are expressions; an absent piece is the '' word.
   visitStr(x, m, cs, rs, from) {
     const c = childMode(m, x[0]);
     for (let i = 2; i < x.length; i++) {
@@ -1804,6 +1892,9 @@ class Analysis {
     for (const p of vars) this.visit(p, m, cs, null);
   }
 
+  // [comprehension, attrs, body, clause, ...]. The clause's variables bind
+  // for the whole comprehension (body, then source and step, then the
+  // guard); the vars are patterns the hoist scans for match writes only.
   visitComprehension(x, m, cs, rs) {
     const c = childMode(m, 'comprehension');
     const clause = x[3];
@@ -1835,6 +1926,10 @@ class Analysis {
     this.env = env;
   }
 
+  // [try, attrs, body, catch, finally]. The catch binding is a handler
+  // name for the hoist and redeclaration walks; the redeclaration walk
+  // reads the handler and finalizer before the body, and the planner
+  // orders the body's sites after theirs (the emitter mints that way).
   visitTry(x, m, cs, rs) {
     const c = childMode(m, 'try');
     const body = x[2];
@@ -1957,10 +2052,14 @@ class Analysis {
   // so a write to the name earlier in the block, or a second def or class
   // of it, rejects at the def. A unit marks where its forms begin and
   // collects the names it declares.
+  // Open a block unit: the forms from here to its end are one block's.
   blockUnit(rs) {
     return { start: rs.forms.length, names: null };
   }
 
+  // One statement of a block unit. A def or class binds its name across its
+  // whole block: a second one rejects, and a plain write of the name that
+  // came before it rejects (positioned at the def/class).
   unitStmt(unit, st, c, cs, rs) {
     if (isNode(st) && (st[0] === 'def' || st[0] === 'class')) {
       const n = wordOf(st[2]);
@@ -1987,6 +2086,7 @@ class Analysis {
     this.visit(st, c, cs, rs);
   }
 
+  // Close a unit: plain forms whose name a def/class of the block binds become blockBound (exempt from the update-before-declaration rule).
   endBlockUnit(unit, rs) {
     if (unit.names === null) return;
     for (let i = unit.start; i < rs.forms.length; i++) {
@@ -2007,6 +2107,7 @@ class Analysis {
     if (!isNone(x[4])) this.visit(x[4], c, cs, rs);
   }
 
+  // A `type` declaration: type text, walked quiet (no use, no free reference).
   visitTypeDecl(x, m) {
     const quiet = m & ~(RN | USED);
     this.visit(x[2], quiet, null, null);
@@ -2067,6 +2168,7 @@ class Analysis {
     this.visit(spec, hm, cs, rs);
   }
 
+  // export-from / export-all / export-default: children walk in the generic mode; an empty `{}` specifier list is the '{}' word.
   visitExportOther(x, m, cs, rs) {
     const h = x[0];
     const c = childMode(m, h);
@@ -2097,6 +2199,7 @@ class Analysis {
     else this.visit(x[3], c & ~(RN | USED), cs, rs);
   }
 
+  // `x as T` / `x satisfies T`: x is an expression; the type is quiet.
   visitPostfixType(x, m, cs, rs) {
     const c = childMode(m, x[0]);
     this.visit(x[2], c, cs, rs);
@@ -2119,6 +2222,7 @@ class Analysis {
     }
   }
 
+  // `do` + function: called at once, so its parameter names are free references.
   visitDoIife(x, m, cs, rs) {
     const fn = x[2];
     if (!isFuncNode(fn)) return this.generic(x, 'do-iife', m, cs, rs);
@@ -2128,6 +2232,7 @@ class Analysis {
     this.visit(fn, childMode(m, 'do-iife'), cs, rs);
   }
 
+  // A render block: its statements are registered as render positions of one sink; renderChild reads them as the walk arrives.
   visitRender(x, m, cs, rs) {
     const sink = renderSink(new Set(), []);
     const body = x[2];
@@ -2150,12 +2255,18 @@ class Analysis {
     if (isNode(x) && wordOf(x) === undefined) this.renderPos.set(x, sink);
   }
 
+  // Register a render body's statements (a block, a plumbing list, or a single node) at `sink`.
   renderBlock(body, sink) {
     if (isNode(body) && body[0] === 'block') for (let i = 2; i < body.length; i++) this.renderAt(body[i], sink);
     else if (Array.isArray(body) && !isNode(body)) for (const el of body) this.renderAt(el, sink);
     else this.renderAt(body, sink);
   }
 
+  // A render child reached by the walk: its position is dropped (one-shot).
+  // A `=`-style binding adds a sink local; if/switch branches and a for-in
+  // body get child sinks (a loop adds its variables); a call registers its
+  // arguments as render positions when it is an element or component tag
+  // (never `slot`, a bound name, or a parenthesized branch).
   renderChild(x, sink) {
     this.renderPos.delete(x);
     const hv = headOf(x);
@@ -2259,6 +2370,7 @@ class Analysis {
     }
   }
 
+  // A schema entry's callable parameters: none for an adapter, `it` for a field, else read from its tokens (schemaFail rejects).
   schemaBodyParams(entry) {
     if (entry.tag === 'adapter') return [];
     if (entry.tag === 'field') return [{ name: 'it', type: null }];
@@ -2306,10 +2418,12 @@ class Analysis {
   }
 
   // ── redeclaration ──────────────────────────────────────────────────
+  // Record an authoritative declaring form (a second one for a name rejects in endScope).
   auth(scope, name, kind, node) {
     if (typeof name === 'string') scope.forms.push({ name, kind, node, auth: true });
   }
 
+  // Record a plain write; a loop-head or catch name written inside its loop or handler is not a form of the scope.
   plain(scope, name, node) {
     if (typeof name === 'string' && !(scope.heads?.has(name) ?? false)) scope.forms.push({ name, kind: 'plain', node, auth: false });
   }
@@ -2326,6 +2440,7 @@ class Analysis {
     else if (prior.text !== text) scope.forms.push({ error: this.annotationConflict(name, prior, { node, text }, scope.owner) });
   }
 
+  // The positioned error for two different annotations of one name.
   annotationConflict(name, prior, at, owner) {
     const line = this.nodeLine(at.node);
     const priorLine = this.nodeLine(prior.node);
@@ -2369,6 +2484,7 @@ class Analysis {
     return sc.typed?.get(name) ?? null;
   }
 
+  // The positioned error for an annotated write to an enclosing binding that has no annotation.
   unannotatedOuterWrite(name, at, sc, owner) {
     const line = this.nodeLine(at.node);
     const site = sc === null ? undefined : sc.entries?.find(([n]) => n === name)?.[1];
@@ -2422,6 +2538,7 @@ class Analysis {
     }
   }
 
+  // Reject a name bound twice within one pattern or list (`what` names it); returns `names`.
   dupIn(names, node, what, scope) {
     if (names.length < 2) return names;
     const seen = new Set();
@@ -2437,7 +2554,15 @@ class Analysis {
 
   // Close a scope: settle its redeclaration verdict and its parameter
   // forms (a zero-parameter function that reads a bare `it` gains it as
-  // its parameter).
+  // its parameter). Doctrine: one binding per name per scope (AGENTS.md).
+  // Sets exactly one of `scope.decls` (name → authoritative form; empty when
+  // nothing declares) or `scope.rejection` (the first positioned error,
+  // checked in this order: parameter list, walk errors, annotation
+  // conflicts, a second authoritative form of a name, a write or update
+  // that PRECEDES its name's declaring form: hoisting never licenses a
+  // duplicate, so the verdict is order-independent). Plain writes, state
+  // write-through and pattern-element writes are never declaring forms
+  // (`auth` false); nested scopes shadow freely (each has its own).
   endScope(scope) {
     const owner = scope.owner;
     const params = scope.implicitIt && scope.bareIt ? ['it'] : scope.params;
@@ -2521,6 +2646,10 @@ class Analysis {
     this.captureAll();
   }
 
+  // Settle one hoisting scope: merge `_init`'s slots, drop its parameters'
+  // names, then its entries via `hoisted` (targets less reactive names,
+  // declarations and what the enclosing scopes bind). Records a parameter
+  // match-write rejection.
   settleHoist(s) {
     if (s.slots !== undefined) this.mergeSlots(s);
     const program = s === this.program;
@@ -2779,7 +2908,15 @@ class Analysis {
     return !sub && this.moduleBound().has('it');
   }
 
-  // The emitter's repeatSafeValue over this pass's environment model.
+  // The emitter's repeatSafeValue over this pass's environment model
+  // (doctrine, AGENTS.md "Operands evaluate exactly once"): may the word
+  // `w` be read twice? Only `this`, literals, and identifiers bound in the
+  // lexical environment qualify; member and index access never does, and
+  // an unresolved identifier does not either. wordSafety answers the
+  // environment-free cases (null = an identifier to look up); `extra` is the
+  // comprehension-bound name chain; `pre` (the program, planned before any
+  // scope exists) admits only the REPL's ambient seed; `sub` hides module-
+  // level names (a schema body's sub-context).
   repeatSafe(w, extra, env, pre, sub) {
     const safety = wordSafety(w);
     if (safety !== null) return safety;
@@ -2806,6 +2943,8 @@ class Analysis {
     return !sub && this.moduleBound().has(name);
   }
 
+  // Is `name` bound in `env` by a scope's hoisted names, a block binding or an ambient seed (the
+  // narrower sibling of lexicallyBound: no frames, members or module names)?
   inScope(name, env) {
     for (let f = env; f !== null; f = f.next) {
       if (f.scope !== undefined) { if (f.scope.names.has(name)) return true; }
@@ -2913,11 +3052,13 @@ class Analysis {
     for (const rec of records) this.inPlace(rec);
   }
 
+  // The frame of a declare-in-place scope's own statements, its tail the last live statement from `from`.
   scopeFrame(rec, list, from, nest, tailOk) {
     const [tail] = liveTail(list, from);
     return frame(rec, this.frame, true, nest, rec.scope.tailExpr ? 'return' : 'plain', tailOk, false, tail);
   }
 
+  // Start watching the record's names at this depth and laziness; deactivate pops them.
   activate(rec) {
     rec.depth = this.cdepth;
     rec.lazy = this.lazy;
@@ -2940,6 +3081,10 @@ class Analysis {
     return d !== 0 && this.defAt[d - 1] >= rec.depth ? 2 : 1;
   }
 
+  // A name occurrence for every active record watching it: updates the
+  // record's facts (first sighting and its declaring statement, blocks
+  // left, closures, nested and def-level uses, writes and rewrites).
+  // `declaring` + `node` identify a statement-level declaration.
   occur(name, write = false, declaring = false, node = null, writeNode = null, path = '') {
     const list = this.interest.get(name);
     if (list === undefined || list.length === 0) return;
@@ -2983,6 +3128,7 @@ class Analysis {
     }
   }
 
+  // A record's blank facts for a name.
   newFacts(rec, name) {
     const f = { decl: null, block: null, inside: true, closure: false, declared: false, typeFrames: null, schemaFrames: null, schemaEarly: false, seen: false, nested: false, nestedWrite: false, inDef: false, wrote: false, rewritten: false, annotated: rec.forwards?.get(name) ?? null, firstWrite: null, firstWritePath: '', inPlace: false };
     rec.facts.set(name, f);
@@ -3016,6 +3162,7 @@ class Analysis {
     }
   }
 
+  // The `typeof` queries in a node's `role` type text, read as typeReads (only where `annotates`).
   typeRole(x, role) {
     if (!this.annotates) return;
     const id = this.idOf(x);
@@ -3051,11 +3198,13 @@ class Analysis {
     this.cdepth++;
   }
 
+  // Leave the construct `down` entered.
   up(def) {
     this.cdepth--;
     if (def) this.defAt.pop();
   }
 
+  // The execution-order walk of a value: a word, a plumbing list or a node, returning its predicate bits.
   cw(x) {
     if (typeof x === 'string') return this.cword(x);
     if (!Array.isArray(x)) return 0;
@@ -3072,6 +3221,7 @@ class Analysis {
     return bits;
   }
 
+  // Store the predicate bits of node `id` (a far id goes in a map).
   setBits(id, bits) {
     const p = this.preds;
     if (id < p.length) p[id] = bits;
@@ -3179,6 +3329,7 @@ class Analysis {
     return -1;
   }
 
+  // An if-statement chain: the condition, each arm a frame; an else-if chain keeps its own bits.
   cwIfStmt(x, ctx) {
     const bits = this.cw(x[2]) | this.arm(x[3], ctx);
     const rest = x[4];
@@ -3187,6 +3338,7 @@ class Analysis {
     return bits | this.arm(rest, ctx);
   }
 
+  // A try: body, handler (binding, then body) and finalizer arms; the finalizer's tail never returns its value.
   cwTry(x, ctx) {
     let bits = this.arm(x[2], ctx);
     if (!isNone(x[3])) {
@@ -3199,10 +3351,12 @@ class Analysis {
     return bits;
   }
 
+  // One arm: a block gets a statement frame of `flavor`; null flavor or a non-block walks as a value.
   arm(b, flavor, loop = false) {
     return flavor !== null && isBlock(b) ? this.cwFrame(b, flavor, loop) : this.cw(b);
   }
 
+  // Walk a block's statements in a new nested frame; the block keeps the OR of their bits.
   cwFrame(block, flavor, loop) {
     const parent = this.frame;
     const fr = this.frame = frame(parent.owner, parent, false, true, flavor, true, loop || parent.loop, liveTail(block, 2)[0]);
@@ -3619,6 +3773,8 @@ class Analysis {
     return points.length !== 0 ? points[0].err : null;
   }
 
+  // The emit record: throws rejection() first; otherwise the hoist, bindings,
+  // runtimes and the facts the header lists.
   result(ambient) {
     const err = this.rejection();
     if (err !== null) throw err;
@@ -3748,6 +3904,9 @@ class Analysis {
   }
 
   // A live statement of a scope: its statement-level facts.
+  // Gather a live statement's scope-level facts: its id (for an ownerless
+  // scope), an exported plain const, an import's specifiers, and a def,
+  // class or class-valued binding.
   noteStmt(scope, st) {
     if (scope.stmtIds !== null) scope.stmtIds.push(wordOf(st) === undefined ? this.idOf(st) : null);
     if (!isNode(st)) return;
@@ -3793,6 +3952,7 @@ class Analysis {
     }
   }
 
+  // A scope's emit-side facts: its frame sets and (authoritative only) declarations by name.
   scopeFacts(s) {
     let own = EMPTY_MAP;
     if (s.declared !== null || s.handles.size || s.readonly.size) {
@@ -3933,6 +4093,7 @@ function withAtoms(words, result) {
   return result;
 }
 
+  // The paramsOf failure hook: a positioned schema error at token offset `at`.
 function schemaFail(message, at) {
   const err = new Error(`schema: ${message}`);
   err.start = at;
@@ -4098,6 +4259,7 @@ function predicateBits(x) {
   return bits;
 }
 
+// [last live statement or null, live count] of a statement list from index `from`.
 function liveTail(list, from = 0) {
   let tail = null, count = 0;
   for (let i = from; i < list.length; i++) if (!isErasedStmt(list[i])) { tail = list[i]; count++; }
