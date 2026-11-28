@@ -26587,6 +26587,7 @@ class ClassMethods {
         if (isStaticKey(stmt[2]))
           this.b.emit("static ");
         this.mark(stmt, "target", () => this.withDeclaredName(() => this.emitLeaf(memberLeaf(stmt[2]))));
+        this.tsOptionalMarker(stmt);
         if (this.ts)
           this.emitAnnotation(stmt, "annotation", this.typedText(stmt));
       }));
@@ -26602,6 +26603,7 @@ class ClassMethods {
         if (isStaticKey(stmt[2]))
           this.b.emit("static ");
         this.mark(stmt, "target", () => this.withDeclaredName(() => this.emitLeaf(memberLeaf(stmt[2]))));
+        this.tsOptionalMarker(stmt);
         const annotation = this.ts ? this.annotationText(stmt) : null;
         if (annotation !== null)
           this.emitAnnotation(stmt, "annotation", annotation);
@@ -26627,6 +26629,11 @@ class ClassMethods {
       throw this.positionedError(stmt, `emitter: a readonly declaration ('${wordOf(stmt[2]) ?? "…"} =! …') cannot be a class member — declare it at module or function scope`);
     }
     throw this.positionedError(stmt, "emitter: unsupported class member — fields take `name = value`, `name: T = value`, `name: T`, or their `@`-static forms; methods take `name: -> …`", body);
+  }
+  tsOptionalMarker(stmt) {
+    if (this.ts && this.roleRow(stmt, "optionalMarker") !== null) {
+      this.b.tsOnly(() => this.mark(stmt, "optionalMarker", () => this.b.emit("?")));
+    }
   }
   classMethod(pair, stmt, origin, ind, pad, { bound, form }) {
     const accessor = form !== null && form.form !== "def" ? form.form : null;
@@ -36484,7 +36491,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "d078a33e707e1ecf";
+var compilerBuild = () => "0a847552cd43f227";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
