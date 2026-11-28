@@ -1054,11 +1054,10 @@ function renderElement(cx, node, tag, args, id, classes = [], classExprs = null)
       ? `${el}.setAttribute('class', '${classes.join(' ')}')`
       : `${el}.className = '${classes.join(' ')}'`));
   } else if (parts.length > 0) {
-    // A selector element writes through the tag's own receiver, so the
-    // merged write lands on a typed `className`: the position the key's
-    // ruled hover reads, and the answer the unmerged spelling gives.
-    const recv = dynamic ? () => cx.b.emit(el) : cx.face.tsElReceiver(cx, el).emit;
-    emitClassEffect(cx, node, recv, isSvg, parts, R.pendingClassKeys ?? []);
+    // The merged write goes through the tag's own receiver, so it lands
+    // on a typed `className`: the position the key's ruled hover reads,
+    // and the answer the unmerged spelling gives.
+    emitClassEffect(cx, node, cx.face.tsElReceiver(cx, el).emit, isSvg, parts, R.pendingClassKeys ?? []);
   }
   closeClassMerge(cx, outer);
   return el;
