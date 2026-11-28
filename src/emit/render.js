@@ -584,7 +584,7 @@ const MARKUP_READINGS = new Set(['slot', 'component', 'tag']);
 // Emission by reading: literal/local/loop -> static text; loop-reactive
 // and reactive -> live text; member -> static text, stringified; value ->
 // static text; slot -> the received children; tag -> an element;
-// unbound -> rejects; component -> unreachable (throws).
+// unbound -> rejects; component -> mounts it.
 // An unbound word reaches here only where no element owns the line (a
 // render root, a block's root), so no attribute can take it.
 function renderWord(cx, leaf, word, reading) {
