@@ -426,7 +426,7 @@ export class ReactiveMethods {
     // same presentation the declaration serves — RULINGS.md's
     // member-read row. A consumer holding an instance never passes
     // through this rewrite, so consumer positions keep the container.
-    if (reactive && span !== null) this.memberDecls.push({ start: span[0], end: span[1] });
+    if (reactive) this.tsNoteValueRead(span);
     if (reactive) this.b.emit('.value');
   }
 

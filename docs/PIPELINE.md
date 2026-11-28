@@ -133,11 +133,12 @@ A lowering both faces share reaches TS-only behavior through a face hook
 ([src/emit/hooks.js](../src/emit/hooks.js)): the shared module calls it
 unconditionally, the hook's own body is the JS face's answer, and
 `TsEmitter` overrides it. TS bytes interleaved with shared bytes take a
-hook at each TS point: `tsEmit` for plain TS-only text, or a hook that
-wraps the shared emission it is handed. Every hook is named `ts…`, no
-other emitter member is, and `TsEmitter` overrides nothing else (checked
-at load). No shared module tests the face, so the shared modules carry
-no TS-only code.
+hook named for what they mean there, which a shared emission it
+surrounds is handed to. Every hook is named `ts…`, no other emitter
+member is, and `TsEmitter` overrides nothing else (checked at load). No
+shared module tests the face, reaches a face-only member, or spells type
+text: a tsface test scans for the second, and the bundle test pins the
+third, so the browser bundle carries no TS-only code.
 
 `emit()` and `compile()` take the face's class from `faceEmitter(face)`,
 which `compile()` calls before it parses. The browser bundle, which

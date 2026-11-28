@@ -139,6 +139,15 @@ describe('the strip gate: TS face minus recorded regions === JS mode, byte-for-b
     });
     expect(faced.tsRegions.length).toBeGreaterThan(0);
   });
+
+  // A child component listener's host cast (`(__hostOf(…) as …['el'])`)
+  // is face-only: every byte of it records as a region.
+  test('a child component listener strips to the JS listener', () => {
+    const source = 'Child = component extends button\n  render\n    button "x"\nApp = component\n  render\n    Child @click: -> 1\n';
+    const faced = ts(source);
+    expect(faced.code).toContain("['el'])");
+    expect(stripFace(faced.code, faced.tsRegions)).toBe(js(source).code);
+  });
 });
 
 // ── 1a. the route-checking emissions ────────────────────────────────

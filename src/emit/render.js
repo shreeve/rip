@@ -305,7 +305,7 @@ export class RenderMethods {
 
   newBlockName() {
     // Block factories are class methods — a member spelling the next
-    // name, or the face's `_iter` thunk beside it (tsIterThunkName),
+    // name, or the face's `_iter` thunk beside it (iterThunkName),
     // would collide, so numbering skips it.
     let name;
     do {
@@ -915,11 +915,7 @@ export class RenderMethods {
       recv();
       const gen = this.b.offset + 1;
       this.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
-      for (const k of keys) {
-        this.intrinsics.push(isSvg
-          ? { start: k[0], end: k[1], kind: 'attr', name: 'class', gen }
-          : { start: k[0], end: k[1], kind: 'classkey', gen });
-      }
+      for (const k of keys) this.tsNoteIntrinsic(k, isSvg ? 'attr' : 'classkey', gen, isSvg ? 'class' : null);
       parts.forEach((p, i) => {
         if (i > 0) this.b.emit(', ');
         if (typeof p === 'string') this.b.emit(p);
@@ -1143,7 +1139,7 @@ export class RenderMethods {
 
   emitChildrenRead(slotSpan) {
     this.b.emit(`${this.renderSelf ?? 'this'}.`);
-    if (slotSpan !== null) this.intrinsics.push({ start: slotSpan[0], end: slotSpan[1], kind: 'slot', gen: this.b.offset });
+    this.tsNoteIntrinsic(slotSpan, 'slot', this.b.offset);
     this.b.emit('children');
     if (this.memberIsReactive('children')) this.b.emit('.value');
   }
@@ -1649,7 +1645,7 @@ export class RenderMethods {
                 const gen = this.b.offset;
                 this.b.emit('__bind_');
                 const span = p.pair !== null ? this.emitLeafAs(p.pair[2], bound) : (this.b.emit(bound), null);
-                if (span !== null) this.intrinsics.push({ start: span[0], end: span[1], kind: 'bind', name: bound, gen });
+                this.tsNoteIntrinsic(span, 'bind', gen, bound);
                 this.b.emit('__');
                 return span;
               });
@@ -2039,7 +2035,7 @@ export class RenderMethods {
             const gen = this.b.offset + 1;
             this.b.emit(".setAttribute('");
             const span = this.emitKeyLeaf(keyNode, 'class');
-            if (span !== null) this.intrinsics.push({ start: span[0], end: span[1], kind: 'attr', name: 'class', gen });
+            this.tsNoteIntrinsic(span, 'attr', gen, 'class');
           } else {
             this.b.emit('.');
             this.tsPropertyRoadKey(() => this.emitKeyLeaf(keyNode, 'className'));

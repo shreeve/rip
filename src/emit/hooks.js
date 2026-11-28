@@ -2,16 +2,18 @@
 // behavior through a HOOK: the shared module calls it unconditionally,
 // the member below is the JS face's answer (nothing, null, false, an
 // empty list, the plain emission), and TsEmitter (src/emit/face.js)
-// overrides it. TS bytes interleaved with shared bytes (a `(` … ` as T)`
-// around a shared value, a span pushed between two shared emits) take a
-// hook at each TS point: tsEmit for plain TS-only text, or a hook that
-// wraps the shared emission it is handed (`fn`). Every hook is named
-// `ts…`, and no other emitter member is.
+// overrides it. TS bytes interleaved with shared bytes take a hook named
+// for what they mean there (tsCast, tsSeverPin, tsCheckBoolean); a hook
+// that surrounds a shared emission is handed it as `fn`. Every hook is
+// named `ts…`, and no other emitter member is. The sections group the
+// hooks by what they serve, and face.js keeps the same sections.
 //
 // TsEmitter overrides these members and no others (src/emit/emitter.js
-// checks at load). No shared module tests the face, so none carries
-// TS-only code, and the browser build, which leaves face.js and
-// everything it imports from src/ts/ out, ships none.
+// checks at load). No shared module tests the face, reaches a face-only
+// member (test/lang/tsface.test.js scans for one) or spells type text,
+// so the browser build, which leaves face.js and everything it imports
+// from src/ts/ out, ships no TS-only code
+// (test/spawn/bundle/browser-bundle.test.js pins its absence).
 //
 // A member carrier: src/emit/emitter.js lends its members to Emitter;
 // its instance holds no state.
@@ -417,6 +419,10 @@ export class FaceHooks {
 
   // A merged `class:` key's span, kept for the element's clsx records.
   tsNoteMergedClassKey() {}
+
+  // A render key's intrinsics record (`kind`, the generated offset its
+  // answer reads at, and the key's name when the record carries one).
+  tsNoteIntrinsic() {}
 
   // ── render: events ─────────────────────────────────────────────────
 

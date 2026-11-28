@@ -239,7 +239,7 @@ export class RenderDynamicMethods {
     // name is remapped anywhere above, both spellings are ambiguous in
     // every deeper scope (the original resolves to the wrong binding,
     // the minted name may capture an unrelated one) — the loop's
-    // iterable thunk (tsIterThunkName) refuses an iterable that spells
+    // iterable thunk (iterThunkName) refuses an iterable that spells
     // either, so its re-emission never lands on a crosswise binding.
     const renameHazardNames = new Set(parent.renameHazardNames ?? []);
     const remap = (n) => {
@@ -792,9 +792,7 @@ export class RenderDynamicMethods {
               this.expr(keyExpr);
               if (wrap) this.b.emit(')');
             });
-            if (gen !== null && keySpan !== null) {
-              this.intrinsics.push({ start: keySpan[0], end: keySpan[1], kind: 'key', gen });
-            }
+            this.tsNoteIntrinsic(keySpan, 'key', gen);
           });
         } finally {
           this.rframes.pop();
@@ -1144,9 +1142,7 @@ export class RenderDynamicMethods {
       // served position around the bound expression, whose type is what
       // flows both ways.
       const gen = this.tsServedValue('__bind', () => this.withExpression(() => this.expr(value)));
-      if (gen !== null && span !== null) {
-        this.intrinsics.push({ start: span[0], end: span[1], kind: 'bind', name: prop, gen });
-      }
+      this.tsNoteIntrinsic(span, 'bind', gen, prop);
       if (prop === 'value') this.b.emit(" ?? ''");
       this.b.emit(';');
     }, value);

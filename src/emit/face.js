@@ -11,8 +11,10 @@
 //
 // The shared lowerings reach this file through the face seam alone: the
 // hooks (src/emit/hooks.js), whose members TsEmitter overrides. The
-// browser build, which emits JS alone, replaces this module with one
-// whose TsEmitter is null.
+// class lays out in hooks.js's sections, every hook override first, then
+// the face-only members each section's overrides call. The browser
+// build, which emits JS alone, replaces this module with one whose
+// TsEmitter is null.
 
 import { behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
@@ -317,6 +319,8 @@ export class TsEmitter extends Emitter {
     this._annotatedValueSpans = undefined;
   }
 
+  // ── program and modules ────────────────────────────────────────────
+
   // The file-level `@ts-nocheck` emits as the face's FIRST line — ahead
   // of any runtime injection — since TypeScript honors it only before
   // all code.
@@ -329,6 +333,55 @@ export class TsEmitter extends Emitter {
       else line();
       this.b.emit('\n');
     });
+  }
+
+  // A whole-word search over the source finds a USE only outside the
+  // bytes the lexer read as a literal or skipped as trivia: a string
+  // chunk (an interpolation's code between chunks stays a use), a
+  // regex, a comment. Both channels are the parse's own record; the
+  // emitter never re-lexes the source to tell a word from a literal.
+  tsCollectSourceChannels(tokens, trivia) {
+    const OPAQUE = new Set(['STRING', 'STRING_START', 'STRING_END', 'REGEX', 'HEREGEX_START', 'HEREGEX_END']);
+    this.opaqueSpans = [];
+    this.terminatorStarts = [];
+    for (const t of tokens) {
+      if (typeof t.start !== 'number' || typeof t.end !== 'number') continue;
+      if (OPAQUE.has(t.kind)) this.opaqueSpans.push([t.start, t.end]);
+      else if (t.kind === 'TERMINATOR') this.terminatorStarts.push(t.start);
+    }
+    for (const t of trivia) if (t.kind === 'comment') this.opaqueSpans.push([t.start, t.end]);
+  }
+
+  // The validators this module registers where the checker can type
+  // them: a top-level call of `registerValidator` imported as a value
+  // from 'rip/validate', naming the validator by a literal and passing a
+  // bound function. The face declares each into `Validated`, typed by
+  // what the function answers. Any other registration runs and stays
+  // unknown to the checker, so a read of its name fails the check.
+  tsCollectValidatorRegistrations(sexpr) {
+    const locals = new Set();
+    for (let i = 2; i < sexpr.length; i++) {
+      const x = sexpr[i];
+      if (!isModuleImportNode(x) || wordOf(x[5])?.slice(1, -1) !== 'rip/validate') continue;
+      if (this.roleRow(x, 'typeOnly') !== null) continue;
+      for (const spec of Emitter.importSpecs(x)) {
+        if (!isList(spec)) continue;
+        for (const s of spec) {
+          if ((s[0] === 'as' ? wordOf(s[2]) : wordOf(s)) === 'registerValidator') locals.add(Emitter.specifierLocal(s));
+        }
+      }
+    }
+    if (locals.size === 0) return;
+    for (let i = 2; i < sexpr.length; i++) {
+      const x = sexpr[i];
+      if (!isPlainCall(x) || !locals.has(wordOf(x[2])) || x.length < 5) continue;
+      const [, , , nameArg, fn] = x;
+      const nameWord = wordOf(nameArg);
+      const name = isSymbol(nameArg) ? nameArg[2]
+        : nameWord !== undefined && /^"\w+"$/.test(nameWord) ? nameWord.slice(1, -1) : null;
+      const fnWord = wordOf(fn);
+      if (name !== null && fnWord !== undefined && isIdentifierName(fnWord)) this.validatorRegistrations.push([name, fnWord]);
+    }
   }
 
   // Precise runtime types (the table's signatures) for an inline unit:
@@ -370,16 +423,6 @@ export class TsEmitter extends Emitter {
     return types;
   }
 
-  // Does the face assert a signature for an injected runtime name?
-  runtimeNameTyped(runtime, name) {
-    const signature = RUNTIME_TYPES[runtime]?.types?.[name];
-    return signature !== undefined && signature !== 'any';
-  }
-
-  tsSchemaStory(program, programId) {
-    schemaStory(this, program, programId);
-  }
-
   tsTail(program) {
     rejectUnplacedSchemas(this);
     const stashLocal = stashLocalOf(program);
@@ -400,6 +443,2129 @@ export class TsEmitter extends Emitter {
     }
     return globals.map((g) => g.name);
   }
+
+  // A type-only import statement, kept whole as `import type …` in one
+  // region whose stripping reproduces the JS face's erasure.
+  tsTypeOnlyImport(node, specs, source, attrs) {
+    this.b.tsOnly(() => {
+      this.mark(node, '$self', () => {
+        this.b.emit('import ');
+        this.mark(node, 'typeOnly', () => this.b.emit('type'));
+        this.b.emit(' ');
+        // The shared clause arms serve here because typeOnlyImports
+        // keeps a type-only statement's bindings out of the elision set —
+        // emitSpecifiers prints every name plainly, no separator
+        // bookkeeping fires.
+        this.emitImportClause(specs, node);
+        this.emitModuleSource(node, source);
+        this.emitImportAttributes(attrs);
+      });
+      this.b.emit(';\n');
+    });
+  }
+
+  // A type-only re-export, kept whole as `export type { … } from …`.
+  tsTypeOnlyExport(node) {
+    this.b.tsOnly(() => {
+      this.mark(node, '$self', () => {
+        this.b.emit('export ');
+        this.mark(node, 'typeOnly', () => this.b.emit('type'));
+        const source = wordOf(node[3]);
+        this.b.emit(' { ');
+        this.emitSpecifiers(node[2], bareSpecifier(source));
+        this.b.emit(' } from ');
+        this.emitModuleSource(node, source);
+      });
+      this.b.emit(';');
+    });
+  }
+
+  tsErasedImportClause(specs, node) {
+    this.b.tsOnly(() => this.emitImportClause(specs, node));
+  }
+
+  // A type-only name stays in the face, inside a region so stripping
+  // reproduces the JS byte for byte.
+  tsTypeOnlySpecifier(one, lead, trail) {
+    this.b.tsOnly(() => {
+      if (lead) this.b.emit(', ');
+      one();
+      if (trail) this.b.emit(', ');
+    });
+  }
+
+  // The declaration joins the imported-reference channel, marked as one:
+  // the editor colors an import line uniformly, and a read by kind.
+  tsNoteImportDecl(start, imported, specifier) {
+    if (specifier !== null) this.importedRefs.push([start, this.b.offset, imported, specifier, 'declaration']);
+  }
+
+  // A binding statement's companions, after the statement: a component
+  // binding's companion interface, a schema binding's behavior object.
+  tsStatementTail(node) {
+    if (!(isNode(node) && node[0] === '=' && node.length === 4 && node[1].void !== true)) return;
+    const name = wordOf(node[2]);
+    if (name !== undefined && this.componentInfo.has(node[3])) {
+      this.componentCompanion(node[3], name, false, this.annotationText(node, 'typeParams'));
+    }
+    this.schemaBehavior(node[3]);
+  }
+
+  // A tail schema declaration (`return S = __schema(…)`) takes its
+  // behavior object after the return, as the statement form takes it
+  // after the statement: a type query (`typeof`) reads a declaration
+  // below it whether or not control reaches it.
+  tsReturnTail(stmt) {
+    if (isNode(stmt) && stmt[0] === '=' && stmt.length === 4 && stmt[1].void !== true) this.schemaBehavior(stmt[3]);
+  }
+
+  // An exported binding's companions: the component companion
+  // interface, and the schema behavior object, which rides the EXPORT
+  // binding as it rides the plain one — the alias lines name it either
+  // way.
+  tsExportTail(value, name, spec) {
+    if (this.componentInfo.has(value)) this.componentCompanion(value, name, true, this.annotationText(spec, 'typeParams'));
+    this.schemaBehavior(value);
+  }
+
+  // ── directives and type declarations ───────────────────────────────
+
+  // Directive placement around one statement-position emission
+  // (statements, implicit returns, class member rows): the directives
+  // governing the statement always emit above its HEAD line, however
+  // many lines the statement emits. An arrow or function assigned to a
+  // typed binding reports its error on that head line, which the
+  // directive governs precisely; declining a multi-line statement would
+  // delete the author's escape hatch on that dominant case. A directive
+  // whose error lands on an INNER line doesn't suppress it and
+  // surfaces as TS2578 — visible and actionable, never a silent drop.
+  tsWithDirectives(node, pad, fn, padFirst = false) {
+    const attached = this.takeTsDirectives(node);
+    if (attached !== undefined) for (const d of attached) this.directiveLine(d, pad, padFirst);
+    fn();
+  }
+
+  tsDirectiveLines(directives, pad, padFirst = false) {
+    for (const d of directives ?? []) this.directiveLine(d, pad, padFirst);
+  }
+
+  // Directives inside RENDER bodies: a `# @ts-expect-error` above a
+  // template line attaches to the render statement node like any
+  // other; its generated manifestations are the node's replay lines,
+  // so the directive emits above the FIRST line replayed for that
+  // node (create or setup effect — whichever comes first consumes it). The always-place doctrine applies: an
+  // error landing on a later line of the same lowering stays visible
+  // as TS2578 rather than silently dropping the author's marker.
+  tsRenderDirectives(node, pad) {
+    if (node == null) return;
+    const attached = this.takeTsDirectives(node);
+    if (attached === undefined) return;
+    for (const d of attached) this.directiveLine(d, pad, true);
+  }
+
+  // TS-face emission of the type/interface declarations a statement
+  // LIST carries (whole statements the JS emission erases). They print
+  // clustered at the top of the list's emission at its padding: TS
+  // type declarations are scope-hoisted, so placement inside the list
+  // is free, and clustering keeps the JS emission's own layout
+  // untouched. Bare typed forwards contribute to the hoist line
+  // instead; def-sig overloads print adjacent to their implementation
+  // (pendingSigs — TS2391 demands adjacency). Every lowered body WITH
+  // statement slots (try/switch/if IIFEs, accumulator loop bodies,
+  // catch-pattern handlers) makes this same call; the one SLOTLESS
+  // position — a ternary-lowered value-if branch — queues its
+  // declarations instead (pendingTypeDecls) for the enclosing
+  // statement list's flush. Zero-width rows still record for every
+  // erased statement (liveStmts), so reverse queries resolve.
+  tsTypeDecls(list, pad) {
+    this.tsPlaceSchemaScope(list, pad);
+    for (const s of list) {
+      if (isNode(s) && s[0] === 'type-decl') this.typeDeclLine(s, pad);
+    }
+  }
+
+  // A slotless branch's type declarations, queued for the enclosing
+  // statement list's flush.
+  tsQueueTypeDecls(stmts) {
+    for (const s of stmts) {
+      if (isNode(s) && s[0] === 'type-decl') this.pendingTypeDecls.push(s);
+    }
+  }
+
+  // Drain the slotless-position queue (pendingTypeDecls) as TS-only
+  // cluster lines at the enclosing statement list's padding. TS hoists
+  // type declarations, so a line displaced from its ternary-lowered
+  // branch still governs every use. `atListEnd` marks the one call
+  // site whose preceding statement carries no trailing newline (a
+  // program's final statement) — the flush supplies it, TS-only.
+  tsFlushTypeDecls(pad, atListEnd = false) {
+    if (this.pendingTypeDecls.length === 0) return;
+    const pending = this.pendingTypeDecls;
+    this.pendingTypeDecls = [];
+    if (atListEnd) this.b.tsOnly(() => this.b.emit('\n'));
+    for (const s of pending) this.typeDeclLine(s, pad);
+  }
+
+  // The def's recorded overload signatures (TS face): each prints as a
+  // bodiless TS overload row immediately above the implementation —
+  // name/params/returnType marked from the def-sig's own roles. An
+  // exported implementation prints them ahead of its own `export`,
+  // each row exported too: TypeScript refuses overloads that are not
+  // all exported or all local (TS2383).
+  tsOverloadSigs(node, ind, exported = false) {
+    const sigs = this.pendingSigs.get(node);
+    if (!sigs) return;
+    this.pendingSigs.delete(node);
+    for (const sig of sigs) {
+      // The overload row reads the SAME optionalMarker role the face's
+      // main param path and dts.js read, so the editor and the shipped
+      // types agree on an optional parameter.
+      const params = this.renderedType(sig, () => renderParams(sig[3], optionalReader(this.stores)));
+      // A directive above the signature follows it to its overload
+      // row — the line its diagnostics land on.
+      for (const d of this.takeTsDirectives(sig) ?? []) this.directiveLine(d, '  '.repeat(ind));
+      this.b.tsOnly(() => {
+        this.mark(sig, '$self', () => {
+          if (exported) this.b.emit('export ');
+          this.b.emit('function ');
+          this.mark(sig, 'name', () => this.b.emit(wordOf(sig[2])));
+          const tp = this.annotationText(sig, 'typeParams');
+          if (tp !== null) this.mark(sig, 'typeParams', () => this.emitTypeText(sig, 'typeParams', tp));
+          this.mark(sig, 'params', () => this.b.emit(params));
+          this.mark(sig, 'returnType', () => this.emitTypeText(sig, 'returnType', `: ${tidyType(wordOf(sig[4]))}`));
+          this.b.emit(';');
+        });
+        this.b.emit('\n' + '  '.repeat(ind));
+      });
+    }
+  }
+
+  // A bodiless def-sig, queued for its implementation's emission.
+  tsQueueOverloadSig(impl, sig) {
+    const sigs = this.pendingSigs.get(impl) ?? [];
+    if (!sigs.includes(sig)) {
+      sigs.push(sig);
+      this.pendingSigs.set(impl, sigs);
+    }
+  }
+
+  // ── hoisting and declarations ──────────────────────────────────────
+
+  // A scope's hoist entries gain their annotations and the directives
+  // of their bare typed forwards.
+  tsHoistEntries(entries, facts, node) {
+    entries.annotations = new Map();
+    for (const [name, owner] of facts.annotations) entries.annotations.set(name, node(owner));
+    entries.directives = this.hoistDirectives(facts.forwards);
+  }
+
+  // A hoisted target's annotated owner marks its name (hoistName), its
+  // class binding records its generated span, and its type follows.
+  tsHoistName(entries, name, node, role) {
+    if (role !== 'target') return this.hoistName(name, node, role, null);
+    const owner = entries.annotations?.get(name) ?? null;
+    const nameStart = this.b.offset;
+    this.hoistName(name, node, role, owner);
+    if (entries.classBindings?.has(name)) this.classDecls.push([nameStart, this.b.offset]);
+    this.hoistType(entries, name, node, role, owner);
+  }
+
+  // A component binding that STAYS on the hoist line is exactly a
+  // forward-referenced one — a binding whose first write can declare
+  // in place left above, taking the class expression with it and
+  // typing from it. Split from its declaration the initializer is not
+  // there to infer from, and the evolving `let` serves only
+  // same-function references (TS7034 at the declaration, TS7005 at
+  // every read inside a render body). The name's own published
+  // constructor type answers instead — the same surface the shipped
+  // `.d.ts` carries, so the two roads cannot disagree.
+  tsHoistComponentTypes(kept, scan, node) {
+    kept.componentTypes = new Map();
+    for (const [name, , role] of kept) {
+      if (role !== 'target') continue;
+      const first = scan.get(name)?.firstWrite ?? null;
+      if (first === null) continue;
+      const write = node(first);
+      const v = write[3];
+      if (!isStruct(v) || !this.isComponentDecl(v)) continue;
+      // A GENERIC component DECLINES and keeps the floor. Its class
+      // expression instantiates its own parameter through the optional
+      // props slot — the constructor yields `Box<T | undefined>` where
+      // the published surface returns `Box<T>` — so the annotation
+      // would be one the class cannot satisfy, trading the floor's
+      // ordinary implicit-any for a TS2322 on the declaration that
+      // names only generated types. The `.d.ts` road spells the same
+      // surface safely because a declaration is never checked against
+      // an implementation; only here must the class satisfy it.
+      if (this.annotationText(write, 'typeParams') !== null) continue;
+      const info = componentTypeInfo(this.stores, this.b.source, v, `__${name}__computed`);
+      info.appStashSpec = this.appStashSpec;
+      info.routesUnion = this.routesUnion;
+      info.routeParams = this.routeParams;
+      kept.componentTypes.set(name, `{ ${componentCtorMembers(info, name, '', name, { road: 'face' }).join(' ')} }`);
+      (kept.componentInfos ??= new Map()).set(name, info);
+    }
+  }
+
+  // Attach a scope's schema stories' declared types to that scope's
+  // hoist entries: the module's stories at the program hoist line
+  // (only non-exported bindings hoist; exported ones emit `export
+  // const` and infer from the cast), a function scope's at its own
+  // (scopedHoist). A scope's entries see its own stories alone, so a
+  // same-named binding elsewhere never annotates.
+  tsAttachSchemaConsts(entries, stmts = null) {
+    const stories = stmts === null ? this.schemaModuleStories : this.tsSchemaScopeOf(stmts)?.stories;
+    if (!stories) return;
+    const consts = new Map();
+    for (const s of stories) {
+      if (!s.decl.exported && s.constType !== null) consts.set(s.decl.name, s.constType);
+    }
+    if (consts.size) entries.schemaConsts = consts;
+  }
+
+  // A declare-in-place statement carries its type INLINE (`let x: T =
+  // v`): the author's annotation when present, else the derived schema
+  // story type. Both are TS-only regions, so the stripped face stays
+  // byte-equal to the JS emission.
+  tsInlineAnnotation(node) {
+    const owner = this.inlineOwners.get(node);
+    const text = this.annotationText(node) ?? (owner !== undefined ? this.annotationText(owner) : null);
+    if (text !== null) {
+      this.emitAnnotation(owner ?? node, 'annotation', text);
+      return;
+    }
+    const story = this.schemaStories?.get(node);
+    if (story && !story.decl.exported && story.constType !== null) {
+      const bind = this.bindingNameSpan(node, 'target', story.decl.name);
+      this.b.tsOnly(() => { this.b.emit(': '); this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
+    }
+  }
+
+  // A pinned first write under rip.strict checks without the pin as
+  // its contextual type (pinnedWrites); the assignment still checks
+  // against the pin. The grouping parens keep an arrow value from
+  // swallowing the clause into its body.
+  tsSeverPin(node, fn) {
+    const severed = this.strict && this.pinnedWrites.has(node);
+    if (severed) this.tsEmit('(');
+    fn();
+    if (severed) this.tsEmit(') satisfies unknown');
+  }
+
+  // An annotated prototype member's interface augmentation. The member
+  // name inside it marks the `::` declaration's own bytes, so a
+  // definition from a use lands on `String::titleCase` rather than
+  // dropping.
+  tsAugment(node, id, proto, head, tail) {
+    const decl = id !== null ? this.tsLeafSpansIn(node, proto.member)[0] : undefined;
+    this.b.tsOnly(() => this.mark(node, 'annotation', () => {
+      this.b.emit(head);
+      if (decl !== undefined) this.b.markSpan(id, 'identifier', decl[0], decl[1], () => this.b.emit(proto.member));
+      else this.b.emit(proto.member);
+      this.emitTypeText(node, 'annotation', tail);
+    }));
+  }
+
+  // A member initializer's name span and its lowered left-hand side,
+  // recorded (memberInitSites).
+  tsMemberInitSite(stmt, role, lhsStart) {
+    const row = this.roleRow(stmt, role);
+    if (row && typeof row.sourceStart === 'number') this.memberInitSites.push({ key: [row.sourceStart, row.sourceEnd], site: [lhsStart, this.b.offset] });
+  }
+
+  // A declaration's minted kind, at the SOURCE span of the role that names
+  // it — the coordinates a hover arrives in.
+  tsNoteKind(node, role, label) {
+    const row = this.roleRow(node, role);
+    if (row?.sourceStart != null && row.sourceEnd > row.sourceStart) {
+      const name = this.b.source?.slice(row.sourceStart, row.sourceEnd) ?? null;
+      this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label, name });
+    }
+  }
+
+  // A `:=` name is WRITABLE in rip (`clicks = 5` → `clicks.value = 5`)
+  // though the cell it binds is `const`.
+  tsNoteMutable(start) {
+    this.mutables.push([start, this.b.offset]);
+  }
+
+  // ── type syntax ────────────────────────────────────────────────────
+
+  tsEmit(text) {
+    this.b.tsOnly(() => this.b.emit(text));
+  }
+
+  tsAnnotation(node) {
+    const text = this.annotationText(node);
+    if (text !== null) this.emitAnnotation(node, 'annotation', text);
+  }
+
+  // A bare optional (`title?`) carries an empty annotation: the `?`
+  // alone emits, and TS infers the rest.
+  tsTyped(node) {
+    this.tsOptionalMarker(node);
+    const text = this.typedText(node);
+    if (text !== '') this.emitAnnotation(node, 'annotation', text);
+  }
+
+  // A field's or parameter's `?` is the side-band optionalMarker role
+  // (the grammar drops OPT_MARKER): type-level only, the JS twin is the
+  // bare name.
+  tsOptionalMarker(node) {
+    if (this.roleRow(node, 'optionalMarker') !== null) {
+      this.b.tsOnly(() => this.mark(node, 'optionalMarker', () => this.b.emit('?')));
+    }
+  }
+
+  // A function's TS-face return annotation, emitted after its param
+  // list. The recorded returnType role when present — an ASYNC
+  // function wraps it as Promise<T> (the TS spelling of the same
+  // annotation: a Rip return type names what the caller awaits, and
+  // TS requires the async wrapper spelled out, TS1064) unless the
+  // user already spelled the Promise. A void definition without one
+  // annotates `: void` under the voidMarker role — the `!`'s second
+  // generated manifestation (arrows registered void through their
+  // owning definition carry no voidMarker role of their own; their
+  // `: void` emits unmarked inside the enclosing $self cover).
+  //
+  // A GENERATOR takes NEITHER treatment, because neither names what
+  // its caller receives: TS rejects `: void` on one outright (TS2505),
+  // and the async wrap would promise a value that an async generator
+  // hands back through its iterator instead. Both spellings are
+  // GENERATED, so a wrong one is unanswerable — the author annotated
+  // nothing in the void case, and gets their own annotation mangled in
+  // the async one. Emitting no annotation leaves TS to infer the exact
+  // iterator (`Generator<T, void, unknown>`); an author who wants it
+  // spelled writes it (`: Generator<T>`, `: AsyncGenerator<T>`) and
+  // that text passes through untouched, like any other annotation.
+  tsReturnAnnotation(node, isAsync, isVoid, isGen, voidOwner = node) {
+    const text = this.annotationText(node, 'returnType');
+    if (text !== null) {
+      const spelled = isAsync && !isGen && !/^Promise\s*</.test(text) ? `Promise<${text}>` : text;
+      this.b.tsOnly(() => this.mark(node, 'returnType', () => this.emitTypeText(node, 'returnType', `: ${spelled}`)));
+      return;
+    }
+    if (isVoid && !isGen) {
+      const spelled = isAsync ? 'Promise<void>' : 'void';
+      this.b.tsOnly(() => this.mark(voidOwner, 'voidMarker', () => this.b.emit(`: ${spelled}`)));
+    }
+  }
+
+  // A generic def's TYPE_PARAMS side-band role, re-emitted after its
+  // name (`function wrap<T extends string>(…)`).
+  tsTypeParams(node) {
+    const tp = this.annotationText(node, 'typeParams');
+    if (tp !== null) this.b.tsOnly(() => this.mark(node, 'typeParams', () => this.emitTypeText(node, 'typeParams', tp)));
+  }
+
+  // JS ARITY. A bare parameter the author never annotated is optional,
+  // because in rip — as in JavaScript — calling with fewer arguments is
+  // legal and yields `undefined`, and `arguments.length` branching on it
+  // is idiomatic. Declaring it REQUIRED made the face enforce an arity rip
+  // never promised: `resolveUrl = (url, env) ->` drew TS2554 at every
+  // one-argument call it was written to accept.
+  //
+  // Nothing is lost under `rip.strict`, which is why this needs no mode:
+  // an unannotated parameter is already TS7006 there, so the omission is
+  // reported once, at the parameter, rather than again at every call.
+  // The moment the author annotates, the parameter is required and the
+  // arity check is back. An injected annotation types its param by
+  // position, so JS arity leaves that param alone — it is annotated.
+  tsParamSuffixes(list, injectedTypes, jsArity) {
+    const optional = jsArity ? this.arityOptional(list) : new Set();
+    const injected = injectedTypes === null ? [] : [].concat(injectedTypes);
+    return list.map((p, i) => {
+      if (injected[i] != null) return wordOf(p) !== undefined ? `: ${injected[i]}` : null;
+      return optional.has(i) ? '?' : null;
+    });
+  }
+
+  // TS requires parens around an ANNOTATED single param and before a
+  // return annotation (`x: T => …` does not parse); the face adds them as
+  // TS-only bytes, so stripping restores the bare-name JS spelling. A lone
+  // BARE param takes the JS-arity `?` like any other (tsParamSuffixes),
+  // which needs the parens too — `x? => …` does not parse.
+  tsLoneArrowParam(node, param, inArgs, isVoid) {
+    const jsArity = !inArgs && wordOf(param) !== undefined;
+    const parens = isTypedWrapper(param) || this.annotationText(node, 'returnType') !== null || isVoid || jsArity;
+    if (parens) this.tsEmit('(');
+    this.emitParam(param);
+    if (jsArity) this.tsEmit('?');
+    if (parens) this.tsEmit(')');
+  }
+
+  // True when something OTHER than the parameter list already types a
+  // function's parameters, so JS arity must not touch them: marking a
+  // contextually-typed `number` optional widens it to `number | undefined`
+  // and publishes TS18048 on correct code. Three sources:
+  //
+  //   ARGUMENT POSITION — `nums.reduce((acc, n) => acc + n, 0)` writes no
+  //     annotation, but `reduce` types `acc` and `n`. Tested by containment
+  //     in an `args` role span, so a callback nested in another callback is
+  //     one too. A `def` inside a callback body is swept along; that only
+  //     WITHHOLDS the marker, which is the safe direction.
+  //
+  //   AN ANNOTATED BINDING — `doubler: (n: number) => string = (n) => …`
+  //     types `n` from the target's annotation, not from the parameter.
+  //
+  //   HANDLER-PARAM INJECTION — the compiler's own, handled where it is
+  //   applied (`injectedTypes` in emitParams).
+  tsContextuallyTyped(node) {
+    const id = this.stores.idOf(node);
+    const self = id === null ? null : this.stores.node(id);
+    if (!self || typeof self.sourceStart !== 'number') return false;
+    this._argSpans ??= this.stores.roles
+      .filter((r) => r.role === 'args' && typeof r.sourceStart === 'number')
+      .map((r) => [r.sourceStart, r.sourceEnd]);
+    if (this._argSpans.some(([s, e]) => self.sourceStart >= s && self.sourceEnd <= e)) return true;
+    this._annotatedValueSpans ??= (() => {
+      const spans = new Set();
+      const annotated = [];
+      for (const n of this.stores.nodes) {
+        if (n.semanticKind !== 'assign' && n.semanticKind !== 'pair') continue;
+        if (!this.stores.role(n.nodeId, 'annotation')) continue;
+        const v = this.stores.role(n.nodeId, 'value');
+        if (typeof v?.sourceStart === 'number') {
+          spans.add(`${v.sourceStart}:${v.sourceEnd}`);
+          annotated.push([v.sourceStart, v.sourceEnd]);
+        }
+      }
+      // A pair's value INSIDE an annotated value types through it too:
+      // `cart: Cart = { addItem: (product) -> … }` — the annotation on
+      // the binding reaches the member the way TS contextual typing
+      // does, through the literal. Containment must STOP at function
+      // boundaries, exactly where TS's contextual typing stops: a
+      // literal built inside a nested function body has no contextual
+      // type, and sweeping its pairs would withhold the JS-arity `?`
+      // from parameters TS then requires at every call (TS2554 on
+      // legal fewer-arg calls). A function-valued pair itself is fine —
+      // the pair node starts at its key, before its value's boundary.
+      const funcSpans = [];
+      for (const n of this.stores.nodes) {
+        if ((n.semanticKind === 'func' || n.semanticKind === 'def' || n.semanticKind === 'class') &&
+            typeof n.sourceStart === 'number' &&
+            annotated.some(([s, e]) => n.sourceStart >= s && n.sourceEnd <= e)) {
+          funcSpans.push([n.sourceStart, n.sourceEnd]);
+        }
+      }
+      for (const n of this.stores.nodes) {
+        if (n.semanticKind !== 'pair' || typeof n.sourceStart !== 'number') continue;
+        if (!annotated.some(([s, e]) => n.sourceStart >= s && n.sourceEnd <= e)) continue;
+        if (funcSpans.some(([s, e]) => n.sourceStart >= s && n.sourceEnd <= e)) continue;
+        const v = this.stores.role(n.nodeId, 'value');
+        if (typeof v?.sourceStart === 'number') spans.add(`${v.sourceStart}:${v.sourceEnd}`);
+      }
+      return spans;
+    })();
+    return this._annotatedValueSpans.has(`${self.sourceStart}:${self.sourceEnd}`);
+  }
+
+  // ["cast", {}, value, type] / ["satisfies", {}, value, type] — the postfix
+  // `expr as Type` cast and the `expr satisfies Type` check. JS mode
+  // ERASES either: the value alone emits, transparently (grouping reads
+  // through to the value's tier), and the annotation role's cover row
+  // spans the emitted value — the type's only generated manifestation;
+  // $self is a cover over the same extent (the emitted slice never
+  // equals the source, which still spells `as T`).
+  //
+  // The TS face spells the operator: `(value as T)` /
+  // `(value satisfies T)`, every added byte TS-only, so the editor sees
+  // the assertion or the check, and stripping restores the bare value.
+  // The parens are structural, not cosmetic — TS puts both operators at relational
+  // precedence, so a bare spelling rebinds in exactly the positions
+  // where JS-mode grouping (which reads THROUGH the node) adds nothing:
+  // member/call heads (`x.foo` must face as `(x as T).foo`) and type
+  // texts ending in a bare name before `<` (`a as T < b` would parse
+  // `T<b>` as type arguments). A non-primary value takes its own
+  // TS-only parens — both operators bind tighter than logical/ternary/
+  // assignment forms whose JS-mode bytes emit bare here (`(a && b) as
+  // T`, never `a && b as T`, which TS reads as `a && (b as T)`).
+  tsPostfixType(node) {
+    const spelled = this.postfixTypeSpelling(node);
+    this.mark(node, '$self', () => {
+      this.b.tsOnly(() => this.b.emit('('));
+      const wrapValue = Emitter.jsTier(node[2]) !== 'primary';
+      if (wrapValue) this.b.tsOnly(() => this.b.emit('('));
+      this.mark(node, 'value', () => this.expr(node[2]));
+      if (wrapValue) this.b.tsOnly(() => this.b.emit(')'));
+      this.b.tsOnly(() => {
+        this.b.emit(' ');
+        this.mark(node, 'annotation', () => this.emitTypeText(node, 'annotation', spelled));
+      });
+      this.b.tsOnly(() => this.b.emit(')'));
+    });
+  }
+
+  // A cast or `satisfies` prints its own group on the TS face, which is
+  // the seal a constructed spine needs.
+  tsSealsItself(ctor) {
+    return Emitter.isPostfixTypeIn(this.stores, ctor);
+  }
+
+  tsCast(fn, type = 'any') {
+    if (type === null) return fn();
+    this.tsEmit('(');
+    fn();
+    this.tsEmit(` as ${type})`);
+  }
+
+  tsNonNull() {
+    this.tsEmit('!');
+  }
+
+  // Minted render-scaffold declarations type `any` in the face
+  // (TS-only): the scaffold is the lowering's own state, and its
+  // inference is FLAG-dependent (a `let x = null` evolves only under
+  // noImplicitAny; strictNullChecks varies with the user's tsconfig).
+  // An explicit `any` keeps swap/reconcile internals quiet under every
+  // posture, so effect lines that carry mapped rows to user constructs
+  // never inherit scaffold noise. A minted parameter whose runtime value
+  // is fixed takes that type instead: a reconciler's index, a gate key
+  // fn's route state.
+  tsScaffoldType(kind = 'any') {
+    this.b.tsOnly(() => this.b.emit(`: ${SCAFFOLD_TYPES[kind]}`));
+  }
+
+  // A type a diagnostic there restates from elsewhere: echoed.
+  tsEchoType(text) {
+    if (text != null) this.b.tsOnly(() => this.b.echo(() => this.b.emit(`: ${text}`)));
+  }
+
+  // ── classes ────────────────────────────────────────────────────────
+
+  // The modifier's one generated manifestation: `private` on the TS
+  // face, exact on its own bytes. The JS twin carries nothing — the
+  // modifier erases exactly as an annotation does.
+  // A lowering-owned method (no node) is private outright.
+  tsPrivate(node = null) {
+    if (node === null) return this.tsEmit('private ');
+    if (!this.isPrivateMember(node)) return;
+    this.b.tsOnly(() => {
+      this.mark(node, 'visibility', () => this.b.emit('private'));
+      this.b.emit(' ');
+    });
+  }
+
+  // A promoted parameter (`constructor: (@owner: string) ->`) assigns
+  // the instance property but declares nothing, and TypeScript reads a
+  // class's properties from its DECLARATIONS alone — never from what
+  // the constructor assigns — so the TS face declares what the
+  // promotion implies. TS-only: the JS twin's property comes from the
+  // constructor's assignment, where a declaration would not describe
+  // the field but REDEFINE it, on class-field semantics. The body's
+  // own declaration wins when both spellings are present — one
+  // declaration, or TypeScript reads the pair as duplicate identifiers.
+  tsDeclarePromotedFields(body, ctorParams, declared, pad) {
+    for (const p of ctorParams) {
+      const field = atParamField(p);
+      if (field === null || declared.has(field.name)) continue;
+      declared.add(field.name);
+      const typed = field.typed;
+      const text = typed === null ? null
+        : this.typedText(typed, null);
+      // The field's name marks the promoted parameter's own bytes (its
+      // first occurrence in the class body is the `@name` parameter), so
+      // a definition from a read lands on the constructor's parameter.
+      const bodyId = this.stores.idOf(body);
+      const at = bodyId !== null ? this.tsLeafSpansIn(body, field.name)[0] ?? null : null;
+      this.b.tsOnly(() => {
+        this.b.emit(pad);
+        if (at) this.b.markSpan(bodyId, 'identifier', at[0], at[1], () => this.b.emit(field.name));
+        else this.b.emit(field.name);
+        this.b.emit(`${text ? `: ${text}` : ''};\n`);
+      });
+    }
+  }
+
+  // An instance method's `@field = value` is the same story as a
+  // promoted parameter, by a different route: it assigns the instance
+  // property and declares nothing, and TypeScript reads a class's
+  // properties from its declarations alone — so every assignment AND
+  // every read publishes TS2339 on code that runs correctly. The face
+  // declares what the assignment implies, with the author's own
+  // annotation when there is one. TS-only, for the promoted
+  // parameter's reason: in JS the property comes from the assignment,
+  // where a declaration would REDEFINE it rather than describe it.
+  //
+  // Control flow is walked THROUGH (a field assigned inside an `if`
+  // still declares) but a nested plain function is not: its `this` is
+  // not this instance's, so an assignment there says nothing about this
+  // class. The `declared` set keeps a body-level declaration winning,
+  // here as for promotions — one declaration, or TypeScript reads the
+  // pair as duplicate identifiers.
+  //
+  // A field only a BOUND ARROW assigns spells `: any` when the author
+  // did not annotate it: TypeScript's constructor inference does not
+  // descend into arrows, so its bare declaration would be an implicit
+  // any — TS7008 under noImplicitAny, minted on generated-only bytes
+  // no source position answers for (the tsScaffoldType doctrine).
+  //
+  // EVERY instance method feeds this, not the constructor alone — see
+  // ctorAtFields. The constructor leads so source order holds.
+  tsDeclareAssignedFields(bodies, declared, pad) {
+    for (const at of ctorAtFields(bodies)) {
+      if (declared.has(at.name)) continue;
+      declared.add(at.name);
+      // The annotation can ride ANY of the field's assignments — the
+      // first one that resolves wins, so ordering against an arrow's
+      // earlier unannotated write cannot drop it.
+      const annotated = at.nodes.map((n) => this.annotationText(n)).find((t) => t != null) ?? null;
+      const text = annotated ?? (at.viaArrow ? 'any' : null);
+      this.b.tsOnly(() => this.b.emit(`${pad}${at.name}${text ? `: ${text}` : ''};\n`));
+    }
+  }
+
+  // ── names, kinds and spans ─────────────────────────────────────────
+
+  // A leaf's span where its word maps: the TS face, outside an echo.
+  tsMappedLeafSpan(x, text, within = null) {
+    return this.b.suppressClaims ? null : this.leafSpan(x, text, within);
+  }
+
+  // The source spans of the leaves under `x` that spell `word`, in source
+  // order, each narrowed as emitLeaf narrows it. A schema's code is its
+  // own program and is not entered. Word spans serve the editor, so only
+  // the TS face reads them.
+  tsLeafSpansIn(x, word, lo = 0, hi = Infinity) {
+    const out = [];
+    const walk = (n) => {
+      if (wordOf(n) === word && isNode(n)) {
+        const span = this.leafSpan(n, word, null);
+        if (span !== null && span[0] >= lo && span[1] <= hi) out.push(span);
+        return;
+      }
+      const start = childStart(n);
+      if (start < 0) return;
+      for (let i = start; i < n.length; i++) walk(n[i]);
+    };
+    walk(x);
+    return out.sort((a, b) => a[0] - b[0]);
+  }
+
+  // The one leaf under `container` that spells `word`; null when there is
+  // none or more than one.
+  tsWordSpanIn(word, container) {
+    if (!isStruct(container)) return null;
+    const hits = this.tsLeafSpansIn(container, word);
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  // Emit a name, recording the token-correction channels it belongs to.
+  // Both are the same question asked of one emission — which SPANS does
+  // the editor have to repaint, because the face's own classification
+  // describes the lowering rather than the binding — so they share the
+  // funnel every identifier already passes through, and the scope walks
+  // decide, never the spelling.
+  tsNoteNameSpan(value) {
+    if (this.declaringName || typeof value !== 'string' || !isIdentifierName(value)) {
+      this.b.emit(value);
+      return;
+    }
+    const start = this.b.offset;
+    this.b.emit(value);
+    if (this.isReactiveName(value) && !this.isComputedName(value)) { this.mutables.push([start, this.b.offset]); return; }
+    if (this.isClassName(value)) { this.classDecls.push([start, this.b.offset]); return; }
+    if (this.isRenderLoopName(value)) {
+      this.loopVars.push([start, this.b.offset]);
+      this.noteLoopVarRead(value);
+      return;
+    }
+    const imported = this.importSpecOf(value);
+    if (imported !== null) {
+      this.importedRefs.push([start, this.b.offset, imported.importedName, imported.specifier]);
+      return;
+    }
+    const injected = this.injected.get(value);
+    if (injected !== undefined && !this.inScope(value) && !this.schemaBodyBound?.has(value)) {
+      this.runtimeRefs.push([start, this.b.offset, value, injected, this.runtimeNameTyped(injected, value)]);
+    }
+  }
+
+  tsNoteNameKind(value, span) {
+    if (!isIdentifierName(value)) return;
+    const k = this.kindOfName(value);
+    const kind = typeof k === 'string' ? { label: k, optional: false } : k;
+    if (kind !== null) this.kinds.push({ start: span[0], end: span[1], label: kind.label, name: value, optional: kind.optional });
+  }
+
+  // Record a node's own HEAD keyword as consumed vocabulary. A keyword the
+  // grammar folds into the rule head (`offer`, `accept`) is never a leaf, so
+  // the leaf search above cannot see it — but the node's span opens on it, so its bytes are
+  // arithmetic on a recorded span rather than a search. Verified before
+  // recording: if the span ever stops opening on the word, this records
+  // nothing rather than the wrong thing, the same place-or-decline rule
+  // `tsWordSpanIn` follows.
+  tsNoteHeadKeyword(kind, word, node) {
+    const id = this.rowIdOf(node);
+    const span = id !== null ? this.stores.selfSpan(id) : null;
+    if (span === null || this.b.source === null) return;
+    const end = span[0] + word.length;
+    if (end > span[1] || this.b.source.slice(span[0], end) !== word) return;
+    this.vocabulary.push({ kind, start: span[0], end });
+  }
+
+  tsReadName(name, leaf) {
+    const span = leaf !== null ? this.emitLeaf(leaf, name) : this.emitWordAt(name, null);
+    if (span !== null && this._narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
+    return span;
+  }
+
+  tsNoteValueRead(span) {
+    if (span !== null) this.memberDecls.push({ start: span[0], end: span[1] });
+  }
+
+  tsNotePropertyValueRead(n) {
+    const row = this.propertyRow(n);
+    if (row !== null) this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
+  }
+
+  // A member name's channel records: a `@stash` member under the app's
+  // stash spec, and the kind a `@member` read's declaration minted. The
+  // name is emitted raw, so it passes no word channel and the kinds
+  // channel would never otherwise see it; this site covers every member
+  // kind, where the `.value` unwrap sees only the reactive ones.
+  tsNoteMemberName(n, name, nameStart, ofThis) {
+    if (this.appStashSpec !== null && thisField(n[2]) === 'stash' && !this.shadowsProvision('stash')) {
+      this.stashMemberSpans.push([nameStart, this.b.offset]);
+    }
+    if (!ofThis) return;
+    const k = this.cframes[this.cframes.length - 1]?.memberKinds?.get(name) ?? null;
+    const row = this.propertyRow(n);
+    if (k !== null && row !== null) {
+      this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label: k.label, name, optional: k.optional });
+    }
+  }
+
+  // The names the runtime PROVIDES to a component — `@stash`, `@router` —
+  // are read like members but declared by no one in the file; the read's
+  // own bytes take a head naming the provision (RULINGS.md, Components),
+  // the way `(prop)` and `(rest)` name theirs. A provided name is always
+  // the root of a chain (`@stash.cart`, `@router.onNavigate(fn)`), so
+  // the chain that reads it notes the kind once, at the name's own span.
+  // The descent follows the chain driver's head slots, so a call whose
+  // callee reads the name reaches the root the way the driver does.
+  tsNoteProvidedRead(node) {
+    if (!(this.cframes?.length > 0)) return;
+    let root = node;
+    while (isNode(root)) {
+      const slot = Emitter.chainHeadSlot(root);
+      if (slot === null || !isStruct(root[slot])) break;
+      root = root[slot];
+    }
+    if (!isNode(root) || root[0] !== '.' || wordOf(root[2]) !== 'this') return;
+    const name = wordOf(root[3]);
+    if ((name !== 'stash' && name !== 'router') || this.shadowsProvision(name)) return;
+    const hit = this.tsLeafSpansIn(root, name)[0];
+    if (hit !== undefined && !this.kinds.some((k) => k.start === hit[0] && k.label === name)) {
+      this.kinds.push({ start: hit[0], end: hit[1], label: name, name, optional: false });
+    }
+  }
+
+  // ── calls and operators ────────────────────────────────────────────
+
+  // Registers a call's checked-ask argument for callArg's wrap.
+  tsRegisterCheckedArgs(n) {
+    const sourceKey = this.sourceKeyArgOf(n);
+    if (sourceKey !== null) {
+      (this._sourceKeyArgs ??= new Set()).add(sourceKey);
+      this.needs.add('sourceKey');
+    }
+    const routerArg = this.routerArgOf(n);
+    if (routerArg !== null) {
+      (this._routerArgs ??= new Map()).set(routerArg.arg, routerArg.wrap);
+      if (routerArg.wrap) this.needs.add('route');
+    }
+  }
+
+  // A literal key argument of `@stash.source(...)` wraps in the TS-only
+  // `__ripSourceKey`, which checks it against the stash's key union —
+  // the strict overload pair the ambience must not inline (an anonymous
+  // type literal echoes its import() splices in every `@stash` hover)
+  // and the package cannot spell (Rip's structured types carry no
+  // template-literal types). A module-scope declare renders in no hover,
+  // so this is where the template lives. Dynamic keys are never
+  // registered and pass by construction.
+  //
+  // A router argument's generated span records with NO key: the
+  // mismatch stays on the literal. On the ambient `@router` the argument
+  // emits UNCHANGED — the ambience's const conditional does the
+  // checking; on an accessor call the package's `Router` types
+  // `push`/`replace` on plain `string`, so the literal wraps in the
+  // TS-only `__ripRoute` like an href.
+  tsCheckedArg(arg) {
+    if (this._sourceKeyArgs?.has(arg)) {
+      this._sourceKeyArgs.delete(arg);
+      this.tsEmit('__ripSourceKey(');
+      const valStart = this.b.offset;
+      this.expr(arg);
+      this.sourceKeySpans.push([valStart, this.b.offset]);
+      this.tsEmit(')');
+      return true;
+    }
+    const wrap = this._routerArgs?.get(arg);
+    if (wrap === undefined) return false;
+    this._routerArgs.delete(arg);
+    if (wrap) this.tsEmit('__ripRoute(');
+    const valStart = this.b.offset;
+    this.expr(arg);
+    this.routeWrapSpans.push({ key: null, value: [valStart, this.b.offset] });
+    if (wrap) this.tsEmit(')');
+    return true;
+  }
+
+  // A `:name` passed straight to a call carries its name on the face, as
+  // a quoted literal keeps its literal type there: a parameter that reads
+  // names (`ValidatorName` in rip/validate) infers from it. A symbol bound
+  // first is plain `symbol`, so a later `x = :other` still assigns.
+  tsArgument(arg) {
+    if (!(isNode(arg) && arg[0] === 'symbol' && arg.length === 3)) return this.expr(arg);
+    this.tsEmit('(');
+    this.expr(arg);
+    this.tsEmit(` as symbol & { readonly ripSymbol?: ${JSON.stringify(arg[2])} })`);
+  }
+
+  tsCastBoundMethod(self, name, fn) {
+    this.tsEmit('(');
+    fn();
+    this.tsEmit(` as ${self === 'this' ? 'this' : `(typeof ${self})`}[${JSON.stringify(name)}])`);
+  }
+
+  tsMembershipHelper() {
+    this.b.emit("((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : ");
+    this.tsMemberKey(() => this.b.emit('c'), () => this.b.emit('k'));
+    this.b.emit(' in c)(');
+  }
+
+  // A list or string container takes the `includes` branch, so its `in`
+  // never runs and any value may be sought; any other container's `in`
+  // is a key test, which still takes only a property key.
+  tsMemberKey(container, key) {
+    this.needs.add('memberKey');
+    this.b.tsOnly(() => { this.b.emit('__ripMemberKey<typeof '); container(); this.b.emit('>()('); });
+    key();
+    this.tsEmit(')');
+  }
+
+  // `for k, v in xs` and `for x in xs by n` INDEX their iterable: the
+  // header reads its `.length` and the body reads its `[i]`, and
+  // JavaScript admits both on anything. A record admits them too — its
+  // index signature types `.length` as a number — so `for k, v in record`
+  // checks clean and runs zero times. The TS face wraps every read of the
+  // iterable these headers make in `__ripIndexed(…)`, whose parameter
+  // refuses a type that is neither iterable nor array-like (the declare
+  // at the emit tail) and whose result is the argument's own type, so a
+  // loop that passes types exactly as before. The refusal is one TS2345
+  // per read; the first read's record carries the report and the others
+  // drop (mapTsDiagnostic), so a loop reports once, on its head, in the
+  // loop's own words. TS-only: the JS bytes are untouched. A scratch
+  // capture (capturedExprText) re-emits bytes the real pass already
+  // wrapped and reported, with no source to word a record from, so it
+  // reads plain. Returns the emitter for one read of the iterable, or null where no
+  // source span words a record.
+  tsIndexedReader(node, vars, iter) {
+    const id = this.b.source !== null ? this.stores.idOf(node) : null;
+    const self = id !== null ? this.stores.selfSpan(id) : null;
+    if (self === null) return null;
+    const roleSpan = (role) => {
+      const r = this.stores.role(id, role);
+      return r?.sourceStart != null ? [r.sourceStart, r.sourceEnd] : null;
+    };
+    const squash = (s) => s.replace(/\s+/g, ' ').trim();
+    const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+    const plainVars = vars.length === 2 && vars.every((v) => wordOf(v) !== undefined);
+    let head, iterText, names;
+    if (roleSpan('iterable') !== null) {
+      const tail = roleSpan('step') ?? roleSpan('iterable');
+      head = [self[0], tail[1]];
+      const iterSpan = roleSpan('iterable');
+      iterText = clip(squash(this.b.source.slice(iterSpan[0], iterSpan[1])), 40);
+      const varsSpan = roleSpan('vars');
+      names = plainVars && varsSpan !== null ? squash(this.b.source.slice(varsSpan[0], varsSpan[1])) : 'key, value';
+    } else {
+      // A comprehension's clause carries no roles of its own: its node is
+      // the comprehension, whose span opens on the value. The clause is
+      // the text from its `for`, the last one in the span, and its parts
+      // are read off that text.
+      const text = this.b.source.slice(self[0], self[1]);
+      const at = Math.max(0, text.search(/\bfor\b(?![\s\S]*\bfor\b)/));
+      head = [self[0] + at, self[1]];
+      const m = /^for\s+([\s\S]+?)\s+in\s+([\s\S]+?)(?:\s+(?:when|by)\b[\s\S]*)?$/.exec(text.slice(at));
+      iterText = m !== null ? clip(squash(m[2]), 40) : '…';
+      names = plainVars && m !== null ? squash(m[1]) : 'key, value';
+    }
+    const construct = clip(squash(this.b.source.slice(head[0], head[1])), 60);
+    const of = `for ${names} of ${iterText}`;
+    let report = true;
+    return () => {
+      this.needs.add('indexed');
+      const wrapStart = this.b.offset;
+      this.tsEmit('__ripIndexed(');
+      const start = this.b.offset;
+      this.expr(iter);
+      const value = [start, this.b.offset];
+      this.tsEmit(')');
+      // `wrap` is the whole call: a complaint the checker makes about the
+      // call's VALUE (a nullish iterable, an unknown one) stands there, and
+      // re-anchors on the iterable the author wrote (mapTsDiagnostic).
+      this.indexedLoops.push({ value, wrap: [wrapStart, this.b.offset], head, construct, of, report });
+      report = false;
+    };
+  }
+
+  // ── reactive declarations ──────────────────────────────────────────
+
+  // A typed reactive declaration types its CONTAINER — the annotation
+  // names the `.value` slot (the dts convention; a computed's container
+  // is read-only from the outside), and the container carries the
+  // `read(): T` structural brand (the runtime's detection predicate —
+  // src/ts/components.js has the doctrine): a plain `{ value: … }`
+  // literal must never satisfy a container position the runtime would
+  // double-wrap. An unannotated reactive with a syntactically-evident
+  // value type annotates its container from the initializer alone —
+  // `clicks := 0` is a number cell, `~= clicks * 2` a readonly number
+  // cell — so the cell CHECKS and the hover has a value type to present.
+  // Other initializers infer through the runtime's generic signature.
+  // No `satisfies` here: the type came FROM the value.
+  tsReactiveAnnotation(node, head, value) {
+    const ro = head === 'computed' ? 'readonly ' : '';
+    const text = this.annotationText(node);
+    if (text !== null) {
+      this.emitAnnotation(node, 'annotation', containerType(text, ro, MINTED));
+      return;
+    }
+    const t = syntacticLiteralType(value);
+    if (t !== null) this.b.tsOnly(() => this.b.emit(`: ${containerType(t, ro, MINTED)}`));
+  }
+
+  // Annotation ENFORCEMENT: the container annotation (tsReactiveAnnotation) types
+  // the CELL, not the value, so the initializer would flow into
+  // __state()/__computed() unchecked unless something constrains
+  // it. A TS-only EXPLICIT TYPE ARGUMENT does: `__state<T>(v)`
+  // pins the primitive's own generic, which checks the value at
+  // the argument AND makes the call's return type exactly the
+  // annotated container — so the declaration itself has nothing
+  // left to complain about, and one wrong line publishes ONE
+  // diagnostic instead of two. `<T>` strips to the identical JS.
+  // Marked under the annotation role, so the fired error maps to
+  // the author's `: T`.
+  //
+  // Each alternative publishes worse. `satisfies T` on the value
+  // leaves T inferred FROM the value, so the container annotation
+  // fails too and a second diagnostic lands on the name in
+  // cell-wrapper prose; both mechanisms together fail the value
+  // twice; an overload spelling the parameter without its cell
+  // branch draws TS2769 against the last overload, losing the
+  // tuple spelling's element anchor.
+  //
+  // ACCEPTED LIMIT: because __state admits an existing cell in
+  // its argument (the prop delivery seam — see RUNTIME_TABLE),
+  // a SCALAR state rejection names that union. It still leads
+  // with the value types and lands on the value; the array/tuple
+  // spellings and every `~=` collapse to the bare type.
+  //
+  // The SPAN is TypeScript's own, not a rip invention: 12-reactive's
+  // twin spells these as a call with a pinned parameter and an arrow
+  // with a pinned return, and tsgo puts its diagnostic exactly where
+  // the lowering puts ours — so the audit derives both lines rather
+  // than pinning them.
+  tsEnforceType(node) {
+    const text = this.annotationText(node);
+    if (text === null) return;
+    this.b.tsOnly(() => this.mark(node, 'annotation', () => this.emitTypeText(node, 'annotation', `<${text}>`)));
+  }
+
+  // ── schema ─────────────────────────────────────────────────────────
+
+  tsSchemaStory(program, programId) {
+    schemaStory(this, program, programId);
+  }
+
+  // The schema scope record a statement list belongs to: the function
+  // scope whose body holds one of the list's statements, or null for
+  // the module and for a scope that declares no schema.
+  tsSchemaScopeOf(list) {
+    if (!this.schemaScopes) return null;
+    for (const s of list) {
+      const record = this.schemaScopes.get(s);
+      if (record !== undefined) return record;
+    }
+    return null;
+  }
+
+  // A function scope's schema alias lines, placed at its top beside
+  // the user type declarations the same list carries (the
+  // tsTypeDecls cluster): once per scope, at the first statement
+  // list of its body the emission reaches — the body's own top, ahead
+  // of every nested list. Each block is a TS-only cover manifestation
+  // of its schema node, like the module's at the program's top.
+  tsPlaceSchemaScope(list, pad) {
+    const record = this.tsSchemaScopeOf(list);
+    if (record === null || record.placed) return;
+    record.placed = true;
+    for (const s of record.stories) {
+      this.emitSchemaAliasBlock({ node: s.decl.node, exported: false, story: s, lines: s.faceAliasLines ?? s.aliasLines }, '', pad, '\n');
+    }
+  }
+
+  tsSchemaStoryOf(node) {
+    return this.schemaStories?.get(node) ?? null;
+  }
+
+  tsSchemaDeclaration(node, descriptor, fns, schemaName, story) {
+    // A NAMED declaration always has a story: the story walk reaches
+    // every function scope, and a name arrives only through the
+    // assignment forms it records. The one position it leaves out is a
+    // parameter default, where no scope's aliases are visible; any other
+    // story-less name is a walk the emitter's scope rules outgrew.
+    // Either rejects here, never a bare untyped call by position.
+    if (schemaName !== null && story === null) {
+      throw this.positionedError(node,
+        `emitter: the schema declaration '${schemaName}' sits in a parameter default, where no scope's type aliases are visible — move it into the body, or to module scope`);
+    }
+    // Rip assigns outward: a name bound by an enclosing scope is that
+    // scope's binding, and a declaration of it inside this function
+    // REBINDS it rather than declaring a local. The enclosing scope's
+    // story cannot describe two shapes under one name (the same reason
+    // a scope rejects a second declaration), and this scope's aliases
+    // would describe a binding that is not its own.
+    if (story?.scope && !this.scopes[this.scopes.length - 1]?.has(schemaName)) {
+      throw this.positionedError(node,
+        `emitter: the schema declaration '${schemaName}' inside this function rebinds the enclosing '${schemaName}' ` +
+        `(a name assigned in an enclosing scope is that scope's binding) — a schema binds once; ` +
+        `declare it under a name of its own, or at the scope that binds '${schemaName}'`);
+    }
+    // The compiled bodies, kept for the behavior object the binding
+    // statement emits after this expression (same bodies, one place
+    // they are compiled). The object is owed from here until that
+    // statement places it (schemaBehaviorPending).
+    if (story === null) return;
+    this.schemaFns.set(node, fns);
+    if (behaviorObjectText(descriptor, story.decl.name, fns, story.thisTypes) !== null) this.schemaBehaviorPending.set(node, story);
+  }
+
+  // The descriptor's word-valued strings that repeat a DECLARED name —
+  // a field's `name:`, an ensure's `field:`, a `typeName:` naming
+  // another schema, a union's constituent, a mixin target — are copies
+  // of the author's declaration bytes and pin there. Claimed instead,
+  // they would take the declaration's occurrence only while nothing
+  // else owned it; once the companion alias places the declaration, a
+  // claim slides to the next occurrence of the name, which is a body
+  // read (`@items` in a callable), and every later read shifts by one.
+  // Pins are keyed by the descriptor key the string sits under and
+  // queued in entry order — the order the literal serializes — so two
+  // copies of one name pin apart: the field's `name:` to its
+  // declaration, the ensure's `field:` to the symbol.
+  // Pins are TS-face rows (a caller-spanned `literal` row, like every
+  // markSpan row); the runtime face keeps the claim, where nothing
+  // else owns the declaration.
+  tsSchemaDeclarationPins(node, descriptor, schemaName, story) {
+    const pins = new Map();
+    const pinSpan = (key, span, name) => {
+      if (span === null || span === undefined) return;
+      const k = `${key}:${name}`;
+      if (!pins.has(k)) pins.set(k, []);
+      pins.get(k).push([span[0], span[1]]);
+    };
+    const pin = (key, name, start) => {
+      if (typeof start !== 'number' || typeof name !== 'string') return;
+      pinSpan(key, [start, start + name.length], name);
+    };
+    // The descriptor's OWN `name:` — the schema's registered name — is a
+    // copy of the declaration, and queued first so the head's `name:`
+    // takes it ahead of any entry that shares the spelling.
+    if (schemaName !== null) {
+      // A function-local declaration is no line-start match; its name's
+      // bytes are the binding ahead of the schema expression.
+      const declared = story?.scope
+        ? this.bindingNameSpan(node, 'target', schemaName)?.span ?? null
+        : this.moduleTypeDeclarationSpans().get(schemaName) ?? null;
+      pinSpan('name', declared, schemaName);
+    }
+    for (const e of descriptor.entries) {
+      if (e.tag === 'union-member') pin('name', e.name, e.start);
+      else if (schemaBodyReference(e) !== null) pin('target', e.argTokens[0].value, e.argTokens[0].start);
+      else if (e.tag === 'ensure') pin('field', e.field, e.fieldStart);
+      else if (SCHEMA_BODY_KINDS[e.tag] !== undefined) {
+        pin('name', e.name, e.start);
+        if (e.tag === 'field' && Array.isArray(e.typeSpan) && this.b.source !== null) {
+          const typeWord = IDENT_RE.exec(this.b.source.slice(e.typeSpan[0], e.typeSpan[1]));
+          if (typeWord !== null && typeWord[0] === e.typeName) pin('typeName', typeWord[0], e.typeSpan[0] + typeWord.index);
+        }
+      }
+    }
+    return pins;
+  }
+
+  tsSchemaWords(descriptor) {
+    return schemaWordIndex(descriptor);
+  }
+
+  tsSchemaSegments(descriptor, schemaName, fns, story) {
+    return descriptorSegments(descriptor, schemaName, fns, fns.get('adapter') ?? null, story?.thisTypes ?? null, true,
+      story?.defaultTypes ?? null, story?.ensureTypes ?? null);
+  }
+
+  tsSchemaSegment(seg, nodeId, story) {
+    // A face segment carrying a source span marks there — a wrong-typed
+    // default's diagnostic anchors on the literal the author wrote, not
+    // on the entry list that encloses it.
+    if (seg.span !== null && seg.span !== undefined && nodeId !== null) {
+      this.b.tsOnly(() => this.b.markSpan(nodeId, 'literal', seg.span[0], seg.span[1], () => this.b.emit(seg.ts)));
+    } else if (story !== null) {
+      // A TS-only insert repeating the schema's NAME (`this: Parcel` on a
+      // callable) marks the declaration, like every other copy.
+      const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name);
+      this.b.tsOnly(() => this.emitNamedCopies(seg.ts, story.decl.name, bind?.id ?? null, bind?.span ?? null));
+    } else this.tsEmit(seg.ts);
+  }
+
+  tsSchemaValueCast(story) {
+    if (story === null || story.constType === null) return;
+    const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name);
+    this.b.tsOnly(() => { this.b.emit(' as unknown as '); this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
+  }
+
+  // ── components ─────────────────────────────────────────────────────
+
+  // The binding's type parameters on the lowered class expression.
+  tsComponentTypeParams() {
+    if (!this._componentTypeParams) return;
+    const { text, owner } = this._componentTypeParams;
+    this.b.tsOnly(() => this.mark(owner, 'typeParams', () =>
+      this.emitTypeText(owner, 'typeParams', text)));
+  }
+
+  // The head's grammar words own no recorded positions, so their bytes
+  // would fall to the class expression's cover row — a hover there
+  // describes (and highlights) the WHOLE lowered class. The words the
+  // grammar spends join the silence channel and decline; the extends
+  // TAG is a real element reference and serves the intrinsics tag row
+  // (RULINGS.md, the element-tag row). A component host's name is a
+  // real reference on the face (the class declares `typeof <Host>`
+  // under it), so its span comes back for the mark that makes
+  // definition and hover answer there. Byte arithmetic on the node's
+  // own span, verified before recording — a head that stops opening on
+  // `component` records nothing.
+  tsComponentHeadSpans(node, extendsTag, extendsComponent) {
+    const id = this.stores.idOf(node) ?? null;
+    const span = id !== null ? this.stores.selfSpan(id) : null;
+    const src = this.b.source;
+    if (span === null || src === null || !src.startsWith('component', span[0])) return NO_HOST;
+    this.silences.push([span[0], span[0] + 'component'.length]);
+    const extendsHost = extendsTag ?? extendsComponent;
+    if (extendsHost === null) return NO_HOST;
+    const head = /^component(\s+)extends(\s+)/.exec(src.slice(span[0], span[1]));
+    if (head === null || !src.startsWith(extendsHost, span[0] + head[0].length)) return NO_HOST;
+    const exStart = span[0] + 'component'.length + head[1].length;
+    this.silences.push([exStart, exStart + 'extends'.length]);
+    const tagStart = span[0] + head[0].length;
+    if (extendsTag !== null) {
+      this.intrinsics.push({ start: tagStart, end: tagStart + extendsTag.length, kind: 'tag', tag: extendsTag, svg: false });
+      return NO_HOST;
+    }
+    return { hostSpan: [tagStart, tagStart + extendsComponent.length], hostNodeId: id };
+  }
+
+  // A component's type story (src/ts/components.js), walked once and
+  // kept for the companion interface. The behavior object's name is set
+  // only where a companion INTERFACE is emitted to name in its `this`
+  // parameter, which is exactly a module-scope named binding; everything
+  // else — a member-held declaration, a binding inside a function —
+  // keeps the form table.
+  tsComponentTypeInfo(node, moduleNamed, host) {
+    const behavior = moduleNamed ? `__${this._componentName}__computed` : null;
+    const info = componentTypeInfo(this.stores, this.b.source, node, behavior);
+    if (info !== null) {
+      info.hostSpan = host.hostSpan;
+      info.hostNodeId = host.hostNodeId;
+      info.appStashSpec = this.appStashSpec;
+      info.routesUnion = this.routesUnion;
+      info.routeParams = this.routeParams;
+      this.componentInfo.set(node, info);
+    }
+    return info;
+  }
+
+  // The member KINDS a component declares, so a read inside its body
+  // answers the way the declaration does — scoped to the innermost
+  // component, so a consumer holding an instance is never touched. The
+  // provided `rest` view is no declared member, but its reads mint a kind
+  // of their own: `(rest)`, the view of the undeclared caller props.
+  tsMemberKinds(info, extendsHost) {
+    const kinds = new Map();
+    for (const m of info?.members ?? []) {
+      const label = TsEmitter.memberLabel(m);
+      if (label !== null) kinds.set(m.name, { label, optional: m.optional === true });
+    }
+    if (extendsHost) kinds.set('rest', { label: 'rest', optional: false });
+    return kinds;
+  }
+
+  tsComponentDeclares(info, pad) {
+    if (info !== null) this.componentMemberDeclares(info, pad);
+  }
+
+  tsNoteComponentProps(info) {
+    if (info !== null) this.componentProps[this._componentName] = { required: this.requiredProps(info) };
+  }
+
+  tsComponentCtor(info, pad) {
+    if (info !== null) this.componentCtorDecl(info, pad);
+  }
+
+  tsInitPropsType(info) {
+    if (info !== null) this.initPropsType(info);
+  }
+
+  // A readonly (`=!`) member declares `readonly` on the class, and TS
+  // allows readonly writes only in the CONSTRUCTOR — _init is the
+  // lowering's seam, so its one legitimate write quiets through a TS-only
+  // cast (strip restores `this.x`). The cast states the MEMBER's own type,
+  // mutable: `as any` would swallow the initializer's value check with
+  // TS2540. The types it spells are copies like every other generated one.
+  tsInitTarget(m, readonly, tsInfo) {
+    if (!readonly) return super.tsInitTarget(m);
+    const tm = tsInfo?.members.find((x) => x.node === m.node && x.kind === 'readonly');
+    this.tsEmit('(');
+    this.b.emit('this');
+    this.b.tsOnly(() => {
+      this.b.emit(' as ');
+      this.emitDeclaredTypeCopies(this.readonlyCastText(tm));
+      this.b.emit(')');
+    });
+    this.b.emit('.');
+    this.mark(m.node, 'target', () => this.b.emit(m.name));
+  }
+
+  // The face's behavior object takes a second copy of a member's value,
+  // in declaration order, through capturedExprText: emitted from where the
+  // component's frames are live, so the copy lowers member reads exactly
+  // as the real one does. The capture's rollback is load-bearing, not
+  // hygiene — a body is arbitrary code, so the copy can mint loop temps
+  // and walk the declare-in-place scan, and everything it consumes or
+  // records must be returned before the real emission continues. A plain
+  // or state member takes a thunk only where the form table cannot spell
+  // it, under the predicate the class field that calls the thunk shares,
+  // so the field always finds it; an ANNOTATED computed is skipped, its
+  // declaration being the author's, not the body's.
+  tsCaptureBehavior(info, m, kind) {
+    if (info === null || info.behavior == null) return;
+    const computed = kind === 'computed';
+    const tm = info.members.find((x) => x.node === m.node && (!computed || x.kind === 'computed'));
+    if (tm === undefined || (computed ? tm.annotation != null : !this.behaviorValued(tm, kind))) return;
+    const code = computed
+      ? this.capturedExprText(() => this.computedBody(m.node, m.value, 0))
+      : this.capturedExprText(() => this.emitMemberValue(m.node, m.value));
+    (info.computedBodies ??= []).push({ name: m.name, code, block: computed && this.isBlock(m.value) && m.value.length > 3 });
+  }
+
+  // With a face TWIN (emitGateTwin — a discovered stash), a gate's
+  // segments have a real typed expression to answer from.
+  tsGateTwinned(gate, tsInfo) {
+    return tsInfo !== null && tsInfo.members.some((m) => m.node === gate.node && this.gateTwinSource(m, tsInfo) !== null);
+  }
+
+  // A gate's cell type under a discovered stash: the stash projection,
+  // spelled as `__gateBind`'s type argument.
+  tsGateTypeArg(gate) {
+    const projection = this.appStashSpec !== null ? gateProjection(gate, this.appStashSpec) : null;
+    if (projection !== null) this.tsEmit(`<${projection}>`);
+  }
+
+  // The type each component method's or hook's first parameter takes,
+  // looked up by member name: a render handler's events
+  // (handlerEventsOf), a lifecycle hook's call arguments
+  // (hookParamTypes).
+  tsCallableParamTypes(renderNode, members) {
+    const handlerEvents = this.handlerEventsOf(renderNode, members);
+    return (name) => {
+      const evRec = handlerEvents.get(name);
+      if (evRec === undefined) return hookParamTypes(name);
+      const evHost = !evRec.unknownHost && evRec.hosts.size > 0 ? [...evRec.hosts].join(' | ') : null;
+      return this.tsEventTypeText([...evRec.events], evHost);
+    };
+  }
+
+  // ── render: narrowing ──────────────────────────────────────────────
+
+  // The bare members among the active chains — the names whose reads
+  // and container passes record in narrowedDecls.
+  tsNarrowedReadNames() {
+    const names = new Set();
+    for (const { node, roots } of this.activeNarrowed()) {
+      const word = wordOf(node);
+      if (word !== undefined && roots[0].owner === null) names.add(word);
+      else if (thisField(node) !== null) names.add(thisField(node));
+    }
+    return names;
+  }
+
+  // The forms beyond the two spellings: `line`, a statement guard on its
+  // own line at `pad`; `thunk`, a function body opened as `{ <guard>
+  // return `; `inline`, a statement guard after a space.
+  tsNarrowGuard(form = 'statement', pad = '') {
+    if (form === 'line') {
+      if (!this.hasNarrow()) return false;
+      this.b.tsOnly(() => { this.b.emit(pad); this.narrowGuard('statement', false); this.b.emit('\n'); });
+      return true;
+    }
+    if (form === 'thunk') {
+      if (!this.hasNarrow()) return false;
+      this.tsEmit('{ ');
+      this.narrowGuard('statement', true);
+      this.tsEmit('return ');
+      return true;
+    }
+    if (form === 'inline') {
+      this.tsEmit(' ');
+      return this.narrowGuard('statement', false);
+    }
+    return this.narrowGuard(form, true);
+  }
+
+  tsNarrowGuardClose(opened, form = 'expression') {
+    if (opened) this.tsEmit(form === 'thunk' ? '; }' : ')'.repeat(this.activeNarrowed().length));
+  }
+
+  // A container passed under a branch that tested its member (`if found`
+  // … `Child item: found`) wraps, on the face only, in `__ripNarrowed(…)`,
+  // a cell with the null dropped from its value: the branch's swap
+  // disposes the child, and the child's bindings with it, before any of
+  // them re-run against the value that dismissed the block — the same
+  // owner-ordered invariant `__ripNarrow` rides
+  // (test/ui/branch-order.test.js). Nothing narrows a chain's container
+  // (`if session.user` tests a value, not a container), so only the bare
+  // spellings qualify.
+  tsNarrowedContainer(name, emitRef) {
+    return () => {
+      // Read at emission, like tsNarrowGuard: the record open then is the
+      // block whose branches were tested.
+      const narrowed = this.activeNarrowed().some(({ node }) => wordOf(node) === name || thisField(node) === name);
+      if (!narrowed) return emitRef();
+      this.needs.add('narrowed');
+      this.b.tsOnly(() => this.b.emit('__ripNarrowed('));
+      const span = emitRef();
+      this.b.tsOnly(() => this.b.emit(')'));
+      if (span != null) this.narrowedDecls.push({ start: span[0], end: span[1] });
+    };
+  }
+
+  // ── render: elements and attributes ────────────────────────────────
+
+  // The receiver-surface cast for one render element (TS face only):
+  // registers the (tag, namespace) surface — the emit() tail declares
+  // exactly the registered set — and hands back `emit()`, which writes
+  // the receiver bytes wrapped in the cast, plus the names the
+  // branch's annotations spell. Everything is a passthrough when the
+  // tag has no surface (an unrecorded var, a tag outside the
+  // vocabulary): emit() writes the bare receiver, which stays the
+  // scaffold's `any`, and the caller keeps its own quieting cast.
+  tsElReceiver(el) {
+    const tag = this.rstate?.tags?.get(el);
+    const svg = this.rstate?.svgEls?.has(el) === true;
+    if (typeof tag !== 'string' || !surfaceableTag(tag, svg)) return super.tsElReceiver(el);
+    const name = elSurfaceName(tag, svg);
+    this.domSurfaces.set(name, { tag, svg });
+    return {
+      surfaced: true,
+      emit: () => {
+        this.b.tsOnly(() => this.b.emit('('));
+        this.b.emit(el);
+        this.b.tsOnly(() => this.b.emit(` as ${name})`));
+      },
+      valsName: attrValsName(tag, svg),
+      hostText: hostText(tag, svg),
+    };
+  }
+
+  // A render element's tag word joins the intrinsics channel when its
+  // tag has a surface.
+  tsNoteIntrinsicTag(span, tag, svg) {
+    if (surfaceableTag(tag, svg)) this.intrinsics.push({ start: span[0], end: span[1], kind: 'tag', tag, svg });
+  }
+
+  // A PROPERTY-road key's generated span joins the attrNames drop
+  // channel: the face position is a real property access now, so tsgo
+  // mints a `property` semantic token there — and the author wrote an
+  // ATTRIBUTE, which must keep its TextMate color. The editor drops
+  // the token on exactly these spans (the child-prop key precedent).
+  tsPropertyRoadKey(fn) {
+    const start = this.b.offset;
+    fn();
+    this.attrNames.push([start, this.b.offset]);
+  }
+
+  // A pair's diagnostics record (TS face only): its key's and its whole
+  // extent's source spans, and the generated relation sites its road
+  // fills in as they emit (WHERE A PAIR'S DIAGNOSTIC LANDS, in
+  // renderAttributes). Null when the pair has no row or no key text.
+  tsPairRelationRecord(pair) {
+    const pid = this.rowIdOf(pair);
+    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
+    const src = this.b.source;
+    if (extent === null || src === null) return null;
+    let ke = extent[0];
+    while (ke < extent[1] && !/[\s:]/.test(src[ke])) ke++;
+    if (ke === extent[0]) return null;
+    const rec = { key: [extent[0], ke], pair: [extent[0], extent[1]], sites: [] };
+    this.renderPairs.push(rec);
+    return rec;
+  }
+
+  // The face position a served record points at must answer with the
+  // value's WHOLE type. The value's own last byte cannot promise that:
+  // a call or an index ends in `)`/`]`, which names nothing, and the
+  // name before it types a part (`String(item.id)` ends on `id`, a
+  // number, when the key is a string). So the value emits as the one
+  // member of a TS-only object literal, `({ __name: value }).__name`,
+  // and the record points at the member — a `(property)` head carrying
+  // exactly the value's type. JS bytes unchanged; the returned offset
+  // is the member's first byte, or null when the face records nothing.
+  tsServedValue(name, fn) {
+    let gen = null;
+    this.b.tsOnly(() => {
+      this.b.emit('({ ');
+      gen = this.b.offset;
+      this.b.emit(`${name}: `);
+    });
+    fn();
+    this.b.tsOnly(() => this.b.emit(` }).${name}`));
+    return gen;
+  }
+
+  // An attribute key's ruled hover record at `span`, by its road, beside
+  // the unknown-name row a surfaced tag rejects; returns whether it
+  // recorded. A bare word answers the type its road admits: presence,
+  // spelled outright, for a boolean name; for any other, the value the
+  // instantiated call (at `gen`) takes. A boolean or style key carries
+  // its type outright. A route-checked href answers the type this position
+  // actually admits — the project's route union the wrap checks against —
+  // rather than the road's generic string; no absence arm, since the value
+  // is a leading-`/` literal by construction, never nullish.
+  tsNoteAttr(road, recv, span, el, key, gen = null) {
+    if (span === null) return false;
+    const at = { start: span[0], end: span[1], kind: 'attr', name: key };
+    if (road === 'bare') {
+      if (recv.surfaced) this.intrinsics.push(Emitter.BOOLEAN_ATTRS.has(key) ? { ...at, type: 'boolean | undefined' } : { ...at, gen });
+      this.noteUnknownAttr(span, this.renderTagOf(el), key, true, el);
+      return true;
+    }
+    if (!recv.surfaced) return false;
+    if (road === 'boolean') this.intrinsics.push({ ...at, type: 'boolean | undefined' });
+    else if (road === 'style') this.intrinsics.push({ ...at, type: 'string | __RipCSSProperties | undefined' });
+    else if (road === 'route') this.intrinsics.push({ ...at, type: this.routesUnion, route: true });
+    else this.intrinsics.push({ ...at, gen });
+    if (road !== 'style') this.noteUnknownAttr(span, this.renderTagOf(el), key, false, el);
+    return true;
+  }
+
+  // A scratch const's annotation: the attribute's surfaced value type
+  // (its key spelled through `keyNode`'s token when given), else `any`.
+  tsScratchType(recv, key, keyNode = null) {
+    this.b.tsOnly(() => {
+      if (!recv.surfaced) return this.b.emit(': any');
+      this.b.emit(`: ${recv.valsName}['`);
+      if (keyNode !== null) this.emitKeyLeaf(keyNode, key);
+      else this.b.emit(key);
+      this.b.emit("'] | undefined");
+    });
+  }
+
+  // The `satisfies` keyword is the pair's relation site — TS1360 stands
+  // on the keyword, never on the expression.
+  tsCheckBoolean(site, grouped, fn) {
+    if (grouped) this.tsEmit('(');
+    fn();
+    const satStart = this.b.offset + 1;
+    this.tsEmit(grouped ? ' satisfies boolean | undefined)' : ' satisfies boolean | undefined');
+    site([satStart, satStart + 'satisfies'.length]);
+  }
+
+  // The value checks against the surface's widened `propertyType |
+  // string` road (Rip DOM attributes are coercive by design — numbers and
+  // booleans stringify, so the road admits `| string` while a number into
+  // a string-typed attribute still errors). The __ripRoute wrap CLOSES
+  // WITHOUT a cast: it returns a string-literal type setAttribute already
+  // accepts, and an `as any` here collapses tsgo's string-literal
+  // completions inside the value to the current literal alone. An
+  // UNSURFACED receiver keeps the quieting cast (the lib's string-only
+  // setAttribute view is scaffold noise there).
+  tsAttrValue(recv, routeWrap, keySpan, fn) {
+    if (routeWrap) this.tsEmit('__ripRoute(');
+    const valStart = this.b.offset;
+    fn();
+    const valEnd = this.b.offset;
+    if (routeWrap) {
+      this.tsEmit(')');
+      this.routeWrapSpans.push({ key: keySpan, value: [valStart, valEnd] });
+    } else if (!recv.surfaced) this.tsEmit(' as any');
+  }
+
+  // Armed only when the caller discovered routes; the wrap replaces
+  // nothing at runtime.
+  tsArmRoute(value) {
+    const wrap = this.routesUnion !== null && this.isRouteLiteralValue(value);
+    if (wrap) this.needs.add('route');
+    return wrap;
+  }
+
+  tsRehomeAttrDirectives(el, objExpr) {
+    if (!this.tsDirectiveMap.has(objExpr)) return;
+    const firstPair = objExpr[2];
+    if (firstPair !== undefined && firstPair.length === 4 && !this.rstate.suppressedPairs.has(firstPair) &&
+        this.pairReplays(el, firstPair)) {
+      this.rehomeDirectives(objExpr, firstPair);
+    }
+  }
+
+  // The merge dissolves this pair into one `__clsx` argument, so the key
+  // emits nothing of its own to claim a span from. The pair's extent
+  // starts at the key, which is the span the reader points at.
+  tsNoteMergedClassKey(pair, key) {
+    const pid = this.rowIdOf(pair);
+    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
+    if (extent !== null) (this.rstate.pendingClassKeys ??= []).push([extent[0], extent[0] + key.length]);
+  }
+
+  tsNoteIntrinsic(span, kind, gen, name = null) {
+    if (span === null || gen === null) return;
+    this.intrinsics.push(name === null
+      ? { start: span[0], end: span[1], kind, gen }
+      : { start: span[0], end: span[1], kind, name, gen });
+  }
+
+  // ── render: events ─────────────────────────────────────────────────
+
+  // The face type of a DOM event handler's parameter, or null for an
+  // event name outside the vocabulary (a custom event carries no
+  // claim — never a face error). The map lookup is a BARE indexed
+  // access, so membership must be decided HERE: DOM_EVENTS gates the
+  // emission, and dom-vocab-lib.test.js pins every vocabulary name
+  // against the pinned lib's map so the index can never miss.
+  // `target` and `currentTarget` intersect to the HOST ELEMENT where
+  // the caller knows it (`hostText` — the walk-time tag+namespace
+  // record; RULINGS.md § the render DSL): `currentTarget` IS the
+  // listening element, and `target` is CLAIMED as it too — the
+  // descendant an event bubbled from is untypeable, and the idiomatic
+  // `e.target.value` on an input handler is the read the claim
+  // exists to serve. Where no single host is known (a method serving
+  // several elements reports each; none reports nothing) the slots
+  // stay `any` — zero noise on legal reads while the event's own
+  // surface (key, clientX, preventDefault) checks for real.
+  tsEventTypeText(events, hostType = null) {
+    const known = events.filter((e) => DOM_EVENTS.has(e));
+    if (known.length === 0) return null;
+    const map = known.map((e) => `HTMLElementEventMap['${e}']`).join(' | ');
+    const host = hostType ?? 'any';
+    return `${known.length > 1 ? `(${map})` : map} & { target: ${host}; currentTarget: ${host} }`;
+  }
+
+  // The cast a listener's handler takes on the face: a function literal
+  // with no params (the implicit-`it` rule may still hand it one) or one
+  // BARE param takes `literalType`; any other literal none (arity
+  // forgiveness, or the author's own annotation, governs); a non-literal
+  // handler the event's function type.
+  tsHandlerCastType(value, known, literalType = known) {
+    if (!isFunc(value)) return known;
+    const params = value[2];
+    return params.length === 0 || (params.length === 1 && wordOf(params[0]) !== undefined) ? literalType : null;
+  }
+
+  // An event listener's handler CALL casts in the face (TS-only): the
+  // listener always passes the event object, and a handler declaring
+  // fewer parameters is legal Rip (JS ignores extra arguments) —
+  // TypeScript's arity check (TS2554) is the one diagnostic this call
+  // shape can draw, and it would land on the user's directive span.
+  // The handler EXPRESSION keeps its own marks (hover/references reach
+  // the method); only the call shape quiets. The cast wraps the
+  // expression in TS-ONLY grouping parens — an arrow-valued handler
+  // would otherwise swallow the cast into its body (`() => body as
+  // any` parses as `() => (body as any)`, and the arity error
+  // survives). JS bytes unchanged.
+  //
+  // With `evTypeText`, a LITERAL unannotated ≤1-param handler casts to
+  // the event's real function type instead of `any`: the assertion
+  // contextually types the arrow's parameter, so `e` reads as the
+  // actual event interface and the body checks against it, while
+  // arity forgiveness holds (a fewer-params handler is assignable to
+  // the 1-param signature). The caller passes evTypeText only for
+  // that shape: a 2+-param handler is NOT assignable (the cast would
+  // draw TS2352 on legal rip), an author-annotated param already
+  // governs its own body, and a non-literal handler types at its own
+  // declaration — all keep `as any`.
+  // Returns the generated span of the `as` expression — where a handler
+  // that cannot take the event draws TS2352 — or null where the cast
+  // is `as any` (no claim, no relation).
+  tsHandlerCast(fn, evTypeText = null) {
+    const start = this.b.offset;
+    this.b.tsOnly(() => this.b.emit('('));
+    fn();
+    // The type is text, or a function that emits it — a site whose type
+    // spells a user name maps each copy to that name.
+    this.b.tsOnly(() => {
+      if (evTypeText === null) this.b.emit(') as any');
+      else if (typeof evTypeText === 'function') { this.b.emit(') as (e: '); evTypeText(); this.b.emit(') => unknown'); }
+      else this.b.emit(`) as (e: ${evTypeText}) => unknown`);
+    });
+    return evTypeText === null ? null : [start, this.b.offset];
+  }
+
+  // The `as` expression (its closing paren excluded) is the pair's
+  // relation site — TS2352 stands on it.
+  tsCastMemberHandler(known, site, fn) {
+    this.tsEmit('(');
+    const castStart = this.b.offset;
+    fn();
+    this.tsEmit(known !== null ? ` as (e: ${known}) => unknown)` : ' as any)');
+    if (known !== null) site([castStart, this.b.offset - 1]);
+  }
+
+  tsListenerHead(target, keyNode, event, ev, emitReceiver) {
+    emitReceiver(target);
+    this.b.emit('.addEventListener(');
+    this.emitQuotedWord(keyNode[3], event);
+    this.b.emit(`, (${ev}`);
+  }
+
+  // The event WORD answers from the compiler's record (RULINGS.md, the
+  // event-word row): the key's face position is the listener call's
+  // string literal — no symbol for tsgo — so the handler signature the
+  // casts enforce is served from here.
+  tsNoteEventKey(keyNode, eventName, known, el) {
+    const keyId = this.rowIdOf(keyNode);
+    const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
+    if (keySpan === null) return;
+    this.intrinsics.push({
+      start: keySpan[0], end: keySpan[1], kind: 'event', name: eventName,
+      type: known, tag: this.rstate.tags.get(el) ?? null, svg: this.rstate.svgEls.has(el),
+    });
+  }
+
+  // The write-back READS the element and assigns into the cell, so its
+  // param carries the event's real type with the host claim — that is
+  // what makes `cell.value = e.target.value` check against the cell.
+  // Without it the param is `any` and the channel is unchecked in both
+  // directions, which lets a number cell take a string on first input.
+  tsEventParam(el, event) {
+    const evText = this.tsEventTypeText([event], this.tsElReceiver(el).hostText);
+    if (evText !== null) this.tsEmit(`: ${evText}`);
+    else this.tsScaffoldType();
+  }
+
+  // ── render: child components ───────────────────────────────────────
+
+  // The row carries the keys the site passes, a bind's minted key under
+  // the prop's own name, so a missing required prop is named from the
+  // record rather than from the checker's elided sentence.
+  tsNoteComponentUse(use, span, name, props) {
+    if (span === null) return;
+    use.span = span;
+    const keys = props.map(({ key }) => {
+      const k = unquoteKey(key);
+      return bindTarget(k) ?? k;
+    });
+    this.componentUses.push({ start: span[0], end: span[1], name, keys });
+  }
+
+  // Every spelling of a prop KEY records its generated span into the
+  // attrNames channel: the token-suppression correction is keyed by these
+  // spans, so a prop key loses its `property` token while an object
+  // literal inside the VALUE keeps every one of its own. The property
+  // NAME is the props-object road's relation site — TS2322 and TS2353
+  // both stand on it (WHERE A PAIR'S DIAGNOSTIC LANDS, in the intrinsic
+  // pair loop); the key's source span is the anchor.
+  tsNotePropKey(start, keySpan, pair) {
+    this.attrNames.push([start, this.b.offset]);
+    if (keySpan == null) return;
+    const pid = pair !== null ? this.rowIdOf(pair) : null;
+    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
+    const key = [keySpan[0], keySpan[1]];
+    this.renderPairs.push({ key, pair: extent ?? key, sites: [[start, this.b.offset]] });
+  }
+
+  // A boolean-shorthand key's derived span records a face row (the
+  // builder's verbatim comparison makes it EXACT — same bytes), so
+  // completions and diagnostics at the word's own position map into the
+  // ctor object. Face-only: JS-mode rows would revise the corpus map
+  // artifacts for an editor-consumer concern.
+  tsShorthandProp(p, markNode, recordAttr) {
+    const mid = this.rowIdOf(markNode);
+    if (p.span == null || mid === null) return false;
+    recordAttr(() => {
+      this.b.markSpan(mid, 'shorthandProp', p.span[0], p.span[1], () => this.b.emit(p.key));
+      return [p.span[0], p.span[1]];
+    });
+    this.b.emit(': ');
+    p.fn();
+    return true;
+  }
+
+  // The host is the child's declared `__host`. The `__hostOf` call
+  // asserts it by the direct index, which misses on a hostless child's
+  // `{}` whatever shape the handler takes; the handler's `target` and
+  // `currentTarget` are claimed through an Extract that resolves to never
+  // on that miss, so the site draws the one report. The event word's
+  // record serves the map entry (RULINGS.md, the event-word row). Every
+  // copy of the child's name in the casts maps to the constructor
+  // reference's span (`use`), so a rename of the child edits them with
+  // it; a member path spells as text. The pair's relation site is the
+  // listener's host cast: a hostless child's `{}` misses inside it, and
+  // the diagnostics road re-anchors that miss on the key
+  // (packages/vscode/src/diagnostics.js).
+  tsChildListener(pair, event, name, use) {
+    const childName = () => {
+      if (use !== null && use.span !== null) this.emitWordAt(name, use.span);
+      else this.b.emit(name);
+    };
+    const hostRecord = () => this.emitHostRecord(childName);
+    const host = () => { this.b.emit('Extract<'); hostRecord(); this.b.emit(", { el: unknown }>['el']"); };
+    const known = DOM_EVENTS.has(event)
+      ? () => {
+        this.b.emit(`HTMLElementEventMap['${event}'] & { target: `); host();
+        this.b.emit('; currentTarget: '); host(); this.b.emit(' }');
+      }
+      : null;
+    const keyNode = isStruct(pair[2]) ? pair[2] : null;
+    const keyId = keyNode !== null ? (this.rowIdOf(keyNode) ?? null) : null;
+    const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
+    if (keySpan !== null) {
+      this.intrinsics.push({
+        start: keySpan[0], end: keySpan[1], kind: 'event', name: event,
+        type: DOM_EVENTS.has(event) ? `HTMLElementEventMap['${event}']` : null,
+        child: name,
+      });
+    }
+    const rec = this.tsPairRelationRecord(pair);
+    const receiver = (target) => {
+      this.tsEmit('(');
+      this.b.emit(target);
+      const hostStart = this.b.offset;
+      this.b.tsOnly(() => { this.b.emit(' as '); hostRecord(); this.b.emit("['el']"); });
+      if (rec !== null) rec.sites.push([hostStart, this.b.offset]);
+      this.tsEmit(')');
+    };
+    return { known, receiver };
+  }
+
+  // An `href:` prop on a child component route-checks the way an
+  // intrinsic anchor's does. A component's tag is invisible cross-module,
+  // so the PROP NAME is the key — `href` is a URL wherever it appears (a
+  // forwarding component types it plain `string`, which would otherwise
+  // let every literal escape). Only the ctor-object emission wraps; the
+  // `_updateProp` re-emission stays unwrapped — the construction site
+  // already reported the literal, once. `routeKey` is filled by the
+  // ctor-object emission when it emits this prop's key (emitPair's
+  // recordAttr), BEFORE fn runs — the two spans pair up into one
+  // routeWrapSpans entry here.
+  tsRoutedProp(pair, key, value) {
+    if (!this.tsArmRoute(value)) return null;
+    const rec = { pair, key, routeKey: null };
+    rec.fn = () => {
+      this.tsEmit('__ripRoute(');
+      const valStart = this.b.offset;
+      this.renderExpr(value);
+      const valEnd = this.b.offset;
+      this.tsEmit(')');
+      if (rec.routeKey !== null) this.routeWrapSpans.push({ key: rec.routeKey, value: [valStart, valEnd] });
+    };
+    return rec;
+  }
+
+  // ── render: blocks, loops and refs ─────────────────────────────────
+
+  // A render-loop item's face type — the element type of its loop's
+  // iterable thunk (iterThunkName), spelled through `self`, the
+  // consumer's own name for the component instance — or null when the
+  // loop has no thunk (the param then stays bare: an implicit `any` the
+  // strict gauge still reports, never a silencing `any`). `NonNullable`
+  // first (an optional prop iterates as `T[] | undefined`), then a
+  // conditional infer rather than `[number]` — a non-array iterable
+  // must fall to `any`, never to a face error on a line the user
+  // cannot see.
+  tsLoopItemTypeText(entry, self) {
+    const thunk = this.iterThunkName(entry);
+    return thunk === null ? null : `NonNullable<ReturnType<typeof ${self}.${thunk}>> extends readonly (infer __E)[] ? __E : any`;
+  }
+
+  // A block factory's face types: the alias minted for the instance type
+  // its p() method carries in, and its loop params' types — an item takes
+  // its loop's element type (tsLoopItemTypeText), an index the
+  // reconciler's counter, and a threaded projection receiver is scaffold
+  // state, like the block's node slots.
+  tsFactoryTypes(rec, used) {
+    const ctx = Emitter.mintName('__Ctx', used);
+    const params = new Map();
+    for (const entry of rec.loopStack) {
+      const t = this.tsLoopItemTypeText(entry, rec.self);
+      if (t !== null) params.set(entry.itemVar, t);
+      params.set(entry.indexVar, 'number');
+    }
+    for (const host of rec.hostParams) params.set(host, 'any');
+    // A header param's type, the instance's (`this`) first; a p() re-bind
+    // param's, the alias first and then `typeof` the header param it
+    // writes into, so one hole reports once.
+    const header = (n, i) => (i === 0 ? 'this' : params.get(n));
+    const rebind = (n, i) => (i === 0 ? ctx : `typeof ${rec.paramNames[i - 1]}`);
+    return { ctx, params, header, rebind };
+  }
+
+  tsFactoryAlias(types, pad, self) {
+    this.tsEmit(`${pad}type ${types.ctx} = typeof ${self};\n`);
+  }
+
+  // A loop block's iterable thunk, emitted beside its factory.
+  tsIterThunk(rec, types, pad) {
+    const entry = rec.loopStack.at(-1);
+    const thunkName = this.iterThunkName(entry);
+    if (thunkName === null) return;
+    const outerNames = rec.paramNames.slice(2, rec.paramNames.length - rec.hostParams.length);
+    let text;
+    this.withRecordContext(rec, () => {
+      text = this.capturedExprText(() => this.expr(entry.iter), { source: this.b.source });
+    });
+    const params = [`${rec.self}: this`, ...outerNames.map((n) => types.params.has(n) ? `${n}: ${types.params.get(n)}` : n)];
+    this.b.tsOnly(() => this.b.echo(() => this.b.emit(`${pad}${thunkName}(${params.join(', ')}) { return ${text}; }\n`)));
+  }
+
+  // The typed channel, both roads: the WRITE wraps the cell bytes in a
+  // TS-only `__ripRefCell('<tag>', …)` call, whose declared constraint
+  // (src/ts/dom-types.js) accepts exactly the cells that can hold this
+  // tag's element — a mismatch draws TS2345 anchored on the cell's own
+  // name. The RHS cast stays: the assignment checks against the wrap's
+  // return (the tag's element, nullable — teardown writes null), and hover
+  // on the element var stays honest. Guarded on the tag-name shape; an
+  // unrecognized tag keeps the unwrapped, uncast write.
+  //
+  // The `ref` WORD's ruled hover — "writes <element type> into <cell>" —
+  // is served from this record (the word itself is spent by the lowering;
+  // no face symbol describes the channel).
+  tsRefTarget(el, pair, refName) {
+    const tag = this.renderTagOf(el);
+    if (!/^[a-z][a-z0-9-]*$/.test(tag)) return null;
+    const svg = this.rstate.svgEls?.has(el) === true;
+    this.needs.add('refCell');
+    const word = this.tsWordSpanIn('ref', pair);
+    if (word !== null) this.intrinsics.push({ start: word[0], end: word[1], kind: 'ref', tag, svg, name: refName });
+    return { tag, svg };
+  }
+
+  // The wrap's cell argument is the pair's relation site: a cell that
+  // cannot hold this tag's element draws TS2345 there. The name is a
+  // verified state member, so nothing the value draws on its own can stand
+  // on the same span.
+  tsRefWrite(typed, site, elVar, cell) {
+    if (typed === null) return super.tsRefWrite(typed, site, elVar, cell);
+    this.tsEmit(`${typed.svg ? '__ripRefCellSvg' : '__ripRefCell'}('${typed.tag}', `);
+    const cellStart = this.b.offset;
+    cell();
+    site([cellStart, this.b.offset]);
+    this.tsEmit(')');
+    this.b.emit(`.value = ${elVar}`);
+    this.tsEmit(` as ${this.elementTypeText(typed.tag, typed.svg)} | null`);
+  }
+
+  // ── program and modules, face-only members ─────────────────────────
+
+  // An annotation segment the face re-renders around the author's type
+  // (`: { value: Item[]; read(): Item[]; … }` for the author's `Item[]`)
+  // is a cover of the annotation, so the type words inside it — copies
+  // of words the author wrote — map to their own occurrences in the
+  // annotation's source, and a rename of `Item` reaches every copy. A
+  // segment that repeats the source verbatim maps as one row already.
+  emitAnnotationWords(s) {
+    if (s.role !== 'annotation') { this.b.emit(s.text); return; }
+    const id = this.stores.idOf(s.node);
+    const r = id !== null ? this.stores.role(id, 'annotation') : null;
+    const src = r?.sourceStart != null && this.b.source !== null ? this.b.source.slice(r.sourceStart, r.sourceEnd) : null;
+    if (src === null || s.text.includes(src)) { this.noteImportedTypeWords(s.text); return; }
+    const words = new Map();
+    for (const m of identifierMatches(src)) if (!words.has(m[0])) words.set(m[0], [r.sourceStart + m.index, r.sourceStart + m.index + m[0].length]);
+    let cursor = 0;
+    for (const m of identifierMatches(s.text)) {
+      const at = words.get(m[0]);
+      if (!at) continue;
+      this.b.emit(s.text.slice(cursor, m.index));
+      this.b.markSpan(id, 'identifier', at[0], at[1], () => this.noteImportedTypeWords(m[0]));
+      cursor = m.index + m[0].length;
+    }
+    this.b.emit(s.text.slice(cursor));
+  }
+
+  // Type text whose words that ROOT a path and name an import join the
+  // imported-reference channel: an annotation's words are reads whatever
+  // line declares around them, and a qualifier there (`Dialog.ClosedBy`)
+  // colors as the namespace it is only through that record.
+  noteImportedTypeWords(text) {
+    const was = this.declaringName;
+    this.declaringName = false;
+    try {
+      let at = 0;
+      for (const token of typeIdentifierTokens(text)) {
+        if ((token.start > 0 && text[token.start - 1] === '.') || this.importSpecOf(token.value) === null) continue;
+        this.b.emit(text.slice(at, token.start));
+        this.tsNoteNameSpan(token.value);
+        at = token.end;
+      }
+      this.b.emit(text.slice(at));
+    } finally { this.declaringName = was; }
+  }
+
+  // The companion interface: a component binding is a VALUE (an
+  // anonymous class expression), so an annotation naming it (`c:
+  // Counter`) would find no type; the instance surface is the honest
+  // companion, and TS's separate type/value namespaces make the
+  // same-name pairing legal. Emitted after the binding statement, for
+  // plain-name bindings only.
+  componentCompanion(compNode, name, exported, typeParams = null) {
+    const info = this.componentInfo.get(compNode);
+    if (info === undefined) return;
+    const pad = '  '.repeat(this.ind);
+    // Generic component: the companion interface
+    // carries the declaration's type params, and self-references in
+    // the instance surface apply the bare param NAMES (`mount():
+    // Select<TOption>` — extends clauses stay on the header).
+    const selfArgs = selfArgsOf(typeParams);
+    // The interface and the behavior object repeat the component's NAME;
+    // each copy marks the binding's own declaration bytes — the nearest
+    // whole-word occurrence ahead of the component expression — so a
+    // rename reaching it lands on the one span every copy shares.
+    const compId = this.stores.idOf(compNode);
+    const compSpan = compId !== null ? this.stores.selfSpan(compId) : null;
+    const nameAt = compSpan !== null && this.b.source !== null ? wordStartBefore(this.b.source, name, compSpan[0]) : -1;
+    // A text segment repeats the component's name (`mount(): Name`) and
+    // the module's own declared type names (`remove(item: Item)`): every
+    // copy marks the declaration it copies, so a rename of either lands
+    // where the declaration is.
+    const declared = this.moduleTypeDeclarationSpans();
+    if (nameAt >= 0) declared.set(name, [nameAt, nameAt + name.length]);
+    const emitNamed = (text) => this.emitCopiesOf(text, declared, compId);
+    this.b.tsOnly(() => {
+      this.b.emit('\n' + pad);
+      this.mark(compNode, '$self', () => {
+        this.b.emit(`${exported ? 'export ' : ''}interface `);
+        emitNamed(name);
+        this.b.emit(`${typeParams ?? ''} {`);
+        // Every segment carrying a node marks its own row nested inside
+        // the $self cover, so a diagnostic born in this second rendering
+        // of a member's type anchors at the member the author wrote
+        // rather than across the whole component. Scaffolding segments
+        // have no source span and stay under the cover.
+        for (const l of instanceTypeLines(info, `${name}${selfArgs}`, { road: 'face' })) {
+          this.b.emit('\n' + pad + '  ');
+          const segs = () => {
+            for (const s of l.segs) {
+              if (s.node !== undefined) this.mark(s.node, s.role, () => this.emitAnnotationWords(s));
+              else emitNamed(s.text);
+            }
+          };
+          if (l.node !== undefined) this.mark(l.node, l.role, segs);
+          else segs();
+        }
+        this.b.emit('\n' + pad + '}');
+      });
+    });
+    // The behavior object the computed members' types read through,
+    // emitted HERE because this is the one place a companion
+    // interface is known to exist for its `this` parameter to name. A
+    // generic component's params are not in scope at module level, so
+    // the parameter takes the erased arguments — the gated-prototype
+    // spelling.
+    const bodies = info.computedBodies ?? [];
+    if (info.behavior === null || bodies.length === 0) return;
+    // The schema behavior const's guard, for the component spelling: a
+    // user module binding of the minted `__X__computed` name redeclares
+    // the face-only const (TS2451 on the component head) while the JS
+    // runs fine. Loud and positioned beats a checker error blamed on
+    // the wrong construct.
+    if (this.scopes[0]?.has(info.behavior) || this.moduleBound?.has(info.behavior)) {
+      throw this.positionedError(compNode,
+        `emitter: the module binds '${info.behavior}', the face-only name this component's ` +
+        'computed types read through — rename the binding');
+    }
+    const selfType = `${name}${anyArgsOf(typeParams)}`;
+    this.b.tsOnly(() => this.b.echo(() => {
+      this.b.emit('\n' + pad);
+      this.mark(compNode, '$self', () => {
+        this.b.emit(`const ${info.behavior} = {`);
+        // A multi-statement body is already a BRACED FUNCTION BODY
+        // (computedBody's funcBlock path) and takes the parameter list
+        // directly; wrapping it in `return …` would emit
+        // `return { let x = …; }`, which does not parse. A
+        // single-expression body is a value and needs the return.
+        // `this: Name` marks its copies only where the name's binding
+        // is found.
+        bodies.forEach(({ name: n, code, block }, i) => {
+          this.b.emit(`${i > 0 ? ',' : ''} ${n}: function (this: `);
+          if (nameAt >= 0) this.emitCopiesOf(selfType, declared, compId);
+          else this.b.emit(selfType);
+          this.b.emit(`) ${block ? code : `{ return ${code}; }`}`);
+        });
+        this.b.emit(' };');
+      });
+    }));
+  }
+
+  // The schema behavior object, after its binding statement (the
+  // companion placement): a TS-only line whose properties re-carry the
+  // descriptor's compiled callable bodies, so the companion's
+  // `ReturnType<typeof …>` members resolve to what each body returns.
+  schemaBehavior(schemaNode) {
+    const story = this.schemaStories?.get(schemaNode) ?? null;
+    const fns = this.schemaFns.get(schemaNode);
+    if (story === null || fns === undefined) return;
+    const text = behaviorObjectText(schemaNode[2][2], story.decl.name, fns, story.thisTypes);
+    if (text === null) return;
+    this.schemaBehaviorPending.delete(schemaNode);
+    // The behavior const's name is face-only but not invisible: a user
+    // binding of the same spelling in the scope the const lands in — or,
+    // for a function-local schema, in any scope the const would shadow
+    // — redeclares or captures it in the TS face (TS2451 blamed on the
+    // schema head) while the JS runs fine — the worst kind of
+    // divergence. Rejected loudly here, the `__schema`-shadow
+    // precedent; every minted TYPE name is already guarded the same
+    // way (buildSchemaTypeStory).
+    const bound = story.scope
+      ? this.scopes.some((s) => s.has(story.behaviorName))
+      : this.scopes[0]?.has(story.behaviorName);
+    if (bound || this.moduleBound?.has(story.behaviorName)) {
+      throw this.positionedError(schemaNode,
+        `emitter: ${story.scope ? 'an enclosing scope' : 'the module'} binds '${story.behaviorName}', the face-only name this schema's ` +
+        'callable types read through — rename the binding');
+    }
+    const id = this.stores.idOf(schemaNode);
+    this.b.tsOnly(() => this.b.echo(() => {
+      this.b.emit('\n' + '  '.repeat(this.ind));
+      if (id !== null) this.b.mark(id, '$self', () => { const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name); this.emitNamedCopies(text, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
+      else this.b.emit(text);
+    }));
+  }
+
+  // The stash module's top-level keys, read off the binding's object
+  // literal (a single-argument call around one — `createStash {…}` —
+  // reads through). Plain, quoted, and shorthand keys are named; a
+  // computed key or a spread makes the set INCOMPLETE — the names found
+  // are still real, but a miss cannot list them as the whole stash.
+  // Null when the binding's value is not an object literal at all.
+  static stashKeysOf(sexpr, local) {
+    let value = null;
+    for (let i = 2; i < sexpr.length; i++) {
+      const decl = isNode(sexpr[i]) && sexpr[i][0] === 'export' ? sexpr[i][2] : sexpr[i];
+      if (isNode(decl) && decl[0] === '=' && decl[1].void !== true && wordOf(decl[2]) === local) { value = decl[3]; break; }
+    }
+    if (isPlainCall(value) && value.length === 4 && wordOf(value[2]) !== undefined && isNode(value[3]) && value[3][0] === 'object') value = value[3];
+    if (!isNode(value) || value[0] !== 'object') return null;
+    const keys = [];
+    let complete = true;
+    for (let i = 2; i < value.length; i++) {
+      const entry = value[i];
+      const key = entry[0] === ':' && entry[1].void !== true ? wordOf(entry[2]) : undefined;
+      if (key === undefined) { complete = false; continue; }
+      keys.push(/^["']/.test(key) ? key.slice(1, -1) : key);
+    }
+    return { keys, complete };
+  }
+
+  // ── directives and type declarations, face-only members ────────────
 
   // Emit already-rendered type text while marking every source-backed
   // identifier from the owning recorded span. Inserted identifiers (notably
@@ -485,48 +2651,6 @@ export class TsEmitter extends Emitter {
     this.b.emit(text.slice(generatedAt));
   }
 
-  // Emit `: T` as a TS-only region, re-marked under (node, role) — the
-  // annotation's generated manifestation (one-to-many; exact when
-  // the emitted bytes equal the recorded span verbatim, cover
-  // otherwise — the builder decides, never a declaration).
-  emitAnnotation(node, role, text) {
-    this.b.tsOnly(() => this.mark(node, role, () => this.emitTypeText(node, role, `: ${text}`)));
-  }
-
-  // A function's TS-face return annotation, emitted after its param
-  // list. The recorded returnType role when present — an ASYNC
-  // function wraps it as Promise<T> (the TS spelling of the same
-  // annotation: a Rip return type names what the caller awaits, and
-  // TS requires the async wrapper spelled out, TS1064) unless the
-  // user already spelled the Promise. A void definition without one
-  // annotates `: void` under the voidMarker role — the `!`'s second
-  // generated manifestation (arrows registered void through their
-  // owning definition carry no voidMarker role of their own; their
-  // `: void` emits unmarked inside the enclosing $self cover).
-  //
-  // A GENERATOR takes NEITHER treatment, because neither names what
-  // its caller receives: TS rejects `: void` on one outright (TS2505),
-  // and the async wrap would promise a value that an async generator
-  // hands back through its iterator instead. Both spellings are
-  // GENERATED, so a wrong one is unanswerable — the author annotated
-  // nothing in the void case, and gets their own annotation mangled in
-  // the async one. Emitting no annotation leaves TS to infer the exact
-  // iterator (`Generator<T, void, unknown>`); an author who wants it
-  // spelled writes it (`: Generator<T>`, `: AsyncGenerator<T>`) and
-  // that text passes through untouched, like any other annotation.
-  tsReturnAnnotation(node, isAsync, isVoid, isGen, voidOwner = node) {
-    const text = this.annotationText(node, 'returnType');
-    if (text !== null) {
-      const spelled = isAsync && !isGen && !/^Promise\s*</.test(text) ? `Promise<${text}>` : text;
-      this.b.tsOnly(() => this.mark(node, 'returnType', () => this.emitTypeText(node, 'returnType', `: ${spelled}`)));
-      return;
-    }
-    if (isVoid && !isGen) {
-      const spelled = isAsync ? 'Promise<void>' : 'void';
-      this.b.tsOnly(() => this.mark(voidOwner, 'voidMarker', () => this.b.emit(`: ${spelled}`)));
-    }
-  }
-
   // Shared-renderer rejections (src/ts/types.js), positioned on the
   // offending statement: a malformed alias body fails the TS-face
   // compile from the declaration's own span (rule 5), with the same
@@ -538,70 +2662,6 @@ export class TsEmitter extends Emitter {
       if (err instanceof TypeTextError) throw this.positionedError(stmt, `emitter: ${err.message}`);
       throw err;
     }
-  }
-
-  // TS-face emission of the type/interface declarations a statement
-  // LIST carries (whole statements the JS emission erases). They print
-  // clustered at the top of the list's emission at its padding: TS
-  // type declarations are scope-hoisted, so placement inside the list
-  // is free, and clustering keeps the JS emission's own layout
-  // untouched. Bare typed forwards contribute to the hoist line
-  // instead; def-sig overloads print adjacent to their implementation
-  // (pendingSigs — TS2391 demands adjacency). Every lowered body WITH
-  // statement slots (try/switch/if IIFEs, accumulator loop bodies,
-  // catch-pattern handlers) makes this same call; the one SLOTLESS
-  // position — a ternary-lowered value-if branch — queues its
-  // declarations instead (pendingTypeDecls) for the enclosing
-  // statement list's flush. Zero-width rows still record for every
-  // erased statement (liveStmts), so reverse queries resolve.
-  tsTypeDecls(list, pad) {
-    this.tsPlaceSchemaScope(list, pad);
-    for (const s of list) {
-      if (isNode(s) && s[0] === 'type-decl') this.typeDeclLine(s, pad);
-    }
-  }
-
-  // The schema scope record a statement list belongs to: the function
-  // scope whose body holds one of the list's statements, or null for
-  // the module and for a scope that declares no schema.
-  tsSchemaScopeOf(list) {
-    if (!this.schemaScopes) return null;
-    for (const s of list) {
-      const record = this.schemaScopes.get(s);
-      if (record !== undefined) return record;
-    }
-    return null;
-  }
-
-  // A function scope's schema alias lines, placed at its top beside
-  // the user type declarations the same list carries (the
-  // tsTypeDecls cluster): once per scope, at the first statement
-  // list of its body the emission reaches — the body's own top, ahead
-  // of every nested list. Each block is a TS-only cover manifestation
-  // of its schema node, like the module's at the program's top.
-  tsPlaceSchemaScope(list, pad) {
-    const record = this.tsSchemaScopeOf(list);
-    if (record === null || record.placed) return;
-    record.placed = true;
-    for (const s of record.stories) {
-      this.emitSchemaAliasBlock({ node: s.decl.node, exported: false, story: s, lines: s.faceAliasLines ?? s.aliasLines }, '', pad, '\n');
-    }
-  }
-
-  emitSchemaAliasBlock(block, exp, pad, tail) {
-    const nodeId = this.stores.idOf(block.node);
-    this.b.tsOnly(() => {
-      this.b.emit(pad);
-      const lines = () => {
-        const at = this.b.offset;
-        const text = block.lines.map((l) => `${exp}${l}`).join('\n' + pad);
-        emitSchemaTextMarked(this, block, text, nodeId);
-        recordSchemaFields(this, block, text, at);
-      };
-      if (nodeId !== null) this.b.mark(nodeId, '$self', lines);
-      else lines();
-      this.b.emit(tail);
-    });
   }
 
   // One rendered type/interface declaration as a TS-only cluster line.
@@ -626,41 +2686,63 @@ export class TsEmitter extends Emitter {
     });
   }
 
-  // Drain the slotless-position queue (pendingTypeDecls) as TS-only
-  // cluster lines at the enclosing statement list's padding. TS hoists
-  // type declarations, so a line displaced from its ternary-lowered
-  // branch still governs every use. `atListEnd` marks the one call
-  // site whose preceding statement carries no trailing newline (a
-  // program's final statement) — the flush supplies it, TS-only.
-  tsFlushTypeDecls(pad, atListEnd = false) {
-    if (this.pendingTypeDecls.length === 0) return;
-    const pending = this.pendingTypeDecls;
-    this.pendingTypeDecls = [];
-    if (atListEnd) this.b.tsOnly(() => this.b.emit('\n'));
-    for (const s of pending) this.typeDeclLine(s, pad);
+  //
+  // A whole-line Rip comment spelling a TypeScript directive —
+  // `# @ts-expect-error …`, `# @ts-ignore …`, or the file-level
+  // `# @ts-nocheck` — reaches the TS face as a TS-only comment line
+  // (`// @ts-…`) under a PLACE-OR-DECLINE rule: a directive places only
+  // where TypeScript's line-granular suppression is PRECISE — where the
+  // governed thing's diagnostics land on the one face line beneath the
+  // directive. Where they cannot, it declines: the comment stays an
+  // ordinary Rip comment, the error stays visible, and no spurious
+  // TS2578 appears. Placements, and what still declines:
+  //   - a live statement — ALWAYS, on its own head line, however many
+  //     lines the statement emits (`tsWithDirectives`) — declining on
+  //     multi-line emissions would silently delete the author's escape
+  //     hatch on the dominant case (an arrow assigned to a typed
+  //     binding, whose error lands on the head line the directive
+  //     governs). An error that lands on an INNER line of a
+  //     lowering is simply not suppressed, and surfaces as TS2578
+  //     (unused) — visible and actionable, not a silent drop;
+  //   - the scope's hoist line for a bare typed forward, ONLY when that
+  //     line declares a single name (their only manifestation —
+  //     `let a!: T`). A multi-name hoist line DECLINES (`hoistLine`):
+  //     one directive would also swallow the sibling names' unrelated
+  //     errors;
+  //   - the scope-top cluster line for a type declaration, ONLY when the
+  //     rendered declaration is a single line. A multi-line body (object
+  //     alias, interface) DECLINES (`typeDeclLine`): its errors land
+  //     on inner lines the directive cannot govern;
+  //   - the overload row for def-sig signatures (always one line).
+  // One directive line: `//` + the comment's own bytes past the `#`
+  // (description preserved verbatim), the newline, and the pad that
+  // keeps the surrounding indentation intact (`padFirst` places the
+  // pad before the directive where the caller has not emitted it yet
+  // — class member rows own their pads) — all one TS-only region, so
+  // stripping deletes the whole line. The mapping row rides the
+  // caller-span mark: the comment's real trivia span against the
+  // emitted `// …` bytes — cover by the builder's comparison (`#`
+  // versus `//` never matches verbatim), on the governed statement's
+  // node under the 'tsDirective' role (the runtime-injection
+  // precedent for rows whose role has no RoleStore entry).
+  directiveLine(d, pad, padFirst = false) {
+    this.b.tsOnly(() => {
+      if (padFirst) this.b.emit(pad);
+      this.b.markSpan(d.nodeId, 'tsDirective', d.t.start, d.t.end, () => {
+        this.b.emit('//' + d.t.text.slice(1));
+      });
+      this.b.emit(padFirst ? '\n' : '\n' + pad);
+    });
   }
 
-  // ── The component face ──────────────────────────────────────
-  // Segment lists from src/ts/components.js: named pieces re-mark
-  // their recorded store rows (the builder decides exact vs cover by
-  // verbatim comparison; mark() no-ops where a role has no row — the
-  // span-less optional glyphs), plain pieces emit bare.
-  emitSegments(segs) {
-    for (const s of segs) {
-      if (s.node !== undefined) this.mark(s.node, s.role, () => this.emitAnnotationWords(s));
-      else this.emitDeclaredTypeCopies(s.text);
-    }
-  }
+  // ── hoisting and declarations, face-only members ───────────────────
 
-  // Generated text with no name of its OWN to copy — a props type's
-  // structural pieces, an `_init` parameter — still spells the module's
-  // declared types. Each copy marks its declaration; the owner is the
-  // construct being emitted, since the SPAN is what identifies the
-  // source bytes a rename must reach.
-  emitDeclaredTypeCopies(text, id = null) {
-    const owner = id ?? this.b.currentMark?.nodeId ?? null;
-    if (owner === null) { this.b.emit(text); return; }
-    this.emitNamedCopies(text, null, owner, null);
+  // Emit `: T` as a TS-only region, re-marked under (node, role) — the
+  // annotation's generated manifestation (one-to-many; exact when
+  // the emitted bytes equal the recorded span verbatim, cover
+  // otherwise — the builder decides, never a declaration).
+  emitAnnotation(node, role, text) {
+    this.b.tsOnly(() => this.mark(node, role, () => this.emitTypeText(node, role, `: ${text}`)));
   }
 
   // A generated text that repeats a declared NAME (`Schema<Hop, Hop>`
@@ -775,48 +2857,349 @@ export class TsEmitter extends Emitter {
     return at < 0 ? null : { id, span: [at, at + name.length] };
   }
 
-  // An annotation segment the face re-renders around the author's type
-  // (`: { value: Item[]; read(): Item[]; … }` for the author's `Item[]`)
-  // is a cover of the annotation, so the type words inside it — copies
-  // of words the author wrote — map to their own occurrences in the
-  // annotation's source, and a rename of `Item` reaches every copy. A
-  // segment that repeats the source verbatim maps as one row already.
-  emitAnnotationWords(s) {
-    if (s.role !== 'annotation') { this.b.emit(s.text); return; }
-    const id = this.stores.idOf(s.node);
-    const r = id !== null ? this.stores.role(id, 'annotation') : null;
-    const src = r?.sourceStart != null && this.b.source !== null ? this.b.source.slice(r.sourceStart, r.sourceEnd) : null;
-    if (src === null || s.text.includes(src)) { this.noteImportedTypeWords(s.text); return; }
-    const words = new Map();
-    for (const m of identifierMatches(src)) if (!words.has(m[0])) words.set(m[0], [r.sourceStart + m.index, r.sourceStart + m.index + m[0].length]);
-    let cursor = 0;
-    for (const m of identifierMatches(s.text)) {
-      const at = words.get(m[0]);
-      if (!at) continue;
-      this.b.emit(s.text.slice(cursor, m.index));
-      this.b.markSpan(id, 'identifier', at[0], at[1], () => this.noteImportedTypeWords(m[0]));
-      cursor = m.index + m[0].length;
+  // A hoisted target's face type, the first that answers: its recorded
+  // annotation, its schema story's type, a forward-referenced
+  // component's constructor type, or a probed pin.
+  hoistType(entries, name, node, role, owner) {
+    if (owner !== null) {
+      this.b.tsOnly(() => {
+        if (isTypedWrapper(owner) && !this.strict) this.b.emit('!');
+        this.mark(owner, 'annotation', () => this.b.emit(`: ${this.annotationText(owner)}`));
+      });
+      return;
     }
-    this.b.emit(s.text.slice(cursor));
+    // A schema binding declares its story type on its scope's hoist
+    // line: a DECLARED type answers at every reference — the
+    // evolving-let alternative leaves reads inside nested functions
+    // hovering the evolving base `any` (tsgo quickinfo, plain-TS
+    // parity), which is exactly where model bindings are used. A
+    // scope's entries carry its own stories' types alone
+    // (attachSchemaConsts), so a same-named binding in another scope
+    // never annotates.
+    const constType = entries.schemaConsts?.get(name) ?? null;
+    if (constType !== null) {
+      const bind = this.bindingNameSpan(node, role, name);
+      // A binding assigned inside a block (`if c then S = schema …`)
+      // and read after is legal Rip, so outside strict the declared
+      // type carries the definite-assignment assertion the typed
+      // forward carries; strict sees the conditional assignment as the
+      // checker reports it (TS2454).
+      this.b.tsOnly(() => {
+        if (!this.strict) this.b.emit('!');
+        this.b.emit(': ');
+        this.emitNamedCopies(constType, name, bind?.id ?? null, bind?.span ?? null);
+      });
+      return;
+    }
+    // A forward-referenced COMPONENT declares its published constructor
+    // type (tsHoistComponentTypes). It precedes the pin because the type is
+    // CONSTRUCTED from the component's own surface rather than probed
+    // from a first write — a pin would answer the same question worse,
+    // and only after a round trip.
+    const ctorType = entries.componentTypes?.get(name) ?? null;
+    if (ctorType !== null) {
+      // Emitted as SEGMENTS, so the props block's member names map to
+      // their declarations — a prop key at a use site lands here.
+      const info = entries.componentInfos?.get(name) ?? null;
+      const bindId = this.stores.idOf(node);
+      const bind = bindId !== null ? this.stores.role(bindId, role) : null;
+      const bindSpan = bind?.sourceStart != null && this.b.source?.slice(bind.sourceStart, bind.sourceEnd) === name ? [bind.sourceStart, bind.sourceEnd] : null;
+      this.b.tsOnly(() => {
+        this.b.emit(`${this.strict ? '' : '!'}: `);
+        if (info === null) {
+          this.b.emit(ctorType);
+          return;
+        }
+        // Text segments repeating the name (`): Name;`) mark the
+        // binding's own span, copy by copy.
+        for (const seg of componentCtorSegments(info, name, '', name, { road: 'face' })) {
+          if (seg.node !== undefined) this.mark(seg.node, seg.role, () => this.b.emit(seg.text));
+          else this.emitNamedCopies(seg.text, name, bindId, bindSpan);
+        }
+      });
+      return;
+    }
+    // A pin: a caller-supplied inferred type for a still-hoisted
+    // nested-referenced name, keyed by name + a hash of the first
+    // write's VALUE source text (pinKey). Emitted like a typed forward
+    // (`name!: T`) — the `!` keeps Rip's legal read-before-assign quiet,
+    // exactly as annotated forwards do.
+    const pin = entries.pinnable?.get(name);
+    const pinType = pin?.key != null ? this.pins?.get(pin.key) : undefined;
+    if (pinType === undefined) return;
+    this.b.tsOnly(() => {
+      this.pinnedWrites.add(pin.node);
+      const at = this.b.offset;
+      this.b.emit(`${this.strict ? '' : '!'}: `);
+      // The pin is a TYPE the checker inferred, and it spells the
+      // module's own type names (`(h: NavHandlers) => void`); each is a
+      // copy of that declaration, like every other generated copy.
+      this.emitDeclaredTypeCopies(pinType, this.stores.idOf(node));
+      this.pinSpans.push([at, this.b.offset]);
+    });
   }
 
-  // Type text whose words that ROOT a path and name an import join the
-  // imported-reference channel: an annotation's words are reads whatever
-  // line declares around them, and a qualifier there (`Dialog.ClosedBy`)
-  // colors as the namespace it is only through that record.
-  noteImportedTypeWords(text) {
-    const was = this.declaringName;
-    this.declaringName = false;
-    try {
-      let at = 0;
-      for (const token of typeIdentifierTokens(text)) {
-        if ((token.start > 0 && text[token.start - 1] === '.') || this.importSpecOf(token.value) === null) continue;
-        this.b.emit(text.slice(at, token.start));
-        this.tsNoteNameSpan(token.value);
-        at = token.end;
-      }
-      this.b.emit(text.slice(at));
-    } finally { this.declaringName = was; }
+  // A scope's hoist line is the only manifestation of its bare typed
+  // forwards (`let a!: T`), so it takes their directives. Each remembers
+  // its forward: when the forward's annotation re-homes inline at a
+  // declaring write, applyDeclareInPlace moves the directive there.
+  hoistDirectives(forwards) {
+    const out = [];
+    for (const f of forwards) {
+      for (const d of this.takeTsDirectives(f) ?? []) { d.forwardOwner = f; out.push(d); }
+    }
+    return out;
+  }
+
+  inOpaqueSpan(at) {
+    return this.opaqueSpans.some(([start, end]) => at >= start && at < end);
+  }
+
+  // The end of the statement whose last clause closes at `at`: the first
+  // terminator at or past it, or the end of the source when none follows.
+  statementEndAfter(at) {
+    let end = this.b.source.length;
+    for (const t of this.terminatorStarts) if (t >= at && t < end) end = t;
+    return end;
+  }
+
+  // ── type syntax, face-only members ─────────────────────────────────
+
+  // The type text a typed form carries: its recorded annotation, else
+  // the lexer's opaque type value, else `missing`.
+  typedText(node, missing = '') {
+    return this.annotationText(node) ?? (isNone(node[3]) ? missing : tidyType(node[3][2]));
+  }
+
+  // The trailing parameters JS arity leaves optional (src/ts/types.js
+  // holds the one definition both signature emitters read).
+  arityOptional(list) {
+    return jsArityOptional(list);
+  }
+
+  // A postfix type's spelling: the recorded source bytes (`as T` /
+  // `satisfies T`, the token's span) — byte-equal emission lets the
+  // builder classify the annotation row exact, the mapping contract's
+  // spelling at exact positions — else the rendered type.
+  postfixTypeSpelling(node) {
+    const row = this.roleRow(node, 'annotation');
+    return row && row.sourceStart != null && this.b.source !== null
+      ? this.b.source.slice(row.sourceStart, row.sourceEnd)
+      : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${tidyType(node[3][2])}`;
+  }
+
+  // ── names, kinds and spans, face-only members ──────────────────────
+
+  // Does the face assert a signature for an injected runtime name?
+  runtimeNameTyped(runtime, name) {
+    const signature = RUNTIME_TYPES[runtime]?.types?.[name];
+    return signature !== undefined && signature !== 'any';
+  }
+
+  // A member's `property` role row when it carries a source span.
+  propertyRow(n) {
+    const row = this.roleRow(n, 'property');
+    return row && typeof row.sourceStart === 'number' ? row : null;
+  }
+
+  // The innermost component declares its own `name` member, which
+  // shadows the provision the runtime would otherwise answer it with.
+  shadowsProvision(name) {
+    return this.cframes.length > 0 && this.cframes[this.cframes.length - 1].members.has(name);
+  }
+
+  leafSpan(x, text, within) {
+    if (typeof x === 'string') return this.keywordSpan(text, within);
+    const id = this.stores.idOf(x);
+    if (id === null) return null;
+    const n = this.stores.node(id);
+    let start = n.sourceStart;
+    const end = n.sourceEnd;
+    const src = this.b.source;
+    if (end - start !== text.length && src !== null) {
+      const spelled = src.slice(start, end);
+      if (spelled.endsWith(text) && !IDENT_PART.test(spelled[spelled.length - text.length - 1] ?? '')) start = end - text.length;
+    }
+    return [start, end];
+  }
+
+  // A keyword slot (`import` of `import.meta`, `default` of a specifier)
+  // is a raw string with no row of its own. Its token opens or closes the
+  // span of the node that holds it (`within`) or of the innermost frame:
+  // arithmetic on a recorded span, verified against the source at an
+  // identifier boundary, or no span at all.
+  keywordSpan(text, within) {
+    const src = this.b.source;
+    if (src === null) return null;
+    const at = (start, end) => {
+      if (end - start < text.length) return null;
+      if (src.startsWith(text, start) && !IDENT_PART.test(src[start + text.length] ?? '')) return [start, start + text.length];
+      if (src.startsWith(text, end - text.length) && !IDENT_PART.test(src[end - text.length - 1] ?? '')) return [end - text.length, end];
+      return null;
+    };
+    const id = within !== null ? this.rowIdOf(within) : null;
+    const own = id !== null ? this.stores.selfSpan(id) : null;
+    const hit = own !== null ? at(own[0], own[1]) : null;
+    if (hit !== null) return hit;
+    const f = this.b.currentMark;
+    return f === null ? null : at(f.sourceStart, f.sourceEnd);
+  }
+
+  // Is `name` a class-expression binding here?
+  isClassName(name) {
+    return this.frameOwning(name, 'classes') !== null;
+  }
+
+  // The kind a name's own DECLARATION minted, asked at any occurrence — so a
+  // read answers the way its declaration does. `let count` at a read is the
+  // same leak as at the declaration: the binding is a const cell, and the
+  // author declared a state. The walk is resolveBareRead's: a local or
+  // param shadows a member, and a component's own members are the
+  // authority for their names — a member with no kind of its own
+  // answers null, never a module binding that shares the spelling.
+  kindOfName(name) {
+    const f = this.binderOf(name);
+    if (f === null) return null;
+    if (f.reactive.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
+    if (f.readonly?.has(name)) return 'readonly';
+    if (f.handles?.has(name)) return 'effect';
+    if (f.bound.has(name)) return null;   // shadowed by a plain binding
+    return f.memberKinds?.get(name) ?? null;
+  }
+
+  // ── calls and operators, face-only members ─────────────────────────
+
+  // The checked spellings of a stash-handle ask: a call whose callee
+  // chain is EXACTLY `this.stash.source` (`@stash.source(...)`) or the
+  // barrel accessor's `currentStash().source` / `currentStash()?.source`,
+  // and whose first argument is a plain quoted string literal. A bound
+  // alias (`d = @stash; d.source(...)`) or a computed key stays on
+  // the package's permissive overload — the same syntactic-gate
+  // doctrine as the href wrap. A component declaring its OWN `stash`
+  // member shadows the ambient stash (the ambience splice skips the
+  // name too), so its `.source(...)` calls are not stash asks and stay
+  // unwrapped.
+  sourceKeyArgOf(node) {
+    if (this.appStashSpec === null || !isCall(node)) return null;
+    const arg = node[3];
+    if (!isQuotedLiteral(arg)) return null;
+    const callee = node[2];
+    if (!isNode(callee) || callee.length !== 4 || wordOf(callee[3]) !== 'source') return null;
+    const recv = callee[2];
+    if (callee[0] === '.' && thisField(recv) === 'stash') return this.shadowsProvision('stash') ? null : arg;
+    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(recv, this.appAccessors.stash)) return arg;
+    return null;
+  }
+
+  // The router surface's twin: a call whose callee chain is EXACTLY
+  // `this.router.push` / `this.router.replace`, or the barrel
+  // accessor's `currentRouter().push` / `currentRouter()?.push` (and
+  // `replace`), with a quoted string literal first argument. The
+  // argument span joins routeWrapSpans so completions know the slot.
+  // On the ambient router nothing is emitted (its const conditional
+  // checks the literal); on the accessor `wrap` asks callArg for the
+  // `__ripRoute` wrap. A component declaring its own `router` member
+  // shadows the ambient router; its calls stay unrecorded, as does
+  // every non-router `.push`.
+  routerArgOf(node) {
+    if (this.routesUnion === null || !isCall(node)) return null;
+    const arg = node[3];
+    if (!isQuotedLiteral(arg)) return null;
+    const callee = node[2];
+    if (!isNode(callee) || callee.length !== 4) return null;
+    const method = wordOf(callee[3]);
+    if (method !== 'push' && method !== 'replace') return null;
+    const recv = callee[2];
+    if (callee[0] === '.' && thisField(recv) === 'router') return this.shadowsProvision('router') ? null : { arg, wrap: false };
+    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(recv, this.appAccessors.router)) return { arg, wrap: true };
+    return null;
+  }
+
+  // A zero-argument call of an accessor's local binding, reached
+  // through no inner scope that rebinds the name (a parameter of the
+  // same name is a different binding).
+  isAccessorCall(x, local) {
+    if (local === null || !isPlainCall(x) || x.length !== 3 || wordOf(x[2]) !== local) return false;
+    return !this.scopes.slice(1).some((sc) => sc.has(local));
+  }
+
+  // ── schema, face-only members ──────────────────────────────────────
+
+  // The scope-boundary classification the TS face's schema story
+  // places each schema's type declarations by (buildSchemaTypeStory's
+  // `boundary` hook): which scope owns a construct's names.
+  //
+  //   'skip'           nothing inside reaches this scope (a nested
+  //                    function, def, or component body)
+  //   'effect'         the body is its own function scope; only the
+  //                    handle name binds here
+  //   'reactive'       a reactive declaration — the value emits inline
+  //                    here UNLESS it is a multi-statement computed
+  //                    block (its own scope); the walker checks
+  //                    `n[0] === 'computed' && this.isBlock(n[3]) &&
+  //                    n[3].length > 3` for that split
+  //   'readonly'       the name const-binds; the value walks here
+  //   'class'          fields are members, not scope names; the head
+  //                    and field VALUES walk here
+  //   'loop'           for-in/of/as — vars declare in the for-head;
+  //                    the other slots walk here
+  //   'comprehension'  clause vars bind per-construct; value, clause
+  //                    sources, and guards walk here
+  //   'try'            catch patterns bind per-handler; parts walk
+  //   null             an ordinary node or a list — generic descent
+  scopeBoundary(n) {
+    if (isList(n)) return null;
+    if (!isStruct(n)) return 'skip';
+    if (n[0] === 'def' || isFunc(n)) return 'skip';
+    if (n[0] === 'component' && n.length === 4) return 'skip';
+    if (this.isEffectDecl(n)) return 'effect';
+    if (this.isReactiveDecl(n)) return 'reactive';
+    if (this.isReadonlyDecl(n)) return 'readonly';
+    if (n[0] === 'class') return 'class';
+    if (isSourceLoop(n)) return 'loop';
+    if (isComprehensionNode(n)) return 'comprehension';
+    if (n[0] === 'try') return 'try';
+    return null;
+  }
+
+  emitSchemaAliasBlock(block, exp, pad, tail) {
+    const nodeId = this.stores.idOf(block.node);
+    this.b.tsOnly(() => {
+      this.b.emit(pad);
+      const lines = () => {
+        const at = this.b.offset;
+        const text = block.lines.map((l) => `${exp}${l}`).join('\n' + pad);
+        emitSchemaTextMarked(this, block, text, nodeId);
+        recordSchemaFields(this, block, text, at);
+      };
+      if (nodeId !== null) this.b.mark(nodeId, '$self', lines);
+      else lines();
+      this.b.emit(tail);
+    });
+  }
+
+  // ── components, face-only members ──────────────────────────────────
+
+  // Segment lists from src/ts/components.js: named pieces re-mark
+  // their recorded store rows (the builder decides exact vs cover by
+  // verbatim comparison; mark() no-ops where a role has no row — the
+  // span-less optional glyphs), plain pieces emit bare.
+  emitSegments(segs) {
+    for (const s of segs) {
+      if (s.node !== undefined) this.mark(s.node, s.role, () => this.emitAnnotationWords(s));
+      else this.emitDeclaredTypeCopies(s.text);
+    }
+  }
+
+  // Generated text with no name of its OWN to copy — a props type's
+  // structural pieces, an `_init` parameter — still spells the module's
+  // declared types. Each copy marks its declaration; the owner is the
+  // construct being emitted, since the SPAN is what identifies the
+  // source bytes a rename must reach.
+  emitDeclaredTypeCopies(text, id = null) {
+    const owner = id ?? this.b.currentMark?.nodeId ?? null;
+    if (owner === null) { this.b.emit(text); return; }
+    this.emitNamedCopies(text, null, owner, null);
   }
 
   // TS-only member declares at the class top: one `declare name: T;`
@@ -977,174 +3360,6 @@ export class TsEmitter extends Emitter {
     this.b.emit('!);');
   }
 
-  // Minted render-scaffold declarations type `any` in the face
-  // (TS-only): the scaffold is the lowering's own state, and its
-  // inference is FLAG-dependent (a `let x = null` evolves only under
-  // noImplicitAny; strictNullChecks varies with the user's tsconfig).
-  // An explicit `any` keeps swap/reconcile internals quiet under every
-  // posture, so effect lines that carry mapped rows to user constructs
-  // never inherit scaffold noise. A minted parameter whose runtime value
-  // is fixed takes that type instead: a reconciler's index, a gate key
-  // fn's route state.
-  tsScaffoldType(kind = 'any') {
-    this.b.tsOnly(() => this.b.emit(`: ${SCAFFOLD_TYPES[kind]}`));
-  }
-
-  // The face position a served record points at must answer with the
-  // value's WHOLE type. The value's own last byte cannot promise that:
-  // a call or an index ends in `)`/`]`, which names nothing, and the
-  // name before it types a part (`String(item.id)` ends on `id`, a
-  // number, when the key is a string). So the value emits as the one
-  // member of a TS-only object literal, `({ __name: value }).__name`,
-  // and the record points at the member — a `(property)` head carrying
-  // exactly the value's type. JS bytes unchanged; the returned offset
-  // is the member's first byte, or null when the face records nothing.
-  tsServedValue(name, fn) {
-    let gen = null;
-    this.b.tsOnly(() => {
-      this.b.emit('({ ');
-      gen = this.b.offset;
-      this.b.emit(`${name}: `);
-    });
-    fn();
-    this.b.tsOnly(() => this.b.emit(` }).${name}`));
-    return gen;
-  }
-
-  // A render-loop item's face type — the element type of its loop's
-  // iterable thunk (iterThunkName), spelled through `self`, the
-  // consumer's own name for the component instance — or null when the
-  // loop has no thunk (the param then stays bare: an implicit `any` the
-  // strict gauge still reports, never a silencing `any`). `NonNullable`
-  // first (an optional prop iterates as `T[] | undefined`), then a
-  // conditional infer rather than `[number]` — a non-array iterable
-  // must fall to `any`, never to a face error on a line the user
-  // cannot see.
-  tsLoopItemTypeText(entry, self) {
-    const thunk = this.iterThunkName(entry);
-    return thunk === null ? null : `NonNullable<ReturnType<typeof ${self}.${thunk}>> extends readonly (infer __E)[] ? __E : any`;
-  }
-
-  // The face-only method a render loop's iterable re-emits into: its
-  // return type is the iterable's type, and `typeof ctx.<thunk>` is an
-  // entity name every consumer can spell, where `typeof` over the
-  // iterable itself takes an entity name alone (never a call, an
-  // index, or a literal). The header that types the loop's item is a
-  // class method the value never reaches — the iterable evaluates at
-  // the reconcile call one scope up — so a declaration the header can
-  // name is the one bridge. Null where the method would not see what
-  // the evaluation sees: the loop's own vars, the self param, a rename
-  // hazard, a render local of the enclosing block, or an async or
-  // generator context; the item then stays bare, an implicit `any` the
-  // strict gauge reports, where a name the method cannot see would
-  // type it `any` silently. A misspelled name is not such a case: the
-  // thunk re-spells it as an echo, the real copy at the reconcile call
-  // reports it, and the item takes `any` from the error type as a
-  // `for…of` binding would. Decided from the entry alone, so the
-  // header, the keyFn, and every nested factory threading the entry
-  // agree; each consumer runs after the walk, when the enclosing
-  // block's render locals are all known.
-  iterThunkName(entry) {
-    const rec = entry.owner;
-    const { iter } = entry;
-    if (rec === undefined || iter === undefined) return null;
-    if (this.containsAwait(iter) || this.containsYield(iter)) return null;
-    if (referencesNames(iter, rec.parent.locals, this.stores)) return null;
-    const leaves = new Set();
-    Emitter.collectLeafNames(iter, leaves);
-    for (const n of [rec.self, entry.itemVar, entry.indexVar, ...rec.renameHazardNames]) if (leaves.has(n)) return null;
-    return `${rec.name}_iter`;
-  }
-
-  // The face type of a DOM event handler's parameter, or null for an
-  // event name outside the vocabulary (a custom event carries no
-  // claim — never a face error). The map lookup is a BARE indexed
-  // access, so membership must be decided HERE: DOM_EVENTS gates the
-  // emission, and dom-vocab-lib.test.js pins every vocabulary name
-  // against the pinned lib's map so the index can never miss.
-  // `target` and `currentTarget` intersect to the HOST ELEMENT where
-  // the caller knows it (`hostText` — the walk-time tag+namespace
-  // record; RULINGS.md § the render DSL): `currentTarget` IS the
-  // listening element, and `target` is CLAIMED as it too — the
-  // descendant an event bubbled from is untypeable, and the idiomatic
-  // `e.target.value` on an input handler is the read the claim
-  // exists to serve. Where no single host is known (a method serving
-  // several elements reports each; none reports nothing) the slots
-  // stay `any` — zero noise on legal reads while the event's own
-  // surface (key, clientX, preventDefault) checks for real.
-  tsEventTypeText(events, hostType = null) {
-    const known = events.filter((e) => DOM_EVENTS.has(e));
-    if (known.length === 0) return null;
-    const map = known.map((e) => `HTMLElementEventMap['${e}']`).join(' | ');
-    const host = hostType ?? 'any';
-    return `${known.length > 1 ? `(${map})` : map} & { target: ${host}; currentTarget: ${host} }`;
-  }
-
-  // The receiver-surface cast for one render element (TS face only):
-  // registers the (tag, namespace) surface — the emit() tail declares
-  // exactly the registered set — and hands back `emit()`, which writes
-  // the receiver bytes wrapped in the cast, plus the names the
-  // branch's annotations spell. Everything is a passthrough when the
-  // tag has no surface (an unrecorded var, a tag outside the
-  // vocabulary): emit() writes the bare receiver, which stays the
-  // scaffold's `any`, and the caller keeps its own quieting cast.
-  tsElReceiver(el) {
-    const tag = this.rstate?.tags?.get(el);
-    const svg = this.rstate?.svgEls?.has(el) === true;
-    if (typeof tag !== 'string' || !surfaceableTag(tag, svg)) return super.tsElReceiver(el);
-    const name = elSurfaceName(tag, svg);
-    this.domSurfaces.set(name, { tag, svg });
-    return {
-      surfaced: true,
-      emit: () => {
-        this.b.tsOnly(() => this.b.emit('('));
-        this.b.emit(el);
-        this.b.tsOnly(() => this.b.emit(` as ${name})`));
-      },
-      valsName: attrValsName(tag, svg),
-      hostText: hostText(tag, svg),
-    };
-  }
-
-  // An event listener's handler CALL casts in the face (TS-only): the
-  // listener always passes the event object, and a handler declaring
-  // fewer parameters is legal Rip (JS ignores extra arguments) —
-  // TypeScript's arity check (TS2554) is the one diagnostic this call
-  // shape can draw, and it would land on the user's directive span.
-  // The handler EXPRESSION keeps its own marks (hover/references reach
-  // the method); only the call shape quiets. The cast wraps the
-  // expression in TS-ONLY grouping parens — an arrow-valued handler
-  // would otherwise swallow the cast into its body (`() => body as
-  // any` parses as `() => (body as any)`, and the arity error
-  // survives). JS bytes unchanged.
-  //
-  // With `evTypeText`, a LITERAL unannotated ≤1-param handler casts to
-  // the event's real function type instead of `any`: the assertion
-  // contextually types the arrow's parameter, so `e` reads as the
-  // actual event interface and the body checks against it, while
-  // arity forgiveness holds (a fewer-params handler is assignable to
-  // the 1-param signature). The caller passes evTypeText only for
-  // that shape: a 2+-param handler is NOT assignable (the cast would
-  // draw TS2352 on legal rip), an author-annotated param already
-  // governs its own body, and a non-literal handler types at its own
-  // declaration — all keep `as any`.
-  // Returns the generated span of the `as` expression — where a handler
-  // that cannot take the event draws TS2352 — or null where the cast
-  // is `as any` (no claim, no relation).
-  tsHandlerCast(fn, evTypeText = null) {
-    const start = this.b.offset;
-    this.b.tsOnly(() => this.b.emit('('));
-    fn();
-    // The type is text, or a function that emits it — a site whose type
-    // spells a user name maps each copy to that name.
-    this.b.tsOnly(() => {
-      if (evTypeText === null) this.b.emit(') as any');
-      else if (typeof evTypeText === 'function') { this.b.emit(') as (e: '); evTypeText(); this.b.emit(') => unknown'); }
-      else this.b.emit(`) as (e: ${evTypeText}) => unknown`);
-    });
-    return evTypeText === null ? null : [start, this.b.offset];
-  }
-
   // The TS-only constructor: the props SURFACE —
   // `new Counter({ label: … })` checks and completes against the
   // declared props. A whole face-only line; stripping removes it and
@@ -1185,101 +3400,6 @@ export class TsEmitter extends Emitter {
     });
   }
 
-  // The companion interface: a component binding is a VALUE (an
-  // anonymous class expression), so an annotation naming it (`c:
-  // Counter`) would find no type; the instance surface is the honest
-  // companion, and TS's separate type/value namespaces make the
-  // same-name pairing legal. Emitted after the binding statement, for
-  // plain-name bindings only.
-  componentCompanion(compNode, name, exported, typeParams = null) {
-    const info = this.componentInfo.get(compNode);
-    if (info === undefined) return;
-    const pad = '  '.repeat(this.ind);
-    // Generic component: the companion interface
-    // carries the declaration's type params, and self-references in
-    // the instance surface apply the bare param NAMES (`mount():
-    // Select<TOption>` — extends clauses stay on the header).
-    const selfArgs = selfArgsOf(typeParams);
-    // The interface and the behavior object repeat the component's NAME;
-    // each copy marks the binding's own declaration bytes — the nearest
-    // whole-word occurrence ahead of the component expression — so a
-    // rename reaching it lands on the one span every copy shares.
-    const compId = this.stores.idOf(compNode);
-    const compSpan = compId !== null ? this.stores.selfSpan(compId) : null;
-    const nameAt = compSpan !== null && this.b.source !== null ? wordStartBefore(this.b.source, name, compSpan[0]) : -1;
-    // A text segment repeats the component's name (`mount(): Name`) and
-    // the module's own declared type names (`remove(item: Item)`): every
-    // copy marks the declaration it copies, so a rename of either lands
-    // where the declaration is.
-    const declared = this.moduleTypeDeclarationSpans();
-    if (nameAt >= 0) declared.set(name, [nameAt, nameAt + name.length]);
-    const emitNamed = (text) => this.emitCopiesOf(text, declared, compId);
-    this.b.tsOnly(() => {
-      this.b.emit('\n' + pad);
-      this.mark(compNode, '$self', () => {
-        this.b.emit(`${exported ? 'export ' : ''}interface `);
-        emitNamed(name);
-        this.b.emit(`${typeParams ?? ''} {`);
-        // Every segment carrying a node marks its own row nested inside
-        // the $self cover, so a diagnostic born in this second rendering
-        // of a member's type anchors at the member the author wrote
-        // rather than across the whole component. Scaffolding segments
-        // have no source span and stay under the cover.
-        for (const l of instanceTypeLines(info, `${name}${selfArgs}`, { road: 'face' })) {
-          this.b.emit('\n' + pad + '  ');
-          const segs = () => {
-            for (const s of l.segs) {
-              if (s.node !== undefined) this.mark(s.node, s.role, () => this.emitAnnotationWords(s));
-              else emitNamed(s.text);
-            }
-          };
-          if (l.node !== undefined) this.mark(l.node, l.role, segs);
-          else segs();
-        }
-        this.b.emit('\n' + pad + '}');
-      });
-    });
-    // The behavior object the computed members' types read through,
-    // emitted HERE because this is the one place a companion
-    // interface is known to exist for its `this` parameter to name. A
-    // generic component's params are not in scope at module level, so
-    // the parameter takes the erased arguments — the gated-prototype
-    // spelling.
-    const bodies = info.computedBodies ?? [];
-    if (info.behavior === null || bodies.length === 0) return;
-    // The schema behavior const's guard, for the component spelling: a
-    // user module binding of the minted `__X__computed` name redeclares
-    // the face-only const (TS2451 on the component head) while the JS
-    // runs fine. Loud and positioned beats a checker error blamed on
-    // the wrong construct.
-    if (this.scopes[0]?.has(info.behavior) || this.moduleBound?.has(info.behavior)) {
-      throw this.positionedError(compNode,
-        `emitter: the module binds '${info.behavior}', the face-only name this component's ` +
-        'computed types read through — rename the binding');
-    }
-    const selfType = `${name}${anyArgsOf(typeParams)}`;
-    this.b.tsOnly(() => this.b.echo(() => {
-      this.b.emit('\n' + pad);
-      this.mark(compNode, '$self', () => {
-        this.b.emit(`const ${info.behavior} = {`);
-        // A multi-statement body is already a BRACED FUNCTION BODY
-        // (computedBody's funcBlock path) and takes the parameter list
-        // directly; wrapping it in `return …` would emit
-        // `return { let x = …; }`, which does not parse. A
-        // single-expression body is a value and needs the return.
-        // `this: Name` marks its copies only where the name's binding
-        // is found.
-        bodies.forEach(({ name: n, code, block }, i) => {
-          this.b.emit(`${i > 0 ? ',' : ''} ${n}: function (this: `);
-          if (nameAt >= 0) this.emitCopiesOf(selfType, declared, compId);
-          else this.b.emit(selfType);
-          this.b.emit(`) ${block ? code : `{ return ${code}; }`}`);
-        });
-        this.b.emit(' };');
-      });
-    }));
-  }
-
   // A component member's declaration name, at the coordinates the declare
   // line re-marks — the SAME role the face maps, so the span the editor
   // tests is the span the mapping resolves. Only members the face
@@ -1308,352 +3428,6 @@ export class TsEmitter extends Emitter {
     if (declaresContainer(m)) this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
   }
 
-  // A declaration's minted kind, at the SOURCE span of the role that names
-  // it — the coordinates a hover arrives in.
-  tsNoteKind(node, role, label) {
-    const row = this.roleRow(node, role);
-    if (row?.sourceStart != null && row.sourceEnd > row.sourceStart) {
-      const name = this.b.source?.slice(row.sourceStart, row.sourceEnd) ?? null;
-      this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label, name });
-    }
-  }
-
-  // A hoisted target's face type, the first that answers: its recorded
-  // annotation, its schema story's type, a forward-referenced
-  // component's constructor type, or a probed pin.
-  hoistType(entries, name, node, role, owner) {
-    if (owner !== null) {
-      this.b.tsOnly(() => {
-        if (isTypedWrapper(owner) && !this.strict) this.b.emit('!');
-        this.mark(owner, 'annotation', () => this.b.emit(`: ${this.annotationText(owner)}`));
-      });
-      return;
-    }
-    // A schema binding declares its story type on its scope's hoist
-    // line: a DECLARED type answers at every reference — the
-    // evolving-let alternative leaves reads inside nested functions
-    // hovering the evolving base `any` (tsgo quickinfo, plain-TS
-    // parity), which is exactly where model bindings are used. A
-    // scope's entries carry its own stories' types alone
-    // (attachSchemaConsts), so a same-named binding in another scope
-    // never annotates.
-    const constType = entries.schemaConsts?.get(name) ?? null;
-    if (constType !== null) {
-      const bind = this.bindingNameSpan(node, role, name);
-      // A binding assigned inside a block (`if c then S = schema …`)
-      // and read after is legal Rip, so outside strict the declared
-      // type carries the definite-assignment assertion the typed
-      // forward carries; strict sees the conditional assignment as the
-      // checker reports it (TS2454).
-      this.b.tsOnly(() => {
-        if (!this.strict) this.b.emit('!');
-        this.b.emit(': ');
-        this.emitNamedCopies(constType, name, bind?.id ?? null, bind?.span ?? null);
-      });
-      return;
-    }
-    // A forward-referenced COMPONENT declares its published constructor
-    // type (tsHoistComponentTypes). It precedes the pin because the type is
-    // CONSTRUCTED from the component's own surface rather than probed
-    // from a first write — a pin would answer the same question worse,
-    // and only after a round trip.
-    const ctorType = entries.componentTypes?.get(name) ?? null;
-    if (ctorType !== null) {
-      // Emitted as SEGMENTS, so the props block's member names map to
-      // their declarations — a prop key at a use site lands here.
-      const info = entries.componentInfos?.get(name) ?? null;
-      const bindId = this.stores.idOf(node);
-      const bind = bindId !== null ? this.stores.role(bindId, role) : null;
-      const bindSpan = bind?.sourceStart != null && this.b.source?.slice(bind.sourceStart, bind.sourceEnd) === name ? [bind.sourceStart, bind.sourceEnd] : null;
-      this.b.tsOnly(() => {
-        this.b.emit(`${this.strict ? '' : '!'}: `);
-        if (info === null) {
-          this.b.emit(ctorType);
-          return;
-        }
-        // Text segments repeating the name (`): Name;`) mark the
-        // binding's own span, copy by copy.
-        for (const seg of componentCtorSegments(info, name, '', name, { road: 'face' })) {
-          if (seg.node !== undefined) this.mark(seg.node, seg.role, () => this.b.emit(seg.text));
-          else this.emitNamedCopies(seg.text, name, bindId, bindSpan);
-        }
-      });
-      return;
-    }
-    // A pin: a caller-supplied inferred type for a still-hoisted
-    // nested-referenced name, keyed by name + a hash of the first
-    // write's VALUE source text (pinKey). Emitted like a typed forward
-    // (`name!: T`) — the `!` keeps Rip's legal read-before-assign quiet,
-    // exactly as annotated forwards do.
-    const pin = entries.pinnable?.get(name);
-    const pinType = pin?.key != null ? this.pins?.get(pin.key) : undefined;
-    if (pinType === undefined) return;
-    this.b.tsOnly(() => {
-      this.pinnedWrites.add(pin.node);
-      const at = this.b.offset;
-      this.b.emit(`${this.strict ? '' : '!'}: `);
-      // The pin is a TYPE the checker inferred, and it spells the
-      // module's own type names (`(h: NavHandlers) => void`); each is a
-      // copy of that declaration, like every other generated copy.
-      this.emitDeclaredTypeCopies(pinType, this.stores.idOf(node));
-      this.pinSpans.push([at, this.b.offset]);
-    });
-  }
-
-  // The descriptor's word-valued strings that repeat a DECLARED name —
-  // a field's `name:`, an ensure's `field:`, a `typeName:` naming
-  // another schema, a union's constituent, a mixin target — are copies
-  // of the author's declaration bytes and pin there. Claimed instead,
-  // they would take the declaration's occurrence only while nothing
-  // else owned it; once the companion alias places the declaration, a
-  // claim slides to the next occurrence of the name, which is a body
-  // read (`@items` in a callable), and every later read shifts by one.
-  // Pins are keyed by the descriptor key the string sits under and
-  // queued in entry order — the order the literal serializes — so two
-  // copies of one name pin apart: the field's `name:` to its
-  // declaration, the ensure's `field:` to the symbol.
-  // Pins are TS-face rows (a caller-spanned `literal` row, like every
-  // markSpan row); the runtime face keeps the claim, where nothing
-  // else owns the declaration.
-  tsSchemaDeclarationPins(node, descriptor, schemaName, story) {
-    const pins = new Map();
-    const pinSpan = (key, span, name) => {
-      if (span === null || span === undefined) return;
-      const k = `${key}:${name}`;
-      if (!pins.has(k)) pins.set(k, []);
-      pins.get(k).push([span[0], span[1]]);
-    };
-    const pin = (key, name, start) => {
-      if (typeof start !== 'number' || typeof name !== 'string') return;
-      pinSpan(key, [start, start + name.length], name);
-    };
-    // The descriptor's OWN `name:` — the schema's registered name — is a
-    // copy of the declaration, and queued first so the head's `name:`
-    // takes it ahead of any entry that shares the spelling.
-    if (schemaName !== null) {
-      // A function-local declaration is no line-start match; its name's
-      // bytes are the binding ahead of the schema expression.
-      const declared = story?.scope
-        ? this.bindingNameSpan(node, 'target', schemaName)?.span ?? null
-        : this.moduleTypeDeclarationSpans().get(schemaName) ?? null;
-      pinSpan('name', declared, schemaName);
-    }
-    for (const e of descriptor.entries) {
-      if (e.tag === 'union-member') pin('name', e.name, e.start);
-      else if (schemaBodyReference(e) !== null) pin('target', e.argTokens[0].value, e.argTokens[0].start);
-      else if (e.tag === 'ensure') pin('field', e.field, e.fieldStart);
-      else if (SCHEMA_BODY_KINDS[e.tag] !== undefined) {
-        pin('name', e.name, e.start);
-        if (e.tag === 'field' && Array.isArray(e.typeSpan) && this.b.source !== null) {
-          const typeWord = IDENT_RE.exec(this.b.source.slice(e.typeSpan[0], e.typeSpan[1]));
-          if (typeWord !== null && typeWord[0] === e.typeName) pin('typeName', typeWord[0], e.typeSpan[0] + typeWord.index);
-        }
-      }
-    }
-    return pins;
-  }
-
-  // A promoted parameter (`constructor: (@owner: string) ->`) assigns
-  // the instance property but declares nothing, and TypeScript reads a
-  // class's properties from its DECLARATIONS alone — never from what
-  // the constructor assigns — so the TS face declares what the
-  // promotion implies. TS-only: the JS twin's property comes from the
-  // constructor's assignment, where a declaration would not describe
-  // the field but REDEFINE it, on class-field semantics. The body's
-  // own declaration wins when both spellings are present — one
-  // declaration, or TypeScript reads the pair as duplicate identifiers.
-  tsDeclarePromotedFields(body, ctorParams, declared, pad) {
-    for (const p of ctorParams) {
-      const field = atParamField(p);
-      if (field === null || declared.has(field.name)) continue;
-      declared.add(field.name);
-      const typed = field.typed;
-      const text = typed === null ? null
-        : this.typedText(typed, null);
-      // The field's name marks the promoted parameter's own bytes (its
-      // first occurrence in the class body is the `@name` parameter), so
-      // a definition from a read lands on the constructor's parameter.
-      const bodyId = this.stores.idOf(body);
-      const at = bodyId !== null ? this.tsLeafSpansIn(body, field.name)[0] ?? null : null;
-      this.b.tsOnly(() => {
-        this.b.emit(pad);
-        if (at) this.b.markSpan(bodyId, 'identifier', at[0], at[1], () => this.b.emit(field.name));
-        else this.b.emit(field.name);
-        this.b.emit(`${text ? `: ${text}` : ''};\n`);
-      });
-    }
-  }
-
-  // An instance method's `@field = value` is the same story as a
-  // promoted parameter, by a different route: it assigns the instance
-  // property and declares nothing, and TypeScript reads a class's
-  // properties from its declarations alone — so every assignment AND
-  // every read publishes TS2339 on code that runs correctly. The face
-  // declares what the assignment implies, with the author's own
-  // annotation when there is one. TS-only, for the promoted
-  // parameter's reason: in JS the property comes from the assignment,
-  // where a declaration would REDEFINE it rather than describe it.
-  //
-  // Control flow is walked THROUGH (a field assigned inside an `if`
-  // still declares) but a nested plain function is not: its `this` is
-  // not this instance's, so an assignment there says nothing about this
-  // class. The `declared` set keeps a body-level declaration winning,
-  // here as for promotions — one declaration, or TypeScript reads the
-  // pair as duplicate identifiers.
-  //
-  // A field only a BOUND ARROW assigns spells `: any` when the author
-  // did not annotate it: TypeScript's constructor inference does not
-  // descend into arrows, so its bare declaration would be an implicit
-  // any — TS7008 under noImplicitAny, minted on generated-only bytes
-  // no source position answers for (the tsScaffoldAny doctrine).
-  //
-  // EVERY instance method feeds this, not the constructor alone — see
-  // ctorAtFields. The constructor leads so source order holds.
-  tsDeclareAssignedFields(bodies, declared, pad) {
-    for (const at of ctorAtFields(bodies)) {
-      if (declared.has(at.name)) continue;
-      declared.add(at.name);
-      // The annotation can ride ANY of the field's assignments — the
-      // first one that resolves wins, so ordering against an arrow's
-      // earlier unannotated write cannot drop it.
-      const annotated = at.nodes.map((n) => this.annotationText(n)).find((t) => t != null) ?? null;
-      const text = annotated ?? (at.viaArrow ? 'any' : null);
-      this.b.tsOnly(() => this.b.emit(`${pad}${at.name}${text ? `: ${text}` : ''};\n`));
-    }
-  }
-
-  // True when something OTHER than the parameter list already types a
-  // function's parameters, so JS arity must not touch them: marking a
-  // contextually-typed `number` optional widens it to `number | undefined`
-  // and publishes TS18048 on correct code. Three sources:
-  //
-  //   ARGUMENT POSITION — `nums.reduce((acc, n) => acc + n, 0)` writes no
-  //     annotation, but `reduce` types `acc` and `n`. Tested by containment
-  //     in an `args` role span, so a callback nested in another callback is
-  //     one too. A `def` inside a callback body is swept along; that only
-  //     WITHHOLDS the marker, which is the safe direction.
-  //
-  //   AN ANNOTATED BINDING — `doubler: (n: number) => string = (n) => …`
-  //     types `n` from the target's annotation, not from the parameter.
-  //
-  //   HANDLER-PARAM INJECTION — the compiler's own, handled where it is
-  //   applied (`injectedTypes` in emitParams).
-  tsContextuallyTyped(node) {
-    const id = this.stores.idOf(node);
-    const self = id === null ? null : this.stores.node(id);
-    if (!self || typeof self.sourceStart !== 'number') return false;
-    this._argSpans ??= this.stores.roles
-      .filter((r) => r.role === 'args' && typeof r.sourceStart === 'number')
-      .map((r) => [r.sourceStart, r.sourceEnd]);
-    if (this._argSpans.some(([s, e]) => self.sourceStart >= s && self.sourceEnd <= e)) return true;
-    this._annotatedValueSpans ??= (() => {
-      const spans = new Set();
-      const annotated = [];
-      for (const n of this.stores.nodes) {
-        if (n.semanticKind !== 'assign' && n.semanticKind !== 'pair') continue;
-        if (!this.stores.role(n.nodeId, 'annotation')) continue;
-        const v = this.stores.role(n.nodeId, 'value');
-        if (typeof v?.sourceStart === 'number') {
-          spans.add(`${v.sourceStart}:${v.sourceEnd}`);
-          annotated.push([v.sourceStart, v.sourceEnd]);
-        }
-      }
-      // A pair's value INSIDE an annotated value types through it too:
-      // `cart: Cart = { addItem: (product) -> … }` — the annotation on
-      // the binding reaches the member the way TS contextual typing
-      // does, through the literal. Containment must STOP at function
-      // boundaries, exactly where TS's contextual typing stops: a
-      // literal built inside a nested function body has no contextual
-      // type, and sweeping its pairs would withhold the JS-arity `?`
-      // from parameters TS then requires at every call (TS2554 on
-      // legal fewer-arg calls). A function-valued pair itself is fine —
-      // the pair node starts at its key, before its value's boundary.
-      const funcSpans = [];
-      for (const n of this.stores.nodes) {
-        if ((n.semanticKind === 'func' || n.semanticKind === 'def' || n.semanticKind === 'class') &&
-            typeof n.sourceStart === 'number' &&
-            annotated.some(([s, e]) => n.sourceStart >= s && n.sourceEnd <= e)) {
-          funcSpans.push([n.sourceStart, n.sourceEnd]);
-        }
-      }
-      for (const n of this.stores.nodes) {
-        if (n.semanticKind !== 'pair' || typeof n.sourceStart !== 'number') continue;
-        if (!annotated.some(([s, e]) => n.sourceStart >= s && n.sourceEnd <= e)) continue;
-        if (funcSpans.some(([s, e]) => n.sourceStart >= s && n.sourceEnd <= e)) continue;
-        const v = this.stores.role(n.nodeId, 'value');
-        if (typeof v?.sourceStart === 'number') spans.add(`${v.sourceStart}:${v.sourceEnd}`);
-      }
-      return spans;
-    })();
-    return this._annotatedValueSpans.has(`${self.sourceStart}:${self.sourceEnd}`);
-  }
-
-  // The type text a typed form carries: its recorded annotation, else
-  // the lexer's opaque type value, else `missing`.
-  typedText(node, missing = '') {
-    return this.annotationText(node) ?? (isNone(node[3]) ? missing : tidyType(node[3][2]));
-  }
-
-  // The trailing parameters JS arity leaves optional (src/ts/types.js
-  // holds the one definition both signature emitters read).
-  arityOptional(list) {
-    return jsArityOptional(list);
-  }
-
-  // A postfix type's spelling: the recorded source bytes (`as T` /
-  // `satisfies T`, the token's span) — byte-equal emission lets the
-  // builder classify the annotation row exact, the mapping contract's
-  // spelling at exact positions — else the rendered type.
-  postfixTypeSpelling(node) {
-    const row = this.roleRow(node, 'annotation');
-    return row && row.sourceStart != null && this.b.source !== null
-      ? this.b.source.slice(row.sourceStart, row.sourceEnd)
-      : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${tidyType(node[3][2])}`;
-  }
-
-  // A typed reactive declaration types its CONTAINER — the annotation
-  // names the `.value` slot (the dts convention; a computed's container
-  // is read-only from the outside), and the container carries the
-  // `read(): T` structural brand (the runtime's detection predicate —
-  // src/ts/components.js has the doctrine): a plain `{ value: … }`
-  // literal must never satisfy a container position the runtime would
-  // double-wrap. An unannotated reactive with a syntactically-evident
-  // value type annotates its container from the initializer alone —
-  // `clicks := 0` is a number cell, `~= clicks * 2` a readonly number
-  // cell — so the cell CHECKS and the hover has a value type to present.
-  // Other initializers infer through the runtime's generic signature.
-  // No `satisfies` here: the type came FROM the value.
-  tsReactiveAnnotation(node, head, value) {
-    const ro = head === 'computed' ? 'readonly ' : '';
-    const text = this.annotationText(node);
-    if (text !== null) {
-      this.emitAnnotation(node, 'annotation', containerType(text, ro, MINTED));
-      return;
-    }
-    const t = syntacticLiteralType(value);
-    if (t !== null) this.b.tsOnly(() => this.b.emit(`: ${containerType(t, ro, MINTED)}`));
-  }
-
-  // A component's type story (src/ts/components.js), walked once and
-  // kept for the companion interface. The behavior object's name is set
-  // only where a companion INTERFACE is emitted to name in its `this`
-  // parameter, which is exactly a module-scope named binding; everything
-  // else — a member-held declaration, a binding inside a function —
-  // keeps the form table.
-  tsComponentTypeInfo(node, moduleNamed, host) {
-    const behavior = moduleNamed ? `__${this._componentName}__computed` : null;
-    const info = componentTypeInfo(this.stores, this.b.source, node, behavior);
-    if (info !== null) {
-      info.hostSpan = host.hostSpan;
-      info.hostNodeId = host.hostNodeId;
-      info.appStashSpec = this.appStashSpec;
-      info.routesUnion = this.routesUnion;
-      info.routeParams = this.routeParams;
-      this.componentInfo.set(node, info);
-    }
-    return info;
-  }
-
   // The props a construction must pass.
   requiredProps(info) {
     return publicProps(info).filter((m) => !m.optional && !m.hasDefault).map((m) => m.name);
@@ -1673,46 +3447,6 @@ export class TsEmitter extends Emitter {
   // The mutable type a readonly member's `_init` write casts `this` to.
   readonlyCastText(member) {
     return member ? readonlyCastType(member) : 'any';
-  }
-
-  // A gate's cell type under a discovered stash: the stash projection,
-  // spelled as `__gateBind`'s type argument.
-  tsGateTypeArg(gate) {
-    const projection = this.appStashSpec !== null ? gateProjection(gate, this.appStashSpec) : null;
-    if (projection !== null) this.tsEmit(`<${projection}>`);
-  }
-
-  // The type each component method's or hook's first parameter takes,
-  // looked up by member name: a render handler's events
-  // (handlerEventsOf), a lifecycle hook's call arguments
-  // (hookParamTypes).
-  tsCallableParamTypes(renderNode, members) {
-    const handlerEvents = this.handlerEventsOf(renderNode, members);
-    return (name) => {
-      const evRec = handlerEvents.get(name);
-      if (evRec === undefined) return hookParamTypes(name);
-      const evHost = !evRec.unknownHost && evRec.hosts.size > 0 ? [...evRec.hosts].join(' | ') : null;
-      return this.tsEventTypeText([...evRec.events], evHost);
-    };
-  }
-
-  // A child's declared host record: `NonNullable<InstanceType<typeof
-  // Child>['__host']>`, the child's name emitted by `childName`.
-  emitHostRecord(childName) {
-    this.b.emit('NonNullable<InstanceType<typeof ');
-    childName();
-    this.b.emit(`>['${HOST}']>`);
-  }
-
-  // The TS type of a DOM element by tag and namespace.
-  elementTypeText(tag, svg) {
-    return hostText(tag, svg);
-  }
-
-  // A render element's tag word joins the intrinsics channel when its
-  // tag has a surface.
-  tsNoteIntrinsicTag(span, tag, svg) {
-    if (surfaceableTag(tag, svg)) this.intrinsics.push({ start: span[0], end: span[1], kind: 'tag', tag, svg });
   }
 
   // A named handler ref (`@submit: @handleSubmit`, or the bare
@@ -1776,537 +3510,44 @@ export class TsEmitter extends Emitter {
     return handlerEvents;
   }
 
-  // A component binding that STAYS on the hoist line is exactly a
-  // forward-referenced one — a binding whose first write can declare
-  // in place left above, taking the class expression with it and
-  // typing from it. Split from its declaration the initializer is not
-  // there to infer from, and the evolving `let` serves only
-  // same-function references (TS7034 at the declaration, TS7005 at
-  // every read inside a render body). The name's own published
-  // constructor type answers instead — the same surface the shipped
-  // `.d.ts` carries, so the two roads cannot disagree.
-  tsHoistComponentTypes(kept, scan, node) {
-    kept.componentTypes = new Map();
-    for (const [name, , role] of kept) {
-      if (role !== 'target') continue;
-      const first = scan.get(name)?.firstWrite ?? null;
-      if (first === null) continue;
-      const write = node(first);
-      const v = write[3];
-      if (!isStruct(v) || !this.isComponentDecl(v)) continue;
-      // A GENERIC component DECLINES and keeps the floor. Its class
-      // expression instantiates its own parameter through the optional
-      // props slot — the constructor yields `Box<T | undefined>` where
-      // the published surface returns `Box<T>` — so the annotation
-      // would be one the class cannot satisfy, trading the floor's
-      // ordinary implicit-any for a TS2322 on the declaration that
-      // names only generated types. The `.d.ts` road spells the same
-      // surface safely because a declaration is never checked against
-      // an implementation; only here must the class satisfy it.
-      if (this.annotationText(write, 'typeParams') !== null) continue;
-      const info = componentTypeInfo(this.stores, this.b.source, v, `__${name}__computed`);
-      info.appStashSpec = this.appStashSpec;
-      info.routesUnion = this.routesUnion;
-      info.routeParams = this.routeParams;
-      kept.componentTypes.set(name, `{ ${componentCtorMembers(info, name, '', name, { road: 'face' }).join(' ')} }`);
-      (kept.componentInfos ??= new Map()).set(name, info);
-    }
-  }
-
-  // ── TS directive comments ───────────────────────────────────
-  //
-  // A whole-line Rip comment spelling a TypeScript directive —
-  // `# @ts-expect-error …`, `# @ts-ignore …`, or the file-level
-  // `# @ts-nocheck` — reaches the TS face as a TS-only comment line
-  // (`// @ts-…`) under a PLACE-OR-DECLINE rule: a directive places only
-  // where TypeScript's line-granular suppression is PRECISE — where the
-  // governed thing's diagnostics land on the one face line beneath the
-  // directive. Where they cannot, it declines: the comment stays an
-  // ordinary Rip comment, the error stays visible, and no spurious
-  // TS2578 appears. Placements, and what still declines:
-  //   - a live statement — ALWAYS, on its own head line, however many
-  //     lines the statement emits (`tsWithDirectives`) — declining on
-  //     multi-line emissions would silently delete the author's escape
-  //     hatch on the dominant case (an arrow assigned to a typed
-  //     binding, whose error lands on the head line the directive
-  //     governs). An error that lands on an INNER line of a
-  //     lowering is simply not suppressed, and surfaces as TS2578
-  //     (unused) — visible and actionable, not a silent drop;
-  //   - the scope's hoist line for a bare typed forward, ONLY when that
-  //     line declares a single name (their only manifestation —
-  //     `let a!: T`). A multi-name hoist line DECLINES (`hoistLine`):
-  //     one directive would also swallow the sibling names' unrelated
-  //     errors;
-  //   - the scope-top cluster line for a type declaration, ONLY when the
-  //     rendered declaration is a single line. A multi-line body (object
-  //     alias, interface) DECLINES (`typeDeclLine`): its errors land
-  //     on inner lines the directive cannot govern;
-  //   - the overload row for def-sig signatures (always one line).
-
-  // One directive line: `//` + the comment's own bytes past the `#`
-  // (description preserved verbatim), the newline, and the pad that
-  // keeps the surrounding indentation intact (`padFirst` places the
-  // pad before the directive where the caller has not emitted it yet
-  // — class member rows own their pads) — all one TS-only region, so
-  // stripping deletes the whole line. The mapping row rides the
-  // caller-span mark: the comment's real trivia span against the
-  // emitted `// …` bytes — cover by the builder's comparison (`#`
-  // versus `//` never matches verbatim), on the governed statement's
-  // node under the 'tsDirective' role (the runtime-injection
-  // precedent for rows whose role has no RoleStore entry).
-  directiveLine(d, pad, padFirst = false) {
-    this.b.tsOnly(() => {
-      if (padFirst) this.b.emit(pad);
-      this.b.markSpan(d.nodeId, 'tsDirective', d.t.start, d.t.end, () => {
-        this.b.emit('//' + d.t.text.slice(1));
-      });
-      this.b.emit(padFirst ? '\n' : '\n' + pad);
-    });
-  }
-
-  // Directive placement around one statement-position emission
-  // (statements, implicit returns, class member rows): the directives
-  // governing the statement always emit above its HEAD line, however
-  // many lines the statement emits. An arrow or function assigned to a
-  // typed binding reports its error on that head line, which the
-  // directive governs precisely; declining a multi-line statement would
-  // delete the author's escape hatch on that dominant case. A directive
-  // whose error lands on an INNER line doesn't suppress it and
-  // surfaces as TS2578 — visible and actionable, never a silent drop.
-  tsWithDirectives(node, pad, fn, padFirst = false) {
-    const attached = this.takeTsDirectives(node);
-    if (attached !== undefined) for (const d of attached) this.directiveLine(d, pad, padFirst);
-    fn();
-  }
-
-  // A scope's hoist line is the only manifestation of its bare typed
-  // forwards (`let a!: T`), so it takes their directives. Each remembers
-  // its forward: when the forward's annotation re-homes inline at a
-  // declaring write, applyDeclareInPlace moves the directive there.
-  hoistDirectives(forwards) {
-    const out = [];
-    for (const f of forwards) {
-      for (const d of this.takeTsDirectives(f) ?? []) { d.forwardOwner = f; out.push(d); }
-    }
-    return out;
-  }
-
-  // The def's recorded overload signatures (TS face): each prints as a
-  // bodiless TS overload row immediately above the implementation —
-  // name/params/returnType marked from the def-sig's own roles. An
-  // exported implementation prints them ahead of its own `export`,
-  // each row exported too: TypeScript refuses overloads that are not
-  // all exported or all local (TS2383).
-  tsOverloadSigs(node, ind, exported = false) {
-    const sigs = this.pendingSigs.get(node);
-    if (!sigs) return;
-    this.pendingSigs.delete(node);
-    for (const sig of sigs) {
-      // The overload row reads the SAME optionalMarker role the face's
-      // main param path and dts.js read, so the editor and the shipped
-      // types agree on an optional parameter.
-      const params = this.renderedType(sig, () => renderParams(sig[3], optionalReader(this.stores)));
-      // A directive above the signature follows it to its overload
-      // row — the line its diagnostics land on.
-      for (const d of this.takeTsDirectives(sig) ?? []) this.directiveLine(d, '  '.repeat(ind));
-      this.b.tsOnly(() => {
-        this.mark(sig, '$self', () => {
-          if (exported) this.b.emit('export ');
-          this.b.emit('function ');
-          this.mark(sig, 'name', () => this.b.emit(wordOf(sig[2])));
-          const tp = this.annotationText(sig, 'typeParams');
-          if (tp !== null) this.mark(sig, 'typeParams', () => this.emitTypeText(sig, 'typeParams', tp));
-          this.mark(sig, 'params', () => this.b.emit(params));
-          this.mark(sig, 'returnType', () => this.emitTypeText(sig, 'returnType', `: ${tidyType(wordOf(sig[4]))}`));
-          this.b.emit(';');
-        });
-        this.b.emit('\n' + '  '.repeat(ind));
-      });
-    }
-  }
-
-  // The schema behavior object, after its binding statement (the
-  // companion placement): a TS-only line whose properties re-carry the
-  // descriptor's compiled callable bodies, so the companion's
-  // `ReturnType<typeof …>` members resolve to what each body returns.
-  schemaBehavior(schemaNode) {
-    const story = this.schemaStories?.get(schemaNode) ?? null;
-    const fns = this.schemaFns.get(schemaNode);
-    if (story === null || fns === undefined) return;
-    const text = behaviorObjectText(schemaNode[2][2], story.decl.name, fns, story.thisTypes);
-    if (text === null) return;
-    this.schemaBehaviorPending.delete(schemaNode);
-    // The behavior const's name is face-only but not invisible: a user
-    // binding of the same spelling in the scope the const lands in — or,
-    // for a function-local schema, in any scope the const would shadow
-    // — redeclares or captures it in the TS face (TS2451 blamed on the
-    // schema head) while the JS runs fine — the worst kind of
-    // divergence. Rejected loudly here, the `__schema`-shadow
-    // precedent; every minted TYPE name is already guarded the same
-    // way (buildSchemaTypeStory).
-    const bound = story.scope
-      ? this.scopes.some((s) => s.has(story.behaviorName))
-      : this.scopes[0]?.has(story.behaviorName);
-    if (bound || this.moduleBound?.has(story.behaviorName)) {
-      throw this.positionedError(schemaNode,
-        `emitter: ${story.scope ? 'an enclosing scope' : 'the module'} binds '${story.behaviorName}', the face-only name this schema's ` +
-        'callable types read through — rename the binding');
-    }
-    const id = this.stores.idOf(schemaNode);
-    this.b.tsOnly(() => this.b.echo(() => {
-      this.b.emit('\n' + '  '.repeat(this.ind));
-      if (id !== null) this.b.mark(id, '$self', () => { const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name); this.emitNamedCopies(text, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
-      else this.b.emit(text);
-    }));
-  }
-
-  // The modifier's one generated manifestation: `private` on the TS
-  // face, exact on its own bytes. The JS twin carries nothing — the
-  // modifier erases exactly as an annotation does.
-  // A lowering-owned method (no node) is private outright.
-  tsPrivate(node = null) {
-    if (node === null) return this.tsEmit('private ');
-    if (!this.isPrivateMember(node)) return;
-    this.b.tsOnly(() => {
-      this.mark(node, 'visibility', () => this.b.emit('private'));
-      this.b.emit(' ');
-    });
-  }
-
-  // The names the runtime PROVIDES to a component — `@stash`, `@router` —
-  // are read like members but declared by no one in the file; the read's
-  // own bytes take a head naming the provision (RULINGS.md, Components),
-  // the way `(prop)` and `(rest)` name theirs. A provided name is always
-  // the root of a chain (`@stash.cart`, `@router.onNavigate(fn)`), so
-  // the chain that reads it notes the kind once, at the name's own span.
-  // The descent follows the chain driver's head slots, so a call whose
-  // callee reads the name reaches the root the way the driver does.
-  tsNoteProvidedRead(node) {
-    if (!(this.cframes?.length > 0)) return;
-    let root = node;
-    while (isNode(root)) {
-      const slot = Emitter.chainHeadSlot(root);
-      if (slot === null || !isStruct(root[slot])) break;
-      root = root[slot];
-    }
-    if (!isNode(root) || root[0] !== '.' || wordOf(root[2]) !== 'this') return;
-    const name = wordOf(root[3]);
-    if ((name !== 'stash' && name !== 'router') || this.shadowsProvision(name)) return;
-    const hit = this.tsLeafSpansIn(root, name)[0];
-    if (hit !== undefined && !this.kinds.some((k) => k.start === hit[0] && k.label === name)) {
-      this.kinds.push({ start: hit[0], end: hit[1], label: name, name, optional: false });
-    }
-  }
-
-  // Registers a call's checked-ask argument for callArg's wrap.
-  tsRegisterCheckedArgs(n) {
-    const sourceKey = this.sourceKeyArgOf(n);
-    if (sourceKey !== null) {
-      (this._sourceKeyArgs ??= new Set()).add(sourceKey);
-      this.needs.add('sourceKey');
-    }
-    const routerArg = this.routerArgOf(n);
-    if (routerArg !== null) {
-      (this._routerArgs ??= new Map()).set(routerArg.arg, routerArg.wrap);
-      if (routerArg.wrap) this.needs.add('route');
-    }
-  }
-
-  // The checked spellings of a stash-handle ask: a call whose callee
-  // chain is EXACTLY `this.stash.source` (`@stash.source(...)`) or the
-  // barrel accessor's `currentStash().source` / `currentStash()?.source`,
-  // and whose first argument is a plain quoted string literal. A bound
-  // alias (`d = @stash; d.source(...)`) or a computed key stays on
-  // the package's permissive overload — the same syntactic-gate
-  // doctrine as the href wrap. A component declaring its OWN `stash`
-  // member shadows the ambient stash (the ambience splice skips the
-  // name too), so its `.source(...)` calls are not stash asks and stay
-  // unwrapped.
-  sourceKeyArgOf(node) {
-    if (this.appStashSpec === null || !isCall(node)) return null;
-    const arg = node[3];
-    if (!isQuotedLiteral(arg)) return null;
-    const callee = node[2];
-    if (!isNode(callee) || callee.length !== 4 || wordOf(callee[3]) !== 'source') return null;
-    const recv = callee[2];
-    if (callee[0] === '.' && thisField(recv) === 'stash') return this.shadowsProvision('stash') ? null : arg;
-    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(recv, this.appAccessors.stash)) return arg;
-    return null;
-  }
-
-  // The stash module's top-level keys, read off the binding's object
-  // literal (a single-argument call around one — `createStash {…}` —
-  // reads through). Plain, quoted, and shorthand keys are named; a
-  // computed key or a spread makes the set INCOMPLETE — the names found
-  // are still real, but a miss cannot list them as the whole stash.
-  // Null when the binding's value is not an object literal at all.
-  static stashKeysOf(sexpr, local) {
-    let value = null;
-    for (let i = 2; i < sexpr.length; i++) {
-      const decl = isNode(sexpr[i]) && sexpr[i][0] === 'export' ? sexpr[i][2] : sexpr[i];
-      if (isNode(decl) && decl[0] === '=' && decl[1].void !== true && wordOf(decl[2]) === local) { value = decl[3]; break; }
-    }
-    if (isPlainCall(value) && value.length === 4 && wordOf(value[2]) !== undefined && isNode(value[3]) && value[3][0] === 'object') value = value[3];
-    if (!isNode(value) || value[0] !== 'object') return null;
-    const keys = [];
-    let complete = true;
-    for (let i = 2; i < value.length; i++) {
-      const entry = value[i];
-      const key = entry[0] === ':' && entry[1].void !== true ? wordOf(entry[2]) : undefined;
-      if (key === undefined) { complete = false; continue; }
-      keys.push(/^["']/.test(key) ? key.slice(1, -1) : key);
-    }
-    return { keys, complete };
-  }
-
-  // The router surface's twin: a call whose callee chain is EXACTLY
-  // `this.router.push` / `this.router.replace`, or the barrel
-  // accessor's `currentRouter().push` / `currentRouter()?.push` (and
-  // `replace`), with a quoted string literal first argument. The
-  // argument span joins routeWrapSpans so completions know the slot.
-  // On the ambient router nothing is emitted (its const conditional
-  // checks the literal); on the accessor `wrap` asks callArg for the
-  // `__ripRoute` wrap. A component declaring its own `router` member
-  // shadows the ambient router; its calls stay unrecorded, as does
-  // every non-router `.push`.
-  routerArgOf(node) {
-    if (this.routesUnion === null || !isCall(node)) return null;
-    const arg = node[3];
-    if (!isQuotedLiteral(arg)) return null;
-    const callee = node[2];
-    if (!isNode(callee) || callee.length !== 4) return null;
-    const method = wordOf(callee[3]);
-    if (method !== 'push' && method !== 'replace') return null;
-    const recv = callee[2];
-    if (callee[0] === '.' && thisField(recv) === 'router') return this.shadowsProvision('router') ? null : { arg, wrap: false };
-    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(recv, this.appAccessors.router)) return { arg, wrap: true };
-    return null;
-  }
-
-  // A member's `property` role row when it carries a source span.
-  propertyRow(n) {
-    const row = this.roleRow(n, 'property');
-    return row && typeof row.sourceStart === 'number' ? row : null;
-  }
-
-  // The innermost component declares its own `name` member, which
-  // shadows the provision the runtime would otherwise answer it with.
-  shadowsProvision(name) {
-    return this.cframes.length > 0 && this.cframes[this.cframes.length - 1].members.has(name);
-  }
-
-  // A zero-argument call of an accessor's local binding, reached
-  // through no inner scope that rebinds the name (a parameter of the
-  // same name is a different binding).
-  isAccessorCall(x, local) {
-    if (local === null || !isPlainCall(x) || x.length !== 3 || wordOf(x[2]) !== local) return false;
-    return !this.scopes.slice(1).some((sc) => sc.has(local));
-  }
-
-  // A leaf's span where its word maps: the TS face, outside an echo.
-  tsMappedLeafSpan(x, text, within = null) {
-    return this.b.suppressClaims ? null : this.leafSpan(x, text, within);
-  }
-
-  leafSpan(x, text, within) {
-    if (typeof x === 'string') return this.keywordSpan(text, within);
-    const id = this.stores.idOf(x);
-    if (id === null) return null;
-    const n = this.stores.node(id);
-    let start = n.sourceStart;
-    const end = n.sourceEnd;
-    const src = this.b.source;
-    if (end - start !== text.length && src !== null) {
-      const spelled = src.slice(start, end);
-      if (spelled.endsWith(text) && !IDENT_PART.test(spelled[spelled.length - text.length - 1] ?? '')) start = end - text.length;
-    }
-    return [start, end];
-  }
-
-  // A keyword slot (`import` of `import.meta`, `default` of a specifier)
-  // is a raw string with no row of its own. Its token opens or closes the
-  // span of the node that holds it (`within`) or of the innermost frame:
-  // arithmetic on a recorded span, verified against the source at an
-  // identifier boundary, or no span at all.
-  keywordSpan(text, within) {
-    const src = this.b.source;
-    if (src === null) return null;
-    const at = (start, end) => {
-      if (end - start < text.length) return null;
-      if (src.startsWith(text, start) && !IDENT_PART.test(src[start + text.length] ?? '')) return [start, start + text.length];
-      if (src.startsWith(text, end - text.length) && !IDENT_PART.test(src[end - text.length - 1] ?? '')) return [end - text.length, end];
-      return null;
-    };
-    const id = within !== null ? this.rowIdOf(within) : null;
-    const own = id !== null ? this.stores.selfSpan(id) : null;
-    const hit = own !== null ? at(own[0], own[1]) : null;
-    if (hit !== null) return hit;
-    const f = this.b.currentMark;
-    return f === null ? null : at(f.sourceStart, f.sourceEnd);
-  }
-
-  // Emit a name, recording the token-correction channels it belongs to.
-  // Both are the same question asked of one emission — which SPANS does
-  // the editor have to repaint, because the face's own classification
-  // describes the lowering rather than the binding — so they share the
-  // funnel every identifier already passes through, and the scope walks
-  // decide, never the spelling.
-  tsNoteNameSpan(value) {
-    if (this.declaringName || typeof value !== 'string' || !isIdentifierName(value)) {
-      this.b.emit(value);
-      return;
-    }
-    const start = this.b.offset;
-    this.b.emit(value);
-    if (this.isReactiveName(value) && !this.isComputedName(value)) { this.mutables.push([start, this.b.offset]); return; }
-    if (this.isClassName(value)) { this.classDecls.push([start, this.b.offset]); return; }
-    if (this.isRenderLoopName(value)) {
-      this.loopVars.push([start, this.b.offset]);
-      this.noteLoopVarRead(value);
-      return;
-    }
-    const imported = this.importSpecOf(value);
-    if (imported !== null) {
-      this.importedRefs.push([start, this.b.offset, imported.importedName, imported.specifier]);
-      return;
-    }
-    const injected = this.injected.get(value);
-    if (injected !== undefined && !this.inScope(value) && !this.schemaBodyBound?.has(value)) {
-      this.runtimeRefs.push([start, this.b.offset, value, injected, this.runtimeNameTyped(injected, value)]);
-    }
-  }
-
-  // Record a node's own HEAD keyword as consumed vocabulary. A keyword the
-  // grammar folds into the rule head (`offer`, `accept`) is never a leaf, so
-  // the leaf search above cannot see it — but the node's span opens on it, so its bytes are
-  // arithmetic on a recorded span rather than a search. Verified before
-  // recording: if the span ever stops opening on the word, this records
-  // nothing rather than the wrong thing, the same place-or-decline rule
-  // `tsWordSpanIn` follows.
-  tsNoteHeadKeyword(kind, word, node) {
-    const id = this.rowIdOf(node);
-    const span = id !== null ? this.stores.selfSpan(id) : null;
-    if (span === null || this.b.source === null) return;
-    const end = span[0] + word.length;
-    if (end > span[1] || this.b.source.slice(span[0], end) !== word) return;
-    this.vocabulary.push({ kind, start: span[0], end });
-  }
-
-  // The source spans of the leaves under `x` that spell `word`, in source
-  // order, each narrowed as emitLeaf narrows it. A schema's code is its
-  // own program and is not entered. Word spans serve the editor, so only
-  // the TS face reads them.
-  tsLeafSpansIn(x, word, lo = 0, hi = Infinity) {
-    const out = [];
-    const walk = (n) => {
-      if (wordOf(n) === word && isNode(n)) {
-        const span = this.leafSpan(n, word, null);
-        if (span !== null && span[0] >= lo && span[1] <= hi) out.push(span);
-        return;
+  // The tag a render node's HEAD names, or null — every head spelling
+  // the render walk dispatches on, resolved through templateClasses
+  // so the two never disagree: a bare string (`input`, `input#one`), a
+  // dot chain (`input.field`, `.cls`), a call whose head is either, and
+  // the dynamic-class call (`tag.(…)` — `__clsx` as the chain's last
+  // member, or a `__clsx`-headed call standing as the head). The tag is
+  // the spelling's, unchecked against the vocabulary.
+  static templateHeadTag(x) {
+    if (!isStruct(x) || !isNode(x)) return null;
+    if (isCall(x)) {
+      const callee = x[2];
+      const word = wordOf(callee);
+      if (word !== undefined) return word.length > 0 ? word.split('#')[0] || 'div' : null;
+      if (!isStruct(callee)) return null;
+      const tagExpr = clsxTagExpr(callee);
+      if (tagExpr !== null) {
+        const tagWord = wordOf(tagExpr);
+        if (tagWord !== undefined) return tagWord.split('#')[0] || 'div';
+        return templateClasses(tagExpr).tag;
       }
-      const start = childStart(n);
-      if (start < 0) return;
-      for (let i = start; i < n.length; i++) walk(n[i]);
-    };
-    walk(x);
-    return out.sort((a, b) => a[0] - b[0]);
+      return templateClasses(callee).tag;
+    }
+    const head = x[0];
+    if (head === '.') return templateClasses(x).tag;
+    return head.length > 0 ? head.split('#')[0] || 'div' : null;
   }
 
-  // The one leaf under `container` that spells `word`; null when there is
-  // none or more than one.
-  tsWordSpanIn(word, container) {
-    if (!isStruct(container)) return null;
-    const hits = this.tsLeafSpansIn(container, word);
-    return hits.length === 1 ? hits[0] : null;
+  // A member's minted word. The PROP test is the `@` sigil, not the operator:
+  // `@shades?: T := []` is a prop carrying a default, and reading its `:=`
+  // would call it a state. Only the two kinds a parent can supply answer
+  // `prop` — a public computed is still derived, so it stays a computed.
+  // A `plain` member is a plain property and mints nothing.
+  static memberLabel(m) {
+    if (m.isPublic && (m.kind === 'prop' || m.kind === 'state')) return 'prop';
+    return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
   }
 
-  // A PROPERTY-road key's generated span joins the attrNames drop
-  // channel: the face position is a real property access now, so tsgo
-  // mints a `property` semantic token there — and the author wrote an
-  // ATTRIBUTE, which must keep its TextMate color. The editor drops
-  // the token on exactly these spans (the child-prop key precedent).
-  tsPropertyRoadKey(fn) {
-    const start = this.b.offset;
-    fn();
-    this.attrNames.push([start, this.b.offset]);
-  }
-
-  // Directives inside RENDER bodies: a `# @ts-expect-error` above a
-  // template line attaches to the render statement node like any
-  // other; its generated manifestations are the node's replay lines,
-  // so the directive emits above the FIRST line replayed for that
-  // node (create or setup effect — whichever comes first consumes it). The always-place doctrine applies: an
-  // error landing on a later line of the same lowering stays visible
-  // as TS2578 rather than silently dropping the author's marker.
-  tsRenderDirectives(node, pad) {
-    if (node == null) return;
-    const attached = this.takeTsDirectives(node);
-    if (attached === undefined) return;
-    for (const d of attached) this.directiveLine(d, pad, true);
-  }
-
-  // A container passed under a branch that tested its member (`if found`
-  // … `Child item: found`) wraps, on the face only, in `__ripNarrowed(…)`,
-  // a cell with the null dropped from its value: the branch's swap
-  // disposes the child, and the child's bindings with it, before any of
-  // them re-run against the value that dismissed the block — the same
-  // owner-ordered invariant `__ripNarrow` rides
-  // (test/ui/branch-order.test.js). Nothing narrows a chain's container
-  // (`if session.user` tests a value, not a container), so only the bare
-  // spellings qualify.
-  tsNarrowedContainer(name, emitRef) {
-    return () => {
-      // Read at emission, like tsNarrowGuard: the record open then is the
-      // block whose branches were tested.
-      const narrowed = this.activeNarrowed().some(({ node }) => wordOf(node) === name || thisField(node) === name);
-      if (!narrowed) return emitRef();
-      this.needs.add('narrowed');
-      this.b.tsOnly(() => this.b.emit('__ripNarrowed('));
-      const span = emitRef();
-      this.b.tsOnly(() => this.b.emit(')'));
-      if (span != null) this.narrowedDecls.push({ start: span[0], end: span[1] });
-    };
-  }
-
-  // A pair's diagnostics record (TS face only): its key's and its whole
-  // extent's source spans, and the generated relation sites its road
-  // fills in as they emit (WHERE A PAIR'S DIAGNOSTIC LANDS, in
-  // renderAttributes). Null when the pair has no row or no key text.
-  tsPairRelationRecord(pair) {
-    const pid = this.rowIdOf(pair);
-    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
-    const src = this.b.source;
-    if (extent === null || src === null) return null;
-    let ke = extent[0];
-    while (ke < extent[1] && !/[\s:]/.test(src[ke])) ke++;
-    if (ke === extent[0]) return null;
-    const rec = { key: [extent[0], ke], pair: [extent[0], extent[1]], sites: [] };
-    this.renderPairs.push(rec);
-    return rec;
-  }
-
-  // The cast a listener's handler takes on the face: a function literal
-  // with no params (the implicit-`it` rule may still hand it one) or one
-  // BARE param takes `literalType`; any other literal none (arity
-  // forgiveness, or the author's own annotation, governs); a non-literal
-  // handler the event's function type.
-  tsHandlerCastType(value, known, literalType = known) {
-    if (!isFunc(value)) return known;
-    const params = value[2];
-    return params.length === 0 || (params.length === 1 && wordOf(params[0]) !== undefined) ? literalType : null;
-  }
-
-  // A SYNTACTICALLY `/`-leading string value — a quoted literal, or an
-  // interpolated template whose leading chunk is `/`-leading text.
-  // These alone wrap in `__ripRoute(...)` for route checking; anything
-  // dynamic (a binding, a computed expression, a template opening on an
-  // interpolation) must pass unchecked BY CONSTRUCTION — never wrapped,
-  // so no inference can tighten it. External URLs (`https:`, `mailto:`,
-  // `#frag`) fail the leading-`/` test and pass the same way.
-  isRouteLiteralValue(value) {
-    const leads = (s) => s !== undefined && /^["'`]\//.test(s);
-    return leads(wordOf(value)) || (isNode(value) && value[0] === 'str' && leads(wordOf(value[2])));
-  }
+  // ── render: narrowing, face-only members ───────────────────────────
 
   // The claims the CURRENT record may assert: a claim whose chain root
   // this record spells differently — a member shadowed by a loop
@@ -2326,18 +3567,6 @@ export class TsEmitter extends Emitter {
 
   hasNarrow() {
     return this.activeNarrowed().length > 0;
-  }
-
-  // The bare members among the active chains — the names whose reads
-  // and container passes record in narrowedDecls.
-  tsNarrowedReadNames() {
-    const names = new Set();
-    for (const { node, roots } of this.activeNarrowed()) {
-      const word = wordOf(node);
-      if (word !== undefined && roots[0].owner === null) names.add(word);
-      else if (thisField(node) !== null) names.add(thisField(node));
-    }
-    return names;
   }
 
   // The TS-only narrowing a block's function bodies open with — its
@@ -2382,864 +3611,18 @@ export class TsEmitter extends Emitter {
     return true;
   }
 
-  // The forms beyond the two spellings: `line`, a statement guard on its
-  // own line at `pad`; `thunk`, a function body opened as `{ <guard>
-  // return `; `inline`, a statement guard after a space.
-  tsNarrowGuard(form = 'statement', pad = '') {
-    if (form === 'line') {
-      if (!this.hasNarrow()) return false;
-      this.b.tsOnly(() => { this.b.emit(pad); this.narrowGuard('statement', false); this.b.emit('\n'); });
-      return true;
-    }
-    if (form === 'thunk') {
-      if (!this.hasNarrow()) return false;
-      this.tsEmit('{ ');
-      this.narrowGuard('statement', true);
-      this.tsEmit('return ');
-      return true;
-    }
-    if (form === 'inline') {
-      this.tsEmit(' ');
-      return this.narrowGuard('statement', false);
-    }
-    return this.narrowGuard(form, true);
-  }
+  // ── render: elements and attributes, face-only members ─────────────
 
-  tsNarrowGuardClose(opened, form = 'expression') {
-    if (opened) this.tsEmit(form === 'thunk' ? '; }' : ')'.repeat(this.activeNarrowed().length));
-  }
-
-  // ["cast", {}, value, type] / ["satisfies", {}, value, type] — the postfix
-  // `expr as Type` cast and the `expr satisfies Type` check. JS mode
-  // ERASES either: the value alone emits, transparently (grouping reads
-  // through to the value's tier), and the annotation role's cover row
-  // spans the emitted value — the type's only generated manifestation;
-  // $self is a cover over the same extent (the emitted slice never
-  // equals the source, which still spells `as T`).
-  //
-  // The TS face spells the operator: `(value as T)` /
-  // `(value satisfies T)`, every added byte TS-only, so the editor sees
-  // the assertion or the check, and stripping restores the bare value.
-  // The parens are structural, not cosmetic — TS puts both operators at relational
-  // precedence, so a bare spelling rebinds in exactly the positions
-  // where JS-mode grouping (which reads THROUGH the node) adds nothing:
-  // member/call heads (`x.foo` must face as `(x as T).foo`) and type
-  // texts ending in a bare name before `<` (`a as T < b` would parse
-  // `T<b>` as type arguments). A non-primary value takes its own
-  // TS-only parens — both operators bind tighter than logical/ternary/
-  // assignment forms whose JS-mode bytes emit bare here (`(a && b) as
-  // T`, never `a && b as T`, which TS reads as `a && (b as T)`).
-  tsPostfixType(node) {
-    const spelled = this.postfixTypeSpelling(node);
-    this.mark(node, '$self', () => {
-      this.b.tsOnly(() => this.b.emit('('));
-      const wrapValue = Emitter.jsTier(node[2]) !== 'primary';
-      if (wrapValue) this.b.tsOnly(() => this.b.emit('('));
-      this.mark(node, 'value', () => this.expr(node[2]));
-      if (wrapValue) this.b.tsOnly(() => this.b.emit(')'));
-      this.b.tsOnly(() => {
-        this.b.emit(' ');
-        this.mark(node, 'annotation', () => this.emitTypeText(node, 'annotation', spelled));
-      });
-      this.b.tsOnly(() => this.b.emit(')'));
-    });
-  }
-
-  // The head's grammar words own no recorded positions, so their bytes
-  // would fall to the class expression's cover row — a hover there
-  // describes (and highlights) the WHOLE lowered class. The words the
-  // grammar spends join the silence channel and decline; the extends
-  // TAG is a real element reference and serves the intrinsics tag row
-  // (RULINGS.md, the element-tag row). A component host's name is a
-  // real reference on the face (the class declares `typeof <Host>`
-  // under it), so its span comes back for the mark that makes
-  // definition and hover answer there. Byte arithmetic on the node's
-  // own span, verified before recording — a head that stops opening on
-  // `component` records nothing.
-  tsComponentHeadSpans(node, extendsTag, extendsComponent) {
-    const id = this.stores.idOf(node) ?? null;
-    const span = id !== null ? this.stores.selfSpan(id) : null;
-    const src = this.b.source;
-    if (span === null || src === null || !src.startsWith('component', span[0])) return NO_HOST;
-    this.silences.push([span[0], span[0] + 'component'.length]);
-    const extendsHost = extendsTag ?? extendsComponent;
-    if (extendsHost === null) return NO_HOST;
-    const head = /^component(\s+)extends(\s+)/.exec(src.slice(span[0], span[1]));
-    if (head === null || !src.startsWith(extendsHost, span[0] + head[0].length)) return NO_HOST;
-    const exStart = span[0] + 'component'.length + head[1].length;
-    this.silences.push([exStart, exStart + 'extends'.length]);
-    const tagStart = span[0] + head[0].length;
-    if (extendsTag !== null) {
-      this.intrinsics.push({ start: tagStart, end: tagStart + extendsTag.length, kind: 'tag', tag: extendsTag, svg: false });
-      return NO_HOST;
-    }
-    return { hostSpan: [tagStart, tagStart + extendsComponent.length], hostNodeId: id };
-  }
-
-  // A binding statement's companions, after the statement: a component
-  // binding's companion interface, a schema binding's behavior object.
-  tsStatementTail(node) {
-    if (!(isNode(node) && node[0] === '=' && node.length === 4 && node[1].void !== true)) return;
-    const name = wordOf(node[2]);
-    if (name !== undefined && this.componentInfo.has(node[3])) {
-      this.componentCompanion(node[3], name, false, this.annotationText(node, 'typeParams'));
-    }
-    this.schemaBehavior(node[3]);
-  }
-
-  // A tail schema declaration (`return S = __schema(…)`) takes its
-  // behavior object after the return, as the statement form takes it
-  // after the statement: a type query (`typeof`) reads a declaration
-  // below it whether or not control reaches it.
-  tsReturnTail(stmt) {
-    if (isNode(stmt) && stmt[0] === '=' && stmt.length === 4 && stmt[1].void !== true) this.schemaBehavior(stmt[3]);
-  }
-
-  // An exported binding's companions: the component companion
-  // interface, and the schema behavior object, which rides the EXPORT
-  // binding as it rides the plain one — the alias lines name it either
-  // way.
-  tsExportTail(value, name, spec) {
-    if (this.componentInfo.has(value)) this.componentCompanion(value, name, true, this.annotationText(spec, 'typeParams'));
-    this.schemaBehavior(value);
-  }
-
-  // A generic def's TYPE_PARAMS side-band role, re-emitted after its
-  // name (`function wrap<T extends string>(…)`).
-  tsTypeParams(node) {
-    const tp = this.annotationText(node, 'typeParams');
-    if (tp !== null) this.b.tsOnly(() => this.mark(node, 'typeParams', () => this.emitTypeText(node, 'typeParams', tp)));
-  }
-
-  // The binding's type parameters on the lowered class expression.
-  tsComponentTypeParams() {
-    if (!this._componentTypeParams) return;
-    const { text, owner } = this._componentTypeParams;
-    this.b.tsOnly(() => this.mark(owner, 'typeParams', () =>
-      this.emitTypeText(owner, 'typeParams', text)));
-  }
-
-  // The validators this module registers where the checker can type
-  // them: a top-level call of `registerValidator` imported as a value
-  // from 'rip/validate', naming the validator by a literal and passing a
-  // bound function. The face declares each into `Validated`, typed by
-  // what the function answers. Any other registration runs and stays
-  // unknown to the checker, so a read of its name fails the check.
-  tsCollectValidatorRegistrations(sexpr) {
-    const locals = new Set();
-    for (let i = 2; i < sexpr.length; i++) {
-      const x = sexpr[i];
-      if (!isModuleImportNode(x) || wordOf(x[5])?.slice(1, -1) !== 'rip/validate') continue;
-      if (this.roleRow(x, 'typeOnly') !== null) continue;
-      for (const spec of Emitter.importSpecs(x)) {
-        if (!isList(spec)) continue;
-        for (const s of spec) {
-          if ((s[0] === 'as' ? wordOf(s[2]) : wordOf(s)) === 'registerValidator') locals.add(Emitter.specifierLocal(s));
-        }
-      }
-    }
-    if (locals.size === 0) return;
-    for (let i = 2; i < sexpr.length; i++) {
-      const x = sexpr[i];
-      if (!isPlainCall(x) || !locals.has(wordOf(x[2])) || x.length < 5) continue;
-      const [, , , nameArg, fn] = x;
-      const nameWord = wordOf(nameArg);
-      const name = isSymbol(nameArg) ? nameArg[2]
-        : nameWord !== undefined && /^"\w+"$/.test(nameWord) ? nameWord.slice(1, -1) : null;
-      const fnWord = wordOf(fn);
-      if (name !== null && fnWord !== undefined && isIdentifierName(fnWord)) this.validatorRegistrations.push([name, fnWord]);
-    }
-  }
-
-  // A scope's hoist entries gain their annotations and the directives
-  // of their bare typed forwards.
-  tsHoistEntries(entries, facts, node) {
-    entries.annotations = new Map();
-    for (const [name, owner] of facts.annotations) entries.annotations.set(name, node(owner));
-    entries.directives = this.hoistDirectives(facts.forwards);
-  }
-
-  // A bodiless def-sig, queued for its implementation's emission.
-  tsQueueOverloadSig(impl, sig) {
-    const sigs = this.pendingSigs.get(impl) ?? [];
-    if (!sigs.includes(sig)) {
-      sigs.push(sig);
-      this.pendingSigs.set(impl, sigs);
-    }
-  }
-
-  // A slotless branch's type declarations, queued for the enclosing
-  // statement list's flush.
-  tsQueueTypeDecls(stmts) {
-    for (const s of stmts) {
-      if (isNode(s) && s[0] === 'type-decl') this.pendingTypeDecls.push(s);
-    }
-  }
-
-  // An annotated prototype member's interface augmentation. The member
-  // name inside it marks the `::` declaration's own bytes, so a
-  // definition from a use lands on `String::titleCase` rather than
-  // dropping.
-  tsAugment(node, id, proto, head, tail) {
-    const decl = id !== null ? this.tsLeafSpansIn(node, proto.member)[0] : undefined;
-    this.b.tsOnly(() => this.mark(node, 'annotation', () => {
-      this.b.emit(head);
-      if (decl !== undefined) this.b.markSpan(id, 'identifier', decl[0], decl[1], () => this.b.emit(proto.member));
-      else this.b.emit(proto.member);
-      this.emitTypeText(node, 'annotation', tail);
-    }));
-  }
-
-  // A member initializer's name span and its lowered left-hand side,
-  // recorded (memberInitSites).
-  tsMemberInitSite(stmt, role, lhsStart) {
-    const row = this.roleRow(stmt, role);
-    if (row && typeof row.sourceStart === 'number') this.memberInitSites.push({ key: [row.sourceStart, row.sourceEnd], site: [lhsStart, this.b.offset] });
-  }
-
-  // A type-only import statement, kept whole as `import type …` in one
-  // region whose stripping reproduces the JS face's erasure.
-  tsTypeOnlyImport(node, specs, source, attrs) {
-    this.b.tsOnly(() => {
-      this.mark(node, '$self', () => {
-        this.b.emit('import ');
-        this.mark(node, 'typeOnly', () => this.b.emit('type'));
-        this.b.emit(' ');
-        // The shared clause arms serve here because typeOnlyImports
-        // keeps a type-only statement's bindings out of the elision set —
-        // emitSpecifiers prints every name plainly, no separator
-        // bookkeeping fires.
-        this.emitImportClause(specs, node);
-        this.emitModuleSource(node, source);
-        this.emitImportAttributes(attrs);
-      });
-      this.b.emit(';\n');
-    });
-  }
-
-  // A type-only re-export, kept whole as `export type { … } from …`.
-  tsTypeOnlyExport(node) {
-    this.b.tsOnly(() => {
-      this.mark(node, '$self', () => {
-        this.b.emit('export ');
-        this.mark(node, 'typeOnly', () => this.b.emit('type'));
-        const source = wordOf(node[3]);
-        this.b.emit(' { ');
-        this.emitSpecifiers(node[2], bareSpecifier(source));
-        this.b.emit(' } from ');
-        this.emitModuleSource(node, source);
-      });
-      this.b.emit(';');
-    });
-  }
-
-  tsEmit(text) {
-    this.b.tsOnly(() => this.b.emit(text));
-  }
-
-  // A pinned first write under rip.strict checks without the pin as
-  // its contextual type (pinnedWrites); the assignment still checks
-  // against the pin. The grouping parens keep an arrow value from
-  // swallowing the clause into its body.
-  tsSeverPin(node, fn) {
-    const severed = this.strict && this.pinnedWrites.has(node);
-    if (severed) this.tsEmit('(');
-    fn();
-    if (severed) this.tsEmit(') satisfies unknown');
-  }
-
-  // A declare-in-place statement carries its type INLINE (`let x: T =
-  // v`): the author's annotation when present, else the derived schema
-  // story type. Both are TS-only regions, so the stripped face stays
-  // byte-equal to the JS emission.
-  tsInlineAnnotation(node) {
-    const owner = this.inlineOwners.get(node);
-    const text = this.annotationText(node) ?? (owner !== undefined ? this.annotationText(owner) : null);
-    if (text !== null) {
-      this.emitAnnotation(owner ?? node, 'annotation', text);
-      return;
-    }
-    const story = this.schemaStories?.get(node);
-    if (story && !story.decl.exported && story.constType !== null) {
-      const bind = this.bindingNameSpan(node, 'target', story.decl.name);
-      this.b.tsOnly(() => { this.b.emit(': '); this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
-    }
-  }
-
-  // A member name's channel records: a `@stash` member under the app's
-  // stash spec, and the kind a `@member` read's declaration minted. The
-  // name is emitted raw, so it passes no word channel and the kinds
-  // channel would never otherwise see it; this site covers every member
-  // kind, where the `.value` unwrap sees only the reactive ones.
-  tsNoteMemberName(n, name, nameStart, ofThis) {
-    if (this.appStashSpec !== null && thisField(n[2]) === 'stash' && !this.shadowsProvision('stash')) {
-      this.stashMemberSpans.push([nameStart, this.b.offset]);
-    }
-    if (!ofThis) return;
-    const k = this.cframes[this.cframes.length - 1]?.memberKinds?.get(name) ?? null;
-    const row = this.propertyRow(n);
-    if (k !== null && row !== null) {
-      this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label: k.label, name, optional: k.optional });
-    }
-  }
-
-  tsNotePropertyValueRead(n) {
-    const row = this.propertyRow(n);
-    if (row !== null) this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
-  }
-
-  tsNoteValueRead(span) {
-    if (span !== null) this.memberDecls.push({ start: span[0], end: span[1] });
-  }
-
-  // A literal key argument of `@stash.source(...)` wraps in the TS-only
-  // `__ripSourceKey`, which checks it against the stash's key union —
-  // the strict overload pair the ambience must not inline (an anonymous
-  // type literal echoes its import() splices in every `@stash` hover)
-  // and the package cannot spell (Rip's structured types carry no
-  // template-literal types). A module-scope declare renders in no hover,
-  // so this is where the template lives. Dynamic keys are never
-  // registered and pass by construction.
-  //
-  // A router argument's generated span records with NO key: the
-  // mismatch stays on the literal. On the ambient `@router` the argument
-  // emits UNCHANGED — the ambience's const conditional does the
-  // checking; on an accessor call the package's `Router` types
-  // `push`/`replace` on plain `string`, so the literal wraps in the
-  // TS-only `__ripRoute` like an href.
-  tsCheckedArg(arg) {
-    if (this._sourceKeyArgs?.has(arg)) {
-      this._sourceKeyArgs.delete(arg);
-      this.tsEmit('__ripSourceKey(');
-      const valStart = this.b.offset;
-      this.expr(arg);
-      this.sourceKeySpans.push([valStart, this.b.offset]);
-      this.tsEmit(')');
-      return true;
-    }
-    const wrap = this._routerArgs?.get(arg);
-    if (wrap === undefined) return false;
-    this._routerArgs.delete(arg);
-    if (wrap) this.tsEmit('__ripRoute(');
-    const valStart = this.b.offset;
-    this.expr(arg);
-    this.routeWrapSpans.push({ key: null, value: [valStart, this.b.offset] });
-    if (wrap) this.tsEmit(')');
-    return true;
-  }
-
-  // A `:name` passed straight to a call carries its name on the face, as
-  // a quoted literal keeps its literal type there: a parameter that reads
-  // names (`ValidatorName` in rip/validate) infers from it. A symbol bound
-  // first is plain `symbol`, so a later `x = :other` still assigns.
-  tsArgument(arg) {
-    if (!(isNode(arg) && arg[0] === 'symbol' && arg.length === 3)) return this.expr(arg);
-    this.tsEmit('(');
-    this.expr(arg);
-    this.tsEmit(` as symbol & { readonly ripSymbol?: ${JSON.stringify(arg[2])} })`);
-  }
-
-  // A cast or `satisfies` prints its own group on the TS face, which is
-  // the seal a constructed spine needs.
-  tsSealsItself(ctor) {
-    return Emitter.isPostfixTypeIn(this.stores, ctor);
-  }
-
-  tsErasedImportClause(specs, node) {
-    this.b.tsOnly(() => this.emitImportClause(specs, node));
-  }
-
-  tsAnnotation(node) {
-    const text = this.annotationText(node);
-    if (text !== null) this.emitAnnotation(node, 'annotation', text);
-  }
-
-  // A field's or parameter's `?` is the side-band optionalMarker role
-  // (the grammar drops OPT_MARKER): type-level only, the JS twin is the
-  // bare name.
-  tsOptionalMarker(node) {
-    if (this.roleRow(node, 'optionalMarker') !== null) {
-      this.b.tsOnly(() => this.mark(node, 'optionalMarker', () => this.b.emit('?')));
-    }
-  }
-
-  // A bare optional (`title?`) carries an empty annotation: the `?`
-  // alone emits, and TS infers the rest.
-  tsTyped(node) {
-    this.tsOptionalMarker(node);
-    const text = this.typedText(node);
-    if (text !== '') this.emitAnnotation(node, 'annotation', text);
-  }
-
-  // JS ARITY. A bare parameter the author never annotated is optional,
-  // because in rip — as in JavaScript — calling with fewer arguments is
-  // legal and yields `undefined`, and `arguments.length` branching on it
-  // is idiomatic. Declaring it REQUIRED made the face enforce an arity rip
-  // never promised: `resolveUrl = (url, env) ->` drew TS2554 at every
-  // one-argument call it was written to accept.
-  //
-  // Nothing is lost under `rip.strict`, which is why this needs no mode:
-  // an unannotated parameter is already TS7006 there, so the omission is
-  // reported once, at the parameter, rather than again at every call.
-  // The moment the author annotates, the parameter is required and the
-  // arity check is back. An injected annotation types its param by
-  // position, so JS arity leaves that param alone — it is annotated.
-  tsParamSuffixes(list, injectedTypes, jsArity) {
-    const optional = jsArity ? this.arityOptional(list) : new Set();
-    const injected = injectedTypes === null ? [] : [].concat(injectedTypes);
-    return list.map((p, i) => {
-      if (injected[i] != null) return wordOf(p) !== undefined ? `: ${injected[i]}` : null;
-      return optional.has(i) ? '?' : null;
-    });
-  }
-
-  // TS requires parens around an ANNOTATED single param and before a
-  // return annotation (`x: T => …` does not parse); the face adds them as
-  // TS-only bytes, so stripping restores the bare-name JS spelling. A lone
-  // BARE param takes the JS-arity `?` like any other (tsParamSuffixes),
-  // which needs the parens too — `x? => …` does not parse.
-  tsLoneArrowParam(node, param, inArgs, isVoid) {
-    const jsArity = !inArgs && wordOf(param) !== undefined;
-    const parens = isTypedWrapper(param) || this.annotationText(node, 'returnType') !== null || isVoid || jsArity;
-    if (parens) this.tsEmit('(');
-    this.emitParam(param);
-    if (jsArity) this.tsEmit('?');
-    if (parens) this.tsEmit(')');
-  }
-
-  tsMembershipHelper() {
-    this.b.emit("((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : ");
-    this.tsMemberKey(() => this.b.emit('c'), () => this.b.emit('k'));
-    this.b.emit(' in c)(');
-  }
-
-  // A list or string container takes the `includes` branch, so its `in`
-  // never runs and any value may be sought; any other container's `in`
-  // is a key test, which still takes only a property key.
-  tsMemberKey(container, key) {
-    this.needs.add('memberKey');
-    this.b.tsOnly(() => { this.b.emit('__ripMemberKey<typeof '); container(); this.b.emit('>()('); });
-    key();
-    this.tsEmit(')');
-  }
-
-  // The declaration joins the imported-reference channel, marked as one:
-  // the editor colors an import line uniformly, and a read by kind.
-  tsNoteImportDecl(start, imported, specifier) {
-    if (specifier !== null) this.importedRefs.push([start, this.b.offset, imported, specifier, 'declaration']);
-  }
-
-  // A type-only name stays in the face, inside a region so stripping
-  // reproduces the JS byte for byte.
-  tsTypeOnlySpecifier(one, lead, trail) {
-    this.b.tsOnly(() => {
-      if (lead) this.b.emit(', ');
-      one();
-      if (trail) this.b.emit(', ');
-    });
-  }
-
-  tsDirectiveLines(directives, pad, padFirst = false) {
-    for (const d of directives ?? []) this.directiveLine(d, pad, padFirst);
-  }
-
-  // A hoisted target's annotated owner marks its name (hoistName), its
-  // class binding records its generated span, and its type follows.
-  tsHoistName(entries, name, node, role) {
-    if (role !== 'target') return this.hoistName(name, node, role, null);
-    const owner = entries.annotations?.get(name) ?? null;
-    const nameStart = this.b.offset;
-    this.hoistName(name, node, role, owner);
-    if (entries.classBindings?.has(name)) this.classDecls.push([nameStart, this.b.offset]);
-    this.hoistType(entries, name, node, role, owner);
-  }
-  // `for k, v in xs` and `for x in xs by n` INDEX their iterable: the
-  // header reads its `.length` and the body reads its `[i]`, and
-  // JavaScript admits both on anything. A record admits them too — its
-  // index signature types `.length` as a number — so `for k, v in record`
-  // checks clean and runs zero times. The TS face wraps every read of the
-  // iterable these headers make in `__ripIndexed(…)`, whose parameter
-  // refuses a type that is neither iterable nor array-like (the declare
-  // at the emit tail) and whose result is the argument's own type, so a
-  // loop that passes types exactly as before. The refusal is one TS2345
-  // per read; the first read's record carries the report and the others
-  // drop (mapTsDiagnostic), so a loop reports once, on its head, in the
-  // loop's own words. TS-only: the JS bytes are untouched. A scratch
-  // capture (capturedExprText) re-emits bytes the real pass already
-  // wrapped and reported, with no source to word a record from, so it
-  // reads plain. Returns the emitter for one read of the iterable, or null where no
-  // source span words a record.
-  tsIndexedReader(node, vars, iter) {
-    const id = this.b.source !== null ? this.stores.idOf(node) : null;
-    const self = id !== null ? this.stores.selfSpan(id) : null;
-    if (self === null) return null;
-    const roleSpan = (role) => {
-      const r = this.stores.role(id, role);
-      return r?.sourceStart != null ? [r.sourceStart, r.sourceEnd] : null;
-    };
-    const squash = (s) => s.replace(/\s+/g, ' ').trim();
-    const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-    const plainVars = vars.length === 2 && vars.every((v) => wordOf(v) !== undefined);
-    let head, iterText, names;
-    if (roleSpan('iterable') !== null) {
-      const tail = roleSpan('step') ?? roleSpan('iterable');
-      head = [self[0], tail[1]];
-      const iterSpan = roleSpan('iterable');
-      iterText = clip(squash(this.b.source.slice(iterSpan[0], iterSpan[1])), 40);
-      const varsSpan = roleSpan('vars');
-      names = plainVars && varsSpan !== null ? squash(this.b.source.slice(varsSpan[0], varsSpan[1])) : 'key, value';
-    } else {
-      // A comprehension's clause carries no roles of its own: its node is
-      // the comprehension, whose span opens on the value. The clause is
-      // the text from its `for`, the last one in the span, and its parts
-      // are read off that text.
-      const text = this.b.source.slice(self[0], self[1]);
-      const at = Math.max(0, text.search(/\bfor\b(?![\s\S]*\bfor\b)/));
-      head = [self[0] + at, self[1]];
-      const m = /^for\s+([\s\S]+?)\s+in\s+([\s\S]+?)(?:\s+(?:when|by)\b[\s\S]*)?$/.exec(text.slice(at));
-      iterText = m !== null ? clip(squash(m[2]), 40) : '…';
-      names = plainVars && m !== null ? squash(m[1]) : 'key, value';
-    }
-    const construct = clip(squash(this.b.source.slice(head[0], head[1])), 60);
-    const of = `for ${names} of ${iterText}`;
-    let report = true;
-    return () => {
-      this.needs.add('indexed');
-      const wrapStart = this.b.offset;
-      this.tsEmit('__ripIndexed(');
-      const start = this.b.offset;
-      this.expr(iter);
-      const value = [start, this.b.offset];
-      this.tsEmit(')');
-      // `wrap` is the whole call: a complaint the checker makes about the
-      // call's VALUE (a nullish iterable, an unknown one) stands there, and
-      // re-anchors on the iterable the author wrote (mapTsDiagnostic).
-      this.indexedLoops.push({ value, wrap: [wrapStart, this.b.offset], head, construct, of, report });
-      report = false;
-    };
-  }
-
-  // A whole-word search over the source finds a USE only outside the
-  // bytes the lexer read as a literal or skipped as trivia: a string
-  // chunk (an interpolation's code between chunks stays a use), a
-  // regex, a comment. Both channels are the parse's own record; the
-  // emitter never re-lexes the source to tell a word from a literal.
-  tsCollectSourceChannels(tokens, trivia) {
-    const OPAQUE = new Set(['STRING', 'STRING_START', 'STRING_END', 'REGEX', 'HEREGEX_START', 'HEREGEX_END']);
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
-    for (const t of tokens) {
-      if (typeof t.start !== 'number' || typeof t.end !== 'number') continue;
-      if (OPAQUE.has(t.kind)) this.opaqueSpans.push([t.start, t.end]);
-      else if (t.kind === 'TERMINATOR') this.terminatorStarts.push(t.start);
-    }
-    for (const t of trivia) if (t.kind === 'comment') this.opaqueSpans.push([t.start, t.end]);
-  }
-
-  inOpaqueSpan(at) {
-    return this.opaqueSpans.some(([start, end]) => at >= start && at < end);
-  }
-
-  // The end of the statement whose last clause closes at `at`: the first
-  // terminator at or past it, or the end of the source when none follows.
-  statementEndAfter(at) {
-    let end = this.b.source.length;
-    for (const t of this.terminatorStarts) if (t >= at && t < end) end = t;
-    return end;
-  }
-
-  // Is `name` a class-expression binding here?
-  isClassName(name) {
-    return this.frameOwning(name, 'classes') !== null;
-  }
-
-
-  // Annotation ENFORCEMENT: the container annotation (tsReactiveAnnotation) types
-  // the CELL, not the value, so the initializer would flow into
-  // __state()/__computed() unchecked unless something constrains
-  // it. A TS-only EXPLICIT TYPE ARGUMENT does: `__state<T>(v)`
-  // pins the primitive's own generic, which checks the value at
-  // the argument AND makes the call's return type exactly the
-  // annotated container — so the declaration itself has nothing
-  // left to complain about, and one wrong line publishes ONE
-  // diagnostic instead of two. `<T>` strips to the identical JS.
-  // Marked under the annotation role, so the fired error maps to
-  // the author's `: T`.
-  //
-  // Each alternative publishes worse. `satisfies T` on the value
-  // leaves T inferred FROM the value, so the container annotation
-  // fails too and a second diagnostic lands on the name in
-  // cell-wrapper prose; both mechanisms together fail the value
-  // twice; an overload spelling the parameter without its cell
-  // branch draws TS2769 against the last overload, losing the
-  // tuple spelling's element anchor.
-  //
-  // ACCEPTED LIMIT: because __state admits an existing cell in
-  // its argument (the prop delivery seam — see RUNTIME_TABLE),
-  // a SCALAR state rejection names that union. It still leads
-  // with the value types and lands on the value; the array/tuple
-  // spellings and every `~=` collapse to the bare type.
-  //
-  // The SPAN is TypeScript's own, not a rip invention: 12-reactive's
-  // twin spells these as a call with a pinned parameter and an arrow
-  // with a pinned return, and tsgo puts its diagnostic exactly where
-  // the lowering puts ours — so the audit derives both lines rather
-  // than pinning them.
-  tsEnforceType(node) {
-    const text = this.annotationText(node);
-    if (text === null) return;
-    this.b.tsOnly(() => this.mark(node, 'annotation', () => this.emitTypeText(node, 'annotation', `<${text}>`)));
-  }
-
-  tsReadName(name, leaf) {
-    const span = leaf !== null ? this.emitLeaf(leaf, name) : this.emitWordAt(name, null);
-    if (span !== null && this._narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
-    return span;
-  }
-
-  tsCastBoundMethod(self, name, fn) {
-    this.tsEmit('(');
-    fn();
-    this.tsEmit(` as ${self === 'this' ? 'this' : `(typeof ${self})`}[${JSON.stringify(name)}])`);
-  }
-
-  // A `:=` name is WRITABLE in rip (`clicks = 5` → `clicks.value = 5`)
-  // though the cell it binds is `const`.
-  tsNoteMutable(start) {
-    this.mutables.push([start, this.b.offset]);
-  }
-
-  tsSchemaDeclaration(node, descriptor, fns, schemaName, story) {
-    // A NAMED declaration always has a story: the story walk reaches
-    // every function scope, and a name arrives only through the
-    // assignment forms it records. The one position it leaves out is a
-    // parameter default, where no scope's aliases are visible; any other
-    // story-less name is a walk the emitter's scope rules outgrew.
-    // Either rejects here, never a bare untyped call by position.
-    if (schemaName !== null && story === null) {
-      throw this.positionedError(node,
-        `emitter: the schema declaration '${schemaName}' sits in a parameter default, where no scope's type aliases are visible — move it into the body, or to module scope`);
-    }
-    // Rip assigns outward: a name bound by an enclosing scope is that
-    // scope's binding, and a declaration of it inside this function
-    // REBINDS it rather than declaring a local. The enclosing scope's
-    // story cannot describe two shapes under one name (the same reason
-    // a scope rejects a second declaration), and this scope's aliases
-    // would describe a binding that is not its own.
-    if (story?.scope && !this.scopes[this.scopes.length - 1]?.has(schemaName)) {
-      throw this.positionedError(node,
-        `emitter: the schema declaration '${schemaName}' inside this function rebinds the enclosing '${schemaName}' ` +
-        `(a name assigned in an enclosing scope is that scope's binding) — a schema binds once; ` +
-        `declare it under a name of its own, or at the scope that binds '${schemaName}'`);
-    }
-    // The compiled bodies, kept for the behavior object the binding
-    // statement emits after this expression (same bodies, one place
-    // they are compiled). The object is owed from here until that
-    // statement places it (schemaBehaviorPending).
-    if (story === null) return;
-    this.schemaFns.set(node, fns);
-    if (behaviorObjectText(descriptor, story.decl.name, fns, story.thisTypes) !== null) this.schemaBehaviorPending.set(node, story);
-  }
-
-  tsSchemaWords(descriptor) {
-    return schemaWordIndex(descriptor);
-  }
-
-  tsSchemaSegments(descriptor, schemaName, fns, story) {
-    return descriptorSegments(descriptor, schemaName, fns, fns.get('adapter') ?? null, story?.thisTypes ?? null, true,
-      story?.defaultTypes ?? null, story?.ensureTypes ?? null);
-  }
-
-  tsSchemaSegment(seg, nodeId, story) {
-    // A face segment carrying a source span marks there — a wrong-typed
-    // default's diagnostic anchors on the literal the author wrote, not
-    // on the entry list that encloses it.
-    if (seg.span !== null && seg.span !== undefined && nodeId !== null) {
-      this.b.tsOnly(() => this.b.markSpan(nodeId, 'literal', seg.span[0], seg.span[1], () => this.b.emit(seg.ts)));
-    } else if (story !== null) {
-      // A TS-only insert repeating the schema's NAME (`this: Parcel` on a
-      // callable) marks the declaration, like every other copy.
-      const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name);
-      this.b.tsOnly(() => this.emitNamedCopies(seg.ts, story.decl.name, bind?.id ?? null, bind?.span ?? null));
-    } else this.tsEmit(seg.ts);
-  }
-
-  tsSchemaValueCast(story) {
-    if (story === null || story.constType === null) return;
-    const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name);
-    this.b.tsOnly(() => { this.b.emit(' as unknown as '); this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
-  }
-
-  // The scope-boundary classification the TS face's schema story
-  // places each schema's type declarations by (buildSchemaTypeStory's
-  // `boundary` hook): which scope owns a construct's names.
-  //
-  //   'skip'           nothing inside reaches this scope (a nested
-  //                    function, def, or component body)
-  //   'effect'         the body is its own function scope; only the
-  //                    handle name binds here
-  //   'reactive'       a reactive declaration — the value emits inline
-  //                    here UNLESS it is a multi-statement computed
-  //                    block (its own scope); the walker checks
-  //                    `n[0] === 'computed' && this.isBlock(n[3]) &&
-  //                    n[3].length > 3` for that split
-  //   'readonly'       the name const-binds; the value walks here
-  //   'class'          fields are members, not scope names; the head
-  //                    and field VALUES walk here
-  //   'loop'           for-in/of/as — vars declare in the for-head;
-  //                    the other slots walk here
-  //   'comprehension'  clause vars bind per-construct; value, clause
-  //                    sources, and guards walk here
-  //   'try'            catch patterns bind per-handler; parts walk
-  //   null             an ordinary node or a list — generic descent
-  scopeBoundary(n) {
-    if (isList(n)) return null;
-    if (!isStruct(n)) return 'skip';
-    if (n[0] === 'def' || isFunc(n)) return 'skip';
-    if (n[0] === 'component' && n.length === 4) return 'skip';
-    if (this.isEffectDecl(n)) return 'effect';
-    if (this.isReactiveDecl(n)) return 'reactive';
-    if (this.isReadonlyDecl(n)) return 'readonly';
-    if (n[0] === 'class') return 'class';
-    if (isSourceLoop(n)) return 'loop';
-    if (isComprehensionNode(n)) return 'comprehension';
-    if (n[0] === 'try') return 'try';
-    return null;
-  }
-
-  // With a face TWIN (emitGateTwin — a discovered stash), a gate's
-  // segments have a real typed expression to answer from.
-  tsGateTwinned(gate, tsInfo) {
-    return tsInfo !== null && tsInfo.members.some((m) => m.node === gate.node && this.gateTwinSource(m, tsInfo) !== null);
-  }
-
-  // A readonly (`=!`) member declares `readonly` on the class, and TS
-  // allows readonly writes only in the CONSTRUCTOR — _init is the
-  // lowering's seam, so its one legitimate write quiets through a TS-only
-  // cast (strip restores `this.x`). The cast states the MEMBER's own type,
-  // mutable: `as any` would swallow the initializer's value check with
-  // TS2540. The types it spells are copies like every other generated one.
-  tsInitTarget(m, readonly, tsInfo) {
-    if (!readonly) return super.tsInitTarget(m);
-    const tm = tsInfo?.members.find((x) => x.node === m.node && x.kind === 'readonly');
-    this.tsEmit('(');
-    this.b.emit('this');
-    this.b.tsOnly(() => {
-      this.b.emit(' as ');
-      this.emitDeclaredTypeCopies(this.readonlyCastText(tm));
-      this.b.emit(')');
-    });
-    this.b.emit('.');
-    this.mark(m.node, 'target', () => this.b.emit(m.name));
-  }
-
-  // A type a diagnostic there restates from elsewhere: echoed.
-  tsEchoType(text) {
-    if (text != null) this.b.tsOnly(() => this.b.echo(() => this.b.emit(`: ${text}`)));
-  }
-
-  // A block factory's face types: the alias minted for the instance type
-  // its p() method carries in, and its loop params' types — an item takes
-  // its loop's element type (tsLoopItemTypeText), an index the
-  // reconciler's counter, and a threaded projection receiver is scaffold
-  // state, like the block's node slots.
-  tsFactoryTypes(rec, used) {
-    const ctx = Emitter.mintName('__Ctx', used);
-    const params = new Map();
-    for (const entry of rec.loopStack) {
-      const t = this.tsLoopItemTypeText(entry, rec.self);
-      if (t !== null) params.set(entry.itemVar, t);
-      params.set(entry.indexVar, 'number');
-    }
-    for (const host of rec.hostParams) params.set(host, 'any');
-    // A header param's type, the instance's (`this`) first; a p() re-bind
-    // param's, the alias first and then `typeof` the header param it
-    // writes into, so one hole reports once.
-    const header = (n, i) => (i === 0 ? 'this' : params.get(n));
-    const rebind = (n, i) => (i === 0 ? ctx : `typeof ${rec.paramNames[i - 1]}`);
-    return { ctx, params, header, rebind };
-  }
-
-  tsFactoryAlias(types, pad, self) {
-    this.tsEmit(`${pad}type ${types.ctx} = typeof ${self};\n`);
-  }
-
-  // A loop block's iterable thunk, emitted beside its factory.
-  tsIterThunk(rec, types, pad) {
-    const entry = rec.loopStack.at(-1);
-    const thunkName = this.iterThunkName(entry);
-    if (thunkName === null) return;
-    const outerNames = rec.paramNames.slice(2, rec.paramNames.length - rec.hostParams.length);
-    let text;
-    this.withRecordContext(rec, () => {
-      text = this.capturedExprText(() => this.expr(entry.iter), { source: this.b.source });
-    });
-    const params = [`${rec.self}: this`, ...outerNames.map((n) => types.params.has(n) ? `${n}: ${types.params.get(n)}` : n)];
-    this.b.tsOnly(() => this.b.echo(() => this.b.emit(`${pad}${thunkName}(${params.join(', ')}) { return ${text}; }\n`)));
-  }
-
-  // The typed channel, both roads: the WRITE wraps the cell bytes in a
-  // TS-only `__ripRefCell('<tag>', …)` call, whose declared constraint
-  // (src/ts/dom-types.js) accepts exactly the cells that can hold this
-  // tag's element — a mismatch draws TS2345 anchored on the cell's own
-  // name. The RHS cast stays: the assignment checks against the wrap's
-  // return (the tag's element, nullable — teardown writes null), and hover
-  // on the element var stays honest. Guarded on the tag-name shape; an
-  // unrecognized tag keeps the unwrapped, uncast write.
-  //
-  // The `ref` WORD's ruled hover — "writes <element type> into <cell>" —
-  // is served from this record (the word itself is spent by the lowering;
-  // no face symbol describes the channel).
-  tsRefTarget(el, pair, refName) {
-    const tag = this.renderTagOf(el);
-    if (!/^[a-z][a-z0-9-]*$/.test(tag)) return null;
-    const svg = this.rstate.svgEls?.has(el) === true;
-    this.needs.add('refCell');
-    const word = this.tsWordSpanIn('ref', pair);
-    if (word !== null) this.intrinsics.push({ start: word[0], end: word[1], kind: 'ref', tag, svg, name: refName });
-    return { tag, svg };
-  }
-
-  // The wrap's cell argument is the pair's relation site: a cell that
-  // cannot hold this tag's element draws TS2345 there. The name is a
-  // verified state member, so nothing the value draws on its own can stand
-  // on the same span.
-  tsRefWrite(typed, site, elVar, cell) {
-    if (typed === null) return super.tsRefWrite(typed, site, elVar, cell);
-    this.tsEmit(`${typed.svg ? '__ripRefCellSvg' : '__ripRefCell'}('${typed.tag}', `);
-    const cellStart = this.b.offset;
-    cell();
-    site([cellStart, this.b.offset]);
-    this.tsEmit(')');
-    this.b.emit(`.value = ${elVar}`);
-    this.tsEmit(` as ${this.elementTypeText(typed.tag, typed.svg)} | null`);
-  }
-
-  // The tag a render node's HEAD names, or null — every head spelling
-  // the render walk dispatches on, resolved through templateClasses
-  // so the two never disagree: a bare string (`input`, `input#one`), a
-  // dot chain (`input.field`, `.cls`), a call whose head is either, and
-  // the dynamic-class call (`tag.(…)` — `__clsx` as the chain's last
-  // member, or a `__clsx`-headed call standing as the head). The tag is
-  // the spelling's, unchecked against the vocabulary.
-  static templateHeadTag(x) {
-    if (!isStruct(x) || !isNode(x)) return null;
-    if (isCall(x)) {
-      const callee = x[2];
-      const word = wordOf(callee);
-      if (word !== undefined) return word.length > 0 ? word.split('#')[0] || 'div' : null;
-      if (!isStruct(callee)) return null;
-      const tagExpr = clsxTagExpr(callee);
-      if (tagExpr !== null) {
-        const tagWord = wordOf(tagExpr);
-        if (tagWord !== undefined) return tagWord.split('#')[0] || 'div';
-        return templateClasses(tagExpr).tag;
-      }
-      return templateClasses(callee).tag;
-    }
-    const head = x[0];
-    if (head === '.') return templateClasses(x).tag;
-    return head.length > 0 ? head.split('#')[0] || 'div' : null;
+  // A SYNTACTICALLY `/`-leading string value — a quoted literal, or an
+  // interpolated template whose leading chunk is `/`-leading text.
+  // These alone wrap in `__ripRoute(...)` for route checking; anything
+  // dynamic (a binding, a computed expression, a template opening on an
+  // interpolation) must pass unchecked BY CONSTRUCTION — never wrapped,
+  // so no inference can tighten it. External URLs (`https:`, `mailto:`,
+  // `#frag`) fail the leading-`/` test and pass the same way.
+  isRouteLiteralValue(value) {
+    const leads = (s) => s !== undefined && /^["'`]\//.test(s);
+    return leads(wordOf(value)) || (isNode(value) && value[0] === 'str' && leads(wordOf(value[2])));
   }
 
   // The reading a rejected attribute NAME gets. tsgo's own report is
@@ -3275,138 +3658,6 @@ export class TsEmitter extends Emitter {
     });
   }
 
-  // The row carries the keys the site passes, a bind's minted key under
-  // the prop's own name, so a missing required prop is named from the
-  // record rather than from the checker's elided sentence.
-  tsNoteComponentUse(use, span, name, props) {
-    if (span === null) return;
-    use.span = span;
-    const keys = props.map(({ key }) => {
-      const k = unquoteKey(key);
-      return bindTarget(k) ?? k;
-    });
-    this.componentUses.push({ start: span[0], end: span[1], name, keys });
-  }
-
-  // Every spelling of a prop KEY records its generated span into the
-  // attrNames channel: the token-suppression correction is keyed by these
-  // spans, so a prop key loses its `property` token while an object
-  // literal inside the VALUE keeps every one of its own. The property
-  // NAME is the props-object road's relation site — TS2322 and TS2353
-  // both stand on it (WHERE A PAIR'S DIAGNOSTIC LANDS, in the intrinsic
-  // pair loop); the key's source span is the anchor.
-  tsNotePropKey(start, keySpan, pair) {
-    this.attrNames.push([start, this.b.offset]);
-    if (keySpan == null) return;
-    const pid = pair !== null ? this.rowIdOf(pair) : null;
-    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
-    const key = [keySpan[0], keySpan[1]];
-    this.renderPairs.push({ key, pair: extent ?? key, sites: [[start, this.b.offset]] });
-  }
-
-  // A boolean-shorthand key's derived span records a face row (the
-  // builder's verbatim comparison makes it EXACT — same bytes), so
-  // completions and diagnostics at the word's own position map into the
-  // ctor object. Face-only: JS-mode rows would revise the corpus map
-  // artifacts for an editor-consumer concern.
-  tsShorthandProp(p, markNode, recordAttr) {
-    const mid = this.rowIdOf(markNode);
-    if (p.span == null || mid === null) return false;
-    recordAttr(() => {
-      this.b.markSpan(mid, 'shorthandProp', p.span[0], p.span[1], () => this.b.emit(p.key));
-      return [p.span[0], p.span[1]];
-    });
-    this.b.emit(': ');
-    p.fn();
-    return true;
-  }
-
-  // The host is the child's declared `__host`. The `__hostOf` call
-  // asserts it by the direct index, which misses on a hostless child's
-  // `{}` whatever shape the handler takes; the handler's `target` and
-  // `currentTarget` are claimed through an Extract that resolves to never
-  // on that miss, so the site draws the one report. The event word's
-  // record serves the map entry (RULINGS.md, the event-word row). Every
-  // copy of the child's name in the casts maps to the constructor
-  // reference's span (`use`), so a rename of the child edits them with
-  // it; a member path spells as text. The pair's relation site is the
-  // listener's host cast: a hostless child's `{}` misses inside it, and
-  // the diagnostics road re-anchors that miss on the key
-  // (packages/vscode/src/diagnostics.js).
-  tsChildListener(pair, event, name, use) {
-    const childName = () => {
-      if (use !== null && use.span !== null) this.emitWordAt(name, use.span);
-      else this.b.emit(name);
-    };
-    const hostRecord = () => this.emitHostRecord(childName);
-    const host = () => { this.b.emit('Extract<'); hostRecord(); this.b.emit(", { el: unknown }>['el']"); };
-    const known = DOM_EVENTS.has(event)
-      ? () => {
-        this.b.emit(`HTMLElementEventMap['${event}'] & { target: `); host();
-        this.b.emit('; currentTarget: '); host(); this.b.emit(' }');
-      }
-      : null;
-    const keyNode = isStruct(pair[2]) ? pair[2] : null;
-    const keyId = keyNode !== null ? (this.rowIdOf(keyNode) ?? null) : null;
-    const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
-    if (keySpan !== null) {
-      this.intrinsics.push({
-        start: keySpan[0], end: keySpan[1], kind: 'event', name: event,
-        type: DOM_EVENTS.has(event) ? `HTMLElementEventMap['${event}']` : null,
-        child: name,
-      });
-    }
-    const rec = this.tsPairRelationRecord(pair);
-    const receiver = (target) => {
-      this.tsEmit('(');
-      this.b.emit(target);
-      const hostStart = this.b.offset;
-      this.b.tsOnly(() => { this.b.emit(' as '); hostRecord(); this.b.emit("['el']"); });
-      if (rec !== null) rec.sites.push([hostStart, this.b.offset]);
-      this.tsEmit(')');
-    };
-    return { known, receiver };
-  }
-
-  tsListenerHead(target, keyNode, event, ev, emitReceiver) {
-    emitReceiver(target);
-    this.b.emit('.addEventListener(');
-    this.emitQuotedWord(keyNode[3], event);
-    this.b.emit(`, (${ev}`);
-  }
-
-  // An `href:` prop on a child component route-checks the way an
-  // intrinsic anchor's does. A component's tag is invisible cross-module,
-  // so the PROP NAME is the key — `href` is a URL wherever it appears (a
-  // forwarding component types it plain `string`, which would otherwise
-  // let every literal escape). Only the ctor-object emission wraps; the
-  // `_updateProp` re-emission stays unwrapped — the construction site
-  // already reported the literal, once. `routeKey` is filled by the
-  // ctor-object emission when it emits this prop's key (emitPair's
-  // recordAttr), BEFORE fn runs — the two spans pair up into one
-  // routeWrapSpans entry here.
-  tsRoutedProp(pair, key, value) {
-    if (!this.tsArmRoute(value)) return null;
-    const rec = { pair, key, routeKey: null };
-    rec.fn = () => {
-      this.tsEmit('__ripRoute(');
-      const valStart = this.b.offset;
-      this.renderExpr(value);
-      const valEnd = this.b.offset;
-      this.tsEmit(')');
-      if (rec.routeKey !== null) this.routeWrapSpans.push({ key: rec.routeKey, value: [valStart, valEnd] });
-    };
-    return rec;
-  }
-
-  // Armed only when the caller discovered routes; the wrap replaces
-  // nothing at runtime.
-  tsArmRoute(value) {
-    const wrap = this.routesUnion !== null && this.isRouteLiteralValue(value);
-    if (wrap) this.needs.add('route');
-    return wrap;
-  }
-
   // Does an element's attribute pair emit a replay line of its own? A
   // `class:` merging into the element's clsx call and a factory-side
   // `ref:` riding m() do not; an `@event:` pair's listener line does.
@@ -3419,243 +3670,52 @@ export class TsEmitter extends Emitter {
     return !(key === 'ref' && R.sink.kind !== 'class');
   }
 
-  tsRehomeAttrDirectives(el, objExpr) {
-    if (!this.tsDirectiveMap.has(objExpr)) return;
-    const firstPair = objExpr[2];
-    if (firstPair !== undefined && firstPair.length === 4 && !this.rstate.suppressedPairs.has(firstPair) &&
-        this.pairReplays(el, firstPair)) {
-      this.rehomeDirectives(objExpr, firstPair);
-    }
+  // ── render: child components, face-only members ────────────────────
+
+  // A child's declared host record: `NonNullable<InstanceType<typeof
+  // Child>['__host']>`, the child's name emitted by `childName`.
+  emitHostRecord(childName) {
+    this.b.emit('NonNullable<InstanceType<typeof ');
+    childName();
+    this.b.emit(`>['${HOST}']>`);
   }
 
-  // The event WORD answers from the compiler's record (RULINGS.md, the
-  // event-word row): the key's face position is the listener call's
-  // string literal — no symbol for tsgo — so the handler signature the
-  // casts enforce is served from here.
-  tsNoteEventKey(keyNode, eventName, known, el) {
-    const keyId = this.rowIdOf(keyNode);
-    const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
-    if (keySpan === null) return;
-    this.intrinsics.push({
-      start: keySpan[0], end: keySpan[1], kind: 'event', name: eventName,
-      type: known, tag: this.rstate.tags.get(el) ?? null, svg: this.rstate.svgEls.has(el),
-    });
+  // ── render: blocks, loops and refs, face-only members ──────────────
+
+  // The face-only method a render loop's iterable re-emits into: its
+  // return type is the iterable's type, and `typeof ctx.<thunk>` is an
+  // entity name every consumer can spell, where `typeof` over the
+  // iterable itself takes an entity name alone (never a call, an
+  // index, or a literal). The header that types the loop's item is a
+  // class method the value never reaches — the iterable evaluates at
+  // the reconcile call one scope up — so a declaration the header can
+  // name is the one bridge. Null where the method would not see what
+  // the evaluation sees: the loop's own vars, the self param, a rename
+  // hazard, a render local of the enclosing block, or an async or
+  // generator context; the item then stays bare, an implicit `any` the
+  // strict gauge reports, where a name the method cannot see would
+  // type it `any` silently. A misspelled name is not such a case: the
+  // thunk re-spells it as an echo, the real copy at the reconcile call
+  // reports it, and the item takes `any` from the error type as a
+  // `for…of` binding would. Decided from the entry alone, so the
+  // header, the keyFn, and every nested factory threading the entry
+  // agree; each consumer runs after the walk, when the enclosing
+  // block's render locals are all known.
+  iterThunkName(entry) {
+    const rec = entry.owner;
+    const { iter } = entry;
+    if (rec === undefined || iter === undefined) return null;
+    if (this.containsAwait(iter) || this.containsYield(iter)) return null;
+    if (referencesNames(iter, rec.parent.locals, this.stores)) return null;
+    const leaves = new Set();
+    Emitter.collectLeafNames(iter, leaves);
+    for (const n of [rec.self, entry.itemVar, entry.indexVar, ...rec.renameHazardNames]) if (leaves.has(n)) return null;
+    return `${rec.name}_iter`;
   }
 
-  // The `as` expression (its closing paren excluded) is the pair's
-  // relation site — TS2352 stands on it.
-  tsCastMemberHandler(known, site, fn) {
-    this.tsEmit('(');
-    const castStart = this.b.offset;
-    fn();
-    this.tsEmit(known !== null ? ` as (e: ${known}) => unknown)` : ' as any)');
-    if (known !== null) site([castStart, this.b.offset - 1]);
-  }
-
-  // The merge dissolves this pair into one `__clsx` argument, so the key
-  // emits nothing of its own to claim a span from. The pair's extent
-  // starts at the key, which is the span the reader points at.
-  tsNoteMergedClassKey(pair, key) {
-    const pid = this.rowIdOf(pair);
-    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
-    if (extent !== null) (this.rstate.pendingClassKeys ??= []).push([extent[0], extent[0] + key.length]);
-  }
-
-  // Attach a scope's schema stories' declared types to that scope's
-  // hoist entries: the module's stories at the program hoist line
-  // (only non-exported bindings hoist; exported ones emit `export
-  // const` and infer from the cast), a function scope's at its own
-  // (scopedHoist). A scope's entries see its own stories alone, so a
-  // same-named binding elsewhere never annotates.
-  tsAttachSchemaConsts(entries, stmts = null) {
-    const stories = stmts === null ? this.schemaModuleStories : this.tsSchemaScopeOf(stmts)?.stories;
-    if (!stories) return;
-    const consts = new Map();
-    for (const s of stories) {
-      if (!s.decl.exported && s.constType !== null) consts.set(s.decl.name, s.constType);
-    }
-    if (consts.size) entries.schemaConsts = consts;
-  }
-
-  // A member's minted word. The PROP test is the `@` sigil, not the operator:
-  // `@shades?: T := []` is a prop carrying a default, and reading its `:=`
-  // would call it a state. Only the two kinds a parent can supply answer
-  // `prop` — a public computed is still derived, so it stays a computed.
-  // A `plain` member is a plain property and mints nothing.
-  static memberLabel(m) {
-    if (m.isPublic && (m.kind === 'prop' || m.kind === 'state')) return 'prop';
-    return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
-  }
-
-  // The kind a name's own DECLARATION minted, asked at any occurrence — so a
-  // read answers the way its declaration does. `let count` at a read is the
-  // same leak as at the declaration: the binding is a const cell, and the
-  // author declared a state. The walk is resolveBareRead's: a local or
-  // param shadows a member, and a component's own members are the
-  // authority for their names — a member with no kind of its own
-  // answers null, never a module binding that shares the spelling.
-  kindOfName(name) {
-    const f = this.binderOf(name);
-    if (f === null) return null;
-    if (f.reactive.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
-    if (f.readonly?.has(name)) return 'readonly';
-    if (f.handles?.has(name)) return 'effect';
-    if (f.bound.has(name)) return null;   // shadowed by a plain binding
-    return f.memberKinds?.get(name) ?? null;
-  }
-
-  tsNoteNameKind(value, span) {
-    if (!isIdentifierName(value)) return;
-    const k = this.kindOfName(value);
-    const kind = typeof k === 'string' ? { label: k, optional: false } : k;
-    if (kind !== null) this.kinds.push({ start: span[0], end: span[1], label: kind.label, name: value, optional: kind.optional });
-  }
-
-  tsSchemaStoryOf(node) {
-    return this.schemaStories?.get(node) ?? null;
-  }
-
-  // The member KINDS a component declares, so a read inside its body
-  // answers the way the declaration does — scoped to the innermost
-  // component, so a consumer holding an instance is never touched. The
-  // provided `rest` view is no declared member, but its reads mint a kind
-  // of their own: `(rest)`, the view of the undeclared caller props.
-  tsMemberKinds(info, extendsHost) {
-    const kinds = new Map();
-    for (const m of info?.members ?? []) {
-      const label = TsEmitter.memberLabel(m);
-      if (label !== null) kinds.set(m.name, { label, optional: m.optional === true });
-    }
-    if (extendsHost) kinds.set('rest', { label: 'rest', optional: false });
-    return kinds;
-  }
-
-  tsComponentDeclares(info, pad) {
-    if (info !== null) this.componentMemberDeclares(info, pad);
-  }
-
-  tsNoteComponentProps(info) {
-    if (info !== null) this.componentProps[this._componentName] = { required: this.requiredProps(info) };
-  }
-
-  tsComponentCtor(info, pad) {
-    if (info !== null) this.componentCtorDecl(info, pad);
-  }
-
-  tsInitPropsType(info) {
-    if (info !== null) this.initPropsType(info);
-  }
-
-  // The face's behavior object takes a second copy of a member's value,
-  // in declaration order, through capturedExprText: emitted from where the
-  // component's frames are live, so the copy lowers member reads exactly
-  // as the real one does. The capture's rollback is load-bearing, not
-  // hygiene — a body is arbitrary code, so the copy can mint loop temps
-  // and walk the declare-in-place scan, and everything it consumes or
-  // records must be returned before the real emission continues. A plain
-  // or state member takes a thunk only where the form table cannot spell
-  // it, under the predicate the class field that calls the thunk shares,
-  // so the field always finds it; an ANNOTATED computed is skipped, its
-  // declaration being the author's, not the body's.
-  tsCaptureBehavior(info, m, kind) {
-    if (info === null || info.behavior == null) return;
-    const computed = kind === 'computed';
-    const tm = info.members.find((x) => x.node === m.node && (!computed || x.kind === 'computed'));
-    if (tm === undefined || (computed ? tm.annotation != null : !this.behaviorValued(tm, kind))) return;
-    const code = computed
-      ? this.capturedExprText(() => this.computedBody(m.node, m.value, 0))
-      : this.capturedExprText(() => this.emitMemberValue(m.node, m.value));
-    (info.computedBodies ??= []).push({ name: m.name, code, block: computed && this.isBlock(m.value) && m.value.length > 3 });
-  }
-
-  // An attribute key's ruled hover record at `span`, by its road, beside
-  // the unknown-name row a surfaced tag rejects; returns whether it
-  // recorded. A bare word answers the type its road admits: presence,
-  // spelled outright, for a boolean name; for any other, the value the
-  // instantiated call (at `gen`) takes. A boolean or style key carries
-  // its type outright. A route-checked href answers the type this position
-  // actually admits — the project's route union the wrap checks against —
-  // rather than the road's generic string; no absence arm, since the value
-  // is a leading-`/` literal by construction, never nullish.
-  tsNoteAttr(road, recv, span, el, key, gen = null) {
-    if (span === null) return false;
-    const at = { start: span[0], end: span[1], kind: 'attr', name: key };
-    if (road === 'bare') {
-      if (recv.surfaced) this.intrinsics.push(Emitter.BOOLEAN_ATTRS.has(key) ? { ...at, type: 'boolean | undefined' } : { ...at, gen });
-      this.noteUnknownAttr(span, this.renderTagOf(el), key, true, el);
-      return true;
-    }
-    if (!recv.surfaced) return false;
-    if (road === 'boolean') this.intrinsics.push({ ...at, type: 'boolean | undefined' });
-    else if (road === 'style') this.intrinsics.push({ ...at, type: 'string | __RipCSSProperties | undefined' });
-    else if (road === 'route') this.intrinsics.push({ ...at, type: this.routesUnion, route: true });
-    else this.intrinsics.push({ ...at, gen });
-    if (road !== 'style') this.noteUnknownAttr(span, this.renderTagOf(el), key, false, el);
-    return true;
-  }
-
-  // A scratch const's annotation: the attribute's surfaced value type
-  // (its key spelled through `keyNode`'s token when given), else `any`.
-  tsScratchType(recv, key, keyNode = null) {
-    this.b.tsOnly(() => {
-      if (!recv.surfaced) return this.b.emit(': any');
-      this.b.emit(`: ${recv.valsName}['`);
-      if (keyNode !== null) this.emitKeyLeaf(keyNode, key);
-      else this.b.emit(key);
-      this.b.emit("'] | undefined");
-    });
-  }
-
-  // The `satisfies` keyword is the pair's relation site — TS1360 stands
-  // on the keyword, never on the expression.
-  tsCheckBoolean(site, grouped, fn) {
-    if (grouped) this.tsEmit('(');
-    fn();
-    const satStart = this.b.offset + 1;
-    this.tsEmit(grouped ? ' satisfies boolean | undefined)' : ' satisfies boolean | undefined');
-    site([satStart, satStart + 'satisfies'.length]);
-  }
-
-  // The value checks against the surface's widened `propertyType |
-  // string` road (Rip DOM attributes are coercive by design — numbers and
-  // booleans stringify, so the road admits `| string` while a number into
-  // a string-typed attribute still errors). The __ripRoute wrap CLOSES
-  // WITHOUT a cast: it returns a string-literal type setAttribute already
-  // accepts, and an `as any` here collapses tsgo's string-literal
-  // completions inside the value to the current literal alone. An
-  // UNSURFACED receiver keeps the quieting cast (the lib's string-only
-  // setAttribute view is scaffold noise there).
-  tsAttrValue(recv, routeWrap, keySpan, fn) {
-    if (routeWrap) this.tsEmit('__ripRoute(');
-    const valStart = this.b.offset;
-    fn();
-    const valEnd = this.b.offset;
-    if (routeWrap) {
-      this.tsEmit(')');
-      this.routeWrapSpans.push({ key: keySpan, value: [valStart, valEnd] });
-    } else if (!recv.surfaced) this.tsEmit(' as any');
-  }
-
-  tsCast(fn, type = 'any') {
-    if (type === null) return fn();
-    this.tsEmit('(');
-    fn();
-    this.tsEmit(` as ${type})`);
-  }
-
-  tsNonNull() {
-    this.tsEmit('!');
-  }
-
-  // The write-back READS the element and assigns into the cell, so its
-  // param carries the event's real type with the host claim — that is
-  // what makes `cell.value = e.target.value` check against the cell.
-  // Without it the param is `any` and the channel is unchecked in both
-  // directions, which lets a number cell take a string on first input.
-  tsEventParam(el, event) {
-    const evText = this.tsEventTypeText([event], this.tsElReceiver(el).hostText);
-    if (evText !== null) this.tsEmit(`: ${evText}`);
-    else this.tsScaffoldType();
+  // The TS type of a DOM element by tag and namespace.
+  elementTypeText(tag, svg) {
+    return hostText(tag, svg);
   }
 }
 
