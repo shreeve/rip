@@ -7,8 +7,8 @@
 // Every failure mode funnels into CompileError:
 //   - lexer rejections (thrown with offset spans attached),
 //   - parse diagnostics (offset spans in the parser's diagnostics array),
-//   - emitter rejections (thrown through Emitter#positionedError with
-//     the offending node's span attached; only the two emit() API
+//   - emitter rejections (thrown through src/emit/core.js positionedError
+//     with the offending node's span attached; only the two emit() API
 //     guards — failed-parse input, unknown runtimeDelivery — are
 //     message-only, since no source node exists for either).
 // The message carries the full human-readable form (path:line:col, the
@@ -20,7 +20,7 @@ import { IDENT_SOURCE } from './ident.js';
 import { SourceFile } from './source.js';
 import { makeParserLexer } from './lexer.js';
 import { Parser } from './parser.js';
-import { emit, faceEmitter } from './emit/emitter.js';
+import { emit, faceClass } from './emit/emitter.js';
 import { toSourceMap } from './sourcemap.js';
 import { Mappings } from './stores.js';
 // Declaration emission is IDE/CLI weight. The getter below stays sync
@@ -206,7 +206,7 @@ export function parseSource(source, { path = '<anonymous>', face = 'js', toleran
   // A face this build lacks (the browser bundle has no TS face) rejects
   // before the parse, whatever the source.
   try {
-    faceEmitter(face);
+    faceClass(face);
   } catch (err) {
     throw new CompileError(`${path}: ${err.message}`, { path });
   }
@@ -256,7 +256,7 @@ export function emitSource(parsed, { path = '<anonymous>', mappings = true, runt
     emitted = emit(result, { source, mappings, runtimeDelivery, face, pins, strict, script, browserModule, dataPayload, dataLine, ambientBindings, repl, hmr, tolerant, modulePath: path, appStashSpec, routesUnion, routeParams });
   } catch (err) {
     // Emitter rejections carry the offending node's offset span
-    // (Emitter#positionedError) and format like every other
+    // (positionedError) and format like every other
     // diagnostic — path:line:col, source line, caret. The path-
     // prefixed message-only form remains for errors with no source
     // position (the emit() API guards) and for spans the stores

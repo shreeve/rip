@@ -1,6 +1,5 @@
-// The TS face (the editor face): TsEmitter, the Emitter that emit()
-// constructs for face 'ts', with the component face and TS directive
-// placement.
+// The TS face (the editor face): TsFace, the face emit() constructs for
+// face 'ts', with the component face and TS directive placement.
 //
 // Nothing below adds to the JS emission: the TS face emits the SAME
 // code through the SAME mark protocol, plus TypeScript type syntax
@@ -10,28 +9,38 @@
 // never re-derived, never invented.
 //
 // The shared lowerings reach this file through the face seam alone: the
-// hooks (src/emit/hooks.js), whose members TsEmitter overrides. The
-// class lays out in hooks.js's sections, every hook override first, then
-// the face-only members each section's overrides call. The browser
-// build, which emits JS alone, replaces this module with one whose
-// TsEmitter is null.
+// hooks (src/emit/hooks.js), whose members TsFace overrides. A TsFace is
+// per compile and keeps the face's own state; a member that reads the
+// compile takes its context first, like every shared lowering, and the
+// few that read only their arguments do not. The class lays out
+// in hooks.js's sections, every hook override first, then the face-only
+// members each section's overrides call. The browser build, which emits
+// JS alone, replaces this module with one whose TsFace is null.
 
 import { behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
 import { TypeTextError, tidyType, renderTypeDecl, renderParams, optionalReader, jsArityOptional } from '../ts/types.js';
-import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute } from '../dom.js';
+import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute, BOOLEAN_ATTRS } from '../dom.js';
 import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag } from '../ts/dom-types.js';
 import { buildSchemaTypeStory, isModuleShaped, SchemaTypeError } from '../ts/schema.js';
 import { RUNTIME_TYPES, faceRuntimeType, faceClassDecls } from '../ts/runtime-types.js';
 import { restAliasName, restOfComponentText, restViewOfComponentText, memberDeclareSegments, isDeclarableMember, ambientClassDeclares, OFFERS, offersRecordText, HOST, hostTypeText, propsTypeSegments, propsParamOptional, instanceTypeLines, restContainerType, runtimeApiDeclares, selfArgsOf, anyArgsOf, restPassthroughText, routeArgType, declaresContainer, componentCtorSegments, componentCtorMembers, componentTypeInfo, containerType, gateProjection, hookParamTypes, MINTED, plainBehaviorValued, propsTypeText, publicProps, readonlyCastType, stateBehaviorValued, syntacticLiteralType } from '../ts/components.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { PATTERN_LITERALS, typeIdentifierTokens } from './helpers.js';
-import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField } from './tree.js';
-import { Emitter } from './core.js';
+import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isPostfixTypeIn, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField, isBlock, isObjectShape } from './tree.js';
 import { referencesNames } from './walks.js';
 import { bareSpecifier } from './runtimes.js';
 import { SCHEMA_BODY_KINDS, schemaBodyReference } from './schema.js';
-import { bindTarget, unquoteKey } from './render.js';
+import { bindTarget, unquoteKey, renderTagOf, rehomeDirectives, renderExpr, withRecordContext } from './render.js';
+import { annotationText, capturedExprText, chainHeadSlot, containsAwait, containsYield, emitKeyLeaf, emitLeaf, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, jsTier, mark, positionedError, roleRow, rowIdOf, takeTsDirectives } from './core.js';
+import { JsFace } from './hooks.js';
+import { binderOf, computedBody, frameOwning, importSpecOf, isComputedName, isReactiveName, isRenderLoopName, noteLoopVarRead } from './reactive.js';
+import { hoistName, inScope } from './scope.js';
+import { emitImportAttributes, emitImportClause, emitModuleSource, emitSpecifiers, importSpecs, specifierLocal } from './modules.js';
+import { emitMemberValue, gateChain, gateSource, isComponentDecl } from './components.js';
+import { collectLeafNames, mintName } from './render-dynamic.js';
+import { isPrivateMember } from './classes.js';
+import { emitParam } from './functions.js';
 
 // A plain quoted string literal: the only argument a checked ask accepts.
 const isQuotedLiteral = (x) => {
@@ -40,6 +49,9 @@ const isQuotedLiteral = (x) => {
 };
 
 const NO_HOST = { hostSpan: null, hostNodeId: null };
+
+// The face's records a capture diverts (tsScratchRecords).
+const SCRATCH_RECORDS = ['mutables', 'classDecls', 'attrNames', 'importedRefs', 'runtimeRefs', 'memberDecls', 'narrowedDecls', 'pendingTypeDecls', 'indexedLoops'];
 
 // The types tsScaffoldType gives a minted declaration, by kind.
 const SCAFFOLD_TYPES = { any: 'any', list: 'any[]', index: 'number', route: 'Record<string, string>' };
@@ -88,7 +100,7 @@ function schemaReferenceIn(e, text) {
 // bytes. The member's first slice position is the one recordSchemaFields
 // reads for the hover record, computed the same way, so the two never
 // disagree about where a name sits.
-function emitSchemaTextMarked(emitter, block, text, nodeId) {
+function emitSchemaTextMarked(cx, block, text, nodeId) {
   const marks = [];
   for (const e of block.story?.decl?.descriptor?.entries ?? []) {
     // A schema NAMED in the body — a union's constituent, an `@mixin`
@@ -100,8 +112,8 @@ function emitSchemaTextMarked(emitter, block, text, nodeId) {
     // A field whose type names another schema (`hops: [Hop]`) repeats
     // that name in the member's type; the copy marks the author's type
     // word.
-    const typeWord = e.tag === 'field' && Array.isArray(e.typeSpan) && emitter.b.source !== null
-      ? IDENT_RE.exec(emitter.b.source.slice(e.typeSpan[0], e.typeSpan[1]))
+    const typeWord = e.tag === 'field' && Array.isArray(e.typeSpan) && cx.b.source !== null
+      ? IDENT_RE.exec(cx.b.source.slice(e.typeSpan[0], e.typeSpan[1]))
       : null;
     // The member recurs on every companion line (`ThingData`,
     // `ThingCreate`): each copy marks the entry, so none is left for the
@@ -116,21 +128,21 @@ function emitSchemaTextMarked(emitter, block, text, nodeId) {
       if (tm !== null) marks.push({ at: after + tm.index, len: typeWord[0].length, start: e.typeSpan[0] + typeWord.index, end: e.typeSpan[0] + typeWord.index + typeWord[0].length });
     }
   }
-  const selfSpan = nodeId !== null ? emitter.stores.selfSpan(nodeId) : null;
-  if (selfSpan !== null && emitter.b.source !== null) {
-    const src = emitter.b.source;
+  const selfSpan = nodeId !== null ? cx.stores.selfSpan(nodeId) : null;
+  if (selfSpan !== null && cx.b.source !== null) {
+    const src = cx.b.source;
     // Every DECLARED name these lines spell marks the bytes the author
     // wrote for it — the block's own heads AND the other declarations the
     // lines reach: a field's element type (`items: OrderItem[]`), a
     // relation's target (`Promise<User | null>`), a derived alias's
     // expansion. Each is a copy, so a rename of the declaration must
     // reach it; unmarked, one such copy refuses the whole rename.
-    const named = emitter.moduleTypeDeclarationSpans();
+    const named = cx.face.moduleTypeDeclarationSpans(cx);
     // A function-local schema's own name declares at its binding, not at
     // a line-start match — and a module declaration of the same spelling
     // is the one it shadows, never its own.
     if (block.story?.scope) {
-      const own = emitter.bindingNameSpan(block.story.decl.node, 'target', block.story.decl.name);
+      const own = cx.face.bindingNameSpan(cx, block.story.decl.node, 'target', block.story.decl.name);
       if (own !== null) named.set(block.story.decl.name, own.span);
     }
     // The alias head names the schema's binding: its declaration bytes
@@ -167,12 +179,12 @@ function emitSchemaTextMarked(emitter, block, text, nodeId) {
   let cursor = 0;
   for (const mk of marks) {
     if (mk.at < cursor) continue;
-    emitter.b.emit(text.slice(cursor, mk.at));
-    if (nodeId !== null) emitter.b.markSpan(nodeId, 'identifier', mk.start, mk.end, () => emitter.b.emit(text.slice(mk.at, mk.at + mk.len)));
-    else emitter.b.emit(text.slice(mk.at, mk.at + mk.len));
+    cx.b.emit(text.slice(cursor, mk.at));
+    if (nodeId !== null) cx.b.markSpan(nodeId, 'identifier', mk.start, mk.end, () => cx.b.emit(text.slice(mk.at, mk.at + mk.len)));
+    else cx.b.emit(text.slice(mk.at, mk.at + mk.len));
     cursor = mk.at + mk.len;
   }
-  emitter.b.emit(text.slice(cursor));
+  cx.b.emit(text.slice(cursor));
 }
 
 // The hover records of the names an alias block declares. `text` is the
@@ -180,7 +192,7 @@ function emitSchemaTextMarked(emitter, block, text, nodeId) {
 // caller hands over the string it just built rather than the face
 // re-joining its chunks (a mark is open here, so the builder's `code`
 // getter joins the whole output on every read).
-function recordSchemaFields(emitter, block, text, at) {
+function recordSchemaFields(cx, block, text, at) {
   const entries = block.story?.decl?.descriptor?.entries ?? null;
   if (entries === null) return;
   // A schema NAMED in the body — a union's constituent, an `@mixin`
@@ -190,7 +202,7 @@ function recordSchemaFields(emitter, block, text, at) {
   for (const e of entries) {
     const ref = schemaReferenceIn(e, text);
     if (ref === null) continue;
-    emitter.intrinsics.push({
+    cx.face.intrinsics.push({
       start: ref.start, end: ref.start + ref.name.length,
       kind: 'schema', label: null, name: ref.name, gen: at + ref.at,
     });
@@ -205,13 +217,13 @@ function recordSchemaFields(emitter, block, text, at) {
     const m = new RegExp(`([{;] )((?:readonly )?)(${name})(\\??: )`).exec(text);
     if (m === null) continue;
     const nameGen = at + m.index + m[1].length + m[2].length;
-    emitter.intrinsics.push({
+    cx.face.intrinsics.push({
       start: e.start, end: e.start + e.name.length,
       kind: 'schema', label, name: e.name, gen: nameGen,
       optional: m[4].startsWith('?'),
     });
     if (e.tag === 'field' && e.typeSpan !== null && e.typeSpan !== undefined) {
-      emitter.intrinsics.push({
+      cx.face.intrinsics.push({
         start: e.typeSpan[0], end: e.typeSpan[1],
         kind: 'schema', label: null, name: e.name,
         gen: nameGen + m[3].length + m[4].length,
@@ -233,10 +245,9 @@ function schemaWordIndex(descriptor) {
   return index;
 }
 
-export class TsEmitter extends Emitter {
-  constructor(stores, builder, options = {}) {
-    super(stores, builder, options);
-    const { pins = null, strict = false, appStashSpec = null, routesUnion = null, routeParams = null } = options;
+export class TsFace extends JsFace {
+  constructor({ pins = null, strict = false, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
+    super();
     // The lexer's channels an identifier search over the SOURCE consults
     // (tsCollectSourceChannels): string, regex, and comment spans no hit
     // may land in, and the statement ends a search starts after.
@@ -321,17 +332,27 @@ export class TsEmitter extends Emitter {
 
   // ── program and modules ────────────────────────────────────────────
 
+  tsScratchRecords(cx, fn) {
+    const saved = SCRATCH_RECORDS.map((k) => this[k]);
+    for (const k of SCRATCH_RECORDS) this[k] = [];
+    try {
+      fn();
+    } finally {
+      SCRATCH_RECORDS.forEach((k, i) => { this[k] = saved[i]; });
+    }
+  }
+
   // The file-level `@ts-nocheck` emits as the face's FIRST line — ahead
   // of any runtime injection — since TypeScript honors it only before
   // all code.
-  tsHead(programId) {
-    const t = this.tsNocheck;
+  tsHead(cx, programId) {
+    const t = cx.tsNocheck;
     if (t === null) return;
-    this.b.tsOnly(() => {
-      const line = () => this.b.emit('//' + t.text.slice(1));
-      if (programId !== null) this.b.markSpan(programId, 'tsDirective', t.start, t.end, line);
+    cx.b.tsOnly(() => {
+      const line = () => cx.b.emit('//' + t.text.slice(1));
+      if (programId !== null) cx.b.markSpan(programId, 'tsDirective', t.start, t.end, line);
       else line();
-      this.b.emit('\n');
+      cx.b.emit('\n');
     });
   }
 
@@ -340,7 +361,7 @@ export class TsEmitter extends Emitter {
   // chunk (an interpolation's code between chunks stays a use), a
   // regex, a comment. Both channels are the parse's own record; the
   // emitter never re-lexes the source to tell a word from a literal.
-  tsCollectSourceChannels(tokens, trivia) {
+  tsCollectSourceChannels(cx, tokens, trivia) {
     const OPAQUE = new Set(['STRING', 'STRING_START', 'STRING_END', 'REGEX', 'HEREGEX_START', 'HEREGEX_END']);
     this.opaqueSpans = [];
     this.terminatorStarts = [];
@@ -358,16 +379,16 @@ export class TsEmitter extends Emitter {
   // bound function. The face declares each into `Validated`, typed by
   // what the function answers. Any other registration runs and stays
   // unknown to the checker, so a read of its name fails the check.
-  tsCollectValidatorRegistrations(sexpr) {
+  tsCollectValidatorRegistrations(cx, sexpr) {
     const locals = new Set();
     for (let i = 2; i < sexpr.length; i++) {
       const x = sexpr[i];
       if (!isModuleImportNode(x) || wordOf(x[5])?.slice(1, -1) !== 'rip/validate') continue;
-      if (this.roleRow(x, 'typeOnly') !== null) continue;
-      for (const spec of Emitter.importSpecs(x)) {
+      if (roleRow(cx, x, 'typeOnly') !== null) continue;
+      for (const spec of importSpecs(x)) {
         if (!isList(spec)) continue;
         for (const s of spec) {
-          if ((s[0] === 'as' ? wordOf(s[2]) : wordOf(s)) === 'registerValidator') locals.add(Emitter.specifierLocal(s));
+          if ((s[0] === 'as' ? wordOf(s[2]) : wordOf(s)) === 'registerValidator') locals.add(specifierLocal(s));
         }
       }
     }
@@ -407,12 +428,12 @@ export class TsEmitter extends Emitter {
   // `__state`/`__computed` stay generic, so every member initializer
   // checks against the member's declared type). Its alias declarations
   // join the same way.
-  tsRuntimeUnitTypes(unit, slots) {
+  tsRuntimeUnitTypes(cx, unit, slots) {
     const typed = unit.runtimes.map((rt) => RUNTIME_TYPES[rt.key]).filter((t) => t !== undefined);
     if (!typed.some((t) => t.types)) return null;
     const unitTypes = Object.assign({}, ...typed.map((t) => t.types));
     const decls = [...typed.filter((t) => t.decls).map((t) => t.decls), faceClassDecls(unitTypes)].filter(Boolean).join('\n');
-    if (decls !== '') this.b.tsOnly(() => this.b.emit(`${decls}\n`));
+    if (decls !== '') cx.b.tsOnly(() => cx.b.emit(`${decls}\n`));
     if (decls.includes('__RipCSSProperties')) this.needs.add('cssProperties');
     const types = `{ ${slots.map(({ name }) => `${name}: ${faceRuntimeType(name, unitTypes[name] ?? 'any', unitTypes)}`).join('; ')} }`;
     // A signature in the assertion may reference a face-declared alias;
@@ -423,13 +444,13 @@ export class TsEmitter extends Emitter {
     return types;
   }
 
-  tsTail(program) {
-    rejectUnplacedSchemas(this);
+  tsTail(cx, program) {
+    rejectUnplacedSchemas(cx);
     const stashLocal = stashLocalOf(program);
-    if (stashLocal !== null) emitStashType(this, program, stashLocal);
-    emitHelperDecls(this);
+    if (stashLocal !== null) emitStashType(cx, program, stashLocal);
+    emitHelperDecls(cx);
     const globals = globalInstalls(program);
-    if (globals.length) emitGlobalDecls(this.b, globals);
+    if (globals.length) emitGlobalDecls(cx.b, globals);
     // The module marker: the loader runs every .rip file as a Bun
     // ES module, so a face whose own syntax carries no import/export
     // must not present as a global SCRIPT — script-ness misrepresents
@@ -438,94 +459,94 @@ export class TsEmitter extends Emitter {
     // schema intrinsic aliases (TS2300): false diagnostics no runtime
     // collision backs. A TS-only `export {}` makes each face a module;
     // stripping it reproduces the JS emission exactly.
-    if (!isModuleShaped(program, (s) => this.isModuleImport(s))) {
-      this.b.tsOnly(() => this.b.emit('\nexport {};\n'));
+    if (!isModuleShaped(program, (s) => isModuleImportNode(s))) {
+      cx.b.tsOnly(() => cx.b.emit('\nexport {};\n'));
     }
     return globals.map((g) => g.name);
   }
 
   // A type-only import statement, kept whole as `import type …` in one
   // region whose stripping reproduces the JS face's erasure.
-  tsTypeOnlyImport(node, specs, source, attrs) {
-    this.b.tsOnly(() => {
-      this.mark(node, '$self', () => {
-        this.b.emit('import ');
-        this.mark(node, 'typeOnly', () => this.b.emit('type'));
-        this.b.emit(' ');
+  tsTypeOnlyImport(cx, node, specs, source, attrs) {
+    cx.b.tsOnly(() => {
+      mark(cx, node, '$self', () => {
+        cx.b.emit('import ');
+        mark(cx, node, 'typeOnly', () => cx.b.emit('type'));
+        cx.b.emit(' ');
         // The shared clause arms serve here because typeOnlyImports
         // keeps a type-only statement's bindings out of the elision set —
         // emitSpecifiers prints every name plainly, no separator
         // bookkeeping fires.
-        this.emitImportClause(specs, node);
-        this.emitModuleSource(node, source);
-        this.emitImportAttributes(attrs);
+        emitImportClause(cx, specs, node);
+        emitModuleSource(cx, node, source);
+        emitImportAttributes(cx, attrs);
       });
-      this.b.emit(';\n');
+      cx.b.emit(';\n');
     });
   }
 
   // A type-only re-export, kept whole as `export type { … } from …`.
-  tsTypeOnlyExport(node) {
-    this.b.tsOnly(() => {
-      this.mark(node, '$self', () => {
-        this.b.emit('export ');
-        this.mark(node, 'typeOnly', () => this.b.emit('type'));
+  tsTypeOnlyExport(cx, node) {
+    cx.b.tsOnly(() => {
+      mark(cx, node, '$self', () => {
+        cx.b.emit('export ');
+        mark(cx, node, 'typeOnly', () => cx.b.emit('type'));
         const source = wordOf(node[3]);
-        this.b.emit(' { ');
-        this.emitSpecifiers(node[2], bareSpecifier(source));
-        this.b.emit(' } from ');
-        this.emitModuleSource(node, source);
+        cx.b.emit(' { ');
+        emitSpecifiers(cx, node[2], bareSpecifier(source));
+        cx.b.emit(' } from ');
+        emitModuleSource(cx, node, source);
       });
-      this.b.emit(';');
+      cx.b.emit(';');
     });
   }
 
-  tsErasedImportClause(specs, node) {
-    this.b.tsOnly(() => this.emitImportClause(specs, node));
+  tsErasedImportClause(cx, specs, node) {
+    cx.b.tsOnly(() => emitImportClause(cx, specs, node));
   }
 
   // A type-only name stays in the face, inside a region so stripping
   // reproduces the JS byte for byte.
-  tsTypeOnlySpecifier(one, lead, trail) {
-    this.b.tsOnly(() => {
-      if (lead) this.b.emit(', ');
+  tsTypeOnlySpecifier(cx, one, lead, trail) {
+    cx.b.tsOnly(() => {
+      if (lead) cx.b.emit(', ');
       one();
-      if (trail) this.b.emit(', ');
+      if (trail) cx.b.emit(', ');
     });
   }
 
   // The declaration joins the imported-reference channel, marked as one:
   // the editor colors an import line uniformly, and a read by kind.
-  tsNoteImportDecl(start, imported, specifier) {
-    if (specifier !== null) this.importedRefs.push([start, this.b.offset, imported, specifier, 'declaration']);
+  tsNoteImportDecl(cx, start, imported, specifier) {
+    if (specifier !== null) this.importedRefs.push([start, cx.b.offset, imported, specifier, 'declaration']);
   }
 
   // A binding statement's companions, after the statement: a component
   // binding's companion interface, a schema binding's behavior object.
-  tsStatementTail(node) {
+  tsStatementTail(cx, node) {
     if (!(isNode(node) && node[0] === '=' && node.length === 4 && node[1].void !== true)) return;
     const name = wordOf(node[2]);
     if (name !== undefined && this.componentInfo.has(node[3])) {
-      this.componentCompanion(node[3], name, false, this.annotationText(node, 'typeParams'));
+      this.componentCompanion(cx, node[3], name, false, annotationText(cx, node, 'typeParams'));
     }
-    this.schemaBehavior(node[3]);
+    this.schemaBehavior(cx, node[3]);
   }
 
   // A tail schema declaration (`return S = __schema(…)`) takes its
   // behavior object after the return, as the statement form takes it
   // after the statement: a type query (`typeof`) reads a declaration
   // below it whether or not control reaches it.
-  tsReturnTail(stmt) {
-    if (isNode(stmt) && stmt[0] === '=' && stmt.length === 4 && stmt[1].void !== true) this.schemaBehavior(stmt[3]);
+  tsReturnTail(cx, stmt) {
+    if (isNode(stmt) && stmt[0] === '=' && stmt.length === 4 && stmt[1].void !== true) this.schemaBehavior(cx, stmt[3]);
   }
 
   // An exported binding's companions: the component companion
   // interface, and the schema behavior object, which rides the EXPORT
   // binding as it rides the plain one — the alias lines name it either
   // way.
-  tsExportTail(value, name, spec) {
-    if (this.componentInfo.has(value)) this.componentCompanion(value, name, true, this.annotationText(spec, 'typeParams'));
-    this.schemaBehavior(value);
+  tsExportTail(cx, value, name, spec) {
+    if (this.componentInfo.has(value)) this.componentCompanion(cx, value, name, true, annotationText(cx, spec, 'typeParams'));
+    this.schemaBehavior(cx, value);
   }
 
   // ── directives and type declarations ───────────────────────────────
@@ -539,14 +560,14 @@ export class TsEmitter extends Emitter {
   // delete the author's escape hatch on that dominant case. A directive
   // whose error lands on an INNER line doesn't suppress it and
   // surfaces as TS2578 — visible and actionable, never a silent drop.
-  tsWithDirectives(node, pad, fn, padFirst = false) {
-    const attached = this.takeTsDirectives(node);
-    if (attached !== undefined) for (const d of attached) this.directiveLine(d, pad, padFirst);
+  tsWithDirectives(cx, node, pad, fn, padFirst = false) {
+    const attached = takeTsDirectives(cx, node);
+    if (attached !== undefined) for (const d of attached) this.directiveLine(cx, d, pad, padFirst);
     fn();
   }
 
-  tsDirectiveLines(directives, pad, padFirst = false) {
-    for (const d of directives ?? []) this.directiveLine(d, pad, padFirst);
+  tsDirectiveLines(cx, directives, pad, padFirst = false) {
+    for (const d of directives ?? []) this.directiveLine(cx, d, pad, padFirst);
   }
 
   // Directives inside RENDER bodies: a `# @ts-expect-error` above a
@@ -556,11 +577,11 @@ export class TsEmitter extends Emitter {
   // node (create or setup effect — whichever comes first consumes it). The always-place doctrine applies: an
   // error landing on a later line of the same lowering stays visible
   // as TS2578 rather than silently dropping the author's marker.
-  tsRenderDirectives(node, pad) {
+  tsRenderDirectives(cx, node, pad) {
     if (node == null) return;
-    const attached = this.takeTsDirectives(node);
+    const attached = takeTsDirectives(cx, node);
     if (attached === undefined) return;
-    for (const d of attached) this.directiveLine(d, pad, true);
+    for (const d of attached) this.directiveLine(cx, d, pad, true);
   }
 
   // TS-face emission of the type/interface declarations a statement
@@ -577,16 +598,16 @@ export class TsEmitter extends Emitter {
   // declarations instead (pendingTypeDecls) for the enclosing
   // statement list's flush. Zero-width rows still record for every
   // erased statement (liveStmts), so reverse queries resolve.
-  tsTypeDecls(list, pad) {
-    this.tsPlaceSchemaScope(list, pad);
+  tsTypeDecls(cx, list, pad) {
+    this.tsPlaceSchemaScope(cx, list, pad);
     for (const s of list) {
-      if (isNode(s) && s[0] === 'type-decl') this.typeDeclLine(s, pad);
+      if (isNode(s) && s[0] === 'type-decl') this.typeDeclLine(cx, s, pad);
     }
   }
 
   // A slotless branch's type declarations, queued for the enclosing
   // statement list's flush.
-  tsQueueTypeDecls(stmts) {
+  tsQueueTypeDecls(cx, stmts) {
     for (const s of stmts) {
       if (isNode(s) && s[0] === 'type-decl') this.pendingTypeDecls.push(s);
     }
@@ -598,12 +619,12 @@ export class TsEmitter extends Emitter {
   // branch still governs every use. `atListEnd` marks the one call
   // site whose preceding statement carries no trailing newline (a
   // program's final statement) — the flush supplies it, TS-only.
-  tsFlushTypeDecls(pad, atListEnd = false) {
+  tsFlushTypeDecls(cx, pad, atListEnd = false) {
     if (this.pendingTypeDecls.length === 0) return;
     const pending = this.pendingTypeDecls;
     this.pendingTypeDecls = [];
-    if (atListEnd) this.b.tsOnly(() => this.b.emit('\n'));
-    for (const s of pending) this.typeDeclLine(s, pad);
+    if (atListEnd) cx.b.tsOnly(() => cx.b.emit('\n'));
+    for (const s of pending) this.typeDeclLine(cx, s, pad);
   }
 
   // The def's recorded overload signatures (TS face): each prints as a
@@ -612,7 +633,7 @@ export class TsEmitter extends Emitter {
   // exported implementation prints them ahead of its own `export`,
   // each row exported too: TypeScript refuses overloads that are not
   // all exported or all local (TS2383).
-  tsOverloadSigs(node, ind, exported = false) {
+  tsOverloadSigs(cx, node, ind, exported = false) {
     const sigs = this.pendingSigs.get(node);
     if (!sigs) return;
     this.pendingSigs.delete(node);
@@ -620,28 +641,28 @@ export class TsEmitter extends Emitter {
       // The overload row reads the SAME optionalMarker role the face's
       // main param path and dts.js read, so the editor and the shipped
       // types agree on an optional parameter.
-      const params = this.renderedType(sig, () => renderParams(sig[3], optionalReader(this.stores)));
+      const params = this.renderedType(cx, sig, () => renderParams(sig[3], optionalReader(cx.stores)));
       // A directive above the signature follows it to its overload
       // row — the line its diagnostics land on.
-      for (const d of this.takeTsDirectives(sig) ?? []) this.directiveLine(d, '  '.repeat(ind));
-      this.b.tsOnly(() => {
-        this.mark(sig, '$self', () => {
-          if (exported) this.b.emit('export ');
-          this.b.emit('function ');
-          this.mark(sig, 'name', () => this.b.emit(wordOf(sig[2])));
-          const tp = this.annotationText(sig, 'typeParams');
-          if (tp !== null) this.mark(sig, 'typeParams', () => this.emitTypeText(sig, 'typeParams', tp));
-          this.mark(sig, 'params', () => this.b.emit(params));
-          this.mark(sig, 'returnType', () => this.emitTypeText(sig, 'returnType', `: ${tidyType(wordOf(sig[4]))}`));
-          this.b.emit(';');
+      for (const d of takeTsDirectives(cx, sig) ?? []) this.directiveLine(cx, d, '  '.repeat(ind));
+      cx.b.tsOnly(() => {
+        mark(cx, sig, '$self', () => {
+          if (exported) cx.b.emit('export ');
+          cx.b.emit('function ');
+          mark(cx, sig, 'name', () => cx.b.emit(wordOf(sig[2])));
+          const tp = annotationText(cx, sig, 'typeParams');
+          if (tp !== null) mark(cx, sig, 'typeParams', () => this.emitTypeText(cx, sig, 'typeParams', tp));
+          mark(cx, sig, 'params', () => cx.b.emit(params));
+          mark(cx, sig, 'returnType', () => this.emitTypeText(cx, sig, 'returnType', `: ${tidyType(wordOf(sig[4]))}`));
+          cx.b.emit(';');
         });
-        this.b.emit('\n' + '  '.repeat(ind));
+        cx.b.emit('\n' + '  '.repeat(ind));
       });
     }
   }
 
   // A bodiless def-sig, queued for its implementation's emission.
-  tsQueueOverloadSig(impl, sig) {
+  tsQueueOverloadSig(cx, impl, sig) {
     const sigs = this.pendingSigs.get(impl) ?? [];
     if (!sigs.includes(sig)) {
       sigs.push(sig);
@@ -653,21 +674,21 @@ export class TsEmitter extends Emitter {
 
   // A scope's hoist entries gain their annotations and the directives
   // of their bare typed forwards.
-  tsHoistEntries(entries, facts, node) {
+  tsHoistEntries(cx, entries, facts, node) {
     entries.annotations = new Map();
     for (const [name, owner] of facts.annotations) entries.annotations.set(name, node(owner));
-    entries.directives = this.hoistDirectives(facts.forwards);
+    entries.directives = this.hoistDirectives(cx, facts.forwards);
   }
 
   // A hoisted target's annotated owner marks its name (hoistName), its
   // class binding records its generated span, and its type follows.
-  tsHoistName(entries, name, node, role) {
-    if (role !== 'target') return this.hoistName(name, node, role, null);
+  tsHoistName(cx, entries, name, node, role) {
+    if (role !== 'target') return hoistName(cx, name, node, role, null);
     const owner = entries.annotations?.get(name) ?? null;
-    const nameStart = this.b.offset;
-    this.hoistName(name, node, role, owner);
-    if (entries.classBindings?.has(name)) this.classDecls.push([nameStart, this.b.offset]);
-    this.hoistType(entries, name, node, role, owner);
+    const nameStart = cx.b.offset;
+    hoistName(cx, name, node, role, owner);
+    if (entries.classBindings?.has(name)) this.classDecls.push([nameStart, cx.b.offset]);
+    this.hoistType(cx, entries, name, node, role, owner);
   }
 
   // A component binding that STAYS on the hoist line is exactly a
@@ -679,7 +700,7 @@ export class TsEmitter extends Emitter {
   // every read inside a render body). The name's own published
   // constructor type answers instead — the same surface the shipped
   // `.d.ts` carries, so the two roads cannot disagree.
-  tsHoistComponentTypes(kept, scan, node) {
+  tsHoistComponentTypes(cx, kept, scan, node) {
     kept.componentTypes = new Map();
     for (const [name, , role] of kept) {
       if (role !== 'target') continue;
@@ -687,7 +708,7 @@ export class TsEmitter extends Emitter {
       if (first === null) continue;
       const write = node(first);
       const v = write[3];
-      if (!isStruct(v) || !this.isComponentDecl(v)) continue;
+      if (!isStruct(v) || !isComponentDecl(cx, v)) continue;
       // A GENERIC component DECLINES and keeps the floor. Its class
       // expression instantiates its own parameter through the optional
       // props slot — the constructor yields `Box<T | undefined>` where
@@ -697,8 +718,8 @@ export class TsEmitter extends Emitter {
       // names only generated types. The `.d.ts` road spells the same
       // surface safely because a declaration is never checked against
       // an implementation; only here must the class satisfy it.
-      if (this.annotationText(write, 'typeParams') !== null) continue;
-      const info = componentTypeInfo(this.stores, this.b.source, v, `__${name}__computed`);
+      if (annotationText(cx, write, 'typeParams') !== null) continue;
+      const info = componentTypeInfo(cx.stores, cx.b.source, v, `__${name}__computed`);
       info.appStashSpec = this.appStashSpec;
       info.routesUnion = this.routesUnion;
       info.routeParams = this.routeParams;
@@ -713,8 +734,8 @@ export class TsEmitter extends Emitter {
   // const` and infer from the cast), a function scope's at its own
   // (scopedHoist). A scope's entries see its own stories alone, so a
   // same-named binding elsewhere never annotates.
-  tsAttachSchemaConsts(entries, stmts = null) {
-    const stories = stmts === null ? this.schemaModuleStories : this.tsSchemaScopeOf(stmts)?.stories;
+  tsAttachSchemaConsts(cx, entries, stmts = null) {
+    const stories = stmts === null ? this.schemaModuleStories : this.tsSchemaScopeOf(cx, stmts)?.stories;
     if (!stories) return;
     const consts = new Map();
     for (const s of stories) {
@@ -727,17 +748,17 @@ export class TsEmitter extends Emitter {
   // v`): the author's annotation when present, else the derived schema
   // story type. Both are TS-only regions, so the stripped face stays
   // byte-equal to the JS emission.
-  tsInlineAnnotation(node) {
-    const owner = this.inlineOwners.get(node);
-    const text = this.annotationText(node) ?? (owner !== undefined ? this.annotationText(owner) : null);
+  tsInlineAnnotation(cx, node) {
+    const owner = cx.inlineOwners.get(node);
+    const text = annotationText(cx, node) ?? (owner !== undefined ? annotationText(cx, owner) : null);
     if (text !== null) {
-      this.emitAnnotation(owner ?? node, 'annotation', text);
+      this.emitAnnotation(cx, owner ?? node, 'annotation', text);
       return;
     }
     const story = this.schemaStories?.get(node);
     if (story && !story.decl.exported && story.constType !== null) {
-      const bind = this.bindingNameSpan(node, 'target', story.decl.name);
-      this.b.tsOnly(() => { this.b.emit(': '); this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
+      const bind = this.bindingNameSpan(cx, node, 'target', story.decl.name);
+      cx.b.tsOnly(() => { cx.b.emit(': '); this.emitNamedCopies(cx, story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
     }
   }
 
@@ -745,75 +766,75 @@ export class TsEmitter extends Emitter {
   // its contextual type (pinnedWrites); the assignment still checks
   // against the pin. The grouping parens keep an arrow value from
   // swallowing the clause into its body.
-  tsSeverPin(node, fn) {
+  tsSeverPin(cx, node, fn) {
     const severed = this.strict && this.pinnedWrites.has(node);
-    if (severed) this.tsEmit('(');
+    if (severed) this.tsEmit(cx, '(');
     fn();
-    if (severed) this.tsEmit(') satisfies unknown');
+    if (severed) this.tsEmit(cx, ') satisfies unknown');
   }
 
   // An annotated prototype member's interface augmentation. The member
   // name inside it marks the `::` declaration's own bytes, so a
   // definition from a use lands on `String::titleCase` rather than
   // dropping.
-  tsAugment(node, id, proto, head, tail) {
-    const decl = id !== null ? this.tsLeafSpansIn(node, proto.member)[0] : undefined;
-    this.b.tsOnly(() => this.mark(node, 'annotation', () => {
-      this.b.emit(head);
-      if (decl !== undefined) this.b.markSpan(id, 'identifier', decl[0], decl[1], () => this.b.emit(proto.member));
-      else this.b.emit(proto.member);
-      this.emitTypeText(node, 'annotation', tail);
+  tsAugment(cx, node, id, proto, head, tail) {
+    const decl = id !== null ? this.tsLeafSpansIn(cx, node, proto.member)[0] : undefined;
+    cx.b.tsOnly(() => mark(cx, node, 'annotation', () => {
+      cx.b.emit(head);
+      if (decl !== undefined) cx.b.markSpan(id, 'identifier', decl[0], decl[1], () => cx.b.emit(proto.member));
+      else cx.b.emit(proto.member);
+      this.emitTypeText(cx, node, 'annotation', tail);
     }));
   }
 
   // A member initializer's name span and its lowered left-hand side,
   // recorded (memberInitSites).
-  tsMemberInitSite(stmt, role, lhsStart) {
-    const row = this.roleRow(stmt, role);
-    if (row && typeof row.sourceStart === 'number') this.memberInitSites.push({ key: [row.sourceStart, row.sourceEnd], site: [lhsStart, this.b.offset] });
+  tsMemberInitSite(cx, stmt, role, lhsStart) {
+    const row = roleRow(cx, stmt, role);
+    if (row && typeof row.sourceStart === 'number') this.memberInitSites.push({ key: [row.sourceStart, row.sourceEnd], site: [lhsStart, cx.b.offset] });
   }
 
   // A declaration's minted kind, at the SOURCE span of the role that names
   // it — the coordinates a hover arrives in.
-  tsNoteKind(node, role, label) {
-    const row = this.roleRow(node, role);
+  tsNoteKind(cx, node, role, label) {
+    const row = roleRow(cx, node, role);
     if (row?.sourceStart != null && row.sourceEnd > row.sourceStart) {
-      const name = this.b.source?.slice(row.sourceStart, row.sourceEnd) ?? null;
+      const name = cx.b.source?.slice(row.sourceStart, row.sourceEnd) ?? null;
       this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label, name });
     }
   }
 
   // A `:=` name is WRITABLE in rip (`clicks = 5` → `clicks.value = 5`)
   // though the cell it binds is `const`.
-  tsNoteMutable(start) {
-    this.mutables.push([start, this.b.offset]);
+  tsNoteMutable(cx, start) {
+    this.mutables.push([start, cx.b.offset]);
   }
 
   // ── type syntax ────────────────────────────────────────────────────
 
-  tsEmit(text) {
-    this.b.tsOnly(() => this.b.emit(text));
+  tsEmit(cx, text) {
+    cx.b.tsOnly(() => cx.b.emit(text));
   }
 
-  tsAnnotation(node) {
-    const text = this.annotationText(node);
-    if (text !== null) this.emitAnnotation(node, 'annotation', text);
+  tsAnnotation(cx, node) {
+    const text = annotationText(cx, node);
+    if (text !== null) this.emitAnnotation(cx, node, 'annotation', text);
   }
 
   // A bare optional (`title?`) carries an empty annotation: the `?`
   // alone emits, and TS infers the rest.
-  tsTyped(node) {
-    this.tsOptionalMarker(node);
-    const text = this.typedText(node);
-    if (text !== '') this.emitAnnotation(node, 'annotation', text);
+  tsTyped(cx, node) {
+    this.tsOptionalMarker(cx, node);
+    const text = this.typedText(cx, node);
+    if (text !== '') this.emitAnnotation(cx, node, 'annotation', text);
   }
 
   // A field's or parameter's `?` is the side-band optionalMarker role
   // (the grammar drops OPT_MARKER): type-level only, the JS twin is the
   // bare name.
-  tsOptionalMarker(node) {
-    if (this.roleRow(node, 'optionalMarker') !== null) {
-      this.b.tsOnly(() => this.mark(node, 'optionalMarker', () => this.b.emit('?')));
+  tsOptionalMarker(cx, node) {
+    if (roleRow(cx, node, 'optionalMarker') !== null) {
+      cx.b.tsOnly(() => mark(cx, node, 'optionalMarker', () => cx.b.emit('?')));
     }
   }
 
@@ -838,24 +859,24 @@ export class TsEmitter extends Emitter {
   // iterator (`Generator<T, void, unknown>`); an author who wants it
   // spelled writes it (`: Generator<T>`, `: AsyncGenerator<T>`) and
   // that text passes through untouched, like any other annotation.
-  tsReturnAnnotation(node, isAsync, isVoid, isGen, voidOwner = node) {
-    const text = this.annotationText(node, 'returnType');
+  tsReturnAnnotation(cx, node, isAsync, isVoid, isGen, voidOwner = node) {
+    const text = annotationText(cx, node, 'returnType');
     if (text !== null) {
       const spelled = isAsync && !isGen && !/^Promise\s*</.test(text) ? `Promise<${text}>` : text;
-      this.b.tsOnly(() => this.mark(node, 'returnType', () => this.emitTypeText(node, 'returnType', `: ${spelled}`)));
+      cx.b.tsOnly(() => mark(cx, node, 'returnType', () => this.emitTypeText(cx, node, 'returnType', `: ${spelled}`)));
       return;
     }
     if (isVoid && !isGen) {
       const spelled = isAsync ? 'Promise<void>' : 'void';
-      this.b.tsOnly(() => this.mark(voidOwner, 'voidMarker', () => this.b.emit(`: ${spelled}`)));
+      cx.b.tsOnly(() => mark(cx, voidOwner, 'voidMarker', () => cx.b.emit(`: ${spelled}`)));
     }
   }
 
   // A generic def's TYPE_PARAMS side-band role, re-emitted after its
   // name (`function wrap<T extends string>(…)`).
-  tsTypeParams(node) {
-    const tp = this.annotationText(node, 'typeParams');
-    if (tp !== null) this.b.tsOnly(() => this.mark(node, 'typeParams', () => this.emitTypeText(node, 'typeParams', tp)));
+  tsTypeParams(cx, node) {
+    const tp = annotationText(cx, node, 'typeParams');
+    if (tp !== null) cx.b.tsOnly(() => mark(cx, node, 'typeParams', () => this.emitTypeText(cx, node, 'typeParams', tp)));
   }
 
   // JS ARITY. A bare parameter the author never annotated is optional,
@@ -871,8 +892,8 @@ export class TsEmitter extends Emitter {
   // The moment the author annotates, the parameter is required and the
   // arity check is back. An injected annotation types its param by
   // position, so JS arity leaves that param alone — it is annotated.
-  tsParamSuffixes(list, injectedTypes, jsArity) {
-    const optional = jsArity ? this.arityOptional(list) : new Set();
+  tsParamSuffixes(cx, list, injectedTypes, jsArity) {
+    const optional = jsArity ? jsArityOptional(list) : new Set();
     const injected = injectedTypes === null ? [] : [].concat(injectedTypes);
     return list.map((p, i) => {
       if (injected[i] != null) return wordOf(p) !== undefined ? `: ${injected[i]}` : null;
@@ -885,13 +906,13 @@ export class TsEmitter extends Emitter {
   // TS-only bytes, so stripping restores the bare-name JS spelling. A lone
   // BARE param takes the JS-arity `?` like any other (tsParamSuffixes),
   // which needs the parens too — `x? => …` does not parse.
-  tsLoneArrowParam(node, param, inArgs, isVoid) {
+  tsLoneArrowParam(cx, node, param, inArgs, isVoid) {
     const jsArity = !inArgs && wordOf(param) !== undefined;
-    const parens = isTypedWrapper(param) || this.annotationText(node, 'returnType') !== null || isVoid || jsArity;
-    if (parens) this.tsEmit('(');
-    this.emitParam(param);
-    if (jsArity) this.tsEmit('?');
-    if (parens) this.tsEmit(')');
+    const parens = isTypedWrapper(param) || annotationText(cx, node, 'returnType') !== null || isVoid || jsArity;
+    if (parens) this.tsEmit(cx, '(');
+    emitParam(cx, param);
+    if (jsArity) this.tsEmit(cx, '?');
+    if (parens) this.tsEmit(cx, ')');
   }
 
   // True when something OTHER than the parameter list already types a
@@ -910,21 +931,21 @@ export class TsEmitter extends Emitter {
   //
   //   HANDLER-PARAM INJECTION — the compiler's own, handled where it is
   //   applied (`injectedTypes` in emitParams).
-  tsContextuallyTyped(node) {
-    const id = this.stores.idOf(node);
-    const self = id === null ? null : this.stores.node(id);
+  tsContextuallyTyped(cx, node) {
+    const id = cx.stores.idOf(node);
+    const self = id === null ? null : cx.stores.node(id);
     if (!self || typeof self.sourceStart !== 'number') return false;
-    this._argSpans ??= this.stores.roles
+    this._argSpans ??= cx.stores.roles
       .filter((r) => r.role === 'args' && typeof r.sourceStart === 'number')
       .map((r) => [r.sourceStart, r.sourceEnd]);
     if (this._argSpans.some(([s, e]) => self.sourceStart >= s && self.sourceEnd <= e)) return true;
     this._annotatedValueSpans ??= (() => {
       const spans = new Set();
       const annotated = [];
-      for (const n of this.stores.nodes) {
+      for (const n of cx.stores.nodes) {
         if (n.semanticKind !== 'assign' && n.semanticKind !== 'pair') continue;
-        if (!this.stores.role(n.nodeId, 'annotation')) continue;
-        const v = this.stores.role(n.nodeId, 'value');
+        if (!cx.stores.role(n.nodeId, 'annotation')) continue;
+        const v = cx.stores.role(n.nodeId, 'value');
         if (typeof v?.sourceStart === 'number') {
           spans.add(`${v.sourceStart}:${v.sourceEnd}`);
           annotated.push([v.sourceStart, v.sourceEnd]);
@@ -941,18 +962,18 @@ export class TsEmitter extends Emitter {
       // legal fewer-arg calls). A function-valued pair itself is fine —
       // the pair node starts at its key, before its value's boundary.
       const funcSpans = [];
-      for (const n of this.stores.nodes) {
+      for (const n of cx.stores.nodes) {
         if ((n.semanticKind === 'func' || n.semanticKind === 'def' || n.semanticKind === 'class') &&
             typeof n.sourceStart === 'number' &&
             annotated.some(([s, e]) => n.sourceStart >= s && n.sourceEnd <= e)) {
           funcSpans.push([n.sourceStart, n.sourceEnd]);
         }
       }
-      for (const n of this.stores.nodes) {
+      for (const n of cx.stores.nodes) {
         if (n.semanticKind !== 'pair' || typeof n.sourceStart !== 'number') continue;
         if (!annotated.some(([s, e]) => n.sourceStart >= s && n.sourceEnd <= e)) continue;
         if (funcSpans.some(([s, e]) => n.sourceStart >= s && n.sourceEnd <= e)) continue;
-        const v = this.stores.role(n.nodeId, 'value');
+        const v = cx.stores.role(n.nodeId, 'value');
         if (typeof v?.sourceStart === 'number') spans.add(`${v.sourceStart}:${v.sourceEnd}`);
       }
       return spans;
@@ -980,37 +1001,37 @@ export class TsEmitter extends Emitter {
   // TS-only parens — both operators bind tighter than logical/ternary/
   // assignment forms whose JS-mode bytes emit bare here (`(a && b) as
   // T`, never `a && b as T`, which TS reads as `a && (b as T)`).
-  tsPostfixType(node) {
-    const spelled = this.postfixTypeSpelling(node);
-    this.mark(node, '$self', () => {
-      this.b.tsOnly(() => this.b.emit('('));
-      const wrapValue = Emitter.jsTier(node[2]) !== 'primary';
-      if (wrapValue) this.b.tsOnly(() => this.b.emit('('));
-      this.mark(node, 'value', () => this.expr(node[2]));
-      if (wrapValue) this.b.tsOnly(() => this.b.emit(')'));
-      this.b.tsOnly(() => {
-        this.b.emit(' ');
-        this.mark(node, 'annotation', () => this.emitTypeText(node, 'annotation', spelled));
+  tsPostfixType(cx, node) {
+    const spelled = this.postfixTypeSpelling(cx, node);
+    mark(cx, node, '$self', () => {
+      cx.b.tsOnly(() => cx.b.emit('('));
+      const wrapValue = jsTier(node[2]) !== 'primary';
+      if (wrapValue) cx.b.tsOnly(() => cx.b.emit('('));
+      mark(cx, node, 'value', () => expr(cx, node[2]));
+      if (wrapValue) cx.b.tsOnly(() => cx.b.emit(')'));
+      cx.b.tsOnly(() => {
+        cx.b.emit(' ');
+        mark(cx, node, 'annotation', () => this.emitTypeText(cx, node, 'annotation', spelled));
       });
-      this.b.tsOnly(() => this.b.emit(')'));
+      cx.b.tsOnly(() => cx.b.emit(')'));
     });
   }
 
   // A cast or `satisfies` prints its own group on the TS face, which is
   // the seal a constructed spine needs.
-  tsSealsItself(ctor) {
-    return Emitter.isPostfixTypeIn(this.stores, ctor);
+  tsSealsItself(cx, ctor) {
+    return isPostfixTypeIn(cx.stores, ctor);
   }
 
-  tsCast(fn, type = 'any') {
+  tsCast(cx, fn, type = 'any') {
     if (type === null) return fn();
-    this.tsEmit('(');
+    this.tsEmit(cx, '(');
     fn();
-    this.tsEmit(` as ${type})`);
+    this.tsEmit(cx, ` as ${type})`);
   }
 
-  tsNonNull() {
-    this.tsEmit('!');
+  tsNonNull(cx) {
+    this.tsEmit(cx, '!');
   }
 
   // Minted render-scaffold declarations type `any` in the face
@@ -1022,13 +1043,13 @@ export class TsEmitter extends Emitter {
   // never inherit scaffold noise. A minted parameter whose runtime value
   // is fixed takes that type instead: a reconciler's index, a gate key
   // fn's route state.
-  tsScaffoldType(kind = 'any') {
-    this.b.tsOnly(() => this.b.emit(`: ${SCAFFOLD_TYPES[kind]}`));
+  tsScaffoldType(cx, kind = 'any') {
+    cx.b.tsOnly(() => cx.b.emit(`: ${SCAFFOLD_TYPES[kind]}`));
   }
 
   // A type a diagnostic there restates from elsewhere: echoed.
-  tsEchoType(text) {
-    if (text != null) this.b.tsOnly(() => this.b.echo(() => this.b.emit(`: ${text}`)));
+  tsEchoType(cx, text) {
+    if (text != null) cx.b.tsOnly(() => cx.b.echo(() => cx.b.emit(`: ${text}`)));
   }
 
   // ── classes ────────────────────────────────────────────────────────
@@ -1037,12 +1058,12 @@ export class TsEmitter extends Emitter {
   // face, exact on its own bytes. The JS twin carries nothing — the
   // modifier erases exactly as an annotation does.
   // A lowering-owned method (no node) is private outright.
-  tsPrivate(node = null) {
-    if (node === null) return this.tsEmit('private ');
-    if (!this.isPrivateMember(node)) return;
-    this.b.tsOnly(() => {
-      this.mark(node, 'visibility', () => this.b.emit('private'));
-      this.b.emit(' ');
+  tsPrivate(cx, node = null) {
+    if (node === null) return this.tsEmit(cx, 'private ');
+    if (!isPrivateMember(cx, node)) return;
+    cx.b.tsOnly(() => {
+      mark(cx, node, 'visibility', () => cx.b.emit('private'));
+      cx.b.emit(' ');
     });
   }
 
@@ -1055,24 +1076,24 @@ export class TsEmitter extends Emitter {
   // the field but REDEFINE it, on class-field semantics. The body's
   // own declaration wins when both spellings are present — one
   // declaration, or TypeScript reads the pair as duplicate identifiers.
-  tsDeclarePromotedFields(body, ctorParams, declared, pad) {
+  tsDeclarePromotedFields(cx, body, ctorParams, declared, pad) {
     for (const p of ctorParams) {
       const field = atParamField(p);
       if (field === null || declared.has(field.name)) continue;
       declared.add(field.name);
       const typed = field.typed;
       const text = typed === null ? null
-        : this.typedText(typed, null);
+        : this.typedText(cx, typed, null);
       // The field's name marks the promoted parameter's own bytes (its
       // first occurrence in the class body is the `@name` parameter), so
       // a definition from a read lands on the constructor's parameter.
-      const bodyId = this.stores.idOf(body);
-      const at = bodyId !== null ? this.tsLeafSpansIn(body, field.name)[0] ?? null : null;
-      this.b.tsOnly(() => {
-        this.b.emit(pad);
-        if (at) this.b.markSpan(bodyId, 'identifier', at[0], at[1], () => this.b.emit(field.name));
-        else this.b.emit(field.name);
-        this.b.emit(`${text ? `: ${text}` : ''};\n`);
+      const bodyId = cx.stores.idOf(body);
+      const at = bodyId !== null ? this.tsLeafSpansIn(cx, body, field.name)[0] ?? null : null;
+      cx.b.tsOnly(() => {
+        cx.b.emit(pad);
+        if (at) cx.b.markSpan(bodyId, 'identifier', at[0], at[1], () => cx.b.emit(field.name));
+        else cx.b.emit(field.name);
+        cx.b.emit(`${text ? `: ${text}` : ''};\n`);
       });
     }
   }
@@ -1102,35 +1123,35 @@ export class TsEmitter extends Emitter {
   //
   // EVERY instance method feeds this, not the constructor alone — see
   // ctorAtFields. The constructor leads so source order holds.
-  tsDeclareAssignedFields(bodies, declared, pad) {
+  tsDeclareAssignedFields(cx, bodies, declared, pad) {
     for (const at of ctorAtFields(bodies)) {
       if (declared.has(at.name)) continue;
       declared.add(at.name);
       // The annotation can ride ANY of the field's assignments — the
       // first one that resolves wins, so ordering against an arrow's
       // earlier unannotated write cannot drop it.
-      const annotated = at.nodes.map((n) => this.annotationText(n)).find((t) => t != null) ?? null;
+      const annotated = at.nodes.map((n) => annotationText(cx, n)).find((t) => t != null) ?? null;
       const text = annotated ?? (at.viaArrow ? 'any' : null);
-      this.b.tsOnly(() => this.b.emit(`${pad}${at.name}${text ? `: ${text}` : ''};\n`));
+      cx.b.tsOnly(() => cx.b.emit(`${pad}${at.name}${text ? `: ${text}` : ''};\n`));
     }
   }
 
   // ── names, kinds and spans ─────────────────────────────────────────
 
   // A leaf's span where its word maps: the TS face, outside an echo.
-  tsMappedLeafSpan(x, text, within = null) {
-    return this.b.suppressClaims ? null : this.leafSpan(x, text, within);
+  tsMappedLeafSpan(cx, x, text, within = null) {
+    return cx.b.suppressClaims ? null : this.leafSpan(cx, x, text, within);
   }
 
   // The source spans of the leaves under `x` that spell `word`, in source
   // order, each narrowed as emitLeaf narrows it. A schema's code is its
   // own program and is not entered. Word spans serve the editor, so only
   // the TS face reads them.
-  tsLeafSpansIn(x, word, lo = 0, hi = Infinity) {
+  tsLeafSpansIn(cx, x, word, lo = 0, hi = Infinity) {
     const out = [];
     const walk = (n) => {
       if (wordOf(n) === word && isNode(n)) {
-        const span = this.leafSpan(n, word, null);
+        const span = this.leafSpan(cx, n, word, null);
         if (span !== null && span[0] >= lo && span[1] <= hi) out.push(span);
         return;
       }
@@ -1144,9 +1165,9 @@ export class TsEmitter extends Emitter {
 
   // The one leaf under `container` that spells `word`; null when there is
   // none or more than one.
-  tsWordSpanIn(word, container) {
+  tsWordSpanIn(cx, word, container) {
     if (!isStruct(container)) return null;
-    const hits = this.tsLeafSpansIn(container, word);
+    const hits = this.tsLeafSpansIn(cx, container, word);
     return hits.length === 1 ? hits[0] : null;
   }
 
@@ -1156,34 +1177,34 @@ export class TsEmitter extends Emitter {
   // describes the lowering rather than the binding — so they share the
   // funnel every identifier already passes through, and the scope walks
   // decide, never the spelling.
-  tsNoteNameSpan(value) {
-    if (this.declaringName || typeof value !== 'string' || !isIdentifierName(value)) {
-      this.b.emit(value);
+  tsNoteNameSpan(cx, value) {
+    if (cx.declaringName || typeof value !== 'string' || !isIdentifierName(value)) {
+      cx.b.emit(value);
       return;
     }
-    const start = this.b.offset;
-    this.b.emit(value);
-    if (this.isReactiveName(value) && !this.isComputedName(value)) { this.mutables.push([start, this.b.offset]); return; }
-    if (this.isClassName(value)) { this.classDecls.push([start, this.b.offset]); return; }
-    if (this.isRenderLoopName(value)) {
-      this.loopVars.push([start, this.b.offset]);
-      this.noteLoopVarRead(value);
+    const start = cx.b.offset;
+    cx.b.emit(value);
+    if (isReactiveName(cx, value) && !isComputedName(cx, value)) { this.mutables.push([start, cx.b.offset]); return; }
+    if (this.isClassName(cx, value)) { this.classDecls.push([start, cx.b.offset]); return; }
+    if (isRenderLoopName(cx, value)) {
+      cx.loopVars.push([start, cx.b.offset]);
+      noteLoopVarRead(cx, value);
       return;
     }
-    const imported = this.importSpecOf(value);
+    const imported = importSpecOf(cx, value);
     if (imported !== null) {
-      this.importedRefs.push([start, this.b.offset, imported.importedName, imported.specifier]);
+      this.importedRefs.push([start, cx.b.offset, imported.importedName, imported.specifier]);
       return;
     }
-    const injected = this.injected.get(value);
-    if (injected !== undefined && !this.inScope(value) && !this.schemaBodyBound?.has(value)) {
-      this.runtimeRefs.push([start, this.b.offset, value, injected, this.runtimeNameTyped(injected, value)]);
+    const injected = cx.injected.get(value);
+    if (injected !== undefined && !inScope(cx, value) && !cx.schemaBodyBound?.has(value)) {
+      this.runtimeRefs.push([start, cx.b.offset, value, injected, this.runtimeNameTyped(injected, value)]);
     }
   }
 
-  tsNoteNameKind(value, span) {
+  tsNoteNameKind(cx, value, span) {
     if (!isIdentifierName(value)) return;
-    const k = this.kindOfName(value);
+    const k = this.kindOfName(cx, value);
     const kind = typeof k === 'string' ? { label: k, optional: false } : k;
     if (kind !== null) this.kinds.push({ start: span[0], end: span[1], label: kind.label, name: value, optional: kind.optional });
   }
@@ -1195,27 +1216,27 @@ export class TsEmitter extends Emitter {
   // recording: if the span ever stops opening on the word, this records
   // nothing rather than the wrong thing, the same place-or-decline rule
   // `tsWordSpanIn` follows.
-  tsNoteHeadKeyword(kind, word, node) {
-    const id = this.rowIdOf(node);
-    const span = id !== null ? this.stores.selfSpan(id) : null;
-    if (span === null || this.b.source === null) return;
+  tsNoteHeadKeyword(cx, kind, word, node) {
+    const id = rowIdOf(cx, node);
+    const span = id !== null ? cx.stores.selfSpan(id) : null;
+    if (span === null || cx.b.source === null) return;
     const end = span[0] + word.length;
-    if (end > span[1] || this.b.source.slice(span[0], end) !== word) return;
-    this.vocabulary.push({ kind, start: span[0], end });
+    if (end > span[1] || cx.b.source.slice(span[0], end) !== word) return;
+    cx.vocabulary.push({ kind, start: span[0], end });
   }
 
-  tsReadName(name, leaf) {
-    const span = leaf !== null ? this.emitLeaf(leaf, name) : this.emitWordAt(name, null);
-    if (span !== null && this._narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
+  tsReadName(cx, name, leaf) {
+    const span = leaf !== null ? emitLeaf(cx, leaf, name) : emitWordAt(cx, name, null);
+    if (span !== null && cx._narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
     return span;
   }
 
-  tsNoteValueRead(span) {
+  tsNoteValueRead(cx, span) {
     if (span !== null) this.memberDecls.push({ start: span[0], end: span[1] });
   }
 
-  tsNotePropertyValueRead(n) {
-    const row = this.propertyRow(n);
+  tsNotePropertyValueRead(cx, n) {
+    const row = this.propertyRow(cx, n);
     if (row !== null) this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
   }
 
@@ -1224,13 +1245,13 @@ export class TsEmitter extends Emitter {
   // name is emitted raw, so it passes no word channel and the kinds
   // channel would never otherwise see it; this site covers every member
   // kind, where the `.value` unwrap sees only the reactive ones.
-  tsNoteMemberName(n, name, nameStart, ofThis) {
-    if (this.appStashSpec !== null && thisField(n[2]) === 'stash' && !this.shadowsProvision('stash')) {
-      this.stashMemberSpans.push([nameStart, this.b.offset]);
+  tsNoteMemberName(cx, n, name, nameStart, ofThis) {
+    if (this.appStashSpec !== null && thisField(n[2]) === 'stash' && !this.shadowsProvision(cx, 'stash')) {
+      this.stashMemberSpans.push([nameStart, cx.b.offset]);
     }
     if (!ofThis) return;
-    const k = this.cframes[this.cframes.length - 1]?.memberKinds?.get(name) ?? null;
-    const row = this.propertyRow(n);
+    const k = cx.cframes[cx.cframes.length - 1]?.memberKinds?.get(name) ?? null;
+    const row = this.propertyRow(cx, n);
     if (k !== null && row !== null) {
       this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label: k.label, name, optional: k.optional });
     }
@@ -1244,18 +1265,18 @@ export class TsEmitter extends Emitter {
   // the chain that reads it notes the kind once, at the name's own span.
   // The descent follows the chain driver's head slots, so a call whose
   // callee reads the name reaches the root the way the driver does.
-  tsNoteProvidedRead(node) {
-    if (!(this.cframes?.length > 0)) return;
+  tsNoteProvidedRead(cx, node) {
+    if (!(cx.cframes?.length > 0)) return;
     let root = node;
     while (isNode(root)) {
-      const slot = Emitter.chainHeadSlot(root);
+      const slot = chainHeadSlot(root);
       if (slot === null || !isStruct(root[slot])) break;
       root = root[slot];
     }
     if (!isNode(root) || root[0] !== '.' || wordOf(root[2]) !== 'this') return;
     const name = wordOf(root[3]);
-    if ((name !== 'stash' && name !== 'router') || this.shadowsProvision(name)) return;
-    const hit = this.tsLeafSpansIn(root, name)[0];
+    if ((name !== 'stash' && name !== 'router') || this.shadowsProvision(cx, name)) return;
+    const hit = this.tsLeafSpansIn(cx, root, name)[0];
     if (hit !== undefined && !this.kinds.some((k) => k.start === hit[0] && k.label === name)) {
       this.kinds.push({ start: hit[0], end: hit[1], label: name, name, optional: false });
     }
@@ -1264,13 +1285,13 @@ export class TsEmitter extends Emitter {
   // ── calls and operators ────────────────────────────────────────────
 
   // Registers a call's checked-ask argument for callArg's wrap.
-  tsRegisterCheckedArgs(n) {
-    const sourceKey = this.sourceKeyArgOf(n);
+  tsRegisterCheckedArgs(cx, n) {
+    const sourceKey = this.sourceKeyArgOf(cx, n);
     if (sourceKey !== null) {
       (this._sourceKeyArgs ??= new Set()).add(sourceKey);
       this.needs.add('sourceKey');
     }
-    const routerArg = this.routerArgOf(n);
+    const routerArg = this.routerArgOf(cx, n);
     if (routerArg !== null) {
       (this._routerArgs ??= new Map()).set(routerArg.arg, routerArg.wrap);
       if (routerArg.wrap) this.needs.add('route');
@@ -1292,24 +1313,24 @@ export class TsEmitter extends Emitter {
   // checking; on an accessor call the package's `Router` types
   // `push`/`replace` on plain `string`, so the literal wraps in the
   // TS-only `__ripRoute` like an href.
-  tsCheckedArg(arg) {
+  tsCheckedArg(cx, arg) {
     if (this._sourceKeyArgs?.has(arg)) {
       this._sourceKeyArgs.delete(arg);
-      this.tsEmit('__ripSourceKey(');
-      const valStart = this.b.offset;
-      this.expr(arg);
-      this.sourceKeySpans.push([valStart, this.b.offset]);
-      this.tsEmit(')');
+      this.tsEmit(cx, '__ripSourceKey(');
+      const valStart = cx.b.offset;
+      expr(cx, arg);
+      this.sourceKeySpans.push([valStart, cx.b.offset]);
+      this.tsEmit(cx, ')');
       return true;
     }
     const wrap = this._routerArgs?.get(arg);
     if (wrap === undefined) return false;
     this._routerArgs.delete(arg);
-    if (wrap) this.tsEmit('__ripRoute(');
-    const valStart = this.b.offset;
-    this.expr(arg);
-    this.routeWrapSpans.push({ key: null, value: [valStart, this.b.offset] });
-    if (wrap) this.tsEmit(')');
+    if (wrap) this.tsEmit(cx, '__ripRoute(');
+    const valStart = cx.b.offset;
+    expr(cx, arg);
+    this.routeWrapSpans.push({ key: null, value: [valStart, cx.b.offset] });
+    if (wrap) this.tsEmit(cx, ')');
     return true;
   }
 
@@ -1317,33 +1338,33 @@ export class TsEmitter extends Emitter {
   // a quoted literal keeps its literal type there: a parameter that reads
   // names (`ValidatorName` in rip/validate) infers from it. A symbol bound
   // first is plain `symbol`, so a later `x = :other` still assigns.
-  tsArgument(arg) {
-    if (!(isNode(arg) && arg[0] === 'symbol' && arg.length === 3)) return this.expr(arg);
-    this.tsEmit('(');
-    this.expr(arg);
-    this.tsEmit(` as symbol & { readonly ripSymbol?: ${JSON.stringify(arg[2])} })`);
+  tsArgument(cx, arg) {
+    if (!(isNode(arg) && arg[0] === 'symbol' && arg.length === 3)) return expr(cx, arg);
+    this.tsEmit(cx, '(');
+    expr(cx, arg);
+    this.tsEmit(cx, ` as symbol & { readonly ripSymbol?: ${JSON.stringify(arg[2])} })`);
   }
 
-  tsCastBoundMethod(self, name, fn) {
-    this.tsEmit('(');
+  tsCastBoundMethod(cx, self, name, fn) {
+    this.tsEmit(cx, '(');
     fn();
-    this.tsEmit(` as ${self === 'this' ? 'this' : `(typeof ${self})`}[${JSON.stringify(name)}])`);
+    this.tsEmit(cx, ` as ${self === 'this' ? 'this' : `(typeof ${self})`}[${JSON.stringify(name)}])`);
   }
 
-  tsMembershipHelper() {
-    this.b.emit("((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : ");
-    this.tsMemberKey(() => this.b.emit('c'), () => this.b.emit('k'));
-    this.b.emit(' in c)(');
+  tsMembershipHelper(cx) {
+    cx.b.emit("((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : ");
+    this.tsMemberKey(cx, () => cx.b.emit('c'), () => cx.b.emit('k'));
+    cx.b.emit(' in c)(');
   }
 
   // A list or string container takes the `includes` branch, so its `in`
   // never runs and any value may be sought; any other container's `in`
   // is a key test, which still takes only a property key.
-  tsMemberKey(container, key) {
+  tsMemberKey(cx, container, key) {
     this.needs.add('memberKey');
-    this.b.tsOnly(() => { this.b.emit('__ripMemberKey<typeof '); container(); this.b.emit('>()('); });
+    cx.b.tsOnly(() => { cx.b.emit('__ripMemberKey<typeof '); container(); cx.b.emit('>()('); });
     key();
-    this.tsEmit(')');
+    this.tsEmit(cx, ')');
   }
 
   // `for k, v in xs` and `for x in xs by n` INDEX their iterable: the
@@ -1362,12 +1383,12 @@ export class TsEmitter extends Emitter {
   // wrapped and reported, with no source to word a record from, so it
   // reads plain. Returns the emitter for one read of the iterable, or null where no
   // source span words a record.
-  tsIndexedReader(node, vars, iter) {
-    const id = this.b.source !== null ? this.stores.idOf(node) : null;
-    const self = id !== null ? this.stores.selfSpan(id) : null;
+  tsIndexedReader(cx, node, vars, iter) {
+    const id = cx.b.source !== null ? cx.stores.idOf(node) : null;
+    const self = id !== null ? cx.stores.selfSpan(id) : null;
     if (self === null) return null;
     const roleSpan = (role) => {
-      const r = this.stores.role(id, role);
+      const r = cx.stores.role(id, role);
       return r?.sourceStart != null ? [r.sourceStart, r.sourceEnd] : null;
     };
     const squash = (s) => s.replace(/\s+/g, ' ').trim();
@@ -1378,36 +1399,36 @@ export class TsEmitter extends Emitter {
       const tail = roleSpan('step') ?? roleSpan('iterable');
       head = [self[0], tail[1]];
       const iterSpan = roleSpan('iterable');
-      iterText = clip(squash(this.b.source.slice(iterSpan[0], iterSpan[1])), 40);
+      iterText = clip(squash(cx.b.source.slice(iterSpan[0], iterSpan[1])), 40);
       const varsSpan = roleSpan('vars');
-      names = plainVars && varsSpan !== null ? squash(this.b.source.slice(varsSpan[0], varsSpan[1])) : 'key, value';
+      names = plainVars && varsSpan !== null ? squash(cx.b.source.slice(varsSpan[0], varsSpan[1])) : 'key, value';
     } else {
       // A comprehension's clause carries no roles of its own: its node is
       // the comprehension, whose span opens on the value. The clause is
       // the text from its `for`, the last one in the span, and its parts
       // are read off that text.
-      const text = this.b.source.slice(self[0], self[1]);
+      const text = cx.b.source.slice(self[0], self[1]);
       const at = Math.max(0, text.search(/\bfor\b(?![\s\S]*\bfor\b)/));
       head = [self[0] + at, self[1]];
       const m = /^for\s+([\s\S]+?)\s+in\s+([\s\S]+?)(?:\s+(?:when|by)\b[\s\S]*)?$/.exec(text.slice(at));
       iterText = m !== null ? clip(squash(m[2]), 40) : '…';
       names = plainVars && m !== null ? squash(m[1]) : 'key, value';
     }
-    const construct = clip(squash(this.b.source.slice(head[0], head[1])), 60);
+    const construct = clip(squash(cx.b.source.slice(head[0], head[1])), 60);
     const of = `for ${names} of ${iterText}`;
     let report = true;
     return () => {
       this.needs.add('indexed');
-      const wrapStart = this.b.offset;
-      this.tsEmit('__ripIndexed(');
-      const start = this.b.offset;
-      this.expr(iter);
-      const value = [start, this.b.offset];
-      this.tsEmit(')');
+      const wrapStart = cx.b.offset;
+      this.tsEmit(cx, '__ripIndexed(');
+      const start = cx.b.offset;
+      expr(cx, iter);
+      const value = [start, cx.b.offset];
+      this.tsEmit(cx, ')');
       // `wrap` is the whole call: a complaint the checker makes about the
       // call's VALUE (a nullish iterable, an unknown one) stands there, and
       // re-anchors on the iterable the author wrote (mapTsDiagnostic).
-      this.indexedLoops.push({ value, wrap: [wrapStart, this.b.offset], head, construct, of, report });
+      this.indexedLoops.push({ value, wrap: [wrapStart, cx.b.offset], head, construct, of, report });
       report = false;
     };
   }
@@ -1426,15 +1447,15 @@ export class TsEmitter extends Emitter {
   // cell — so the cell CHECKS and the hover has a value type to present.
   // Other initializers infer through the runtime's generic signature.
   // No `satisfies` here: the type came FROM the value.
-  tsReactiveAnnotation(node, head, value) {
+  tsReactiveAnnotation(cx, node, head, value) {
     const ro = head === 'computed' ? 'readonly ' : '';
-    const text = this.annotationText(node);
+    const text = annotationText(cx, node);
     if (text !== null) {
-      this.emitAnnotation(node, 'annotation', containerType(text, ro, MINTED));
+      this.emitAnnotation(cx, node, 'annotation', containerType(text, ro, MINTED));
       return;
     }
     const t = syntacticLiteralType(value);
-    if (t !== null) this.b.tsOnly(() => this.b.emit(`: ${containerType(t, ro, MINTED)}`));
+    if (t !== null) cx.b.tsOnly(() => cx.b.emit(`: ${containerType(t, ro, MINTED)}`));
   }
 
   // Annotation ENFORCEMENT: the container annotation (tsReactiveAnnotation) types
@@ -1468,22 +1489,22 @@ export class TsEmitter extends Emitter {
   // with a pinned return, and tsgo puts its diagnostic exactly where
   // the lowering puts ours — so the audit derives both lines rather
   // than pinning them.
-  tsEnforceType(node) {
-    const text = this.annotationText(node);
+  tsEnforceType(cx, node) {
+    const text = annotationText(cx, node);
     if (text === null) return;
-    this.b.tsOnly(() => this.mark(node, 'annotation', () => this.emitTypeText(node, 'annotation', `<${text}>`)));
+    cx.b.tsOnly(() => mark(cx, node, 'annotation', () => this.emitTypeText(cx, node, 'annotation', `<${text}>`)));
   }
 
   // ── schema ─────────────────────────────────────────────────────────
 
-  tsSchemaStory(program, programId) {
-    schemaStory(this, program, programId);
+  tsSchemaStory(cx, program, programId) {
+    schemaStory(cx, program, programId);
   }
 
   // The schema scope record a statement list belongs to: the function
   // scope whose body holds one of the list's statements, or null for
   // the module and for a scope that declares no schema.
-  tsSchemaScopeOf(list) {
+  tsSchemaScopeOf(cx, list) {
     if (!this.schemaScopes) return null;
     for (const s of list) {
       const record = this.schemaScopes.get(s);
@@ -1498,20 +1519,20 @@ export class TsEmitter extends Emitter {
   // list of its body the emission reaches — the body's own top, ahead
   // of every nested list. Each block is a TS-only cover manifestation
   // of its schema node, like the module's at the program's top.
-  tsPlaceSchemaScope(list, pad) {
-    const record = this.tsSchemaScopeOf(list);
+  tsPlaceSchemaScope(cx, list, pad) {
+    const record = this.tsSchemaScopeOf(cx, list);
     if (record === null || record.placed) return;
     record.placed = true;
     for (const s of record.stories) {
-      this.emitSchemaAliasBlock({ node: s.decl.node, exported: false, story: s, lines: s.faceAliasLines ?? s.aliasLines }, '', pad, '\n');
+      this.emitSchemaAliasBlock(cx, { node: s.decl.node, exported: false, story: s, lines: s.faceAliasLines ?? s.aliasLines }, '', pad, '\n');
     }
   }
 
-  tsSchemaStoryOf(node) {
+  tsSchemaStoryOf(cx, node) {
     return this.schemaStories?.get(node) ?? null;
   }
 
-  tsSchemaDeclaration(node, descriptor, fns, schemaName, story) {
+  tsSchemaDeclaration(cx, node, descriptor, fns, schemaName, story) {
     // A NAMED declaration always has a story: the story walk reaches
     // every function scope, and a name arrives only through the
     // assignment forms it records. The one position it leaves out is a
@@ -1519,7 +1540,7 @@ export class TsEmitter extends Emitter {
     // story-less name is a walk the emitter's scope rules outgrew.
     // Either rejects here, never a bare untyped call by position.
     if (schemaName !== null && story === null) {
-      throw this.positionedError(node,
+      throw positionedError(cx, node,
         `emitter: the schema declaration '${schemaName}' sits in a parameter default, where no scope's type aliases are visible — move it into the body, or to module scope`);
     }
     // Rip assigns outward: a name bound by an enclosing scope is that
@@ -1528,8 +1549,8 @@ export class TsEmitter extends Emitter {
     // story cannot describe two shapes under one name (the same reason
     // a scope rejects a second declaration), and this scope's aliases
     // would describe a binding that is not its own.
-    if (story?.scope && !this.scopes[this.scopes.length - 1]?.has(schemaName)) {
-      throw this.positionedError(node,
+    if (story?.scope && !cx.scopes[cx.scopes.length - 1]?.has(schemaName)) {
+      throw positionedError(cx, node,
         `emitter: the schema declaration '${schemaName}' inside this function rebinds the enclosing '${schemaName}' ` +
         `(a name assigned in an enclosing scope is that scope's binding) — a schema binds once; ` +
         `declare it under a name of its own, or at the scope that binds '${schemaName}'`);
@@ -1558,7 +1579,7 @@ export class TsEmitter extends Emitter {
   // Pins are TS-face rows (a caller-spanned `literal` row, like every
   // markSpan row); the runtime face keeps the claim, where nothing
   // else owns the declaration.
-  tsSchemaDeclarationPins(node, descriptor, schemaName, story) {
+  tsSchemaDeclarationPins(cx, node, descriptor, schemaName, story) {
     const pins = new Map();
     const pinSpan = (key, span, name) => {
       if (span === null || span === undefined) return;
@@ -1577,8 +1598,8 @@ export class TsEmitter extends Emitter {
       // A function-local declaration is no line-start match; its name's
       // bytes are the binding ahead of the schema expression.
       const declared = story?.scope
-        ? this.bindingNameSpan(node, 'target', schemaName)?.span ?? null
-        : this.moduleTypeDeclarationSpans().get(schemaName) ?? null;
+        ? this.bindingNameSpan(cx, node, 'target', schemaName)?.span ?? null
+        : this.moduleTypeDeclarationSpans(cx).get(schemaName) ?? null;
       pinSpan('name', declared, schemaName);
     }
     for (const e of descriptor.entries) {
@@ -1587,8 +1608,8 @@ export class TsEmitter extends Emitter {
       else if (e.tag === 'ensure') pin('field', e.field, e.fieldStart);
       else if (SCHEMA_BODY_KINDS[e.tag] !== undefined) {
         pin('name', e.name, e.start);
-        if (e.tag === 'field' && Array.isArray(e.typeSpan) && this.b.source !== null) {
-          const typeWord = IDENT_RE.exec(this.b.source.slice(e.typeSpan[0], e.typeSpan[1]));
+        if (e.tag === 'field' && Array.isArray(e.typeSpan) && cx.b.source !== null) {
+          const typeWord = IDENT_RE.exec(cx.b.source.slice(e.typeSpan[0], e.typeSpan[1]));
           if (typeWord !== null && typeWord[0] === e.typeName) pin('typeName', typeWord[0], e.typeSpan[0] + typeWord.index);
         }
       }
@@ -1596,43 +1617,43 @@ export class TsEmitter extends Emitter {
     return pins;
   }
 
-  tsSchemaWords(descriptor) {
+  tsSchemaWords(cx, descriptor) {
     return schemaWordIndex(descriptor);
   }
 
-  tsSchemaSegments(descriptor, schemaName, fns, story) {
+  tsSchemaSegments(cx, descriptor, schemaName, fns, story) {
     return descriptorSegments(descriptor, schemaName, fns, fns.get('adapter') ?? null, story?.thisTypes ?? null, true,
       story?.defaultTypes ?? null, story?.ensureTypes ?? null);
   }
 
-  tsSchemaSegment(seg, nodeId, story) {
+  tsSchemaSegment(cx, seg, nodeId, story) {
     // A face segment carrying a source span marks there — a wrong-typed
     // default's diagnostic anchors on the literal the author wrote, not
     // on the entry list that encloses it.
     if (seg.span !== null && seg.span !== undefined && nodeId !== null) {
-      this.b.tsOnly(() => this.b.markSpan(nodeId, 'literal', seg.span[0], seg.span[1], () => this.b.emit(seg.ts)));
+      cx.b.tsOnly(() => cx.b.markSpan(nodeId, 'literal', seg.span[0], seg.span[1], () => cx.b.emit(seg.ts)));
     } else if (story !== null) {
       // A TS-only insert repeating the schema's NAME (`this: Parcel` on a
       // callable) marks the declaration, like every other copy.
-      const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name);
-      this.b.tsOnly(() => this.emitNamedCopies(seg.ts, story.decl.name, bind?.id ?? null, bind?.span ?? null));
-    } else this.tsEmit(seg.ts);
+      const bind = this.bindingNameSpan(cx, story.decl.node, 'target', story.decl.name);
+      cx.b.tsOnly(() => this.emitNamedCopies(cx, seg.ts, story.decl.name, bind?.id ?? null, bind?.span ?? null));
+    } else this.tsEmit(cx, seg.ts);
   }
 
-  tsSchemaValueCast(story) {
+  tsSchemaValueCast(cx, story) {
     if (story === null || story.constType === null) return;
-    const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name);
-    this.b.tsOnly(() => { this.b.emit(' as unknown as '); this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
+    const bind = this.bindingNameSpan(cx, story.decl.node, 'target', story.decl.name);
+    cx.b.tsOnly(() => { cx.b.emit(' as unknown as '); this.emitNamedCopies(cx, story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
   }
 
   // ── components ─────────────────────────────────────────────────────
 
   // The binding's type parameters on the lowered class expression.
-  tsComponentTypeParams() {
-    if (!this._componentTypeParams) return;
-    const { text, owner } = this._componentTypeParams;
-    this.b.tsOnly(() => this.mark(owner, 'typeParams', () =>
-      this.emitTypeText(owner, 'typeParams', text)));
+  tsComponentTypeParams(cx) {
+    if (!cx._componentTypeParams) return;
+    const { text, owner } = cx._componentTypeParams;
+    cx.b.tsOnly(() => mark(cx, owner, 'typeParams', () =>
+      this.emitTypeText(cx, owner, 'typeParams', text)));
   }
 
   // The head's grammar words own no recorded positions, so their bytes
@@ -1646,18 +1667,18 @@ export class TsEmitter extends Emitter {
   // definition and hover answer there. Byte arithmetic on the node's
   // own span, verified before recording — a head that stops opening on
   // `component` records nothing.
-  tsComponentHeadSpans(node, extendsTag, extendsComponent) {
-    const id = this.stores.idOf(node) ?? null;
-    const span = id !== null ? this.stores.selfSpan(id) : null;
-    const src = this.b.source;
+  tsComponentHeadSpans(cx, node, extendsTag, extendsComponent) {
+    const id = cx.stores.idOf(node) ?? null;
+    const span = id !== null ? cx.stores.selfSpan(id) : null;
+    const src = cx.b.source;
     if (span === null || src === null || !src.startsWith('component', span[0])) return NO_HOST;
-    this.silences.push([span[0], span[0] + 'component'.length]);
+    cx.silences.push([span[0], span[0] + 'component'.length]);
     const extendsHost = extendsTag ?? extendsComponent;
     if (extendsHost === null) return NO_HOST;
     const head = /^component(\s+)extends(\s+)/.exec(src.slice(span[0], span[1]));
     if (head === null || !src.startsWith(extendsHost, span[0] + head[0].length)) return NO_HOST;
     const exStart = span[0] + 'component'.length + head[1].length;
-    this.silences.push([exStart, exStart + 'extends'.length]);
+    cx.silences.push([exStart, exStart + 'extends'.length]);
     const tagStart = span[0] + head[0].length;
     if (extendsTag !== null) {
       this.intrinsics.push({ start: tagStart, end: tagStart + extendsTag.length, kind: 'tag', tag: extendsTag, svg: false });
@@ -1672,9 +1693,9 @@ export class TsEmitter extends Emitter {
   // parameter, which is exactly a module-scope named binding; everything
   // else — a member-held declaration, a binding inside a function —
   // keeps the form table.
-  tsComponentTypeInfo(node, moduleNamed, host) {
-    const behavior = moduleNamed ? `__${this._componentName}__computed` : null;
-    const info = componentTypeInfo(this.stores, this.b.source, node, behavior);
+  tsComponentTypeInfo(cx, node, moduleNamed, host) {
+    const behavior = moduleNamed ? `__${cx._componentName}__computed` : null;
+    const info = componentTypeInfo(cx.stores, cx.b.source, node, behavior);
     if (info !== null) {
       info.hostSpan = host.hostSpan;
       info.hostNodeId = host.hostNodeId;
@@ -1691,30 +1712,30 @@ export class TsEmitter extends Emitter {
   // component, so a consumer holding an instance is never touched. The
   // provided `rest` view is no declared member, but its reads mint a kind
   // of their own: `(rest)`, the view of the undeclared caller props.
-  tsMemberKinds(info, extendsHost) {
+  tsMemberKinds(cx, info, extendsHost) {
     const kinds = new Map();
     for (const m of info?.members ?? []) {
-      const label = TsEmitter.memberLabel(m);
+      const label = memberLabel(m);
       if (label !== null) kinds.set(m.name, { label, optional: m.optional === true });
     }
     if (extendsHost) kinds.set('rest', { label: 'rest', optional: false });
     return kinds;
   }
 
-  tsComponentDeclares(info, pad) {
-    if (info !== null) this.componentMemberDeclares(info, pad);
+  tsComponentDeclares(cx, info, pad) {
+    if (info !== null) this.componentMemberDeclares(cx, info, pad);
   }
 
-  tsNoteComponentProps(info) {
-    if (info !== null) this.componentProps[this._componentName] = { required: this.requiredProps(info) };
+  tsNoteComponentProps(cx, info) {
+    if (info !== null) this.componentProps[cx._componentName] = { required: this.requiredProps(info) };
   }
 
-  tsComponentCtor(info, pad) {
-    if (info !== null) this.componentCtorDecl(info, pad);
+  tsComponentCtor(cx, info, pad) {
+    if (info !== null) this.componentCtorDecl(cx, info, pad);
   }
 
-  tsInitPropsType(info) {
-    if (info !== null) this.initPropsType(info);
+  tsInitPropsType(cx, info) {
+    if (info !== null) this.initPropsType(cx, info);
   }
 
   // A readonly (`=!`) member declares `readonly` on the class, and TS
@@ -1723,18 +1744,18 @@ export class TsEmitter extends Emitter {
   // cast (strip restores `this.x`). The cast states the MEMBER's own type,
   // mutable: `as any` would swallow the initializer's value check with
   // TS2540. The types it spells are copies like every other generated one.
-  tsInitTarget(m, readonly, tsInfo) {
-    if (!readonly) return super.tsInitTarget(m);
+  tsInitTarget(cx, m, readonly, tsInfo) {
+    if (!readonly) return super.tsInitTarget(cx, m);
     const tm = tsInfo?.members.find((x) => x.node === m.node && x.kind === 'readonly');
-    this.tsEmit('(');
-    this.b.emit('this');
-    this.b.tsOnly(() => {
-      this.b.emit(' as ');
-      this.emitDeclaredTypeCopies(this.readonlyCastText(tm));
-      this.b.emit(')');
+    this.tsEmit(cx, '(');
+    cx.b.emit('this');
+    cx.b.tsOnly(() => {
+      cx.b.emit(' as ');
+      this.emitDeclaredTypeCopies(cx, this.readonlyCastText(tm));
+      cx.b.emit(')');
     });
-    this.b.emit('.');
-    this.mark(m.node, 'target', () => this.b.emit(m.name));
+    cx.b.emit('.');
+    mark(cx, m.node, 'target', () => cx.b.emit(m.name));
   }
 
   // The face's behavior object takes a second copy of a member's value,
@@ -1748,41 +1769,41 @@ export class TsEmitter extends Emitter {
   // it, under the predicate the class field that calls the thunk shares,
   // so the field always finds it; an ANNOTATED computed is skipped, its
   // declaration being the author's, not the body's.
-  tsCaptureBehavior(info, m, kind) {
+  tsCaptureBehavior(cx, info, m, kind) {
     if (info === null || info.behavior == null) return;
     const computed = kind === 'computed';
     const tm = info.members.find((x) => x.node === m.node && (!computed || x.kind === 'computed'));
     if (tm === undefined || (computed ? tm.annotation != null : !this.behaviorValued(tm, kind))) return;
     const code = computed
-      ? this.capturedExprText(() => this.computedBody(m.node, m.value, 0))
-      : this.capturedExprText(() => this.emitMemberValue(m.node, m.value));
-    (info.computedBodies ??= []).push({ name: m.name, code, block: computed && this.isBlock(m.value) && m.value.length > 3 });
+      ? capturedExprText(cx, () => computedBody(cx, m.node, m.value, 0))
+      : capturedExprText(cx, () => emitMemberValue(cx, m.node, m.value));
+    (info.computedBodies ??= []).push({ name: m.name, code, block: computed && isBlock(m.value) && m.value.length > 3 });
   }
 
   // With a face TWIN (emitGateTwin — a discovered stash), a gate's
   // segments have a real typed expression to answer from.
-  tsGateTwinned(gate, tsInfo) {
+  tsGateTwinned(cx, gate, tsInfo) {
     return tsInfo !== null && tsInfo.members.some((m) => m.node === gate.node && this.gateTwinSource(m, tsInfo) !== null);
   }
 
   // A gate's cell type under a discovered stash: the stash projection,
   // spelled as `__gateBind`'s type argument.
-  tsGateTypeArg(gate) {
+  tsGateTypeArg(cx, gate) {
     const projection = this.appStashSpec !== null ? gateProjection(gate, this.appStashSpec) : null;
-    if (projection !== null) this.tsEmit(`<${projection}>`);
+    if (projection !== null) this.tsEmit(cx, `<${projection}>`);
   }
 
   // The type each component method's or hook's first parameter takes,
   // looked up by member name: a render handler's events
   // (handlerEventsOf), a lifecycle hook's call arguments
   // (hookParamTypes).
-  tsCallableParamTypes(renderNode, members) {
+  tsCallableParamTypes(cx, renderNode, members) {
     const handlerEvents = this.handlerEventsOf(renderNode, members);
     return (name) => {
       const evRec = handlerEvents.get(name);
       if (evRec === undefined) return hookParamTypes(name);
       const evHost = !evRec.unknownHost && evRec.hosts.size > 0 ? [...evRec.hosts].join(' | ') : null;
-      return this.tsEventTypeText([...evRec.events], evHost);
+      return this.tsEventTypeText(cx, [...evRec.events], evHost);
     };
   }
 
@@ -1790,9 +1811,9 @@ export class TsEmitter extends Emitter {
 
   // The bare members among the active chains — the names whose reads
   // and container passes record in narrowedDecls.
-  tsNarrowedReadNames() {
+  tsNarrowedReadNames(cx) {
     const names = new Set();
-    for (const { node, roots } of this.activeNarrowed()) {
+    for (const { node, roots } of this.activeNarrowed(cx)) {
       const word = wordOf(node);
       if (word !== undefined && roots[0].owner === null) names.add(word);
       else if (thisField(node) !== null) names.add(thisField(node));
@@ -1803,28 +1824,28 @@ export class TsEmitter extends Emitter {
   // The forms beyond the two spellings: `line`, a statement guard on its
   // own line at `pad`; `thunk`, a function body opened as `{ <guard>
   // return `; `inline`, a statement guard after a space.
-  tsNarrowGuard(form = 'statement', pad = '') {
+  tsNarrowGuard(cx, form = 'statement', pad = '') {
     if (form === 'line') {
-      if (!this.hasNarrow()) return false;
-      this.b.tsOnly(() => { this.b.emit(pad); this.narrowGuard('statement', false); this.b.emit('\n'); });
+      if (!this.hasNarrow(cx)) return false;
+      cx.b.tsOnly(() => { cx.b.emit(pad); this.narrowGuard(cx, 'statement', false); cx.b.emit('\n'); });
       return true;
     }
     if (form === 'thunk') {
-      if (!this.hasNarrow()) return false;
-      this.tsEmit('{ ');
-      this.narrowGuard('statement', true);
-      this.tsEmit('return ');
+      if (!this.hasNarrow(cx)) return false;
+      this.tsEmit(cx, '{ ');
+      this.narrowGuard(cx, 'statement', true);
+      this.tsEmit(cx, 'return ');
       return true;
     }
     if (form === 'inline') {
-      this.tsEmit(' ');
-      return this.narrowGuard('statement', false);
+      this.tsEmit(cx, ' ');
+      return this.narrowGuard(cx, 'statement', false);
     }
-    return this.narrowGuard(form, true);
+    return this.narrowGuard(cx, form, true);
   }
 
-  tsNarrowGuardClose(opened, form = 'expression') {
-    if (opened) this.tsEmit(form === 'thunk' ? '; }' : ')'.repeat(this.activeNarrowed().length));
+  tsNarrowGuardClose(cx, opened, form = 'expression') {
+    if (opened) this.tsEmit(cx, form === 'thunk' ? '; }' : ')'.repeat(this.activeNarrowed(cx).length));
   }
 
   // A container passed under a branch that tested its member (`if found`
@@ -1836,16 +1857,16 @@ export class TsEmitter extends Emitter {
   // (test/ui/branch-order.test.js). Nothing narrows a chain's container
   // (`if session.user` tests a value, not a container), so only the bare
   // spellings qualify.
-  tsNarrowedContainer(name, emitRef) {
+  tsNarrowedContainer(cx, name, emitRef) {
     return () => {
       // Read at emission, like tsNarrowGuard: the record open then is the
       // block whose branches were tested.
-      const narrowed = this.activeNarrowed().some(({ node }) => wordOf(node) === name || thisField(node) === name);
+      const narrowed = this.activeNarrowed(cx).some(({ node }) => wordOf(node) === name || thisField(node) === name);
       if (!narrowed) return emitRef();
       this.needs.add('narrowed');
-      this.b.tsOnly(() => this.b.emit('__ripNarrowed('));
+      cx.b.tsOnly(() => cx.b.emit('__ripNarrowed('));
       const span = emitRef();
-      this.b.tsOnly(() => this.b.emit(')'));
+      cx.b.tsOnly(() => cx.b.emit(')'));
       if (span != null) this.narrowedDecls.push({ start: span[0], end: span[1] });
     };
   }
@@ -1860,18 +1881,18 @@ export class TsEmitter extends Emitter {
   // tag has no surface (an unrecorded var, a tag outside the
   // vocabulary): emit() writes the bare receiver, which stays the
   // scaffold's `any`, and the caller keeps its own quieting cast.
-  tsElReceiver(el) {
-    const tag = this.rstate?.tags?.get(el);
-    const svg = this.rstate?.svgEls?.has(el) === true;
-    if (typeof tag !== 'string' || !surfaceableTag(tag, svg)) return super.tsElReceiver(el);
+  tsElReceiver(cx, el) {
+    const tag = cx.rstate?.tags?.get(el);
+    const svg = cx.rstate?.svgEls?.has(el) === true;
+    if (typeof tag !== 'string' || !surfaceableTag(tag, svg)) return super.tsElReceiver(cx, el);
     const name = elSurfaceName(tag, svg);
     this.domSurfaces.set(name, { tag, svg });
     return {
       surfaced: true,
       emit: () => {
-        this.b.tsOnly(() => this.b.emit('('));
-        this.b.emit(el);
-        this.b.tsOnly(() => this.b.emit(` as ${name})`));
+        cx.b.tsOnly(() => cx.b.emit('('));
+        cx.b.emit(el);
+        cx.b.tsOnly(() => cx.b.emit(` as ${name})`));
       },
       valsName: attrValsName(tag, svg),
       hostText: hostText(tag, svg),
@@ -1880,7 +1901,7 @@ export class TsEmitter extends Emitter {
 
   // A render element's tag word joins the intrinsics channel when its
   // tag has a surface.
-  tsNoteIntrinsicTag(span, tag, svg) {
+  tsNoteIntrinsicTag(cx, span, tag, svg) {
     if (surfaceableTag(tag, svg)) this.intrinsics.push({ start: span[0], end: span[1], kind: 'tag', tag, svg });
   }
 
@@ -1889,20 +1910,20 @@ export class TsEmitter extends Emitter {
   // mints a `property` semantic token there — and the author wrote an
   // ATTRIBUTE, which must keep its TextMate color. The editor drops
   // the token on exactly these spans (the child-prop key precedent).
-  tsPropertyRoadKey(fn) {
-    const start = this.b.offset;
+  tsPropertyRoadKey(cx, fn) {
+    const start = cx.b.offset;
     fn();
-    this.attrNames.push([start, this.b.offset]);
+    this.attrNames.push([start, cx.b.offset]);
   }
 
   // A pair's diagnostics record (TS face only): its key's and its whole
   // extent's source spans, and the generated relation sites its road
   // fills in as they emit (WHERE A PAIR'S DIAGNOSTIC LANDS, in
   // renderAttributes). Null when the pair has no row or no key text.
-  tsPairRelationRecord(pair) {
-    const pid = this.rowIdOf(pair);
-    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
-    const src = this.b.source;
+  tsPairRelationRecord(cx, pair) {
+    const pid = rowIdOf(cx, pair);
+    const extent = pid !== null ? cx.stores.selfSpan(pid) : null;
+    const src = cx.b.source;
     if (extent === null || src === null) return null;
     let ke = extent[0];
     while (ke < extent[1] && !/[\s:]/.test(src[ke])) ke++;
@@ -1921,15 +1942,15 @@ export class TsEmitter extends Emitter {
   // and the record points at the member — a `(property)` head carrying
   // exactly the value's type. JS bytes unchanged; the returned offset
   // is the member's first byte, or null when the face records nothing.
-  tsServedValue(name, fn) {
+  tsServedValue(cx, name, fn) {
     let gen = null;
-    this.b.tsOnly(() => {
-      this.b.emit('({ ');
-      gen = this.b.offset;
-      this.b.emit(`${name}: `);
+    cx.b.tsOnly(() => {
+      cx.b.emit('({ ');
+      gen = cx.b.offset;
+      cx.b.emit(`${name}: `);
     });
     fn();
-    this.b.tsOnly(() => this.b.emit(` }).${name}`));
+    cx.b.tsOnly(() => cx.b.emit(` }).${name}`));
     return gen;
   }
 
@@ -1942,12 +1963,12 @@ export class TsEmitter extends Emitter {
   // actually admits — the project's route union the wrap checks against —
   // rather than the road's generic string; no absence arm, since the value
   // is a leading-`/` literal by construction, never nullish.
-  tsNoteAttr(road, recv, span, el, key, gen = null) {
+  tsNoteAttr(cx, road, recv, span, el, key, gen = null) {
     if (span === null) return false;
     const at = { start: span[0], end: span[1], kind: 'attr', name: key };
     if (road === 'bare') {
-      if (recv.surfaced) this.intrinsics.push(Emitter.BOOLEAN_ATTRS.has(key) ? { ...at, type: 'boolean | undefined' } : { ...at, gen });
-      this.noteUnknownAttr(span, this.renderTagOf(el), key, true, el);
+      if (recv.surfaced) this.intrinsics.push(BOOLEAN_ATTRS.has(key) ? { ...at, type: 'boolean | undefined' } : { ...at, gen });
+      this.noteUnknownAttr(cx, span, renderTagOf(cx, el), key, true, el);
       return true;
     }
     if (!recv.surfaced) return false;
@@ -1955,29 +1976,29 @@ export class TsEmitter extends Emitter {
     else if (road === 'style') this.intrinsics.push({ ...at, type: 'string | __RipCSSProperties | undefined' });
     else if (road === 'route') this.intrinsics.push({ ...at, type: this.routesUnion, route: true });
     else this.intrinsics.push({ ...at, gen });
-    if (road !== 'style') this.noteUnknownAttr(span, this.renderTagOf(el), key, false, el);
+    if (road !== 'style') this.noteUnknownAttr(cx, span, renderTagOf(cx, el), key, false, el);
     return true;
   }
 
   // A scratch const's annotation: the attribute's surfaced value type
   // (its key spelled through `keyNode`'s token when given), else `any`.
-  tsScratchType(recv, key, keyNode = null) {
-    this.b.tsOnly(() => {
-      if (!recv.surfaced) return this.b.emit(': any');
-      this.b.emit(`: ${recv.valsName}['`);
-      if (keyNode !== null) this.emitKeyLeaf(keyNode, key);
-      else this.b.emit(key);
-      this.b.emit("'] | undefined");
+  tsScratchType(cx, recv, key, keyNode = null) {
+    cx.b.tsOnly(() => {
+      if (!recv.surfaced) return cx.b.emit(': any');
+      cx.b.emit(`: ${recv.valsName}['`);
+      if (keyNode !== null) emitKeyLeaf(cx, keyNode, key);
+      else cx.b.emit(key);
+      cx.b.emit("'] | undefined");
     });
   }
 
   // The `satisfies` keyword is the pair's relation site — TS1360 stands
   // on the keyword, never on the expression.
-  tsCheckBoolean(site, grouped, fn) {
-    if (grouped) this.tsEmit('(');
+  tsCheckBoolean(cx, site, grouped, fn) {
+    if (grouped) this.tsEmit(cx, '(');
     fn();
-    const satStart = this.b.offset + 1;
-    this.tsEmit(grouped ? ' satisfies boolean | undefined)' : ' satisfies boolean | undefined');
+    const satStart = cx.b.offset + 1;
+    this.tsEmit(cx, grouped ? ' satisfies boolean | undefined)' : ' satisfies boolean | undefined');
     site([satStart, satStart + 'satisfies'.length]);
   }
 
@@ -1990,44 +2011,44 @@ export class TsEmitter extends Emitter {
   // completions inside the value to the current literal alone. An
   // UNSURFACED receiver keeps the quieting cast (the lib's string-only
   // setAttribute view is scaffold noise there).
-  tsAttrValue(recv, routeWrap, keySpan, fn) {
-    if (routeWrap) this.tsEmit('__ripRoute(');
-    const valStart = this.b.offset;
+  tsAttrValue(cx, recv, routeWrap, keySpan, fn) {
+    if (routeWrap) this.tsEmit(cx, '__ripRoute(');
+    const valStart = cx.b.offset;
     fn();
-    const valEnd = this.b.offset;
+    const valEnd = cx.b.offset;
     if (routeWrap) {
-      this.tsEmit(')');
+      this.tsEmit(cx, ')');
       this.routeWrapSpans.push({ key: keySpan, value: [valStart, valEnd] });
-    } else if (!recv.surfaced) this.tsEmit(' as any');
+    } else if (!recv.surfaced) this.tsEmit(cx, ' as any');
   }
 
   // Armed only when the caller discovered routes; the wrap replaces
   // nothing at runtime.
-  tsArmRoute(value) {
+  tsArmRoute(cx, value) {
     const wrap = this.routesUnion !== null && this.isRouteLiteralValue(value);
     if (wrap) this.needs.add('route');
     return wrap;
   }
 
-  tsRehomeAttrDirectives(el, objExpr) {
-    if (!this.tsDirectiveMap.has(objExpr)) return;
+  tsRehomeAttrDirectives(cx, el, objExpr) {
+    if (!cx.tsDirectiveMap.has(objExpr)) return;
     const firstPair = objExpr[2];
-    if (firstPair !== undefined && firstPair.length === 4 && !this.rstate.suppressedPairs.has(firstPair) &&
-        this.pairReplays(el, firstPair)) {
-      this.rehomeDirectives(objExpr, firstPair);
+    if (firstPair !== undefined && firstPair.length === 4 && !cx.rstate.suppressedPairs.has(firstPair) &&
+        this.pairReplays(cx, el, firstPair)) {
+      rehomeDirectives(cx, objExpr, firstPair);
     }
   }
 
   // The merge dissolves this pair into one `__clsx` argument, so the key
   // emits nothing of its own to claim a span from. The pair's extent
   // starts at the key, which is the span the reader points at.
-  tsNoteMergedClassKey(pair, key) {
-    const pid = this.rowIdOf(pair);
-    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
-    if (extent !== null) (this.rstate.pendingClassKeys ??= []).push([extent[0], extent[0] + key.length]);
+  tsNoteMergedClassKey(cx, pair, key) {
+    const pid = rowIdOf(cx, pair);
+    const extent = pid !== null ? cx.stores.selfSpan(pid) : null;
+    if (extent !== null) (cx.rstate.pendingClassKeys ??= []).push([extent[0], extent[0] + key.length]);
   }
 
-  tsNoteIntrinsic(span, kind, gen, name = null) {
+  tsNoteIntrinsic(cx, span, kind, gen, name = null) {
     if (span === null || gen === null) return;
     this.intrinsics.push(name === null
       ? { start: span[0], end: span[1], kind, gen }
@@ -2052,7 +2073,7 @@ export class TsEmitter extends Emitter {
   // several elements reports each; none reports nothing) the slots
   // stay `any` — zero noise on legal reads while the event's own
   // surface (key, clientX, preventDefault) checks for real.
-  tsEventTypeText(events, hostType = null) {
+  tsEventTypeText(cx, events, hostType = null) {
     const known = events.filter((e) => DOM_EVENTS.has(e));
     if (known.length === 0) return null;
     const map = known.map((e) => `HTMLElementEventMap['${e}']`).join(' | ');
@@ -2065,7 +2086,7 @@ export class TsEmitter extends Emitter {
   // BARE param takes `literalType`; any other literal none (arity
   // forgiveness, or the author's own annotation, governs); a non-literal
   // handler the event's function type.
-  tsHandlerCastType(value, known, literalType = known) {
+  tsHandlerCastType(cx, value, known, literalType = known) {
     if (!isFunc(value)) return known;
     const params = value[2];
     return params.length === 0 || (params.length === 1 && wordOf(params[0]) !== undefined) ? literalType : null;
@@ -2096,48 +2117,48 @@ export class TsEmitter extends Emitter {
   // Returns the generated span of the `as` expression — where a handler
   // that cannot take the event draws TS2352 — or null where the cast
   // is `as any` (no claim, no relation).
-  tsHandlerCast(fn, evTypeText = null) {
-    const start = this.b.offset;
-    this.b.tsOnly(() => this.b.emit('('));
+  tsHandlerCast(cx, fn, evTypeText = null) {
+    const start = cx.b.offset;
+    cx.b.tsOnly(() => cx.b.emit('('));
     fn();
     // The type is text, or a function that emits it — a site whose type
     // spells a user name maps each copy to that name.
-    this.b.tsOnly(() => {
-      if (evTypeText === null) this.b.emit(') as any');
-      else if (typeof evTypeText === 'function') { this.b.emit(') as (e: '); evTypeText(); this.b.emit(') => unknown'); }
-      else this.b.emit(`) as (e: ${evTypeText}) => unknown`);
+    cx.b.tsOnly(() => {
+      if (evTypeText === null) cx.b.emit(') as any');
+      else if (typeof evTypeText === 'function') { cx.b.emit(') as (e: '); evTypeText(); cx.b.emit(') => unknown'); }
+      else cx.b.emit(`) as (e: ${evTypeText}) => unknown`);
     });
-    return evTypeText === null ? null : [start, this.b.offset];
+    return evTypeText === null ? null : [start, cx.b.offset];
   }
 
   // The `as` expression (its closing paren excluded) is the pair's
   // relation site — TS2352 stands on it.
-  tsCastMemberHandler(known, site, fn) {
-    this.tsEmit('(');
-    const castStart = this.b.offset;
+  tsCastMemberHandler(cx, known, site, fn) {
+    this.tsEmit(cx, '(');
+    const castStart = cx.b.offset;
     fn();
-    this.tsEmit(known !== null ? ` as (e: ${known}) => unknown)` : ' as any)');
-    if (known !== null) site([castStart, this.b.offset - 1]);
+    this.tsEmit(cx, known !== null ? ` as (e: ${known}) => unknown)` : ' as any)');
+    if (known !== null) site([castStart, cx.b.offset - 1]);
   }
 
-  tsListenerHead(target, keyNode, event, ev, emitReceiver) {
+  tsListenerHead(cx, target, keyNode, event, ev, emitReceiver) {
     emitReceiver(target);
-    this.b.emit('.addEventListener(');
-    this.emitQuotedWord(keyNode[3], event);
-    this.b.emit(`, (${ev}`);
+    cx.b.emit('.addEventListener(');
+    emitQuotedWord(cx, keyNode[3], event);
+    cx.b.emit(`, (${ev}`);
   }
 
   // The event WORD answers from the compiler's record (RULINGS.md, the
   // event-word row): the key's face position is the listener call's
   // string literal — no symbol for tsgo — so the handler signature the
   // casts enforce is served from here.
-  tsNoteEventKey(keyNode, eventName, known, el) {
-    const keyId = this.rowIdOf(keyNode);
-    const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
+  tsNoteEventKey(cx, keyNode, eventName, known, el) {
+    const keyId = rowIdOf(cx, keyNode);
+    const keySpan = keyId !== null ? cx.stores.selfSpan(keyId) : null;
     if (keySpan === null) return;
     this.intrinsics.push({
       start: keySpan[0], end: keySpan[1], kind: 'event', name: eventName,
-      type: known, tag: this.rstate.tags.get(el) ?? null, svg: this.rstate.svgEls.has(el),
+      type: known, tag: cx.rstate.tags.get(el) ?? null, svg: cx.rstate.svgEls.has(el),
     });
   }
 
@@ -2146,10 +2167,10 @@ export class TsEmitter extends Emitter {
   // what makes `cell.value = e.target.value` check against the cell.
   // Without it the param is `any` and the channel is unchecked in both
   // directions, which lets a number cell take a string on first input.
-  tsEventParam(el, event) {
-    const evText = this.tsEventTypeText([event], this.tsElReceiver(el).hostText);
-    if (evText !== null) this.tsEmit(`: ${evText}`);
-    else this.tsScaffoldType();
+  tsEventParam(cx, el, event) {
+    const evText = this.tsEventTypeText(cx, [event], this.tsElReceiver(cx, el).hostText);
+    if (evText !== null) this.tsEmit(cx, `: ${evText}`);
+    else this.tsScaffoldType(cx);
   }
 
   // ── render: child components ───────────────────────────────────────
@@ -2157,7 +2178,7 @@ export class TsEmitter extends Emitter {
   // The row carries the keys the site passes, a bind's minted key under
   // the prop's own name, so a missing required prop is named from the
   // record rather than from the checker's elided sentence.
-  tsNoteComponentUse(use, span, name, props) {
+  tsNoteComponentUse(cx, use, span, name, props) {
     if (span === null) return;
     use.span = span;
     const keys = props.map(({ key }) => {
@@ -2174,13 +2195,13 @@ export class TsEmitter extends Emitter {
   // NAME is the props-object road's relation site — TS2322 and TS2353
   // both stand on it (WHERE A PAIR'S DIAGNOSTIC LANDS, in the intrinsic
   // pair loop); the key's source span is the anchor.
-  tsNotePropKey(start, keySpan, pair) {
-    this.attrNames.push([start, this.b.offset]);
+  tsNotePropKey(cx, start, keySpan, pair) {
+    this.attrNames.push([start, cx.b.offset]);
     if (keySpan == null) return;
-    const pid = pair !== null ? this.rowIdOf(pair) : null;
-    const extent = pid !== null ? this.stores.selfSpan(pid) : null;
+    const pid = pair !== null ? rowIdOf(cx, pair) : null;
+    const extent = pid !== null ? cx.stores.selfSpan(pid) : null;
     const key = [keySpan[0], keySpan[1]];
-    this.renderPairs.push({ key, pair: extent ?? key, sites: [[start, this.b.offset]] });
+    this.renderPairs.push({ key, pair: extent ?? key, sites: [[start, cx.b.offset]] });
   }
 
   // A boolean-shorthand key's derived span records a face row (the
@@ -2188,14 +2209,14 @@ export class TsEmitter extends Emitter {
   // completions and diagnostics at the word's own position map into the
   // ctor object. Face-only: JS-mode rows would revise the corpus map
   // artifacts for an editor-consumer concern.
-  tsShorthandProp(p, markNode, recordAttr) {
-    const mid = this.rowIdOf(markNode);
+  tsShorthandProp(cx, p, markNode, recordAttr) {
+    const mid = rowIdOf(cx, markNode);
     if (p.span == null || mid === null) return false;
     recordAttr(() => {
-      this.b.markSpan(mid, 'shorthandProp', p.span[0], p.span[1], () => this.b.emit(p.key));
+      cx.b.markSpan(mid, 'shorthandProp', p.span[0], p.span[1], () => cx.b.emit(p.key));
       return [p.span[0], p.span[1]];
     });
-    this.b.emit(': ');
+    cx.b.emit(': ');
     p.fn();
     return true;
   }
@@ -2212,22 +2233,22 @@ export class TsEmitter extends Emitter {
   // listener's host cast: a hostless child's `{}` misses inside it, and
   // the diagnostics road re-anchors that miss on the key
   // (packages/vscode/src/diagnostics.js).
-  tsChildListener(pair, event, name, use) {
+  tsChildListener(cx, pair, event, name, use) {
     const childName = () => {
-      if (use !== null && use.span !== null) this.emitWordAt(name, use.span);
-      else this.b.emit(name);
+      if (use !== null && use.span !== null) emitWordAt(cx, name, use.span);
+      else cx.b.emit(name);
     };
-    const hostRecord = () => this.emitHostRecord(childName);
-    const host = () => { this.b.emit('Extract<'); hostRecord(); this.b.emit(", { el: unknown }>['el']"); };
+    const hostRecord = () => this.emitHostRecord(cx, childName);
+    const host = () => { cx.b.emit('Extract<'); hostRecord(); cx.b.emit(", { el: unknown }>['el']"); };
     const known = DOM_EVENTS.has(event)
       ? () => {
-        this.b.emit(`HTMLElementEventMap['${event}'] & { target: `); host();
-        this.b.emit('; currentTarget: '); host(); this.b.emit(' }');
+        cx.b.emit(`HTMLElementEventMap['${event}'] & { target: `); host();
+        cx.b.emit('; currentTarget: '); host(); cx.b.emit(' }');
       }
       : null;
     const keyNode = isStruct(pair[2]) ? pair[2] : null;
-    const keyId = keyNode !== null ? (this.rowIdOf(keyNode) ?? null) : null;
-    const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
+    const keyId = keyNode !== null ? (rowIdOf(cx, keyNode) ?? null) : null;
+    const keySpan = keyId !== null ? cx.stores.selfSpan(keyId) : null;
     if (keySpan !== null) {
       this.intrinsics.push({
         start: keySpan[0], end: keySpan[1], kind: 'event', name: event,
@@ -2235,14 +2256,14 @@ export class TsEmitter extends Emitter {
         child: name,
       });
     }
-    const rec = this.tsPairRelationRecord(pair);
+    const rec = this.tsPairRelationRecord(cx, pair);
     const receiver = (target) => {
-      this.tsEmit('(');
-      this.b.emit(target);
-      const hostStart = this.b.offset;
-      this.b.tsOnly(() => { this.b.emit(' as '); hostRecord(); this.b.emit("['el']"); });
-      if (rec !== null) rec.sites.push([hostStart, this.b.offset]);
-      this.tsEmit(')');
+      this.tsEmit(cx, '(');
+      cx.b.emit(target);
+      const hostStart = cx.b.offset;
+      cx.b.tsOnly(() => { cx.b.emit(' as '); hostRecord(); cx.b.emit("['el']"); });
+      if (rec !== null) rec.sites.push([hostStart, cx.b.offset]);
+      this.tsEmit(cx, ')');
     };
     return { known, receiver };
   }
@@ -2257,15 +2278,15 @@ export class TsEmitter extends Emitter {
   // ctor-object emission when it emits this prop's key (emitPair's
   // recordAttr), BEFORE fn runs — the two spans pair up into one
   // routeWrapSpans entry here.
-  tsRoutedProp(pair, key, value) {
-    if (!this.tsArmRoute(value)) return null;
+  tsRoutedProp(cx, pair, key, value) {
+    if (!this.tsArmRoute(cx, value)) return null;
     const rec = { pair, key, routeKey: null };
     rec.fn = () => {
-      this.tsEmit('__ripRoute(');
-      const valStart = this.b.offset;
-      this.renderExpr(value);
-      const valEnd = this.b.offset;
-      this.tsEmit(')');
+      this.tsEmit(cx, '__ripRoute(');
+      const valStart = cx.b.offset;
+      renderExpr(cx, value);
+      const valEnd = cx.b.offset;
+      this.tsEmit(cx, ')');
       if (rec.routeKey !== null) this.routeWrapSpans.push({ key: rec.routeKey, value: [valStart, valEnd] });
     };
     return rec;
@@ -2282,8 +2303,8 @@ export class TsEmitter extends Emitter {
   // conditional infer rather than `[number]` — a non-array iterable
   // must fall to `any`, never to a face error on a line the user
   // cannot see.
-  tsLoopItemTypeText(entry, self) {
-    const thunk = this.iterThunkName(entry);
+  tsLoopItemTypeText(cx, entry, self) {
+    const thunk = this.iterThunkName(cx, entry);
     return thunk === null ? null : `NonNullable<ReturnType<typeof ${self}.${thunk}>> extends readonly (infer __E)[] ? __E : any`;
   }
 
@@ -2292,11 +2313,11 @@ export class TsEmitter extends Emitter {
   // its loop's element type (tsLoopItemTypeText), an index the
   // reconciler's counter, and a threaded projection receiver is scaffold
   // state, like the block's node slots.
-  tsFactoryTypes(rec, used) {
-    const ctx = Emitter.mintName('__Ctx', used);
+  tsFactoryTypes(cx, rec, used) {
+    const ctx = mintName('__Ctx', used);
     const params = new Map();
     for (const entry of rec.loopStack) {
-      const t = this.tsLoopItemTypeText(entry, rec.self);
+      const t = this.tsLoopItemTypeText(cx, entry, rec.self);
       if (t !== null) params.set(entry.itemVar, t);
       params.set(entry.indexVar, 'number');
     }
@@ -2309,22 +2330,22 @@ export class TsEmitter extends Emitter {
     return { ctx, params, header, rebind };
   }
 
-  tsFactoryAlias(types, pad, self) {
-    this.tsEmit(`${pad}type ${types.ctx} = typeof ${self};\n`);
+  tsFactoryAlias(cx, types, pad, self) {
+    this.tsEmit(cx, `${pad}type ${types.ctx} = typeof ${self};\n`);
   }
 
   // A loop block's iterable thunk, emitted beside its factory.
-  tsIterThunk(rec, types, pad) {
+  tsIterThunk(cx, rec, types, pad) {
     const entry = rec.loopStack.at(-1);
-    const thunkName = this.iterThunkName(entry);
+    const thunkName = this.iterThunkName(cx, entry);
     if (thunkName === null) return;
     const outerNames = rec.paramNames.slice(2, rec.paramNames.length - rec.hostParams.length);
     let text;
-    this.withRecordContext(rec, () => {
-      text = this.capturedExprText(() => this.expr(entry.iter), { source: this.b.source });
+    withRecordContext(cx, rec, () => {
+      text = capturedExprText(cx, () => expr(cx, entry.iter), { source: cx.b.source });
     });
     const params = [`${rec.self}: this`, ...outerNames.map((n) => types.params.has(n) ? `${n}: ${types.params.get(n)}` : n)];
-    this.b.tsOnly(() => this.b.echo(() => this.b.emit(`${pad}${thunkName}(${params.join(', ')}) { return ${text}; }\n`)));
+    cx.b.tsOnly(() => cx.b.echo(() => cx.b.emit(`${pad}${thunkName}(${params.join(', ')}) { return ${text}; }\n`)));
   }
 
   // The typed channel, both roads: the WRITE wraps the cell bytes in a
@@ -2339,12 +2360,12 @@ export class TsEmitter extends Emitter {
   // The `ref` WORD's ruled hover — "writes <element type> into <cell>" —
   // is served from this record (the word itself is spent by the lowering;
   // no face symbol describes the channel).
-  tsRefTarget(el, pair, refName) {
-    const tag = this.renderTagOf(el);
+  tsRefTarget(cx, el, pair, refName) {
+    const tag = renderTagOf(cx, el);
     if (!/^[a-z][a-z0-9-]*$/.test(tag)) return null;
-    const svg = this.rstate.svgEls?.has(el) === true;
+    const svg = cx.rstate.svgEls?.has(el) === true;
     this.needs.add('refCell');
-    const word = this.tsWordSpanIn('ref', pair);
+    const word = this.tsWordSpanIn(cx, 'ref', pair);
     if (word !== null) this.intrinsics.push({ start: word[0], end: word[1], kind: 'ref', tag, svg, name: refName });
     return { tag, svg };
   }
@@ -2353,15 +2374,15 @@ export class TsEmitter extends Emitter {
   // cannot hold this tag's element draws TS2345 there. The name is a
   // verified state member, so nothing the value draws on its own can stand
   // on the same span.
-  tsRefWrite(typed, site, elVar, cell) {
-    if (typed === null) return super.tsRefWrite(typed, site, elVar, cell);
-    this.tsEmit(`${typed.svg ? '__ripRefCellSvg' : '__ripRefCell'}('${typed.tag}', `);
-    const cellStart = this.b.offset;
+  tsRefWrite(cx, typed, site, elVar, cell) {
+    if (typed === null) return super.tsRefWrite(cx, typed, site, elVar, cell);
+    this.tsEmit(cx, `${typed.svg ? '__ripRefCellSvg' : '__ripRefCell'}('${typed.tag}', `);
+    const cellStart = cx.b.offset;
     cell();
-    site([cellStart, this.b.offset]);
-    this.tsEmit(')');
-    this.b.emit(`.value = ${elVar}`);
-    this.tsEmit(` as ${this.elementTypeText(typed.tag, typed.svg)} | null`);
+    site([cellStart, cx.b.offset]);
+    this.tsEmit(cx, ')');
+    cx.b.emit(`.value = ${elVar}`);
+    this.tsEmit(cx, ` as ${hostText(typed.tag, typed.svg)} | null`);
   }
 
   // ── program and modules, face-only members ─────────────────────────
@@ -2372,42 +2393,42 @@ export class TsEmitter extends Emitter {
   // of words the author wrote — map to their own occurrences in the
   // annotation's source, and a rename of `Item` reaches every copy. A
   // segment that repeats the source verbatim maps as one row already.
-  emitAnnotationWords(s) {
-    if (s.role !== 'annotation') { this.b.emit(s.text); return; }
-    const id = this.stores.idOf(s.node);
-    const r = id !== null ? this.stores.role(id, 'annotation') : null;
-    const src = r?.sourceStart != null && this.b.source !== null ? this.b.source.slice(r.sourceStart, r.sourceEnd) : null;
-    if (src === null || s.text.includes(src)) { this.noteImportedTypeWords(s.text); return; }
+  emitAnnotationWords(cx, s) {
+    if (s.role !== 'annotation') { cx.b.emit(s.text); return; }
+    const id = cx.stores.idOf(s.node);
+    const r = id !== null ? cx.stores.role(id, 'annotation') : null;
+    const src = r?.sourceStart != null && cx.b.source !== null ? cx.b.source.slice(r.sourceStart, r.sourceEnd) : null;
+    if (src === null || s.text.includes(src)) { this.noteImportedTypeWords(cx, s.text); return; }
     const words = new Map();
     for (const m of identifierMatches(src)) if (!words.has(m[0])) words.set(m[0], [r.sourceStart + m.index, r.sourceStart + m.index + m[0].length]);
     let cursor = 0;
     for (const m of identifierMatches(s.text)) {
       const at = words.get(m[0]);
       if (!at) continue;
-      this.b.emit(s.text.slice(cursor, m.index));
-      this.b.markSpan(id, 'identifier', at[0], at[1], () => this.noteImportedTypeWords(m[0]));
+      cx.b.emit(s.text.slice(cursor, m.index));
+      cx.b.markSpan(id, 'identifier', at[0], at[1], () => this.noteImportedTypeWords(cx, m[0]));
       cursor = m.index + m[0].length;
     }
-    this.b.emit(s.text.slice(cursor));
+    cx.b.emit(s.text.slice(cursor));
   }
 
   // Type text whose words that ROOT a path and name an import join the
   // imported-reference channel: an annotation's words are reads whatever
   // line declares around them, and a qualifier there (`Dialog.ClosedBy`)
   // colors as the namespace it is only through that record.
-  noteImportedTypeWords(text) {
-    const was = this.declaringName;
-    this.declaringName = false;
+  noteImportedTypeWords(cx, text) {
+    const was = cx.declaringName;
+    cx.declaringName = false;
     try {
       let at = 0;
       for (const token of typeIdentifierTokens(text)) {
-        if ((token.start > 0 && text[token.start - 1] === '.') || this.importSpecOf(token.value) === null) continue;
-        this.b.emit(text.slice(at, token.start));
-        this.tsNoteNameSpan(token.value);
+        if ((token.start > 0 && text[token.start - 1] === '.') || importSpecOf(cx, token.value) === null) continue;
+        cx.b.emit(text.slice(at, token.start));
+        this.tsNoteNameSpan(cx, token.value);
         at = token.end;
       }
-      this.b.emit(text.slice(at));
-    } finally { this.declaringName = was; }
+      cx.b.emit(text.slice(at));
+    } finally { cx.declaringName = was; }
   }
 
   // The companion interface: a component binding is a VALUE (an
@@ -2416,10 +2437,10 @@ export class TsEmitter extends Emitter {
   // companion, and TS's separate type/value namespaces make the
   // same-name pairing legal. Emitted after the binding statement, for
   // plain-name bindings only.
-  componentCompanion(compNode, name, exported, typeParams = null) {
+  componentCompanion(cx, compNode, name, exported, typeParams = null) {
     const info = this.componentInfo.get(compNode);
     if (info === undefined) return;
-    const pad = '  '.repeat(this.ind);
+    const pad = '  '.repeat(cx.ind);
     // Generic component: the companion interface
     // carries the declaration's type params, and self-references in
     // the instance surface apply the bare param NAMES (`mount():
@@ -2429,39 +2450,39 @@ export class TsEmitter extends Emitter {
     // each copy marks the binding's own declaration bytes — the nearest
     // whole-word occurrence ahead of the component expression — so a
     // rename reaching it lands on the one span every copy shares.
-    const compId = this.stores.idOf(compNode);
-    const compSpan = compId !== null ? this.stores.selfSpan(compId) : null;
-    const nameAt = compSpan !== null && this.b.source !== null ? wordStartBefore(this.b.source, name, compSpan[0]) : -1;
+    const compId = cx.stores.idOf(compNode);
+    const compSpan = compId !== null ? cx.stores.selfSpan(compId) : null;
+    const nameAt = compSpan !== null && cx.b.source !== null ? wordStartBefore(cx.b.source, name, compSpan[0]) : -1;
     // A text segment repeats the component's name (`mount(): Name`) and
     // the module's own declared type names (`remove(item: Item)`): every
     // copy marks the declaration it copies, so a rename of either lands
     // where the declaration is.
-    const declared = this.moduleTypeDeclarationSpans();
+    const declared = this.moduleTypeDeclarationSpans(cx);
     if (nameAt >= 0) declared.set(name, [nameAt, nameAt + name.length]);
-    const emitNamed = (text) => this.emitCopiesOf(text, declared, compId);
-    this.b.tsOnly(() => {
-      this.b.emit('\n' + pad);
-      this.mark(compNode, '$self', () => {
-        this.b.emit(`${exported ? 'export ' : ''}interface `);
+    const emitNamed = (text) => this.emitCopiesOf(cx, text, declared, compId);
+    cx.b.tsOnly(() => {
+      cx.b.emit('\n' + pad);
+      mark(cx, compNode, '$self', () => {
+        cx.b.emit(`${exported ? 'export ' : ''}interface `);
         emitNamed(name);
-        this.b.emit(`${typeParams ?? ''} {`);
+        cx.b.emit(`${typeParams ?? ''} {`);
         // Every segment carrying a node marks its own row nested inside
         // the $self cover, so a diagnostic born in this second rendering
         // of a member's type anchors at the member the author wrote
         // rather than across the whole component. Scaffolding segments
         // have no source span and stay under the cover.
         for (const l of instanceTypeLines(info, `${name}${selfArgs}`, { road: 'face' })) {
-          this.b.emit('\n' + pad + '  ');
+          cx.b.emit('\n' + pad + '  ');
           const segs = () => {
             for (const s of l.segs) {
-              if (s.node !== undefined) this.mark(s.node, s.role, () => this.emitAnnotationWords(s));
+              if (s.node !== undefined) mark(cx, s.node, s.role, () => this.emitAnnotationWords(cx, s));
               else emitNamed(s.text);
             }
           };
-          if (l.node !== undefined) this.mark(l.node, l.role, segs);
+          if (l.node !== undefined) mark(cx, l.node, l.role, segs);
           else segs();
         }
-        this.b.emit('\n' + pad + '}');
+        cx.b.emit('\n' + pad + '}');
       });
     });
     // The behavior object the computed members' types read through,
@@ -2477,16 +2498,16 @@ export class TsEmitter extends Emitter {
     // the face-only const (TS2451 on the component head) while the JS
     // runs fine. Loud and positioned beats a checker error blamed on
     // the wrong construct.
-    if (this.scopes[0]?.has(info.behavior) || this.moduleBound?.has(info.behavior)) {
-      throw this.positionedError(compNode,
+    if (cx.scopes[0]?.has(info.behavior) || cx.moduleBound?.has(info.behavior)) {
+      throw positionedError(cx, compNode,
         `emitter: the module binds '${info.behavior}', the face-only name this component's ` +
         'computed types read through — rename the binding');
     }
     const selfType = `${name}${anyArgsOf(typeParams)}`;
-    this.b.tsOnly(() => this.b.echo(() => {
-      this.b.emit('\n' + pad);
-      this.mark(compNode, '$self', () => {
-        this.b.emit(`const ${info.behavior} = {`);
+    cx.b.tsOnly(() => cx.b.echo(() => {
+      cx.b.emit('\n' + pad);
+      mark(cx, compNode, '$self', () => {
+        cx.b.emit(`const ${info.behavior} = {`);
         // A multi-statement body is already a BRACED FUNCTION BODY
         // (computedBody's funcBlock path) and takes the parameter list
         // directly; wrapping it in `return …` would emit
@@ -2495,12 +2516,12 @@ export class TsEmitter extends Emitter {
         // `this: Name` marks its copies only where the name's binding
         // is found.
         bodies.forEach(({ name: n, code, block }, i) => {
-          this.b.emit(`${i > 0 ? ',' : ''} ${n}: function (this: `);
-          if (nameAt >= 0) this.emitCopiesOf(selfType, declared, compId);
-          else this.b.emit(selfType);
-          this.b.emit(`) ${block ? code : `{ return ${code}; }`}`);
+          cx.b.emit(`${i > 0 ? ',' : ''} ${n}: function (this: `);
+          if (nameAt >= 0) this.emitCopiesOf(cx, selfType, declared, compId);
+          else cx.b.emit(selfType);
+          cx.b.emit(`) ${block ? code : `{ return ${code}; }`}`);
         });
-        this.b.emit(' };');
+        cx.b.emit(' };');
       });
     }));
   }
@@ -2509,7 +2530,7 @@ export class TsEmitter extends Emitter {
   // companion placement): a TS-only line whose properties re-carry the
   // descriptor's compiled callable bodies, so the companion's
   // `ReturnType<typeof …>` members resolve to what each body returns.
-  schemaBehavior(schemaNode) {
+  schemaBehavior(cx, schemaNode) {
     const story = this.schemaStories?.get(schemaNode) ?? null;
     const fns = this.schemaFns.get(schemaNode);
     if (story === null || fns === undefined) return;
@@ -2525,45 +2546,21 @@ export class TsEmitter extends Emitter {
     // precedent; every minted TYPE name is already guarded the same
     // way (buildSchemaTypeStory).
     const bound = story.scope
-      ? this.scopes.some((s) => s.has(story.behaviorName))
-      : this.scopes[0]?.has(story.behaviorName);
-    if (bound || this.moduleBound?.has(story.behaviorName)) {
-      throw this.positionedError(schemaNode,
+      ? cx.scopes.some((s) => s.has(story.behaviorName))
+      : cx.scopes[0]?.has(story.behaviorName);
+    if (bound || cx.moduleBound?.has(story.behaviorName)) {
+      throw positionedError(cx, schemaNode,
         `emitter: ${story.scope ? 'an enclosing scope' : 'the module'} binds '${story.behaviorName}', the face-only name this schema's ` +
         'callable types read through — rename the binding');
     }
-    const id = this.stores.idOf(schemaNode);
-    this.b.tsOnly(() => this.b.echo(() => {
-      this.b.emit('\n' + '  '.repeat(this.ind));
-      if (id !== null) this.b.mark(id, '$self', () => { const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name); this.emitNamedCopies(text, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
-      else this.b.emit(text);
+    const id = cx.stores.idOf(schemaNode);
+    cx.b.tsOnly(() => cx.b.echo(() => {
+      cx.b.emit('\n' + '  '.repeat(cx.ind));
+      if (id !== null) cx.b.mark(id, '$self', () => { const bind = this.bindingNameSpan(cx, story.decl.node, 'target', story.decl.name); this.emitNamedCopies(cx, text, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
+      else cx.b.emit(text);
     }));
   }
 
-  // The stash module's top-level keys, read off the binding's object
-  // literal (a single-argument call around one — `createStash {…}` —
-  // reads through). Plain, quoted, and shorthand keys are named; a
-  // computed key or a spread makes the set INCOMPLETE — the names found
-  // are still real, but a miss cannot list them as the whole stash.
-  // Null when the binding's value is not an object literal at all.
-  static stashKeysOf(sexpr, local) {
-    let value = null;
-    for (let i = 2; i < sexpr.length; i++) {
-      const decl = isNode(sexpr[i]) && sexpr[i][0] === 'export' ? sexpr[i][2] : sexpr[i];
-      if (isNode(decl) && decl[0] === '=' && decl[1].void !== true && wordOf(decl[2]) === local) { value = decl[3]; break; }
-    }
-    if (isPlainCall(value) && value.length === 4 && wordOf(value[2]) !== undefined && isNode(value[3]) && value[3][0] === 'object') value = value[3];
-    if (!isNode(value) || value[0] !== 'object') return null;
-    const keys = [];
-    let complete = true;
-    for (let i = 2; i < value.length; i++) {
-      const entry = value[i];
-      const key = entry[0] === ':' && entry[1].void !== true ? wordOf(entry[2]) : undefined;
-      if (key === undefined) { complete = false; continue; }
-      keys.push(/^["']/.test(key) ? key.slice(1, -1) : key);
-    }
-    return { keys, complete };
-  }
 
   // ── directives and type declarations, face-only members ────────────
 
@@ -2572,26 +2569,26 @@ export class TsEmitter extends Emitter {
   // Promise around async returns) stay unmarked; source identifiers match in
   // order, so repeated names retain occurrence identity without a query-time
   // ordinal guess.
-  emitTypeText(node, role, text) {
+  emitTypeText(cx, node, role, text) {
     // A typed parameter a lowering rebuilt (the constructor's promoted-
     // parameter strip) has no row; its type value keeps the author's.
-    if (role === 'annotation' && isNode(node) && node[0] === 'typed-var' && node.length === 4 && this.rowIdOf(node) === null) {
-      const typeId = this.stores.idOf(node[3]);
-      if (typeId !== null) return this.emitTypeTextAt(typeId, this.stores.node(typeId), text);
+    if (role === 'annotation' && isNode(node) && node[0] === 'typed-var' && node.length === 4 && rowIdOf(cx, node) === null) {
+      const typeId = cx.stores.idOf(node[3]);
+      if (typeId !== null) return this.emitTypeTextAt(cx, typeId, cx.stores.node(typeId), text);
     }
-    const id = this.rowIdOf(node);
+    const id = rowIdOf(cx, node);
     const row = id === null ? null : role === '$self'
-      ? this.stores.node(id) : this.stores.role(id, role);
-    this.emitTypeTextAt(id, row, text);
+      ? cx.stores.node(id) : cx.stores.role(id, role);
+    this.emitTypeTextAt(cx, id, row, text);
   }
 
   // Type text placed against a row's source span: each identifier the
   // generated text shares with the source maps to its own occurrence.
-  emitTypeTextAt(id, row, text) {
-    const source = this.b.source;
+  emitTypeTextAt(cx, id, row, text) {
+    const source = cx.b.source;
     if (id === null || row?.sourceStart == null || source === null) {
       // A node a lowering built has no row to place the type's names in.
-      this.b.emit(text);
+      cx.b.emit(text);
       return;
     }
     const sourceTokens = typeIdentifierTokens(
@@ -2630,7 +2627,7 @@ export class TsEmitter extends Emitter {
     let generatedAt = 0;
     for (let j = 0; j < m; j++) {
       const token = generatedTokens[j];
-      this.b.emit(text.slice(generatedAt, token.start));
+      cx.b.emit(text.slice(generatedAt, token.start));
       if (still !== null) {
         // Source tokens the generated text no longer carries fall away
         // to the enclosing cover row.
@@ -2641,48 +2638,48 @@ export class TsEmitter extends Emitter {
         (still === null || still[sourceAt][j + 1] < still[sourceAt][j]);
       if (pair) {
         const s = sourceTokens[sourceAt];
-        this.b.markSpan(id, 'identifier', s.start, s.end, () => this.tsNoteNameSpan(token.value));
+        cx.b.markSpan(id, 'identifier', s.start, s.end, () => this.tsNoteNameSpan(cx, token.value));
         sourceAt++;
       } else {
-        this.tsNoteNameSpan(token.value);
+        this.tsNoteNameSpan(cx, token.value);
       }
       generatedAt = token.end;
     }
-    this.b.emit(text.slice(generatedAt));
+    cx.b.emit(text.slice(generatedAt));
   }
 
   // Shared-renderer rejections (src/ts/types.js), positioned on the
   // offending statement: a malformed alias body fails the TS-face
   // compile from the declaration's own span (rule 5), with the same
   // message class the dts consumer raises.
-  renderedType(stmt, fn) {
+  renderedType(cx, stmt, fn) {
     try {
       return fn();
     } catch (err) {
-      if (err instanceof TypeTextError) throw this.positionedError(stmt, `emitter: ${err.message}`);
+      if (err instanceof TypeTextError) throw positionedError(cx, stmt, `emitter: ${err.message}`);
       throw err;
     }
   }
 
   // One rendered type/interface declaration as a TS-only cluster line.
-  typeDeclLine(s, pad) {
-    const lines = this.renderedType(s, () => renderTypeDecl(s[2]));
+  typeDeclLine(cx, s, pad) {
+    const lines = this.renderedType(cx, s, () => renderTypeDecl(s[2]));
     // A directive above the declaration follows it to its cluster
     // line — ONLY when the rendered declaration is a single
     // line, where a genuine error suppresses there and an unused
     // directive self-reports TS2578. A multi-line body (object
     // alias, interface) declines: its errors land on inner lines
     // the directive cannot govern (place-or-decline).
-    const directives = this.takeTsDirectives(s);
+    const directives = takeTsDirectives(cx, s);
     if (directives !== undefined && lines.length === 1) {
-      for (const d of directives) this.directiveLine(d, pad, true);
+      for (const d of directives) this.directiveLine(cx, d, pad, true);
     }
-    this.b.tsOnly(() => {
-      this.b.emit(pad);
-      this.mark(s, '$self', () => this.mark(s, 'declaration', () => {
-        this.emitTypeText(s, 'declaration', lines.join('\n' + pad));
+    cx.b.tsOnly(() => {
+      cx.b.emit(pad);
+      mark(cx, s, '$self', () => mark(cx, s, 'declaration', () => {
+        this.emitTypeText(cx, s, 'declaration', lines.join('\n' + pad));
       }));
-      this.b.emit('\n');
+      cx.b.emit('\n');
     });
   }
 
@@ -2725,13 +2722,13 @@ export class TsEmitter extends Emitter {
   // versus `//` never matches verbatim), on the governed statement's
   // node under the 'tsDirective' role (the runtime-injection
   // precedent for rows whose role has no RoleStore entry).
-  directiveLine(d, pad, padFirst = false) {
-    this.b.tsOnly(() => {
-      if (padFirst) this.b.emit(pad);
-      this.b.markSpan(d.nodeId, 'tsDirective', d.t.start, d.t.end, () => {
-        this.b.emit('//' + d.t.text.slice(1));
+  directiveLine(cx, d, pad, padFirst = false) {
+    cx.b.tsOnly(() => {
+      if (padFirst) cx.b.emit(pad);
+      cx.b.markSpan(d.nodeId, 'tsDirective', d.t.start, d.t.end, () => {
+        cx.b.emit('//' + d.t.text.slice(1));
       });
-      this.b.emit(padFirst ? '\n' : '\n' + pad);
+      cx.b.emit(padFirst ? '\n' : '\n' + pad);
     });
   }
 
@@ -2741,8 +2738,8 @@ export class TsEmitter extends Emitter {
   // annotation's generated manifestation (one-to-many; exact when
   // the emitted bytes equal the recorded span verbatim, cover
   // otherwise — the builder decides, never a declaration).
-  emitAnnotation(node, role, text) {
-    this.b.tsOnly(() => this.mark(node, role, () => this.emitTypeText(node, role, `: ${text}`)));
+  emitAnnotation(cx, node, role, text) {
+    cx.b.tsOnly(() => mark(cx, node, role, () => this.emitTypeText(cx, node, role, `: ${text}`)));
   }
 
   // A generated text that repeats a declared NAME (`Schema<Hop, Hop>`
@@ -2756,26 +2753,26 @@ export class TsEmitter extends Emitter {
   // with, and one unmarked copy refuses the whole rename. Words are
   // taken maximally, so a minted `__Name__behavior` is one word and is
   // not a copy.
-  emitNamedCopies(text, name, id, span) {
-    if (id === null) { this.b.emit(text); return; }
-    const declared = this.moduleTypeDeclarationSpans();
+  emitNamedCopies(cx, text, name, id, span) {
+    if (id === null) { cx.b.emit(text); return; }
+    const declared = this.moduleTypeDeclarationSpans(cx);
     if (name !== null && span !== null) declared.set(name, span);
-    this.emitCopiesOf(text, declared, id);
+    this.emitCopiesOf(cx, text, declared, id);
   }
 
   // `text` in slices, each whole word `declared` names marked on (id)
   // with the declaration's span.
-  emitCopiesOf(text, declared, id) {
-    if (declared.size === 0) { this.b.emit(text); return; }
+  emitCopiesOf(cx, text, declared, id) {
+    if (declared.size === 0) { cx.b.emit(text); return; }
     let cursor = 0;
     for (const m of identifierMatches(text)) {
       const at = declared.get(m[0]);
       if (at === undefined) continue;
-      this.b.emit(text.slice(cursor, m.index));
-      this.b.markSpan(id, 'identifier', at[0], at[1], () => this.b.emit(m[0]));
+      cx.b.emit(text.slice(cursor, m.index));
+      cx.b.markSpan(id, 'identifier', at[0], at[1], () => cx.b.emit(m[0]));
       cursor = m.index + m[0].length;
     }
-    this.b.emit(text.slice(cursor));
+    cx.b.emit(text.slice(cursor));
   }
 
   // The module's own type-shaped declarations, by name: `type`/`interface`
@@ -2786,14 +2783,14 @@ export class TsEmitter extends Emitter {
   // line, and a search cannot tell which occurrence declares.
   // A COPY per call: a caller adds its own construct's name to the map,
   // and a shared map would carry that into the next caller's answer.
-  moduleTypeDeclarationSpans() {
+  moduleTypeDeclarationSpans(cx) {
     if (this._typeDeclSpans === undefined) {
       const spans = new Map();
-      if (this.b.source !== null) {
+      if (cx.b.source !== null) {
         const DECL = new RegExp(String.raw`^(?:export\s+)?(?:(?:type|interface)\s+(${IDENT_SOURCE})|(${IDENT_SOURCE})\s*=\s*schema\b|(${IDENT_SOURCE})\s*=\s*${IDENT_SOURCE}\s*\.\s*(?:pick|omit|partial|required|extend)\b)`, 'gmd');
-        for (const m of this.b.source.matchAll(DECL)) {
+        for (const m of cx.b.source.matchAll(DECL)) {
           const at = m.indices[1] ?? m.indices[2] ?? m.indices[3];
-          const name = this.b.source.slice(at[0], at[1]);
+          const name = cx.b.source.slice(at[0], at[1]);
           if (spans.has(name)) continue;
           spans.set(name, [at[0], at[1]]);
         }
@@ -2817,15 +2814,15 @@ export class TsEmitter extends Emitter {
         // The captured group is the LOCAL name either way: the alias in
         // `Origin as local`, otherwise the specifier's own word.
         const SPEC = new RegExp(String.raw`(?:^|,)\s*(?:type\s+)?(?:${IDENT_SOURCE}\s+as\s+)?(${IDENT_SOURCE})`, 'gd');
-        for (const clause of this.b.source.matchAll(/^import\s+(?:type\s+)?\{([^}]*)\}/gmd)) {
-          const after = this.statementEndAfter(clause.index + clause[0].length);
+        for (const clause of cx.b.source.matchAll(/^import\s+(?:type\s+)?\{([^}]*)\}/gmd)) {
+          const after = this.statementEndAfter(cx, clause.index + clause[0].length);
           for (const sp of clause[1].matchAll(SPEC)) {
             const [start, end] = sp.indices[1];
             const name = clause[1].slice(start, end);
             if (spans.has(name)) continue;
             const use = new RegExp(`(?<!${IDENT_PART.source})${escapeRegExp(name)}(?!${IDENT_PART.source})`, 'g');
             use.lastIndex = after;
-            for (let hit = use.exec(this.b.source); hit !== null; hit = use.exec(this.b.source)) {
+            for (let hit = use.exec(cx.b.source); hit !== null; hit = use.exec(cx.b.source)) {
               if (this.inOpaqueSpan(hit.index)) continue;
               spans.set(name, [hit.index, hit.index + name.length]);
               break;
@@ -2841,30 +2838,30 @@ export class TsEmitter extends Emitter {
   // The span a binding's own name occupies in the source, from the node
   // and role that declare it — null when the role covers more than the
   // name (a pattern) or the node has no row.
-  bindingNameSpan(node, role, name) {
-    const id = this.rowIdOf(node);
-    if (id === null || this.b.source === null) return null;
-    const r = this.stores.role(id, role);
-    if (r?.sourceStart != null && this.b.source.slice(r.sourceStart, r.sourceEnd) === name) return { id, span: [r.sourceStart, r.sourceEnd] };
+  bindingNameSpan(cx, node, role, name) {
+    const id = rowIdOf(cx, node);
+    if (id === null || cx.b.source === null) return null;
+    const r = cx.stores.role(id, role);
+    if (r?.sourceStart != null && cx.b.source.slice(r.sourceStart, r.sourceEnd) === name) return { id, span: [r.sourceStart, r.sourceEnd] };
     // No role spells the bare name: the declaration is the nearest
     // whole-word occurrence ahead of the node's own span (`Hop = schema`).
-    const self = this.stores.selfSpan(id);
+    const self = cx.stores.selfSpan(id);
     if (self === null) return null;
     // `+ 1` so an occurrence starting exactly AT the span admits: a
     // derivation's own span opens on its name (`UserPublic = User.pick(…)`),
     // where a search strictly ahead of the span finds nothing.
-    const at = wordStartBefore(this.b.source, name, self[0] + 1);
+    const at = wordStartBefore(cx.b.source, name, self[0] + 1);
     return at < 0 ? null : { id, span: [at, at + name.length] };
   }
 
   // A hoisted target's face type, the first that answers: its recorded
   // annotation, its schema story's type, a forward-referenced
   // component's constructor type, or a probed pin.
-  hoistType(entries, name, node, role, owner) {
+  hoistType(cx, entries, name, node, role, owner) {
     if (owner !== null) {
-      this.b.tsOnly(() => {
-        if (isTypedWrapper(owner) && !this.strict) this.b.emit('!');
-        this.mark(owner, 'annotation', () => this.b.emit(`: ${this.annotationText(owner)}`));
+      cx.b.tsOnly(() => {
+        if (isTypedWrapper(owner) && !this.strict) cx.b.emit('!');
+        mark(cx, owner, 'annotation', () => cx.b.emit(`: ${annotationText(cx, owner)}`));
       });
       return;
     }
@@ -2878,16 +2875,16 @@ export class TsEmitter extends Emitter {
     // never annotates.
     const constType = entries.schemaConsts?.get(name) ?? null;
     if (constType !== null) {
-      const bind = this.bindingNameSpan(node, role, name);
+      const bind = this.bindingNameSpan(cx, node, role, name);
       // A binding assigned inside a block (`if c then S = schema …`)
       // and read after is legal Rip, so outside strict the declared
       // type carries the definite-assignment assertion the typed
       // forward carries; strict sees the conditional assignment as the
       // checker reports it (TS2454).
-      this.b.tsOnly(() => {
-        if (!this.strict) this.b.emit('!');
-        this.b.emit(': ');
-        this.emitNamedCopies(constType, name, bind?.id ?? null, bind?.span ?? null);
+      cx.b.tsOnly(() => {
+        if (!this.strict) cx.b.emit('!');
+        cx.b.emit(': ');
+        this.emitNamedCopies(cx, constType, name, bind?.id ?? null, bind?.span ?? null);
       });
       return;
     }
@@ -2901,20 +2898,20 @@ export class TsEmitter extends Emitter {
       // Emitted as SEGMENTS, so the props block's member names map to
       // their declarations — a prop key at a use site lands here.
       const info = entries.componentInfos?.get(name) ?? null;
-      const bindId = this.stores.idOf(node);
-      const bind = bindId !== null ? this.stores.role(bindId, role) : null;
-      const bindSpan = bind?.sourceStart != null && this.b.source?.slice(bind.sourceStart, bind.sourceEnd) === name ? [bind.sourceStart, bind.sourceEnd] : null;
-      this.b.tsOnly(() => {
-        this.b.emit(`${this.strict ? '' : '!'}: `);
+      const bindId = cx.stores.idOf(node);
+      const bind = bindId !== null ? cx.stores.role(bindId, role) : null;
+      const bindSpan = bind?.sourceStart != null && cx.b.source?.slice(bind.sourceStart, bind.sourceEnd) === name ? [bind.sourceStart, bind.sourceEnd] : null;
+      cx.b.tsOnly(() => {
+        cx.b.emit(`${this.strict ? '' : '!'}: `);
         if (info === null) {
-          this.b.emit(ctorType);
+          cx.b.emit(ctorType);
           return;
         }
         // Text segments repeating the name (`): Name;`) mark the
         // binding's own span, copy by copy.
         for (const seg of componentCtorSegments(info, name, '', name, { road: 'face' })) {
-          if (seg.node !== undefined) this.mark(seg.node, seg.role, () => this.b.emit(seg.text));
-          else this.emitNamedCopies(seg.text, name, bindId, bindSpan);
+          if (seg.node !== undefined) mark(cx, seg.node, seg.role, () => cx.b.emit(seg.text));
+          else this.emitNamedCopies(cx, seg.text, name, bindId, bindSpan);
         }
       });
       return;
@@ -2927,15 +2924,15 @@ export class TsEmitter extends Emitter {
     const pin = entries.pinnable?.get(name);
     const pinType = pin?.key != null ? this.pins?.get(pin.key) : undefined;
     if (pinType === undefined) return;
-    this.b.tsOnly(() => {
+    cx.b.tsOnly(() => {
       this.pinnedWrites.add(pin.node);
-      const at = this.b.offset;
-      this.b.emit(`${this.strict ? '' : '!'}: `);
+      const at = cx.b.offset;
+      cx.b.emit(`${this.strict ? '' : '!'}: `);
       // The pin is a TYPE the checker inferred, and it spells the
       // module's own type names (`(h: NavHandlers) => void`); each is a
       // copy of that declaration, like every other generated copy.
-      this.emitDeclaredTypeCopies(pinType, this.stores.idOf(node));
-      this.pinSpans.push([at, this.b.offset]);
+      this.emitDeclaredTypeCopies(cx, pinType, cx.stores.idOf(node));
+      this.pinSpans.push([at, cx.b.offset]);
     });
   }
 
@@ -2943,10 +2940,10 @@ export class TsEmitter extends Emitter {
   // forwards (`let a!: T`), so it takes their directives. Each remembers
   // its forward: when the forward's annotation re-homes inline at a
   // declaring write, applyDeclareInPlace moves the directive there.
-  hoistDirectives(forwards) {
+  hoistDirectives(cx, forwards) {
     const out = [];
     for (const f of forwards) {
-      for (const d of this.takeTsDirectives(f) ?? []) { d.forwardOwner = f; out.push(d); }
+      for (const d of takeTsDirectives(cx, f) ?? []) { d.forwardOwner = f; out.push(d); }
     }
     return out;
   }
@@ -2957,8 +2954,8 @@ export class TsEmitter extends Emitter {
 
   // The end of the statement whose last clause closes at `at`: the first
   // terminator at or past it, or the end of the source when none follows.
-  statementEndAfter(at) {
-    let end = this.b.source.length;
+  statementEndAfter(cx, at) {
+    let end = cx.b.source.length;
     for (const t of this.terminatorStarts) if (t >= at && t < end) end = t;
     return end;
   }
@@ -2967,24 +2964,18 @@ export class TsEmitter extends Emitter {
 
   // The type text a typed form carries: its recorded annotation, else
   // the lexer's opaque type value, else `missing`.
-  typedText(node, missing = '') {
-    return this.annotationText(node) ?? (isNone(node[3]) ? missing : tidyType(node[3][2]));
-  }
-
-  // The trailing parameters JS arity leaves optional (src/ts/types.js
-  // holds the one definition both signature emitters read).
-  arityOptional(list) {
-    return jsArityOptional(list);
+  typedText(cx, node, missing = '') {
+    return annotationText(cx, node) ?? (isNone(node[3]) ? missing : tidyType(node[3][2]));
   }
 
   // A postfix type's spelling: the recorded source bytes (`as T` /
   // `satisfies T`, the token's span) — byte-equal emission lets the
   // builder classify the annotation row exact, the mapping contract's
   // spelling at exact positions — else the rendered type.
-  postfixTypeSpelling(node) {
-    const row = this.roleRow(node, 'annotation');
-    return row && row.sourceStart != null && this.b.source !== null
-      ? this.b.source.slice(row.sourceStart, row.sourceEnd)
+  postfixTypeSpelling(cx, node) {
+    const row = roleRow(cx, node, 'annotation');
+    return row && row.sourceStart != null && cx.b.source !== null
+      ? cx.b.source.slice(row.sourceStart, row.sourceEnd)
       : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${tidyType(node[3][2])}`;
   }
 
@@ -2997,25 +2988,25 @@ export class TsEmitter extends Emitter {
   }
 
   // A member's `property` role row when it carries a source span.
-  propertyRow(n) {
-    const row = this.roleRow(n, 'property');
+  propertyRow(cx, n) {
+    const row = roleRow(cx, n, 'property');
     return row && typeof row.sourceStart === 'number' ? row : null;
   }
 
   // The innermost component declares its own `name` member, which
   // shadows the provision the runtime would otherwise answer it with.
-  shadowsProvision(name) {
-    return this.cframes.length > 0 && this.cframes[this.cframes.length - 1].members.has(name);
+  shadowsProvision(cx, name) {
+    return cx.cframes.length > 0 && cx.cframes[cx.cframes.length - 1].members.has(name);
   }
 
-  leafSpan(x, text, within) {
-    if (typeof x === 'string') return this.keywordSpan(text, within);
-    const id = this.stores.idOf(x);
+  leafSpan(cx, x, text, within) {
+    if (typeof x === 'string') return this.keywordSpan(cx, text, within);
+    const id = cx.stores.idOf(x);
     if (id === null) return null;
-    const n = this.stores.node(id);
+    const n = cx.stores.node(id);
     let start = n.sourceStart;
     const end = n.sourceEnd;
-    const src = this.b.source;
+    const src = cx.b.source;
     if (end - start !== text.length && src !== null) {
       const spelled = src.slice(start, end);
       if (spelled.endsWith(text) && !IDENT_PART.test(spelled[spelled.length - text.length - 1] ?? '')) start = end - text.length;
@@ -3028,8 +3019,8 @@ export class TsEmitter extends Emitter {
   // span of the node that holds it (`within`) or of the innermost frame:
   // arithmetic on a recorded span, verified against the source at an
   // identifier boundary, or no span at all.
-  keywordSpan(text, within) {
-    const src = this.b.source;
+  keywordSpan(cx, text, within) {
+    const src = cx.b.source;
     if (src === null) return null;
     const at = (start, end) => {
       if (end - start < text.length) return null;
@@ -3037,17 +3028,17 @@ export class TsEmitter extends Emitter {
       if (src.startsWith(text, end - text.length) && !IDENT_PART.test(src[end - text.length - 1] ?? '')) return [end - text.length, end];
       return null;
     };
-    const id = within !== null ? this.rowIdOf(within) : null;
-    const own = id !== null ? this.stores.selfSpan(id) : null;
+    const id = within !== null ? rowIdOf(cx, within) : null;
+    const own = id !== null ? cx.stores.selfSpan(id) : null;
     const hit = own !== null ? at(own[0], own[1]) : null;
     if (hit !== null) return hit;
-    const f = this.b.currentMark;
+    const f = cx.b.currentMark;
     return f === null ? null : at(f.sourceStart, f.sourceEnd);
   }
 
   // Is `name` a class-expression binding here?
-  isClassName(name) {
-    return this.frameOwning(name, 'classes') !== null;
+  isClassName(cx, name) {
+    return frameOwning(cx, name, 'classes') !== null;
   }
 
   // The kind a name's own DECLARATION minted, asked at any occurrence — so a
@@ -3057,8 +3048,8 @@ export class TsEmitter extends Emitter {
   // param shadows a member, and a component's own members are the
   // authority for their names — a member with no kind of its own
   // answers null, never a module binding that shares the spelling.
-  kindOfName(name) {
-    const f = this.binderOf(name);
+  kindOfName(cx, name) {
+    const f = binderOf(cx, name);
     if (f === null) return null;
     if (f.reactive.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
     if (f.readonly?.has(name)) return 'readonly';
@@ -3079,15 +3070,15 @@ export class TsEmitter extends Emitter {
   // member shadows the ambient stash (the ambience splice skips the
   // name too), so its `.source(...)` calls are not stash asks and stay
   // unwrapped.
-  sourceKeyArgOf(node) {
+  sourceKeyArgOf(cx, node) {
     if (this.appStashSpec === null || !isCall(node)) return null;
     const arg = node[3];
     if (!isQuotedLiteral(arg)) return null;
     const callee = node[2];
     if (!isNode(callee) || callee.length !== 4 || wordOf(callee[3]) !== 'source') return null;
     const recv = callee[2];
-    if (callee[0] === '.' && thisField(recv) === 'stash') return this.shadowsProvision('stash') ? null : arg;
-    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(recv, this.appAccessors.stash)) return arg;
+    if (callee[0] === '.' && thisField(recv) === 'stash') return this.shadowsProvision(cx, 'stash') ? null : arg;
+    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(cx, recv, cx.appAccessors.stash)) return arg;
     return null;
   }
 
@@ -3101,7 +3092,7 @@ export class TsEmitter extends Emitter {
   // `__ripRoute` wrap. A component declaring its own `router` member
   // shadows the ambient router; its calls stay unrecorded, as does
   // every non-router `.push`.
-  routerArgOf(node) {
+  routerArgOf(cx, node) {
     if (this.routesUnion === null || !isCall(node)) return null;
     const arg = node[3];
     if (!isQuotedLiteral(arg)) return null;
@@ -3110,17 +3101,17 @@ export class TsEmitter extends Emitter {
     const method = wordOf(callee[3]);
     if (method !== 'push' && method !== 'replace') return null;
     const recv = callee[2];
-    if (callee[0] === '.' && thisField(recv) === 'router') return this.shadowsProvision('router') ? null : { arg, wrap: false };
-    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(recv, this.appAccessors.router)) return { arg, wrap: true };
+    if (callee[0] === '.' && thisField(recv) === 'router') return this.shadowsProvision(cx, 'router') ? null : { arg, wrap: false };
+    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(cx, recv, cx.appAccessors.router)) return { arg, wrap: true };
     return null;
   }
 
   // A zero-argument call of an accessor's local binding, reached
   // through no inner scope that rebinds the name (a parameter of the
   // same name is a different binding).
-  isAccessorCall(x, local) {
+  isAccessorCall(cx, x, local) {
     if (local === null || !isPlainCall(x) || x.length !== 3 || wordOf(x[2]) !== local) return false;
-    return !this.scopes.slice(1).some((sc) => sc.has(local));
+    return !cx.scopes.slice(1).some((sc) => sc.has(local));
   }
 
   // ── schema, face-only members ──────────────────────────────────────
@@ -3136,7 +3127,7 @@ export class TsEmitter extends Emitter {
   //   'reactive'       a reactive declaration — the value emits inline
   //                    here UNLESS it is a multi-statement computed
   //                    block (its own scope); the walker checks
-  //                    `n[0] === 'computed' && this.isBlock(n[3]) &&
+  //                    `n[0] === 'computed' && isBlock(n[3]) &&
   //                    n[3].length > 3` for that split
   //   'readonly'       the name const-binds; the value walks here
   //   'class'          fields are members, not scope names; the head
@@ -3147,14 +3138,14 @@ export class TsEmitter extends Emitter {
   //                    sources, and guards walk here
   //   'try'            catch patterns bind per-handler; parts walk
   //   null             an ordinary node or a list — generic descent
-  scopeBoundary(n) {
+  scopeBoundary(cx, n) {
     if (isList(n)) return null;
     if (!isStruct(n)) return 'skip';
     if (n[0] === 'def' || isFunc(n)) return 'skip';
     if (n[0] === 'component' && n.length === 4) return 'skip';
-    if (this.isEffectDecl(n)) return 'effect';
-    if (this.isReactiveDecl(n)) return 'reactive';
-    if (this.isReadonlyDecl(n)) return 'readonly';
+    if (isEffectDecl(cx, n)) return 'effect';
+    if (isReactiveDecl(cx, n)) return 'reactive';
+    if (isReadonlyDecl(cx, n)) return 'readonly';
     if (n[0] === 'class') return 'class';
     if (isSourceLoop(n)) return 'loop';
     if (isComprehensionNode(n)) return 'comprehension';
@@ -3162,19 +3153,19 @@ export class TsEmitter extends Emitter {
     return null;
   }
 
-  emitSchemaAliasBlock(block, exp, pad, tail) {
-    const nodeId = this.stores.idOf(block.node);
-    this.b.tsOnly(() => {
-      this.b.emit(pad);
+  emitSchemaAliasBlock(cx, block, exp, pad, tail) {
+    const nodeId = cx.stores.idOf(block.node);
+    cx.b.tsOnly(() => {
+      cx.b.emit(pad);
       const lines = () => {
-        const at = this.b.offset;
+        const at = cx.b.offset;
         const text = block.lines.map((l) => `${exp}${l}`).join('\n' + pad);
-        emitSchemaTextMarked(this, block, text, nodeId);
-        recordSchemaFields(this, block, text, at);
+        emitSchemaTextMarked(cx, block, text, nodeId);
+        recordSchemaFields(cx, block, text, at);
       };
-      if (nodeId !== null) this.b.mark(nodeId, '$self', lines);
+      if (nodeId !== null) cx.b.mark(nodeId, '$self', lines);
       else lines();
-      this.b.emit(tail);
+      cx.b.emit(tail);
     });
   }
 
@@ -3184,10 +3175,10 @@ export class TsEmitter extends Emitter {
   // their recorded store rows (the builder decides exact vs cover by
   // verbatim comparison; mark() no-ops where a role has no row — the
   // span-less optional glyphs), plain pieces emit bare.
-  emitSegments(segs) {
+  emitSegments(cx, segs) {
     for (const s of segs) {
-      if (s.node !== undefined) this.mark(s.node, s.role, () => this.emitAnnotationWords(s));
-      else this.emitDeclaredTypeCopies(s.text);
+      if (s.node !== undefined) mark(cx, s.node, s.role, () => this.emitAnnotationWords(cx, s));
+      else this.emitDeclaredTypeCopies(cx, s.text);
     }
   }
 
@@ -3196,10 +3187,10 @@ export class TsEmitter extends Emitter {
   // declared types. Each copy marks its declaration; the owner is the
   // construct being emitted, since the SPAN is what identifies the
   // source bytes a rename must reach.
-  emitDeclaredTypeCopies(text, id = null) {
-    const owner = id ?? this.b.currentMark?.nodeId ?? null;
-    if (owner === null) { this.b.emit(text); return; }
-    this.emitNamedCopies(text, null, owner, null);
+  emitDeclaredTypeCopies(cx, text, id = null) {
+    const owner = id ?? cx.b.currentMark?.nodeId ?? null;
+    if (owner === null) { cx.b.emit(text); return; }
+    this.emitNamedCopies(cx, text, null, owner, null);
   }
 
   // TS-only member declares at the class top: one `declare name: T;`
@@ -3211,38 +3202,38 @@ export class TsEmitter extends Emitter {
   // `_inst1` slots and the runtime's own `_root`/`_frame` family all
   // land here), so member accesses never draw TS2339-class noise on
   // generated shapes.
-  componentMemberDeclares(info, pad) {
-    const line = (fn) => this.b.tsOnly(() => {
-      this.b.emit(pad);
+  componentMemberDeclares(cx, info, pad) {
+    const line = (fn) => cx.b.tsOnly(() => {
+      cx.b.emit(pad);
       fn();
-      this.b.emit('\n');
+      cx.b.emit('\n');
     });
     let hasChildren = false;
     for (const m of info.members) {
       if (m.name === 'children') hasChildren = true;
       if (!isDeclarableMember(m)) continue;
-      this.noteMemberDecl(m);
+      this.noteMemberDecl(cx, m);
       const twin = this.gateTwinSource(m, info);
       if (twin !== null && m.annotation == null) {
-        line(() => this.emitGateTwin(m, twin));
+        line(() => this.emitGateTwin(cx, m, twin));
         continue;
       }
-      line(() => this.emitSegments(memberDeclareSegments(m, info)));
+      line(() => this.emitSegments(cx, memberDeclareSegments(m, info)));
       // An ANNOTATED gate keeps its declare line (the annotation is the
       // member's type) and gains the twin under a minted name, so its path
       // segments still claim their spans and answer at each depth.
-      if (twin !== null) line(() => this.emitGateTwin(m, twin, `__${m.name}__gate`));
+      if (twin !== null) line(() => this.emitGateTwin(cx, m, twin, `__${m.name}__gate`));
     }
     // The projection channel, typed as what the runtime delivers — the
     // `__RipChildren` alias (declared once per module, below the
     // surfaces) that the editor shows as `Children`.
-    if (!hasChildren) line(() => this.b.emit('declare children?: __RipChildren;'));
+    if (!hasChildren) line(() => cx.b.emit('declare children?: __RipChildren;'));
     this.needs.add('children');
-    line(() => this.b.emit(`declare ${OFFERS}: ${offersRecordText(info)};`));
+    line(() => cx.b.emit(`declare ${OFFERS}: ${offersRecordText(info)};`));
     // The host record spells the host component's name as the rest line
     // does, unmarked: the extends head's bytes belong to `__ripHost`,
     // where the name hovers as the component.
-    line(() => this.b.emit(`declare ${HOST}: ${hostTypeText(info)};`));
+    line(() => cx.b.emit(`declare ${HOST}: ${hostTypeText(info)};`));
     // The ambience helper the `stash` field infers through is declared
     // once at MODULE scope, from the emit() tail — keyed off the USE,
     // never off companion emission: expression-valued and function-
@@ -3252,18 +3243,18 @@ export class TsEmitter extends Emitter {
     // tail position serves every class in the module.
     const ambientLines = ambientClassDeclares(info);
     if (ambientLines.some((t) => t.includes('__ripAmbientStash('))) this.needs.add('ambience');
-    for (const text of ambientLines) line(() => this.b.emit(text));
+    for (const text of ambientLines) line(() => cx.b.emit(text));
     if (info.extendsTag !== null) {
       // The rest view holds the passthrough object, named through the
       // per-tag alias the module declares once (restAliasName).
       this._restTags.add(info.extendsTag);
       this.needs.add('classValue'); // the alias types the view's `class`
-      line(() => this.b.emit(`declare rest: ${restContainerType(restAliasName(info.extendsTag))};`));
+      line(() => cx.b.emit(`declare rest: ${restContainerType(restAliasName(info.extendsTag))};`));
     } else if (info.extendsComponent !== null) {
       // `_rest` is the object the rest view holds, which the lowering
       // spreads into the host's construction.
-      line(() => this.b.emit(`declare rest: ${restContainerType(restViewOfComponentText(info))};`));
-      line(() => this.b.emit(`declare _rest: ${restOfComponentText(info)} | undefined;`));
+      line(() => cx.b.emit(`declare rest: ${restContainerType(restViewOfComponentText(info))};`));
+      line(() => cx.b.emit(`declare _rest: ${restOfComponentText(info)} | undefined;`));
       // The host itself, referenced under the head's own bytes so the
       // name there resolves to the component it names and hovers as the
       // component. A construction inside a body: a type position hovers
@@ -3273,19 +3264,19 @@ export class TsEmitter extends Emitter {
       // on a host bound later in the module; and `null!` is never, so a
       // required props parameter draws no arity error.
       line(() => {
-        this.b.emit('private static __ripHost() { return new ');
+        cx.b.emit('private static __ripHost() { return new ');
         if (info.hostSpan !== null && info.hostNodeId !== null) {
           let at = info.hostSpan[0];
           info.extendsComponent.split('.').forEach((seg, i) => {
-            if (i > 0) { this.b.emit('.'); at += 1; }
+            if (i > 0) { cx.b.emit('.'); at += 1; }
             const start = at;
             at += seg.length;
-            this.b.markSpan(info.hostNodeId, 'identifier', start, at, () => (i === 0 ? this.tsNoteNameSpan(seg) : this.b.emit(seg)));
+            cx.b.markSpan(info.hostNodeId, 'identifier', start, at, () => (i === 0 ? this.tsNoteNameSpan(cx, seg) : cx.b.emit(seg)));
           });
         } else {
-          this.b.emit(info.extendsComponent);
+          cx.b.emit(info.extendsComponent);
         }
-        this.b.emit('(null!); }');
+        cx.b.emit('(null!); }');
       });
     }
     // The runtime base's API, declared because the inlined base types as
@@ -3293,8 +3284,8 @@ export class TsEmitter extends Emitter {
     // component's name: an expression-valued component has no companion
     // interface for a name to reach, and `this` keeps `mount`'s return
     // the instance at hand rather than a fixed spelling.
-    for (const text of runtimeApiDeclares('this')) line(() => this.b.emit(text));
-    line(() => this.b.emit('[key: `_${string}`]: any;'));
+    for (const text of runtimeApiDeclares('this')) line(() => cx.b.emit(text));
+    line(() => cx.b.emit('[key: `_${string}`]: any;'));
   }
 
   // The gate descriptor of a member that takes a face TWIN, or null.
@@ -3305,7 +3296,7 @@ export class TsEmitter extends Emitter {
   // gate.
   gateTwinSource(m, info) {
     if (m.kind !== 'gate' || !info.appStashSpec) return null;
-    const src = Emitter.gateSource(m.node);
+    const src = gateSource(m.node);
     return src.error ? null : src;
   }
 
@@ -3321,43 +3312,43 @@ export class TsEmitter extends Emitter {
   // remains the only assignment the shipped JS carries. A keyed gate's
   // key is a literal (verbatim) or a `params`/`query` chain, re-rooted
   // on `this` — the class ambience declares both records.
-  emitGateTwin(m, src, as = null) {
-    if (as === null) this.mark(m.nameNode, m.nameRole, () => this.b.emit(m.name));
-    else this.b.emit(as);
-    this.b.emit(' = __computed(() => this.');
-    this.mark(src.pathNode, '$self', () => {
-      const segs = Emitter.gateChain(src.pathNode).slice(1);
+  emitGateTwin(cx, m, src, as = null) {
+    if (as === null) mark(cx, m.nameNode, m.nameRole, () => cx.b.emit(m.name));
+    else cx.b.emit(as);
+    cx.b.emit(' = __computed(() => this.');
+    mark(cx, src.pathNode, '$self', () => {
+      const segs = gateChain(src.pathNode).slice(1);
       const leaves = chainLeaves(src.pathNode).slice(1);
       segs.forEach((seg, i) => {
-        if (i > 0) this.b.emit('.');
-        this.emitLeaf(leaves[i], seg);
+        if (i > 0) cx.b.emit('.');
+        emitLeaf(cx, leaves[i], seg);
       });
       // The path's root is a PROVIDED name (`@stash`, `@router`): its bytes
       // take the provision's head, as a plain read's do (tsNoteProvidedRead).
       if (segs[0] === 'stash' || segs[0] === 'router') {
-        const hit = this.tsLeafSpansIn(src.pathNode, segs[0])[0];
+        const hit = this.tsLeafSpansIn(cx, src.pathNode, segs[0])[0];
         if (hit !== undefined && !this.kinds.some((k) => k.start === hit[0] && k.label === segs[0])) {
           this.kinds.push({ start: hit[0], end: hit[1], label: segs[0], name: segs[0], optional: false });
         }
       }
     });
     if (src.key !== null) {
-      this.b.emit('(');
+      cx.b.emit('(');
       if (src.keyParts === null) {
-        this.b.emit(src.keyCode);
+        cx.b.emit(src.keyCode);
       } else {
-        this.mark(src.key, '$self', () => {
-          this.b.emit('this.');
+        mark(cx, src.key, '$self', () => {
+          cx.b.emit('this.');
           const keyLeaves = chainLeaves(src.key).slice(-src.keyParts.length);
           src.keyParts.forEach((seg, i) => {
-            if (i > 0) this.b.emit('.');
-            this.emitLeaf(keyLeaves[i], seg);
+            if (i > 0) cx.b.emit('.');
+            emitLeaf(cx, keyLeaves[i], seg);
           });
         });
       }
-      this.b.emit(')');
+      cx.b.emit(')');
     }
-    this.b.emit('!);');
+    cx.b.emit('!);');
   }
 
   // The TS-only constructor: the props SURFACE —
@@ -3372,17 +3363,17 @@ export class TsEmitter extends Emitter {
   // `never` because the override must stay assignable to the REAL
   // base's static side in the editor (inline runtime — TS2417
   // otherwise); only bottom is both assignable and uncallable.
-  componentCtorDecl(info, pad) {
+  componentCtorDecl(cx, info, pad) {
     if (info.members.some((m) => m.kind === 'gate')) {
-      this.b.tsOnly(() => {
-        this.b.emit(`${pad}declare static mount: never;\n`);
-        this.b.emit(`${pad}private constructor() { super(); }\n`);
+      cx.b.tsOnly(() => {
+        cx.b.emit(`${pad}declare static mount: never;\n`);
+        cx.b.emit(`${pad}private constructor() { super(); }\n`);
       });
       return;
     }
     const optional = propsParamOptional(info);
     if (!optional) {
-      this.b.tsOnly(() => this.b.emit(`${pad}declare static mount: never;\n`));
+      cx.b.tsOnly(() => cx.b.emit(`${pad}declare static mount: never;\n`));
     } else {
       // The static mount mirror the binding's published type carries
       // (componentCtorMembers, under the same condition). The base
@@ -3391,12 +3382,12 @@ export class TsEmitter extends Emitter {
       // against its own published type. A class expression has no name
       // for its own instance type; `typeof this` in a static member is
       // the constructor, so InstanceType of it is that type without one.
-      this.b.tsOnly(() => this.b.emit(`${pad}declare static mount: (target?: globalThis.Node | string) => InstanceType<typeof this>;\n`));
+      cx.b.tsOnly(() => cx.b.emit(`${pad}declare static mount: (target?: globalThis.Node | string) => InstanceType<typeof this>;\n`));
     }
-    this.b.tsOnly(() => {
-      this.b.emit(`${pad}constructor(props${optional ? '?' : ''}: `);
-      this.emitSegments(propsTypeSegments(info, { road: 'face' }));
-      this.b.emit(') { super(props); }\n');
+    cx.b.tsOnly(() => {
+      cx.b.emit(`${pad}constructor(props${optional ? '?' : ''}: `);
+      this.emitSegments(cx, propsTypeSegments(info, { road: 'face' }));
+      cx.b.emit(') { super(props); }\n');
     });
   }
 
@@ -3410,15 +3401,15 @@ export class TsEmitter extends Emitter {
   // appended `.value` to a bare name), so the channel's meaning is "a
   // position that answers VALUE-FIRST"; a consumer holding an instance
   // is in neither set and keeps the container.
-  noteMemberDecl(m) {
-    const id = this.rowIdOf(m.nameNode);
-    const row = id !== null ? this.stores.role(id, m.nameRole) : null;
+  noteMemberDecl(cx, m) {
+    const id = rowIdOf(cx, m.nameNode);
+    const row = id !== null ? cx.stores.role(id, m.nameRole) : null;
     if (!row || typeof row.sourceStart !== 'number') return;
     // The member's minted kind (memberLabel). An optional member carries
     // its marker: the face declares the instance member required (its
     // cell is always assigned), so the `?` the author wrote survives only
     // here, and the head says `name?:` the way TypeScript's own does.
-    const label = TsEmitter.memberLabel(m);
+    const label = memberLabel(m);
     if (label !== null) {
       // An accept's row names its provider, so a miss reported on the name
       // can say which component was asked (mapTsDiagnostic).
@@ -3434,8 +3425,8 @@ export class TsEmitter extends Emitter {
   }
 
   // `_init`'s props parameter type.
-  initPropsType(info) {
-    this.b.tsOnly(() => { this.b.emit(': '); this.emitDeclaredTypeCopies(propsTypeText(info, { road: 'face' })); });
+  initPropsType(cx, info) {
+    cx.b.tsOnly(() => { cx.b.emit(': '); this.emitDeclaredTypeCopies(cx, propsTypeText(info, { road: 'face' })); });
   }
 
   // Does a plain (`'plain'`) or state (`'state'`) member take a behavior
@@ -3473,7 +3464,7 @@ export class TsEmitter extends Emitter {
       // arms; its node shape is told apart before the tag test because
       // `switch` is also an SVG tag (the render walk's own dispatch
       // order).
-      const tag = x[0] === 'switch' && x.length === 5 ? null : TsEmitter.templateHeadTag(x);
+      const tag = x[0] === 'switch' && x.length === 5 ? null : templateHeadTag(x);
       // `object` is BOTH the object-literal node head and an HTML tag.
       // Direct `:` pairs, shorthand ones included, mark the LITERAL (an
       // element's pairs arrive wrapped in their own object child), and a literal is
@@ -3483,7 +3474,7 @@ export class TsEmitter extends Emitter {
       // must not inherit the outer tag, and no wrong claim beats either
       // right one.
       if (tag === 'object') {
-        next = this.isObject(x) && x.slice(2).some((p) => isNode(p) && p[0] === ':') ? host : null;
+        next = isObjectShape(x) && x.slice(2).some((p) => isNode(p) && p[0] === ':') ? host : null;
       } else if (tag !== null && TEMPLATE_TAGS.has(tag)) {
         next = { tag, svg: host?.svg === true || SVG_ONLY_TAGS.has(tag) };
       } else if (isCall(x) && /^[A-Z]/.test(wordOf(x[2]) ?? '')) {
@@ -3510,42 +3501,7 @@ export class TsEmitter extends Emitter {
     return handlerEvents;
   }
 
-  // The tag a render node's HEAD names, or null — every head spelling
-  // the render walk dispatches on, resolved through templateClasses
-  // so the two never disagree: a bare string (`input`, `input#one`), a
-  // dot chain (`input.field`, `.cls`), a call whose head is either, and
-  // the dynamic-class call (`tag.(…)` — `__clsx` as the chain's last
-  // member, or a `__clsx`-headed call standing as the head). The tag is
-  // the spelling's, unchecked against the vocabulary.
-  static templateHeadTag(x) {
-    if (!isStruct(x) || !isNode(x)) return null;
-    if (isCall(x)) {
-      const callee = x[2];
-      const word = wordOf(callee);
-      if (word !== undefined) return word.length > 0 ? word.split('#')[0] || 'div' : null;
-      if (!isStruct(callee)) return null;
-      const tagExpr = clsxTagExpr(callee);
-      if (tagExpr !== null) {
-        const tagWord = wordOf(tagExpr);
-        if (tagWord !== undefined) return tagWord.split('#')[0] || 'div';
-        return templateClasses(tagExpr).tag;
-      }
-      return templateClasses(callee).tag;
-    }
-    const head = x[0];
-    if (head === '.') return templateClasses(x).tag;
-    return head.length > 0 ? head.split('#')[0] || 'div' : null;
-  }
 
-  // A member's minted word. The PROP test is the `@` sigil, not the operator:
-  // `@shades?: T := []` is a prop carrying a default, and reading its `:=`
-  // would call it a state. Only the two kinds a parent can supply answer
-  // `prop` — a public computed is still derived, so it stays a computed.
-  // A `plain` member is a plain property and mints nothing.
-  static memberLabel(m) {
-    if (m.isPublic && (m.kind === 'prop' || m.kind === 'state')) return 'prop';
-    return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
-  }
 
   // ── render: narrowing, face-only members ───────────────────────────
 
@@ -3554,8 +3510,8 @@ export class TsEmitter extends Emitter {
   // variable or a render local, a loop variable rebound by an inner
   // loop or renamed out of its way — would re-spell against the wrong
   // value, so it drops here. A `this`-rooted chain has no such hazard.
-  activeNarrowed() {
-    const rec = this.renderRecord;
+  activeNarrowed(cx) {
+    const rec = cx.renderRecord;
     if (!rec || !(rec.narrowed?.length > 0)) return [];
     return rec.narrowed.filter((claim) => claim.roots.every(({ name, owner, which }) => {
       if (rec.locals.has(name)) return false;
@@ -3565,8 +3521,8 @@ export class TsEmitter extends Emitter {
     }));
   }
 
-  hasNarrow() {
-    return this.activeNarrowed().length > 0;
+  hasNarrow(cx) {
+    return this.activeNarrowed(cx).length > 0;
   }
 
   // The TS-only narrowing a block's function bodies open with — its
@@ -3587,26 +3543,26 @@ export class TsEmitter extends Emitter {
   // expression form spells `(__ripNarrow(c), ` per claim for an arrow
   // whose body is the one expression that follows, and
   // tsNarrowGuardClose closes what it opened.
-  narrowGuard(form, trailing) {
-    const chains = this.activeNarrowed();
+  narrowGuard(cx, form, trailing) {
+    const chains = this.activeNarrowed(cx);
     if (chains.length === 0) return false;
     this.needs.add('narrow');
     // An echo claims no occurrence: the chain's reads are the branch
     // condition's, and a claim here would take the occurrence a later
     // emission in the same frame maps to.
-    this.b.suppressClaims = true;
+    cx.b.suppressClaims = true;
     try {
-      this.b.tsOnly(() => this.b.echo(() => {
+      cx.b.tsOnly(() => cx.b.echo(() => {
         chains.forEach((c, i) => {
-          if (i > 0) this.b.emit(' ');
-          this.b.emit(form === 'statement' ? '__ripNarrow(' : '(__ripNarrow(');
-          this.renderExpr(c.node);
-          this.b.emit(form === 'statement' ? ');' : '),');
+          if (i > 0) cx.b.emit(' ');
+          cx.b.emit(form === 'statement' ? '__ripNarrow(' : '(__ripNarrow(');
+          renderExpr(cx, c.node);
+          cx.b.emit(form === 'statement' ? ');' : '),');
         });
-        if (trailing) this.b.emit(' ');
+        if (trailing) cx.b.emit(' ');
       }));
     } finally {
-      this.b.suppressClaims = false;
+      cx.b.suppressClaims = false;
     }
     return true;
   }
@@ -3650,19 +3606,19 @@ export class TsEmitter extends Emitter {
 
   // The name a surfaced tag will reject, recorded so the mapper can say
   // which spelling works.
-  noteUnknownAttr(span, tag, name, bare, el) {
+  noteUnknownAttr(cx, span, tag, name, bare, el) {
     if (knownBareAttribute(tag, name)) return;
     this.intrinsics.push({
       start: span[0], end: span[1], kind: 'unknown-attr', tag, name,
-      message: this.unknownAttrMessage(tag, name, { bare, svg: this.rstate.svgEls.has(el) }),
+      message: this.unknownAttrMessage(tag, name, { bare, svg: cx.rstate.svgEls.has(el) }),
     });
   }
 
   // Does an element's attribute pair emit a replay line of its own? A
   // `class:` merging into the element's clsx call and a factory-side
   // `ref:` riding m() do not; an `@event:` pair's listener line does.
-  pairReplays(el, pair) {
-    const R = this.rstate;
+  pairReplays(cx, el, pair) {
+    const R = cx.rstate;
     const word = wordOf(pair[2]);
     if (word === undefined) return true;
     const key = unquoteKey(word);
@@ -3674,10 +3630,10 @@ export class TsEmitter extends Emitter {
 
   // A child's declared host record: `NonNullable<InstanceType<typeof
   // Child>['__host']>`, the child's name emitted by `childName`.
-  emitHostRecord(childName) {
-    this.b.emit('NonNullable<InstanceType<typeof ');
+  emitHostRecord(cx, childName) {
+    cx.b.emit('NonNullable<InstanceType<typeof ');
     childName();
-    this.b.emit(`>['${HOST}']>`);
+    cx.b.emit(`>['${HOST}']>`);
   }
 
   // ── render: blocks, loops and refs, face-only members ──────────────
@@ -3701,22 +3657,79 @@ export class TsEmitter extends Emitter {
   // header, the keyFn, and every nested factory threading the entry
   // agree; each consumer runs after the walk, when the enclosing
   // block's render locals are all known.
-  iterThunkName(entry) {
+  iterThunkName(cx, entry) {
     const rec = entry.owner;
     const { iter } = entry;
     if (rec === undefined || iter === undefined) return null;
-    if (this.containsAwait(iter) || this.containsYield(iter)) return null;
-    if (referencesNames(iter, rec.parent.locals, this.stores)) return null;
+    if (containsAwait(cx, iter) || containsYield(cx, iter)) return null;
+    if (referencesNames(iter, rec.parent.locals, cx.stores)) return null;
     const leaves = new Set();
-    Emitter.collectLeafNames(iter, leaves);
+    collectLeafNames(iter, leaves);
     for (const n of [rec.self, entry.itemVar, entry.indexVar, ...rec.renameHazardNames]) if (leaves.has(n)) return null;
     return `${rec.name}_iter`;
   }
+}
 
-  // The TS type of a DOM element by tag and namespace.
-  elementTypeText(tag, svg) {
-    return hostText(tag, svg);
+// The stash module's top-level keys, read off the binding's object
+// literal (a single-argument call around one — `createStash {…}` —
+// reads through). Plain, quoted, and shorthand keys are named; a
+// computed key or a spread makes the set INCOMPLETE — the names found
+// are still real, but a miss cannot list them as the whole stash.
+// Null when the binding's value is not an object literal at all.
+function stashKeysOf(sexpr, local) {
+  let value = null;
+  for (let i = 2; i < sexpr.length; i++) {
+    const decl = isNode(sexpr[i]) && sexpr[i][0] === 'export' ? sexpr[i][2] : sexpr[i];
+    if (isNode(decl) && decl[0] === '=' && decl[1].void !== true && wordOf(decl[2]) === local) { value = decl[3]; break; }
   }
+  if (isPlainCall(value) && value.length === 4 && wordOf(value[2]) !== undefined && isNode(value[3]) && value[3][0] === 'object') value = value[3];
+  if (!isNode(value) || value[0] !== 'object') return null;
+  const keys = [];
+  let complete = true;
+  for (let i = 2; i < value.length; i++) {
+    const entry = value[i];
+    const key = entry[0] === ':' && entry[1].void !== true ? wordOf(entry[2]) : undefined;
+    if (key === undefined) { complete = false; continue; }
+    keys.push(/^["']/.test(key) ? key.slice(1, -1) : key);
+  }
+  return { keys, complete };
+}
+
+// The tag a render node's HEAD names, or null — every head spelling
+// the render walk dispatches on, resolved through templateClasses
+// so the two never disagree: a bare string (`input`, `input#one`), a
+// dot chain (`input.field`, `.cls`), a call whose head is either, and
+// the dynamic-class call (`tag.(…)` — `__clsx` as the chain's last
+// member, or a `__clsx`-headed call standing as the head). The tag is
+// the spelling's, unchecked against the vocabulary.
+function templateHeadTag(x) {
+  if (!isStruct(x) || !isNode(x)) return null;
+  if (isCall(x)) {
+    const callee = x[2];
+    const word = wordOf(callee);
+    if (word !== undefined) return word.length > 0 ? word.split('#')[0] || 'div' : null;
+    if (!isStruct(callee)) return null;
+    const tagExpr = clsxTagExpr(callee);
+    if (tagExpr !== null) {
+      const tagWord = wordOf(tagExpr);
+      if (tagWord !== undefined) return tagWord.split('#')[0] || 'div';
+      return templateClasses(tagExpr).tag;
+    }
+    return templateClasses(callee).tag;
+  }
+  const head = x[0];
+  if (head === '.') return templateClasses(x).tag;
+  return head.length > 0 ? head.split('#')[0] || 'div' : null;
+}
+
+// A member's minted word. The PROP test is the `@` sigil, not the operator:
+// `@shades?: T := []` is a prop carrying a default, and reading its `:=`
+// would call it a state. Only the two kinds a parent can supply answer
+// `prop` — a public computed is still derived, so it stays a computed.
+// A `plain` member is a plain property and mints nothing.
+function memberLabel(m) {
+  if (m.isPublic && (m.kind === 'prop' || m.kind === 'state')) return 'prop';
+  return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
 }
 
 // The schema type story, built once per module: the
@@ -3731,13 +3744,13 @@ export class TsEmitter extends Emitter {
 // (tsPlaceSchemaScope), where the names they declare are the ones its
 // casts and annotations spell. Collisions on the emitted type names
 // reject positioned.
-function schemaStory(emitter, program, programId) {
-  const { b: builder, stores } = emitter;
+function schemaStory(cx, program, programId) {
+  const { b: builder, stores, face } = cx;
   let story;
   try {
     story = buildSchemaTypeStory(program, builder.source,
-      importedNames(program.slice(2).filter((s) => emitter.isModuleImport(s))),
-      { boundary: (n) => emitter.scopeBoundary(n), isBlock: (n) => emitter.isBlock(n) }, program);
+      importedNames(program.slice(2).filter((s) => isModuleImportNode(s))),
+      { boundary: (n) => face.scopeBoundary(cx, n), isBlock: (n) => isBlock(n) }, program);
   } catch (err) {
     if (!(err instanceof SchemaTypeError)) throw err;
     const e = new Error(`emitter: ${err.message}`);
@@ -3758,20 +3771,20 @@ function schemaStory(emitter, program, programId) {
   const start = builder.offset;
   builder.tsOnly(() => builder.emit(story.intrinsicLines.join('\n') + '\n'));
   builder.syntheticRow(programId, 'schemaTypes', start);
-  emitter.schemaStories = new Map();
-  emitter.schemaModuleStories = story.stories;
+  face.schemaStories = new Map();
+  face.schemaModuleStories = story.stories;
   // A function scope's stories join the per-node map now — the cast and
   // the behavior object read it at the declaration — and its alias lines
   // wait for the scope's top. The scope is found again by any of its
   // body's own statement nodes (`keys`).
-  emitter.schemaScopes = new Map();
-  emitter.schemaScopeRecords = story.scopes.map((scope) => {
+  face.schemaScopes = new Map();
+  face.schemaScopeRecords = story.scopes.map((scope) => {
     const record = { stories: scope.stories, placed: false };
     for (const s of scope.stories) {
       s.scope = record;
-      emitter.schemaStories.set(s.decl.node, s);
+      face.schemaStories.set(s.decl.node, s);
     }
-    for (const k of scope.keys) emitter.schemaScopes.set(k, record);
+    for (const k of scope.keys) face.schemaScopes.set(k, record);
     return record;
   });
   // A derived binding contributes an alias and nothing else, so it joins
@@ -3785,8 +3798,8 @@ function schemaStory(emitter, program, programId) {
                                       lines: d.aliasLines })),
   ];
   blocks.forEach((b, i) => {
-    if (b.story !== null) emitter.schemaStories.set(b.node, b.story);
-    emitter.emitSchemaAliasBlock(b, b.exported ? 'export ' : '', '', i === blocks.length - 1 ? '\n\n' : '\n');
+    if (b.story !== null) face.schemaStories.set(b.node, b.story);
+    face.emitSchemaAliasBlock(cx, b, b.exported ? 'export ' : '', '', i === blocks.length - 1 ? '\n\n' : '\n');
   });
   // A module whose only schemas are function-local emits the intrinsic
   // block alone; the blank line the last alias block otherwise carries
@@ -3794,23 +3807,23 @@ function schemaStory(emitter, program, programId) {
   if (blocks.length === 0) builder.tsOnly(() => builder.emit('\n'));
 }
 
-function rejectUnplacedSchemas(emitter) {
+function rejectUnplacedSchemas(cx) {
   // Every function scope's aliases were placed: a function form whose
   // emission reaches neither tsTypeDecls nor a statement-list seam
   // would otherwise leave a cast naming a type the face never declares —
   // an emitter defect, reported at the declaration rather than as a
   // checker error.
-  for (const record of emitter.schemaScopeRecords ?? []) {
+  for (const record of cx.face.schemaScopeRecords ?? []) {
     if (record.placed) continue;
-    throw emitter.positionedError(record.stories[0].decl.node,
+    throw positionedError(cx, record.stories[0].decl.node,
       `emitter: the schema declaration '${record.stories[0].decl.name}' sits in a function form whose top the alias placement never reached`);
   }
   // Every behavior object owed was placed. The one declaration form with
   // none to follow is a declaration that is not a statement of its own
   // (`y = X = schema …`, an argument): its callable members' types would
   // name a const the face never declares.
-  for (const [node, story] of emitter.schemaBehaviorPending) {
-    throw emitter.positionedError(node,
+  for (const [node, story] of cx.face.schemaBehaviorPending) {
+    throw positionedError(cx, node,
       `emitter: the schema declaration '${story.decl.name}' declares callable members but is not a statement of its own, ` +
       'so its behavior object has no statement to follow — declare it on its own line');
   }
@@ -3852,9 +3865,9 @@ function stashLocalOf(program) {
 // (`import('<rel>').__RipStash`) without the component importing
 // anything. TS-only THROUGH THE RECORDED REGION: the strip gate (TS face
 // minus regions === JS face) must hold on stash modules too.
-function emitStashType(emitter, program, stashLocal) {
-  const { b: builder, stores } = emitter;
-  emitter.stashKeys = TsEmitter.stashKeysOf(program, stashLocal);
+function emitStashType(cx, program, stashLocal) {
+  const { b: builder, stores } = cx;
+  cx.face.stashKeys = stashKeysOf(program, stashLocal);
   builder.tsOnly(() => {
     // `typeof stash` repeats the stash binding's name; the copy marks the
     // binding's own declaration bytes, so a rename reaches it.
@@ -3870,8 +3883,8 @@ function emitStashType(emitter, program, stashLocal) {
 // The face's module-scope helper declarations, each emitted ONCE when the
 // program needed it. Declarations hoist, so the tail placement governs
 // every earlier use. TS-only through the recorded region.
-function emitHelperDecls(emitter) {
-  const builder = emitter.b;
+function emitHelperDecls(cx) {
+  const { b: builder, face } = cx;
   // Ambient `RoutePath` — the route union under a clean public name, so
   // app code can annotate data-driven hrefs (a nav array, props
   // forwarded to an anchor) without reaching any internal spelling.
@@ -3881,12 +3894,12 @@ function emitHelperDecls(emitter) {
   // against the GENERATED face, where a multi-line import list has been
   // flattened to one statement, so the line-bounded import regex sees
   // every spelling; the face's own emissions never introduce the name.
-  if (emitter.routesUnion !== null) {
+  if (face.routesUnion !== null) {
     const faceText = builder.code;
     if (/\bRoutePath\b/.test(faceText)
         && !/\b(?:type|interface)\s+RoutePath\b/.test(faceText)
         && !/\bimport\b[^;\n]*\bRoutePath\b/.test(faceText)) {
-      builder.tsOnly(() => builder.emit(`\ntype RoutePath = ${emitter.routesUnion};\n`));
+      builder.tsOnly(() => builder.emit(`\ntype RoutePath = ${face.routesUnion};\n`));
     }
   }
   // The ambience helper, where every class that emitted
@@ -3894,7 +3907,7 @@ function emitHelperDecls(emitter) {
   // expression-valued components included). Named apart from the
   // runtime's `globalThis.__ripStash` so the face never shadows the
   // launch global's name.
-  if (emitter.needs.has('ambience')) {
+  if (face.needs.has('ambience')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripAmbientStash<T>(v: T): T;\n'));
   }
   // The route helper, for every `__ripRoute(...)` wrap. The parameter
@@ -3903,22 +3916,22 @@ function emitHelperDecls(emitter) {
   // routes instead of a helper's name. The `const T` keeps a literal
   // argument literal, so a typo reports against the union rather than
   // widening to `string` and passing.
-  if (emitter.needs.has('route')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function __ripRoute<const T extends string>(s: ${routeArgType(emitter.routesUnion, 'T')}): T;\n`));
+  if (face.needs.has('route')) {
+    builder.tsOnly(() => builder.emit(`\ndeclare function __ripRoute<const T extends string>(s: ${routeArgType(face.routesUnion, 'T')}): T;\n`));
   }
   // The intrinsic-element surfaces (src/ts/dom-types.js): exactly the
   // per-tag interfaces this module's receiver casts named, plus the
   // shared helpers/bases they read, the __RipClassValue alias when the
   // runtime types assertion referenced it, and the __ripRefCell
   // declares when a ref wrap emitted.
-  if (emitter.domSurfaces.size > 0 || emitter.needs.has('classValue') || emitter.needs.has('cssProperties') || emitter.needs.has('refCell') || emitter.needs.has('children') || emitter._restTags.size > 0) {
-    const surfaceText = domSurfaceDecls(emitter.domSurfaces.values(), {
-      needsClassValue: emitter.needs.has('classValue'),
-      needsCssProperties: emitter.needs.has('cssProperties'),
-      needsRefCell: emitter.needs.has('refCell'),
-      needsChildren: emitter.needs.has('children'),
+  if (face.domSurfaces.size > 0 || face.needs.has('classValue') || face.needs.has('cssProperties') || face.needs.has('refCell') || face.needs.has('children') || face._restTags.size > 0) {
+    const surfaceText = domSurfaceDecls(face.domSurfaces.values(), {
+      needsClassValue: face.needs.has('classValue'),
+      needsCssProperties: face.needs.has('cssProperties'),
+      needsRefCell: face.needs.has('refCell'),
+      needsChildren: face.needs.has('children'),
       // One `__RipRest_<tag>` alias per extends tag the module uses.
-      extra: [...emitter._restTags].sort().map((t) => `type ${restAliasName(t)} = ${restPassthroughText(t, 'face')};`),
+      extra: [...face._restTags].sort().map((t) => `type ${restAliasName(t)} = ${restPassthroughText(t, 'face')};`),
     });
     if (surfaceText !== '') builder.tsOnly(() => builder.emit(surfaceText));
   }
@@ -3926,15 +3939,15 @@ function emitHelperDecls(emitter) {
   // stash key, or a DOTTED path under one (legal, untyped at the package
   // surface). Spelled off the stash splice so it tracks the stash by
   // reference, never by copied text.
-  if (emitter.needs.has('memberKey')) {
+  if (face.needs.has('memberKey')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripMemberKey<C>(): <K>(k: [C] extends [readonly unknown[] | string] ? K : K & PropertyKey) => PropertyKey;\n'));
   }
-  if (emitter.needs.has('sourceKey')) {
-    const stashKeys = `keyof import(${JSON.stringify(emitter.appStashSpec)}).__RipStash & string`;
+  if (face.needs.has('sourceKey')) {
+    const stashKeys = `keyof import(${JSON.stringify(face.appStashSpec)}).__RipStash & string`;
     builder.tsOnly(() => builder.emit(`\ndeclare function __ripSourceKey<const T extends ((${stashKeys}) | \`\${${stashKeys}}.\${string}\`)>(s: T): T;\n`));
   }
-  if (emitter.validatorRegistrations.length > 0) {
-    const entries = emitter.validatorRegistrations
+  if (face.validatorRegistrations.length > 0) {
+    const entries = face.validatorRegistrations
       .map(([name, fn]) => `${JSON.stringify(name)}: Exclude<ReturnType<typeof ${fn}>, null | undefined>;`).join(' ');
     builder.tsOnly(() => builder.emit(`\ndeclare module 'rip/validate' { interface Validated { ${entries} } }\n`));
   }
@@ -3947,7 +3960,7 @@ function emitHelperDecls(emitter) {
   // is not a string index signature answering for one. A refused
   // argument yields `ArrayLike<any>`, so the header's `.length` and the
   // body's `[i]` draw no second complaint about the same loop.
-  if (emitter.needs.has('indexed')) {
+  if (face.needs.has('indexed')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripIndexed<T>(xs: T & __RipIndexed<T>): [T] extends [never] ? T : [__RipIndexed<T>] extends [never] ? ArrayLike<any> : T;\ntype __RipIndexed<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;\n'));
   }
   // The narrowing assertion — an assertion signature over the condition
@@ -3955,7 +3968,7 @@ function emitHelperDecls(emitter) {
   // with narrows the claim's reads by control flow exactly as the tested
   // `if` would: a chain to its truthy part, a discriminant equality to
   // its arm.
-  if (emitter.needs.has('narrow')) {
+  if (face.needs.has('narrow')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripNarrow(c: unknown): asserts c;\n'));
   }
   // The narrowed-container helper: a cell with the null dropped from its
@@ -3963,7 +3976,7 @@ function emitHelperDecls(emitter) {
   // tested the member. A plain cell shape, not an intersection with the
   // argument: the editor's presenters collapse a cell to its value and
   // pass any other shape through raw.
-  if (emitter.needs.has('narrowed')) {
+  if (face.needs.has('narrowed')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripNarrowed<T extends { value: unknown }>(c: T): { readonly value: NonNullable<T[\'value\']>; read(): NonNullable<T[\'value\']> };\n'));
   }
 }

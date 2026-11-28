@@ -262,7 +262,7 @@ describe('browser bundle artifact', () => {
     // Unminified artifact keeps the stub throw messages verbatim.
     expect(code).toContain('rip: declaration emission is unavailable in the browser');
     expect(code).toContain('the ${face.toUpperCase()} face is unavailable in this build');
-    expect(code).not.toContain('class TsEmitter');
+    expect(code).not.toContain('class TsFace');
     // The tolerant parser's repair module is stubbed out too.
     expect(code.includes('repairTable')).toBeFalse();
     expect(min.includes('repairTable')).toBeFalse();

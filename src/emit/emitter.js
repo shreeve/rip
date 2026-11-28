@@ -1,11 +1,10 @@
-// The emitter's entry: assembles Emitter from its area modules, then owns
-// emit() — option normalization (ambientBindings), the face choice, the
-// result shape ({code, mappings, stores, bindings, ...}), delivery
-// decisions and the public re-exports (runtime table, face helpers,
-// shape helpers). The per-construct lowerings live in the area modules
-// beside this file; the class itself and the statement/expression
-// dispatch live in core.js. Emitter is the JS face; TsEmitter
-// (face.js) extends it into the TS face.
+// The emitter's entry: emit() — option normalization
+// (ambientBindings), the face choice, the result shape ({code, mappings,
+// stores, bindings, ...}), delivery decisions and the public re-exports
+// (runtime table, face helpers, shape helpers). The per-construct
+// lowerings live in the area modules beside this file, the context and
+// the statement/expression dispatch in core.js. JsFace (hooks.js) is the
+// JS face; TsFace (face.js) extends it into the TS face.
 //
 // Every character is written THROUGH a MappingBuilder (src/emit/mapping.js)
 // so each emitted node and role gains exact MappingStore rows when asked
@@ -15,74 +14,24 @@ import { Stores } from '../stores.js';
 import { MappingBuilder } from './mapping.js';
 import { analyze, normalizeAmbient } from './analyze.js';
 import { runtimeRequires } from './runtimes.js';
-import { Emitter } from './core.js';
+import { Context, collectTsDirectives, program } from './core.js';
+import { useAnalysis } from './scope.js';
+import { mintName } from './render-dynamic.js';
 import { RUNTIME_TABLE, runtimeText } from './delivery.js';
-import { FaceHooks } from './hooks.js';
-import { TsEmitter } from './face.js';
-import { ReactiveMethods } from './reactive.js';
-import { ScopeMethods } from './scope.js';
-import { ModuleMethods } from './modules.js';
-import { SchemaMethods } from './schema.js';
-import { ControlMethods } from './control.js';
-import { MatchMethods } from './match.js';
-import { LoopMethods } from './loops.js';
-import { ValueMethods } from './values.js';
-import { AssignMethods } from './assign.js';
-import { ComponentMethods } from './components.js';
-import { RenderMethods } from './render.js';
-import { RenderDynamicMethods } from './render-dynamic.js';
-import { ChainMethods } from './chains.js';
-import { OperatorMethods } from './operators.js';
-import { LiteralMethods } from './literals.js';
-import { ClassMethods } from './classes.js';
-import { FunctionMethods } from './functions.js';
+import { JsFace } from './hooks.js';
+import { TsFace } from './face.js';
 
 export { PROTO_GENERIC_PARAMS, moduleSourceText } from './helpers.js';
 export { protoMemberTarget, ctorAtFields, isModuleImportNode, containsAwait, containsYield } from './tree.js';
 export { _runtimeTable, _runtimeExports } from './delivery.js';
 
-// Each area's carrier class lends its members to Emitter: instance members
-// onto the prototype, statics onto the class. A carrier holds members only —
-// state an instance field or constructor would add, or a static that
-// shadows the class's own name/length, has nowhere to go, so it rejects at
-// load; so does a name two areas define.
-const AREAS = [ReactiveMethods, FaceHooks, ScopeMethods, ModuleMethods, SchemaMethods, ControlMethods, MatchMethods, LoopMethods, ValueMethods, AssignMethods, ComponentMethods, RenderMethods, RenderDynamicMethods, ChainMethods, OperatorMethods, LiteralMethods, ClassMethods, FunctionMethods];
-const install = (area) => {
-  if (Object.getOwnPropertyNames(new area()).length) throw new Error(`emitter: ${area.name} carries instance state; an area holds methods only`);
-  for (const key of ['name', 'length']) {
-    if (Object.getOwnPropertyDescriptor(area, key).writable) throw new Error(`emitter: ${area.name} overrides static ${key}`);
-  }
-  for (const [target, source, skip] of [[Emitter.prototype, area.prototype, ['constructor']], [Emitter, area, ['length', 'name', 'prototype']]]) {
-    for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(source))) {
-      if (skip.includes(key)) continue;
-      if (Object.hasOwn(target, key)) throw new Error(`emitter: ${area.name} redefines ${key}`);
-      Object.defineProperty(target, key, desc);
-    }
-  }
-};
-AREAS.forEach(install);
+// The face of each name. A build without the TS face (the browser
+// bundle, whose face.js exports a null TsFace) has none for it.
+const FACES = { js: JsFace, ts: TsFace };
 
-// A face class overrides the JS face at the seam's members and nowhere
-// else: a member that shadowed any other Emitter member would lower that
-// construct differently on the two faces, and the TS face must be the JS
-// emission plus type syntax.
-const checkSeam = (face) => {
-  for (const [target, base, skip] of [[face.prototype, Emitter.prototype, ['constructor']], [face, Emitter, ['length', 'name', 'prototype']]]) {
-    for (const key of Object.getOwnPropertyNames(target)) {
-      if (skip.includes(key) || !(key in base) || Object.hasOwn(FaceHooks.prototype, key)) continue;
-      throw new Error(`emitter: ${face.name} shadows ${key}, which is not a face hook (src/emit/hooks.js)`);
-    }
-  }
-};
-
-// The emitter class of each face. A build without the TS face (the
-// browser bundle, whose face.js exports a null TsEmitter) has none for it.
-const FACES = { js: Emitter, ts: TsEmitter };
-if (TsEmitter !== null) checkSeam(TsEmitter);
-
-// The class that emits `face`. compile() asks before it parses, so a face
+// The face class of `face`. compile() asks before it parses, so a face
 // this build lacks rejects whatever the source.
-export function faceEmitter(face) {
+export function faceClass(face) {
   if (!Object.hasOwn(FACES, face)) {
     throw new Error(`emitter: unknown face '${face}' — expected 'js' (the shipping emission) or 'ts' (the editor face)`);
   }
@@ -100,34 +49,33 @@ export function emit(parseResult, { source = '', mappings = true, runtimeDeliver
   if (typeof mappings !== 'boolean') {
     throw new Error(`emitter: mappings must be true or false; got ${typeof mappings}`);
   }
-  const Face = faceEmitter(face);
+  const Face = faceClass(face);
   if (runtimeDelivery !== 'none' && runtimeDelivery !== 'import' && runtimeDelivery !== 'inline') {
     throw new Error(`emitter: unknown runtimeDelivery '${runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
   }
   const ambient = normalizeAmbient(ambientBindings);
-  const program = parseResult.sexpr;
+  const tree = parseResult.sexpr;
   const stores = new Stores(parseResult.stores);
-  const programId = stores.idOf(program);
+  const programId = stores.idOf(tree);
   // The editor face always maps: its consumers read the rows.
   const builder = new MappingBuilder(stores, source, { record: mappings || face === 'ts', claims: face === 'ts' });
-  const emitter = new Face(stores, builder, { pins, strict, script, browserModule, repl, hmr, tolerant, modulePath, appStashSpec, routesUnion, routeParams });
+  const cx = new Context(stores, builder, new Face({ pins, strict, appStashSpec, routesUnion, routeParams }), { script, browserModule, repl, hmr, tolerant, modulePath, dataPayload });
   // The program's binding facts, its delivery decision and its scope
   // rejections, from one walk of the parser's tree. An hmr build exports
   // the component table under the renderer's contract: no module-scope
   // declaring form or write may claim it.
   const reserved = hmr && modulePath ? [{ name: '__hmrComponents', kind: 'the HMR component table' }] : [];
   const facts = analyze(parseResult, { source, face, ambientBindings: ambient, repl, stores, dataLine, reserved });
-  emitter.useAnalysis(facts);
-  emitter.dataPayload = dataPayload;
+  useAnalysis(cx, facts);
 
-  emitter.tsCollectSourceChannels(parseResult.tokens ?? [], parseResult.trivia ?? []);
+  cx.face.tsCollectSourceChannels(cx, parseResult.tokens ?? [], parseResult.trivia ?? []);
   // TS directive comments: pair each whole-line `# @ts-…` comment from
   // the trivia channel with the statement it governs.
-  emitter.collectTsDirectives(program, parseResult.trivia ?? [], source);
-  emitter.typeOnlyImports = facts.typeOnlyImports;
-  emitter.appAccessors = facts.appAccessors;
-  emitter.tsCollectValidatorRegistrations(program);
-  emitter.tsHead(programId);
+  collectTsDirectives(cx, tree, parseResult.trivia ?? [], source);
+  cx.typeOnlyImports = facts.typeOnlyImports;
+  cx.appAccessors = facts.appAccessors;
+  cx.face.tsCollectValidatorRegistrations(cx, tree);
+  cx.face.tsHead(cx, programId);
 
   // Minted temps and runtime aliases dodge every identifier the
   // module's trees spell and every ambient name, which the environment
@@ -136,12 +84,12 @@ export function emit(parseResult, { source = '', mappings = true, runtimeDeliver
   // runtime name by default, preserving bytes and source-spelled
   // references, and a suffixed name on a binding collision, which
   // delivery imports or destructures into.
-  emitter.temps.used = facts.atoms;
+  cx.temps.used = facts.atoms;
   const { bindings, bindingNames, runtimes } = facts;
   const aliasUsed = new Set(bindingNames);
   for (const rt of RUNTIME_TABLE) {
     for (const name of rt.generatedNames ?? []) {
-      emitter.runtimeAliases.set(name, Emitter.mintName(name, aliasUsed));
+      cx.runtimeAliases.set(name, mintName(name, aliasUsed));
     }
   }
   if (runtimeDelivery !== 'none') {
@@ -151,9 +99,9 @@ export function emit(parseResult, { source = '', mappings = true, runtimeDeliver
     for (const { name } of ambient) bound.add(name);
     const active = RUNTIME_TABLE.filter((rt) => runtimes.has(rt.key));
     const units = runtimeDelivery === 'import' ? importUnits(active) : inlineUnits(active);
-    for (const unit of units) emitRuntimeUnit(emitter, builder, programId, unit, bound);
+    for (const unit of units) emitRuntimeUnit(cx, programId, unit, bound);
   }
-  emitter.tsSchemaStory(program, programId);
+  cx.face.tsSchemaStory(cx, tree, programId);
 
   // Ambient bindings frame the program from BELOW its own scope: the
   // program's declarations shadow a seed (redeclaration wins), and
@@ -172,22 +120,22 @@ export function emit(parseResult, { source = '', mappings = true, runtimeDeliver
       if (kind === 'computed') computed.add(name);
       if (kind === 'readonly') readonly.add(name);
     }
-    emitter.rframes.push({ reactive, computed, bound, ambientReadonly: readonly });
-    emitter.scopes.push(new Set(ambient.map(({ name }) => name)));
+    cx.rframes.push({ reactive, computed, bound, ambientReadonly: readonly });
+    cx.scopes.push(new Set(ambient.map(({ name }) => name)));
   }
-  emitter.program(program);
+  program(cx, tree);
   if (ambient.length > 0) {
-    emitter.rframes.pop();
-    emitter.scopes.pop();
+    cx.rframes.pop();
+    cx.scopes.pop();
   }
-  const globalDecls = emitter.tsTail(program);
+  const globalDecls = cx.face.tsTail(cx, tree);
   // The exported objects whose every value is one of this module's own
   // components — the qualifiers an importer's tag constructs through.
-  const partNames = emitter.exportedObjects
-    .filter(([, values]) => values.every((value) => emitter.componentNames.includes(value)))
+  const partNames = cx.exportedObjects
+    .filter(([, values]) => values.every((value) => cx.componentNames.includes(value)))
     .map(([name]) => name);
-  const pinnables = pinnableRecords(emitter, builder, stores);
-  return { code: builder.code, mappings: builder.rows, runtimeImports: emitter.runtimeImports, vocabulary: emitter.vocabulary, silences: emitter.silences, memberDecls: emitter.memberDecls, narrowedDecls: emitter.narrowedDecls, importedRefs: emitter.importedRefs, runtimeRefs: emitter.runtimeRefs, stores, runtimes, bindings, bindingNames, replResultName: emitter.replResultName, replImportResolver: emitter.replImportResolver, tsRegions: builder.tsRegions, echoSpans: builder.echoSpans, globalDecls, pinnables, mutables: emitter.mutables, classDecls: emitter.classDecls, pinSpans: emitter.pinSpans, loopVars: emitter.loopVars, readLoopVarDecls: emitter.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span), attrNames: emitter.attrNames, routeWraps: emitter.routeWrapSpans, sourceKeys: emitter.sourceKeySpans, stashMembers: emitter.stashMemberSpans, stashKeys: emitter.stashKeys ?? null, memberInits: emitter.memberInitSites, imports: emitter.importSpans, intrinsics: emitter.intrinsics, indexedLoops: emitter.indexedLoops, componentUses: emitter.componentUses, componentProps: emitter.componentProps, namespaceExports: emitter.namespaceExports, componentNames: emitter.componentNames, partNames, renderPairs: emitter.renderPairs, kinds: emitter.kinds };
+  const pinnables = pinnableRecords(cx);
+  return { code: builder.code, mappings: builder.rows, runtimeImports: cx.runtimeImports, vocabulary: cx.vocabulary, silences: cx.silences, memberDecls: cx.face.memberDecls, narrowedDecls: cx.face.narrowedDecls, importedRefs: cx.face.importedRefs, runtimeRefs: cx.face.runtimeRefs, stores, runtimes, bindings, bindingNames, replResultName: cx.replResultName, replImportResolver: cx.replImportResolver, tsRegions: builder.tsRegions, echoSpans: builder.echoSpans, globalDecls, pinnables, mutables: cx.face.mutables, classDecls: cx.face.classDecls, pinSpans: cx.face.pinSpans, loopVars: cx.loopVars, readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span), attrNames: cx.face.attrNames, routeWraps: cx.face.routeWrapSpans, sourceKeys: cx.face.sourceKeySpans, stashMembers: cx.face.stashMemberSpans, stashKeys: cx.face.stashKeys, memberInits: cx.face.memberInitSites, imports: cx.importSpans, intrinsics: cx.face.intrinsics, indexedLoops: cx.face.indexedLoops, componentUses: cx.face.componentUses, componentProps: cx.face.componentProps, namespaceExports: cx.namespaceExports, componentNames: cx.componentNames, partNames, renderPairs: cx.face.renderPairs, kinds: cx.face.kinds };
 }
 
 // Import delivery: one unit per runtime. The specifier is the module's
@@ -233,28 +181,29 @@ function inlineUnits(active) {
 
 // One delivery unit's injection: the names it binds that the program
 // does not (a generated name always binds, under its minted alias).
-function emitRuntimeUnit(emitter, builder, programId, unit, bound) {
+function emitRuntimeUnit(cx, programId, unit, bound) {
+  const builder = cx.b;
   const generated = new Set(unit.runtimes.flatMap((rt) => rt.generatedNames ?? []));
   const slots = unit.names
     .filter((name) => generated.has(name) || !bound.has(name))
-    .map((name) => ({ name, local: generated.has(name) ? emitter.runtimeAliases.get(name) : name }));
+    .map((name) => ({ name, local: generated.has(name) ? cx.runtimeAliases.get(name) : name }));
   if (slots.length === 0) return;
   for (const { name } of slots) {
-    emitter.injected.set(name, unit.runtimes.find((r) => r.names.includes(name)).key);
+    cx.injected.set(name, unit.runtimes.find((r) => r.names.includes(name)).key);
   }
   const start = builder.offset;
   if (unit.imp) {
     builder.emit(`import { ${slots.map(({ name, local }) => name === local ? name : `${name} as ${local}`).join(', ')} } from `);
     const specStart = builder.offset;
     builder.emit(JSON.stringify(unit.imp));
-    emitter.importSpans.push({ start: specStart, end: builder.offset, specifier: JSON.stringify(unit.imp) });
+    cx.importSpans.push({ start: specStart, end: builder.offset, specifier: JSON.stringify(unit.imp) });
     builder.emit(';\n');
-    emitter.runtimeImports.push([start, builder.offset]);
+    cx.runtimeImports.push([start, builder.offset]);
   } else {
-    const types = emitter.tsRuntimeUnitTypes(unit, slots);
+    const types = cx.face.tsRuntimeUnitTypes(cx, unit, slots);
     builder.emit(`const { ${slots.map(({ name, local }) => name === local ? name : `${name}: ${local}`).join(', ')} }`);
     builder.emit(' = ');
-    emitter.tsCast(() => builder.emit(`(() => {\n${unit.body}\nreturn { ${unit.names.join(', ')} };\n})()`), types);
+    cx.face.tsCast(cx, () => builder.emit(`(() => {\n${unit.body}\nreturn { ${unit.names.join(', ')} };\n})()`), types);
     builder.emit(';\n');
   }
   builder.syntheticRow(programId, 'runtime', start);
@@ -265,9 +214,10 @@ function emitRuntimeUnit(emitter, builder, programId, unit, bound) {
 // its cache key (`${name}@${valueHash}` — stable across offset shifts),
 // plus the GENERATED spans the probe builder splices with: the
 // first-write statement's extent and its value expression.
-function pinnableRecords(emitter, builder, stores) {
+function pinnableRecords(cx) {
+  const { b: builder, stores } = cx;
   const pinnables = [];
-  for (const { name, node, path, key } of emitter.pinnables) {
+  for (const { name, node, path, key } of cx.pinnables) {
     if (key === null) continue;
     const id = stores.idOf(node);
     if (id === null) continue;

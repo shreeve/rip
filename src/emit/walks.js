@@ -1,10 +1,9 @@
-// Whole-tree walks the lowerings share that read the Emitter's static
-// predicates: which names a subtree references and which it binds.
+// Whole-tree walks the lowerings share: which names a subtree references
+// and which it binds.
 
 import { isPlainCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { ASSIGNS, isHtmlTag } from './helpers.js';
-import { isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop } from './tree.js';
-import { Emitter } from './core.js';
+import { isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop, isPostfixTypeIn } from './tree.js';
 
 // Does the tree REFERENCE any of `names` as a free identifier?
 // Identifier references are words in VALUE position; the walk skips
@@ -116,7 +115,7 @@ export const referencesNames = (sexpr, names, stores) => {
     // default is an expression.
     if (h === 'pickitem' && x.length === 5) return walk(x[4]);
     if (h === 'typed-var' && x.length === 4) return isStruct(x[2]) && walk(x[2]);
-    if (Emitter.isPostfixTypeIn(stores, x)) return walk(x[2]);
+    if (isPostfixTypeIn(stores, x)) return walk(x[2]);
     if (h === 'import' || h === 'type-decl') return false;
     // A call's head and attribute record are not references.
     for (let i = 2; i < x.length; i++) if (walk(x[i])) return true;
