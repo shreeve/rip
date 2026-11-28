@@ -17,6 +17,9 @@ var __export = (target, all) => {
 var exports_intrinsics = {};
 __export(exports_intrinsics, {
   __defineOwnDataProperty: () => __defineOwnDataProperty,
+  __in: () => __in,
+  __mod: () => __mod,
+  __range: () => __range,
   __toPropertyKey: () => __toPropertyKey
 });
 
@@ -10953,10 +10956,10 @@ var bareSpecifier = (s) => String(s).replace(/^['"`]|['"`]$/g, "");
 var RUNTIMES = [
   {
     key: "intrinsics",
-    names: ["__toPropertyKey", "__defineOwnDataProperty"],
-    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty"],
+    names: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
+    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
     module: "intrinsics.js",
-    trigger: "objectComprehension"
+    trigger: "intrinsic"
   },
   {
     key: "vocab",
@@ -11146,6 +11149,11 @@ var isBinary = (x) => isNode(x) && BINOPS.has(x[0]) && x.length === 4;
 var isUnary = (x) => isNode(x) && x.length === 3 && UNARY_HEADS.has(x[0]);
 var isAssign = (x) => isNode(x) && ASSIGNS.has(x[0]) && x.length === 4;
 var isRelation = (x) => isNode(x) && x.length === 4 && RELATION_HEADS.has(x[0]);
+var isMembership = (x) => isNode(x) && x.length === 4 && (x[0] === "in" || x[0] === "!in") && !isObjectShape(x[3]);
+var rereadsPickSource = (source) => {
+  const word = wordOf(source);
+  return word !== undefined && (word === "this" || isIdentifierName(word));
+};
 var isIf = (x) => isNode(x) && x[0] === "if" && x.length === 5;
 var isRange = (x) => isNode(x) && (x[0] === ".." || x[0] === "...") && x.length === 4;
 var isSpread = (x) => isNode(x) && x[0] === "..." && x.length === 3;
@@ -11276,6 +11284,32 @@ function statementOnly(stmt) {
   if (word !== undefined)
     return word === "break" || word === "continue" || word === "debugger";
   return isNode(stmt) && (stmt[0] === "return" || stmt[0] === "throw" || stmt[0] === "def");
+}
+function inPlaceValue(x) {
+  if (isLoopNode(x) || isComprehensionNode(x))
+    return "collect";
+  if (isIf(x))
+    return ifIsSimple(x) && !layoutArm(x) ? null : "arms";
+  const arms = isNode(x) && (x[0] === "try" || x[0] === "switch" && x.length === 5);
+  return arms ? "arms" : null;
+}
+function layoutArm(node) {
+  const arms = [];
+  for (let cur = node;; ) {
+    arms.push(branchStmts(cur[3])[0]);
+    if (isNone(cur[4]))
+      break;
+    if (!isIf(cur[4])) {
+      arms.push(branchStmts(cur[4])[0]);
+      break;
+    }
+    cur = cur[4];
+  }
+  return arms.some(laysOutTail) && !arms.some((s) => inPlaceValue(s) === "collect" && !laysOutTail(s));
+}
+function laysOutTail(x) {
+  const kind = inPlaceValue(x);
+  return kind === "arms" || kind === "collect" && x[0] !== "while" && x[1].over !== "forever";
 }
 function ifIsSimple(node) {
   const simple = (branch) => {
@@ -11654,7 +11688,8 @@ class Analysis {
     this.words = new Map;
     this.importBound = [];
     this.shadow = new Map;
-    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, objectComprehension: false, matchRead: false };
+    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, intrinsic: false, matchRead: false };
+    this.held = new WeakSet;
     this.trees = [];
     this.tree = null;
     this.scopes = [];
@@ -12093,7 +12128,7 @@ class Analysis {
       this.noteChain(x, hv);
     if ((hv === "++" || hv === "--") && m & HOIST && x.length === 3 && wordOf(x[2]) === "it")
       this.hs.itUpdated = true;
-    if ((hv === "//=" || hv === "%%=") && m & PLAN)
+    if ((hv === "//=" || hv === "%%=" || hv === ".{}" || hv === "?.{}") && m & PLAN)
       this.planSite(x, hv, m);
     if (isMatchWrite(x))
       this.matchWrite(x, m);
@@ -12189,7 +12224,14 @@ class Analysis {
       this.hs.chains.push(left[3]);
   }
   planSite(x, h, m) {
-    if (!(m & PLAN) || this.quiet || x.length !== 4)
+    if (!(m & PLAN) || this.quiet)
+      return;
+    if (h === ".{}" || h === "?.{}") {
+      if (x.length >= 4 && !rereadsPickSource(x[2]))
+        this.ps.planSites.push({ node: x, pick: true });
+      return;
+    }
+    if (x.length !== 4)
       return;
     const synth = h === "//=" || h === "%%=";
     const target = x[2];
@@ -12202,6 +12244,18 @@ class Analysis {
   }
   generic(x, hv, m, cs, rs) {
     this.noteNode(x, hv, m);
+    if (hv === "%%" || hv === "%%=" || isMembership(x) || isRange(x) && !this.held.has(x))
+      this.trig.intrinsic = true;
+    if (hv === "[]" && isRange(x[3]))
+      this.held.add(x[3]);
+    if (hv === "switch" && !isNone(x[2])) {
+      for (const w of x[3])
+        if (isNode(w) && w[0] === "when") {
+          for (const t of w[2])
+            if (isRange(t))
+              this.held.add(t);
+        }
+    }
     if (rs !== null && (hv === "++" || hv === "--") && x.length === 3) {
       const w = wordOf(x[2]);
       if (w !== undefined && !(rs.heads?.has(w) ?? false) && !(rs.fieldDepth > 0))
@@ -12960,7 +13014,7 @@ class Analysis {
       const k = pair[2];
       const keyOk = wordOf(k) !== undefined || isNode(k) && k[0] === "dynamicKey";
       if (keyOk && isNode(pair[3]) && pair[3][0] === "comprehension" && pair[3][3][1].over === "of")
-        this.trig.objectComprehension = true;
+        this.trig.intrinsic = true;
     }
     const rn = m & RN;
     const c = childMode(m, "object");
@@ -13022,6 +13076,8 @@ class Analysis {
       this.extra = { names: bound, next: extra };
     const outerSource = this.loopSource;
     this.loopSource = this.env;
+    if (over === "in" && isRange(x[3]))
+      this.held.add(x[3]);
     this.visit(x[3], c, cs, rs);
     if (!isNone(x[4]))
       this.visit(x[4], c, cs, rs);
@@ -13067,8 +13123,10 @@ class Analysis {
     this.visitVars(clause[2], atRn(cc & ~(HOIST | PLAN), RN_PAT) | (m & (HOIST | HMATCH) ? HMATCH : 0), cs);
     const outerSource = this.loopSource;
     this.loopSource = this.env;
-    this.visit(clause[3], cc, cs, rs);
     const over = clause[1].over;
+    if (over === "in" && isRange(clause[3]))
+      this.held.add(clause[3]);
+    this.visit(clause[3], cc, cs, rs);
     if (over === "in") {
       if (!isNone(clause[4]))
         this.visit(clause[4], cc & ~PLAN, cs, null);
@@ -13380,6 +13438,8 @@ class Analysis {
   renderChild(x, sink) {
     this.renderPos.delete(x);
     const hv = headOf2(x);
+    if (hv === "for-in" && isRange(x[3]))
+      this.trig.intrinsic = true;
     const branch = () => renderSink(new Set, sink.loops, sink);
     if (RENDER_BINDING_HEADS.has(hv) && x.length === 4 && isIdentifierName(wordOf(x[2]))) {
       if (hv === "=")
@@ -13932,6 +13992,10 @@ class Analysis {
       return EMPTY_ARRAY;
     const plans = [];
     for (const site of s.planSites) {
+      if (site.pick) {
+        plans.push({ node: site.node, recv: true, obj: false, key: false });
+        continue;
+      }
       const safe = (x) => {
         const w = wordOf(x);
         if (w === undefined)
@@ -15870,13 +15934,13 @@ function liveReserve(cx, name) {
   cx.liveTemps.push([cx.temps.used, name]);
 }
 function liveScope(cx, fn, kind = "construct") {
-  const mark = cx.liveTemps.length;
+  const liveFloor = cx.liveTemps.length;
   cx.liveKinds.push(kind);
   try {
     return fn();
   } finally {
     cx.liveKinds.pop();
-    for (const [used, name] of cx.liveTemps.splice(mark))
+    for (const [used, name] of cx.liveTemps.splice(liveFloor))
       used.delete(name);
   }
 }
@@ -15909,7 +15973,7 @@ function freshCtrl(cx, fn) {
 function runtimeName(cx, name) {
   const alias = cx.runtimeAliases.get(name);
   if (alias === undefined) {
-    throw new Error(`emitter invariant: generated runtime name '${name}' is not registered`);
+    throw new Error(`emitter invariant: generated runtime name '${name}' is not registered, or analysis did not deliver its runtime`);
   }
   return alias;
 }
@@ -16158,7 +16222,9 @@ function emitFunc(cx, node) {
       cx.b.emit(" ");
       const gap = params.some((p) => isNode(p) && p[0] === "expansion");
       const inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
-      if (inline) {
+      if (inline && laysOutTail(stmts[0]))
+        rejectEscapes(cx, stmts[0]);
+      if (inline && !laysOutTail(stmts[0])) {
         mark(cx, node, "body", () => {
           const wrap = needsGrouping(stmts[0], "operand") || isObjectShape(stmts[0]);
           if (wrap)
@@ -16268,7 +16334,7 @@ function implicitReturnCore(cx, stmt, ind, effect, into) {
     if (h === "if" && stmt.length === 5) {
       if (effect && effectBranchWrites(cx, stmt)) {
         mark(cx, stmt, "$self", () => returnifyIf(cx, stmt, ind, true));
-      } else if (ifIsSimple(stmt)) {
+      } else if (inPlaceValue(stmt) === null) {
         if (into === null)
           cx.b.emit("return (");
         else
@@ -16276,6 +16342,8 @@ function implicitReturnCore(cx, stmt, ind, effect, into) {
         mark(cx, stmt, "$self", () => ifTernary(cx, stmt));
         cx.b.emit(into === null ? ");" : ";");
       } else {
+        if (ifIsSimple(stmt))
+          rejectEscapes(cx, stmt);
         mark(cx, stmt, "$self", () => returnifyIf(cx, stmt, ind, false, into));
       }
       return;
@@ -16970,14 +17038,12 @@ function negativeLiteralKey(key) {
 }
 function range(cx, node) {
   const [dots, , from, to] = node;
-  const helper = dots === ".." ? "((s, e) => Array.from({length: Math.abs(e - s) + 1}, (_, i) => s + (i * (s <= e ? 1 : -1))))" : "((s, e) => Array.from({length: Math.max(0, Math.abs(e - s))}, (_, i) => s + (i * (s <= e ? 1 : -1))))";
   mark(cx, node, "$self", () => {
-    cx.b.emit(helper);
-    cx.b.emit("(");
+    cx.b.emit(`${runtimeName(cx, "__range")}(`);
     mark(cx, node, "from", () => expr(cx, from));
     cx.b.emit(", ");
     mark(cx, node, "to", () => expr(cx, to));
-    cx.b.emit(")");
+    cx.b.emit(dots === ".." ? ")" : ", true)");
   });
 }
 function strTemplate(cx, node) {
@@ -17089,8 +17155,6 @@ function mapLiteral(cx, node) {
 // src/emit/operators.js
 var jsOp = (op) => JS_OP[op] ?? op;
 var extendsSpine = (x) => isBinary(x) && x[0] !== "&&" && x[0] !== "||" && !isChainLink(x) && !isStrRepeat(x);
-var MODULO = "((n, d) => { n = +n; d = +d; return (n % d + d) % d; })";
-var MEMBER_IN = "((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : k in c)";
 function ownKeyText(text, decoded) {
   return decoded === "__proto__" ? '["__proto__"]' : text;
 }
@@ -17258,16 +17322,16 @@ function unary(cx, node) {
       operand(cx, node, "operand", arg);
   });
 }
-function rejectDeleteTarget(cx, node, operand) {
-  const name = wordOf(operand);
+function rejectDeleteTarget(cx, node, deleted) {
+  const name = wordOf(deleted);
   if (name !== undefined && isReactiveName(cx, name)) {
     throw positionedError(cx, node, `emitter: cannot delete the reactive variable '${name}' — \`delete ${name}.value\` would remove the container's accessor and silently kill the reactive`);
   }
-  if (!(isNode(operand) && [".", "[]", "?.", "optindex"].includes(operand[0]))) {
+  if (!(isNode(deleted) && [".", "[]", "?.", "optindex"].includes(deleted[0]))) {
     throw positionedError(cx, node, "emitter: delete requires a property reference (delete obj.a / delete obj[k]) — deleting a plain binding is a strict-mode SyntaxError in modules");
   }
-  if ((operand[0] === "[]" || operand[0] === "optindex") && (isRange(operand[3]) || negativeLiteralKey(operand[3]))) {
-    const range = isRange(operand[3]);
+  if ((deleted[0] === "[]" || deleted[0] === "optindex") && (isRange(deleted[3]) || negativeLiteralKey(deleted[3]))) {
+    const range = isRange(deleted[3]);
     throw positionedError(cx, node, `emitter: delete cannot target a ${range ? "range" : "negative-literal index"} — it reads through a call (${range ? ".slice()" : ".at(-n)"}), so nothing would be deleted; use splice or a computed index`);
   }
 }
@@ -17295,41 +17359,19 @@ function relation(cx, node) {
   const negated = rawOp[0] === "!";
   const op = negated ? rawOp.slice(1) : rawOp;
   mark(cx, node, "$self", () => {
-    if (negated)
-      cx.b.emit("!(");
-    if (op === "instanceof" || op === "of" || op === "in" && isObjectShape(b)) {
-      operand(cx, node, "left", a);
-      cx.b.emit(op === "instanceof" ? " instanceof " : " in ");
-      operand(cx, node, "right", b);
-    } else if (isStruct(b)) {
-      cx.face.tsMembershipHelper(cx);
+    if (isMembership(node)) {
+      cx.b.emit(`${negated ? "!" : ""}${runtimeName(cx, "__in")}(`);
       mark(cx, node, "left", () => expr(cx, a));
       cx.b.emit(", ");
       mark(cx, node, "right", () => expr(cx, b));
       cx.b.emit(")");
-    } else {
-      cx.b.emit("Array.isArray(");
-      expr(cx, b);
-      cx.b.emit(") || typeof ");
-      expr(cx, b);
-      cx.b.emit(" === 'string' ? ");
-      expr(cx, b);
-      cx.b.emit(".includes(");
-      mark(cx, node, "left", () => expr(cx, a));
-      cx.b.emit(") : (");
-      const wrap = needsGrouping(a, "operand");
-      const left = () => {
-        if (wrap)
-          cx.b.emit("(");
-        expr(cx, a);
-        if (wrap)
-          cx.b.emit(")");
-      };
-      cx.face.tsMemberKey(cx, () => expr(cx, b), left);
-      cx.b.emit(" in ");
-      mark(cx, node, "right", () => expr(cx, b));
-      cx.b.emit(")");
+      return;
     }
+    if (negated)
+      cx.b.emit("!(");
+    operand(cx, node, "left", a);
+    cx.b.emit(op === "instanceof" ? " instanceof " : " in ");
+    operand(cx, node, "right", b);
     if (negated)
       cx.b.emit(")");
   });
@@ -17410,7 +17452,7 @@ function matchOp(cx, node) {
 }
 function modulo(cx, node) {
   mark(cx, node, "$self", () => {
-    cx.b.emit(MODULO + "(");
+    cx.b.emit(`${runtimeName(cx, "__mod")}(`);
     mark(cx, node, "left", () => expr(cx, node[2]));
     cx.b.emit(", ");
     mark(cx, node, "right", () => expr(cx, node[3]));
@@ -17450,7 +17492,7 @@ function synthRespell(cx, node, target) {
   mark(cx, node, "operator", () => cx.b.emit("="));
   cx.b.emit(" ");
   mark(cx, node, "operator", () => {
-    cx.b.emit(floor ? "Math.floor(" : MODULO + "(");
+    cx.b.emit(floor ? "Math.floor(" : `${runtimeName(cx, "__mod")}(`);
     target();
     cx.b.emit(floor ? " / " : ", ");
     operand(cx, node, "value", node[3]);
@@ -17629,14 +17671,14 @@ function chain(cx, node) {
   }
 }
 function memberTail(cx, n) {
-  const head = n[0];
+  const form = n[0];
   const name = wordOf(n[3]);
   const ofThis = wordOf(n[2]) === "this";
   if (name[0] === '"') {
-    mark(cx, n, "operator", () => cx.b.emit(head === "?." && !cx.deopt ? "?." : ""));
+    mark(cx, n, "operator", () => cx.b.emit(form === "?." && !cx.deopt ? "?." : ""));
     mark(cx, n, "property", () => cx.b.emit(`[${name}]`));
   } else {
-    mark(cx, n, "operator", () => cx.b.emit(cx.deopt && head === "?." ? "." : head));
+    mark(cx, n, "operator", () => cx.b.emit(cx.deopt && form === "?." ? "." : form));
     mark(cx, n, "property", () => {
       const nameStart = cx.b.offset;
       if (cx.stores.idOf(n) === null)
@@ -17698,23 +17740,22 @@ function checkEmitRead(cx, node) {
   throw positionedError(cx, root, "emitter: `@emit` is not a component member — a child notifies its parent through a callback prop: declare `@onSaved?: () => void` and call `onSaved?()`");
 }
 function pick(cx, node, bare = false) {
-  const [head, , source, ...items] = node;
+  const [form, , source, ...items] = node;
   if (cx.inPattern || cx.inTarget) {
     throw positionedError(cx, node, "emitter: a pick expression is not an assignment target — it lowers to a fresh object literal (`({…}) = value` would be invalid JS)");
   }
-  const optional = head === "?.{}";
-  const word = wordOf(source);
-  const simple = word !== undefined && (word === "this" || isIdentifierName(word));
+  const optional = form === "?.{}";
+  const simple = rereadsPickSource(source);
   if (!simple) {
     for (const item of items) {
       const def = item[4];
       if (isNone(def))
         continue;
       if (containsAwait(cx, def)) {
-        throw positionedError(cx, item, "emitter: a pick default cannot await when the source needs single evaluation — the lowering's '(_) =>' arrow is not async; bind the source first", node);
+        throw positionedError(cx, item, "emitter: a pick default cannot await when the source needs single evaluation — bind the source first", node);
       }
       if (containsYield(cx, def)) {
-        throw positionedError(cx, item, "emitter: a pick default cannot yield when the source needs single evaluation — yield cannot cross the lowering's '(_) =>' arrow; bind the source first", node);
+        throw positionedError(cx, item, "emitter: a pick default cannot yield when the source needs single evaluation — bind the source first", node);
       }
     }
   }
@@ -17741,29 +17782,40 @@ function pick(cx, node, bare = false) {
     });
   });
   mark(cx, node, "$self", () => {
-    if (simple) {
-      if (optional) {
-        if (!bare)
-          cx.b.emit("(");
-        mark(cx, node, "source", () => expr(cx, source));
-        cx.b.emit(" == null ? undefined : {");
-      } else
-        cx.b.emit(bare ? "{" : "({");
-      body(() => mark(cx, node, "source", () => expr(cx, source)));
-      cx.b.emit(bare ? "}" : "})");
-      return;
-    }
-    liveScope(cx, () => {
-      if (inScope(cx, "_"))
-        liveReserve(cx, "_");
-      const p = liveTemp(cx, "_");
-      cx.b.emit(optional ? `((${p}) => ${p} == null ? undefined : ({` : `((${p}) => ({`);
-      body(() => cx.b.emit(p));
-    });
-    cx.b.emit("}))(");
-    withExpression(cx, () => grouped(cx, node, "source", source, needsGrouping(source, "operand")));
-    cx.b.emit(")");
+    if (!simple)
+      return capturedPick(cx, node, optional, body);
+    if (optional) {
+      if (!bare)
+        cx.b.emit("(");
+      mark(cx, node, "source", () => expr(cx, source));
+      cx.b.emit(" == null ? undefined : {");
+    } else
+      cx.b.emit(bare ? "{" : "({");
+    body(() => mark(cx, node, "source", () => expr(cx, source)));
+    cx.b.emit(bare ? "}" : "})");
   });
+}
+function capturedPick(cx, node, optional, body) {
+  const source = node[2];
+  const temp = refPlan(cx, node).recv;
+  if (temp !== null) {
+    cx.b.emit(`(${temp} = `);
+    mark(cx, node, "source", () => withExpression(cx, () => expr(cx, source)));
+    cx.b.emit(optional ? `, ${temp} == null ? undefined : {` : ", {");
+    body(() => cx.b.emit(temp));
+    cx.b.emit("})");
+    return;
+  }
+  liveScope(cx, () => {
+    if (inScope(cx, "_"))
+      liveReserve(cx, "_");
+    const p = liveTemp(cx, "_");
+    cx.b.emit(optional ? `((${p}) => ${p} == null ? undefined : ({` : `((${p}) => ({`);
+    body(() => cx.b.emit(p));
+  });
+  cx.b.emit("}))(");
+  withExpression(cx, () => grouped(cx, node, "source", source, needsGrouping(source, "operand")));
+  cx.b.emit(")");
 }
 function callArg(cx, arg) {
   if (cx.face.tsCheckedArg(cx, arg))
@@ -17999,10 +18051,25 @@ function returnifyIf(cx, node, ind, effect = false, into = null) {
   }
 }
 function rejectEscapes(cx, node) {
+  if (isIf(node) && ifIsSimple(node)) {
+    for (let cur = node;; ) {
+      rejectArm(cx, cur[3]);
+      if (isNone(cur[4]))
+        return;
+      if (!isIf(cur[4]))
+        return rejectArm(cx, cur[4]);
+      cur = cur[4];
+    }
+  }
   if (isComprehensionNode(node))
     checkChainedClauses(cx, node);
   rejectYield(cx, node);
   rejectCapturedCtrl(cx, node);
+}
+function rejectArm(cx, branch) {
+  const stmt = branchStmts(branch)[0];
+  if (inPlaceValue(stmt) !== null)
+    rejectEscapes(cx, stmt);
 }
 function rejectYield(cx, node) {
   if (containsYield(cx, node)) {
@@ -18199,27 +18266,32 @@ function accumulateBody(cx, body, ind, into) {
   });
 }
 function accumulateTail(cx, stmt, ind, into) {
-  if (isLoopNode(stmt)) {
-    if (containsReturn(cx, stmt))
+  const kind = inPlaceValue(stmt);
+  if (kind === "collect") {
+    if (isLoopNode(stmt) ? containsReturn(cx, stmt) : containsCtrl(cx, stmt))
       return false;
-    cx.b.emit(`${into}.push(`);
-    expr(cx, stmt);
-    cx.b.emit(");");
+    rejectEscapes(cx, stmt);
+    collectInto(cx, stmt, ind, (acc) => cx.b.emit(`${into}.push(${acc});`));
     return true;
   }
-  if (!statementOnly(stmt) && !containsCtrl(cx, stmt)) {
+  const ctrl = containsCtrl(cx, stmt);
+  if (kind === null && !(ctrl && isIf(stmt))) {
+    if (statementOnly(stmt) || ctrl)
+      return false;
     cx.b.emit(`${into}.push(`);
     emitOperand(cx, stmt);
     cx.b.emit(");");
-  } else if (isIf(stmt)) {
+    return true;
+  }
+  if (!ctrl)
+    rejectEscapes(cx, stmt);
+  if (isIf(stmt)) {
     mark(cx, stmt, "$self", () => accumulateIf(cx, stmt, ind, into));
-  } else if (isNode(stmt) && stmt[0] === "switch" && stmt.length === 5) {
+  } else if (stmt[0] === "switch") {
     switchStatement(cx, stmt, ind, into);
-  } else if (isNode(stmt) && stmt[0] === "try") {
-    if (isNone(stmt[4])) {
-      tryStatement(cx, stmt, ind, into);
-      return true;
-    }
+  } else if (isNone(stmt[4])) {
+    tryStatement(cx, stmt, ind, into);
+  } else {
     const pad = "  ".repeat(ind);
     const tmp = loopTempName(cx, "_try");
     cx.temps.used.add(tmp);
@@ -18228,8 +18300,6 @@ ${pad}`);
     tryStatement(cx, stmt, ind, tmp);
     cx.b.emit(`
 ${pad}${into}.push(...${tmp});`);
-  } else {
-    return false;
   }
   return true;
 }
@@ -18261,7 +18331,7 @@ function accumulateBlock(cx, block, ind, into) {
   cx.b.emit("  ".repeat(ind) + "}");
 }
 function plainLoopComprehension(cx, node, ind) {
-  const [, , expr, clause] = node;
+  const [, , loopBody, clause] = node;
   const guard = clause[5];
   const pad = "  ".repeat(ind);
   inLoop(cx, node, () => mark(cx, node, "$self", () => {
@@ -18276,7 +18346,7 @@ function plainLoopComprehension(cx, node, ind) {
       inner += "  ";
     }
     cx.b.emit(inner);
-    statement(cx, expr, ind + (isNone(guard) ? 1 : 2));
+    statement(cx, loopBody, ind + (isNone(guard) ? 1 : 2));
     cx.b.emit(`
 `);
     if (!isNone(guard))
@@ -18327,14 +18397,6 @@ function collectLoop(cx, node, ind, acc) {
     }
     cx.b.emit(`${pad}}`);
   });
-}
-function inPlaceValue(x) {
-  if (isLoopNode(x) || isComprehensionNode(x))
-    return "collect";
-  if (isIf(x))
-    return ifIsSimple(x) ? null : "arms";
-  const arms = isNode(x) && (x[0] === "try" || x[0] === "switch" && x.length === 5);
-  return arms ? "arms" : null;
 }
 function returnInPlace(cx, node, ind) {
   const value = node[2];
@@ -18970,11 +19032,11 @@ function comprehensionLoop(cx, node, ind, keySpec, acc) {
   cx.b.emit(`${pad}}`);
 }
 function checkChainedClauses(cx, node) {
-  const [, , expr, clause] = node;
-  if (!isComprehensionNode(expr) || expr.parenthesized)
+  const [, , chained, clause] = node;
+  if (!isComprehensionNode(chained) || chained.parenthesized)
     return;
   const earlier = [];
-  for (let c = expr;isComprehensionNode(c) && !c.parenthesized; c = c[2]) {
+  for (let c = chained;isComprehensionNode(c) && !c.parenthesized; c = c[2]) {
     earlier.push(...loopBindingNames(cx, c));
   }
   const reads = new Set;
@@ -24177,12 +24239,6 @@ class JsFace {
   tsCastBoundMethod(cx, self, name, fn) {
     fn();
   }
-  tsMembershipHelper(cx) {
-    cx.b.emit(MEMBER_IN + "(");
-  }
-  tsMemberKey(cx, container, key) {
-    key();
-  }
   tsIndexedReader(cx) {
     return null;
   }
@@ -24784,10 +24840,10 @@ function positionedErrorAt(start, end, message) {
 }
 function positionedErrorInMark(cx, node, message, ...fallbacks) {
   const err = positionedError(cx, node, message, ...fallbacks);
-  const mark = cx.b.currentMark;
-  if (typeof err.start !== "number" && mark) {
-    err.start = mark.sourceStart;
-    err.end = mark.sourceEnd;
+  const activeMark = cx.b.currentMark;
+  if (typeof err.start !== "number" && activeMark) {
+    err.start = activeMark.sourceStart;
+    err.end = activeMark.sourceEnd;
   }
   return err;
 }
@@ -25114,10 +25170,8 @@ var STATEMENT_FORMS = {
       return false;
     cx.ind = ind;
     if (node === cx.lastProgramStmt) {
-      if (cx.options.repl)
-        cx.b.emit(`const ${replSlot(cx)} = `);
-      collectValue(cx, node, ind);
-      cx.b.emit(";");
+      rejectEscapes(cx, node);
+      collectInto(cx, node, ind, (acc) => cx.b.emit(cx.options.repl ? `const ${replSlot(cx)} = ${acc};` : `${acc};`));
     } else {
       const inFuncBody = cx.funcBodyStmt;
       plainLoopComprehension(cx, node, ind);
@@ -25341,6 +25395,8 @@ function jsTier(x) {
     return "binary";
   if (isStrRepeat(x))
     return "primary";
+  if (isMembership(x))
+    return x[0] === "in" ? "primary" : "unary";
   if (isBinary(x) || isRelation(x))
     return "binary";
   if (isUnary(x))
@@ -25359,7 +25415,7 @@ function needsGrouping(child, context, stores) {
   const tier = jsTier(child);
   if (context === "operand" || context === "return") {
     if (tier === "unary") {
-      return !(child[0] === "!" || child[0] === "typeof" || child[0] === "await" || isAwaitedCall(child));
+      return !(child[0] === "!" || child[0] === "!in" || child[0] === "typeof" || child[0] === "await" || isAwaitedCall(child));
     }
     if (tier === "yield")
       return context === "operand";
@@ -25455,9 +25511,9 @@ function exprCore(cx, node) {
     return leafExpr(cx, node, word);
   if (!Array.isArray(node))
     return cx.b.emit(node);
-  const head = node[0];
+  const form = node[0];
   const n = node.length;
-  switch (head) {
+  switch (form) {
     case "call":
       if (isCall(node))
         return call(cx, node);
@@ -25600,7 +25656,7 @@ function exprCore(cx, node) {
     case "state":
     case "computed":
       if (isReactiveDecl(cx, node)) {
-        const op = head === "state" ? ":=" : "~=";
+        const op = form === "state" ? ":=" : "~=";
         throw positionedError(cx, node, `emitter: a reactive declaration ('${wordOf(node[2]) ?? "…"} ${op} …') is a statement — it lowers to a const declaration, which has no expression form`);
       }
       break;
@@ -25684,10 +25740,10 @@ function exprCore(cx, node) {
     case "def":
     case "return":
     case "program":
-      throw positionedError(cx, node, `emitter: '${head}' is not supported in expression position`);
+      throw positionedError(cx, node, `emitter: '${form}' is not supported in expression position`);
     case "type-decl":
     case "typed-var":
-      if (head === "type-decl" || n === 4)
+      if (form === "type-decl" || n === 4)
         throw positionedError(cx, node, "emitter: an erased type statement reached expression position — a statement list missed its filter");
       break;
     case "children":
@@ -25695,14 +25751,14 @@ function exprCore(cx, node) {
         throw positionedError(cx, node, "emitter: a children block has no reading in a value — only an element or a component heading a template line takes one");
       break;
     default:
-      if (isAssignHead(head) && n === 4)
+      if (isAssignHead(form) && n === 4)
         return assignExpr(cx, node);
-      if (BINOPS.has(head) && n === 4)
+      if (BINOPS.has(form) && n === 4)
         return binary(cx, node);
       if (isUnary(node))
         return unary(cx, node);
   }
-  throw positionedError(cx, node, `emitter: no expression emission for a '${typeof head === "string" ? head : typeof head}' node`);
+  throw positionedError(cx, node, `emitter: no expression emission for a '${typeof form === "string" ? form : typeof form}' node`);
 }
 function assignExpr(cx, node) {
   if (!cx.inPattern) {
@@ -25821,6 +25877,8 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   const { bindings, bindingNames, runtimes } = facts;
   const aliasUsed = new Set(bindingNames);
   for (const rt of RUNTIME_TABLE) {
+    if (!runtimes.has(rt.key))
+      continue;
     for (const name of rt.generatedNames ?? []) {
       cx.runtimeAliases.set(name, mintName(name, aliasUsed));
     }
@@ -26202,6 +26260,7 @@ var {
   getOwnPropertyNames: __getOwnPropertyNamesIntrinsic,
   getOwnPropertySymbols: __getOwnPropertySymbolsIntrinsic
 } = {}.constructor;
+var { from: __arrayFromIntrinsic, isArray: __isArrayIntrinsic } = [].constructor;
 var __toPropertyKey = (value) => {
   const holder = { [value]: 0 };
   const names = __getOwnPropertyNamesIntrinsic(holder);
@@ -26213,6 +26272,18 @@ var __defineOwnDataProperty = (target, key, value) => __definePropertyIntrinsic(
   configurable: true,
   writable: true
 });
+var __in = (key, container) => __isArrayIntrinsic(container) || typeof container === "string" ? container.includes(key) : (key in container);
+var __mod = (n, d) => {
+  n = +n;
+  d = +d;
+  return (n % d + d) % d;
+};
+var __range = (from, to, exclusive) => {
+  const d = to - from;
+  const span = d < 0 ? -d : d;
+  const length = exclusive ? span > 0 ? span : 0 : span + 1;
+  return __arrayFromIntrinsic({ length }, (_, i) => from + i * (from <= to ? 1 : -1));
+};
 
 // src/runtime/stdlib.js
 var abort = (msg) => {
@@ -31427,13 +31498,11 @@ function createComponents() {
   let notify = function(event, path) {
     const _result = [];
     for (let watcher of Array.from(watchers)) {
-      _result.push((() => {
-        try {
-          return watcher(event, path);
-        } catch (error) {
-          return console.error("[Rip] component watcher error:", error);
-        }
-      })());
+      try {
+        _result.push(watcher(event, path));
+      } catch (error) {
+        _result.push(console.error("[Rip] component watcher error:", error));
+      }
     }
     return _result;
   };
@@ -33192,7 +33261,7 @@ function createRenderer(opts) {
   mount = async function(info, componentRegistry = components) {
     let file;
     let mine = ++generation;
-    if (Array.isArray(router) || typeof router === "string" ? router.includes("navigating") : ("navigating" in router))
+    if (__in("navigating", router))
       router.navigating = true;
     try {
       return await performMount(info, mine, componentRegistry);
@@ -33213,7 +33282,7 @@ function createRenderer(opts) {
         showFatalCard(failure);
       throw failure;
     } finally {
-      if (mine === generation && (Array.isArray(router) || typeof router === "string" ? router.includes("navigating") : ("navigating" in router)))
+      if (mine === generation && __in("navigating", router))
         router.navigating = false;
     }
   };
@@ -33241,7 +33310,7 @@ function createRenderer(opts) {
       generation++;
       disposeRoute?.();
       disposeRoute = null;
-      if (Array.isArray(router) || typeof router === "string" ? router.includes("navigating") : ("navigating" in router))
+      if (__in("navigating", router))
         router.navigating = false;
       try {
         unmount();
@@ -34883,7 +34952,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "b360112b34504526";
+var compilerBuild = () => "afe15175f113fd42";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
