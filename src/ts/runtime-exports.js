@@ -113,7 +113,7 @@ const SCHEMA_DEF_CLASS = '{ '
   + '_applyCoercions(working: unknown, failed: unknown): unknown[]; _orderFieldErrors(...groups: unknown[]): unknown[]; _validateEnum(data: unknown, collect: unknown): unknown; _materializeEnum(data: unknown): unknown; '
   + '_runSync(data: unknown, opts: unknown): unknown; _runAsync(data: unknown, opts: unknown): Promise<unknown>; _validateFieldsAsync(working: unknown, failed: unknown, opts: unknown): Promise<unknown[]>; '
   + '_runExistingSync(data: unknown, opts: unknown): unknown; _runExistingAsync(data: unknown, opts: unknown): Promise<unknown>; '
-  + '_reject(field: string, error: string, message: string): void; _prepare(raw: unknown): { working: Record<string, unknown>; failed: Set<string>; early: unknown[] }; '
+  + '_reject(field: string, error: string, message: string): void; _prepare(raw: unknown, working: Record<string, unknown>, failed: Set<string>): unknown[]; '
   + '_finish(working: unknown, original: unknown, opts: unknown): unknown'
   + ' }';
 

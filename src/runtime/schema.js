@@ -231,7 +231,7 @@ function validateValue(v, typeName, opts) {
   const t = nestedTarget(subDef, v, typeName);
   if (t.errors) return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
-  return nestedOutcome(opts?.existing ? t.def._runExistingSync(v, childOpts) : t.def._runSync(v, childOpts), opts);
+  return nestedOutcome(opts?.existing ? t._runExistingSync(v, childOpts) : t._runSync(v, childOpts), opts);
 }
 
 // The async twin: nested children await their own async pipelines, so
@@ -242,21 +242,21 @@ async function validateValueAsync(v, typeName, opts) {
   const t = nestedTarget(subDef, v, typeName);
   if (t.errors) return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
-  return nestedOutcome(await (opts?.existing ? t.def._runExistingAsync(v, childOpts) : t.def._runAsync(v, childOpts)), opts);
+  return nestedOutcome(await (opts?.existing ? t._runExistingAsync(v, childOpts) : t._runAsync(v, childOpts)), opts);
 }
 
 // The schema a nested value validates through: a union's constituent
 // for the value's discriminator, else the child itself, which needs an
-// object. { def }, or { errors } when there is none.
+// object. A failure answers { errors } (a SchemaDef has no `errors`).
 function nestedTarget(subDef, v, typeName) {
   if (subDef.kind === 'union') {
     const r = subDef._unionResolve(v);
-    return r.issue ? { errors: [r.issue] } : { def: r.def };
+    return r.issue ? { errors: [r.issue] } : r.def;
   }
   if (v === null || typeof v !== 'object' || Array.isArray(v)) {
     return { errors: [{ field: '', error: 'type', message: 'must be a ' + typeName + ' object' }] };
   }
-  return { def: subDef };
+  return subDef;
 }
 
 // A child pipeline's result as a field value. An eager-derived throw
@@ -295,12 +295,12 @@ function literalIssue(n, f) {
   return { field: n, error: 'enum', message: n + ' must be one of ' + f.literals.map((l) => JSON.stringify(l)).join(', ') };
 }
 
-// A value's min/max (and a string's pattern) issues, or null. An
-// array's bounds count items — the minItems/maxItems the JSON Schema
-// face advertises — a string's count characters, a number's bound it.
-function constraintIssues(n, v, c, isArray) {
-  if (!c) return null;
-  let out = null;
+// Adds a value's min/max (and a string's pattern) issues to `out`,
+// which is null until the first one; answers `out`. An array's bounds
+// count items — the minItems/maxItems the JSON Schema face advertises —
+// a string's count characters, a number's bound it.
+function constraintIssues(out, n, v, c, isArray) {
+  if (!c) return out;
   if (isArray) {
     if (c.min != null && v.length < c.min) out = addIssue(out, n, 'min', ' must have at least ' + c.min + ' items');
     if (c.max != null && v.length > c.max) out = addIssue(out, n, 'max', ' must have at most ' + c.max + ' items');
@@ -813,8 +813,10 @@ class SchemaDef {
   // Truthy → pass; falsy or thrown → the declared message. All run;
   // declaration order preserved.
   _applyEnsures(data) {
+    const ensures = this._normalize().ensures;
+    if (!ensures.length) return [];
     const errs = [];
-    for (const r of this._normalize().ensures) {
+    for (const r of ensures) {
       if (!this._syncEnsureVerdict(r, data)) errs.push(ensureIssue(r));
     }
     return errs;
@@ -984,17 +986,13 @@ class SchemaDef {
         }
         continue;
       }
-      let issues;
       if (f.array) {
         if (!Array.isArray(v)) {
           if (!collect) return false;
           errors.push({ field: n, error: 'type', message: n + ' must be an array' });
           continue;
         }
-        if ((issues = constraintIssues(n, v, f.constraints, true)) !== null) {
-          if (!collect) return false;
-          errors.push(...issues);
-        }
+        if (constraintIssues(errors, n, v, f.constraints, true) !== null && !collect) return false;
         let bad = false;
         let changed = false;
         const out = new Array(v.length);
@@ -1027,10 +1025,7 @@ class SchemaDef {
         }
         if (res.value !== v) data[n] = v = res.value;
       }
-      if ((issues = constraintIssues(n, v, f.constraints, false)) !== null) {
-        if (!collect) return false;
-        errors.push(...issues);
-      }
+      if (f.constraints !== null && constraintIssues(errors, n, v, f.constraints, false) !== null && !collect) return false;
     }
     return collect ? errors : true;
   }
@@ -1162,7 +1157,9 @@ class SchemaDef {
     }
     const objIssue = objectIssue(data);
     if (objIssue) return { ok: false, errors: [objIssue] };
-    const { working, failed, early } = this._prepare(data);
+    const working = { ...data };
+    const failed = new Set();
+    const early = this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, this._validateFields(working, true, failed, opts));
     if (errs.length) return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : this._applyEnsures(working);
@@ -1182,7 +1179,9 @@ class SchemaDef {
     if (this.kind === 'enum') return this._runSync(data, opts);
     const objIssue = objectIssue(data);
     if (objIssue) return { ok: false, errors: [objIssue] };
-    const { working, failed, early } = this._prepare(data);
+    const working = { ...data };
+    const failed = new Set();
+    const early = this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, await this._validateFieldsAsync(working, failed, opts));
     if (errs.length) return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : await this._applyEnsuresAsync(working);
@@ -1190,17 +1189,16 @@ class SchemaDef {
     return this._finish(working, null, opts);
   }
 
-  // Stages 2–6: a working copy, transformed, coerced, defaulted, with
-  // dates normalized. `failed` names the fields whose coercion failed,
-  // so field validation does not report them twice.
-  _prepare(raw) {
-    const working = { ...raw };
-    const failed = new Set();
+  // Stages 3–6 on the working copy: transforms, coercions, defaults,
+  // dates. Answers the transform and coercion issues; `failed` collects
+  // the fields whose coercion failed, so field validation does not
+  // report them twice.
+  _prepare(raw, working, failed) {
     const early = this._applyTransforms(raw, working);
     for (const issue of this._applyCoercions(working, failed)) early.push(issue);
     this._applyDefaults(working);
     this._coerceDates(working);
-    return { working, failed, early };
+    return early;
   }
 
   // Stage 10. `original` is the value an existing-value run checks, kept
@@ -1231,13 +1229,12 @@ class SchemaDef {
         if (f.required) errors.push({ field: n, error: 'required', message: n + ' is required' });
         continue;
       }
-      let issues;
       if (f.array) {
         if (!Array.isArray(v)) {
           errors.push({ field: n, error: 'type', message: n + ' must be an array' });
           continue;
         }
-        if ((issues = constraintIssues(n, v, f.constraints, true)) !== null) errors.push(...issues);
+        constraintIssues(errors, n, v, f.constraints, true);
         const out = new Array(v.length);
         let bad = false;
         for (let i = 0; i < v.length; i++) {
@@ -1265,7 +1262,7 @@ class SchemaDef {
         }
         working[n] = res.value;
       }
-      if ((issues = constraintIssues(n, working[n], f.constraints, false)) !== null) errors.push(...issues);
+      if (f.constraints !== null) constraintIssues(errors, n, working[n], f.constraints, false);
     }
     return errors;
   }

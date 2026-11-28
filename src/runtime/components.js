@@ -896,7 +896,6 @@ function __inScope(component, fn) {
   }
 }
 
-// A class's name in the runtime's messages.
 function __nameOf(ctor) {
   return ctor.name || 'component';
 }
