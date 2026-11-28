@@ -158,7 +158,6 @@ export declare class __Component {
   _hmrResetPending: unknown;
   _bound(name: string): (...args: unknown[]) => unknown;
   _init(props: Record<string, unknown>): void;
-  _ended(): boolean;
   _beginProjection(owner: __Component | null): {
     prev: __Component | null;
     owner: __Component | null;

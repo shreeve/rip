@@ -779,26 +779,25 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
   state.blocks = newBlocks;
 }
 
-// Preset: [transitioned properties, enter-from, leave-to (absent: the
-// enter-from rule serves both)].
-const __TRANSITION_PRESETS = {
-  fade: ['opacity', 'opacity:0'],
-  slide: ['opacity,transform', 'opacity:0;transform:translateY(-8px)', 'opacity:0;transform:translateY(8px)'],
-  scale: ['opacity,transform', 'opacity:0;transform:scale(.95)'],
-  blur: ['opacity,filter', 'opacity:0;filter:blur(4px)'],
-  fly: ['opacity,transform', 'opacity:0;transform:translateY(-20px)', 'opacity:0;transform:translateY(20px)'],
-};
 let __cssInjected = false;
 function __transitionCSS() {
   if (__cssInjected) return;
   __cssInjected = true;
-  let css = '';
-  for (const [n, [props, from, to]] of Object.entries(__TRANSITION_PRESETS)) {
-    css += `.${n}-enter-active,.${n}-leave-active{transition:${props.split(',').map((p) => p + ' .2s ease').join(',')}}`;
-    css += to ? `.${n}-enter-from{${from}}.${n}-leave-to{${to}}` : `.${n}-enter-from,.${n}-leave-to{${from}}`;
-  }
   const s = document.createElement('style');
-  s.textContent = css;
+  s.textContent = [
+    '.fade-enter-active,.fade-leave-active{transition:opacity .2s ease}',
+    '.fade-enter-from,.fade-leave-to{opacity:0}',
+    '.slide-enter-active,.slide-leave-active{transition:opacity .2s ease,transform .2s ease}',
+    '.slide-enter-from{opacity:0;transform:translateY(-8px)}',
+    '.slide-leave-to{opacity:0;transform:translateY(8px)}',
+    '.scale-enter-active,.scale-leave-active{transition:opacity .2s ease,transform .2s ease}',
+    '.scale-enter-from,.scale-leave-to{opacity:0;transform:scale(.95)}',
+    '.blur-enter-active,.blur-leave-active{transition:opacity .2s ease,filter .2s ease}',
+    '.blur-enter-from,.blur-leave-to{opacity:0;filter:blur(4px)}',
+    '.fly-enter-active,.fly-leave-active{transition:opacity .2s ease,transform .2s ease}',
+    '.fly-enter-from{opacity:0;transform:translateY(-20px)}',
+    '.fly-leave-to{opacity:0;transform:translateY(20px)}',
+  ].join('');
   document.head.appendChild(s);
 }
 
@@ -883,8 +882,7 @@ function __report(label, error) {
 }
 
 // Runs fn with `component` current on the component stack and its frame
-// current on the owner stack; both pop before a throw leaves. The mount
-// phases spell this out instead: a closure per phase is measurable there.
+// current on the owner stack; both pop before a throw leaves.
 function __inScope(component, fn) {
   const prevC = __pushComponent(component);
   const prevO = __pushOwner(component._frame);
@@ -1276,10 +1274,6 @@ class __Component {
   // argument-less base would make every override an invalid
   // override, TS2416).
   _init(props) {}
-  // Torn down for good: a failed mount or an unmount.
-  _ended() {
-    return this._state === 'failed' || this._state === 'unmounted';
-  }
   // Parts constructed inside the projection get this instance as their
   // parent and `owner` as their owner. Each part's own construction opens
   // the projection again, so the end restores what it found.
@@ -1346,7 +1340,7 @@ class __Component {
   // update can never reach — loud, naming the fix. Rest routing under
   // `extends` extends this seam.
   _updateProp(name, value) {
-    if (this._ended()) return;
+    if (this._state === 'failed' || this._state === 'unmounted') return;
     const declared = this.constructor.__props ?? [];
     if (!declared.includes(name)) {
       // Rest routing under `extends`: an undeclared prop's updates
@@ -1376,7 +1370,7 @@ class __Component {
   // application forks; the container cell is fixed at this root
   _setRestProp(key, value) {
     if (key.startsWith('__bind_')) return;
-    if (this._ended()) return;
+    if (this._state === 'failed' || this._state === 'unmounted') return;
     if (key === 'asChild') {
       throw new Error(`${__nameOf(this.constructor)}: asChild is fixed at construction and takes no update`);
     }
@@ -1397,7 +1391,7 @@ class __Component {
     } finally { __popOwner(tok); }
   }
   _applyRestToInheritedEl() {
-    if (this._ended()) return;
+    if (this._state === 'failed' || this._state === 'unmounted') return;
     if (!this._inheritedEl || !this._rest) return;
     for (const key in this._rest) this._applyInheritedProp(this._inheritedEl, key, this._rest[key]);
   }
@@ -1428,7 +1422,7 @@ class __Component {
   // props. A key the host's own render line sets is the line's, on
   // either host: rest never writes it, at mount or on an update.
   _applyInheritedProp(host, key, value) {
-    if (this._ended()) return;
+    if (this._state === 'failed' || this._state === 'unmounted') return;
     if (!host || key === 'key' || key === 'ref' || key === 'children' || key === 'asChild' || key.startsWith('__bind_')) return;
     if (this._inheritedOwn?.has(key)) return;
     // Each key holds at most ONE live writer: overwriting or deleting
@@ -1462,7 +1456,7 @@ class __Component {
   }
   _applyPlainInheritedProp(host, key, value) {
     if (typeof host._updateProp === 'function') {
-      if (host._ended()) return;
+      if (host._state === 'failed' || host._state === 'unmounted') return;
       host._updateProp(key, value);
       return;
     }
@@ -1624,7 +1618,7 @@ class __Component {
   // Untracked throughout: the hooks and the DOM events a detach fires
   // run while the effect that swapped this view away is still current.
   _teardown({ state, hooks, removeDOM }) {
-    if (this._ended()) return;
+    if (this._state === 'failed' || this._state === 'unmounted') return;
     __untracked(() => this._teardownUntracked({ state, hooks, removeDOM }));
   }
   _teardownUntracked({ state, hooks, removeDOM }) {
@@ -1841,7 +1835,7 @@ class __Component {
     return this;
   }
   unmount({ removeDOM = true } = {}) {
-    if (this._ended()) return;
+    if (this._state === 'failed' || this._state === 'unmounted') return;
     if (this._state === 'mounted' && this._owner?._hmrReleasing) {
       this._owner._hmrOrphans.push(this);
       return;

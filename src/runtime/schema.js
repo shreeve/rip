@@ -229,7 +229,7 @@ function validateValue(v, typeName, opts) {
     return { errors: [{ field: '', error: 'type', message: ':mixin ' + typeName + ' is not usable as a field type' }] };
   }
   const t = nestedTarget(subDef, v, typeName);
-  if (t.errors) return t;
+  if (!(t instanceof SchemaDef)) return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
   return nestedOutcome(opts?.existing ? t._runExistingSync(v, childOpts) : t._runSync(v, childOpts), opts);
 }
@@ -240,14 +240,14 @@ async function validateValueAsync(v, typeName, opts) {
   const subDef = nestedDef(typeName);
   if (subDef === null) return validateValue(v, typeName, opts);
   const t = nestedTarget(subDef, v, typeName);
-  if (t.errors) return t;
+  if (!(t instanceof SchemaDef)) return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
   return nestedOutcome(await (opts?.existing ? t._runExistingAsync(v, childOpts) : t._runAsync(v, childOpts)), opts);
 }
 
 // The schema a nested value validates through: a union's constituent
 // for the value's discriminator, else the child itself, which needs an
-// object. A failure answers { errors } (a SchemaDef has no `errors`).
+// object. A failure answers { errors }.
 function nestedTarget(subDef, v, typeName) {
   if (subDef.kind === 'union') {
     const r = subDef._unionResolve(v);
@@ -827,14 +827,18 @@ class SchemaDef {
   // being consulted; it is a declaration error (only @ensure! awaits),
   // raised loudly rather than read as a verdict.
   _syncEnsureVerdict(r, data) {
-    let result;
-    try { result = r.fn(data); } catch { return false; }
-    if (result !== null && typeof result === 'object' && typeof result.then === 'function') {
-      throw new SchemaEnsureError(
-        "schema '" + (this.name || 'anon') + "': @ensure \"" + (r.message || 'ensure') +
-        "\" answered with a promise, which a plain @ensure would read as passing — declare it '@ensure!' to await it");
+    try {
+      const result = r.fn(data);
+      if (result !== null && typeof result === 'object' && typeof result.then === 'function') {
+        throw new SchemaEnsureError(
+          "schema '" + (this.name || 'anon') + "': @ensure \"" + (r.message || 'ensure') +
+          "\" answered with a promise, which a plain @ensure would read as passing — declare it '@ensure!' to await it");
+      }
+      return !!result;
+    } catch (err) {
+      if (err instanceof SchemaEnsureError) throw err;
+      return false;
     }
-    return !!result;
   }
 
   // Async-aware pass: plain refinements answer inline, @ensure! ones run
@@ -971,7 +975,9 @@ class SchemaDef {
   // success the child's normalized value writes back into `data`
   // (always a replacement, never an in-place write, since `data` is a
   // working copy whose array/object values are still shared with
-  // caller input). Without `collect` the first issue answers false.
+  // caller input). Without `collect` the first issue answers false:
+  // `errors` is then null, and constraintIssues answers non-null only
+  // once it has added an issue.
   _validateFields(data, collect, skip, opts) {
     const norm = this._normalize();
     this._assertFieldTypes();
