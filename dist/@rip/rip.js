@@ -15698,7 +15698,9 @@ function inScope(cx, name) {
 function useAnalysis(cx, facts) {
   cx.facts.predicates = facts.predicateBits;
   cx.facts.schemaBound = facts.schemaBound;
-  cx.moduleBound = facts.moduleBound;
+  cx.facts.moduleBound = facts.moduleBound;
+  cx.facts.typeOnlyImports = facts.typeOnlyImports;
+  cx.facts.appAccessors = facts.appAccessors;
   for (const h of facts.hoists) {
     if (h.list === null)
       cx.facts.programHoist = h;
@@ -15835,7 +15837,7 @@ function pinCandidates(cx, facts, node) {
     const key = pinKey(cx, name, write, path);
     pinnable.set(name, { node: write, key });
     cx.pinWrites.add(write);
-    cx.pinnables?.push({ name, node: write, path, key });
+    cx.pinnables.push({ name, node: write, path, key });
   }
   return pinnable;
 }
@@ -16196,12 +16198,12 @@ function emitParams(cx, params, injectedTypes = null, jsArity = true) {
   });
 }
 function func(cx, node) {
-  const prev = cx._narrowedReads;
-  cx._narrowedReads = null;
+  const prev = cx.narrowedReads;
+  cx.narrowedReads = null;
   try {
     return emitFunc(cx, node);
   } finally {
-    cx._narrowedReads = prev;
+    cx.narrowedReads = prev;
   }
 }
 function emitFunc(cx, node) {
@@ -17754,7 +17756,7 @@ function rejectJoinedClassRead(cx, node) {
   }
 }
 function checkEmitRead(cx, node) {
-  if (!(cx.cframes?.length > 0) || thisMemberKindOf(cx, "emit") !== null)
+  if (!(cx.cframes.length > 0) || thisMemberKindOf(cx, "emit") !== null)
     return;
   let root = node;
   while (isNode(root)) {
@@ -19733,12 +19735,12 @@ function replaySetups(cx, rec, pad) {
   }
 }
 function withNarrowedReads(cx, fn) {
-  const prev = cx._narrowedReads;
-  cx._narrowedReads = cx.face.tsNarrowedReadNames(cx);
+  const prev = cx.narrowedReads;
+  cx.narrowedReads = cx.face.tsNarrowedReadNames(cx);
   try {
     fn();
   } finally {
-    cx._narrowedReads = prev;
+    cx.narrowedReads = prev;
   }
 }
 function renderLine(cx, node, fn, semi = true) {
@@ -19931,7 +19933,7 @@ function chainRootsLive(cx, n) {
   if (name === undefined || renderVarKind(cx, name) !== null)
     return false;
   const r = resolveBareRead(cx, name);
-  return r === "member" || r === null && (inScope(cx, name) || cx.moduleBound.has(name));
+  return r === "member" || r === null && (inScope(cx, name) || cx.facts.moduleBound.has(name));
 }
 function chainRootsAtLiveLoopVar(cx, n) {
   while (isNode(n) && (n[0] === "." || n[0] === "[]" || n[0] === "?." || n[0] === "optindex") && n.length === 4)
@@ -21019,7 +21021,7 @@ function renderChildComponent(cx, node, name, args) {
   const noteUse = (span) => cx.face.tsNoteComponentUse(cx, use, span, name, props);
   let ctorRef;
   if (ref !== null) {
-    if (renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null && !inScope(cx, root) && !cx.moduleBound.has(root)) {
+    if (renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null && !inScope(cx, root) && !cx.facts.moduleBound.has(root)) {
       throw positionedError(cx, markNode ?? node, `emitter: component '${name}' is not defined in this module — a child component's path starts at a module ` + `binding, an import, or a component member, and '${root}' is none of these`, cx.rstate.node);
     }
     const pathId = rowIdOf(cx, ref.node) ?? null;
@@ -21043,7 +21045,7 @@ function renderChildComponent(cx, node, name, args) {
         noteUse(emitName());
         cx.b.emit(".value");
       };
-    } else if (inScope(cx, name) || cx.moduleBound.has(name)) {
+    } else if (inScope(cx, name) || cx.facts.moduleBound.has(name)) {
       ctorRef = () => noteUse(emitName());
     } else {
       throw positionedError(cx, markNode ?? node, `emitter: component '${name}' is not defined in this module — a child component must be a module binding, ` + "an import, or a component member (an undefined name would degrade to a comment placeholder at mount)", cx.rstate.node);
@@ -21516,9 +21518,9 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null) {
     renameHazardNames,
     takenNames: null,
     readVars: new Set,
-    narrowed: [...parent.narrowed ?? [], ...cx._narrowNext ?? []]
+    narrowed: [...parent.narrowed ?? [], ...cx.narrowNext ?? []]
   };
-  cx._narrowNext = null;
+  cx.narrowNext = null;
   if (loopEntry !== null)
     loopEntry.owner = rec;
   R.records.push(rec);
@@ -21596,21 +21598,21 @@ function isDotChain(n) {
   return isDotChain(n[2]);
 }
 function renderCond(cx, node, markNode = node) {
-  if (rowIdOf(cx, markNode) === null && cx._chainMarkNode)
-    markNode = cx._chainMarkNode;
+  if (rowIdOf(cx, markNode) === null && cx.chainMarkNode)
+    markNode = cx.chainMarkNode;
   const [, , cond, thenPart] = node;
   const elsePart = isNone(node[4]) ? null : node[4];
   checkBlockHead(cx, cond, markNode);
   const anchorVar = newRenderVar(cx, "anchor");
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('if')`));
-  cx._narrowNext = narrowConjuncts(cx, cond);
+  cx.narrowNext = narrowConjuncts(cx, cond);
   const thenRec = walkFactory(cx, thenPart, "branch", markNode);
-  const prevChain = cx._chainMarkNode;
+  const prevChain = cx.chainMarkNode;
   if (isNode(elsePart) && elsePart[0] === "if" && rowIdOf(cx, elsePart) === null) {
-    cx._chainMarkNode = markNode;
+    cx.chainMarkNode = markNode;
   }
   const elseRec = elsePart !== null ? walkFactory(cx, elsePart, "branch", markNode) : null;
-  cx._chainMarkNode = prevChain;
+  cx.chainMarkNode = prevChain;
   const hasRef = thenRec.refs.length > 0 || elseRec !== null && elseRec.refs.length > 0;
   const sink = cx.rstate.sink;
   if (elseRec !== null) {
@@ -22179,7 +22181,7 @@ function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
   const gates = model.gateVars.length;
   const shape = hmrFingerprint({ props, state, computed, gates, extends: extendsHost });
   const impl = hmrFingerprint({ methods: methodNames, hooks: hookNames, render: model.renderNode !== null });
-  const id = `${cx.options.modulePath}#${cx._componentName}`;
+  const id = `${cx.options.modulePath}#${cx.componentBinding}`;
   const inits = {};
   inInitScope(cx, initNames, () => {
     for (const m of model.stateVars) {
@@ -22226,7 +22228,7 @@ function boundComponentRoot(cx, path) {
   if (path === null)
     return null;
   const root = componentPathRoot(path);
-  return isComponentName(path.slice(path.lastIndexOf(".") + 1)) && (inScope(cx, root) || cx.moduleBound.has(root)) ? root : null;
+  return isComponentName(path.slice(path.lastIndexOf(".") + 1)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
 }
 function componentHost(cx, node, parent) {
   if (isNone(parent))
@@ -22238,7 +22240,7 @@ function componentHost(cx, node, parent) {
   if (root === null) {
     throw positionedError(cx, node, `emitter: 'component extends' takes an HTML tag or a component bound in this module — rest props forward ` + `onto the first one the render creates; '${p ?? "…"}' is neither`);
   }
-  if (p === cx._componentName) {
+  if (p === cx.componentBinding) {
     throw positionedError(cx, node, `emitter: component '${p}' cannot extend itself — the render would construct it without end`);
   }
   if (root !== p && importSpecOf(cx, root) === null) {
@@ -22513,18 +22515,18 @@ function componentExpr(cx, node) {
   const stmts = isBlock(body) ? body.slice(2) : [];
   const model = categorizeComponent(cx, node, body, stmts, extendsHost);
   const { members, memberReactive, renderNode } = model;
-  const moduleNamed = cx.scopes.length === 1 && typeof cx._componentName === "string";
+  const moduleNamed = cx.scopes.length === 1 && typeof cx.componentBinding === "string";
   if (moduleNamed) {
-    const prior = cx.moduleComponentNames.get(cx._componentName);
+    const prior = cx.moduleComponentNames.get(cx.componentBinding);
     if (prior !== undefined && prior !== node) {
-      throw positionedError(cx, node, `emitter: component '${cx._componentName}' is bound more than once at module scope — rebinding ` + "clobbers the first class silently (existing instances keep the old identity) and the typed artifacts " + "would merge two same-named companion interfaces; give each component its own name");
+      throw positionedError(cx, node, `emitter: component '${cx.componentBinding}' is bound more than once at module scope — rebinding ` + "clobbers the first class silently (existing instances keep the old identity) and the typed artifacts " + "would merge two same-named companion interfaces; give each component its own name");
     }
-    cx.moduleComponentNames.set(cx._componentName, node);
+    cx.moduleComponentNames.set(cx.componentBinding, node);
   }
   const tsInfo = cx.face.tsComponentTypeInfo(cx, node, moduleNamed, host);
   const memberKinds = cx.face.tsMemberKinds(cx, tsInfo, extendsHost !== null);
   const restReads = extendsHost !== null ? restReadKeys(stmts) : new Set;
-  const frame = { members, memberReactive, memberKinds, name: cx._componentName, extendsTag, extendsComponent, restReads, plainWrites: new Map, renderPlainReads: new Set };
+  const frame = { members, memberReactive, memberKinds, name: cx.componentBinding, extendsTag, extendsComponent, restReads, plainWrites: new Map, renderPlainReads: new Set };
   const ind = cx.ind;
   const pad = "  ".repeat(ind + 1);
   const ipad = pad + "  ";
@@ -22560,7 +22562,7 @@ function componentExpr(cx, node) {
 `);
     }
     if (moduleNamed) {
-      cx.componentNames.push(cx._componentName);
+      cx.componentNames.push(cx.componentBinding);
       cx.face.tsNoteComponentProps(cx, tsInfo);
     }
     const hmrMeta = cx.options.hmr && cx.options.modulePath && moduleNamed;
@@ -22694,11 +22696,11 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
         cx.b.emit(" = ");
         if (m.isPublic)
           cx.b.emit(`${given}.${m.name} ?? `);
-        const prevCN = cx._componentName;
+        const prevCN = cx.componentBinding;
         if (isComponentDecl(cx, m.value))
-          cx._componentName = m.name;
+          cx.componentBinding = m.name;
         emitMemberValue(cx, m.node, m.value);
-        cx._componentName = prevCN;
+        cx.componentBinding = prevCN;
       });
       cx.face.tsCaptureBehavior(cx, tsInfo, m, "plain");
     };
@@ -22986,19 +22988,19 @@ function planTarget(cx, plan, t, owner) {
   return cx.stores.alias([t[0], t[1], planTemp(plan.obj, t[2]), planTemp(plan.key, t[3])], owner);
 }
 function withBindingName(cx, owner, name, value, fn) {
-  const prev = [cx._schemaName, cx._componentName, cx._componentTypeParams];
-  cx._componentTypeParams = null;
+  const prev = [cx.schemaBinding, cx.componentBinding, cx.componentTypeParams];
+  cx.componentTypeParams = null;
   if (name !== undefined) {
     if (isNode(value) && value[0] === "schema")
-      cx._schemaName = name;
+      cx.schemaBinding = name;
     if (isComponentDecl(cx, value)) {
-      cx._componentName = name;
+      cx.componentBinding = name;
       const text = annotationText(cx, owner, "typeParams");
-      cx._componentTypeParams = text === null ? null : { text, owner };
+      cx.componentTypeParams = text === null ? null : { text, owner };
     }
   }
   fn();
-  [cx._schemaName, cx._componentName, cx._componentTypeParams] = prev;
+  [cx.schemaBinding, cx.componentBinding, cx.componentTypeParams] = prev;
 }
 function emitConstHead(cx, node, target, kind = null) {
   cx.b.emit("const ");
@@ -23702,11 +23704,11 @@ function specifierLocal(s) {
   return isNode(s) && s[0] === "as" ? wordOf(s[3]) : wordOf(s);
 }
 function emitSpecifiers(cx, list, specifier = null) {
-  const kept = list.filter((s) => !cx.typeOnlyImports.has(specifierLocal(s)));
+  const kept = list.filter((s) => !cx.facts.typeOnlyImports.has(specifierLocal(s)));
   let emitted = 0;
   let erased = 0;
   list.forEach((s) => {
-    const gone = cx.typeOnlyImports.has(specifierLocal(s));
+    const gone = cx.facts.typeOnlyImports.has(specifierLocal(s));
     const note = (start, imported) => cx.face.tsNoteImportDecl(cx, start, imported, specifier);
     const one = () => {
       const was = cx.declaringName;
@@ -23781,7 +23783,7 @@ function importStatement(cx, node) {
     return replImportStatement(cx, node);
   mark(cx, node, "$self", () => {
     cx.b.emit("import ");
-    const erased = (s) => cx.typeOnlyImports.has(specifierLocal(s));
+    const erased = (s) => cx.facts.typeOnlyImports.has(specifierLocal(s));
     const allErased = specs.length > 0 && specs.every((spec) => isList(spec) ? spec.length > 0 && spec.every(erased) : erased(spec));
     if (specs.length > 0) {
       if (!allErased)
@@ -24384,7 +24386,7 @@ function schemaExpr(cx, node) {
   if (cx.scopes.slice(1).some((s) => s.has("__schema"))) {
     throw positionedError(cx, node, "emitter: a function-scope binding of '__schema' shadows the schema runtime where this " + "schema declaration needs it — rename the local, or bind '__schema' at MODULE scope to " + "supply your own factory (the suppression hatch)");
   }
-  const schemaName = cx._schemaName ?? null;
+  const schemaName = cx.schemaBinding ?? null;
   const fns = new Map;
   for (const { entry: e, index: i, tokens, stmts, value } of schemaBodies(cx, descriptor, body[3])) {
     if (value) {
@@ -24470,7 +24472,7 @@ function schemaFnCode(cx, params, stmts, span = null) {
   const bodyNode = stmts.length === 1 ? stmts[0] : mkNode("block", ...stmts);
   const isAsync = containsAwait(cx, bodyNode);
   const isGen = containsYield(cx, bodyNode);
-  const sub = subEmitter(cx);
+  const sub = subContext(cx);
   const { entries, names: scoped } = scopedHoist(sub, stmts, names);
   for (const n of pushReactiveFrame(sub, stmts, scoped))
     scoped.add(n);
@@ -24526,7 +24528,7 @@ function schemaValueCode(cx, stmts, at) {
   if (stmts.length !== 1) {
     schemaFail2(`'on:' takes one adapter expression`, at);
   }
-  const sub = subEmitter(cx);
+  const sub = subContext(cx);
   expr(sub, stmts[0]);
   return sub.b.code;
 }
@@ -24545,20 +24547,16 @@ class Context {
       script,
       browserModule,
       hmr: hmr === true,
-      modulePath: typeof modulePath === "string" && modulePath.length > 0 ? modulePath : null,
-      dataPayload
+      modulePath: typeof modulePath === "string" && modulePath.length > 0 ? modulePath : null
     };
     this.replResultName = null;
     this.replImportResolver = null;
-    this.dataFn = null;
-    this.dataBodyAt = 0;
-    this.appAccessors = { stash: null, router: null };
+    this.data = { payload: dataPayload, fn: null, bodyAt: 0 };
     this.namespaceExports = [];
     this.componentNames = [];
     this.exportedObjects = [];
     this.importSpans = [];
     this.runtimeImports = [];
-    this.typeOnlyImports = new Set;
     this.pinnables = [];
     this.loopVars = [];
     this.loopVarDecls = [];
@@ -24568,11 +24566,11 @@ class Context {
     this.schemaBodyDeep = null;
     this.tsDirectiveMap = new Map;
     this.tsNocheck = null;
-    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null };
+    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null };
     this.declaringName = false;
     this.vocabulary = [];
     this.silences = [];
-    this._narrowedReads = null;
+    this.narrowedReads = null;
     this.moduleComponentNames = new Map;
     this.ind = 0;
     this.moduleClassNames = undefined;
@@ -24580,11 +24578,11 @@ class Context {
     this.funcBodyStmt = undefined;
     this.replayPad = undefined;
     this.rstate = undefined;
-    this._componentTypeParams = undefined;
+    this.componentTypeParams = undefined;
     this.schemaPins = undefined;
     this.schemaPinNode = undefined;
-    this._chainMarkNode = undefined;
-    this._narrowNext = undefined;
+    this.chainMarkNode = undefined;
+    this.narrowNext = undefined;
     this.methodName = null;
     this.scopes = [];
     this.lastProgramStmt = null;
@@ -24599,7 +24597,7 @@ class Context {
     this.exprDepth = 0;
     this.renderRecord = null;
     this.postfixGuardDepth = 0;
-    this._schemaName = null;
+    this.schemaBinding = null;
     this.schemaWords = null;
     this.schemaCode = new Map;
     this.runtimeAliases = new Map;
@@ -24616,8 +24614,7 @@ class Context {
     this.rframes = [];
     this.cframes = [];
     this.thisBoundaries = [];
-    this._componentName = null;
-    this.moduleBound = new Set;
+    this.componentBinding = null;
     this.renderSelf = null;
     this.projectionHost = null;
     this.projectionParam = null;
@@ -24969,27 +24966,27 @@ function program(cx, sexpr) {
   });
 }
 function emitDataBinding(cx) {
-  if (cx.options.dataPayload == null)
+  if (cx.data.payload == null)
     return;
-  cx.dataFn = mintName("__data__", cx.temps.used);
-  cx.b.emit(`let DATA = ${cx.dataFn}();
+  cx.data.fn = mintName("__data__", cx.temps.used);
+  cx.b.emit(`let DATA = ${cx.data.fn}();
 
 `);
-  cx.dataBodyAt = cx.b.offset;
+  cx.data.bodyAt = cx.b.offset;
 }
 function emitDataSection(cx) {
-  if (cx.options.dataPayload == null)
+  if (cx.data.payload == null)
     return;
-  if (cx.b.offset !== cx.dataBodyAt)
+  if (cx.b.offset !== cx.data.bodyAt)
     cx.b.emit(`
 
 `);
-  cx.b.emit(`function ${cx.dataFn}() {
-  return ${JSON.stringify(cx.options.dataPayload)};
+  cx.b.emit(`function ${cx.data.fn}() {
+  return ${JSON.stringify(cx.data.payload)};
 }`);
 }
 function moduleSeeds(cx) {
-  return cx.options.dataPayload == null ? [] : ["DATA"];
+  return cx.data.payload == null ? [] : ["DATA"];
 }
 function emitHmrComponentTable(cx) {
   if (!cx.options.hmr || !cx.options.modulePath || cx.moduleComponentNames.size === 0)
@@ -25058,7 +25055,7 @@ var STATEMENT_FORMS = {
   "export-all": (cx, node, ind) => (exportStatement(cx, node, ind), true),
   "export-from": (cx, node, ind) => (exportStatement(cx, node, ind), true)
 };
-function subEmitter(cx) {
+function subContext(cx) {
   const sub = new Context(cx.stores, new MappingBuilder(cx.stores, null, { record: false }), new JsFace);
   sub.scopes = [...cx.scopes];
   sub.rframes = [...cx.rframes];
@@ -25667,7 +25664,7 @@ function repeatSafeValue(cx, x, extra = null) {
   return lexicallyBound(cx, word);
 }
 function lexicallyBound(cx, name) {
-  return binderOf(cx, name) !== null || inScope(cx, name) || cx.moduleBound.has(name);
+  return binderOf(cx, name) !== null || inScope(cx, name) || cx.facts.moduleBound.has(name);
 }
 function singleReadIterable(cx, x, extra = null) {
   if (repeatSafeValue(cx, x, extra))
@@ -25735,8 +25732,6 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   useAnalysis(cx, facts);
   cx.face.tsCollectSourceChannels(cx, parseResult.tokens ?? [], parseResult.trivia ?? []);
   collectTsDirectives(cx, tree, parseResult.trivia ?? [], source);
-  cx.typeOnlyImports = facts.typeOnlyImports;
-  cx.appAccessors = facts.appAccessors;
   cx.face.tsCollectValidatorRegistrations(cx, tree);
   cx.face.tsHead(cx, programId);
   cx.temps.used = facts.atoms;
@@ -34538,7 +34533,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "52dd4f8d162ee126";
+var compilerBuild = () => "030d940cb5345587";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
