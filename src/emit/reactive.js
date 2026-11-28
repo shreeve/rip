@@ -133,7 +133,7 @@ export class ReactiveMethods {
   // face, else the open mark.
   renderAmbiguity(node, message) {
     const word = wordOf(node);
-    const own = this.ts && word !== undefined && isNode(node) ? this.leafSpan(node, word, null) : null;
+    const own = word !== undefined && isNode(node) ? this.tsLeafSpan(node, word) : null;
     if (own !== null) return this.positionedErrorAt(own[0], own[1], message);
     return this.positionedErrorInMark(node, message, this.rstate?.node);
   }
@@ -167,11 +167,6 @@ export class ReactiveMethods {
       if (binds(f, name)) return null;
     }
     return null;
-  }
-
-  // Is `name` a class-expression binding here?
-  isClassName(name) {
-    return this.frameOwning(name, 'classes') !== null;
   }
 
   // Marks the loop variable a read of `name` resolves to as read, on its
@@ -408,26 +403,11 @@ export class ReactiveMethods {
   // lowered construct's $self) gains no inner row — re-marking it
   // around the identifier would serialize a name row whose source text
   // is not the identifier. The face maps the name to its leaf instead
-  // and returns the leaf's source span (null in JS mode).
-  emitReadName(name, leaf) {
-    if (this.ts) {
-      const span = leaf !== null ? this.emitLeaf(leaf, name) : this.emitWordAt(name, null);
-      if (span !== null && this._narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
-      return span;
-    }
-    const m = this.b.currentMark;
-    const src = this.b.source;
-    if (m !== null && src !== null && src.slice(m.sourceStart, m.sourceEnd) === name) {
-      this.b.mark(m.nodeId, m.role, () => this.b.emit(name));
-    } else {
-      this.b.emit(name);
-    }
-    return null;
-  }
+  // and returns the leaf's source span (null in JS mode): tsReadName.
 
   // An unwrapped reactive read: `count` → `count.value`.
   reactiveRead(name, leaf = null) {
-    this.emitReadName(name, leaf);
+    this.tsReadName(name, leaf);
     this.b.emit('.value');
   }
 
@@ -441,15 +421,15 @@ export class ReactiveMethods {
   }
 
   // The TS face reads the bound function back as the method's own type
-  // (TS-only bytes, so the face stays the JS bytes plus regions).
+  // (tsCastBoundMethod).
   emitBoundMethod(name, leaf = null) {
     const self = this.renderSelf ?? 'this';
-    if (this.ts) this.b.tsOnly(() => this.b.emit('('));
-    this.b.emit(self + '._bound("');
-    if (leaf !== null) this.emitLeaf(leaf, name);
-    else this.emitWordAt(name, null);
-    this.b.emit('")');
-    if (this.ts) this.b.tsOnly(() => this.b.emit(` as ${self === 'this' ? 'this' : `(typeof ${self})`}[${JSON.stringify(name)}])`));
+    this.tsCastBoundMethod(self, name, () => {
+      this.b.emit(self + '._bound("');
+      if (leaf !== null) this.emitLeaf(leaf, name);
+      else this.emitWordAt(name, null);
+      this.b.emit('")');
+    });
   }
 
   // Emit a reference position — a call's callee, a member access's
@@ -472,7 +452,7 @@ export class ReactiveMethods {
     }
     if (!reactive && this.boundMethodRead(name, this.memberKindOf(name))) return this.emitBoundMethod(name, leaf);
     this.b.emit((this.renderSelf ?? 'this') + '.');
-    const span = this.emitReadName(name, leaf);
+    const span = this.tsReadName(name, leaf);
     // A reactive read's SOURCE span joins the value-first channel
     // (memberDecls): the author wrote a bare read and the lowering
     // appended `.value`, so a hover here answers the VALUE type, the
@@ -532,52 +512,17 @@ export class ReactiveMethods {
       // here too, so exports record identically.
       const nameStart = this.b.offset;
       this.mark(node, 'target', () => this.b.emit(target));
-      if (head === 'state' && this.ts) this.mutables.push([nameStart, this.b.offset]);
+      if (head === 'state') this.tsNoteMutable(nameStart);
       this.tsNoteKind(node, 'target', head === 'state' ? 'state' : 'computed');
       this.tsReactiveAnnotation(node, head, value);
       this.b.emit(' ');
       this.mark(node, 'operator', () => this.b.emit('='));
       this.b.emit(' ');
-      // Annotation ENFORCEMENT: the container annotation above types
-      // the CELL, not the value, so the initializer would flow into
-      // __state()/__computed() unchecked unless something constrains
-      // it. A TS-only EXPLICIT TYPE ARGUMENT does: `__state<T>(v)`
-      // pins the primitive's own generic, which checks the value at
-      // the argument AND makes the call's return type exactly the
-      // annotated container — so the declaration itself has nothing
-      // left to complain about, and one wrong line publishes ONE
-      // diagnostic instead of two. `<T>` strips to the identical JS.
-      // Marked under the annotation role, so the fired error maps to
-      // the author's `: T`.
-      //
-      // Each alternative publishes worse. `satisfies T` on the value
-      // leaves T inferred FROM the value, so the container annotation
-      // fails too and a second diagnostic lands on the name in
-      // cell-wrapper prose; both mechanisms together fail the value
-      // twice; an overload spelling the parameter without its cell
-      // branch draws TS2769 against the last overload, losing the
-      // tuple spelling's element anchor.
-      //
-      // ACCEPTED LIMIT: because __state admits an existing cell in
-      // its argument (the prop delivery seam — see RUNTIME_TABLE),
-      // a SCALAR state rejection names that union. It still leads
-      // with the value types and lands on the value; the array/tuple
-      // spellings and every `~=` collapse to the bare type.
-      //
-      // The SPAN is TypeScript's own, not a rip invention: 12-reactive's
-      // twin spells these as a call with a pinned parameter and an arrow
-      // with a pinned return, and tsgo puts its diagnostic exactly where
-      // the lowering puts ours — so the audit derives both lines rather
-      // than pinning them.
-      const enforce = this.ts ? this.annotationText(node) : null;
-      const typeArg = () => {
-        if (enforce === null) return;
-        this.b.tsOnly(() => this.mark(node, 'annotation', () =>
-          this.emitTypeText(node, 'annotation', `<${enforce}>`)));
-      };
+      // The TS face pins the cell's type argument to its annotation
+      // (tsEnforceType).
       if (head === 'state') {
         this.b.emit(this.runtimeName('__state'));
-        typeArg();
+        this.tsEnforceType(node);
         this.b.emit('(');
         // The initializer is an operand position (value context:
         // compounds group — `__state((1 + 2))`).
@@ -585,7 +530,7 @@ export class ReactiveMethods {
         this.b.emit(')');
       } else {
         this.b.emit(this.runtimeName('__computed'));
-        typeArg();
+        this.tsEnforceType(node);
         this.b.emit('(() => ');
         this.mark(node, 'value', () => this.withExpression(() => this.computedBody(node, value, ind)));
         this.b.emit(')');
@@ -661,9 +606,7 @@ export class ReactiveMethods {
       this.b.emit('const ');
       this.mark(node, 'target', () => this.b.emit(target));
       this.tsNoteKind(node, 'target', 'readonly');
-      if (this.ts && this.annotationText(node) !== null) {
-        this.emitAnnotation(node, 'annotation', this.annotationText(node));
-      }
+      this.tsAnnotation(node);
       this.b.emit(' ');
       this.mark(node, 'operator', () => this.b.emit('='));
       this.b.emit(' ');
@@ -710,9 +653,7 @@ export class ReactiveMethods {
         this.b.emit('const ');
         this.mark(node, 'target', () => this.b.emit(target));
         this.tsNoteKind(node, 'target', 'effect');
-        if (this.ts && this.annotationText(node) !== null) {
-          this.emitAnnotation(node, 'annotation', this.annotationText(node));
-        }
+        this.tsAnnotation(node);
         this.b.emit(' ');
         this.mark(node, 'operator', () => this.b.emit('='));
         this.b.emit(' ');

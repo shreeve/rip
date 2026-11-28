@@ -398,20 +398,11 @@ export class ScopeMethods {
   // unrelated errors, silently — imprecise, so it declines
   // (place-or-decline) and every error stays visible.
   hoistLine(entries, pad = '') {
-    if (entries.length === 1) {
-      for (const d of entries.directives ?? []) this.directiveLine(d, pad);
-    }
+    if (entries.length === 1) this.tsDirectiveLines(entries.directives, pad);
     this.b.emit('let ');
     entries.forEach(([name, node, role], i) => {
       if (i > 0) this.b.emit(', ');
-      const owner = this.ts && role === 'target'
-        ? (entries.annotations?.get(name) ?? null) : null;
-      const nameStart = this.b.offset;
-      this.hoistName(name, node, role, owner);
-      if (this.ts && role === 'target' && entries.classBindings?.has(name)) {
-        this.classDecls.push([nameStart, this.b.offset]);
-      }
-      if (this.ts && role === 'target') this.hoistType(entries, name, node, role, owner);
+      this.tsHoistName(entries, name, node, role);
     });
     this.b.emit(';');
   }

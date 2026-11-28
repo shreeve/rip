@@ -753,9 +753,7 @@ export class ComponentMethods {
       // nothing for them to answer — and the key's segments, which
       // reach only the minted key fn's own scaffold, decline the same
       // way.
-      const twinned = this.ts && tsInfo !== null &&
-        tsInfo.members.some((m) => m.node === gate.node && this.gateTwinSource(m, tsInfo) !== null);
-      if (!twinned) {
+      if (!this.tsGateTwinned(gate, tsInfo)) {
         this.noteVocabulary('gate-prefix', 'stash', gate.pathNode);
         for (const seg of gate.keyParts ?? []) this.noteSilence(seg, gate.key);
       }
@@ -776,9 +774,9 @@ export class ComponentMethods {
           this.b.emit('{ path: ');
           this.emitQuotedWord(Emitter.gatePathLeaf(gate), gate.path);
           this.b.emit(', key: (params');
-          if (this.ts) this.b.tsOnly(() => this.b.emit(': Record<string, string>'));
+          this.tsEmit(': Record<string, string>');
           this.b.emit(', query');
-          if (this.ts) this.b.tsOnly(() => this.b.emit(': Record<string, string>'));
+          this.tsEmit(': Record<string, string>');
           this.b.emit(') => ');
           this.mark(gate.node, 'key', () => {
             this.mark(gate.key, '$self', () => {
@@ -852,27 +850,7 @@ export class ComponentMethods {
       };
       const emitPlainish = (m, readonly) => {
         initLine(m.node, () => {
-          // A readonly (`=!`) member declares `readonly` on the class,
-          // and TS allows readonly writes only in the CONSTRUCTOR —
-          // _init is the lowering's seam, so its one legitimate write
-          // quiets through a TS-only cast (strip restores `this.x`).
-          // The cast states the MEMBER's own type, mutable: `as any`
-          // would swallow the initializer's value check with TS2540.
-          // The types it spells are copies like every other generated one.
-          if (readonly && this.ts) {
-            const tm = tsInfo?.members.find((x) => x.node === m.node && x.kind === 'readonly');
-            this.b.tsOnly(() => this.b.emit('('));
-            this.b.emit('this');
-            this.b.tsOnly(() => {
-              this.b.emit(' as ');
-              this.emitDeclaredTypeCopies(this.readonlyCastText(tm));
-              this.b.emit(')');
-            });
-            this.b.emit('.');
-            this.mark(m.node, 'target', () => this.b.emit(m.name));
-          } else {
-            this.emitMemberName(m.node, m.name);
-          }
+          this.tsInitTarget(m, readonly, tsInfo);
           this.b.emit(' = ');
           if (m.isPublic) this.b.emit(`${given}.${m.name} ?? `);
           // A member-held component declaration takes the MEMBER's
@@ -915,7 +893,7 @@ export class ComponentMethods {
             // other's key. The TS-only assertion states it; the
             // optional spellings carry `| undefined` honestly and get
             // none.
-            if (m.required && this.ts) this.b.tsOnly(() => this.b.emit('!'));
+            if (m.required) this.tsEmit('!');
           } else {
             if (m.isPublic) this.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name} ?? `);
             this.emitMemberValue(m.node, m.value);
@@ -955,7 +933,7 @@ export class ComponentMethods {
           this.emitMemberName(gate.node, gate.name);
           this.b.emit(` = ${this.runtimeName('__gateBind')}`);
           const projection = this.tsGateProjectionText(gate);
-          if (projection !== null) this.b.tsOnly(() => this.b.emit(`<${projection}>`));
+          if (projection !== null) this.tsEmit(`<${projection}>`);
           this.b.emit('(');
           this.mark(gate.node, 'operator', () => {});
           this.mark(gate.node, 'rhs', () => {

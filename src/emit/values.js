@@ -559,7 +559,7 @@ export class ValueMethods {
   intoWrite(into, value = '', declares = false) {
     if (declares) this.b.emit('let ');
     this.intoTarget(into);
-    if (this.ts && declares) this.inlineAnnotation(into.node);
+    if (declares) this.tsInlineAnnotation(into.node);
     this.b.emit(` = ${value}`);
   }
 

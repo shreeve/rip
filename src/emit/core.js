@@ -36,11 +36,6 @@ export class Emitter {
     // (an unclosed literal that swallowed the next statement) must
     // still emit, so the dead-code rejections stand down here.
     this.tolerant = tolerant;
-    // The lexer's channels an identifier search over the SOURCE consults
-    // (collectSourceChannels): string, regex, and comment spans no hit
-    // may land in, and the statement ends a search starts after.
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
     this.replResultName = null;
     this.replImportResolver = null;
     this.dataFn = null;
@@ -889,35 +884,6 @@ export class Emitter {
 
   endMark(opened) {
     if (opened) this.b.endMark();
-  }
-
-  // A whole-word search over the source finds a USE only outside the
-  // bytes the lexer read as a literal or skipped as trivia: a string
-  // chunk (an interpolation's code between chunks stays a use), a
-  // regex, a comment. Both channels are the parse's own record; the
-  // emitter never re-lexes the source to tell a word from a literal.
-  collectSourceChannels(tokens, trivia) {
-    const OPAQUE = new Set(['STRING', 'STRING_START', 'STRING_END', 'REGEX', 'HEREGEX_START', 'HEREGEX_END']);
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
-    for (const t of tokens) {
-      if (typeof t.start !== 'number' || typeof t.end !== 'number') continue;
-      if (OPAQUE.has(t.kind)) this.opaqueSpans.push([t.start, t.end]);
-      else if (t.kind === 'TERMINATOR') this.terminatorStarts.push(t.start);
-    }
-    for (const t of trivia) if (t.kind === 'comment') this.opaqueSpans.push([t.start, t.end]);
-  }
-
-  inOpaqueSpan(at) {
-    return this.opaqueSpans.some(([start, end]) => at >= start && at < end);
-  }
-
-  // The end of the statement whose last clause closes at `at`: the first
-  // terminator at or past it, or the end of the source when none follows.
-  statementEndAfter(at) {
-    let end = this.b.source.length;
-    for (const t of this.terminatorStarts) if (t >= at && t < end) end = t;
-    return end;
   }
 
   // TS directive comments (src/emit/face.js places them) come from the

@@ -336,11 +336,7 @@ export class OperatorMethods {
         // list) may carry side effects or getters — the inline
         // dispatch would evaluate it more than once, so the helper
         // call evaluates each operand exactly once.
-        if (this.ts) {
-          this.b.emit("((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : ");
-          this.memberKey(() => this.b.emit('c'), () => this.b.emit('k'));
-          this.b.emit(' in c)(');
-        } else this.b.emit(Emitter.MEMBER_IN + '(');
+        this.tsMembershipHelper();
         this.mark(node, 'left', () => this.expr(a));
         this.b.emit(', ');
         this.mark(node, 'right', () => this.expr(b));
@@ -363,25 +359,13 @@ export class OperatorMethods {
           this.expr(a);
           if (wrap) this.b.emit(')');
         };
-        if (this.ts) this.memberKey(() => this.expr(b), left);
-        else left();
+        this.tsMemberKey(() => this.expr(b), left);
         this.b.emit(' in ');
         this.mark(node, 'right', () => this.expr(b));
         this.b.emit(')');
       }
       if (negated) this.b.emit(')');
     });
-  }
-
-  // The key operand of a membership lowering's `in` branch, on the face.
-  // A list or string container takes the `includes` branch, so its `in`
-  // never runs and any value may be sought; any other container's `in`
-  // is a key test, which still takes only a property key.
-  memberKey(container, key) {
-    this._needsMemberKeyHelper = true;
-    this.b.tsOnly(() => { this.b.emit('__ripMemberKey<typeof '); container(); this.b.emit('>()('); });
-    key();
-    this.b.tsOnly(() => this.b.emit(')'));
   }
 
   // ['?:', {}, condition, then, else] — the condition emits bare (like an if

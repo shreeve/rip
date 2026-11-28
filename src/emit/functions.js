@@ -24,18 +24,7 @@ export class FunctionMethods {
       this.mark(p, '$self', () =>
         this.mark(p, 'annotation', () => {
           this.mark(p, 'target', () => this.emitParam(p[2]));
-          if (this.ts) {
-            // Optional parameter: the side-band optionalMarker
-            // role (grammar-dropped OPT_MARKER) emits as a TS-only `?`
-            // — type-level only, the JS twin is the bare name.
-            if (this.roleRow(p, 'optionalMarker') !== null) {
-              this.b.tsOnly(() => this.mark(p, 'optionalMarker', () => this.b.emit('?')));
-            }
-            // A bare optional (`title?`) carries an empty annotation —
-            // the `?` alone emits; TS infers the rest.
-            const text = this.typedText(p);
-            if (text !== '') this.emitAnnotation(p, 'annotation', text);
-          }
+          this.tsTyped(p);
         }));
       return;
     }
@@ -102,13 +91,7 @@ export class FunctionMethods {
   // never overridden.
   emitParams(params, injectedTypes = null, jsArity = true) {
     const list = this.expansionSplit(params).list;
-    // Arity softens only the TS face (`?` markers); the JS face never
-    // reads the set, so skip the walk unless type syntax will emit.
-    const optional = jsArity && this.ts ? this.arityOptional(list) : new Set();
-    // An injected annotation types its param by position, so JS arity
-    // leaves that param alone — it is annotated.
-    const injected = injectedTypes === null ? [] : [].concat(injectedTypes);
-    injected.forEach((type, i) => { if (type != null) optional.delete(i); });
+    const suffixes = this.tsParamSuffixes(list, injectedTypes, jsArity);
     // JavaScript takes a rest parameter last; a named rest before
     // another parameter has no formal-parameter form.
     const restAt = list.findIndex((p) => isNode(p) && (p[0] === 'rest' || p[0] === '...'));
@@ -136,22 +119,7 @@ export class FunctionMethods {
       }
       if (i > 0) this.b.emit(', ');
       this.emitParam(p);
-      // JS ARITY (TS-only). A bare parameter the author never annotated is
-      // optional, because in rip — as in JavaScript — calling with fewer
-      // arguments is legal and yields `undefined`, and `arguments.length`
-      // branching on it is idiomatic. Declaring it REQUIRED made the face
-      // enforce an arity rip never promised: `resolveUrl = (url, env) ->`
-      // drew TS2554 at every one-argument call it was written to accept.
-      //
-      // Nothing is lost under `rip.strict`, which is why this needs no mode:
-      // an unannotated parameter is already TS7006 there, so the omission is
-      // reported once, at the parameter, rather than again at every call.
-      // The moment the author annotates, the parameter is required and the
-      // arity check is back.
-      if (optional.has(i)) this.b.tsOnly(() => this.b.emit('?'));
-      if (injected[i] != null && wordOf(p) !== undefined && this.ts) {
-        this.b.tsOnly(() => this.b.emit(`: ${injected[i]}`));
-      }
+      if (suffixes?.[i]) this.tsEmit(suffixes[i]);
     });
   }
 
@@ -212,26 +180,13 @@ export class FunctionMethods {
         this.b.emit(' ');
         this.funcBlock(node, block, stmts, ind, hoist, isVoid);
       } else {
-        // TS requires parens around an ANNOTATED single param and
-        // before a return annotation (`x: T => …` does not parse);
-        // the TS face adds them as TS-only bytes, so stripping
-        // restores the bare-name JS spelling.
-        // A lone BARE param takes the JS-arity `?` like any other (see
-        // emitParams), which needs the parens too — `x? => …` does not
-        // parse. Both are TS-only, so stripping restores `x => …`.
         const plain = params.length === 1 && wordOf(Emitter.paramCore(params[0])) !== undefined;
-        const jsArity = this.ts && !inArgs && params.length === 1 && wordOf(params[0]) !== undefined;
-        const tsParens = this.ts && plain &&
-          (isTypedWrapper(params[0]) || this.annotationText(node, 'returnType') !== null || isVoid || jsArity);
         this.mark(node, 'params', () => {
           // Only a single PLAIN name drops its parens — patterns,
           // rests, and defaults keep them (JS requires it). A typed
           // single name erases to a plain one and drops them too.
           if (plain) {
-            if (tsParens) this.b.tsOnly(() => this.b.emit('('));
-            this.emitParam(params[0]);
-            if (jsArity) this.b.tsOnly(() => this.b.emit('?'));
-            if (tsParens) this.b.tsOnly(() => this.b.emit(')'));
+            this.tsLoneArrowParam(node, params[0], inArgs, isVoid);
           } else {
             this.b.emit('(');
             this.emitParams(params, null, !inArgs);
@@ -312,8 +267,7 @@ export class FunctionMethods {
       // stays bare: the author states no type for it. The optional marker
       // does NOT ride along — `const x?: T` is not a declaration TS admits,
       // and the slot's own absence is what the default below expresses.
-      const annotation = this.ts ? this.annotationText(typed) : null;
-      if (annotation !== null) this.emitAnnotation(typed, 'annotation', annotation);
+      this.tsAnnotation(typed);
       this.b.emit(' = ');
       if (defaulted) {
         // JS parameter-default semantics, verbatim: the default fires when

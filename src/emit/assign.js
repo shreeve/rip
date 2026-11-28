@@ -215,7 +215,7 @@ export class AssignMethods {
         if (patternTarget) this.withPattern(() => this.expr(target));
         else this.withTarget(() => this.expr(target));
       });
-      if (this.ts && declares) this.inlineAnnotation(node);
+      if (declares) this.tsInlineAnnotation(node);
       this.b.emit(' ');
       this.mark(node, 'operator', () => this.b.emit(node[0]));
       this.b.emit(' ');
@@ -237,37 +237,15 @@ export class AssignMethods {
         const text = this.annotationText(node, 'typeParams');
         this._componentTypeParams = text === null ? null : { text, owner: node };
       }
-      // A pinned first write under rip.strict checks without the pin as
-      // its contextual type (pinnedWrites); the assignment still checks
-      // against the pin. TS-only grouping parens: an arrow value would
-      // otherwise swallow the clause into its body.
-      const severed = this.ts && this.strict && this.pinnedWrites.has(node);
-      if (severed) this.b.tsOnly(() => this.b.emit('('));
+      const severed = this.tsSeversPin(node);
+      if (severed) this.tsEmit('(');
       this.mark(node, 'value', () => this.withExpression(() => this.expr(value)));
-      if (severed) this.b.tsOnly(() => this.b.emit(') satisfies unknown'));
+      if (severed) this.tsEmit(') satisfies unknown');
       this._schemaName = prevSchemaName;
       this._componentName = prevComponentName;
       this._componentTypeParams = prevComponentTypeParams;
       if (wrapParens) this.b.emit(')');
     })));
-  }
-
-  // A declare-in-place statement carries its type INLINE (`let x: T =
-  // v`): the author's annotation when present, else the derived schema
-  // story type. Both are TS-only regions, so the stripped face stays
-  // byte-equal to the JS emission.
-  inlineAnnotation(node) {
-    const owner = this.inlineOwners.get(node);
-    const text = this.annotationText(node) ?? (owner !== undefined ? this.annotationText(owner) : null);
-    if (text !== null) {
-      this.emitAnnotation(owner ?? node, 'annotation', text);
-      return;
-    }
-    const story = this.schemaStories?.get(node);
-    if (story && !story.decl.exported && story.constType !== null) {
-      const bind = this.bindingNameSpan(node, 'target', story.decl.name);
-      this.b.tsOnly(() => { this.b.emit(': '); this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
-    }
   }
 
   // A typed prototype member (`X::m: T = v`, target

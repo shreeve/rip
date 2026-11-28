@@ -21,6 +21,9 @@
 // A member carrier: src/emit/emitter.js lends its members to Emitter;
 // its instance holds no state.
 
+import { descriptorSegments } from '../schema.js';
+import { Emitter } from './core.js';
+
 // Each comment says what a TS override owes at that point.
 export class FaceHooks {
   // The file-level `@ts-nocheck` line, ahead of every injection.
@@ -279,5 +282,166 @@ export class FaceHooks {
   // A property-road key (`fn`), emitted; the override records its span.
   tsPropertyRoadKey(fn) {
     fn();
+  }
+
+  // TS-only text, emitted.
+  tsEmit() {}
+
+  // A declare-in-place statement's inline type (`let x: T`), emitted.
+  tsInlineAnnotation() {}
+
+  // Does this write's value check apart from its pin, grouped as
+  // `(value) satisfies unknown`?
+  tsSeversPin() {
+    return false;
+  }
+
+  // A member name's channel records (`nameStart` its generated start).
+  tsNoteMemberName() {}
+
+  // A member's property source span, or null.
+  tsPropertySpan() {
+    return null;
+  }
+
+  // A read that answers its value type (a `.value` unwrap's name, a
+  // bind's container), recorded at its source span.
+  tsNoteValueRead() {}
+
+  // A call argument a checked ask registered, emitted with its wrap;
+  // returns whether it was one.
+  tsCheckedArg() {
+    return false;
+  }
+
+  // A call argument, emitted; the override types a bare `:name` by its name.
+  tsArgument(arg) {
+    this.expr(arg);
+  }
+
+  // Does a constructor expression print its own group?
+  tsSealsItself() {
+    return false;
+  }
+
+  // TS-only output (`fn`), emitted.
+  tsOnly() {}
+
+  // A node's recorded `: T` annotation, emitted after its name.
+  tsAnnotation() {}
+
+  // A field's or parameter's `?`, emitted after its name.
+  tsOptionalMarker() {}
+
+  // A typed form's `?` and `: T`, emitted after its name.
+  tsTyped() {}
+
+  // A parameter list's per-position TS suffixes (`?`, `: T`), or null.
+  tsParamSuffixes() {
+    return null;
+  }
+
+  // A lone plain arrow parameter, emitted; the override adds its parens
+  // and arity `?`.
+  tsLoneArrowParam(node, param) {
+    this.emitParam(param);
+  }
+
+  // A constructed container's membership helper, opened.
+  tsMembershipHelper() {
+    this.b.emit(Emitter.MEMBER_IN + '(');
+  }
+
+  // A membership `in` test's key (`key`), emitted; the override checks it
+  // against the container's (`container`) key type.
+  tsMemberKey(container, key) {
+    key();
+  }
+
+  // The emitter for one read of an indexing header's iterable, or null.
+  tsIndexedReader() {
+    return null;
+  }
+
+  // An import specifier's declared name, recorded as an imported reference.
+  tsNoteImportDecl() {}
+
+  // A type-only import specifier (`one`), kept with its separators.
+  tsTypeOnlySpecifier() {}
+
+  // Directive lines, emitted.
+  tsDirectiveLines() {}
+
+  // A hoisted name, emitted; the override also marks and types it.
+  tsHoistName(entries, name, node, role) {
+    this.hoistName(name, node, role, null);
+  }
+
+  // The parse's literal and terminator channels, collected for source
+  // searches.
+  tsCollectSourceChannels() {}
+
+  // A node leaf's source span for `text`, or null.
+  tsLeafSpan() {
+    return null;
+  }
+
+  // A rewritten read's name, emitted ahead of the `.value` (or after the
+  // `this.`) its lowering adds; returns the leaf's source span, or null.
+  // The JS face re-marks the innermost open mark when its source span is
+  // exactly this identifier: an EXACT row nested in the read's cover.
+  tsReadName(name) {
+    const m = this.b.currentMark;
+    const src = this.b.source;
+    if (m !== null && src !== null && src.slice(m.sourceStart, m.sourceEnd) === name) {
+      this.b.mark(m.nodeId, m.role, () => this.b.emit(name));
+    } else {
+      this.b.emit(name);
+    }
+    return null;
+  }
+
+  // A bound method read (`fn`), emitted; the override casts it to the
+  // method's own type.
+  tsCastBoundMethod(self, name, fn) {
+    fn();
+  }
+
+  // A state name's generated span (from `start`), recorded as writable.
+  tsNoteMutable() {}
+
+  // A reactive declaration's annotation, pinned as its cell's type
+  // argument.
+  tsEnforceType() {}
+
+  // A schema declaration's story, checked against its scope, and its
+  // compiled bodies kept for the behavior object.
+  tsSchemaDeclaration() {}
+
+  // A schema descriptor's recorded word occurrences by spelling, or null.
+  tsSchemaWords() {
+    return null;
+  }
+
+  // A schema literal's segments; the override adds the face's.
+  tsSchemaSegments(descriptor, schemaName, fns) {
+    return descriptorSegments(descriptor, schemaName, fns, fns.get('adapter') ?? null);
+  }
+
+  // A schema literal's face segment, emitted.
+  tsSchemaSegment() {}
+
+  // A schema value's cast to its declared type, emitted.
+  tsSchemaValueCast() {}
+
+  // Does a component gate have a face twin to answer its segments?
+  tsGateTwinned() {
+    return false;
+  }
+
+  // A plainish member's `_init` write target, emitted; the override
+  // casts a readonly member's `this`.
+  tsInitTarget(m) {
+    this.emitMemberName(m.node, m.name);
   }
 }
