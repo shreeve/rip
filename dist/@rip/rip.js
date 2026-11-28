@@ -17,6 +17,9 @@ var __export = (target, all) => {
 var exports_intrinsics = {};
 __export(exports_intrinsics, {
   __defineOwnDataProperty: () => __defineOwnDataProperty,
+  __in: () => __in,
+  __mod: () => __mod,
+  __range: () => __range,
   __toPropertyKey: () => __toPropertyKey
 });
 
@@ -10945,10 +10948,10 @@ var bareSpecifier = (s) => String(s).replace(/^['"`]|['"`]$/g, "");
 var RUNTIMES = [
   {
     key: "intrinsics",
-    names: ["__toPropertyKey", "__defineOwnDataProperty"],
-    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty"],
+    names: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
+    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
     module: "intrinsics.js",
-    trigger: "objectComprehension"
+    trigger: "intrinsic"
   },
   {
     key: "vocab",
@@ -11138,6 +11141,11 @@ var isBinary = (x) => isNode(x) && BINOPS.has(x[0]) && x.length === 4;
 var isUnary = (x) => isNode(x) && x.length === 3 && UNARY_HEADS.has(x[0]);
 var isAssign = (x) => isNode(x) && ASSIGNS.has(x[0]) && x.length === 4;
 var isRelation = (x) => isNode(x) && x.length === 4 && RELATION_HEADS.has(x[0]);
+var isMembership = (x) => isNode(x) && x.length === 4 && (x[0] === "in" || x[0] === "!in") && !isObjectShape(x[3]);
+var rereadsPickSource = (source) => {
+  const word = wordOf(source);
+  return word !== undefined && (word === "this" || isIdentifierName(word));
+};
 var isIf = (x) => isNode(x) && x[0] === "if" && x.length === 5;
 var isRange = (x) => isNode(x) && (x[0] === ".." || x[0] === "...") && x.length === 4;
 var isSpread = (x) => isNode(x) && x[0] === "..." && x.length === 3;
@@ -11197,6 +11205,9 @@ function isMatchArm(c) {
     return w.startsWith("/");
   return isNode(c) && (c[0] === "here-regex" || (c[0] === ".." || c[0] === "...") && c.length === 4);
 }
+var slicesRange = (node) => node[0] === "[]" && node.length === 4 && isRange(node[3]);
+var countsRange = (clause) => clause[1].over === "in" && isRange(clause[3]);
+var testedRanges = (node) => node[3].flatMap((when) => isNode(when) && when[0] === "when" ? when[2].filter(isRange) : []);
 function importBindings(x) {
   const out = [];
   for (const spec of [x[2], x[3]]) {
@@ -11269,21 +11280,55 @@ function statementOnly(stmt) {
     return word === "break" || word === "continue" || word === "debugger";
   return isNode(stmt) && (stmt[0] === "return" || stmt[0] === "throw" || stmt[0] === "def");
 }
-function ifIsSimple(node) {
-  const simple = (branch) => {
-    const stmts = branchStmts(branch);
-    return stmts.length === 1 && !statementOnly(stmts[0]);
-  };
-  for (let cur = node;; ) {
-    if (!simple(cur[3]))
+var placeKinds = new WeakMap;
+function inPlaceValue(x) {
+  if (!isNode(x))
+    return null;
+  let kind = placeKinds.get(x);
+  if (kind === undefined)
+    placeKinds.set(x, kind = placeKind(x));
+  return kind;
+}
+function placeKind(x) {
+  if (isLoopNode(x) || isComprehensionNode(x))
+    return "collect";
+  if (isIf(x))
+    return ifIsSimple(x) && !hasLayoutArm(x) ? null : "arms";
+  return x[0] === "try" || x[0] === "switch" && x.length === 5 ? "arms" : null;
+}
+function hasLayoutArm(node) {
+  let lays = false;
+  for (const branch of ifBranches(node)) {
+    const arm = branchStmts(branch)[0];
+    const kind = inPlaceValue(arm);
+    if (kind === "collect" && !collectsAtTail(arm))
       return false;
+    lays ||= kind !== null;
+  }
+  return lays;
+}
+function laysOutTail(x) {
+  const kind = inPlaceValue(x);
+  return kind === "arms" || kind === "collect" && collectsAtTail(x);
+}
+var collectsAtTail = (x) => x[0] !== "while" && x[1].over !== "forever";
+function ifBranches(node) {
+  const branches = [];
+  for (let cur = node;; ) {
+    branches.push(cur[3]);
     const rest = cur[4];
     if (isNone(rest))
-      return true;
+      return branches;
     if (!isIf(rest))
-      return simple(rest);
+      return [...branches, rest];
     cur = rest;
   }
+}
+function ifIsSimple(node) {
+  return ifBranches(node).every((branch) => {
+    const stmts = branchStmts(branch);
+    return stmts.length === 1 && !statementOnly(stmts[0]);
+  });
 }
 function templateClasses(sexpr) {
   const classes = [];
@@ -11653,7 +11698,8 @@ class Analysis {
     this.words = new Map;
     this.importBound = [];
     this.shadow = new Map;
-    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, objectComprehension: false, matchRead: false };
+    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, intrinsic: false, matchRead: false };
+    this.held = new WeakSet;
     this.trees = [];
     this.tree = null;
     this.scopes = [];
@@ -12092,7 +12138,7 @@ class Analysis {
       this.noteChain(x, hv);
     if ((hv === "++" || hv === "--") && m & HOIST && x.length === 3 && wordOf(x[2]) === "it")
       this.hs.itUpdated = true;
-    if ((hv === "//=" || hv === "%%=") && m & PLAN)
+    if ((hv === "//=" || hv === "%%=" || hv === ".{}" || hv === "?.{}") && m & PLAN)
       this.planSite(x, hv, m);
     if (isMatchWrite(x))
       this.matchWrite(x, m);
@@ -12188,7 +12234,14 @@ class Analysis {
       this.hs.chains.push(left[3]);
   }
   planSite(x, h, m) {
-    if (!(m & PLAN) || this.quiet || x.length !== 4)
+    if (!(m & PLAN) || this.quiet)
+      return;
+    if (h === ".{}" || h === "?.{}") {
+      if (x.length >= 4 && !rereadsPickSource(x[2]))
+        this.ps.planSites.push({ node: x, pick: true });
+      return;
+    }
+    if (x.length !== 4)
       return;
     const synth = h === "//=" || h === "%%=";
     const target = x[2];
@@ -12201,6 +12254,13 @@ class Analysis {
   }
   generic(x, hv, m, cs, rs) {
     this.noteNode(x, hv, m);
+    if (hv === "%%" || hv === "%%=" || isMembership(x) || isRange(x) && !this.held.has(x))
+      this.trig.intrinsic = true;
+    if (slicesRange(x))
+      this.held.add(x[3]);
+    if (hv === "switch")
+      for (const range of testedRanges(x))
+        this.held.add(range);
     if (rs !== null && (hv === "++" || hv === "--") && x.length === 3) {
       const w = wordOf(x[2]);
       if (w !== undefined && !(rs.heads?.has(w) ?? false) && !(rs.fieldDepth > 0))
@@ -12959,7 +13019,7 @@ class Analysis {
       const k = pair[2];
       const keyOk = wordOf(k) !== undefined || isNode(k) && k[0] === "dynamicKey";
       if (keyOk && isNode(pair[3]) && pair[3][0] === "comprehension" && pair[3][3][1].over === "of")
-        this.trig.objectComprehension = true;
+        this.trig.intrinsic = true;
     }
     const rn = m & RN;
     const c = childMode(m, "object");
@@ -13021,6 +13081,8 @@ class Analysis {
       this.extra = { names: bound, next: extra };
     const outerSource = this.loopSource;
     this.loopSource = this.env;
+    if (countsRange(x))
+      this.held.add(x[3]);
     this.visit(x[3], c, cs, rs);
     if (!isNone(x[4]))
       this.visit(x[4], c, cs, rs);
@@ -13066,8 +13128,10 @@ class Analysis {
     this.visitVars(clause[2], atRn(cc & ~(HOIST | PLAN), RN_PAT) | (m & (HOIST | HMATCH) ? HMATCH : 0), cs);
     const outerSource = this.loopSource;
     this.loopSource = this.env;
-    this.visit(clause[3], cc, cs, rs);
     const over = clause[1].over;
+    if (countsRange(clause))
+      this.held.add(clause[3]);
+    this.visit(clause[3], cc, cs, rs);
     if (over === "in") {
       if (!isNone(clause[4]))
         this.visit(clause[4], cc & ~PLAN, cs, null);
@@ -13379,6 +13443,8 @@ class Analysis {
   renderChild(x, sink) {
     this.renderPos.delete(x);
     const hv = headOf2(x);
+    if (hv === "for-in" && isRange(x[3]))
+      this.trig.intrinsic = true;
     const branch = () => renderSink(new Set, sink.loops, sink);
     if (RENDER_BINDING_HEADS.has(hv) && x.length === 4 && isIdentifierName(wordOf(x[2]))) {
       if (hv === "=")
@@ -13931,6 +13997,10 @@ class Analysis {
       return EMPTY_ARRAY;
     const plans = [];
     for (const site of s.planSites) {
+      if (site.pick) {
+        plans.push({ node: site.node, recv: true, obj: false, key: false });
+        continue;
+      }
       const safe = (x) => {
         const w = wordOf(x);
         if (w === undefined)
@@ -15909,7 +15979,7 @@ function freshCtrl(cx, fn) {
 function runtimeName(cx, name) {
   const alias = cx.runtimeAliases.get(name);
   if (alias === undefined) {
-    throw new Error(`emitter invariant: generated runtime name '${name}' is not registered`);
+    throw new Error(`emitter invariant: generated runtime name '${name}' is not registered, or analysis did not deliver its runtime`);
   }
   return alias;
 }
@@ -16180,7 +16250,11 @@ function emitFunc(cx, node) {
       mark(cx, node, "kind", () => cx.b.emit("=>"));
       cx.b.emit(" ");
       const gap = params.some((p) => isNode(p) && p[0] === "expansion");
-      const inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
+      let inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
+      if (inline && laysOutTail(stmts[0])) {
+        rejectEscapes(cx, stmts[0]);
+        inline = false;
+      }
       if (inline) {
         mark(cx, node, "body", () => {
           const wrap = needsGrouping(stmts[0], "operand") || isObjectShape(stmts[0]);
@@ -16291,7 +16365,7 @@ function implicitReturnCore(cx, stmt, ind, effect, into) {
     if (h === "if" && stmt.length === 5) {
       if (effect && effectBranchWrites(cx, stmt)) {
         mark(cx, stmt, "$self", () => returnifyIf(cx, stmt, ind, true));
-      } else if (ifIsSimple(stmt)) {
+      } else if (inPlaceValue(stmt) === null) {
         if (into === null)
           cx.b.emit("return (");
         else
@@ -16299,6 +16373,8 @@ function implicitReturnCore(cx, stmt, ind, effect, into) {
         mark(cx, stmt, "$self", () => ifTernary(cx, stmt));
         cx.b.emit(into === null ? ");" : ";");
       } else {
+        if (ifIsSimple(stmt))
+          rejectEscapes(cx, stmt);
         mark(cx, stmt, "$self", () => returnifyIf(cx, stmt, ind, false, into));
       }
       return;
@@ -16993,14 +17069,12 @@ function negativeLiteralKey(key) {
 }
 function range(cx, node) {
   const [dots, , from, to] = node;
-  const helper = dots === ".." ? "((s, e) => Array.from({length: Math.abs(e - s) + 1}, (_, i) => s + (i * (s <= e ? 1 : -1))))" : "((s, e) => Array.from({length: Math.max(0, Math.abs(e - s))}, (_, i) => s + (i * (s <= e ? 1 : -1))))";
   mark(cx, node, "$self", () => {
-    cx.b.emit(helper);
-    cx.b.emit("(");
+    cx.b.emit(`${runtimeName(cx, "__range")}(`);
     mark(cx, node, "from", () => expr(cx, from));
     cx.b.emit(", ");
     mark(cx, node, "to", () => expr(cx, to));
-    cx.b.emit(")");
+    cx.b.emit(dots === ".." ? ")" : ", true)");
   });
 }
 function strTemplate(cx, node) {
@@ -17112,8 +17186,6 @@ function mapLiteral(cx, node) {
 // src/emit/operators.js
 var jsOp = (op) => JS_OP[op] ?? op;
 var extendsSpine = (x) => isBinary(x) && x[0] !== "&&" && x[0] !== "||" && !isChainLink(x) && !isStrRepeat(x);
-var MODULO = "((n, d) => { n = +n; d = +d; return (n % d + d) % d; })";
-var MEMBER_IN = "((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : k in c)";
 function ownKeyText(text, decoded) {
   return decoded === "__proto__" ? '["__proto__"]' : text;
 }
@@ -17153,8 +17225,7 @@ function binary(cx, node) {
   }
   const inner = spine[spine.length - 1];
   const l = inner[2];
-  const bareUnaryLeft = isNode(l) && (l[0] === "!" || l[0] === "typeof" || l[0] === "await" || isAwaitedCall(l));
-  if (inner[0] === "**" && bareUnaryLeft) {
+  if (inner[0] === "**" && jsTier(l) === "unary" && emitsBareUnary(l)) {
     cx.b.emit("(");
     operand(cx, inner, "left", l);
     cx.b.emit(")");
@@ -17318,41 +17389,19 @@ function relation(cx, node) {
   const negated = rawOp[0] === "!";
   const op = negated ? rawOp.slice(1) : rawOp;
   mark(cx, node, "$self", () => {
-    if (negated)
-      cx.b.emit("!(");
-    if (op === "instanceof" || op === "of" || op === "in" && isObjectShape(b)) {
-      operand(cx, node, "left", a);
-      cx.b.emit(op === "instanceof" ? " instanceof " : " in ");
-      operand(cx, node, "right", b);
-    } else if (isStruct(b)) {
-      cx.face.tsMembershipHelper(cx);
+    if (isMembership(node)) {
+      cx.b.emit(`${negated ? "!" : ""}${runtimeName(cx, "__in")}(`);
       mark(cx, node, "left", () => expr(cx, a));
       cx.b.emit(", ");
       mark(cx, node, "right", () => expr(cx, b));
       cx.b.emit(")");
-    } else {
-      cx.b.emit("Array.isArray(");
-      expr(cx, b);
-      cx.b.emit(") || typeof ");
-      expr(cx, b);
-      cx.b.emit(" === 'string' ? ");
-      expr(cx, b);
-      cx.b.emit(".includes(");
-      mark(cx, node, "left", () => expr(cx, a));
-      cx.b.emit(") : (");
-      const wrap = needsGrouping(a, "operand");
-      const left = () => {
-        if (wrap)
-          cx.b.emit("(");
-        expr(cx, a);
-        if (wrap)
-          cx.b.emit(")");
-      };
-      cx.face.tsMemberKey(cx, () => expr(cx, b), left);
-      cx.b.emit(" in ");
-      mark(cx, node, "right", () => expr(cx, b));
-      cx.b.emit(")");
+      return;
     }
+    if (negated)
+      cx.b.emit("!(");
+    operand(cx, node, "left", a);
+    cx.b.emit(op === "instanceof" ? " instanceof " : " in ");
+    operand(cx, node, "right", b);
     if (negated)
       cx.b.emit(")");
   });
@@ -17433,7 +17482,7 @@ function matchOp(cx, node) {
 }
 function modulo(cx, node) {
   mark(cx, node, "$self", () => {
-    cx.b.emit(MODULO + "(");
+    cx.b.emit(`${runtimeName(cx, "__mod")}(`);
     mark(cx, node, "left", () => expr(cx, node[2]));
     cx.b.emit(", ");
     mark(cx, node, "right", () => expr(cx, node[3]));
@@ -17473,7 +17522,7 @@ function synthRespell(cx, node, target) {
   mark(cx, node, "operator", () => cx.b.emit("="));
   cx.b.emit(" ");
   mark(cx, node, "operator", () => {
-    cx.b.emit(floor ? "Math.floor(" : MODULO + "(");
+    cx.b.emit(floor ? "Math.floor(" : `${runtimeName(cx, "__mod")}(`);
     target();
     cx.b.emit(floor ? " / " : ", ");
     operand(cx, node, "value", node[3]);
@@ -17726,18 +17775,17 @@ function pick(cx, node, bare = false) {
     throw positionedError(cx, node, "emitter: a pick expression is not an assignment target — it lowers to a fresh object literal (`({…}) = value` would be invalid JS)");
   }
   const optional = form === "?.{}";
-  const word = wordOf(source);
-  const simple = word !== undefined && (word === "this" || isIdentifierName(word));
+  const simple = rereadsPickSource(source);
   if (!simple) {
     for (const item of items) {
       const def = item[4];
       if (isNone(def))
         continue;
       if (containsAwait(cx, def)) {
-        throw positionedError(cx, item, "emitter: a pick default cannot await when the source needs single evaluation — the lowering's '(_) =>' arrow is not async; bind the source first", node);
+        throw positionedError(cx, item, "emitter: a pick default cannot await when the source needs single evaluation — bind the source first", node);
       }
       if (containsYield(cx, def)) {
-        throw positionedError(cx, item, "emitter: a pick default cannot yield when the source needs single evaluation — yield cannot cross the lowering's '(_) =>' arrow; bind the source first", node);
+        throw positionedError(cx, item, "emitter: a pick default cannot yield when the source needs single evaluation — bind the source first", node);
       }
     }
   }
@@ -17764,29 +17812,40 @@ function pick(cx, node, bare = false) {
     });
   });
   mark(cx, node, "$self", () => {
-    if (simple) {
-      if (optional) {
-        if (!bare)
-          cx.b.emit("(");
-        mark(cx, node, "source", () => expr(cx, source));
-        cx.b.emit(" == null ? undefined : {");
-      } else
-        cx.b.emit(bare ? "{" : "({");
-      body(() => mark(cx, node, "source", () => expr(cx, source)));
-      cx.b.emit(bare ? "}" : "})");
-      return;
-    }
-    liveScope(cx, () => {
-      if (inScope(cx, "_"))
-        liveReserve(cx, "_");
-      const p = liveTemp(cx, "_");
-      cx.b.emit(optional ? `((${p}) => ${p} == null ? undefined : ({` : `((${p}) => ({`);
-      body(() => cx.b.emit(p));
-    });
-    cx.b.emit("}))(");
-    withExpression(cx, () => grouped(cx, node, "source", source, needsGrouping(source, "operand")));
-    cx.b.emit(")");
+    if (!simple)
+      return capturedPick(cx, node, optional, body);
+    if (optional) {
+      if (!bare)
+        cx.b.emit("(");
+      mark(cx, node, "source", () => expr(cx, source));
+      cx.b.emit(" == null ? undefined : {");
+    } else
+      cx.b.emit(bare ? "{" : "({");
+    body(() => mark(cx, node, "source", () => expr(cx, source)));
+    cx.b.emit(bare ? "}" : "})");
   });
+}
+function capturedPick(cx, node, optional, body) {
+  const source = node[2];
+  const temp = refPlan(cx, node).recv;
+  if (temp !== null) {
+    cx.b.emit(`(${temp} = `);
+    mark(cx, node, "source", () => withExpression(cx, () => expr(cx, source)));
+    cx.b.emit(optional ? `, ${temp} == null ? undefined : {` : ", {");
+    body(() => cx.b.emit(temp));
+    cx.b.emit("})");
+    return;
+  }
+  liveScope(cx, () => {
+    if (inScope(cx, "_"))
+      liveReserve(cx, "_");
+    const p = liveTemp(cx, "_");
+    cx.b.emit(optional ? `((${p}) => ${p} == null ? undefined : ({` : `((${p}) => ({`);
+    body(() => cx.b.emit(p));
+  });
+  cx.b.emit("}))(");
+  withExpression(cx, () => grouped(cx, node, "source", source, needsGrouping(source, "operand")));
+  cx.b.emit(")");
 }
 function callArg(cx, arg) {
   if (cx.face.tsCheckedArg(cx, arg))
@@ -17797,7 +17856,7 @@ function callArg(cx, arg) {
 }
 function indexTail(cx, node, opt, isWrite) {
   const key = node[3];
-  if (!opt && isRange(key)) {
+  if (!opt && slicesRange(node)) {
     mark(cx, node, "key", () => slice(cx, key));
   } else if (negativeLiteralKey(key)) {
     if (isWrite) {
@@ -18022,10 +18081,21 @@ function returnifyIf(cx, node, ind, effect = false, into = null) {
   }
 }
 function rejectEscapes(cx, node) {
-  if (isComprehensionNode(node))
-    checkChainedClauses(cx, node);
-  rejectYield(cx, node);
-  rejectCapturedCtrl(cx, node);
+  if (cx.valueChecked.has(node))
+    return;
+  if (isIf(node) && ifIsSimple(node)) {
+    for (const branch of ifBranches(node)) {
+      const arm = branchStmts(branch)[0];
+      if (inPlaceValue(arm) !== null)
+        rejectEscapes(cx, arm);
+    }
+  } else {
+    if (isComprehensionNode(node))
+      checkChainedClauses(cx, node);
+    rejectYield(cx, node);
+    rejectCapturedCtrl(cx, node);
+  }
+  cx.valueChecked.add(node);
 }
 function rejectYield(cx, node) {
   if (containsYield(cx, node)) {
@@ -18222,27 +18292,32 @@ function accumulateBody(cx, body, ind, into) {
   });
 }
 function accumulateTail(cx, stmt, ind, into) {
-  if (isLoopNode(stmt)) {
-    if (containsReturn(cx, stmt))
+  const kind = inPlaceValue(stmt);
+  if (kind === "collect") {
+    if (isLoopNode(stmt) ? containsReturn(cx, stmt) : containsCtrl(cx, stmt))
       return false;
-    cx.b.emit(`${into}.push(`);
-    expr(cx, stmt);
-    cx.b.emit(");");
+    rejectEscapes(cx, stmt);
+    collectInto(cx, stmt, ind, (acc) => cx.b.emit(`${into}.push(${acc});`));
     return true;
   }
-  if (!statementOnly(stmt) && !containsCtrl(cx, stmt)) {
+  const ctrl = containsCtrl(cx, stmt);
+  if (kind === null && !(ctrl && isIf(stmt))) {
+    if (statementOnly(stmt) || ctrl)
+      return false;
     cx.b.emit(`${into}.push(`);
     emitOperand(cx, stmt);
     cx.b.emit(");");
-  } else if (isIf(stmt)) {
+    return true;
+  }
+  if (!ctrl)
+    rejectEscapes(cx, stmt);
+  if (isIf(stmt)) {
     mark(cx, stmt, "$self", () => accumulateIf(cx, stmt, ind, into));
-  } else if (isNode(stmt) && stmt[0] === "switch" && stmt.length === 5) {
+  } else if (stmt[0] === "switch") {
     switchStatement(cx, stmt, ind, into);
-  } else if (isNode(stmt) && stmt[0] === "try") {
-    if (isNone(stmt[4])) {
-      tryStatement(cx, stmt, ind, into);
-      return true;
-    }
+  } else if (isNone(stmt[4])) {
+    tryStatement(cx, stmt, ind, into);
+  } else {
     const pad = "  ".repeat(ind);
     const tmp = loopTempName(cx, "_try");
     cx.temps.used.add(tmp);
@@ -18251,8 +18326,6 @@ ${pad}`);
     tryStatement(cx, stmt, ind, tmp);
     cx.b.emit(`
 ${pad}${into}.push(...${tmp});`);
-  } else {
-    return false;
   }
   return true;
 }
@@ -18350,14 +18423,6 @@ function collectLoop(cx, node, ind, acc) {
     }
     cx.b.emit(`${pad}}`);
   });
-}
-function inPlaceValue(x) {
-  if (isLoopNode(x) || isComprehensionNode(x))
-    return "collect";
-  if (isIf(x))
-    return ifIsSimple(x) ? null : "arms";
-  const arms = isNode(x) && (x[0] === "try" || x[0] === "switch" && x.length === 5);
-  return arms ? "arms" : null;
 }
 function returnInPlace(cx, node, ind) {
   const value = node[2];
@@ -18485,7 +18550,7 @@ function checkLoopSource(cx, loop, names) {
     return;
   const [, { over, own }, vars, source] = loop;
   const namesOf = (v) => patternNames(cx, v);
-  const ranged = over === "in" && isRange(source);
+  const ranged = countsRange(loop);
   const step = over === "in" && !isNone(loop[4]) ? loop[4] : null;
   let header, body = [];
   if (over === "of") {
@@ -18750,10 +18815,10 @@ function asHeader(cx, node, clause) {
 function inHeader(cx, node, clause) {
   const [, , vars, iter] = clause;
   const step = isNone(clause[4]) ? null : clause[4];
-  if (isStruct(vars[0]) && (isRange(iter) || step !== null)) {
+  if (isStruct(vars[0]) && (countsRange(clause) || step !== null)) {
     throw positionedError(cx, node, "emitter: pattern loop variables with ranges or BY steps are not supported yet");
   }
-  if (isRange(iter)) {
+  if (countsRange(clause)) {
     rangedHeader(cx, node, (v) => markLoopVar(cx, node, v), vars, iter, step);
     return [];
   }
@@ -19907,11 +19972,11 @@ function wordReading(cx, word, leaf) {
     return "member";
   if (isComponentName(word))
     return "component";
+  if (valueBound(cx, word))
+    return "value";
   if (word === "slot")
     return "slot";
-  if (isHtmlTag(base))
-    return "tag";
-  return valueBound(cx, word) ? "value" : "unbound";
+  return isHtmlTag(base) ? "tag" : "unbound";
 }
 function valueBound(cx, name) {
   return lexicallyBound(cx, name) && importSpecOf(cx, name)?.typeOnly !== true;
@@ -19922,6 +19987,8 @@ function renderWord(cx, leaf, word, reading) {
     case "nothing":
       return null;
     case "literal":
+      if (word === "this")
+        throw wordError(cx, leaf, "emitter: `this` is the component, not text — render a member with `= @name`");
       return renderStaticText(cx, null, () => /^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf));
     case "local":
     case "loop":
@@ -19946,7 +20013,9 @@ function renderWord(cx, leaf, word, reading) {
   throw new Error(`emitter: no render word reads as '${reading}'`);
 }
 function unboundWordError(cx, leaf, word) {
-  const message = `emitter: '${word}' names no element the render DSL builds, no component and no value in scope — ` + `write \`"${word}"\` for the text, or \`= ${word}\` to read a global`;
+  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows exactly ` + `the elements TypeScript's DOM types know; write \`"${word}"\` for the text, or \`= ${word}\` to read a global`);
+}
+function wordError(cx, leaf, message) {
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
   const span = id === null ? null : cx.stores.selfSpan(id);
   return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
@@ -21068,9 +21137,6 @@ function renderChildComponent(cx, node, name, args) {
     }
     addChildProp(cx, props, updaters, pair, key, cleanKey, value);
   };
-  const rejectTagWord = (owner, word) => {
-    throw positionedError(cx, owner, `emitter: bare '${word}' under a child component is ambiguous — it names an HTML element AND a ` + `value in scope, and the value would win silently; render the value with \`= ${word}\`, ` + "or give the element content or attributes", cx.rstate.node);
-  };
   const addBareWord = (leaf, word) => {
     declareKey(word, null);
     props.push({ pair: null, key: word, span: cx.face.tsMappedLeafSpan(cx, leaf, word), fn: () => cx.b.emit("true") });
@@ -21105,8 +21171,6 @@ function renderChildComponent(cx, node, name, args) {
     const reading = word === undefined ? null : wordReading(cx, word);
     if (reading === "nothing")
       return;
-    if ((reading === "tag" || reading === "slot") && valueBound(cx, word))
-      rejectTagWord(markNode ?? cx.rstate.node, word);
     if (reading === "slot") {
       forwardSlot = true;
       domItems.push(arg);
@@ -24037,12 +24101,6 @@ class JsFace {
   tsCastBoundMethod(cx, self, name, fn) {
     fn();
   }
-  tsMembershipHelper(cx) {
-    cx.b.emit(MEMBER_IN + "(");
-  }
-  tsMemberKey(cx, container, key) {
-    key();
-  }
   tsIndexedReader(cx) {
     return null;
   }
@@ -24502,6 +24560,7 @@ class Context {
     this.loopVars = [];
     this.loopVarDecls = [];
     this.injected = new Map;
+    this.valueChecked = new WeakSet;
     this.schemaBodyBound = null;
     this.schemaBodyDeep = null;
     this.tsDirectiveMap = new Map;
@@ -24974,10 +25033,8 @@ var STATEMENT_FORMS = {
       return false;
     cx.ind = ind;
     if (node === cx.lastProgramStmt) {
-      if (cx.options.repl)
-        cx.b.emit(`const ${replSlot(cx)} = `);
-      collectValue(cx, node, ind);
-      cx.b.emit(";");
+      rejectEscapes(cx, node);
+      collectInto(cx, node, ind, (acc) => cx.b.emit(cx.options.repl ? `const ${replSlot(cx)} = ${acc};` : `${acc};`));
     } else {
       const inFuncBody = cx.funcBodyStmt;
       plainLoopComprehension(cx, node, ind);
@@ -25201,6 +25258,8 @@ function jsTier(x) {
     return "binary";
   if (isStrRepeat(x))
     return "primary";
+  if (isMembership(x))
+    return x[0] === "in" ? "primary" : "unary";
   if (isBinary(x) || isRelation(x))
     return "binary";
   if (isUnary(x))
@@ -25218,9 +25277,8 @@ function jsTier(x) {
 function needsGrouping(child, context, stores) {
   const tier = jsTier(child);
   if (context === "operand" || context === "return") {
-    if (tier === "unary") {
-      return !(child[0] === "!" || child[0] === "typeof" || child[0] === "await" || isAwaitedCall(child));
-    }
+    if (tier === "unary")
+      return !emitsBareUnary(child);
     if (tier === "yield")
       return context === "operand";
     return tier === "binary" || tier === "ternary" || tier === "assign" || tier === "function";
@@ -25231,6 +25289,7 @@ function needsGrouping(child, context, stores) {
     return true;
   return tier === "object" || isUpdate(child) || tier === "function" && child[0] === "->" || isNode(child) && (child[0] === "class" || child[0] === "component") || isTernary(child) && !ternaryHoists(child, stores) || tier === "unary" && child[0] === "delete";
 }
+var emitsBareUnary = (x) => x[0] === "!" || x[0] === "!in" || x[0] === "typeof" || x[0] === "await" || isAwaitedCall(x);
 function isStrRepeat(x) {
   if (!isNode(x) || x[0] !== "*" || x.length !== 4)
     return false;
@@ -25681,6 +25740,8 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   const { bindings, bindingNames, runtimes } = facts;
   const aliasUsed = new Set(bindingNames);
   for (const rt of RUNTIME_TABLE) {
+    if (!runtimes.has(rt.key))
+      continue;
     for (const name of rt.generatedNames ?? []) {
       cx.runtimeAliases.set(name, mintName(name, aliasUsed));
     }
@@ -25721,7 +25782,7 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   const globalDecls = cx.face.tsTail(cx, tree);
   const partNames = cx.exportedObjects.filter(([, values]) => values.every((value) => cx.componentNames.includes(value))).map(([name]) => name);
   const pinnables = pinnableRecords(cx);
-  return { code: builder.code, mappings: builder.rows, runtimeImports: cx.runtimeImports, vocabulary: cx.vocabulary, silences: cx.silences, memberDecls: cx.face.memberDecls, narrowedDecls: cx.face.narrowedDecls, importedRefs: cx.face.importedRefs, runtimeRefs: cx.face.runtimeRefs, stores, runtimes, bindings, bindingNames, replResultName: cx.replResultName, replImportResolver: cx.replImportResolver, tsRegions: builder.tsRegions, echoSpans: builder.echoSpans, globalDecls, pinnables, mutables: cx.face.mutables, classDecls: cx.face.classDecls, pinSpans: cx.face.pinSpans, loopVars: cx.loopVars, readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span), attrNames: cx.face.attrNames, routeWraps: cx.face.routeWrapSpans, sourceKeys: cx.face.sourceKeySpans, stashMembers: cx.face.stashMemberSpans, stashKeys: cx.face.stashKeys, memberInits: cx.face.memberInitSites, imports: cx.importSpans, intrinsics: cx.face.intrinsics, indexedLoops: cx.face.indexedLoops, componentUses: cx.face.componentUses, componentProps: cx.face.componentProps, namespaceExports: cx.namespaceExports, componentNames: cx.componentNames, partNames, renderPairs: cx.face.renderPairs, kinds: cx.face.kinds };
+  return { code: builder.code, mappings: builder.rows, runtimeImports: cx.runtimeImports, vocabulary: cx.vocabulary, silences: cx.silences, memberDecls: cx.face.memberDecls, narrowedDecls: cx.face.narrowedDecls, importedRefs: cx.face.importedRefs, runtimeRefs: cx.face.runtimeRefs, stores, runtimes, runtimeAliases: [...cx.runtimeAliases].filter(([name, local]) => name !== local).map(([name, local]) => ({ name, local })), bindings, bindingNames, replResultName: cx.replResultName, replImportResolver: cx.replImportResolver, tsRegions: builder.tsRegions, echoSpans: builder.echoSpans, globalDecls, pinnables, mutables: cx.face.mutables, classDecls: cx.face.classDecls, pinSpans: cx.face.pinSpans, loopVars: cx.loopVars, readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span), attrNames: cx.face.attrNames, routeWraps: cx.face.routeWrapSpans, sourceKeys: cx.face.sourceKeySpans, stashMembers: cx.face.stashMemberSpans, stashKeys: cx.face.stashKeys, memberInits: cx.face.memberInitSites, imports: cx.importSpans, intrinsics: cx.face.intrinsics, indexedLoops: cx.face.indexedLoops, componentUses: cx.face.componentUses, componentProps: cx.face.componentProps, namespaceExports: cx.namespaceExports, componentNames: cx.componentNames, partNames, renderPairs: cx.face.renderPairs, kinds: cx.face.kinds };
 }
 var importUnits = (active) => active.map((rt) => ({ runtimes: [rt], names: rt.names, imp: decodeURIComponent(rt.url.pathname) }));
 function inlineUnits(active) {
@@ -26010,6 +26071,7 @@ function emitSource(parsed, { path = "<anonymous>", mappings = true, runtimeDeli
     memberDecls: emitted.memberDecls ?? [],
     narrowedDecls: emitted.narrowedDecls ?? [],
     runtimes: emitted.runtimes,
+    runtimeAliases: emitted.runtimeAliases,
     bindings: emitted.bindings,
     bindingNames: emitted.bindingNames,
     replResultName: emitted.replResultName,
@@ -26062,6 +26124,7 @@ var {
   getOwnPropertyNames: __getOwnPropertyNamesIntrinsic,
   getOwnPropertySymbols: __getOwnPropertySymbolsIntrinsic
 } = {}.constructor;
+var { from: __arrayFromIntrinsic, isArray: __isArrayIntrinsic } = [].constructor;
 var __toPropertyKey = (value) => {
   const holder = { [value]: 0 };
   const names = __getOwnPropertyNamesIntrinsic(holder);
@@ -26073,6 +26136,18 @@ var __defineOwnDataProperty = (target, key, value) => __definePropertyIntrinsic(
   configurable: true,
   writable: true
 });
+var __in = (key, container) => __isArrayIntrinsic(container) || typeof container === "string" ? container.includes(key) : (key in container);
+var __mod = (n, d) => {
+  n = +n;
+  d = +d;
+  return (n % d + d) % d;
+};
+var __range = (from, to, exclusive) => {
+  const d = +(to - from);
+  const span = d < 0 ? -d : d;
+  const length = exclusive ? span > 0 ? span : 0 : span + 1;
+  return __arrayFromIntrinsic({ length }, (_, i) => from + i * (from <= to ? 1 : -1));
+};
 
 // src/runtime/stdlib.js
 var abort = (msg) => {
@@ -31006,13 +31081,11 @@ function createComponents() {
   let notify = function(event, path) {
     const _result = [];
     for (let watcher of Array.from(watchers)) {
-      _result.push((() => {
-        try {
-          return watcher(event, path);
-        } catch (error) {
-          return console.error("[Rip] component watcher error:", error);
-        }
-      })());
+      try {
+        _result.push(watcher(event, path));
+      } catch (error) {
+        _result.push(console.error("[Rip] component watcher error:", error));
+      }
     }
     return _result;
   };
@@ -32771,7 +32844,7 @@ function createRenderer(opts) {
   mount = async function(info, componentRegistry = components) {
     let file;
     let mine = ++generation;
-    if (Array.isArray(router) || typeof router === "string" ? router.includes("navigating") : ("navigating" in router))
+    if (__in("navigating", router))
       router.navigating = true;
     try {
       return await performMount(info, mine, componentRegistry);
@@ -32792,7 +32865,7 @@ function createRenderer(opts) {
         showFatalCard(failure);
       throw failure;
     } finally {
-      if (mine === generation && (Array.isArray(router) || typeof router === "string" ? router.includes("navigating") : ("navigating" in router)))
+      if (mine === generation && __in("navigating", router))
         router.navigating = false;
     }
   };
@@ -32820,7 +32893,7 @@ function createRenderer(opts) {
       generation++;
       disposeRoute?.();
       disposeRoute = null;
-      if (Array.isArray(router) || typeof router === "string" ? router.includes("navigating") : ("navigating" in router))
+      if (__in("navigating", router))
         router.navigating = false;
       try {
         unmount();
@@ -34462,7 +34535,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "fe81f70d861bf088";
+var compilerBuild = () => "b0408d51f8814d52";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
@@ -34760,9 +34833,10 @@ async function processRipScripts(host = null) {
 return (async () => {
 ${compiled.code}
 })();`;
+    const aliases = compiled.runtimeAliases;
     let fn = null;
     try {
-      fn = h.prepare(program, scopeNames);
+      fn = h.prepare(program, [...scopeNames, ...aliases.map(({ local }) => local)]);
     } catch (error) {
       const csp = new Error("rip: script evaluation is blocked by Content Security Policy — running Rip from script tags requires 'unsafe-eval' " + "(script-src). Serve precompiled JavaScript or relax the policy for this page.");
       csp.cause = error;
@@ -34770,7 +34844,7 @@ ${compiled.code}
     }
     if (fn) {
       try {
-        await fn(...scopeValues);
+        await fn(...scopeValues, ...aliases.map(({ name }) => runtimes[name]));
         executed = true;
       } catch (error) {
         report("<runtime>", error);
