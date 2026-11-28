@@ -301,10 +301,18 @@ export class FaceHooks {
   // A node leaf's source span for `text`, or null.
   tsLeafSpan() { return null; }
 
-  // A rewritten read's name, emitted ahead of the `.value` (or after the
-  // `this.`) its lowering adds; returns the leaf's source span, or null.
-  // The JS face re-marks the innermost open mark when its source span is
-  // exactly this identifier: an EXACT row nested in the read's cover.
+  // The name a rewritten read spells, ahead of the `.value` (or after the
+  // `this.`) the lowering adds. When the innermost open mark's SOURCE
+  // SPAN is exactly this identifier (the operand/value/target role of
+  // the read site), the bare identifier re-marks that same (nodeId,
+  // role) — an EXACT row on the read site nested inside the role's
+  // cover row over the whole lowered read (one-to-many; serialization
+  // prefers the exact row, so a breakpoint on the read lands on the
+  // identifier). Any other enclosing span (a spread args role, a
+  // lowered construct's $self) gains no inner row — re-marking it
+  // around the identifier would serialize a name row whose source text
+  // is not the identifier. The face maps the name to its leaf instead
+  // and returns the leaf's source span; the JS face returns null.
   tsReadName(name) {
     const m = this.b.currentMark;
     const src = this.b.source;

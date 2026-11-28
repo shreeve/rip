@@ -392,19 +392,6 @@ export class ReactiveMethods {
     try { return fn(); } finally { this.thisBoundaries.pop(); }
   }
 
-  // The name a rewritten read spells, ahead of the `.value` (or after the
-  // `this.`) the lowering adds. When the innermost open mark's SOURCE
-  // SPAN is exactly this identifier (the operand/value/target role of
-  // the read site), the bare identifier re-marks that same (nodeId,
-  // role) — an EXACT row on the read site nested inside the role's
-  // cover row over the whole lowered read (one-to-many; serialization
-  // prefers the exact row, so a breakpoint on the read lands on the
-  // identifier). Any other enclosing span (a spread args role, a
-  // lowered construct's $self) gains no inner row — re-marking it
-  // around the identifier would serialize a name row whose source text
-  // is not the identifier. The face maps the name to its leaf instead
-  // and returns the leaf's source span (null in JS mode): tsReadName.
-
   // An unwrapped reactive read: `count` → `count.value`.
   reactiveRead(name, leaf = null) {
     this.tsReadName(name, leaf);
@@ -420,8 +407,6 @@ export class ReactiveMethods {
     return kind === 'method' && callee !== name && !this.inTarget;
   }
 
-  // The TS face reads the bound function back as the method's own type
-  // (tsCastBoundMethod).
   emitBoundMethod(name, leaf = null) {
     const self = this.renderSelf ?? 'this';
     this.tsCastBoundMethod(self, name, () => {
@@ -518,8 +503,6 @@ export class ReactiveMethods {
       this.b.emit(' ');
       this.mark(node, 'operator', () => this.b.emit('='));
       this.b.emit(' ');
-      // The TS face pins the cell's type argument to its annotation
-      // (tsEnforceType).
       if (head === 'state') {
         this.b.emit(this.runtimeName('__state'));
         this.tsEnforceType(node);

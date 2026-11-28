@@ -1729,8 +1729,6 @@ export class RenderMethods {
     // parent through a callback prop. The listener param mints against
     // the handler's reads.
     for (const { pair, event, value } of eventBindings) {
-      // The face types the listener through the child's declared `__host`
-      // (tsChildListener).
       const listener = this.tsChildListener(pair, event, name, ref === null ? use : null);
       const ev = Emitter.eventParamName(value);
       this.renderLine(pair, () => {

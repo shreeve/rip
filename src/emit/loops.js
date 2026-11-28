@@ -529,7 +529,7 @@ export class LoopMethods {
   }
 
   // The emitter for one read of an indexing header's iterable (`for k,
-  // v in xs`, `for x in xs by n`); the TS face wraps it (tsIndexedReader).
+  // v in xs`, `for x in xs by n`).
   indexedReader(node, vars, iter) {
     return this.tsIndexedReader(node, vars, iter) ?? (() => this.expr(iter));
   }
