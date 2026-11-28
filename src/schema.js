@@ -81,7 +81,7 @@ export const SCHEMA_PRAGMA_KEYS = new Set(['defaultMaxString']);
 const LITERAL_WORDS = { __proto__: null, true: true, yes: true, false: false, no: false, null: null, undefined: undefined };
 
 import { isIdentifierName, identifierRunAt } from './ident.js';
-import { isPlainCall, leafValue } from './sexpr.js';
+import { isNone, isPlainCall, leafValue } from './sexpr.js';
 import { normalizeTypeText } from './ts/types.js';
 // The schema vocabulary and naming rules, shared verbatim with the two
 // runtimes that also need them (src/runtime/schema.js validates
@@ -135,7 +135,6 @@ export function schemaCodeSites(descriptor) {
 
 // ── reading the tree ─────────────────────────────────────────────────
 
-const isNone = (x) => Array.isArray(x) && x[0] === 'none' && x.length === 2;
 // A STRING token's text as its value. The scanner normalizes every plain
 // string to a double-quoted literal, whose raw control characters (a tab
 // typed inside the quotes) JSON would refuse.
@@ -165,17 +164,12 @@ const kindName = (x) => {
 // A tolerant parse keeps a schema's face through a half-typed member: a
 // callable line the reader rejects is recorded and dropped, as the
 // scanner drops a malformed member head.
-export function finishSchemas(result, source, path, tolerant = false) {
+export function finishSchemas(result, source, tolerant = false) {
   const { stores } = result;
   const bodies = stores.entryValues.filter((v) => v[0] === 'schema-body' && headOf(v[3]) === 'schema-dsl');
   if (bodies.length === 0) return;
   const fail = (message, at, end = at) => {
-    const { line, col } = source.lineColAt(at);
-    const err = new Error(`${path}:${line + 1}:${col + 1}: ${message}`);
-    err.reason = message;
-    err.start = at;
-    err.end = end;
-    throw err;
+    throw source.error(message, at, end);
   };
   const span = (node) => {
     const row = stores.nodes[stores.nodeIds.get(node) - 1];

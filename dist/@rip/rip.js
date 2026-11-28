@@ -215,6 +215,10 @@ class SourceFile {
     }
     return { line: hi, col: offset - starts[hi] };
   }
+  error(message, at, end = at) {
+    const { line, col } = this.lineColAt(at);
+    return Object.assign(new Error(`${this.path}:${line + 1}:${col + 1}: ${message}`), { reason: message, start: at, end });
+  }
   offsetAt(line, col) {
     if (line < 0)
       return 0;
@@ -2200,7 +2204,6 @@ function schemaCodeSites(descriptor) {
   }
   return out;
 }
-var isNone2 = (x) => Array.isArray(x) && x[0] === "none" && x.length === 2;
 var stringValue = (raw) => JSON.parse(raw.replace(/[\u0000-\u001f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
 var headOf = (x) => Array.isArray(x) ? x[0] : x;
 var isMark = (x, raw) => headOf(x) === "schema-mark" && x[2] === raw;
@@ -2228,18 +2231,13 @@ var kindName = (x) => {
       return String(headOf(x));
   }
 };
-function finishSchemas(result, source, path, tolerant = false) {
+function finishSchemas(result, source, tolerant = false) {
   const { stores } = result;
   const bodies = stores.entryValues.filter((v) => v[0] === "schema-body" && headOf(v[3]) === "schema-dsl");
   if (bodies.length === 0)
     return;
   const fail = (message, at, end = at) => {
-    const { line, col } = source.lineColAt(at);
-    const err = new Error(`${path}:${line + 1}:${col + 1}: ${message}`);
-    err.reason = message;
-    err.start = at;
-    err.end = end;
-    throw err;
+    throw source.error(message, at, end);
   };
   const span = (node) => {
     const row = stores.nodes[stores.nodeIds.get(node) - 1];
@@ -2262,10 +2260,10 @@ function readSchema(descriptor, dsl, ctx) {
     trees.set(tokens, code);
     return tokens;
   };
-  ctx.params = (node) => isNone2(node) ? [] : scan.params.get(at(node)) ?? [];
+  ctx.params = (node) => isNone(node) ? [] : scan.params.get(at(node)) ?? [];
   const [, , kindNode, adapter, ...lines] = dsl;
   let kind = KIND_DEFAULT;
-  const kindTok = isNone2(kindNode) ? null : kindNode;
+  const kindTok = isNone(kindNode) ? null : kindNode;
   if (kindTok) {
     const k = kindTok[2];
     if (!VALID_KINDS.has(k)) {
@@ -2273,7 +2271,7 @@ function readSchema(descriptor, dsl, ctx) {
     }
     kind = k;
   }
-  if (!isNone2(adapter)) {
+  if (!isNone(adapter)) {
     const [, , onLeaf, code] = adapter;
     if (kind !== "model") {
       fail(`'on:' (the per-schema adapter) applies to :model only — :${kind} never queries a database`, at(onLeaf));
@@ -2438,7 +2436,7 @@ function readFieldedLine(line, entries, ctx) {
       const [, attrs, sym, fn] = line;
       const [, , paramsNode, code] = fn;
       if (attrs.default === true) {
-        if (!isNone2(paramsNode))
+        if (!isNone(paramsNode))
           fail(`@defaultScope takes no parameters — write '@defaultScope -> @where(...)'`, start);
         const bodyTokens = ctx.island(code);
         if (!bodyTokens.length)
@@ -2458,7 +2456,7 @@ function readFieldedLine(line, entries, ctx) {
       const [, , nameLeaf, paramsNode, arrow, code] = line;
       const name = nameLeaf[2];
       const tag = arrow === "~>" ? "computed" : arrow === "!>" ? "derived" : ctx.kind === "model" && HOOK_NAMES.has(name) ? "hook" : "method";
-      if (!isNone2(paramsNode) && tag !== "method") {
+      if (!isNone(paramsNode) && tag !== "method") {
         fail(`'${name}': ${tag === "computed" ? "computed getters (~>)" : tag === "derived" ? "eager-derived fields (!>)" : "lifecycle hooks"} take no parameters — only methods do`, ctx.span(nameLeaf)[1]);
       }
       entries.push({ tag, name, paramTokens: ctx.params(paramsNode), bodyTokens: ctx.island(code), start });
@@ -2481,7 +2479,7 @@ function readField(line, entries, ctx) {
   const [, , nameLeaf, modsNode, typeNode, partsNode] = line;
   const name = nameLeaf[2];
   const start = at(line);
-  const modifiers = isNone2(modsNode) ? [] : [...modsNode];
+  const modifiers = isNone(modsNode) ? [] : [...modsNode];
   for (const [k, m] of modifiers.entries()) {
     if (modifiers.indexOf(m) !== k)
       fail(`field '${name}' repeats the '${m}' modifier`, start);
@@ -2495,7 +2493,7 @@ function readField(line, entries, ctx) {
   let typeSpan = null;
   let unionDefault;
   let unionDefaultSpan = null;
-  if (!isNone2(typeNode)) {
+  if (!isNone(typeNode)) {
     const [, , core, ...arrays] = typeNode;
     const typeStart = at(typeNode);
     if (headOf(core) === "name") {
@@ -2554,7 +2552,7 @@ function readField(line, entries, ctx) {
     if (array && literals) {
       fail(`array-of-literal-union is not supported — use 'string[]' for an array of strings`, typeStart);
     }
-    if (!isNone2(core)) {
+    if (!isNone(core)) {
       const word = headOf(core) === "schema-coerce" ? core[2] : core;
       typeSpan = [at(word), span(typeNode)[1]];
     }
@@ -2573,7 +2571,7 @@ function readField(line, entries, ctx) {
   let attrs = null;
   let uniqueAttr = false;
   let primaryAttr = false;
-  const parts = isNone2(partsNode) ? [] : partsNode;
+  const parts = isNone(partsNode) ? [] : partsNode;
   const real = parts.filter((p) => p !== ",");
   for (let i = 0;i < parts.length; i++) {
     const part = parts[i];
@@ -2584,7 +2582,7 @@ function readField(line, entries, ctx) {
     if (head === "schema-transform") {
       if (!comma) {
         const before = parts[i - 1];
-        if (before === undefined && !isNone2(typeNode) && !isNone2(typeNode[2])) {
+        if (before === undefined && !isNone(typeNode) && !isNone(typeNode[2])) {
           fail(`field '${name}' has a transform after the type; a comma is required before '->' — write '${name} ${typeName}, -> …'`, at(part));
         }
         if (before !== undefined && headOf(before) !== "schema-attr") {
@@ -2775,7 +2773,7 @@ function consumeEnsureTuples(parts, anchor, ctx) {
     if (headOf(msg) !== "string") {
       fail(`@ensure: each refinement's first element must be a string literal message`, at(msg));
     }
-    if (headOf(fn) !== "schema-fn" || isNone2(fn[2])) {
+    if (headOf(fn) !== "schema-fn" || isNone(fn[2])) {
       fail(`@ensure: expected '(args) -> body' after the message — predicates declare their parameter explicitly ('(u) -> …')`, at(fn));
     }
     const bodyTokens = ctx.island(fn[3]);
@@ -2811,11 +2809,11 @@ function readUnionLine(line, entries, ctx) {
     entries.push({ tag: "directive", name: "on", args: [{ field: args[0][2] }], start });
     return;
   }
-  if (line[0] === "schema-field" && isNone2(line[3]) && isNone2(line[4]) && isNone2(line[5])) {
+  if (line[0] === "schema-field" && isNone(line[3]) && isNone(line[4]) && isNone(line[5])) {
     entries.push({ tag: "union-member", name: line[2][2], start });
     return;
   }
-  const [first, second] = line[0] === "schema-field" ? ["IDENTIFIER", isNone2(line[3]) ? isNone2(line[4]) ? kindName(line[5].find((p) => p !== ",")) : "IDENTIFIER" : line[3][0] === "!" ? "DAMMIT" : "?"] : line[0] === "schema-callable" ? ["PROPERTY", ":"] : [":", "IDENTIFIER"];
+  const [first, second] = line[0] === "schema-field" ? ["IDENTIFIER", isNone(line[3]) ? isNone(line[4]) ? kindName(line[5].find((p) => p !== ",")) : "IDENTIFIER" : line[3][0] === "!" ? "DAMMIT" : "?"] : line[0] === "schema-callable" ? ["PROPERTY", ":"] : [":", "IDENTIFIER"];
   fail(`:union bodies accept only '@on :field' and bare constituent schema names (one per line) — got ${first} followed by ${second}`, start);
 }
 function readEnumLine(line, entries, ctx) {
@@ -2831,7 +2829,7 @@ function readEnumLine(line, entries, ctx) {
   const [, , sym, valueNode] = line;
   const name = sym[2];
   const what = `enum member ':${name}' value`;
-  const value = isNone2(valueNode) ? undefined : headOf(valueNode) === "name" && valueNode[2] === "undefined" ? undefined : literalOf(valueNode, what, ctx);
+  const value = isNone(valueNode) ? undefined : headOf(valueNode) === "name" && valueNode[2] === "undefined" ? undefined : literalOf(valueNode, what, ctx);
   entries.push({ tag: "enum-member", name, value, start });
 }
 function checkEnumMembers(entries, fail) {
@@ -2853,8 +2851,8 @@ function checkEnumMembers(entries, fail) {
 function readRange(node, fieldName, ctx) {
   const { fail, at } = ctx;
   const [, , minNode, maxNode] = node;
-  const min = isNone2(minNode) ? undefined : signedNumber(minNode, "a range endpoint", ctx);
-  const max = isNone2(maxNode) ? undefined : signedNumber(maxNode, "a range endpoint", ctx);
+  const min = isNone(minNode) ? undefined : signedNumber(minNode, "a range endpoint", ctx);
+  const max = isNone(maxNode) ? undefined : signedNumber(maxNode, "a range endpoint", ctx);
   if (min === undefined && max === undefined) {
     fail(`a bare '..' range constrains nothing on field '${fieldName}' — give an endpoint (1.., ..60, 1..60) or drop the range`, at(node));
   }
@@ -4428,35 +4426,740 @@ var syncCounterFlag = () => {
   return counter.on;
 };
 
-// src/render.js
-var OPENERS = new Set([
-  "(",
-  "[",
-  "{",
-  "CALL_START",
-  "INDEX_START",
-  "PARAM_START",
-  "PICK_START",
-  "OPTPICK_START",
+// src/implicit.js
+function applyInsertions(tokens, collect, mintId, opened) {
+  const insertions = collect(tokens, mintId, opened);
+  if (insertions.length === 0)
+    return tokens;
+  let read = tokens.length - 1;
+  let ins = insertions.length - 1;
+  tokens.length += insertions.length;
+  for (let write = tokens.length - 1;write >= 0; write--) {
+    if (counter.on)
+      counter.n++;
+    if (ins >= 0 && (read < 0 || insertions[ins].at > read)) {
+      tokens[write] = insertions[ins--].token;
+    } else {
+      tokens[write] = tokens[read--];
+    }
+  }
+  return tokens;
+}
+var BODY_THEN_HEADS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "WHEN", "CATCH", "FOR", "LOOP", "CLASS"]);
+function thenIntroducesBody(tokens, i) {
+  let depth = 0, pastElse = false;
+  for (let j = i - 1;j >= 0; j--) {
+    if (counter.on)
+      counter.n++;
+    const k = tokens[j].kind;
+    if (NESTING[k] === -1) {
+      depth++;
+      continue;
+    }
+    if (NESTING[k] === 1) {
+      if (depth === 0)
+        return false;
+      depth--;
+      continue;
+    }
+    if (depth > 0)
+      continue;
+    if (BODY_THEN_HEADS.has(k)) {
+      return !(pastElse && (k === "IF" || k === "UNLESS") && VALUE_END.has(tokens[j - 1]?.kind));
+    }
+    if (k === "TERMINATOR")
+      return false;
+    if (k === "ELSE")
+      pastElse = true;
+  }
+  return false;
+}
+function collectBlocks(tokens, mintId) {
+  const insertions = [];
+  const pending = [];
+  const commaInImplicitCall = (start, i) => {
+    let levels = 0;
+    for (let j = i - 1;j >= start; j--) {
+      if (counter.on)
+        counter.n++;
+      const k = tokens[j].kind;
+      if (NESTING[k] === -1) {
+        levels++;
+        continue;
+      }
+      if (NESTING[k] === 1) {
+        if (k === "INDENT" && levels <= 1)
+          return false;
+        levels--;
+        if (levels < 0)
+          return false;
+        continue;
+      }
+      if (levels > 0)
+        continue;
+      if (startsImplicitCall(tokens, j))
+        return true;
+    }
+    return false;
+  };
+  const commaInImplicitObject = (start, i) => {
+    let levels = 0;
+    for (let j = i - 1;j >= start; j--) {
+      if (counter.on)
+        counter.n++;
+      const k = tokens[j].kind;
+      if (NESTING[k] === -1) {
+        levels++;
+        continue;
+      }
+      if (NESTING[k] === 1) {
+        levels--;
+        if (levels < 0)
+          return false;
+        continue;
+      }
+      if (levels > 0)
+        continue;
+      if (k === ":" && tokens[j - 1]?.kind === "PROPERTY")
+        return looksObjectishAt(tokens, i + 1);
+      if (k === "TERMINATOR")
+        return false;
+    }
+    return false;
+  };
+  const BODY_BLOCK_CLAIMERS = new Set(["IF", "UNLESS", "TRY", "CATCH", "FINALLY", "SWITCH", "FOR", "CLASS"]);
+  const bodyEnd = (start) => {
+    let depth = 0;
+    let inlineIfs = 0;
+    let pendingBlocks = 0;
+    for (let j = start;j < tokens.length; j++) {
+      if (counter.on)
+        counter.n++;
+      const t = tokens[j];
+      const k = t.kind;
+      if (k === "INDENT") {
+        if (depth === 0 && j > start && (tokens[j - 1].kind === "->" || tokens[j - 1].kind === "=>")) {
+          depth++;
+          continue;
+        }
+        if (depth === 0) {
+          if (pendingBlocks === 0)
+            return j;
+          pendingBlocks--;
+        }
+        depth++;
+      } else if (NESTING[k] === 1) {
+        depth++;
+      } else if (NESTING[k] === -1) {
+        if (depth === 0)
+          return j;
+        depth--;
+      } else if (depth === 0 && (k === "IF" || k === "UNLESS")) {
+        inlineIfs++;
+        pendingBlocks++;
+      } else if (depth === 0 && BODY_BLOCK_CLAIMERS.has(k)) {
+        pendingBlocks++;
+      } else if (depth === 0 && k === "ELSE") {
+        if (inlineIfs === 0)
+          return j;
+        inlineIfs--;
+        pendingBlocks++;
+      } else if (depth === 0 && (k === "TERMINATOR" && t.value !== ";")) {
+        return j;
+      } else if (depth === 0 && (k === "." || k === "?.") && t.newLine) {
+        return j;
+      } else if (depth === 0 && k === "," && !commaInImplicitCall(start, j) && !commaInImplicitObject(start, j)) {
+        return j;
+      }
+    }
+    return tokens.length;
+  };
+  const makeBlockToken = (kind, at, origin) => syntheticToken(mintId(), kind, kind, at, at, origin);
+  const measureBody = (start) => {
+    const end = bodyEnd(start);
+    let firstReal = null;
+    for (let j = start;j < end; j++) {
+      if (counter.on)
+        counter.n++;
+      if (!tokens[j].generated) {
+        firstReal = tokens[j];
+        break;
+      }
+    }
+    let lastReal = null;
+    for (let j = end - 1;j >= start; j--) {
+      if (counter.on)
+        counter.n++;
+      if (!tokens[j].generated) {
+        lastReal = tokens[j];
+        break;
+      }
+    }
+    let afterReal = null;
+    for (let j = end;j < tokens.length; j++) {
+      if (counter.on)
+        counter.n++;
+      if (!tokens[j].generated) {
+        afterReal = tokens[j];
+        break;
+      }
+    }
+    const openAt = firstReal ? firstReal.start : tokens[start - 1]?.end ?? 0;
+    return {
+      end,
+      firstReal,
+      openAt,
+      closeAt: lastReal ? lastReal.end : openAt,
+      afterId: afterReal ? afterReal.id : null
+    };
+  };
+  let lastClosedAt = -1;
+  const closePendingAt = (i) => {
+    while (pending.length && pending[pending.length - 1].end === i) {
+      const b = pending.pop();
+      insertions.push({ at: i, token: makeBlockToken("OUTDENT", b.closeAt, b.afterId) });
+      lastClosedAt = i;
+    }
+  };
+  for (let i = 0;i < tokens.length; i++) {
+    if (counter.on)
+      counter.n++;
+    closePendingAt(i);
+    const t = tokens[i];
+    if ((t.kind === "->" || t.kind === "=>" || t.kind === "ELSE") && tokens[i + 1] && tokens[i + 1].kind !== "INDENT" && (t.kind !== "ELSE" || tokens[i + 1].kind !== "IF" && (lastClosedAt === i || tokens[i - 1]?.kind === "OUTDENT"))) {
+      const body = measureBody(i + 1);
+      insertions.push({ at: i + 1, token: makeBlockToken("INDENT", body.openAt, body.firstReal ? body.firstReal.id : null) });
+      pending.push(body);
+    } else if (t.kind === "THEN" && thenIntroducesBody(tokens, i)) {
+      const body = measureBody(i + 1);
+      t.kind = "INDENT";
+      t.value = "INDENT";
+      t.generated = true;
+      t.start = t.end = body.firstReal ? body.firstReal.start : t.end;
+      t.origin = body.firstReal ? body.firstReal.id : null;
+      pending.push(body);
+    }
+  }
+  closePendingAt(tokens.length);
+  return insertions;
+}
+var IMPLICIT_FUNC = new Set(["IDENTIFIER", "PROPERTY", "SUPER", ")", "CALL_END", "]", "INDEX_END", "@", "THIS", "DAMMIT", "?", "MAYBE_DAMMIT"]);
+var IMPLICIT_CALL_STARTERS = new Set([
+  "IDENTIFIER",
+  "PROPERTY",
+  "NUMBER",
+  "STRING",
   "STRING_START",
-  "INTERPOLATION_START",
-  "HEREGEX_START"
+  "REGEX",
+  "HEREGEX_START",
+  "SYMBOL",
+  "MAP_START",
+  "PARAM_START",
+  "IF",
+  "TRY",
+  "SWITCH",
+  "CLASS",
+  "THIS",
+  "SUPER",
+  "UNDEFINED",
+  "NULL",
+  "IMPORT_META",
+  "NEW_TARGET",
+  "DYNAMIC_IMPORT",
+  "BOOL",
+  "UNARY",
+  "DO",
+  "UNARY_MATH",
+  "AWAIT",
+  "YIELD",
+  "THROW",
+  "@",
+  "->",
+  "=>",
+  "[",
+  "(",
+  "{",
+  "SCHEMA",
+  "--",
+  "++"
 ]);
-var CLOSERS = new Set([
-  ")",
-  "]",
-  "}",
-  "CALL_END",
-  "INDEX_END",
-  "PARAM_END",
-  "PICK_END",
+var IMPLICIT_END = new Set([
+  "POST_IF",
+  "POST_UNLESS",
+  "FOR",
+  "WHILE",
+  "UNTIL",
+  "TERMINATOR",
+  "||",
+  "&&",
+  "??",
+  "THEN",
+  "ELSE",
+  "LOOSE_ELSE"
+]);
+var CONTROL_IN_IMPLICIT = new Set(["IF", "TRY", "FINALLY", "CATCH", "SWITCH", "FOR", "CLASS"]);
+var VALUE_END = new Set([
+  "IDENTIFIER",
+  "PROPERTY",
+  "NUMBER",
+  "STRING",
   "STRING_END",
-  "INTERPOLATION_END",
-  "HEREGEX_END"
+  "REGEX",
+  "HEREGEX_END",
+  ")",
+  "CALL_END",
+  "]",
+  "INDEX_END",
+  "}",
+  "PICK_END",
+  "BOOL",
+  "NULL",
+  "UNDEFINED",
+  "THIS",
+  "@"
 ]);
+var NESTING = {
+  __proto__: null,
+  "(": 1,
+  "[": 1,
+  "{": 1,
+  PICK_START: 1,
+  OPTPICK_START: 1,
+  CALL_START: 1,
+  INDEX_START: 1,
+  PARAM_START: 1,
+  STRING_START: 1,
+  INTERPOLATION_START: 1,
+  HEREGEX_START: 1,
+  INDENT: 1,
+  ")": -1,
+  "]": -1,
+  "}": -1,
+  PICK_END: -1,
+  CALL_END: -1,
+  INDEX_END: -1,
+  PARAM_END: -1,
+  STRING_END: -1,
+  INTERPOLATION_END: -1,
+  HEREGEX_END: -1,
+  OUTDENT: -1
+};
+var closerOf = (tokens, i) => {
+  let depth = 1;
+  while (++i < tokens.length) {
+    if (counter.on)
+      counter.n++;
+    const n = NESTING[tokens[i].kind];
+    if (n === 1)
+      depth++;
+    else if (n === -1 && --depth === 0)
+      break;
+  }
+  return i;
+};
+var syntheticToken = (id, kind, value, start, end, origin, spaced = false, newLine = false) => ({ id, kind, value, start, end, spaced, newLine, generated: true, origin });
+
+class TernaryClaims {
+  #depths = [0];
+  get pending() {
+    return this.#depths[this.#depths.length - 1] > 0;
+  }
+  step(kind) {
+    const d = this.#depths;
+    const top = d.length - 1;
+    if (kind === "TERNARY")
+      d[top]++;
+    else if (kind === ":") {
+      if (d[top] > 0) {
+        d[top]--;
+        return true;
+      }
+    } else if (kind === "TERMINATOR")
+      d[top] = 0;
+    else {
+      const n = NESTING[kind];
+      if (n === 1)
+        d.push(0);
+      else if (n === -1 && top > 0)
+        d.pop();
+    }
+    return false;
+  }
+}
+var startsImplicitCall = (tokens, j) => {
+  const t = tokens[j];
+  const next = tokens[j + 1];
+  if (!t || !next || !next.spaced || !IMPLICIT_FUNC.has(t.kind))
+    return false;
+  if ((t.kind === "]" || t.kind === "}") && (next.kind === "->" || next.kind === "=>"))
+    return false;
+  if (t.kind === "IDENTIFIER" && (t.value === "Infinity" || t.value === "NaN") && (next.kind === "->" || next.kind === "=>"))
+    return false;
+  if (IMPLICIT_CALL_STARTERS.has(next.kind))
+    return true;
+  return next.kind === "..." && tokens[j + 2] != null && IMPLICIT_CALL_STARTERS.has(tokens[j + 2].kind);
+};
+var looksObjectishAt = (tokens, j) => {
+  if (tokens[j]?.kind === "PRIVATE")
+    j++;
+  if (!tokens[j])
+    return false;
+  const bangColon = (a) => (tokens[a]?.kind === "DAMMIT" || tokens[a]?.kind === "VOID_MARKER") && tokens[a + 1]?.kind === ":";
+  if (tokens[j].kind === "@" && (tokens[j + 2]?.kind === ":" || bangColon(j + 2)))
+    return true;
+  if (tokens[j + 1]?.kind === ":" || bangColon(j + 1))
+    return true;
+  return NESTING[tokens[j].kind] === 1 && tokens[closerOf(tokens, j) + 1]?.kind === ":";
+};
+var BLOCK_ARG_CARRIERS = new Set(["->", "=>", "[", "(", ",", "{", "ELSE", "LOOSE_ELSE", "="]);
+var LINE_BREAK_KINDS = new Set(["INDENT", "OUTDENT", "TERMINATOR"]);
+var CALL_BLOCKING_HEADS = new Set(["CLASS", "EXTENDS", "IF", "CATCH", "SWITCH", "WHEN", "FOR", "WHILE", "UNTIL", "DEF"]);
+var controlHeadBackwards = (tokens, j) => {
+  let depth = 0;
+  for (;j >= 0; j--) {
+    if (counter.on)
+      counter.n++;
+    const k = tokens[j].kind;
+    if (depth === 0 && CALL_BLOCKING_HEADS.has(k))
+      return true;
+    if (NESTING[k] === -1) {
+      depth++;
+      continue;
+    }
+    if (NESTING[k] === 1) {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      if (!tokens[j].generated || LINE_BREAK_KINDS.has(k))
+        return false;
+      continue;
+    }
+    if (depth === 0 && LINE_BREAK_KINDS.has(k))
+      return false;
+  }
+  return false;
+};
+function collectObjects(tokens, mintId, opened) {
+  const stack = [];
+  const insertions = [];
+  const ternary = new TernaryClaims;
+  const claimedColons = new Set;
+  let lastReal = null;
+  let continuationComma = -1;
+  const top = () => stack[stack.length - 1];
+  const makeBrace = (kind, at, origin, flags = {}) => syntheticToken(mintId(), kind, kind, at, at, origin, flags.spaced, flags.newLine);
+  const leaveLine = () => {
+    for (let d = stack.length - 1;d >= 0; d--) {
+      const fr = stack[d];
+      if (fr.kind !== "object" && fr.kind !== "CONTROL")
+        break;
+      if (fr.kind === "object")
+        fr.sameLine = false;
+    }
+  };
+  const closeObject = (at) => {
+    stack.pop();
+    insertions.push({ at, token: makeBrace("}", lastReal ? lastReal.end : 0, lastReal ? lastReal.id : null) });
+  };
+  const looksObjectish = (j) => looksObjectishAt(tokens, j);
+  const listObjectFrame = () => {
+    for (let d = stack.length - 1;d >= 0; d--) {
+      if (counter.on)
+        counter.n++;
+      const fr = stack[d];
+      if (fr.kind === "object")
+        return fr;
+      if (!(fr.kind === "INDENT" && fr.listContinuation))
+        return null;
+    }
+    return null;
+  };
+  const spreadContinues = (fr, j) => {
+    if (tokens[j]?.kind !== "...")
+      return false;
+    const below = stack[stack.indexOf(fr) - 1];
+    if (!below || !(below.kind === "[" || below.kind === "CALL_START"))
+      return true;
+    return openCallBetween(below.at, fr.at);
+  };
+  const pendingIndentedObjectCallAt = (indentAt) => {
+    const before = tokens[indentAt - 1];
+    return Boolean(before && IMPLICIT_FUNC.has(before.kind) && looksObjectish(indentAt + 1) && !controlHeadBackwards(tokens, indentAt - 1));
+  };
+  const openCallBetween = (from, i) => {
+    let levels = 0;
+    for (let j = i - 1;j > from; j--) {
+      if (counter.on)
+        counter.n++;
+      const k = tokens[j].kind;
+      if (NESTING[k] === -1) {
+        levels++;
+        continue;
+      }
+      if (NESTING[k] === 1) {
+        if (k === "INDENT" && levels === 0) {
+          return pendingIndentedObjectCallAt(j);
+        }
+        levels--;
+        if (levels < 0)
+          return false;
+        continue;
+      }
+      if (levels > 0)
+        continue;
+      if (k === "TERMINATOR")
+        return false;
+      if (startsImplicitCall(tokens, j))
+        return true;
+    }
+    return false;
+  };
+  const objectContinues = (j) => {
+    for (let d = 0;j < tokens.length; j++) {
+      if (counter.on)
+        counter.n++;
+      const k = tokens[j].kind;
+      if (NESTING[k] === 1)
+        d++;
+      else if (NESTING[k] === -1) {
+        if (d === 0)
+          return false;
+        d--;
+      } else if (k === "TERMINATOR" && d === 0) {
+        return looksObjectish(j + 1);
+      }
+    }
+    return false;
+  };
+  for (let i = 0;i < tokens.length; i++) {
+    if (counter.on)
+      counter.n++;
+    const t = tokens[i];
+    const k = t.kind;
+    const prev = tokens[i - 1];
+    if (prev && !prev.generated)
+      lastReal = prev;
+    if (top()?.kind === "object" && CONTROL_IN_IMPLICIT.has(k) && !(k === "FOR" && !t.newLine && prev && VALUE_END.has(prev.kind))) {
+      stack.push({ kind: "CONTROL" });
+      continue;
+    }
+    if (k === "INDENT") {
+      if (prev && !BLOCK_ARG_CARRIERS.has(prev.kind) && !pendingIndentedObjectCallAt(i)) {
+        while (top()?.kind === "object" && prev.kind !== ":")
+          closeObject(i);
+      }
+      if (top()?.kind === "CONTROL")
+        stack.pop();
+      const listContinuation = continuationComma === i - 1 && Boolean(listObjectFrame());
+      stack.push({ kind: "INDENT", at: i, listContinuation });
+      ternary.step(k);
+      continue;
+    }
+    if (NESTING[k] === 1) {
+      stack.push({ kind: k, at: i });
+      ternary.step(k);
+      continue;
+    }
+    if (NESTING[k] === -1) {
+      while (top()?.kind === "object" || top()?.kind === "CONTROL") {
+        if (top().kind === "object")
+          closeObject(i);
+        else
+          stack.pop();
+      }
+      stack.pop();
+      ternary.step(k);
+      if (k === "OUTDENT") {
+        leaveLine();
+      }
+      continue;
+    }
+    if (k === "TERNARY")
+      ternary.step(k);
+    if (k === ":") {
+      if (ternary.step(k)) {
+        claimedColons.add(i);
+        continue;
+      }
+      if (!prev || LINE_BREAK_KINDS.has(prev.kind))
+        continue;
+      if (prev.kind === "DAMMIT")
+        prev.kind = "VOID_MARKER";
+      const bang = prev.kind === "VOID_MARKER" ? 1 : 0;
+      let s = NESTING[prev?.kind] === -1 ? top()?.at ?? i - 1 : i - 1 - bang;
+      if (tokens[i - 2 - bang]?.kind === "@")
+        s = i - 2 - bang;
+      if (tokens[s - 1]?.kind === "PRIVATE")
+        s--;
+      const before = tokens[s - 1];
+      const callWillOpen = startsImplicitCall(tokens, s - 1);
+      const startsLine = !callWillOpen && (s <= 0 || LINE_BREAK_KINDS.has(before?.kind) || Boolean(before?.newLine));
+      const f = top();
+      const under = stack[stack.length - 2];
+      const isBraceFrame = (fr) => fr && (fr.kind === "{" || fr.kind === "PICK_START" || fr.kind === "OPTPICK_START" || fr.kind === "object");
+      const isBraceKind = (kd) => kd === "{" || kd === "PICK_START" || kd === "OPTPICK_START";
+      const listFrame = f?.kind === "INDENT" && f.listContinuation ? listObjectFrame() : null;
+      const underContinuedList = Boolean(listFrame);
+      const callFrom = listFrame ? listFrame.at : f?.kind === "INDENT" && under ? under.at : f?.at;
+      if (f && (isBraceFrame(f) || f.kind === "INDENT" && (isBraceKind(under?.kind) || underContinuedList)) && !(callFrom != null && openCallBetween(callFrom, s)) && (startsLine || before?.kind === "," || isBraceKind(before?.kind) || tokens[s]?.kind === "{")) {
+        continue;
+      }
+      if (claimedColons.has(s - 1))
+        continue;
+      const opener = makeBrace("{", tokens[s].start, tokens[s].id, { spaced: tokens[s].spaced, newLine: tokens[s].newLine });
+      opened.add(opener);
+      stack.push({ kind: "object", at: s, sameLine: true, startsLine });
+      insertions.push({ at: s, token: opener });
+      continue;
+    }
+    if (IMPLICIT_END.has(k) || (k === "." || k === "?.") && t.newLine) {
+      if (k === "||" || k === "&&" || k === "??" || k === "ELSE" || k === "LOOSE_ELSE")
+        continue;
+      if (k === "TERMINATOR") {
+        ternary.step(k);
+        leaveLine();
+      }
+      while (top()?.kind === "object" || k === "TERMINATOR" && top()?.kind === "CONTROL") {
+        const fr = top();
+        if (fr.kind === "CONTROL") {
+          stack.pop();
+          continue;
+        }
+        if (k === "TERMINATOR") {
+          if (prev?.kind !== "," && !(fr.startsLine && (looksObjectish(i + 1) || spreadContinues(fr, i + 1))))
+            closeObject(i);
+          else
+            break;
+        } else {
+          if (fr.sameLine && prev?.kind !== ":" && !((k === "POST_IF" || k === "POST_UNLESS") && fr.startsLine && objectContinues(i + 1)))
+            closeObject(i);
+          else
+            break;
+        }
+      }
+      continue;
+    }
+    if (k === ",") {
+      const list = listObjectFrame();
+      const continues = (j) => looksObjectish(j) || spreadContinues(list, j);
+      if (list && !openCallBetween(list.at, i) && !continues(i + 1) && (tokens[i + 1]?.kind !== "TERMINATOR" || !continues(i + 2))) {
+        if (tokens[i + 1]?.kind === "INDENT" && continues(i + 2)) {
+          continuationComma = i;
+        } else if (top()?.kind === "object") {
+          const offset = tokens[i + 1]?.kind === "OUTDENT" ? 1 : 0;
+          while (top()?.kind === "object")
+            closeObject(i + offset);
+        }
+      }
+    }
+  }
+  if (tokens.length && !tokens[tokens.length - 1].generated)
+    lastReal = tokens[tokens.length - 1];
+  while (top()?.kind === "object" || top()?.kind === "CONTROL") {
+    if (top().kind === "object")
+      closeObject(tokens.length);
+    else
+      stack.pop();
+  }
+  return insertions;
+}
+function collectCalls(tokens, mintId, opened) {
+  const stack = [];
+  const insertions = [];
+  let callIndentAt = -1;
+  const makeCallToken = (kind, at, origin) => syntheticToken(mintId(), kind, kind === "CALL_START" ? "(" : ")", at, at, origin);
+  let lastReal = null;
+  const closeCall = (at) => {
+    stack.pop();
+    insertions.push({ at, token: makeCallToken("CALL_END", lastReal ? lastReal.end : 0, lastReal ? lastReal.id : null) });
+  };
+  const openCall = (at, start, origin) => {
+    const opener = makeCallToken("CALL_START", start, origin);
+    opened.add(opener);
+    stack.push("call");
+    insertions.push({ at, token: opener });
+  };
+  for (let i = 0;i < tokens.length; i++) {
+    if (counter.on)
+      counter.n++;
+    const t = tokens[i];
+    const next = tokens[i + 1];
+    const k = t.kind;
+    if (i > 0 && !tokens[i - 1].generated)
+      lastReal = tokens[i - 1];
+    if (stack[stack.length - 1] === "call" && CONTROL_IN_IMPLICIT.has(k) && !(k === "FOR" && !t.newLine && tokens[i - 1] && VALUE_END.has(tokens[i - 1].kind))) {
+      stack.push("CONTROL");
+      continue;
+    }
+    if (k === "INDENT") {
+      if (i === callIndentAt) {
+        stack.push("INDENT");
+        continue;
+      }
+      const prev = tokens[i - 1];
+      if (!prev || !BLOCK_ARG_CARRIERS.has(prev.kind)) {
+        while (stack[stack.length - 1] === "call")
+          closeCall(i);
+      }
+      if (stack[stack.length - 1] === "CONTROL")
+        stack.pop();
+      stack.push("INDENT");
+      continue;
+    }
+    if (NESTING[k] === 1) {
+      stack.push(k);
+    } else if (NESTING[k] === -1) {
+      while (stack[stack.length - 1] === "call" || stack[stack.length - 1] === "CONTROL") {
+        if (stack[stack.length - 1] === "call")
+          closeCall(i);
+        else
+          stack.pop();
+      }
+      stack.pop();
+    }
+    if (IMPLICIT_END.has(k) || (k === "." || k === "?.") && t.newLine) {
+      if (k === "||" || k === "&&" || k === "??")
+        continue;
+      if (k === "ELSE" && tokens[i - 1]?.kind === "OUTDENT")
+        continue;
+      if (tokens[i - 1]?.kind !== ",") {
+        while (stack[stack.length - 1] === "call" || k === "TERMINATOR" && stack[stack.length - 1] === "CONTROL") {
+          if (stack[stack.length - 1] === "call")
+            closeCall(i);
+          else
+            stack.pop();
+        }
+      }
+      continue;
+    }
+    if (startsImplicitCall(tokens, i) || IMPLICIT_FUNC.has(k) && next && next.spaced && (next.kind === "+" || next.kind === "-") && tokens[i + 2] && !tokens[i + 2].spaced && !tokens[i + 2].newLine) {
+      openCall(i + 1, next.start, next.generated ? next.origin : next.id);
+    } else if (IMPLICIT_FUNC.has(k) && next?.kind === "INDENT" && tokens[i + 2]?.kind === "{" && tokens[i + 2].generated && !controlHeadBackwards(tokens, i)) {
+      openCall(i + 1, tokens[i + 2].start, tokens[i + 2].origin);
+      callIndentAt = i + 1;
+    }
+  }
+  if (tokens.length && !tokens[tokens.length - 1].generated)
+    lastReal = tokens[tokens.length - 1];
+  while (stack[stack.length - 1] === "call" || stack[stack.length - 1] === "CONTROL") {
+    if (stack[stack.length - 1] === "call")
+      closeCall(tokens.length);
+    else
+      stack.pop();
+  }
+  return insertions;
+}
+var implicitBlocks = (tokens, mintId) => applyInsertions(tokens, collectBlocks, mintId);
+var implicitObjects = (tokens, mintId, opened) => applyInsertions(tokens, collectObjects, mintId, opened);
+var implicitCalls = (tokens, mintId, opened) => applyInsertions(tokens, collectCalls, mintId, opened);
+
+// src/render.js
+var bracketKinds = (n) => new Set(Object.keys(NESTING).filter((k) => NESTING[k] === n && k !== "INDENT" && k !== "OUTDENT"));
+var OPENERS = bracketKinds(1);
+var CLOSERS = bracketKinds(-1);
 var GROUP_OPENER = { __proto__: null, ")": "(", CALL_END: "CALL_START", "]": "[", INDEX_END: "INDEX_START", "}": "{" };
 var LINE_BREAKS = new Set(["INDENT", "OUTDENT", "TERMINATOR"]);
-var LINE_BOUNDS = new Set(["INDENT", "OUTDENT", "TERMINATOR", "RENDER"]);
 var HEAD_BOUNDS = new Set(["INDENT", "TERMINATOR", "RENDER", "THEN", "ELSE"]);
 var LINE_STARTS = new Set(["INDENT", "TERMINATOR", "RENDER"]);
 var COMPONENT_RE = /^[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$/;
@@ -4490,7 +5193,6 @@ var CONTROL_HEADS = new Set(["IF", "UNLESS", "ELSE", "FOR", "SWITCH", "WHEN"]);
 var FOR_SOURCES = new Set(["FORIN", "FOROF", "FORAS", "FORASAWAIT"]);
 var CONTROL_FLOW_TAILS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "WHEN", "FORIN", "FOROF", "FORAS", "FORASAWAIT", "BY"]);
 var ELEMENT_TAILS = new Set(["PROPERTY", "STRING", "STRING_END", "NUMBER", "BOOL", "CALL_END", ")", "]", "INDEX_END", "}", "MAYBE_DAMMIT"]);
-var isHyphen = (t) => t?.kind === "-" || t?.kind === "MATH" && t.value === "-";
 var isArrow = (t) => t.kind === "->" || t.kind === "=>";
 var isAssignKind = (kind) => kind !== undefined && /ASSIGN$|^=$/.test(kind);
 var endsPhysicalLine = (t) => t.kind === "INDENT" || t.kind === "OUTDENT" || t.kind === "RENDER" || t.kind === "TERMINATOR" && t.value !== ";";
@@ -4526,18 +5228,7 @@ function rewriteRender(tokens, mintId, fail) {
   const gen = (kind, value, origin, extra = {}) => {
     const { at, ...rest } = extra;
     const pos = at ?? origin.end;
-    return {
-      id: mintId(),
-      kind,
-      value,
-      start: pos,
-      end: pos,
-      spaced: false,
-      newLine: false,
-      generated: true,
-      origin: origin.id,
-      ...rest
-    };
+    return { ...syntheticToken(mintId(), kind, value, pos, pos, origin.id), ...rest };
   };
   let inRender = false;
   let inlineRender = false;
@@ -4671,22 +5362,10 @@ function rewriteRender(tokens, mintId, fail) {
     }
     return 0;
   };
-  const atTemplateLineStart = (j) => {
-    const p = out[j - 1];
-    if (!p || LINE_BOUNDS.has(p.kind))
-      return true;
-    if (p.kind !== "THEN" && p.kind !== "ELSE")
-      return false;
-    let k = j - 1;
-    while (k > 0 && !LINE_BOUNDS.has(out[k - 1].kind))
-      k--;
-    const head = out[k].kind;
-    return head === "IF" || head === "UNLESS" || head === "ELSE" || head === "WHEN";
-  };
   const isHeadCall = (k) => {
     const j = chainStart(k - 1);
     const head = out[j];
-    return head?.kind === "IDENTIFIER" && !head.generated && isTemplateTag(head.value) && !readsAsValue(head.value) && atTemplateLineStart(j);
+    return head?.kind === "IDENTIFIER" && !head.generated && isTemplateTag(head.value) && !readsAsValue(head.value) && headsTemplateLine(out, j);
   };
   const chainStart = (j) => {
     while (j >= 2 && out[j].kind === "PROPERTY" && out[j - 1].kind === ".")
@@ -4695,7 +5374,7 @@ function rewriteRender(tokens, mintId, fail) {
   };
   const headStart = (j) => {
     j = chainStart(j);
-    return out[j].kind === "IDENTIFIER" && atTemplateLineStart(j) ? j : -1;
+    return out[j].kind === "IDENTIFIER" && headsTemplateLine(out, j) ? j : -1;
   };
   const headEnd = (j) => {
     while (out[j + 1]?.kind === "." && out[j + 2]?.kind === "PROPERTY")
@@ -4929,19 +5608,6 @@ function rewriteRender(tokens, mintId, fail) {
     const after = tokens[j + 1]?.kind === "TYPE" ? tokens[j + 2] : tokens[j + 1];
     return after !== undefined && kinds.has(after.kind);
   };
-  const moduleValues = new Set;
-  for (let j = 0, depth = 0;j < tokens.length; j++) {
-    if (counter.on)
-      counter.n++;
-    const k = tokens[j].kind;
-    if (k === "INDENT")
-      depth++;
-    else if (k === "OUTDENT")
-      depth--;
-    else if (depth === 0 && k === "IDENTIFIER" && (startsLine(j) || tokens[j - 1].kind === "EXPORT") && declares(j, REACTIVE_DECLS)) {
-      moduleValues.add(tokens[j].value);
-    }
-  }
   const memberNames = (from) => {
     const names = new Set;
     let j = from + 1;
@@ -4970,8 +5636,11 @@ function rewriteRender(tokens, mintId, fail) {
     return names;
   };
   const readsAsValue = (name) => renderScopes.some((s) => s.names.has(name)) || memberFrames.length > 0 && memberFrames[memberFrames.length - 1].names.has(name) || moduleValues.has(name);
-  const moduleBindings = new Set(moduleValues);
+  const moduleValues = new Set;
+  const moduleBindings = new Set;
   for (let j = 0, depth = 0, importLine = false;j < tokens.length; j++) {
+    if (counter.on)
+      counter.n++;
     const k = tokens[j].kind;
     if (k === "INDENT")
       depth++;
@@ -4983,6 +5652,10 @@ function rewriteRender(tokens, mintId, fail) {
     }
     if (depth !== 0)
       continue;
+    if (k === "IDENTIFIER" && (startsLine(j) || tokens[j - 1].kind === "EXPORT") && declares(j, REACTIVE_DECLS)) {
+      moduleValues.add(tokens[j].value);
+      moduleBindings.add(tokens[j].value);
+    }
     if (k === "IMPORT" && startsLine(j))
       importLine = true;
     else if (importLine && k === "IDENTIFIER")
@@ -5144,7 +5817,7 @@ function rewriteRender(tokens, mintId, fail) {
       const word = String(t.value).split("#")[0];
       fail(`\`${word}\` here is a value, not an element — write it with spaces (\`${word.split("-").join(" - ")}\`) for subtraction`, t.start);
     }
-    if (atTemplateLineStart(out.length) && !inCode()) {
+    if (headsTemplateLine(out, out.length) && !inCode()) {
       const head = String(t.value ?? "").split("#")[0];
       if (t.kind === "IDENTIFIER" && !t.generated && isHtmlTag(head) && !boundHere(head))
         joinSelectorClasses(i + 1);
@@ -5155,7 +5828,7 @@ function rewriteRender(tokens, mintId, fail) {
       const id = String(t.value).slice(String(t.value).indexOf("#"));
       fail(`\`${id}\` is no element id here: an id follows the HTML tag or \`.class\` that starts its line, and a comment needs a space before \`#\``, t.start);
     }
-    if (t.kind === "IDENTIFIER" && (out[out.length - 1]?.kind === "THEN" || out[out.length - 1]?.kind === "ELSE") && isHyphen(tokens[i + 1]) && !tokens[i + 1].spaced && tokens[i + 2]?.kind === "IDENTIFIER" && !tokens[i + 2].spaced && atTemplateLineStart(out.length) && !inCode()) {
+    if (t.kind === "IDENTIFIER" && (out[out.length - 1]?.kind === "THEN" || out[out.length - 1]?.kind === "ELSE") && isHyphen(tokens[i + 1]) && !tokens[i + 1].spaced && tokens[i + 2]?.kind === "IDENTIFIER" && !tokens[i + 2].spaced && headsTemplateLine(out, out.length) && !inCode()) {
       const { name, end: j } = hyphenRun(i + 1, String(t.value));
       if (tokens[j]?.kind !== ":") {
         tokens.splice(i, j - i, { ...t, value: name, end: tokens[j - 1].end });
@@ -5384,775 +6057,6 @@ function restReadKeys(stmts) {
   return reads;
 }
 
-// src/implicit.js
-function applyInsertions(tokens, collect, mintId, opened) {
-  const insertions = collect(tokens, mintId, opened);
-  if (insertions.length === 0)
-    return tokens;
-  let read = tokens.length - 1;
-  let ins = insertions.length - 1;
-  tokens.length += insertions.length;
-  for (let write = tokens.length - 1;write >= 0; write--) {
-    if (counter.on)
-      counter.n++;
-    if (ins >= 0 && (read < 0 || insertions[ins].at > read)) {
-      tokens[write] = insertions[ins--].token;
-    } else {
-      tokens[write] = tokens[read--];
-    }
-  }
-  return tokens;
-}
-var BODY_THEN_HEADS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "WHEN", "CATCH", "FOR", "LOOP", "CLASS"]);
-var BODY_THEN_OPENERS = new Set(["(", "[", "{", "PICK_START", "OPTPICK_START", "CALL_START", "INDEX_START", "PARAM_START", "STRING_START", "INTERPOLATION_START", "HEREGEX_START"]);
-var BODY_THEN_CLOSERS = new Set([")", "]", "}", "PICK_END", "CALL_END", "INDEX_END", "PARAM_END", "STRING_END", "INTERPOLATION_END", "HEREGEX_END"]);
-function thenIntroducesBody(tokens, i) {
-  let depth = 0, pastElse = false;
-  for (let j = i - 1;j >= 0; j--) {
-    if (counter.on)
-      counter.n++;
-    const k = tokens[j].kind;
-    if (BODY_THEN_CLOSERS.has(k) || k === "OUTDENT") {
-      depth++;
-      continue;
-    }
-    if (BODY_THEN_OPENERS.has(k) || k === "INDENT") {
-      if (depth === 0)
-        return false;
-      depth--;
-      continue;
-    }
-    if (depth > 0)
-      continue;
-    if (BODY_THEN_HEADS.has(k)) {
-      return !(pastElse && (k === "IF" || k === "UNLESS") && VALUE_END.has(tokens[j - 1]?.kind));
-    }
-    if (k === "TERMINATOR")
-      return false;
-    if (k === "ELSE")
-      pastElse = true;
-  }
-  return false;
-}
-function collectBlocks(tokens, mintId) {
-  const OPENERS = new Set(["(", "[", "{", "PICK_START", "OPTPICK_START", "CALL_START", "INDEX_START", "PARAM_START", "STRING_START", "INTERPOLATION_START", "HEREGEX_START"]);
-  const CLOSERS = new Set([")", "]", "}", "PICK_END", "CALL_END", "INDEX_END", "PARAM_END", "STRING_END", "INTERPOLATION_END", "HEREGEX_END"]);
-  const insertions = [];
-  const pending = [];
-  const commaInImplicitCall = (start, i) => {
-    let levels = 0;
-    for (let j = i - 1;j >= start; j--) {
-      if (counter.on)
-        counter.n++;
-      const k = tokens[j].kind;
-      if (CLOSERS.has(k) || k === "OUTDENT") {
-        levels++;
-        continue;
-      }
-      if (OPENERS.has(k) || k === "INDENT") {
-        if (k === "INDENT" && levels <= 1)
-          return false;
-        levels--;
-        if (levels < 0)
-          return false;
-        continue;
-      }
-      if (levels > 0)
-        continue;
-      if (startsImplicitCall(tokens, j))
-        return true;
-    }
-    return false;
-  };
-  const commaInImplicitObject = (start, i) => {
-    let levels = 0;
-    for (let j = i - 1;j >= start; j--) {
-      if (counter.on)
-        counter.n++;
-      const k = tokens[j].kind;
-      if (CLOSERS.has(k) || k === "OUTDENT") {
-        levels++;
-        continue;
-      }
-      if (OPENERS.has(k) || k === "INDENT") {
-        levels--;
-        if (levels < 0)
-          return false;
-        continue;
-      }
-      if (levels > 0)
-        continue;
-      if (k === ":" && tokens[j - 1]?.kind === "PROPERTY")
-        return looksObjectishAt(tokens, i + 1);
-      if (k === "TERMINATOR")
-        return false;
-    }
-    return false;
-  };
-  const BODY_BLOCK_CLAIMERS = new Set(["IF", "UNLESS", "TRY", "CATCH", "FINALLY", "SWITCH", "FOR", "CLASS"]);
-  const bodyEnd = (start) => {
-    let depth = 0;
-    let inlineIfs = 0;
-    let pendingBlocks = 0;
-    for (let j = start;j < tokens.length; j++) {
-      if (counter.on)
-        counter.n++;
-      const t = tokens[j];
-      const k = t.kind;
-      if (k === "INDENT") {
-        if (depth === 0 && j > start && (tokens[j - 1].kind === "->" || tokens[j - 1].kind === "=>")) {
-          depth++;
-          continue;
-        }
-        if (depth === 0) {
-          if (pendingBlocks === 0)
-            return j;
-          pendingBlocks--;
-        }
-        depth++;
-      } else if (OPENERS.has(k)) {
-        depth++;
-      } else if (CLOSERS.has(k) || k === "OUTDENT") {
-        if (depth === 0)
-          return j;
-        depth--;
-      } else if (depth === 0 && (k === "IF" || k === "UNLESS")) {
-        inlineIfs++;
-        pendingBlocks++;
-      } else if (depth === 0 && BODY_BLOCK_CLAIMERS.has(k)) {
-        pendingBlocks++;
-      } else if (depth === 0 && k === "ELSE") {
-        if (inlineIfs === 0)
-          return j;
-        inlineIfs--;
-        pendingBlocks++;
-      } else if (depth === 0 && (k === "TERMINATOR" && t.value !== ";")) {
-        return j;
-      } else if (depth === 0 && (k === "." || k === "?.") && t.newLine) {
-        return j;
-      } else if (depth === 0 && k === "," && !commaInImplicitCall(start, j) && !commaInImplicitObject(start, j)) {
-        return j;
-      }
-    }
-    return tokens.length;
-  };
-  const makeBlockToken = (kind, at, origin) => ({
-    id: mintId(),
-    kind,
-    value: kind,
-    start: at,
-    end: at,
-    spaced: false,
-    newLine: false,
-    generated: true,
-    origin
-  });
-  const measureBody = (start) => {
-    const end = bodyEnd(start);
-    let firstReal = null;
-    for (let j = start;j < end; j++) {
-      if (counter.on)
-        counter.n++;
-      if (!tokens[j].generated) {
-        firstReal = tokens[j];
-        break;
-      }
-    }
-    let lastReal = null;
-    for (let j = end - 1;j >= start; j--) {
-      if (counter.on)
-        counter.n++;
-      if (!tokens[j].generated) {
-        lastReal = tokens[j];
-        break;
-      }
-    }
-    let afterReal = null;
-    for (let j = end;j < tokens.length; j++) {
-      if (counter.on)
-        counter.n++;
-      if (!tokens[j].generated) {
-        afterReal = tokens[j];
-        break;
-      }
-    }
-    const openAt = firstReal ? firstReal.start : tokens[start - 1]?.end ?? 0;
-    return {
-      end,
-      firstReal,
-      openAt,
-      closeAt: lastReal ? lastReal.end : openAt,
-      afterId: afterReal ? afterReal.id : null
-    };
-  };
-  let lastClosedAt = -1;
-  const closePendingAt = (i) => {
-    while (pending.length && pending[pending.length - 1].end === i) {
-      const b = pending.pop();
-      insertions.push({ at: i, token: makeBlockToken("OUTDENT", b.closeAt, b.afterId) });
-      lastClosedAt = i;
-    }
-  };
-  for (let i = 0;i < tokens.length; i++) {
-    if (counter.on)
-      counter.n++;
-    closePendingAt(i);
-    const t = tokens[i];
-    if ((t.kind === "->" || t.kind === "=>") && tokens[i + 1] && tokens[i + 1].kind !== "INDENT") {
-      const body = measureBody(i + 1);
-      insertions.push({ at: i + 1, token: makeBlockToken("INDENT", body.openAt, body.firstReal ? body.firstReal.id : null) });
-      pending.push(body);
-    } else if (t.kind === "THEN" && thenIntroducesBody(tokens, i)) {
-      const body = measureBody(i + 1);
-      t.kind = "INDENT";
-      t.value = "INDENT";
-      t.generated = true;
-      t.start = t.end = body.firstReal ? body.firstReal.start : t.end;
-      t.origin = body.firstReal ? body.firstReal.id : null;
-      pending.push(body);
-    } else if (t.kind === "ELSE" && tokens[i + 1] && tokens[i + 1].kind !== "INDENT" && tokens[i + 1].kind !== "IF" && (lastClosedAt === i || tokens[i - 1]?.kind === "OUTDENT")) {
-      const body = measureBody(i + 1);
-      insertions.push({ at: i + 1, token: makeBlockToken("INDENT", body.openAt, body.firstReal ? body.firstReal.id : null) });
-      pending.push(body);
-    }
-  }
-  closePendingAt(tokens.length);
-  return insertions;
-}
-var IMPLICIT_FUNC = new Set(["IDENTIFIER", "PROPERTY", "SUPER", ")", "CALL_END", "]", "INDEX_END", "@", "THIS", "DAMMIT", "?", "MAYBE_DAMMIT"]);
-var IMPLICIT_CALL_STARTERS = new Set([
-  "IDENTIFIER",
-  "PROPERTY",
-  "NUMBER",
-  "STRING",
-  "STRING_START",
-  "REGEX",
-  "HEREGEX_START",
-  "SYMBOL",
-  "MAP_START",
-  "PARAM_START",
-  "IF",
-  "TRY",
-  "SWITCH",
-  "CLASS",
-  "THIS",
-  "SUPER",
-  "UNDEFINED",
-  "NULL",
-  "IMPORT_META",
-  "NEW_TARGET",
-  "DYNAMIC_IMPORT",
-  "BOOL",
-  "UNARY",
-  "DO",
-  "UNARY_MATH",
-  "AWAIT",
-  "YIELD",
-  "THROW",
-  "@",
-  "->",
-  "=>",
-  "[",
-  "(",
-  "{",
-  "SCHEMA",
-  "--",
-  "++"
-]);
-var IMPLICIT_END = new Set([
-  "POST_IF",
-  "POST_UNLESS",
-  "FOR",
-  "WHILE",
-  "UNTIL",
-  "TERMINATOR",
-  "||",
-  "&&",
-  "??",
-  "THEN",
-  "ELSE",
-  "LOOSE_ELSE"
-]);
-var CONTROL_IN_IMPLICIT = new Set(["IF", "TRY", "FINALLY", "CATCH", "SWITCH", "FOR", "CLASS"]);
-var VALUE_END = new Set([
-  "IDENTIFIER",
-  "PROPERTY",
-  "NUMBER",
-  "STRING",
-  "STRING_END",
-  "REGEX",
-  "HEREGEX_END",
-  ")",
-  "CALL_END",
-  "]",
-  "INDEX_END",
-  "}",
-  "PICK_END",
-  "BOOL",
-  "NULL",
-  "UNDEFINED",
-  "THIS",
-  "@"
-]);
-var NESTING = {
-  __proto__: null,
-  "(": 1,
-  "[": 1,
-  "{": 1,
-  PICK_START: 1,
-  OPTPICK_START: 1,
-  CALL_START: 1,
-  INDEX_START: 1,
-  PARAM_START: 1,
-  STRING_START: 1,
-  INTERPOLATION_START: 1,
-  HEREGEX_START: 1,
-  INDENT: 1,
-  ")": -1,
-  "]": -1,
-  "}": -1,
-  PICK_END: -1,
-  CALL_END: -1,
-  INDEX_END: -1,
-  PARAM_END: -1,
-  STRING_END: -1,
-  INTERPOLATION_END: -1,
-  HEREGEX_END: -1,
-  OUTDENT: -1
-};
-
-class TernaryClaims {
-  #depths = [0];
-  get pending() {
-    return this.#depths[this.#depths.length - 1] > 0;
-  }
-  step(kind) {
-    const d = this.#depths;
-    const top = d.length - 1;
-    if (kind === "TERNARY")
-      d[top]++;
-    else if (kind === ":") {
-      if (d[top] > 0) {
-        d[top]--;
-        return true;
-      }
-    } else if (kind === "TERMINATOR")
-      d[top] = 0;
-    else {
-      const n = NESTING[kind];
-      if (n === 1)
-        d.push(0);
-      else if (n === -1 && top > 0)
-        d.pop();
-    }
-    return false;
-  }
-}
-var startsImplicitCall = (tokens, j) => {
-  const t = tokens[j];
-  const next = tokens[j + 1];
-  if (!t || !next || !next.spaced || !IMPLICIT_FUNC.has(t.kind))
-    return false;
-  if ((t.kind === "]" || t.kind === "}") && (next.kind === "->" || next.kind === "=>"))
-    return false;
-  if (t.kind === "IDENTIFIER" && (t.value === "Infinity" || t.value === "NaN") && (next.kind === "->" || next.kind === "=>"))
-    return false;
-  if (IMPLICIT_CALL_STARTERS.has(next.kind))
-    return true;
-  return next.kind === "..." && tokens[j + 2] != null && IMPLICIT_CALL_STARTERS.has(tokens[j + 2].kind);
-};
-var looksObjectishAt = (tokens, j) => {
-  if (tokens[j]?.kind === "PRIVATE")
-    j++;
-  if (!tokens[j])
-    return false;
-  const bangColon = (a) => (tokens[a]?.kind === "DAMMIT" || tokens[a]?.kind === "VOID_MARKER") && tokens[a + 1]?.kind === ":";
-  if (tokens[j].kind === "@" && (tokens[j + 2]?.kind === ":" || bangColon(j + 2)))
-    return true;
-  if (tokens[j + 1]?.kind === ":" || bangColon(j + 1))
-    return true;
-  if (NESTING[tokens[j].kind] === 1) {
-    let d = 1;
-    let k = j;
-    while (++k < tokens.length && d > 0) {
-      if (counter.on)
-        counter.n++;
-      if (NESTING[tokens[k].kind] === 1)
-        d++;
-      else if (NESTING[tokens[k].kind] === -1)
-        d--;
-    }
-    if (d === 0 && tokens[k]?.kind === ":")
-      return true;
-  }
-  return false;
-};
-var BLOCK_ARG_CARRIERS = new Set(["->", "=>", "[", "(", ",", "{", "ELSE", "LOOSE_ELSE", "="]);
-var LINE_BREAK_KINDS = new Set(["INDENT", "OUTDENT", "TERMINATOR"]);
-var CALL_BLOCKING_HEADS = new Set(["CLASS", "EXTENDS", "IF", "CATCH", "SWITCH", "WHEN", "FOR", "WHILE", "UNTIL", "DEF"]);
-var controlHeadBackwards = (tokens, j) => {
-  let depth = 0;
-  for (;j >= 0; j--) {
-    if (counter.on)
-      counter.n++;
-    const k = tokens[j].kind;
-    if (depth === 0 && CALL_BLOCKING_HEADS.has(k))
-      return true;
-    if (NESTING[k] === -1) {
-      depth++;
-      continue;
-    }
-    if (NESTING[k] === 1) {
-      if (depth > 0) {
-        depth--;
-        continue;
-      }
-      if (!tokens[j].generated || LINE_BREAK_KINDS.has(k))
-        return false;
-      continue;
-    }
-    if (depth === 0 && LINE_BREAK_KINDS.has(k))
-      return false;
-  }
-  return false;
-};
-function collectObjects(tokens, mintId, opened) {
-  const stack = [];
-  const insertions = [];
-  const ternary = new TernaryClaims;
-  const claimedColons = new Set;
-  let lastReal = null;
-  let continuationComma = -1;
-  const top = () => stack[stack.length - 1];
-  const makeBrace = (kind, at, origin, flags = {}) => ({
-    id: mintId(),
-    kind,
-    value: kind,
-    start: at,
-    end: at,
-    spaced: flags.spaced ?? false,
-    newLine: flags.newLine ?? false,
-    generated: true,
-    origin
-  });
-  const closeObject = (at) => {
-    stack.pop();
-    insertions.push({ at, token: makeBrace("}", lastReal ? lastReal.end : 0, lastReal ? lastReal.id : null) });
-  };
-  const looksObjectish = (j) => looksObjectishAt(tokens, j);
-  const listObjectFrame = () => {
-    for (let d = stack.length - 1;d >= 0; d--) {
-      if (counter.on)
-        counter.n++;
-      const fr = stack[d];
-      if (fr.kind === "object")
-        return fr;
-      if (!(fr.kind === "INDENT" && fr.listContinuation))
-        return null;
-    }
-    return null;
-  };
-  const spreadContinues = (fr, j) => {
-    if (tokens[j]?.kind !== "...")
-      return false;
-    const below = stack[stack.indexOf(fr) - 1];
-    if (!below || !(below.kind === "[" || below.kind === "CALL_START"))
-      return true;
-    return openCallBetween(below.at, fr.at);
-  };
-  const pendingIndentedObjectCallAt = (indentAt) => {
-    const before = tokens[indentAt - 1];
-    return Boolean(before && IMPLICIT_FUNC.has(before.kind) && looksObjectish(indentAt + 1) && !controlHeadBackwards(tokens, indentAt - 1));
-  };
-  const openCallBetween = (from, i) => {
-    let levels = 0;
-    for (let j = i - 1;j > from; j--) {
-      if (counter.on)
-        counter.n++;
-      const k = tokens[j].kind;
-      if (NESTING[k] === -1) {
-        levels++;
-        continue;
-      }
-      if (NESTING[k] === 1) {
-        if (k === "INDENT" && levels === 0) {
-          return pendingIndentedObjectCallAt(j);
-        }
-        levels--;
-        if (levels < 0)
-          return false;
-        continue;
-      }
-      if (levels > 0)
-        continue;
-      if (k === "TERMINATOR")
-        return false;
-      if (startsImplicitCall(tokens, j))
-        return true;
-    }
-    return false;
-  };
-  const objectContinues = (j) => {
-    for (let d = 0;j < tokens.length; j++) {
-      if (counter.on)
-        counter.n++;
-      const k = tokens[j].kind;
-      if (NESTING[k] === 1)
-        d++;
-      else if (NESTING[k] === -1) {
-        if (d === 0)
-          return false;
-        d--;
-      } else if (k === "TERMINATOR" && d === 0) {
-        return looksObjectish(j + 1);
-      }
-    }
-    return false;
-  };
-  for (let i = 0;i < tokens.length; i++) {
-    if (counter.on)
-      counter.n++;
-    const t = tokens[i];
-    const k = t.kind;
-    const prev = tokens[i - 1];
-    if (prev && !prev.generated)
-      lastReal = prev;
-    if (top()?.kind === "object" && CONTROL_IN_IMPLICIT.has(k) && !(k === "FOR" && !t.newLine && prev && VALUE_END.has(prev.kind))) {
-      stack.push({ kind: "CONTROL" });
-      continue;
-    }
-    if (k === "INDENT") {
-      if (prev && !BLOCK_ARG_CARRIERS.has(prev.kind) && !pendingIndentedObjectCallAt(i)) {
-        while (top()?.kind === "object" && prev.kind !== ":")
-          closeObject(i);
-      }
-      if (top()?.kind === "CONTROL")
-        stack.pop();
-      const listContinuation = continuationComma === i - 1 && Boolean(listObjectFrame());
-      stack.push({ kind: "INDENT", at: i, listContinuation });
-      ternary.step(k);
-      continue;
-    }
-    if (NESTING[k] === 1) {
-      stack.push({ kind: k, at: i });
-      ternary.step(k);
-      continue;
-    }
-    if (NESTING[k] === -1) {
-      while (top()?.kind === "object" || top()?.kind === "CONTROL") {
-        if (top().kind === "object")
-          closeObject(i);
-        else
-          stack.pop();
-      }
-      stack.pop();
-      ternary.step(k);
-      if (k === "OUTDENT") {
-        for (let d = stack.length - 1;d >= 0; d--) {
-          const fr = stack[d];
-          if (fr.kind !== "object" && fr.kind !== "CONTROL")
-            break;
-          if (fr.kind === "object")
-            fr.sameLine = false;
-        }
-      }
-      continue;
-    }
-    if (k === "TERNARY")
-      ternary.step(k);
-    if (k === ":") {
-      if (ternary.step(k)) {
-        claimedColons.add(i);
-        continue;
-      }
-      if (!prev || LINE_BREAK_KINDS.has(prev.kind))
-        continue;
-      if (prev.kind === "DAMMIT")
-        prev.kind = "VOID_MARKER";
-      const bang = prev.kind === "VOID_MARKER" ? 1 : 0;
-      let s = NESTING[prev?.kind] === -1 ? top()?.at ?? i - 1 : i - 1 - bang;
-      if (tokens[i - 2 - bang]?.kind === "@")
-        s = i - 2 - bang;
-      if (tokens[s - 1]?.kind === "PRIVATE")
-        s--;
-      const before = tokens[s - 1];
-      const callWillOpen = startsImplicitCall(tokens, s - 1);
-      const startsLine = !callWillOpen && (s <= 0 || LINE_BREAK_KINDS.has(before?.kind) || Boolean(before?.newLine));
-      const f = top();
-      const under = stack[stack.length - 2];
-      const isBraceFrame = (fr) => fr && (fr.kind === "{" || fr.kind === "PICK_START" || fr.kind === "OPTPICK_START" || fr.kind === "object");
-      const isBraceKind = (kd) => kd === "{" || kd === "PICK_START" || kd === "OPTPICK_START";
-      const listFrame = f?.kind === "INDENT" && f.listContinuation ? listObjectFrame() : null;
-      const underContinuedList = Boolean(listFrame);
-      const callFrom = listFrame ? listFrame.at : f?.kind === "INDENT" && under ? under.at : f?.at;
-      if (f && (isBraceFrame(f) || f.kind === "INDENT" && (isBraceKind(under?.kind) || underContinuedList)) && !(callFrom != null && openCallBetween(callFrom, s)) && (startsLine || before?.kind === "," || isBraceKind(before?.kind) || tokens[s]?.kind === "{")) {
-        continue;
-      }
-      if (claimedColons.has(s - 1))
-        continue;
-      const opener = makeBrace("{", tokens[s].start, tokens[s].id, { spaced: tokens[s].spaced, newLine: tokens[s].newLine });
-      opened.add(opener);
-      stack.push({ kind: "object", at: s, sameLine: true, startsLine });
-      insertions.push({ at: s, token: opener });
-      continue;
-    }
-    if (IMPLICIT_END.has(k) || (k === "." || k === "?.") && t.newLine) {
-      if (k === "||" || k === "&&" || k === "??" || k === "ELSE" || k === "LOOSE_ELSE")
-        continue;
-      if (k === "TERMINATOR") {
-        ternary.step(k);
-        for (let d = stack.length - 1;d >= 0; d--) {
-          const fr = stack[d];
-          if (fr.kind !== "object" && fr.kind !== "CONTROL")
-            break;
-          if (fr.kind === "object")
-            fr.sameLine = false;
-        }
-      }
-      while (top()?.kind === "object" || k === "TERMINATOR" && top()?.kind === "CONTROL") {
-        const fr = top();
-        if (fr.kind === "CONTROL") {
-          stack.pop();
-          continue;
-        }
-        if (k === "TERMINATOR") {
-          if (prev?.kind !== "," && !(fr.startsLine && (looksObjectish(i + 1) || spreadContinues(fr, i + 1))))
-            closeObject(i);
-          else
-            break;
-        } else {
-          if (fr.sameLine && prev?.kind !== ":" && !((k === "POST_IF" || k === "POST_UNLESS") && fr.startsLine && objectContinues(i + 1)))
-            closeObject(i);
-          else
-            break;
-        }
-      }
-      continue;
-    }
-    if (k === ",") {
-      const list = listObjectFrame();
-      const continues = (j) => looksObjectish(j) || spreadContinues(list, j);
-      if (list && !openCallBetween(list.at, i) && !continues(i + 1) && (tokens[i + 1]?.kind !== "TERMINATOR" || !continues(i + 2))) {
-        if (tokens[i + 1]?.kind === "INDENT" && continues(i + 2)) {
-          continuationComma = i;
-        } else if (top()?.kind === "object") {
-          const offset = tokens[i + 1]?.kind === "OUTDENT" ? 1 : 0;
-          while (top()?.kind === "object")
-            closeObject(i + offset);
-        }
-      }
-    }
-  }
-  if (tokens.length && !tokens[tokens.length - 1].generated)
-    lastReal = tokens[tokens.length - 1];
-  while (top()?.kind === "object" || top()?.kind === "CONTROL") {
-    if (top().kind === "object")
-      closeObject(tokens.length);
-    else
-      stack.pop();
-  }
-  return insertions;
-}
-function collectCalls(tokens, mintId, opened) {
-  const stack = [];
-  const insertions = [];
-  let callIndentAt = -1;
-  const makeCallToken = (kind, at, origin) => ({
-    id: mintId(),
-    kind,
-    value: kind === "CALL_START" ? "(" : ")",
-    start: at,
-    end: at,
-    spaced: false,
-    newLine: false,
-    generated: true,
-    origin
-  });
-  let lastReal = null;
-  const closeCall = (at) => {
-    stack.pop();
-    insertions.push({ at, token: makeCallToken("CALL_END", lastReal ? lastReal.end : 0, lastReal ? lastReal.id : null) });
-  };
-  const openCall = (at, start, origin) => {
-    const opener = makeCallToken("CALL_START", start, origin);
-    opened.add(opener);
-    stack.push("call");
-    insertions.push({ at, token: opener });
-  };
-  for (let i = 0;i < tokens.length; i++) {
-    if (counter.on)
-      counter.n++;
-    const t = tokens[i];
-    const next = tokens[i + 1];
-    const k = t.kind;
-    if (i > 0 && !tokens[i - 1].generated)
-      lastReal = tokens[i - 1];
-    if (stack[stack.length - 1] === "call" && CONTROL_IN_IMPLICIT.has(k) && !(k === "FOR" && !t.newLine && tokens[i - 1] && VALUE_END.has(tokens[i - 1].kind))) {
-      stack.push("CONTROL");
-      continue;
-    }
-    if (k === "INDENT") {
-      if (i === callIndentAt) {
-        stack.push("INDENT");
-        continue;
-      }
-      const prev = tokens[i - 1];
-      if (!prev || !BLOCK_ARG_CARRIERS.has(prev.kind)) {
-        while (stack[stack.length - 1] === "call")
-          closeCall(i);
-      }
-      if (stack[stack.length - 1] === "CONTROL")
-        stack.pop();
-      stack.push("INDENT");
-      continue;
-    }
-    if (NESTING[k] === 1) {
-      stack.push(k);
-    } else if (NESTING[k] === -1) {
-      while (stack[stack.length - 1] === "call" || stack[stack.length - 1] === "CONTROL") {
-        if (stack[stack.length - 1] === "call")
-          closeCall(i);
-        else
-          stack.pop();
-      }
-      stack.pop();
-    }
-    if (IMPLICIT_END.has(k) || (k === "." || k === "?.") && t.newLine) {
-      if (k === "||" || k === "&&" || k === "??")
-        continue;
-      if (k === "ELSE" && tokens[i - 1]?.kind === "OUTDENT")
-        continue;
-      if (tokens[i - 1]?.kind !== ",") {
-        while (stack[stack.length - 1] === "call" || k === "TERMINATOR" && stack[stack.length - 1] === "CONTROL") {
-          if (stack[stack.length - 1] === "call")
-            closeCall(i);
-          else
-            stack.pop();
-        }
-      }
-      continue;
-    }
-    if (startsImplicitCall(tokens, i) || IMPLICIT_FUNC.has(k) && next && next.spaced && (next.kind === "+" || next.kind === "-") && tokens[i + 2] && !tokens[i + 2].spaced && !tokens[i + 2].newLine) {
-      openCall(i + 1, next.start, next.generated ? next.origin : next.id);
-    } else if (IMPLICIT_FUNC.has(k) && next?.kind === "INDENT" && tokens[i + 2]?.kind === "{" && tokens[i + 2].generated && !controlHeadBackwards(tokens, i)) {
-      openCall(i + 1, tokens[i + 2].start, tokens[i + 2].origin);
-      callIndentAt = i + 1;
-    }
-  }
-  if (tokens.length && !tokens[tokens.length - 1].generated)
-    lastReal = tokens[tokens.length - 1];
-  while (stack[stack.length - 1] === "call" || stack[stack.length - 1] === "CONTROL") {
-    if (stack[stack.length - 1] === "call")
-      closeCall(tokens.length);
-    else
-      stack.pop();
-  }
-  return insertions;
-}
-var implicitBlocks = (tokens, mintId) => applyInsertions(tokens, collectBlocks, mintId);
-var implicitObjects = (tokens, mintId, opened) => applyInsertions(tokens, collectObjects, mintId, opened);
-var implicitCalls = (tokens, mintId, opened) => applyInsertions(tokens, collectCalls, mintId, opened);
-
 // src/types.js
 var POSTFIX_TYPE_KINDS = new Map([["as", "CAST"], ["satisfies", "SATISFIES"]]);
 var isPostfixTypeWord = (t) => t?.kind === "IDENTIFIER" && POSTFIX_TYPE_KINDS.has(t.value);
@@ -6213,7 +6117,9 @@ var opensMemberRow = (tokens, j) => {
 };
 var RUN_OPENERS = new Set(["(", "CALL_START", "PARAM_START", "[", "INDEX_START", "{", "PICK_START", "OPTPICK_START"]);
 var RUN_CLOSERS = new Set([")", "CALL_END", "PARAM_END", "]", "INDEX_END", "}", "PICK_END"]);
-var RUN_STOPS = new Set(["TERMINATOR", "INDENT", "OUTDENT", ",", "=", "COMPOUND_ASSIGN", "REACTIVE_ASSIGN", "COMPUTED_ASSIGN", "READONLY_ASSIGN", "GATE", "EFFECT", "->"]);
+var BIND_HEADS = ["=", "COMPOUND_ASSIGN", "REACTIVE_ASSIGN", "COMPUTED_ASSIGN", "READONLY_ASSIGN", "GATE", "EFFECT"];
+var RUN_STOPS = new Set(["TERMINATOR", "INDENT", "OUTDENT", ",", "->", ...BIND_HEADS]);
+var BIND_STOPS = new Set(["INDENT", "OUTDENT", ...BIND_HEADS]);
 var CAST_STOPS = new Set([
   "+",
   "-",
@@ -7341,7 +7247,7 @@ var methodValueAhead = (tokens, j) => {
   }
   return false;
 };
-var bareDeclLineEnd = (tokens, i) => {
+var bareDeclLineEnd = (tokens, i, outdentEnds = false) => {
   let depth = 0;
   for (let j = i + 1;j < tokens.length; j++) {
     if (counter.on)
@@ -7354,9 +7260,9 @@ var bareDeclLineEnd = (tokens, i) => {
         return -1;
       depth--;
     } else if (depth === 0) {
-      if (kd === "TERMINATOR")
+      if (kd === "TERMINATOR" || outdentEnds && kd === "OUTDENT")
         return j;
-      if (kd === "INDENT" || kd === "OUTDENT" || kd === "=" || kd === "COMPOUND_ASSIGN" || kd === "REACTIVE_ASSIGN" || kd === "COMPUTED_ASSIGN" || kd === "READONLY_ASSIGN" || kd === "GATE" || kd === "EFFECT")
+      if (BIND_STOPS.has(kd))
         return -1;
     }
   }
@@ -7461,6 +7367,11 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
     if (lowered === undefined)
       return;
     fail(`'${nameTok.value}' cannot name a binding — every read of '${nameTok.value}' ` + `lowers to \`${lowered}\`, so the binding would be unreachable`, nameTok.start, nameTok.end);
+  };
+  const nameBinding = (nameTok, rejects = true) => {
+    if (rejects)
+      rejectValueWordBinding(nameTok);
+    nameTok.kind = "IDENTIFIER";
   };
   let classHeadDepth = -1;
   let classHeadRunDepth = 0;
@@ -7648,17 +7559,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
             const crlf = gap[nl - 1] === "\r";
             const at = cast.end + nl - (crlf ? 1 : 0);
             const len = crlf ? 2 : 1;
-            out.push({
-              id: mintId(),
-              kind: "TERMINATOR",
-              value: text.slice(at, at + len),
-              start: at,
-              end: at + len,
-              spaced: false,
-              newLine: false,
-              generated: true,
-              origin: null
-            });
+            out.push(syntheticToken(mintId(), "TERMINATOR", text.slice(at, at + len), at, at + len, null));
           }
         }
         continue;
@@ -7715,7 +7616,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
           continue;
         }
       }
-      if (prev.kind === "CALL_END" && defParamEnds.has(prev)) {
+      if (prev.kind === "CALL_END" && defParamEnds.has(prev) || (prev.kind === "TYPE_PARAMS" || prev.kind === "VOID_MARKER") && endsDefHead(out, out.length - 1)) {
         const last = claim("TYPE", tok, i + 1, { returns: true });
         if (last >= 0) {
           i = last;
@@ -7725,17 +7626,8 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
       if (isDefName(out, out.length - 1)) {
         const last = claim("TYPE", tok, i + 1, { returns: true });
         if (last >= 0) {
-          if (prev.kind === "PROPERTY" && beforePrev?.kind === "DEF") {
-            rejectValueWordBinding(prev);
-            prev.kind = "IDENTIFIER";
-          }
-          i = last;
-          continue;
-        }
-      }
-      if ((prev.kind === "TYPE_PARAMS" || prev.kind === "VOID_MARKER") && endsDefHead(out, out.length - 1)) {
-        const last = claim("TYPE", tok, i + 1, { returns: true });
-        if (last >= 0) {
+          if (prev.kind === "PROPERTY" && beforePrev?.kind === "DEF")
+            nameBinding(prev);
           i = last;
           continue;
         }
@@ -7743,10 +7635,8 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
       if (atStatementLevel() && (prev.kind === "PROPERTY" || prev.kind === "IDENTIFIER") && beforePrev?.kind === "CATCH") {
         const last = claim("TYPE", tok, i + 1, { stopAtThen: true });
         if (last >= 0) {
-          if (prev.kind === "PROPERTY") {
-            rejectValueWordBinding(prev);
-            prev.kind = "IDENTIFIER";
-          }
+          if (prev.kind === "PROPERTY")
+            nameBinding(prev);
           i = last;
           continue;
         }
@@ -7766,8 +7656,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
               if (beforePrev.kind === "PROPERTY")
                 beforePrev.kind = "IDENTIFIER";
             } else if (prev.kind === "PROPERTY" && tokens[i - 2]?.kind !== "@") {
-              rejectValueWordBinding(prev);
-              prev.kind = "IDENTIFIER";
+              nameBinding(prev);
             }
             f.sawType = true;
             i = last;
@@ -7783,10 +7672,11 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
       const stringNamedColon = nameTok !== null && nameTok.kind === "STRING" && atStatementBoundary(out, nameBoundaryAt);
       if (atStatementLevel() && namedColon && !isAtName)
         curLineKV = true;
-      if (atStatementLevel() && prev.kind === "PROPERTY" && out[out.length - 2]?.kind === "." && out[out.length - 3]?.kind === "PROPERTY" && out[out.length - 3].value === "prototype" && out[out.length - 4]?.kind === "?." && out[out.length - 5]?.kind === "IDENTIFIER" && atStatementBoundary(out, out.length - 6) && typedDeclEq(tokens, i) >= 0) {
-        fail("an annotated prototype member requires the unconditional chain (`X::m: T = v`) — " + "the soak form cannot carry the annotation", tok.start, tok.end);
-      }
-      if (atStatementLevel() && prev.kind === "PROPERTY" && out[out.length - 2]?.kind === "." && out[out.length - 3]?.kind === "PROPERTY" && out[out.length - 3].value === "prototype" && out[out.length - 4]?.kind === "." && out[out.length - 5]?.kind === "IDENTIFIER" && atStatementBoundary(out, out.length - 6) && typedDeclEq(tokens, i) >= 0) {
+      const protoLink = out[out.length - 4]?.kind;
+      if (atStatementLevel() && prev.kind === "PROPERTY" && out[out.length - 2]?.kind === "." && out[out.length - 3]?.kind === "PROPERTY" && out[out.length - 3].value === "prototype" && (protoLink === "." || protoLink === "?.") && out[out.length - 5]?.kind === "IDENTIFIER" && atStatementBoundary(out, out.length - 6) && typedDeclEq(tokens, i) >= 0) {
+        if (protoLink === "?.") {
+          fail("an annotated prototype member requires the unconditional chain (`X::m: T = v`) — " + "the soak form cannot carry the annotation", tok.start, tok.end);
+        }
         const last = claim("TYPE", tok, i + 1, {});
         if (last >= 0) {
           i = last;
@@ -7797,9 +7687,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
         const last = claim("TYPE", tok, i + 1, {});
         if (last >= 0) {
           if (nameTok.kind === "PROPERTY" && !isAtName) {
-            if (classBodyKind() !== "class")
-              rejectValueWordBinding(nameTok);
-            nameTok.kind = "IDENTIFIER";
+            nameBinding(nameTok, classBodyKind() !== "class");
           }
           curLineKV = false;
           i = last;
@@ -7807,26 +7695,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
         }
       }
       if (atStatementLevel() && inClassBody() && namedColon && (isAtName && classBodyKind() === "component" || !methodValueAhead(tokens, i + 1))) {
-        let end = -1, depth = 0;
-        for (let j = i + 1;j < tokens.length; j++) {
-          if (counter.on)
-            counter.n++;
-          const t2 = tokens[j].kind;
-          if (RUN_OPENERS.has(t2))
-            depth++;
-          else if (RUN_CLOSERS.has(t2)) {
-            if (depth === 0)
-              break;
-            depth--;
-          } else if (depth === 0) {
-            if (t2 === "TERMINATOR" || t2 === "OUTDENT") {
-              end = j;
-              break;
-            }
-            if (t2 === "INDENT" || t2 === "=" || t2 === "COMPOUND_ASSIGN" || t2 === "REACTIVE_ASSIGN" || t2 === "COMPUTED_ASSIGN" || t2 === "READONLY_ASSIGN" || t2 === "GATE" || t2 === "EFFECT")
-              break;
-          }
-        }
+        const end = bareDeclLineEnd(tokens, i, true);
         const lit = tokens[i + 1];
         const negative = lit?.kind === "-" && tokens[i + 2]?.kind === "NUMBER" && end === i + 3;
         const prop = isAtName && classBodyKind() === "component";
@@ -7842,9 +7711,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
           const last = claim("TYPE", tok, i + 1, {});
           if (last >= 0) {
             if (nameTok.kind === "PROPERTY" && !isAtName) {
-              if (classBodyKind() === "component")
-                rejectValueWordBinding(nameTok);
-              nameTok.kind = "IDENTIFIER";
+              nameBinding(nameTok, classBodyKind() === "component");
             }
             i = last;
             continue;
@@ -7857,10 +7724,8 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
         if (decision) {
           const last = claim("TYPE", tok, i + 1, {});
           if (last >= 0) {
-            if (prev.kind === "PROPERTY") {
-              rejectValueWordBinding(prev);
-              prev.kind = "IDENTIFIER";
-            }
+            if (prev.kind === "PROPERTY")
+              nameBinding(prev);
             curLineKV = false;
             i = last;
             continue;
@@ -8020,9 +7885,9 @@ function tagParamsAt(tokens, i) {
           counter.n++;
         const t = tokens[j];
         const k = t.kind;
-        if (k === ")" || k === "]" || k === "}" || k === "PICK_END" || k === "CALL_END" || k === "PARAM_END" || k === "INDEX_END" || k === "COMPARE" && t.value === ">") {
+        if (RUN_CLOSERS.has(k) || k === "COMPARE" && t.value === ">") {
           depth++;
-        } else if (k === "(" || k === "[" || k === "{" || k === "PICK_START" || k === "OPTPICK_START" || k === "CALL_START" || k === "PARAM_START" || k === "INDEX_START" || k === "COMPARE" && t.value === "<") {
+        } else if (RUN_OPENERS.has(k) || k === "COMPARE" && t.value === "<") {
           depth--;
         } else if (k === "SHIFT" && t.value === ">>")
           depth += 2;
@@ -8085,19 +7950,10 @@ function tagParamsAt(tokens, i) {
   }
 }
 function tagDynamicKeyAt(tokens, i) {
-  let depth = 1;
-  let j = i;
-  while (++j < tokens.length && depth > 0) {
-    if (counter.on)
-      counter.n++;
-    if (NESTING[tokens[j].kind] === 1)
-      depth++;
-    else if (NESTING[tokens[j].kind] === -1)
-      depth--;
-  }
-  if (depth === 0 && tokens[j]?.kind === ":") {
+  const close = closerOf(tokens, i);
+  if (tokens[close + 1]?.kind === ":") {
     tokens[i].kind = "[";
-    tokens[j - 1].kind = "]";
+    tokens[close].kind = "]";
   }
 }
 var ARROW_COMMA_AFTER = new Set([
@@ -8223,7 +8079,7 @@ var ALIASES = {
   yes: ["BOOL", "true"],
   no: ["BOOL", "false"]
 };
-var SELECTOR_LINE_STARTS = new Set(["TERMINATOR", "INDENT", "OUTDENT", "RENDER"]);
+var LINE_BOUNDS = new Set(["TERMINATOR", "INDENT", "OUTDENT", "RENDER"]);
 var SELECTOR_BRANCH_HEADS = new Set(["IF", "UNLESS", "ELSE", "WHEN"]);
 var TAGGABLE = new Set(["IDENTIFIER", "PROPERTY", ")", "CALL_END", "]", "INDEX_END"]);
 var OPS4 = { ">>>=": "COMPOUND_ASSIGN" };
@@ -8273,8 +8129,7 @@ var OPS2 = {
   "=>": "=>",
   "++": "++",
   "--": "--",
-  "?.": "?.",
-  "*{": "MAP_START"
+  "?.": "?."
 };
 var UNFINISHED = new Set([
   ".",
@@ -8300,6 +8155,62 @@ var UNFINISHED = new Set([
 ]);
 var CALLABLE = new Set(["IDENTIFIER", "PROPERTY", ")", "CALL_END", "NUMBER", "STRING", "]", "INDEX_END", "SUPER", "DAMMIT", "MAYBE_DAMMIT", "DYNAMIC_IMPORT"]);
 var INDEXABLE = new Set([...CALLABLE, "BOOL", "NULL", "UNDEFINED", "}", "PICK_END", "STRING_END", "REGEX", "HEREGEX_END", "THIS", "@"]);
+var OPENERS2 = {
+  "(": { frameKind: "call", startKind: "CALL_START", optionalKind: "ES6_OPTIONAL_CALL", plain: "group", heads: CALLABLE },
+  "[": { frameKind: "index", startKind: "INDEX_START", optionalKind: "ES6_OPTIONAL_INDEX", plain: "array", heads: INDEXABLE }
+};
+var CLOSERS2 = {
+  ")": { frameKind: "call", plain: "group", endKind: "CALL_END" },
+  "]": { frameKind: "index", plain: "array", endKind: "INDEX_END" }
+};
+var FRAME_GLYPH = { call: "(", group: "(", index: "[", array: "[", object: "{", interp: "#{" };
+var FRAME_CLOSER = { call: "CALL_END", group: ")", index: "INDEX_END", array: "]", object: "}" };
+var COLON_AFTER = new Set([
+  "PROPERTY",
+  ")",
+  "]",
+  "}",
+  "CALL_END",
+  "INDEX_END",
+  "PARAM_END",
+  "PICK_END",
+  "STRING",
+  "STRING_END",
+  "NUMBER",
+  "REGEX",
+  "HEREGEX_END",
+  "BOOL",
+  "NULL",
+  "UNDEFINED",
+  "DAMMIT",
+  "?",
+  "MAYBE_DAMMIT",
+  "OPT_MARKER",
+  "THIS",
+  "@",
+  "SYMBOL"
+]);
+var headsTemplateLine = (tokens, k) => {
+  const before = tokens[k - 1];
+  if (!before || LINE_BOUNDS.has(before.kind))
+    return true;
+  if (before.kind !== "THEN" && before.kind !== "ELSE")
+    return false;
+  let j = k - 1;
+  while (j > 0 && !LINE_BOUNDS.has(tokens[j - 1].kind))
+    j--;
+  return SELECTOR_BRANCH_HEADS.has(tokens[j].kind);
+};
+var skipBlanks = (text, at) => {
+  while (text[at] === " " || text[at] === "\t")
+    at++;
+  return at;
+};
+var isHyphen = (t) => t?.kind === "-" || t?.kind === "MATH" && t.value === "-";
+var isTagRoot = (word) => {
+  const tag = String(word).split("#")[0];
+  return TEMPLATE_TAGS.has(tag) || tag.includes("-");
+};
 function symbolNameEnd(text, start) {
   let end = start;
   while (end < text.length && IDENT_PART.test(text[end]))
@@ -8435,9 +8346,7 @@ var schemaPragmaAt = (text, at) => {
   const run = identifierRunAt(text, at + 1);
   if (run === null)
     return null;
-  let j = run.end;
-  while (text[j] === " " || text[j] === "\t")
-    j++;
+  let j = skipBlanks(text, run.end);
   if (text[j] !== "=" || "=>~!".includes(text[j + 1] ?? " "))
     return null;
   return { key: run.value, length: j + 1 - at };
@@ -8468,8 +8377,8 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
         return modes[k];
     return null;
   };
-  const openMode = (kind) => {
-    const frame = { kind, depth: indents.length, parens: parens.length };
+  const openMode = (kind, fields) => {
+    const frame = { kind, depth: indents.length, parens: parens.length, ...fields };
     modes.push(frame);
     openModes[kind]++;
     return frame;
@@ -8498,12 +8407,7 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
   let nextId = 0;
   const pendingOrigin = [];
   const fail = (message, at, end = at) => {
-    const { line, col } = source.lineColAt(at);
-    const err = new Error(`${path}:${line + 1}:${col + 1}: ${message}`);
-    err.reason = message;
-    err.start = at;
-    err.end = end;
-    throw err;
+    throw source.error(message, at, end);
   };
   const failOpenAtEnd = (message, at, end = at) => {
     try {
@@ -8555,66 +8459,43 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
     pendingSpaced = false;
     pendingNewLine = false;
   };
+  const eat = (kind, value, n = 1) => {
+    push(kind, value, pos, pos + n);
+    pos += n;
+    return true;
+  };
   const synth = (kind, at) => {
-    const token = {
-      id: nextId++,
-      kind,
-      value: kind,
-      start: at,
-      end: at,
-      spaced: false,
-      newLine: false,
-      generated: true,
-      origin: null
-    };
+    const token = syntheticToken(nextId++, kind, kind, at, at, null);
     pendingOrigin.push(token);
     tokens.push(token);
     ternary.step(kind);
   };
   const last = () => tokens[tokens.length - 1] ?? null;
+  const wordAfter = (at) => {
+    at = skipBlanks(text, at);
+    if (!IDENT_START.test(text[at] ?? ""))
+      return "";
+    let j = at + 1;
+    while (j < text.length && IDENT_PART.test(text[j]))
+      j++;
+    return text.slice(at, j);
+  };
   const classSelectorChain = () => {
     let j = tokens.length - 1;
     while (j >= 2 && tokens[j].kind === "." && tokens[j - 1].kind === "PROPERTY" && tokens[j - 2].kind === ".")
       j -= 2;
     const root = tokens[j - 1];
-    if (!root || root.kind === "INDENT" || root.kind === "TERMINATOR" || root.kind === "OUTDENT" || root.kind === "RENDER") {
+    if (!root || LINE_BOUNDS.has(root.kind))
       return true;
-    }
-    if (root.kind !== "IDENTIFIER")
-      return false;
-    const tag = String(root.value).split("#")[0];
-    return TEMPLATE_TAGS.has(tag) || tag.includes("-");
+    return root.kind === "IDENTIFIER" && isTagRoot(root.value);
   };
   const renderCodeScope = () => inMode("render-code") || parens.length > modeFrame("render").parens;
-  const selectorScope = () => {
-    if (renderCodeScope())
-      return false;
-    for (let k = tokens.length - 1;k >= 0; k--) {
-      const kind = tokens[k].kind;
-      if (kind === "TERMINATOR" || kind === "INDENT" || kind === "OUTDENT" || kind === "RENDER")
-        break;
-      if (codeArrowAt(k))
-        return false;
-    }
-    return true;
-  };
-  const headsLine = (k) => {
-    const before = tokens[k - 1];
-    if (!before || SELECTOR_LINE_STARTS.has(before.kind))
-      return true;
-    if (before.kind !== "THEN" && before.kind !== "ELSE")
-      return false;
-    let j = k - 1;
-    while (j > 0 && !SELECTOR_LINE_STARTS.has(tokens[j - 1].kind))
-      j--;
-    return SELECTOR_BRANCH_HEADS.has(tokens[j].kind);
-  };
+  const selectorScope = () => !renderCodeScope() && !codeArrowOnLine();
   const chainStartFrom = (k) => {
-    const hyphen = (t) => t?.kind === "-" || t?.kind === "MATH" && t.value === "-";
     while (k >= 1) {
       if (tokens[k].kind === "PROPERTY" && tokens[k - 1].kind === ".")
         k -= 2;
-      else if ((tokens[k].kind === "NUMBER" || tokens[k].kind === "PROPERTY") && hyphen(tokens[k - 1]) && (tokens[k - 2]?.kind === "PROPERTY" || tokens[k - 2]?.kind === "NUMBER"))
+      else if ((tokens[k].kind === "NUMBER" || tokens[k].kind === "PROPERTY") && isHyphen(tokens[k - 1]) && (tokens[k - 2]?.kind === "PROPERTY" || tokens[k - 2]?.kind === "NUMBER"))
         k -= 2;
       else
         break;
@@ -8624,10 +8505,9 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
   const headSelectorAt = (k) => {
     const root = tokens[k];
     if (root?.kind === "IDENTIFIER" && !root.generated) {
-      const tag = String(root.value).split("#")[0];
-      return (TEMPLATE_TAGS.has(tag) || tag.includes("-")) && headsLine(k);
+      return isTagRoot(root.value) && headsTemplateLine(tokens, k);
     }
-    return tokens[k + 1]?.kind === "." && headsLine(k + 1);
+    return tokens[k + 1]?.kind === "." && headsTemplateLine(tokens, k + 1);
   };
   const failSelector = (kind, start) => {
     const written = /^[^\s"'`,()]+/.exec(text.slice(start))?.[0] ?? "";
@@ -8637,6 +8517,15 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
     if (text[start] === "{")
       fail("a computed id is written as the attribute — `id: …`", start - 1);
     fail(`an id shorthand is a name starting with a letter — write \`id: '${written}'\``, start - 1);
+  };
+  const idEnd = () => {
+    let end = pos + 2;
+    while (end < text.length && (IDENT_PART.test(text[end]) || text[end] === "-" && IDENT_PART.test(text[end + 1] ?? "")))
+      end++;
+    if ("-/[{".includes(text[end] ?? " ") || text[end] === ":" && /[^\s=:]/.test(text[end + 1] ?? " ")) {
+      failSelector("id", pos + 1);
+    }
+    return end;
   };
   const customElementEnd = (prev, at) => {
     if (!inMode("render") || text[at] !== "-" || !IDENT_START.test(text[at + 1] ?? "") || !customElementStart(prev))
@@ -8656,22 +8545,22 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
     const before = tokens[k - 1];
     return !(t.kind === "->" && before && (before.kind === "IDENTIFIER" || before.kind === "PROPERTY") && !before.generated);
   };
-  const customElementStart = (prev) => {
-    if (renderCodeScope())
-      return false;
-    for (let k = tokens.length - 1;k >= 0; k--) {
-      const kind = tokens[k].kind;
-      if (kind === "TERMINATOR" || kind === "INDENT" || kind === "OUTDENT" || kind === "RENDER")
-        break;
+  const codeArrowOnLine = () => {
+    for (let k = tokens.length - 1;k >= 0 && !LINE_BOUNDS.has(tokens[k].kind); k--) {
       if (codeArrowAt(k))
-        return false;
+        return true;
     }
+    return false;
+  };
+  const customElementStart = (prev) => {
+    if (renderCodeScope() || codeArrowOnLine())
+      return false;
     if (prev?.kind === "INDENT") {
       const before = tokens[tokens.length - 2]?.kind;
       if (before === ":" || before === "=" || before === "COMPOUND_ASSIGN" || before === ",")
         return false;
       let k = tokens.length - 2;
-      while (k > 0 && !["TERMINATOR", "INDENT", "OUTDENT", "RENDER"].includes(tokens[k - 1].kind))
+      while (k > 0 && !LINE_BOUNDS.has(tokens[k - 1].kind))
         k--;
       return !(tokens[k]?.kind === "IDENTIFIER" && tokens[k + 1]?.kind === "=");
     }
@@ -8683,12 +8572,9 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
     while (j >= 1 && tokens[j].kind === "PROPERTY" && tokens[j - 1].kind === ".")
       j -= 2;
     const root = tokens[j];
-    if (j < tokens.length - 1 && (!root || root.kind === "INDENT" || root.kind === "TERMINATOR" || root.kind === "OUTDENT" || root.kind === "RENDER"))
+    if (j < tokens.length - 1 && (!root || LINE_BOUNDS.has(root.kind)))
       return true;
-    if (root?.kind !== "IDENTIFIER")
-      return false;
-    const tag = String(root.value).split("#")[0];
-    return TEMPLATE_TAGS.has(tag) || tag.includes("-");
+    return root?.kind === "IDENTIFIER" && isTagRoot(root.value);
   };
   const openBodyModes = () => {
     let cls = false, cmp = false, body = null;
@@ -8755,6 +8641,19 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
       return closerIndent;
     return closerIndent.length <= minIndent.length ? closerIndent : minIndent;
   };
+  const stripHeredoc = (values, closerLine) => {
+    const closerIndent = /^[^\S\n]*$/.test(closerLine) ? closerLine : null;
+    const baseline = heredocBaseline(heredocMinIndent(values.join("")), closerIndent);
+    return values.map((v, i) => {
+      if (baseline)
+        v = v.split(`
+${baseline}`).join(`
+`);
+      if (i === 0)
+        v = v.replace(/^\n/, "");
+      return i === values.length - 1 ? v.replace(/\n[^\S\n]*$/, "") : v;
+    });
+  };
   const heredocProcess = (content, delim) => {
     if (delim.length === 1)
       return content;
@@ -8763,15 +8662,8 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
     if (!content.includes(`
 `))
       return content;
-    const closerLine = content.slice(content.lastIndexOf(`
-`) + 1);
-    const closerIndent = /^[^\S\n]*$/.test(closerLine) ? closerLine : null;
-    const baseline = heredocBaseline(heredocMinIndent(content), closerIndent);
-    let s = baseline ? content.split(`
-${baseline}`).join(`
-`) : content;
-    s = s.replace(/^\n/, "");
-    return s.replace(/\n[^\S\n]*$/, "");
+    return stripHeredoc([content], content.slice(content.lastIndexOf(`
+`) + 1))[0];
   };
   const scanDoubleChunk = (ctx) => {
     const chunkStart = pos;
@@ -8826,22 +8718,11 @@ ${baseline}`).join(`
     const lineFrom = closer.start - 1;
     const lineBreak = lineFrom < 0 ? -1 : Math.max(text.lastIndexOf(`
 `, lineFrom), text.lastIndexOf("\r", lineFrom));
-    const closerLine = text.slice(lineBreak + 1, closer.start);
-    const closerIndent = /^[^\S\n]*$/.test(closerLine) ? closerLine : null;
     const values = ctx.chunkIdx.map((idx) => tokens[idx].value.slice(1, -1).replace(/\r\n?/g, `
 `));
-    const baseline = heredocBaseline(heredocMinIndent(values.join("")), closerIndent);
+    const stripped = stripHeredoc(values, text.slice(lineBreak + 1, closer.start));
     ctx.chunkIdx.forEach((idx, i) => {
-      let v = values[i];
-      if (baseline)
-        v = v.split(`
-${baseline}`).join(`
-`);
-      if (i === 0)
-        v = v.replace(/^\n/, "");
-      if (i === ctx.chunkIdx.length - 1)
-        v = v.replace(/\n[^\S\n]*$/, "");
-      tokens[idx].value = `"${v}"`;
+      tokens[idx].value = `"${stripped[i]}"`;
     });
   };
   const scanHeregexChunk = (ctx) => {
@@ -9094,13 +8975,7 @@ ${baseline}`).join(`
   };
   const openIsland = (exit, at = pos) => {
     const s = dslTop();
-    const f = openMode("island");
-    f.exit = exit;
-    f.tapeAt = tokens.length;
-    f.schema = s;
-    f.at = at;
-    f.entryStart = s.lineStart ?? at;
-    return f;
+    return openMode("island", { exit, tapeAt: tokens.length, schema: s, at, entryStart: s.lineStart ?? at });
   };
   const closeIsland = (f) => {
     const raw = tokens.splice(f.tapeAt);
@@ -9179,21 +9054,22 @@ ${baseline}`).join(`
   };
   const openSchema = (start, end) => {
     push("SCHEMA", "schema", start, end);
-    const f = openMode("schema");
-    f.tapeAt = tokens.length;
-    f.start = start;
-    f.bodyDepth = null;
-    f.inline = false;
-    f.markerAt = -1;
-    f.lineStart = null;
-    f.lineHead = null;
-    f.lines = 0;
-    f.kindText = null;
-    f.enumByFirstLine = false;
-    f.droppedWords = [];
-    f.islands = new Map;
-    f.params = new Map;
-    f.defaultMaxString = schemaState.defaultMaxString;
+    openMode("schema", {
+      tapeAt: tokens.length,
+      start,
+      bodyDepth: null,
+      inline: false,
+      markerAt: -1,
+      lineStart: null,
+      lineHead: null,
+      lines: 0,
+      kindText: null,
+      enumByFirstLine: false,
+      droppedWords: [],
+      islands: new Map,
+      params: new Map,
+      defaultMaxString: schemaState.defaultMaxString
+    });
   };
   const closeSchema = (f) => {
     const payload = tokens.splice(f.tapeAt);
@@ -9322,9 +9198,7 @@ ${baseline}`).join(`
 `, from);
     while (k >= 0) {
       const a = k + 1;
-      let b = a;
-      while (text[b] === " " || text[b] === "\t")
-        b++;
+      let b = skipBlanks(text, a);
       if (b >= text.length)
         return false;
       if (text[b] === `
@@ -9342,9 +9216,7 @@ ${baseline}`).join(`
     return false;
   };
   const schemaOpens = (prev, spaced) => {
-    let j = pos;
-    while (text[j] === " " || text[j] === "\t")
-      j++;
+    let j = skipBlanks(text, pos);
     if (j > pos && text[j] === ":" && IDENT_START.test(text[j + 1] ?? "")) {
       return prev === null || SCHEMA_OPENERS.has(prev.kind) || spaced && (prev.kind === "IDENTIFIER" || prev.kind === "PROPERTY") && !prev.generated;
     }
@@ -9366,9 +9238,7 @@ ${baseline}`).join(`
     if (indents.length > 1 || dslTop() !== null) {
       fail(`schema pragma 'schema.${key}' must be declared at file top level — inside a nested block it would leak into later top-level schemas`, keyStart);
     }
-    let v = pos + m.length;
-    while (text[v] === " " || text[v] === "\t")
-      v++;
+    let v = skipBlanks(text, pos + m.length);
     const nm = DIGIT.test(text[v] ?? "") || text[v] === "." && DIGIT.test(text[v + 1] ?? "") ? NUMBER_RE.exec(text.slice(v)) : null;
     if (nm === null) {
       fail(`pragma 'schema.${key}' requires a number literal — example: schema.${key} = 100`, v < text.length && text[v] !== `
@@ -9410,8 +9280,7 @@ ${baseline}`).join(`
     if (f.inline && parens.length === f.parens) {
       fail(glyph === "->" ? `inline schema bodies do not support '->' (methods/hooks/scopes/transforms) — use the indented form` : `inline schema bodies do not support '${glyph}' (${glyph === "~>" ? "computed getters" : "eager-derived fields"}) — use the indented form`, pos);
     }
-    push(kind, glyph, pos, pos + 2);
-    pos += 2;
+    eat(kind, glyph, 2);
     const exit = kind !== "->" ? "line" : parens.length > f.parens ? "element" : f.lineHead === "field" || f.lineHead === "ensure" ? "part" : "line";
     openIsland(exit);
   };
@@ -9438,18 +9307,14 @@ ${baseline}`).join(`
       const word = text.slice(start, pos);
       if (header && prev?.kind === "," && word === "on") {
         push("S_ON", word, start, pos);
-        let j = pos;
-        while (text[j] === " " || text[j] === "\t")
-          j++;
+        let j = skipBlanks(text, pos);
         if (text[j] === ":" && text[j + 1] !== ":")
           pos = j + 1;
         openIsland("head");
         return true;
       }
       if (atHead) {
-        let j = pos;
-        while (text[j] === " " || text[j] === "\t")
-          j++;
+        let j = skipBlanks(text, pos);
         const keyColon = text[j] === ":" && text[j + 1] !== ":" && text[j + 1] !== "=" && (j === pos || !IDENT_START.test(text[j + 1] ?? ""));
         if (keyColon) {
           f.lineHead = "callable";
@@ -9464,9 +9329,7 @@ ${baseline}`).join(`
           pendingSpaced = j > pos;
           push(":", ":", j, j + 1);
           pos = j + 1;
-          let k = pos;
-          while (text[k] === " " || text[k] === "\t")
-            k++;
+          let k = skipBlanks(text, pos);
           const two = text.slice(k, k + 2);
           if (text[k] === "(" || two === "->" || two === "~>" || two === "!>")
             return true;
@@ -9547,9 +9410,7 @@ ${baseline}`).join(`
         return true;
       }
       case "[": {
-        let j = pos + 1;
-        while (text[j] === " " || text[j] === "\t")
-          j++;
+        let j = skipBlanks(text, pos + 1);
         if (text[j] === "]") {
           push("S_ARRAY", "[]", pos, j + 1);
           pos = j + 1;
@@ -9656,9 +9517,7 @@ ${baseline}`).join(`
           if (close < 0)
             failOpenAtEnd("unclosed `###` block comment — close it with `###`", pos, pos + 3);
           end = close + 3;
-          let after = end;
-          while (text[after] === " " || text[after] === "\t")
-            after++;
+          let after = skipBlanks(text, end);
           if (after < text.length && text[after] !== `
 ` && text[after] !== "\r" && text[after] !== "#") {
             fail("code after a closing `###` — a block comment ends its line; put the code on the next line", close, end);
@@ -9685,7 +9544,7 @@ ${baseline}`).join(`
           return false;
         if (inMode("render")) {
           const before = tokens[tokens.length - 2];
-          return !before || before.kind === "INDENT" || before.kind === "OUTDENT" || before.kind === "TERMINATOR" || before.kind === "RENDER";
+          return !before || LINE_BOUNDS.has(before.kind);
         }
         if (prefix.length > current.length)
           return false;
@@ -9777,7 +9636,6 @@ ${baseline}`).join(`
     }
     if (ch === "#") {
       const prev = last();
-      const isHyphen = (t) => t?.kind === "-" || t?.kind === "MATH" && t.value === "-";
       let root = tokens.length - 1;
       while ((tokens[root]?.kind === "NUMBER" || root < tokens.length - 1 && tokens[root]?.kind === "PROPERTY") && isHyphen(tokens[root - 1]) && (tokens[root - 2]?.kind === "NUMBER" || tokens[root - 2]?.kind === "PROPERTY"))
         root -= 2;
@@ -9790,12 +9648,7 @@ ${baseline}`).join(`
         }
         if (!IDENT_START.test(text[pos + 1]))
           failSelector("id", pos + 1);
-        let end = pos + 2;
-        while (end < text.length && (IDENT_PART.test(text[end]) || text[end] === "-" && IDENT_PART.test(text[end + 1] ?? "")))
-          end++;
-        if ("-/[{".includes(text[end] ?? " ") || text[end] === ":" && /[^\s=:]/.test(text[end + 1] ?? " ")) {
-          failSelector("id", pos + 1);
-        }
+        const end = idEnd();
         for (let k = tokens.length - 1;k >= 0 && ["PROPERTY", ".", "IDENTIFIER", "NUMBER", "-", "MATH"].includes(tokens[k].kind); k--) {
           if (String(tokens[k].value).includes("#"))
             fail("an element has one id", pos);
@@ -9807,13 +9660,8 @@ ${baseline}`).join(`
         pos = end;
         continue;
       }
-      if (inMode("render") && IDENT_START.test(text[pos + 1] ?? "") && prev && (prev.kind === "TERMINATOR" || prev.kind === "INDENT" || prev.kind === "OUTDENT" || prev.kind === "RENDER")) {
-        let end = pos + 2;
-        while (end < text.length && (IDENT_PART.test(text[end]) || text[end] === "-" && IDENT_PART.test(text[end + 1] ?? "")))
-          end++;
-        if ("-/[{".includes(text[end] ?? " ") || text[end] === ":" && /[^\s=:]/.test(text[end + 1] ?? " ")) {
-          failSelector("id", pos + 1);
-        }
+      if (inMode("render") && IDENT_START.test(text[pos + 1] ?? "") && prev && LINE_BOUNDS.has(prev.kind)) {
+        const end = idEnd();
         push("IDENTIFIER", `div${text.slice(pos, end)}`, pos, end);
         pos = end;
         continue;
@@ -9832,8 +9680,7 @@ ${baseline}`).join(`
     if (ch === "$" && (text[pos + 1] === '"' || text[pos + 1] === "'")) {
       const prevTok = tokens[tokens.length - 1];
       if (prevTok && TAGGABLE.has(prevTok.kind)) {
-        push("TEMPLATE_TAG", "$", pos, pos + 1);
-        pos += 1;
+        eat("TEMPLATE_TAG", "$");
         continue;
       }
     }
@@ -9895,37 +9742,20 @@ ${baseline}`).join(`
           openMode("export");
         push("EXPORT", word, start, pos);
       } else if (word === "type" && prev?.kind === "IMPORT" && (() => {
-        let at = pos;
-        while (text[at] === " " || text[at] === "\t")
-          at++;
-        const next = text[at] ?? "";
-        if (next === "{" || next === "*")
-          return true;
-        if (!IDENT_START.test(next))
-          return false;
-        let j = at + 1;
-        while (j < text.length && IDENT_PART.test(text[j]))
-          j++;
-        return text.slice(at, j) !== "from";
+        const next = wordAfter(pos);
+        if (next !== "")
+          return next !== "from";
+        const glyph = text[skipBlanks(text, pos)];
+        return glyph === "{" || glyph === "*";
       })()) {
         push("TYPE_ONLY", word, start, pos);
       } else if (word === "type" && prev?.kind === "EXPORT" && (() => {
-        let at = pos;
-        while (text[at] === " " || text[at] === "\t")
-          at++;
-        return text[at] === "{";
+        return text[skipBlanks(text, pos)] === "{";
       })()) {
         push("TYPE_ONLY", word, start, pos);
       } else if (word === "type" && parens[parens.length - 1]?.specifiers === true && (() => {
-        let at = pos;
-        while (text[at] === " " || text[at] === "\t")
-          at++;
-        if (!IDENT_START.test(text[at] ?? ""))
-          return false;
-        let j = at + 1;
-        while (j < text.length && IDENT_PART.test(text[j]))
-          j++;
-        return text.slice(at, j) !== "as";
+        const next = wordAfter(pos);
+        return next !== "" && next !== "as";
       })()) {
         const verb = inMode("import") ? "import" : "export";
         fail(`a specifier takes no \`type\` keyword — type-only is the whole statement's: write \`${verb} type { … } from '…'\` for the type names, beside a plain ${verb} for the rest` + (inMode("import") ? "" : "; a local type exports at its own declaration"), start, pos);
@@ -9999,7 +9829,7 @@ ${baseline}`).join(`
       if (ch === "." && inMode("render") && selectorScope() && !pendingSpaced) {
         const before = last();
         const headTag = before?.kind === "IDENTIFIER" && !before.generated && headSelectorAt(tokens.length - 1);
-        if (headTag || !before || SELECTOR_LINE_STARTS.has(before.kind))
+        if (headTag || !before || LINE_BOUNDS.has(before.kind))
           failSelector("class", pos + 1);
       }
       const m = NUMBER_RE.exec(text.slice(pos));
@@ -10010,8 +9840,7 @@ ${baseline}`).join(`
         fail(`decimal literal '${number}' must not be prefixed with '0'`, pos);
       if (/^0\d+/.test(number))
         fail(`octal literal '${number}' must be prefixed with '0o'`, pos);
-      push("NUMBER", number, pos, pos + number.length);
-      pos += number.length;
+      eat("NUMBER", number, number.length);
       continue;
     }
     if (ch === '"' || ch === "'") {
@@ -10126,30 +9955,25 @@ ${baseline}`).join(`
     }
     const four = text.slice(pos, pos + 4);
     if (OPS4[four]) {
-      push(OPS4[four], four, pos, pos + 4);
-      pos += 4;
+      eat(OPS4[four], four, 4);
       continue;
     }
     const three = text.slice(pos, pos + 3);
     if (three === "===" || three === "!==") {
-      push("COMPARE", three.slice(0, 2), pos, pos + 3);
-      pos += 3;
+      eat("COMPARE", three.slice(0, 2), 3);
       continue;
     }
     if (OPS3[three]) {
-      push(OPS3[three], three, pos, pos + 3);
-      pos += 3;
+      eat(OPS3[three], three, 3);
       continue;
     }
     const two = text.slice(pos, pos + 2);
     if (two === "?=" && text[pos + 2] !== "=") {
-      push("COMPOUND_ASSIGN", "??=", pos, pos + 2);
-      pos += 2;
+      eat("COMPOUND_ASSIGN", "??=", 2);
       continue;
     }
     if (two === "*{") {
-      push("MAP_START", "*", pos, pos + 1);
-      pos += 1;
+      eat("MAP_START", "*");
       continue;
     }
     if (two === ".=")
@@ -10158,13 +9982,11 @@ ${baseline}`).join(`
       if (two === "!=" && !pendingSpaced && (last()?.kind === "IDENTIFIER" || last()?.kind === "PROPERTY")) {
         fail(`cannot use the '!' sigil in an assignment to '${last().value}' (write 'a != b' with a space for comparison)`, pos);
       }
-      push(OPS2[two], two, pos, pos + 2);
-      pos += 2;
+      eat(OPS2[two], two, 2);
       continue;
     }
     if (ch === "<" || ch === ">") {
-      push("COMPARE", ch, pos, pos + 1);
-      pos++;
+      eat("COMPARE", ch);
       continue;
     }
     if (ch === "*" || ch === "/" || ch === "%") {
@@ -10180,24 +10002,20 @@ ${baseline}`).join(`
     }
     if (ch === "!" || ch === "~") {
       if (ch === "!" && !pendingSpaced && (last()?.kind === "IDENTIFIER" || last()?.kind === "PROPERTY" || last()?.kind === "DYNAMIC_IMPORT")) {
-        push("DAMMIT", "!", pos, pos + 1);
-        pos++;
+        eat("DAMMIT", "!");
         continue;
       }
-      push("UNARY_MATH", ch, pos, pos + 1);
-      pos++;
+      eat("UNARY_MATH", ch);
       continue;
     }
     if (ch === "&" || ch === "|" || ch === "^") {
-      push(ch, ch, pos, pos + 1);
-      pos++;
+      eat(ch, ch);
       continue;
     }
     if (ch === "?") {
       if (!pendingSpaced) {
         if (text[pos + 1] === "(" || text[pos + 1] === "[") {
-          push("?.", "?", pos, pos + 1);
-          pos++;
+          eat("?.", "?");
           continue;
         }
         const prev = last();
@@ -10205,88 +10023,59 @@ ${baseline}`).join(`
           if (prev.kind !== "IDENTIFIER" && prev.kind !== "PROPERTY") {
             fail("maybe dammit '?!' follows a name, as dammit does (`f?!`, `obj.method?!`) — bind the value to a name first", pos, pos + 2);
           }
-          push("MAYBE_DAMMIT", "?!", pos, pos + 2);
-          pos += 2;
+          eat("MAYBE_DAMMIT", "?!", 2);
           continue;
         }
         if (prev && !prev.generated && INDEXABLE.has(prev.kind)) {
           const beforeName = tokens[tokens.length - 2] ?? null;
           const nameSlot = beforeName === null || beforeName.kind === "@" || beforeName.kind === "PRIVATE" || beforeName.kind === "TERMINATOR" || beforeName.kind === "INDENT" || beforeName.kind === "OUTDENT";
           if ((prev.kind === "PROPERTY" || prev.kind === "IDENTIFIER") && nameSlot && /^[^\S\n]*(:=|~=|=!|=(?![=>!])|:(?![:=]))/.test(text.slice(pos + 1))) {
-            push("OPT_MARKER", "?", pos, pos + 1);
-            pos++;
+            eat("OPT_MARKER", "?");
             continue;
           }
-          push("?", "?", pos, pos + 1);
-          pos++;
+          eat("?", "?");
           continue;
         }
         const beforePrev = tokens[tokens.length - 2] ?? null;
         if (prev && (prev.kind === "-" || prev.kind === "+") && !prev.spaced && (beforePrev?.kind === "]" || beforePrev?.kind === "INDEX_END") && text[pos + 1] === ":") {
-          push("?", "?", pos, pos + 1);
-          pos++;
+          eat("?", "?");
           continue;
         }
         fail("unspaced '?' needs a value before it (postfix existence) — write ' ? ' for a ternary", pos);
       }
-      push("TERNARY", "?", pos, pos + 1);
-      pos++;
+      eat("TERNARY", "?");
       continue;
     }
     if (ch === "@") {
-      push("@", "@", pos, pos + 1);
-      pos++;
+      eat("@", "@");
       continue;
     }
-    if (ch === "(") {
+    if (ch === "(" || ch === "[") {
       const prev = last();
+      const { frameKind, startKind, optionalKind, plain, heads } = OPENERS2[ch];
       if (prev && !pendingSpaced && prev.kind === "?.") {
-        prev.kind = "ES6_OPTIONAL_CALL";
-        openBracket("call", pos);
-        push("CALL_START", "(", pos, pos + 1);
-        pos++;
-        continue;
+        prev.kind = optionalKind;
+        openBracket(frameKind, pos);
+        push(startKind, ch, pos, pos + 1);
+      } else {
+        const tight = prev && !pendingSpaced && !prev.generated && heads.has(prev.kind);
+        openBracket(tight ? frameKind : plain, pos);
+        push(tight ? startKind : ch, ch, pos, pos + 1);
       }
-      const isCall = prev && !pendingSpaced && !prev.generated && CALLABLE.has(prev.kind);
-      openBracket(isCall ? "call" : "group", pos);
-      push(isCall ? "CALL_START" : "(", "(", pos, pos + 1);
       pos++;
       continue;
     }
-    if (ch === ")") {
+    if (ch === ")" || ch === "]") {
+      const { frameKind, plain, endKind } = CLOSERS2[ch];
       const open = closeBracket();
-      if (open?.kind !== "call" && open?.kind !== "group")
-        fail("unmatched ')'", pos);
-      const params = dslTop();
+      if (open?.kind !== frameKind && open?.kind !== plain)
+        fail(`unmatched '${ch}'`, pos);
+      const params = ch === ")" ? dslTop() : null;
       if (params?.kind === "island" && params.exit === "params" && parens.length < params.parens) {
         closeParams(params, pos + 1);
-        pos++;
-        continue;
+      } else {
+        push(open.kind === frameKind ? endKind : ch, ch, pos, pos + 1);
       }
-      push(open.kind === "call" ? "CALL_END" : ")", ")", pos, pos + 1);
-      pos++;
-      continue;
-    }
-    if (ch === "[") {
-      const prev = last();
-      if (prev && !pendingSpaced && prev.kind === "?.") {
-        prev.kind = "ES6_OPTIONAL_INDEX";
-        openBracket("index", pos);
-        push("INDEX_START", "[", pos, pos + 1);
-        pos++;
-        continue;
-      }
-      const isIndex = prev && !pendingSpaced && !prev.generated && INDEXABLE.has(prev.kind);
-      openBracket(isIndex ? "index" : "array", pos);
-      push(isIndex ? "INDEX_START" : "[", "[", pos, pos + 1);
-      pos++;
-      continue;
-    }
-    if (ch === "]") {
-      const open = closeBracket();
-      if (open?.kind !== "index" && open?.kind !== "array")
-        fail("unmatched ']'", pos);
-      push(open.kind === "index" ? "INDEX_END" : "]", "]", pos, pos + 1);
       pos++;
       continue;
     }
@@ -10308,8 +10097,7 @@ ${baseline}`).join(`
     if (ch === "}") {
       const open = closeBracket();
       if (open?.kind === "interp") {
-        push("INTERPOLATION_END", ")", pos, pos + 1);
-        pos++;
+        eat("INTERPOLATION_END", ")");
         if (open.heregex)
           scanHeregexPart(open.ctx);
         else
@@ -10318,8 +10106,7 @@ ${baseline}`).join(`
       }
       if (open?.kind !== "object")
         fail("unmatched '}'", pos);
-      push(open.pick ? "PICK_END" : "}", "}", pos, pos + 1);
-      pos++;
+      eat(open.pick ? "PICK_END" : "}", "}");
       continue;
     }
     if (ch === ":" && text[pos + 1] === ":") {
@@ -10344,7 +10131,7 @@ ${baseline}`).join(`
     if (ch === ":" && IDENT_START.test(text[pos + 1] ?? "") && !insideTypeBody() && !aliasHeadOpen()) {
       const prevTok = tokens[tokens.length - 1];
       const callsArgument = pendingSpaced && prevTok !== undefined && IMPLICIT_FUNC.has(prevTok.kind) && prevTok.kind !== ")" && !ternary.pending && !(prevTok.kind === "CALL_END" && closesDefParams(tokens, tokens.length - 1));
-      const structural = prevTok !== undefined && !callsArgument && (prevTok.kind === "PROPERTY" || prevTok.kind === ")" || prevTok.kind === "]" || prevTok.kind === "}" || prevTok.kind === "CALL_END" || prevTok.kind === "INDEX_END" || prevTok.kind === "PARAM_END" || prevTok.kind === "PICK_END" || prevTok.kind === "STRING" || prevTok.kind === "STRING_END" || prevTok.kind === "NUMBER" || prevTok.kind === "REGEX" || prevTok.kind === "HEREGEX_END" || prevTok.kind === "BOOL" || prevTok.kind === "NULL" || prevTok.kind === "UNDEFINED" || prevTok.kind === "DAMMIT" || prevTok.kind === "?" || prevTok.kind === "MAYBE_DAMMIT" || prevTok.kind === "OPT_MARKER" || prevTok.kind === "THIS" || prevTok.kind === "@" || prevTok.kind === "SYMBOL" || ternary.pending && prevTok.kind === "IDENTIFIER");
+      const structural = prevTok !== undefined && !callsArgument && (COLON_AFTER.has(prevTok.kind) || ternary.pending && prevTok.kind === "IDENTIFIER");
       if (!structural) {
         const end2 = symbolNameEnd(text, pos + 1);
         push("SYMBOL", text.slice(pos + 1, end2), pos, end2);
@@ -10360,8 +10147,7 @@ ${baseline}`).join(`
     if (ch === "," && openModes.island > 0)
       commaEndsIsland();
     if (ch === "=" || ch === "+" || ch === "-" || ch === "." || ch === "," || ch === ":") {
-      push(ch, ch, pos, pos + 1);
-      pos++;
+      eat(ch, ch);
       continue;
     }
     if (ch === "`" && (insideTypeBody() || aliasHeadOpen())) {
@@ -10376,7 +10162,7 @@ ${baseline}`).join(`
     const tolerable = tolerant && parens.every((f) => f.kind !== "interp");
     if (!tolerable) {
       const open = parens[0];
-      const glyph = { call: "(", group: "(", index: "[", array: "[", object: "{", interp: "#{" }[open.kind] ?? open.kind;
+      const glyph = FRAME_GLYPH[open.kind];
       failOpenAtEnd(`unclosed '${glyph}' — never closed by end of input`, open.at, open.at + glyph.length);
     }
     let cursorEnd = text.length;
@@ -10385,7 +10171,7 @@ ${baseline}`).join(`
       cursorEnd--;
     while (parens.length > 0) {
       const frame = parens[parens.length - 1];
-      const glyph = { call: "(", group: "(", index: "[", array: "[", object: "{" }[frame.kind] ?? frame.kind;
+      const glyph = FRAME_GLYPH[frame.kind];
       lexDiagnostics.push({
         message: `unclosed '${glyph}' — never closed by end of input`,
         start: frame.at,
@@ -10393,7 +10179,7 @@ ${baseline}`).join(`
         expected: [],
         got: "end of input"
       });
-      const closerKind = frame.kind === "call" ? "CALL_END" : frame.kind === "group" ? ")" : frame.kind === "index" ? "INDEX_END" : frame.kind === "array" ? "]" : frame.pick ? "PICK_END" : "}";
+      const closerKind = frame.pick ? "PICK_END" : FRAME_CLOSER[frame.kind];
       closeBracket();
       let at = tokens.length;
       while (at > 0 && (tokens[at - 1].kind === "OUTDENT" || tokens[at - 1].kind === "INDENT" || tokens[at - 1].kind === "TERMINATOR"))
@@ -10401,17 +10187,7 @@ ${baseline}`).join(`
       const tail = tokens[at - 1]?.kind;
       const emptySlot = frame.kind === "call" && tail === "CALL_START" || frame.kind === "index" && tail === "INDEX_START";
       if (tail === "," || emptySlot) {
-        const hole = {
-          id: nextId++,
-          kind: "IDENTIFIER",
-          value: "",
-          start: cursorEnd,
-          end: cursorEnd,
-          spaced: false,
-          newLine: false,
-          generated: true,
-          origin: null
-        };
+        const hole = syntheticToken(nextId++, "IDENTIFIER", "", cursorEnd, cursorEnd, null);
         pendingOrigin.push(hole);
         tokens.splice(at, 0, hole);
       }
@@ -10549,16 +10325,7 @@ function finishLayout(tokens, fail) {
       commas.push(i);
     }
     if (k === "DO" && doTail === null && tokens[i + 1]?.kind === "(") {
-      let depth = 0, j = i + 1;
-      for (;j < tokens.length; j++) {
-        if (counter.on)
-          counter.n++;
-        if (NESTING[tokens[j].kind] === 1)
-          depth++;
-        else if (NESTING[tokens[j].kind] === -1 && --depth === 0)
-          break;
-      }
-      const tail = tokens[j + 1];
+      const tail = tokens[closerOf(tokens, i + 1) + 1];
       if (tail && DO_TAILS.has(tail.kind))
         doTail = tail;
     }
@@ -10723,17 +10490,8 @@ function makeParserLexer(path = "<anonymous>", { tolerant = false } = {}) {
           last = tape[j];
       const closers = openers.map((opener) => {
         const call = opener.kind === "CALL_START";
-        const closer = {
-          id: this.nextId++,
-          kind: call ? "CALL_END" : "}",
-          value: call ? ")" : "}",
-          start: last ? last.end : 0,
-          end: last ? last.end : 0,
-          spaced: false,
-          newLine: false,
-          generated: true,
-          origin: last ? last.id : null
-        };
+        const at = last ? last.end : 0;
+        const closer = syntheticToken(this.nextId++, call ? "CALL_END" : "}", call ? ")" : "}", at, at, last ? last.id : null);
         this.early.closed.add(opener);
         this.early.skip.add(opener).add(closer);
         return closer;
@@ -10766,7 +10524,7 @@ function makeParserLexer(path = "<anonymous>", { tolerant = false } = {}) {
       return null;
     },
     finish(result) {
-      finishSchemas(result, this.source, path, tolerant);
+      finishSchemas(result, this.source, tolerant);
     },
     dataSection() {
       return data;
@@ -36296,11 +36054,12 @@ var joinPath = (from, relative) => {
   }
   return parts.join("/");
 };
+var base64 = (text) => btoa(unescape(encodeURIComponent(text)));
 var toObjectUrl = (code) => {
   if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function" && typeof Blob !== "undefined") {
     return URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
   }
-  return `data:text/javascript;base64,${btoa(unescape(encodeURIComponent(code)))}`;
+  return `data:text/javascript;base64,${base64(code)}`;
 };
 function createModuleLoaderImpl({
   components: registry,
@@ -36436,9 +36195,8 @@ function createModuleLoaderImpl({
         code = `${code.slice(0, span.start)}${JSON.stringify(url)}${code.slice(span.end)}`;
       }
       if (debug) {
-        const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(compiled.map))));
         code += `
-//# sourceMappingURL=data:application/json;charset=utf-8;base64,${b64}`;
+//# sourceMappingURL=data:application/json;charset=utf-8;base64,${base64(JSON.stringify(compiled.map))}`;
       }
       return toObjectUrl(code);
     })();
@@ -36496,7 +36254,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "533d564e8ae5e408";
+var compilerBuild = () => "82c2f9187bd28ba2";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
@@ -36841,33 +36599,12 @@ function showHmrOverlay(kind, error) {
   const card = document.createElement("div");
   card.setAttribute(ATTR, kind || "compile");
   card.setAttribute("role", "alert");
-  card.style.cssText = [
-    "position:fixed",
-    "inset:0",
-    "z-index:2147483646",
-    "display:flex",
-    "align-items:flex-start",
-    "justify-content:center",
-    "padding:2rem 1rem",
-    "box-sizing:border-box",
-    "background:rgba(15,23,42,0.45)",
-    "overflow:auto"
-  ].join(";");
+  card.style.cssText = "position:fixed;inset:0;z-index:2147483646;display:flex;align-items:flex-start;justify-content:center;padding:2rem 1rem;box-sizing:border-box;background:rgba(15,23,42,0.45);overflow:auto";
   const shell = document.createElement("div");
   shell.style.cssText = "position:relative;max-width:52rem;width:100%";
   const panel = document.createElement("pre");
-  panel.style.cssText = [
-    "margin:0",
-    "padding:1rem 1.25rem",
-    "color:#b91c1c",
-    "background:#fef2f2",
-    "border:1px solid #fecaca",
-    "border-radius:8px",
-    "font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace",
-    "white-space:pre-wrap",
-    "overflow-wrap:anywhere"
-  ].join(";");
-  const title = kind === "activate" ? "Rip: update failed to activate" : kind === "assemble" ? "Rip: App sources do not assemble" : "Rip: update failed to compile";
+  panel.style.cssText = "margin:0;padding:1rem 1.25rem;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere";
+  const title = { activate: "Rip: update failed to activate", assemble: "Rip: App sources do not assemble" }[kind] ?? "Rip: update failed to compile";
   const path = failurePath(error);
   const header = path ? `${title}
 ${path}
@@ -36879,18 +36616,7 @@ ${path}
   const dismiss = document.createElement("button");
   dismiss.type = "button";
   dismiss.textContent = "Dismiss";
-  dismiss.style.cssText = [
-    "position:absolute",
-    "top:0.5rem",
-    "right:0.5rem",
-    "padding:0.4rem 0.75rem",
-    "font:12px/1.2 system-ui,sans-serif",
-    "color:#0f172a",
-    "background:#fff",
-    "border:1px solid #cbd5e1",
-    "border-radius:6px",
-    "cursor:pointer"
-  ].join(";");
+  dismiss.style.cssText = "position:absolute;top:0.5rem;right:0.5rem;padding:0.4rem 0.75rem;font:12px/1.2 system-ui,sans-serif;color:#0f172a;background:#fff;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer";
   dismiss.addEventListener("click", () => clearHmrOverlay());
   shell.appendChild(panel);
   shell.appendChild(dismiss);
@@ -36904,9 +36630,7 @@ ${path}
       clearHmrOverlay();
   };
   card._ripOnKey = onKey;
-  if (typeof document.addEventListener === "function") {
-    document.addEventListener("keydown", onKey);
-  }
+  document.addEventListener?.("keydown", onKey);
   root.appendChild(card);
   overlayEl = card;
   __hmrEmit2("reject", {
@@ -36920,9 +36644,8 @@ function clearHmrOverlay() {
   if (!overlayEl)
     return;
   const onKey = overlayEl._ripOnKey;
-  if (onKey && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
-    document.removeEventListener("keydown", onKey);
-  }
+  if (onKey && typeof document !== "undefined")
+    document.removeEventListener?.("keydown", onKey);
   overlayEl.remove?.();
   overlayEl = null;
 }
