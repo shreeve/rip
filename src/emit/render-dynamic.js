@@ -1137,7 +1137,7 @@ export class RenderDynamicMethods {
     const refTyped = this.ts && /^[a-z][a-z0-9-]*$/.test(tag);
     const refSvg = this.rstate.svgEls?.has(el) === true;
     if (refTyped) {
-      this._needsRefCellHelper = true;
+      this.needs.add('refCell');
       // The `ref` WORD's ruled hover — "writes <element type> into
       // <cell>" — is served from this record (the word itself is spent
       // by the lowering; no face symbol describes the channel).

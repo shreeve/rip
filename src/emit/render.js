@@ -1938,7 +1938,7 @@ export class RenderMethods {
     // literal, once.
     const routeWrap = this.ts && this.routesUnion !== null && cleanKey === 'href' && this.isRouteLiteralValue(value);
     if (routeWrap) {
-      this._needsRouteHelper = true;
+      this.needs.add('route');
       // `routeKey` is filled by the ctor-object emission when it emits
       // this prop's key (emitPair's recordAttr), BEFORE fn runs — the
       // two spans pair up into one routeWrapSpans entry here.
@@ -2436,7 +2436,7 @@ export class RenderMethods {
       // nothing at runtime.
       const routeWrap = this.ts && this.routesUnion !== null && key === 'href' &&
         this.rstate.tags.get(el) === 'a' && this.isRouteLiteralValue(value);
-      if (routeWrap) this._needsRouteHelper = true;
+      if (routeWrap) this.needs.add('route');
       // The receiver surface types the KEY (its exact row is already
       // recorded below) and, through the generic setAttribute, the
       // VALUE — the widened `propertyType | string` road. Only where

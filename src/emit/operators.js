@@ -378,7 +378,7 @@ export class OperatorMethods {
   // never runs and any value may be sought; any other container's `in`
   // is a key test, which still takes only a property key.
   memberKey(container, key) {
-    this._needsMemberKeyHelper = true;
+    this.needs.add('memberKey');
     this.b.tsOnly(() => { this.b.emit('__ripMemberKey<typeof '); container(); this.b.emit('>()('); });
     key();
     this.b.tsOnly(() => this.b.emit(')'));
