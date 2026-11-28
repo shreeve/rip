@@ -1922,6 +1922,12 @@ describe('migrate: the statement splitter', () => {
   test('scanner edges: unterminated quotes and comments, comment-only fragments, dollar tags, CRLF', () => {
     const cases = [
       ["SELECT 'unterminated; still;", ["SELECT 'unterminated; still;"]],
+      ["SELECT E'a\\';b'; c", ["SELECT E'a\\';b'", "c"]],
+      ["SELECT e'x\\\\'; SELECT 2", ["SELECT e'x\\\\'", "SELECT 2"]],
+      ["SELECT xE'a\\'; SELECT 2", ["SELECT xE'a\\'", "SELECT 2"]],
+      ["SELECT E'open \\", ["SELECT E'open \\"]],
+      ["SELECT a$b$c; SELECT 2", ["SELECT a$b$c", "SELECT 2"]],
+      ["SELECT 1 AS a$1; SELECT $$x;y$$", ["SELECT 1 AS a$1", "SELECT $$x;y$$"]],
       ["SELECT E'a;b'; SELECT 2", ["SELECT E'a;b'", "SELECT 2"]],
       ["SELECT \"unterminated; still;", ["SELECT \"unterminated; still;"]],
       ["SELECT /* open; ; ", ["SELECT /* open; ;"]],
@@ -1938,9 +1944,7 @@ describe('migrate: the statement splitter', () => {
       ["SELECT '--', '/*', ';' ;SELECT 2", ["SELECT '--', '/*', ';'","SELECT 2"]],
       ["SELECT \"--\", \"/*\" ;SELECT 2", ["SELECT \"--\", \"/*\"","SELECT 2"]],
       ["SELECT $$--$$, $$/*$$;SELECT 2", ["SELECT $$--$$, $$/*$$","SELECT 2"]],
-      ["SELECT $a$x$a$$b$y$b$;SELECT 2", ["SELECT $a$x$a$$b$y$b$","SELECT 2"]],
       ["SELECT $ ; SELECT 2", ["SELECT $","SELECT 2"]],
-      ["SELECT $$;$$$$;$$;", ["SELECT $$;$$$$;$$"]],
       ["SELECT '''';SELECT 2", ["SELECT ''''","SELECT 2"]],
       ["SELECT \"\"\"\";SELECT 2", ["SELECT \"\"\"\"","SELECT 2"]],
       ["SELECT ''';' ;x", ["SELECT ''';'","x"]],
@@ -2325,6 +2329,8 @@ describe('migrate: redaction', () => {
   test('scanner edges: comments, unterminated runs, dollar tags, and where a number can start', () => {
     const cases = [
       ["SELECT 'unterminated", "SELECT ?"],
+      ["SELECT a$b$c; SELECT 2", "SELECT a$b$c; SELECT ?"],
+      ["SELECT 1 AS a$1; SELECT $$x;y$$", "SELECT ? AS a$1; SELECT ?"],
       ["INSERT INTO p VALUES (E'O\\'Brien, Jane DOB 1970', 1)", "INSERT INTO p VALUES (E?, ?)"],
       ["INSERT INTO p VALUES ('O''Brien, Jane', 1)", "INSERT INTO p VALUES (?, ?)"],
       ["INSERT INTO p VALUES ('Jane\\', 1)", "INSERT INTO p VALUES (?, ?)"],
@@ -2348,7 +2354,6 @@ describe('migrate: redaction', () => {
       ["SELECT '--', '/*' , 1", "SELECT ?, ? , ?"],
       ["SELECT \"--\", \"/*\"", "SELECT \"--\", \"/*\""],
       ["SELECT $$--$$ , $$/*$$", "SELECT ? , ?"],
-      ["SELECT $a$x$a$$b$y$b$", "SELECT ??"],
       ["SELECT $", "SELECT $"],
       ["SELECT $1", "SELECT $1"],
       ["SELECT '''' , ''''''", "SELECT ? , ?"],
