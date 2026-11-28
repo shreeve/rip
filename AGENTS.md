@@ -56,8 +56,8 @@ repository root; consulted for UNDERSTANDING → docs/.
  impossible, the construct rejects loudly (rule 1); it never ships
  quietly altered semantics. The full doctrine is below.
 
-3. **Never hand-edit generated files** (`src/parser.js`, the `.d.ts`
- beside each typed runtime). Change the grammar, the generator, the
+3. **Never hand-edit generated files** (`src/parser.js`,
+ `src/parser-repair.js`, the `.d.ts` beside each typed runtime). Change the grammar, the generator, the
  runtime table, `src/ts/runtime-types.js` (the signatures of the names
  the table injects), or `src/ts/runtime-exports.js` (the signatures of
  the exports the table does not inject) and regenerate via `bun run parser`
@@ -500,7 +500,8 @@ the affected final gates again.
 - `bun run test:live` — Chromium against `test/browser/hmr-app` on a live
  Server/Manager: every refresh tier in docs/HMR.md, plus API proxying.
  Manual certification, not a pull-request gate. No demo is a gate.
-- `bun run parser` — regenerate `src/parser.js` from the grammar.
+- `bun run parser` — regenerate `src/parser.js` and `src/parser-repair.js`
+  from the grammar.
 - `bun run corpus` — regenerate the corpus expected outputs and the
   consumer-corpus manifest (`test/corpus/consumers.json`: one output hash
   per face for every package module and language-suite row) and the

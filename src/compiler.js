@@ -213,6 +213,11 @@ export function parseSource(source, { path = '<anonymous>', face = 'js', toleran
   const file = new SourceFile(source, path);
 
   const parser = Parser();
+  // So does tolerant parsing in a build without the parser's repair module
+  // (the browser bundle stubs it out).
+  if (tolerant && parser.repair == null) {
+    throw new CompileError(`${path}: tolerant parsing is unavailable in this build`, { path });
+  }
   parser.lexer = makeParserLexer(path, { tolerant });
 
   let result;

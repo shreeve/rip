@@ -60,7 +60,7 @@ bun run test           # fast compiler/runtime suite
 bun run test:all       # exhaustive: extended tier + every package
 bun run test:tui       # the same lanes, drawn live on packages/tui
 rip check [paths...]   # headless TypeScript checking over Rip source
-bun run parser         # regenerate src/parser.js
+bun run parser         # regenerate src/parser.js and src/parser-repair.js
 bun run decls          # regenerate src/runtime/*.d.ts from src/ts/runtime-types.js and src/ts/runtime-exports.js
 bun run corpus
 bun run audit

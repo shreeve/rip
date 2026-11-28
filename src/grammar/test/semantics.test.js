@@ -10,10 +10,13 @@ import { exprGrammar, makeLexer } from './tests.js';
 
 // Fresh directory per generated parser: Bun caches directory listings for
 // module resolution, so a file written after a sibling import is not found.
+// The parser imports its repair module from beside it.
 async function loadGeneratedParser(grammar, name) {
-  const code = new Generator(structuredClone(grammar)).generate();
-  const file = join(mkdtempSync(join(tmpdir(), 'solar-semantics-')), `${name}.mjs`);
-  writeFileSync(file, code);
+  const gen = new Generator(structuredClone(grammar));
+  const dir = mkdtempSync(join(tmpdir(), `solar-semantics-${name}-`));
+  writeFileSync(join(dir, 'parser-repair.js'), gen.generateRepair());
+  const file = join(dir, 'parser.js');
+  writeFileSync(file, gen.generate());
   const mod = await import(pathToFileURL(file).href);
   mod.parser.lexer = makeLexer();
   return mod.parser;

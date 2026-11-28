@@ -47,6 +47,10 @@ const nodeStubs = {
 // what the JS face still imports from there: declaration emission
 // (compiler.js's `declarations` getter) and the annotation-text
 // normalizer.
+// It parses strictly too: src/parser-repair.js, the tolerant parser's
+// repair table and policy (the editor's half), stubs to a null `repair`,
+// so the parser rejects `tolerant` and none of the repair reaches the
+// bundle. A build that wants tolerant parsing drops that stub.
 const unavailable = (surface) =>
   `() => { throw new Error('rip: ${surface} is unavailable in the browser'); }`;
 
@@ -60,6 +64,7 @@ const STUBS = new Map([
   ['ts/types.js', [
     `export const normalizeTypeText = (raw) => String(raw ?? '').trim();`,
   ].join('\n')],
+  ['parser-repair.js', 'export const repair = null;'],
 ]);
 
 const ideStubs = {
@@ -70,7 +75,7 @@ const ideStubs = {
     // module somewhere else (src/schema.js, src/runtime/components.js),
     // and testing the importer would stub a real compiler module that a
     // stubbed directory happens to import.
-    build.onResolve({ filter: /(?:^|\/)(face|dts|types)\.js$/ }, (args) => {
+    build.onResolve({ filter: /(?:^|\/)(face|dts|types|parser-repair)\.js$/ }, (args) => {
       const target = args.path.startsWith('.')
         ? resolve(dirname(args.importer || ''), args.path)
         : args.path;

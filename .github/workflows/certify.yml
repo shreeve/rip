@@ -51,7 +51,7 @@ jobs:
       - name: Parser regeneration
         run: |
           bun run parser
-          git diff --exit-code src/parser.js
+          git diff --exit-code src/parser.js src/parser-repair.js
 
       - name: Runtime declarations
         run: |
