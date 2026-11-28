@@ -81,11 +81,13 @@ const joinPath = (from, relative) => {
   return parts.join('/');
 };
 
+const base64 = text => btoa(unescape(encodeURIComponent(text)));
+
 const toObjectUrl = code => {
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined') {
     return URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
   }
-  return `data:text/javascript;base64,${btoa(unescape(encodeURIComponent(code)))}`;
+  return `data:text/javascript;base64,${base64(code)}`;
 };
 
 function createModuleLoaderImpl({
@@ -243,8 +245,7 @@ function createModuleLoaderImpl({
       if (debug) {
         // compile()'s map precedes the splices: a spliced URL carries
         // no newline, so line positions — all a debugger needs — hold.
-        const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(compiled.map))));
-        code += `\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${b64}`;
+        code += `\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${base64(JSON.stringify(compiled.map))}`;
       }
       return toObjectUrl(code);
     })();
@@ -736,40 +737,22 @@ export function showHmrOverlay(kind, error) {
   const card = document.createElement('div');
   card.setAttribute(ATTR, kind || 'compile');
   card.setAttribute('role', 'alert');
-  card.style.cssText = [
-    'position:fixed',
-    'inset:0',
-    'z-index:2147483646',
-    'display:flex',
-    'align-items:flex-start',
-    'justify-content:center',
-    'padding:2rem 1rem',
-    'box-sizing:border-box',
-    'background:rgba(15,23,42,0.45)',
-    'overflow:auto',
-  ].join(';');
+  card.style.cssText =
+    'position:fixed;inset:0;z-index:2147483646;display:flex;align-items:flex-start;' +
+    'justify-content:center;padding:2rem 1rem;box-sizing:border-box;background:rgba(15,23,42,0.45);' +
+    'overflow:auto';
 
   const shell = document.createElement('div');
   shell.style.cssText = 'position:relative;max-width:52rem;width:100%';
 
   const panel = document.createElement('pre');
-  panel.style.cssText = [
-    'margin:0',
-    'padding:1rem 1.25rem',
-    'color:#b91c1c',
-    'background:#fef2f2',
-    'border:1px solid #fecaca',
-    'border-radius:8px',
-    'font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace',
-    'white-space:pre-wrap',
-    'overflow-wrap:anywhere',
-  ].join(';');
+  panel.style.cssText =
+    'margin:0;padding:1rem 1.25rem;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;' +
+    'border-radius:8px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;' +
+    'white-space:pre-wrap;overflow-wrap:anywhere';
 
-  const title = kind === 'activate'
-    ? 'Rip: update failed to activate'
-    : kind === 'assemble'
-      ? 'Rip: App sources do not assemble'
-      : 'Rip: update failed to compile';
+  const title = { activate: 'Rip: update failed to activate', assemble: 'Rip: App sources do not assemble' }[kind] ??
+    'Rip: update failed to compile';
   const path = failurePath(error);
   const header = path ? `${title}\n${path}\n\n` : `${title}\n\n`;
   panel.textContent = header + failureText(error);
@@ -777,18 +760,10 @@ export function showHmrOverlay(kind, error) {
   const dismiss = document.createElement('button');
   dismiss.type = 'button';
   dismiss.textContent = 'Dismiss';
-  dismiss.style.cssText = [
-    'position:absolute',
-    'top:0.5rem',
-    'right:0.5rem',
-    'padding:0.4rem 0.75rem',
-    'font:12px/1.2 system-ui,sans-serif',
-    'color:#0f172a',
-    'background:#fff',
-    'border:1px solid #cbd5e1',
-    'border-radius:6px',
-    'cursor:pointer',
-  ].join(';');
+  dismiss.style.cssText =
+    'position:absolute;top:0.5rem;right:0.5rem;padding:0.4rem 0.75rem;' +
+    'font:12px/1.2 system-ui,sans-serif;color:#0f172a;background:#fff;border:1px solid #cbd5e1;' +
+    'border-radius:6px;cursor:pointer';
   dismiss.addEventListener('click', () => clearHmrOverlay());
 
   shell.appendChild(panel);
@@ -802,9 +777,7 @@ export function showHmrOverlay(kind, error) {
     if (event.key === 'Escape') clearHmrOverlay();
   };
   card._ripOnKey = onKey;
-  if (typeof document.addEventListener === 'function') {
-    document.addEventListener('keydown', onKey);
-  }
+  document.addEventListener?.('keydown', onKey);
 
   root.appendChild(card);
   overlayEl = card;
@@ -819,13 +792,7 @@ export function showHmrOverlay(kind, error) {
 export function clearHmrOverlay() {
   if (!overlayEl) return;
   const onKey = overlayEl._ripOnKey;
-  if (
-    onKey &&
-    typeof document !== 'undefined' &&
-    typeof document.removeEventListener === 'function'
-  ) {
-    document.removeEventListener('keydown', onKey);
-  }
+  if (onKey && typeof document !== 'undefined') document.removeEventListener?.('keydown', onKey);
   overlayEl.remove?.();
   overlayEl = null;
 }

@@ -144,6 +144,22 @@ function makeWorld(k) {
 beforeEach(() => rt4.SchemaRegistry.reset());
 
 describe('orm: paired reference — CRUD and the query builder', () => {
+  test('the loop-built starters and prototype methods keep their declared arity and names', async () => {
+    const r = await paired(async (k, adapter) => {
+      adapter.on(/^INSERT INTO "users"/, row(['id', 'name', 'email'], [1, 'A', 'a@b.c']));
+      const { User } = makeWorld(k);
+      const proto = Object.getPrototypeOf(User);
+      const u = await User.create({ name: 'A', email: 'a@b.c' });
+      return {
+        lengths: Object.fromEntries(['where', 'includes', 'withDeleted', 'onlyDeleted', 'unscoped', 'all', 'first', 'count', 'order', 'limit', 'offset']
+          .map((n) => [n, Object.getOwnPropertyDescriptor(proto, n).value.length])),
+        names: ['save', 'set', 'destroy', 'restore', 'reload', 'ok', 'errors', 'markDirty', 'toJSON'].map((n) => u[n].name),
+      };
+    });
+    expect(r.value.lengths).toEqual({ where: 1, includes: 0, withDeleted: 0, onlyDeleted: 0, unscoped: 0, all: 0, first: 0, count: 0, order: 1, limit: 1, offset: 1 });
+    expect(r.value.names.every((n) => n === 'value')).toBe(true);
+  });
+
   test('create: INSERT shape, RETURNING absorption, savedChanges [null, v]', async () => {
     const r = await paired(async (k, adapter) => {
       adapter.on(/^INSERT INTO "users"/, row(['id', 'name', 'email', 'created_at', 'updated_at'],

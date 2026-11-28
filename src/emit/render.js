@@ -27,7 +27,7 @@ import { SVG_ONLY_TAGS, DOM_EVENTS, knownBareAttribute } from '../dom.js';
 import { RENDER_FUNC_CHILD, RENDER_LOCAL_HIDDEN } from './names.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { isAssignHead, RENDER_BINDING_HEADS, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
-import { isComprehensionNode, isFunc, isIf, isSpread, isChildren, thisField, clsxTagExpr } from './tree.js';
+import { isComprehensionNode, isFunc, isIf, isSpread, isChildren, thisField, clsxTagExpr, templateClasses } from './tree.js';
 import { Emitter } from './core.js';
 import { referencesNames } from './walks.js';
 
@@ -69,8 +69,6 @@ export class RenderMethods {
       records: [], sink: classRecord, classRecord,
       transitionSlot: null, suppressedPairs: new Set(),
       slotSeen: false, scopeDepth: this.scopes.length,
-      // Each render child's factory record (rejectRenderIt).
-      factoryOf: new Map(),
     };
     // ── Phase 1: the walk (collection only — no emission) ──
     const body = renderNode[2];
@@ -84,7 +82,6 @@ export class RenderMethods {
       this.rframes.pop();
     }
     this.closeRenderScope(classRecord);
-    this.rejectRenderIt(renderNode);
     // ── Phase 2: replay through the builder ──
     this.b.emit(pad);
     if (this.ts) this.b.tsOnly(() => this.b.emit('private '));
@@ -108,15 +105,6 @@ export class RenderMethods {
     }
     for (const rec of this.rstate.records) this.emitFactory(rec, ind, renderNode);
     this.rstate = prev;
-  }
-
-  // A render body binds no implicit `it`: a bare `it` in it reads a
-  // binding the component's scopes declare, or a render local or loop
-  // variable named `it` of its own factory. Checked after the walk, which
-  // settles every factory's locals and loop variables and which function
-  // arguments are inlined children blocks.
-  rejectRenderIt(renderNode) {
-    this.rejectUnboundIt([], renderNode[2], { root: renderNode, factories: this.rstate.factoryOf });
   }
 
   // The render-root walk: the renderable counting — binding
@@ -474,7 +462,6 @@ export class RenderMethods {
   // `probe` asks the same dispatch without emitting: true when the node
   // would render as markup, false when as text; a rejection still throws.
   renderNode(sexpr, probe = false) {
-    if (isStruct(sexpr) && !probe) this.rstate.factoryOf.set(sexpr, this.rstate.sink);
     // Render-scope locals: `x = expr` declares, compound forms mutate.
     if (this.isRenderBinding(sexpr)) return probe || this.renderBinding(sexpr);
     if (isSpread(sexpr)) throw this.renderSpreadError(sexpr);
@@ -594,7 +581,7 @@ export class RenderMethods {
     // loop variable, member or binding shadows the tag reading
     // (`summary.total` after `summary := {…}` reads the member).
     if (headStr === '.') {
-      const { tag, classes, id } = Emitter.collectTemplateClasses(sexpr);
+      const { tag, classes, id } = templateClasses(sexpr);
       if (tag !== null && isHtmlTag(tag) && this.renderVarKind(tag) === null) {
         this.rejectBoundTagRoot(sexpr, tag);
         return probe || this.renderTag(sexpr, tag, classes, [], id);
@@ -621,7 +608,7 @@ export class RenderMethods {
         const tagWord = wordOf(tagExpr);
         const classExprs = callee.slice(3);
         if (tagWord === undefined) {
-          const { tag, classes, id } = Emitter.collectTemplateClasses(tagExpr);
+          const { tag, classes, id } = templateClasses(tagExpr);
           if (tag !== null && isHtmlTag(tag)) {
             return probe || this.renderDynamicTag(sexpr, tag, classExprs, args, classes, id);
           }
@@ -630,7 +617,7 @@ export class RenderMethods {
           return probe || this.renderDynamicTag(sexpr, tagName || 'div', classExprs, args, [], id);
         }
       }
-      const { tag, classes, id } = Emitter.collectTemplateClasses(callee);
+      const { tag, classes, id } = templateClasses(callee);
       if (tag !== null && isHtmlTag(tag) && this.renderVarKind(tag) === null) {
         if (classes.length > 0) this.rejectBoundTagRoot(sexpr, tag);
         if (classes.length > 0 && classes[classes.length - 1] === '__clsx') {
@@ -1951,7 +1938,7 @@ export class RenderMethods {
     // literal, once.
     const routeWrap = this.ts && this.routesUnion !== null && cleanKey === 'href' && this.isRouteLiteralValue(value);
     if (routeWrap) {
-      this._needsRouteHelper = true;
+      this.needs.add('route');
       // `routeKey` is filled by the ctor-object emission when it emits
       // this prop's key (emitPair's recordAttr), BEFORE fn runs — the
       // two spans pair up into one routeWrapSpans entry here.
@@ -2449,7 +2436,7 @@ export class RenderMethods {
       // nothing at runtime.
       const routeWrap = this.ts && this.routesUnion !== null && key === 'href' &&
         this.rstate.tags.get(el) === 'a' && this.isRouteLiteralValue(value);
-      if (routeWrap) this._needsRouteHelper = true;
+      if (routeWrap) this.needs.add('route');
       // The receiver surface types the KEY (its exact row is already
       // recorded below) and, through the generic setAttribute, the
       // VALUE — the widened `propertyType | string` road. Only where

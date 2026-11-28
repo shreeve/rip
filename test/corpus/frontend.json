@@ -2843,6 +2843,18 @@
   "tolerant": "17amzfrmzy87n",
   "complete": "6j7t1thlgyju"
  },
+ "row assignment.rip › fail destructure: import.meta as target": {
+  "tokens": "m7vgurd8wvdj",
+  "tree": "h4y8mp0qqzq6",
+  "tolerant": "yfoulz8z8gcf",
+  "complete": "6j7t1thlgyju"
+ },
+ "row assignment.rip › fail destructure: new.target as target": {
+  "tokens": "3dkq39cokvlar",
+  "tree": "28j7v78hwtvr9",
+  "tolerant": "bydasgv6qg3",
+  "complete": "6j7t1thlgyju"
+ },
  "row assignment.rip › fail destructure: optional index as target": {
   "tokens": "3cvboiu0e80xf",
   "tree": "1lp1gndzq6bev",
@@ -26692,6 +26704,12 @@
   "tree": "2kvqi1k6hbvw6",
   "tolerant": "1s8ae06eqn583",
   "complete": "5ritiqsrxa1u"
+ },
+ "row schema.rip › code a comma inside an interpolated parameter annotation does not split the list": {
+  "tokens": "1mji24gmjp9h6",
+  "tree": "5igosclptwsc",
+  "tolerant": "d1qphsz17kob",
+  "complete": "6j7t1thlgyju"
  },
  "row semicolons.rip › code function declaration": {
   "tokens": "3ef7ijwet3dg1",

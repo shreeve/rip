@@ -10,6 +10,7 @@ import { emit } from '../../src/emit/emitter.js';
 import { Mappings } from '../../src/stores.js';
 import { SourceFile } from '../../src/source.js';
 import { encodeVLQ, decodeMappings, toSourceMap, createLookup } from '../../src/sourcemap.js';
+import { isIdentifierName } from '../../src/ident.js';
 import { ripFiles } from '../support/rip-files.js';
 
 parser.lexer = makeParserLexer();
@@ -83,6 +84,13 @@ describe('fixture maps: exact decoded segments', () => {
       { genLine: 0, genCol: 0, srcIndex: 0, srcLine: 0, srcCol: 0, nameIndex: 0 }, // callee
       { genLine: 0, genCol: 3, srcIndex: 0, srcLine: 0, srcCol: 3 },               // args extent
     ]);
+  });
+
+  test('names follow the lexer identifier vocabulary', () => {
+    // Astral identifiers are identifier text to the lexer, so they name
+    // their rows like any BMP identifier.
+    expect(compile('café = 1').map.names).toEqual(['café']);
+    expect(compile('😀 = 1').map.names).toEqual(['😀']);
   });
 
   test('astral-plane strings produce correct UTF-16 columns', () => {
@@ -221,7 +229,7 @@ describe('source map format validity over the corpus', () => {
       expect(parsed.sources).toEqual(['input.rip']);
       expect(parsed.sourcesContent).toEqual([src]);
       expect(Array.isArray(parsed.names)).toBe(true);
-      for (const n of parsed.names) expect(n).toMatch(/^[$_\p{ID_Start}][$\u200C\u200D_\p{ID_Continue}]*$/u);
+      for (const n of parsed.names) expect(isIdentifierName(n)).toBe(true);
       // All VLQ decodes; every position is in-bounds on both sides.
       const segs = decodeMappings(parsed.mappings);
       const genFile = new SourceFile(code);

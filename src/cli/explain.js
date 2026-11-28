@@ -15,18 +15,12 @@ import { compile } from '../compiler.js';
 
 // Malformed --explain arguments (not a position error): the CLI exits 2.
 export class UsageError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = 'UsageError';
-  }
+  name = 'UsageError';
 }
 
 // A well-formed target whose position falls outside the file/line.
 export class PositionError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = 'PositionError';
-  }
+  name = 'PositionError';
 }
 
 // `<path>:<offset>` (0-based) or `<path>:<line>:<col>` (1-based).
@@ -169,13 +163,16 @@ const nodeSection = (node, { stores, mappings, serialized, srcFile, genFile, cod
   return lines.join('\n');
 };
 
+function prepare(source, path, face) {
+  const compiled = compile(source, { path, face });
+  return { ...compiled, srcFile: new SourceFile(source, path), genFile: new SourceFile(compiled.code) };
+}
+
 // --explain: a SOURCE position's story. `face` selects the
 // emission surface the story reads against — 'ts' explains the editor
 // face's rows (annotation manifestations included); default 'js'.
 export function explainSource(source, { path, pos, face = 'js' }) {
-  const { code, stores, mappings } = compile(source, { path, face });
-  const srcFile = new SourceFile(source, path);
-  const genFile = new SourceFile(code);
+  const { code, stores, mappings, srcFile, genFile } = prepare(source, path, face);
   const offset = resolveOffset(srcFile, path, pos, 'source');
   const serialized = new Set(mappings.serializableRows());
 
@@ -207,9 +204,7 @@ export function explainSource(source, { path, pos, face = 'js' }) {
 // --explain-generated: a GENERATED position resolved back to source.
 // With face 'ts', the position addresses the TS face's generated text.
 export function explainGenerated(source, { path, pos, face = 'js' }) {
-  const { code, stores, mappings } = compile(source, { path, face });
-  const srcFile = new SourceFile(source, path);
-  const genFile = new SourceFile(code);
+  const { code, stores, mappings, srcFile, genFile } = prepare(source, path, face);
   const offset = resolveOffset(genFile, path, pos, 'generated');
   const serialized = new Set(mappings.serializableRows());
 

@@ -1895,6 +1895,14 @@
   "js": "j32576xd2om5",
   "ts": "j32576xd2om5"
  },
+ "row assignment.rip › fail destructure: import.meta as target": {
+  "js": "al6yd8ystkxe",
+  "ts": "al6yd8ystkxe"
+ },
+ "row assignment.rip › fail destructure: new.target as target": {
+  "js": "38ezhmjbkoxs0",
+  "ts": "38ezhmjbkoxs0"
+ },
  "row assignment.rip › fail destructure: optional index as target": {
   "js": "j32576xd2om5",
   "ts": "j32576xd2om5"
@@ -17794,6 +17802,10 @@
  "row schema.rip › fail an @ensure with two messages keeps the parser message": {
   "js": "2o5l29iu4xfd2",
   "ts": "2o5l29iu4xfd2"
+ },
+ "row schema.rip › code a comma inside an interpolated parameter annotation does not split the list": {
+  "js": "qor0gs2al5qq",
+  "ts": "1tcrzv3gkkhrd"
  },
  "row semicolons.rip › code function declaration": {
   "js": "2ldduga4j5f4o",

@@ -13,8 +13,7 @@
 // every WeakMap nodeId join stays live.
 import { Stores } from '../stores.js';
 import { MappingBuilder } from './mapping.js';
-import { isIdentifierName } from '../ident.js';
-import { analyze } from './analyze.js';
+import { analyze, normalizeAmbient } from './analyze.js';
 import { runtimeRequires } from './runtimes.js';
 import { Emitter } from './core.js';
 import { RUNTIME_TABLE, runtimeText } from './delivery.js';
@@ -90,38 +89,6 @@ export function faceEmitter(face) {
   if (FACES[face] === null) throw new Error(`emitter: the ${face.toUpperCase()} face is unavailable in this build`);
   return FACES[face];
 }
-
-// The binding kinds an ambient seed may carry — exactly the kinds the
-// binding inventory reports (one vocabulary; a REPL feeds one line's
-// inventory back as the next line's seed).
-const AMBIENT_KINDS = new Set(['plain', 'state', 'computed', 'effect', 'readonly', 'import', 'class', 'def']);
-
-// Validate and normalize the ambientBindings option: an array of
-// {name, kind} with identifier names (the LEXER's identifier
-// vocabulary — a seed round-trips names the scanner accepted, Unicode
-// included), known kinds, and no duplicates — anything else rejects
-// loudly (an API guard; no source node exists, so the error is
-// message-only).
-const normalizeAmbient = (ambientBindings) => {
-  if (ambientBindings == null) return [];
-  if (!Array.isArray(ambientBindings)) {
-    throw new Error(`emitter: ambientBindings must be an array of {name, kind}; got ${typeof ambientBindings}`);
-  }
-  const seen = new Set();
-  for (const b of ambientBindings) {
-    if (b === null || typeof b !== 'object' || !isIdentifierName(b.name)) {
-      throw new Error(`emitter: ambientBindings entries are {name, kind} with an identifier name; got ${JSON.stringify(b)}`);
-    }
-    if (!AMBIENT_KINDS.has(b.kind)) {
-      throw new Error(`emitter: ambientBindings kind '${b.kind}' for '${b.name}' is not a binding kind — expected one of ${[...AMBIENT_KINDS].join(', ')}`);
-    }
-    if (seen.has(b.name)) {
-      throw new Error(`emitter: ambientBindings names '${b.name}' twice — one binding per name`);
-    }
-    seen.add(b.name);
-  }
-  return ambientBindings;
-};
 
 // parseResult: the generated parser's {sexpr, stores, diagnostics}.
 // Returns {code, mappings, stores, …} — mappings are plain MappingStore

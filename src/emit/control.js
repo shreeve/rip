@@ -217,7 +217,6 @@ export class ControlMethods {
       const { entries, names } = this.scopedHoist(all, params);
       for (const n of this.pushReactiveFrame(stmts, names, node)) names.add(n);
       this.scopes.push(names);
-      this.rejectUnboundIt(params, body);
       // def bodies implicitly return their last expression, same as
       // arrow functions — unless the def is void.
       this.funcBlock(node, body, stmts, ind, entries, isVoid);

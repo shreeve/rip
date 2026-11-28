@@ -7,7 +7,7 @@
 
 import { isIdentifierName } from '../ident.js';
 import { isCall, isList, isNode, isNone, isStruct, mkNode, wordOf } from '../sexpr.js';
-import { isChildren, thisField, isValuePair, childStart, clsxTagExpr, optionalGuard } from './tree.js';
+import { isChildren, thisField, isValuePair, childStart, clsxTagExpr, optionalGuard, templateClasses } from './tree.js';
 import { RENDER_BINDING_HEADS } from './helpers.js';
 import { Emitter } from './core.js';
 import { referencesNames } from './walks.js';
@@ -1137,7 +1137,7 @@ export class RenderDynamicMethods {
     const refTyped = this.ts && /^[a-z][a-z0-9-]*$/.test(tag);
     const refSvg = this.rstate.svgEls?.has(el) === true;
     if (refTyped) {
-      this._needsRefCellHelper = true;
+      this.needs.add('refCell');
       // The `ref` WORD's ruled hover — "writes <element type> into
       // <cell>" — is served from this record (the word itself is spent
       // by the lowering; no face symbol describes the channel).
@@ -1348,34 +1348,8 @@ export class RenderDynamicMethods {
     }
   }
 
-  // Tag + static classes + id from a dot-chain (`div.card.active`,
-  // `.card`). A `#id` merged into a CLASS segment splits back out
-  // (leaving it inside the class string would be broken markup).
-  static collectTemplateClasses(sexpr) {
-    const classes = [];
-    let id;
-    let current = sexpr;
-    for (; isNode(current) && current[0] === '.' && current.length === 4; current = current[2]) {
-      const segment = wordOf(current[3]);
-      if (segment === undefined) return { tag: null, classes, id };
-      classes.unshift(segment);
-    }
-    const root = wordOf(current);
-    if (root === undefined) return { tag: null, classes, id };
-    let [tag, tagId] = root.split('#');
-    if (tagId) id = tagId;
-    for (let i = 0; i < classes.length; i++) {
-      const hash = classes[i].indexOf('#');
-      if (hash >= 0) {
-        id = classes[i].slice(hash + 1);
-        classes[i] = classes[i].slice(0, hash);
-      }
-    }
-    return { tag: tag || 'div', classes: classes.filter((c) => c !== ''), id };
-  }
-
   // The tag a render node's HEAD names, or null — every head spelling
-  // the render walk dispatches on, resolved through collectTemplateClasses
+  // the render walk dispatches on, resolved through templateClasses
   // so the two never disagree: a bare string (`input`, `input#one`), a
   // dot chain (`input.field`, `.cls`), a call whose head is either, and
   // the dynamic-class call (`tag.(…)` — `__clsx` as the chain's last
@@ -1392,12 +1366,12 @@ export class RenderDynamicMethods {
       if (tagExpr !== null) {
         const tagWord = wordOf(tagExpr);
         if (tagWord !== undefined) return tagWord.split('#')[0] || 'div';
-        return Emitter.collectTemplateClasses(tagExpr).tag;
+        return templateClasses(tagExpr).tag;
       }
-      return Emitter.collectTemplateClasses(callee).tag;
+      return templateClasses(callee).tag;
     }
     const head = x[0];
-    if (head === '.') return Emitter.collectTemplateClasses(x).tag;
+    if (head === '.') return templateClasses(x).tag;
     return head.length > 0 ? head.split('#')[0] || 'div' : null;
   }
 }

@@ -46,14 +46,14 @@ const ACCESSOR_HEAD = new RegExp(`^[ \\t]+(get|set)[ \\t]+(?=${IDENT_START.sourc
 // here.
 import {
   implicitBlocks, implicitObjects, implicitCalls,
-  NESTING, TernaryClaims, IMPLICIT_FUNC,
+  NESTING, TernaryClaims, IMPLICIT_FUNC, closerOf, syntheticToken,
 } from './implicit.js';
 // The type-annotation collapse pass, plus the four type-shape
 // predicates the SCANNER consults: a trailing `<` continues a line only
 // if it opened a type generic rather than a comparison, and only type
 // shape can say which.
 import {
-  rewriteTypes,
+  rewriteTypes, RUN_OPENERS, RUN_CLOSERS,
   typeAliasEq, atStatementBoundary, beforeAngleGroupBack, closesTypeGeneric,
 } from './types.js';
 
@@ -107,11 +107,9 @@ function tagParamsAt(tokens, i) {
         if (counter.on) counter.n++;
         const t = tokens[j];
         const k = t.kind;
-        if (k === ')' || k === ']' || k === '}' || k === 'PICK_END' || k === 'CALL_END' || k === 'PARAM_END' || k === 'INDEX_END' ||
-            (k === 'COMPARE' && t.value === '>')) {
+        if (RUN_CLOSERS.has(k) || (k === 'COMPARE' && t.value === '>')) {
           depth++;
-        } else if (k === '(' || k === '[' || k === '{' || k === 'PICK_START' || k === 'OPTPICK_START' || k === 'CALL_START' || k === 'PARAM_START' || k === 'INDEX_START' ||
-                   (k === 'COMPARE' && t.value === '<')) {
+        } else if (RUN_OPENERS.has(k) || (k === 'COMPARE' && t.value === '<')) {
           depth--;
         } else if (k === 'SHIFT' && t.value === '>>') depth += 2;
         else if (k === 'SHIFT' && t.value === '>>>') depth += 3;
@@ -178,17 +176,10 @@ function tagParamsAt(tokens, i) {
 // quadratic only for pathologically nested index chains, linear for
 // normal programs (the tagPostfixConditionals bound).
 function tagDynamicKeyAt(tokens, i) {
-  let depth = 1;
-  let j = i;
-  while (++j < tokens.length && depth > 0) {
-    if (counter.on) counter.n++;
-    if (NESTING[tokens[j].kind] === 1) depth++;
-    else if (NESTING[tokens[j].kind] === -1) depth--;
-  }
-  // j sits one past the close when depth reached 0.
-  if (depth === 0 && tokens[j]?.kind === ':') {
+  const close = closerOf(tokens, i);
+  if (tokens[close + 1]?.kind === ':') {
     tokens[i].kind = '[';
-    tokens[j - 1].kind = ']';
+    tokens[close].kind = ']';
   }
 }
 
@@ -272,34 +263,12 @@ function tagVoidMarkerAt(tokens, i) {
 // `constructor`, …) must never satisfy a lookup.
 const KEYWORDS = {
   __proto__: null,
-  def: 'DEF',
-  if: 'IF',
-  else: 'ELSE',
-  return: 'RETURN',
-  while: 'WHILE',
-  until: 'UNTIL',
-  true: 'BOOL',
-  false: 'BOOL',
-  null: 'NULL',
-  undefined: 'UNDEFINED',
-  this: 'THIS',
-  unless: 'UNLESS',
-  for: 'FOR',
-  own: 'OWN',
-  by: 'BY',
-  switch: 'SWITCH',
-  try: 'TRY',
-  catch: 'CATCH',
-  finally: 'FINALLY',
-  throw: 'THROW',
-  loop: 'LOOP',
-  then: 'THEN',
-  when: 'WHEN',
-  class: 'CLASS',
-  extends: 'EXTENDS',
-  super: 'SUPER',
-  await: 'AWAIT',
-  yield: 'YIELD',
+  def: 'DEF', if: 'IF', else: 'ELSE', return: 'RETURN', while: 'WHILE', until: 'UNTIL',
+  true: 'BOOL', false: 'BOOL', null: 'NULL', undefined: 'UNDEFINED', this: 'THIS',
+  unless: 'UNLESS', for: 'FOR', own: 'OWN', by: 'BY', switch: 'SWITCH',
+  try: 'TRY', catch: 'CATCH', finally: 'FINALLY', throw: 'THROW', loop: 'LOOP',
+  then: 'THEN', when: 'WHEN', class: 'CLASS', extends: 'EXTENDS', super: 'SUPER',
+  await: 'AWAIT', yield: 'YIELD',
   // `do` is the immediate invocation of the function literal that
   // follows.
   do: 'DO',
@@ -308,8 +277,7 @@ const KEYWORDS = {
   // and `render: 1` stay legal); `offer`/`accept` are CONTEXT-
   // sensitive — keywords only lexically inside a component body
   // (the scanner's `component` mode frame decides, never this table).
-  component: 'COMPONENT',
-  render: 'RENDER',
+  component: 'COMPONENT', render: 'RENDER',
 };
 
 // Pure statements: the token value is the statement itself.
@@ -338,16 +306,11 @@ const RESERVED_WORDS = new Set([
 // operator; the span covers the word.
 export const ALIASES = {
   __proto__: null,
-  and: ['&&', '&&'],
-  or: ['||', '||'],
+  and: ['&&', '&&'], or: ['||', '||'],
   not: ['UNARY', '!'], // word-not is UNARY; symbol ! is UNARY_MATH
-  typeof: ['UNARY', 'typeof'],
-  delete: ['UNARY', 'delete'],
-  instanceof: ['RELATION', 'instanceof'],
-  is: ['COMPARE', '=='],
-  isnt: ['COMPARE', '!='],
-  yes: ['BOOL', 'true'],
-  no: ['BOOL', 'false'],
+  typeof: ['UNARY', 'typeof'], delete: ['UNARY', 'delete'], instanceof: ['RELATION', 'instanceof'],
+  is: ['COMPARE', '=='], isnt: ['COMPARE', '!='],
+  yes: ['BOOL', 'true'], no: ['BOOL', 'false'],
 };
 
 // Value-ending token kinds that can HEAD a tagged template: a string
@@ -355,7 +318,7 @@ export const ALIASES = {
 // a call argument.
 // Where a template line starts, and the heads of a line an inline branch
 // opens (`if ok then div#main`).
-const SELECTOR_LINE_STARTS = new Set(['TERMINATOR', 'INDENT', 'OUTDENT', 'RENDER']);
+export const LINE_BOUNDS = new Set(['TERMINATOR', 'INDENT', 'OUTDENT', 'RENDER']);
 const SELECTOR_BRANCH_HEADS = new Set(['IF', 'UNLESS', 'ELSE', 'WHEN']);
 const TAGGABLE = new Set(['IDENTIFIER', 'PROPERTY', ')', 'CALL_END', ']', 'INDEX_END']);
 
@@ -364,9 +327,7 @@ const TAGGABLE = new Set(['IDENTIFIER', 'PROPERTY', ')', 'CALL_END', ']', 'INDEX
 const OPS4 = { '>>>=': 'COMPOUND_ASSIGN' };
 const OPS3 = {
   '**=': 'COMPOUND_ASSIGN', '&&=': 'COMPOUND_ASSIGN', '||=': 'COMPOUND_ASSIGN', '??=': 'COMPOUND_ASSIGN',
-
-  '<<=': 'COMPOUND_ASSIGN', '>>=': 'COMPOUND_ASSIGN',
-  '//=': 'COMPOUND_ASSIGN', '%%=': 'COMPOUND_ASSIGN',
+  '<<=': 'COMPOUND_ASSIGN', '>>=': 'COMPOUND_ASSIGN', '//=': 'COMPOUND_ASSIGN', '%%=': 'COMPOUND_ASSIGN',
   '>>>': 'SHIFT', '...': '...',
   // Two-way binding: `value <=> name` is one token, claimed
   // before OPS2's `<=' + `>` reading (which no legal program carries —
@@ -378,9 +339,8 @@ const OPS3 = {
 const OPS2 = {
   '==': 'COMPARE', '!=': 'COMPARE', '<=': 'COMPARE', '>=': 'COMPARE',
   '**': '**', '&&': '&&', '||': '||', '??': '??', '..': '..',
-  '+=': 'COMPOUND_ASSIGN', '-=': 'COMPOUND_ASSIGN', '*=': 'COMPOUND_ASSIGN',
-  '/=': 'COMPOUND_ASSIGN', '%=': 'COMPOUND_ASSIGN',
-  '&=': 'COMPOUND_ASSIGN', '^=': 'COMPOUND_ASSIGN', '|=': 'COMPOUND_ASSIGN',
+  '+=': 'COMPOUND_ASSIGN', '-=': 'COMPOUND_ASSIGN', '*=': 'COMPOUND_ASSIGN', '/=': 'COMPOUND_ASSIGN',
+  '%=': 'COMPOUND_ASSIGN', '&=': 'COMPOUND_ASSIGN', '^=': 'COMPOUND_ASSIGN', '|=': 'COMPOUND_ASSIGN',
   // Reactive declaration heads: `:=` (state) and `~=` (computed)
   // are single tokens, claimed before the bare ':' and '~' scanners.
   // Neither character pair has any other
@@ -415,11 +375,6 @@ const OPS2 = {
   // deliberately non-chaining (the emitter rejects a bare chain).
   '=~': 'MATCH',
   '->': '->', '=>': '=>', '++': '++', '--': '--', '?.': '?.',
-  // Map literals: ADJACENT `*{` marks the brace as a MAP (`*{a: 1}` →
-  // new Map([["a", 1]])). The star claims; the `{` itself follows as
-  // a normal brace so every brace pass (implicit structure, matching)
-  // is untouched. A spaced `* {` keeps multiplication.
-  '*{': 'MAP_START',
 };
 
 // Token kinds that leave the line UNFINISHED at a newline: the next line
@@ -444,6 +399,52 @@ const CALLABLE = new Set(['IDENTIFIER', 'PROPERTY', ')', 'CALL_END', 'NUMBER', '
 // THIS and '@' index (`this[k]`, `@[k]`); an INDEX pair that turns out to
 // be a dynamic KEY retags to plain brackets in retagTape.
 const INDEXABLE = new Set([...CALLABLE, 'BOOL', 'NULL', 'UNDEFINED', '}', 'PICK_END', 'STRING_END', 'REGEX', 'HEREGEX_END', 'THIS', '@']);
+
+const OPENERS = {
+  '(': { frameKind: 'call', startKind: 'CALL_START', optionalKind: 'ES6_OPTIONAL_CALL', plain: 'group', heads: CALLABLE },
+  '[': { frameKind: 'index', startKind: 'INDEX_START', optionalKind: 'ES6_OPTIONAL_INDEX', plain: 'array', heads: INDEXABLE },
+};
+const CLOSERS = {
+  ')': { frameKind: 'call', plain: 'group', endKind: 'CALL_END' },
+  ']': { frameKind: 'index', plain: 'array', endKind: 'INDEX_END' },
+};
+
+// A bracket frame's opening glyph and the closer kind that ends it.
+const FRAME_GLYPH = { call: '(', group: '(', index: '[', array: '[', object: '{', interp: '#{' };
+const FRAME_CLOSER = { call: 'CALL_END', group: ')', index: 'INDEX_END', array: ']', object: '}' };
+
+// Token kinds a `:` directly after is structural (a key, annotation or
+// ternary colon), never the start of a symbol literal.
+const COLON_AFTER = new Set([
+  'PROPERTY', ')', ']', '}', 'CALL_END', 'INDEX_END', 'PARAM_END', 'PICK_END', 'STRING', 'STRING_END',
+  'NUMBER', 'REGEX', 'HEREGEX_END', 'BOOL', 'NULL', 'UNDEFINED', 'DAMMIT', '?', 'MAYBE_DAMMIT',
+  'OPT_MARKER', 'THIS', '@', 'SYMBOL',
+]);
+
+// Does tokens[k] head its template line: first on it, or first after the
+// `then`/`else` of a line an inline branch heads?
+export const headsTemplateLine = (tokens, k) => {
+  const before = tokens[k - 1];
+  if (!before || LINE_BOUNDS.has(before.kind)) return true;
+  if (before.kind !== 'THEN' && before.kind !== 'ELSE') return false;
+  let j = k - 1;
+  while (j > 0 && !LINE_BOUNDS.has(tokens[j - 1].kind)) j--;
+  return SELECTOR_BRANCH_HEADS.has(tokens[j].kind);
+};
+
+// The index of the first byte at or after `at` that is not a space or tab.
+const skipBlanks = (text, at) => {
+  while (text[at] === ' ' || text[at] === '\t') at++;
+  return at;
+};
+
+export const isHyphen = (t) => t?.kind === '-' || (t?.kind === 'MATH' && t.value === '-');
+
+// Does a word root a tag chain: an HTML tag or a custom element's hyphen?
+const isTagRoot = (word) => {
+  const tag = String(word).split('#')[0];
+  return TEMPLATE_TAGS.has(tag) || tag.includes('-');
+};
 
 function symbolNameEnd(text, start) {
   let end = start;
@@ -534,8 +535,7 @@ const schemaPragmaAt = (text, at) => {
   if (text[at] !== '.') return null;
   const run = identifierRunAt(text, at + 1);
   if (run === null) return null;
-  let j = run.end;
-  while (text[j] === ' ' || text[j] === '\t') j++;
+  let j = skipBlanks(text, run.end);
   if (text[j] !== '=' || '=>~!'.includes(text[j + 1] ?? ' ')) return null;
   return { key: run.value, length: j + 1 - at };
 };
@@ -633,8 +633,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     for (let k = modes.length - 1; k >= 0; k--) if (modes[k].kind === kind) return modes[k];
     return null;
   };
-  const openMode = (kind) => {
-    const frame = { kind, depth: indents.length, parens: parens.length };
+  const openMode = (kind, fields) => {
+    const frame = { kind, depth: indents.length, parens: parens.length, ...fields };
     modes.push(frame);
     openModes[kind]++;
     return frame;
@@ -677,12 +677,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // message itself is pre-formatted so direct tokenize() callers see a
   // positioned error too.
   const fail = (message, at, end = at) => {
-    const { line, col } = source.lineColAt(at);
-    const err = new Error(`${path}:${line + 1}:${col + 1}: ${message}`);
-    err.reason = message;
-    err.start = at;
-    err.end = end;
-    throw err;
+    throw source.error(message, at, end);
   };
 
   // The end-state variant: the input ENDED while a delimiter was
@@ -750,20 +745,32 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     pendingNewLine = false;
   };
 
+  // Push a token spanning the next `n` bytes and step past them.
+  const eat = (kind, value, n = 1) => {
+    push(kind, value, pos, pos + n);
+    pos += n;
+    return true;
+  };
+
   // Zero-width synthesized token; origin is patched to the ID of the
   // next real token when it is emitted (null when input ends first).
   const synth = (kind, at) => {
-    const token = {
-      id: nextId++,
-      kind, value: kind, start: at, end: at,
-      spaced: false, newLine: false, generated: true, origin: null,
-    };
+    const token = syntheticToken(nextId++, kind, kind, at, at, null);
     pendingOrigin.push(token);
     tokens.push(token);
     ternary.step(kind);
   };
 
   const last = () => tokens[tokens.length - 1] ?? null;
+
+  // The identifier word after spaces and tabs from `at`, or ''.
+  const wordAfter = (at) => {
+    at = skipBlanks(text, at);
+    if (!IDENT_START.test(text[at] ?? '')) return '';
+    let j = at + 1;
+    while (j < text.length && IDENT_PART.test(text[j])) j++;
+    return text.slice(at, j);
+  };
 
   // Is the trailing `.`-chain a class SELECTOR chain — rooted at a
   // template tag or at a bare line-start dot? Walks the emitted
@@ -774,12 +781,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     let j = tokens.length - 1; // the '.' this word follows
     while (j >= 2 && tokens[j].kind === '.' && tokens[j - 1].kind === 'PROPERTY' && tokens[j - 2].kind === '.') j -= 2;
     const root = tokens[j - 1];
-    if (!root || root.kind === 'INDENT' || root.kind === 'TERMINATOR' || root.kind === 'OUTDENT' || root.kind === 'RENDER') {
-      return true; // bare `.cls-name` at a line start
-    }
-    if (root.kind !== 'IDENTIFIER') return false;
-    const tag = String(root.value).split('#')[0];
-    return TEMPLATE_TAGS.has(tag) || tag.includes('-');
+    if (!root || LINE_BOUNDS.has(root.kind)) return true; // bare `.cls-name` at a line start
+    return root.kind === 'IDENTIFIER' && isTagRoot(root.value);
   };
 
   // Inside render, is the scanner in code rather than template: a
@@ -789,36 +792,16 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
 
   // Is a selector shorthand (`.class`, `#id`) possible here: markup, not a
   // handler body, a bracket group or the rest of a line after a code arrow?
-  const selectorScope = () => {
-    if (renderCodeScope()) return false;
-    for (let k = tokens.length - 1; k >= 0; k--) {
-      const kind = tokens[k].kind;
-      if (kind === 'TERMINATOR' || kind === 'INDENT' || kind === 'OUTDENT' || kind === 'RENDER') break;
-      if (codeArrowAt(k)) return false;
-    }
-    return true;
-  };
-
-  // Does tokens[k] head its template line: first on it, or first after the
-  // `then`/`else` of a line an inline branch heads?
-  const headsLine = (k) => {
-    const before = tokens[k - 1];
-    if (!before || SELECTOR_LINE_STARTS.has(before.kind)) return true;
-    if (before.kind !== 'THEN' && before.kind !== 'ELSE') return false;
-    let j = k - 1;
-    while (j > 0 && !SELECTOR_LINE_STARTS.has(tokens[j - 1].kind)) j--;
-    return SELECTOR_BRANCH_HEADS.has(tokens[j].kind);
-  };
+  const selectorScope = () => !renderCodeScope() && !codeArrowOnLine();
 
   // Where the `.`-chain ending at tokens[k] starts: its root's index, or
   // the index before the `.` of a bare line-start chain.
   const chainStartFrom = (k) => {
-    const hyphen = (t) => t?.kind === '-' || (t?.kind === 'MATH' && t.value === '-');
     while (k >= 1) {
       if (tokens[k].kind === 'PROPERTY' && tokens[k - 1].kind === '.') k -= 2;
       // A class's hyphenated tail after a digit run (`p-4`, `p-4-2`,
       // `p-4-x`), which the gate joins: step over each part.
-      else if ((tokens[k].kind === 'NUMBER' || tokens[k].kind === 'PROPERTY') && hyphen(tokens[k - 1]) &&
+      else if ((tokens[k].kind === 'NUMBER' || tokens[k].kind === 'PROPERTY') && isHyphen(tokens[k - 1]) &&
                (tokens[k - 2]?.kind === 'PROPERTY' || tokens[k - 2]?.kind === 'NUMBER')) k -= 2;
       else break;
     }
@@ -832,10 +815,9 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   const headSelectorAt = (k) => {
     const root = tokens[k];
     if (root?.kind === 'IDENTIFIER' && !root.generated) {
-      const tag = String(root.value).split('#')[0];
-      return (TEMPLATE_TAGS.has(tag) || tag.includes('-')) && headsLine(k);
+      return isTagRoot(root.value) && headsTemplateLine(tokens, k);
     }
-    return tokens[k + 1]?.kind === '.' && headsLine(k + 1);
+    return tokens[k + 1]?.kind === '.' && headsTemplateLine(tokens, k + 1);
   };
 
   // A selector shorthand holds a plain name; anything else is spelled as
@@ -847,6 +829,17 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     }
     if (text[start] === '{') fail('a computed id is written as the attribute — `id: …`', start - 1);
     fail(`an id shorthand is a name starting with a letter — write \`id: '${written}'\``, start - 1);
+  };
+
+  // The end of the id shorthand at `pos` (`#name`); a name running into
+  // another sigil or a key colon is no shorthand.
+  const idEnd = () => {
+    let end = pos + 2;
+    while (end < text.length && (IDENT_PART.test(text[end]) || (text[end] === '-' && IDENT_PART.test(text[end + 1] ?? '')))) end++;
+    if ('-/[{'.includes(text[end] ?? ' ') || (text[end] === ':' && /[^\s=:]/.test(text[end + 1] ?? ' '))) {
+      failSelector('id', pos + 1);
+    }
+    return end;
   };
 
   // A render child position where a custom element's tag name may
@@ -876,21 +869,23 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return !(t.kind === '->' && before && (before.kind === 'IDENTIFIER' || before.kind === 'PROPERTY') && !before.generated);
   };
 
-  const customElementStart = (prev) => {
-    if (renderCodeScope()) return false;
-    // A function arrow earlier on the line opens a one-line code body.
-    for (let k = tokens.length - 1; k >= 0; k--) {
-      const kind = tokens[k].kind;
-      if (kind === 'TERMINATOR' || kind === 'INDENT' || kind === 'OUTDENT' || kind === 'RENDER') break;
-      if (codeArrowAt(k)) return false;
+  // Does a function arrow earlier on the line open a one-line code body?
+  const codeArrowOnLine = () => {
+    for (let k = tokens.length - 1; k >= 0 && !LINE_BOUNDS.has(tokens[k].kind); k--) {
+      if (codeArrowAt(k)) return true;
     }
+    return false;
+  };
+
+  const customElementStart = (prev) => {
+    if (renderCodeScope() || codeArrowOnLine()) return false;
     if (prev?.kind === 'INDENT') {
       // An indent after `title:` or `x =` continues that value, and so
       // does a block opened on a render-local line (`x = if ok`).
       const before = tokens[tokens.length - 2]?.kind;
       if (before === ':' || before === '=' || before === 'COMPOUND_ASSIGN' || before === ',') return false;
       let k = tokens.length - 2;
-      while (k > 0 && !['TERMINATOR', 'INDENT', 'OUTDENT', 'RENDER'].includes(tokens[k - 1].kind)) k--;
+      while (k > 0 && !LINE_BOUNDS.has(tokens[k - 1].kind)) k--;
       return !(tokens[k]?.kind === 'IDENTIFIER' && tokens[k + 1]?.kind === '=');
     }
     // A line start. An inline branch's custom element (`if x then
@@ -901,10 +896,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     let j = tokens.length - 1;
     while (j >= 1 && tokens[j].kind === 'PROPERTY' && tokens[j - 1].kind === '.') j -= 2;
     const root = tokens[j];
-    if (j < tokens.length - 1 && (!root || root.kind === 'INDENT' || root.kind === 'TERMINATOR' || root.kind === 'OUTDENT' || root.kind === 'RENDER')) return true;
-    if (root?.kind !== 'IDENTIFIER') return false;
-    const tag = String(root.value).split('#')[0];
-    return TEMPLATE_TAGS.has(tag) || tag.includes('-');
+    if (j < tokens.length - 1 && (!root || LINE_BOUNDS.has(root.kind))) return true;
+    return root?.kind === 'IDENTIFIER' && isTagRoot(root.value);
   };
 
   // Open the class and component frames of a block about to open: its
@@ -1004,6 +997,20 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return closerIndent.length <= minIndent.length ? closerIndent : minIndent;
   };
 
+  // Strip a heredoc's chunk values (one chunk unless it interpolates)
+  // against its baseline: the baseline after every newline, the leading
+  // newline from the first chunk, the trailing newline-plus-whitespace
+  // from the last. `closerLine` is the source line before the closer.
+  const stripHeredoc = (values, closerLine) => {
+    const closerIndent = /^[^\S\n]*$/.test(closerLine) ? closerLine : null;
+    const baseline = heredocBaseline(heredocMinIndent(values.join('')), closerIndent);
+    return values.map((v, i) => {
+      if (baseline) v = v.split(`\n${baseline}`).join('\n');
+      if (i === 0) v = v.replace(/^\n/, '');
+      return i === values.length - 1 ? v.replace(/\n[^\S\n]*$/, '') : v;
+    });
+  };
+
   // Heredoc value processing: strip the baseline indentation after
   // every newline, drop a leading newline (content starting on the line
   // after the opener) and the trailing newline-plus-whitespace before
@@ -1015,12 +1022,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     if (delim.length === 1) return content;
     content = content.replace(/\r\n?/g, '\n');
     if (!content.includes('\n')) return content;
-    const closerLine = content.slice(content.lastIndexOf('\n') + 1);
-    const closerIndent = /^[^\S\n]*$/.test(closerLine) ? closerLine : null;
-    const baseline = heredocBaseline(heredocMinIndent(content), closerIndent);
-    let s = baseline ? content.split(`\n${baseline}`).join('\n') : content;
-    s = s.replace(/^\n/, '');
-    return s.replace(/\n[^\S\n]*$/, '');
+    return stripHeredoc([content], content.slice(content.lastIndexOf('\n') + 1))[0];
   };
 
   // Scan one double-quoted chunk from pos: ends at the closing delimiter
@@ -1098,17 +1100,9 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     const lineFrom = closer.start - 1;
     const lineBreak = lineFrom < 0 ? -1
       : Math.max(text.lastIndexOf('\n', lineFrom), text.lastIndexOf('\r', lineFrom));
-    const closerLine = text.slice(lineBreak + 1, closer.start);
-    const closerIndent = /^[^\S\n]*$/.test(closerLine) ? closerLine : null;
     const values = ctx.chunkIdx.map((idx) => tokens[idx].value.slice(1, -1).replace(/\r\n?/g, '\n'));
-    const baseline = heredocBaseline(heredocMinIndent(values.join('')), closerIndent);
-    ctx.chunkIdx.forEach((idx, i) => {
-      let v = values[i];
-      if (baseline) v = v.split(`\n${baseline}`).join('\n');
-      if (i === 0) v = v.replace(/^\n/, '');
-      if (i === ctx.chunkIdx.length - 1) v = v.replace(/\n[^\S\n]*$/, '');
-      tokens[idx].value = `"${v}"`;
-    });
+    const stripped = stripHeredoc(values, text.slice(lineBreak + 1, closer.start));
+    ctx.chunkIdx.forEach((idx, i) => { tokens[idx].value = `"${stripped[i]}"`; });
   };
 
   // ── Heregex scanning ───────────────────────────────────────────────
@@ -1440,13 +1434,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
 
   const openIsland = (exit, at = pos) => {
     const s = dslTop();
-    const f = openMode('island');
-    f.exit = exit;
-    f.tapeAt = tokens.length;
-    f.schema = s;
-    f.at = at;
-    f.entryStart = s.lineStart ?? at;
-    return f;
+    return openMode('island', { exit, tapeAt: tokens.length, schema: s, at, entryStart: s.lineStart ?? at });
   };
   const closeIsland = (f) => {
     const raw = tokens.splice(f.tapeAt);
@@ -1504,21 +1492,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
 
   const openSchema = (start, end) => {
     push('SCHEMA', 'schema', start, end);
-    const f = openMode('schema');
-    f.tapeAt = tokens.length;
-    f.start = start;
-    f.bodyDepth = null;
-    f.inline = false;
-    f.markerAt = -1;
-    f.lineStart = null;
-    f.lineHead = null;
-    f.lines = 0;
-    f.kindText = null;
-    f.enumByFirstLine = false;
-    f.droppedWords = [];
-    f.islands = new Map();
-    f.params = new Map();
-    f.defaultMaxString = schemaState.defaultMaxString;
+    openMode('schema', {
+      tapeAt: tokens.length, start, bodyDepth: null, inline: false, markerAt: -1, lineStart: null, lineHead: null,
+      lines: 0, kindText: null, enumByFirstLine: false, droppedWords: [], islands: new Map(), params: new Map(),
+      defaultMaxString: schemaState.defaultMaxString,
+    });
   };
   const closeSchema = (f) => {
     const payload = tokens.splice(f.tapeAt);
@@ -1643,8 +1621,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     let k = text.indexOf('\n', from);
     while (k >= 0) {
       const a = k + 1;
-      let b = a;
-      while (text[b] === ' ' || text[b] === '\t') b++;
+      let b = skipBlanks(text, a);
       if (b >= text.length) return false;
       if (text[b] === '\n' || text[b] === '\r' || text[b] === '#') { k = text.indexOf('\n', b); continue; }
       // A line opening with a member `.`/`?.` continues the line above
@@ -1663,8 +1640,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // as an implicit call's argument (`validate schema :shape`). Without a
   // kind it needs a body: a `;`, or a deeper next line.
   const schemaOpens = (prev, spaced) => {
-    let j = pos;
-    while (text[j] === ' ' || text[j] === '\t') j++;
+    let j = skipBlanks(text, pos);
     if (j > pos && text[j] === ':' && IDENT_START.test(text[j + 1] ?? '')) {
       return prev === null || SCHEMA_OPENERS.has(prev.kind) ||
         (spaced && (prev.kind === 'IDENTIFIER' || prev.kind === 'PROPERTY') && !prev.generated);
@@ -1686,8 +1662,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     if (indents.length > 1 || dslTop() !== null) {
       fail(`schema pragma 'schema.${key}' must be declared at file top level — inside a nested block it would leak into later top-level schemas`, keyStart);
     }
-    let v = pos + m.length;
-    while (text[v] === ' ' || text[v] === '\t') v++;
+    let v = skipBlanks(text, pos + m.length);
     const nm = DIGIT.test(text[v] ?? '') || (text[v] === '.' && DIGIT.test(text[v + 1] ?? '')) ? NUMBER_RE.exec(text.slice(v)) : null;
     if (nm === null) {
       fail(`pragma 'schema.${key}' requires a number literal — example: schema.${key} = 100`, v < text.length && text[v] !== '\n' && text[v] !== '\r' ? v : keyStart);
@@ -1733,8 +1708,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         ? `inline schema bodies do not support '->' (methods/hooks/scopes/transforms) — use the indented form`
         : `inline schema bodies do not support '${glyph}' (${glyph === '~>' ? 'computed getters' : 'eager-derived fields'}) — use the indented form`, pos);
     }
-    push(kind, glyph, pos, pos + 2);
-    pos += 2;
+    eat(kind, glyph, 2);
     const exit = kind !== '->' ? 'line'
       : parens.length > f.parens ? 'element'
       : f.lineHead === 'field' || f.lineHead === 'ensure' ? 'part'
@@ -1768,16 +1742,14 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       const word = text.slice(start, pos);
       if (header && prev?.kind === ',' && word === 'on') {
         push('S_ON', word, start, pos);
-        let j = pos;
-        while (text[j] === ' ' || text[j] === '\t') j++;
+        let j = skipBlanks(text, pos);
         if (text[j] === ':' && text[j + 1] !== ':') pos = j + 1;
         openIsland('head');
         return true;
       }
       if (atHead) {
         // `name:` heads a callable line: its parameters or arrow follow.
-        let j = pos;
-        while (text[j] === ' ' || text[j] === '\t') j++;
+        let j = skipBlanks(text, pos);
         const keyColon = text[j] === ':' && text[j + 1] !== ':' && text[j + 1] !== '=' &&
           (j === pos || !IDENT_START.test(text[j + 1] ?? ''));
         if (keyColon) {
@@ -1795,8 +1767,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           pendingSpaced = j > pos;
           push(':', ':', j, j + 1);
           pos = j + 1;
-          let k = pos;
-          while (text[k] === ' ' || text[k] === '\t') k++;
+          let k = skipBlanks(text, pos);
           const two = text.slice(k, k + 2);
           if (text[k] === '(' || two === '->' || two === '~>' || two === '!>') return true;
           const wordish = IDENT_START.test(text[k] ?? '') || text[k] === '"' || text[k] === "'" || DIGIT.test(text[k] ?? '');
@@ -1859,8 +1830,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         return true;
       }
       case '[': {
-        let j = pos + 1;
-        while (text[j] === ' ' || text[j] === '\t') j++;
+        let j = skipBlanks(text, pos + 1);
         if (text[j] === ']') {
           push('S_ARRAY', '[]', pos, j + 1);
           pos = j + 1;
@@ -1979,8 +1949,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           const close = text.indexOf('###', pos + 3);
           if (close < 0) failOpenAtEnd('unclosed `###` block comment — close it with `###`', pos, pos + 3);
           end = close + 3;
-          let after = end;
-          while (text[after] === ' ' || text[after] === '\t') after++;
+          let after = skipBlanks(text, end);
           if (after < text.length && text[after] !== '\n' && text[after] !== '\r' && text[after] !== '#') {
             fail('code after a closing `###` — a block comment ends its line; put the code on the next line', close, end);
           }
@@ -2035,8 +2004,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         // `div`), so its line ends there.
         if (inMode('render')) {
           const before = tokens[tokens.length - 2];
-          return !before || before.kind === 'INDENT' || before.kind === 'OUTDENT' ||
-            before.kind === 'TERMINATOR' || before.kind === 'RENDER';
+          return !before || LINE_BOUNDS.has(before.kind);
         }
         if (prefix.length > current.length) return false;
         if (!IDENT_START.test(text[pos] ?? '')) return false;
@@ -2163,7 +2131,6 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       // the gate joins into the class; the id glues onto it like onto a
       // name, and chainStartFrom walks the whole hyphenated tail back to
       // the chain's root.
-      const isHyphen = (t) => t?.kind === '-' || (t?.kind === 'MATH' && t.value === '-');
       let root = tokens.length - 1;
       while ((tokens[root]?.kind === 'NUMBER' || (root < tokens.length - 1 && tokens[root]?.kind === 'PROPERTY')) &&
              isHyphen(tokens[root - 1]) && (tokens[root - 2]?.kind === 'NUMBER' || tokens[root - 2]?.kind === 'PROPERTY')) root -= 2;
@@ -2181,11 +2148,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           fail(`\`#${written}\` is no element id here: an id follows the HTML tag or \`.class\` that starts its line (otherwise write \`id: '${written}'\`), and a comment needs a space before \`#\``, pos);
         }
         if (!IDENT_START.test(text[pos + 1])) failSelector('id', pos + 1);
-        let end = pos + 2;
-        while (end < text.length && (IDENT_PART.test(text[end]) || (text[end] === '-' && IDENT_PART.test(text[end + 1] ?? '')))) end++;
-        if ('-/[{'.includes(text[end] ?? ' ') || (text[end] === ':' && /[^\s=:]/.test(text[end + 1] ?? ' '))) {
-          failSelector('id', pos + 1);
-        }
+        const end = idEnd();
         for (let k = tokens.length - 1; k >= 0 && ['PROPERTY', '.', 'IDENTIFIER', 'NUMBER', '-', 'MATH'].includes(tokens[k].kind); k--) {
           if (String(tokens[k].value).includes('#')) fail('an element has one id', pos);
           if (tokens[k].kind === 'IDENTIFIER') break;
@@ -2196,12 +2159,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         continue;
       }
       if (inMode('render') && IDENT_START.test(text[pos + 1] ?? '') && prev &&
-          (prev.kind === 'TERMINATOR' || prev.kind === 'INDENT' || prev.kind === 'OUTDENT' || prev.kind === 'RENDER')) {
-        let end = pos + 2;
-        while (end < text.length && (IDENT_PART.test(text[end]) || (text[end] === '-' && IDENT_PART.test(text[end + 1] ?? '')))) end++;
-        if ('-/[{'.includes(text[end] ?? ' ') || (text[end] === ':' && /[^\s=:]/.test(text[end + 1] ?? ' '))) {
-          failSelector('id', pos + 1);
-        }
+          LINE_BOUNDS.has(prev.kind)) {
+        const end = idEnd();
         push('IDENTIFIER', `div${text.slice(pos, end)}`, pos, end);
         pos = end;
         continue;
@@ -2225,8 +2184,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     if (ch === '$' && (text[pos + 1] === '"' || text[pos + 1] === "'")) {
       const prevTok = tokens[tokens.length - 1];
       if (prevTok && TAGGABLE.has(prevTok.kind)) {
-        push('TEMPLATE_TAG', '$', pos, pos + 1);
-        pos += 1;
+        eat('TEMPLATE_TAG', '$');
         continue;
       }
     }
@@ -2327,14 +2285,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         // `import type from 'mod'` (a default binding named `type`)
         // and `import { type } from 'mod'` (prev is `{`, not IMPORT)
         // stay identifiers.
-        let at = pos;
-        while (text[at] === ' ' || text[at] === '\t') at++;
-        const next = text[at] ?? '';
-        if (next === '{' || next === '*') return true;
-        if (!IDENT_START.test(next)) return false;
-        let j = at + 1;
-        while (j < text.length && IDENT_PART.test(text[j])) j++;
-        return text.slice(at, j) !== 'from';
+        const next = wordAfter(pos);
+        if (next !== '') return next !== 'from';
+        const glyph = text[skipBlanks(text, pos)];
+        return glyph === '{' || glyph === '*';
       })()) {
         push('TYPE_ONLY', word, start, pos);
       } else if (word === 'type' && prev?.kind === 'EXPORT' && (() => {
@@ -2342,9 +2296,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         // mirror of `import type`. Only the brace selects it: `export
         // type Name = …` is a declaration (src/types.js folds it), and
         // `export type = 1` is a binding named `type`.
-        let at = pos;
-        while (text[at] === ' ' || text[at] === '\t') at++;
-        return text[at] === '{';
+        return text[skipBlanks(text, pos)] === '{';
       })()) {
         push('TYPE_ONLY', word, start, pos);
       } else if (word === 'type' && parens[parens.length - 1]?.specifiers === true && (() => {
@@ -2354,12 +2306,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         // `{ type as T }` bind a name called `type`. Left alone it
         // parses as a call, `type(A)`, and the rejection names a
         // parenthesis the author never wrote.
-        let at = pos;
-        while (text[at] === ' ' || text[at] === '\t') at++;
-        if (!IDENT_START.test(text[at] ?? '')) return false;
-        let j = at + 1;
-        while (j < text.length && IDENT_PART.test(text[j])) j++;
-        return text.slice(at, j) !== 'as';
+        const next = wordAfter(pos);
+        return next !== '' && next !== 'as';
       })()) {
         const verb = inMode('import') ? 'import' : 'export';
         fail(`a specifier takes no \`type\` keyword — type-only is the whole statement's: write \`${verb} type { … } from '…'\` for the type names, beside a plain ${verb} for the rest` +
@@ -2477,15 +2425,14 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (ch === '.' && inMode('render') && selectorScope() && !pendingSpaced) {
         const before = last();
         const headTag = before?.kind === 'IDENTIFIER' && !before.generated && headSelectorAt(tokens.length - 1);
-        if (headTag || !before || SELECTOR_LINE_STARTS.has(before.kind)) failSelector('class', pos + 1);
+        if (headTag || !before || LINE_BOUNDS.has(before.kind)) failSelector('class', pos + 1);
       }
       const m = NUMBER_RE.exec(text.slice(pos));
       const number = m[0];
       if (/^0[BOX]/.test(number)) fail(`radix prefix in '${number}' must be lowercase`, pos + 1);
       if (/^0\d*[89]/.test(number)) fail(`decimal literal '${number}' must not be prefixed with '0'`, pos);
       if (/^0\d+/.test(number)) fail(`octal literal '${number}' must be prefixed with '0o'`, pos);
-      push('NUMBER', number, pos, pos + number.length);
-      pos += number.length;
+      eat('NUMBER', number, number.length);
       continue;
     }
 
@@ -2637,8 +2584,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     }
     const four = text.slice(pos, pos + 4);
     if (OPS4[four]) {
-      push(OPS4[four], four, pos, pos + 4);
-      pos += 4;
+      eat(OPS4[four], four, 4);
       continue;
     }
     const three = text.slice(pos, pos + 3);
@@ -2647,13 +2593,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     // strict equality — there is no loose-equality surface. A tight
     // `===` had no other reading, so the claim is safe.
     if (three === '===' || three === '!==') {
-      push('COMPARE', three.slice(0, 2), pos, pos + 3);
-      pos += 3;
+      eat('COMPARE', three.slice(0, 2), 3);
       continue;
     }
     if (OPS3[three]) {
-      push(OPS3[three], three, pos, pos + 3);
-      pos += 3;
+      eat(OPS3[three], three, 3);
       continue;
     }
     const two = text.slice(pos, pos + 2);
@@ -2662,16 +2606,16 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     // downstream); the span covers the two source characters. A tight
     // `?=` had no other reading (postfix `?` + `=` was a parse error).
     if (two === '?=' && text[pos + 2] !== '=') {
-      push('COMPOUND_ASSIGN', '??=', pos, pos + 2);
-      pos += 2;
+      eat('COMPOUND_ASSIGN', '??=', 2);
       continue;
     }
-    // `*{` claims only the STAR (span one char) — the `{` scans next
-    // as a normal brace, so brace matching and the implicit passes
-    // never see a special opener.
+    // Map literals: ADJACENT `*{` marks the brace as a MAP (`*{a: 1}` →
+    // new Map([["a", 1]])). The `*{` claims only the STAR (span one char) —
+    // the `{` scans next as a normal brace, so brace matching and the
+    // implicit passes never see a special opener. A spaced `* {` keeps
+    // multiplication.
     if (two === '*{') {
-      push('MAP_START', '*', pos, pos + 1);
-      pos += 1;
+      eat('MAP_START', '*');
       continue;
     }
     // A tight `.=` names no property, so no legal program spells it;
@@ -2684,13 +2628,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (two === '!=' && !pendingSpaced && (last()?.kind === 'IDENTIFIER' || last()?.kind === 'PROPERTY')) {
         fail(`cannot use the '!' sigil in an assignment to '${last().value}' (write 'a != b' with a space for comparison)`, pos);
       }
-      push(OPS2[two], two, pos, pos + 2);
-      pos += 2;
+      eat(OPS2[two], two, 2);
       continue;
     }
     if (ch === '<' || ch === '>') {
-      push('COMPARE', ch, pos, pos + 1);
-      pos++;
+      eat('COMPARE', ch);
       continue;
     }
     if (ch === '*' || ch === '/' || ch === '%') {
@@ -2713,17 +2655,14 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       // `obj.method!`) — a real token, resolved by the grammar into a
       // real node.
       if (ch === '!' && !pendingSpaced && (last()?.kind === 'IDENTIFIER' || last()?.kind === 'PROPERTY' || last()?.kind === 'DYNAMIC_IMPORT')) {
-        push('DAMMIT', '!', pos, pos + 1);
-        pos++;
+        eat('DAMMIT', '!');
         continue;
       }
-      push('UNARY_MATH', ch, pos, pos + 1);
-      pos++;
+      eat('UNARY_MATH', ch);
       continue;
     }
     if (ch === '&' || ch === '|' || ch === '^') {
-      push(ch, ch, pos, pos + 1);
-      pos++;
+      eat(ch, ch);
       continue;
     }
     if (ch === '?') {
@@ -2740,8 +2679,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       // call (same as `f?(x)`). Bare `a?` with no juxta arg stays existence.
       if (!pendingSpaced) {
         if (text[pos + 1] === '(' || text[pos + 1] === '[') {
-          push('?.', '?', pos, pos + 1);
-          pos++;
+          eat('?.', '?');
           continue;
         }
         const prev = last();
@@ -2751,8 +2689,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           if (prev.kind !== 'IDENTIFIER' && prev.kind !== 'PROPERTY') {
             fail("maybe dammit '?!' follows a name, as dammit does (`f?!`, `obj.method?!`) — bind the value to a name first", pos, pos + 2);
           }
-          push('MAYBE_DAMMIT', '?!', pos, pos + 2);
-          pos += 2;
+          eat('MAYBE_DAMMIT', '?!', 2);
           continue;
         }
         if (prev && !prev.generated && INDEXABLE.has(prev.kind)) {
@@ -2776,12 +2713,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
             beforeName.kind === 'TERMINATOR' || beforeName.kind === 'INDENT' || beforeName.kind === 'OUTDENT';
           if ((prev.kind === 'PROPERTY' || prev.kind === 'IDENTIFIER') && nameSlot &&
               /^[^\S\n]*(:=|~=|=!|=(?![=>!])|:(?![:=]))/.test(text.slice(pos + 1))) {
-            push('OPT_MARKER', '?', pos, pos + 1);
-            pos++;
+            eat('OPT_MARKER', '?');
             continue;
           }
-          push('?', '?', pos, pos + 1);
-          pos++;
+          eat('?', '?');
           continue;
         }
         // A mapped type's optionality MODIFIER: `]-?:` / `]+?:` — the
@@ -2795,72 +2730,45 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         if (prev && (prev.kind === '-' || prev.kind === '+') && !prev.spaced &&
             (beforePrev?.kind === ']' || beforePrev?.kind === 'INDEX_END') &&
             text[pos + 1] === ':') {
-          push('?', '?', pos, pos + 1);
-          pos++;
+          eat('?', '?');
           continue;
         }
         fail("unspaced '?' needs a value before it (postfix existence) — write ' ? ' for a ternary", pos);
       }
-      push('TERNARY', '?', pos, pos + 1);
-      pos++;
+      eat('TERNARY', '?');
       continue;
     }
     if (ch === '@') {
-      push('@', '@', pos, pos + 1);
-      pos++;
+      eat('@', '@');
       continue;
     }
-    if (ch === '(') {
+    if (ch === '(' || ch === '[') {
       const prev = last();
-      // Optional call: an unspaced '(' directly after '?.' retags it to
-      // ES6_OPTIONAL_CALL and opens a real call.
+      const { frameKind, startKind, optionalKind, plain, heads } = OPENERS[ch];
+      // Optional call/index: an unspaced bracket directly after '?.'
+      // retags it and opens a real call or index.
       if (prev && !pendingSpaced && prev.kind === '?.') {
-        prev.kind = 'ES6_OPTIONAL_CALL';
-        openBracket('call', pos);
-        push('CALL_START', '(', pos, pos + 1);
-        pos++;
-        continue;
+        prev.kind = optionalKind;
+        openBracket(frameKind, pos);
+        push(startKind, ch, pos, pos + 1);
+      } else {
+        const tight = prev && !pendingSpaced && !prev.generated && heads.has(prev.kind);
+        openBracket(tight ? frameKind : plain, pos);
+        push(tight ? startKind : ch, ch, pos, pos + 1);
       }
-      const isCall = prev && !pendingSpaced && !prev.generated && CALLABLE.has(prev.kind);
-      openBracket(isCall ? 'call' : 'group', pos);
-      push(isCall ? 'CALL_START' : '(', '(', pos, pos + 1);
       pos++;
       continue;
     }
-    if (ch === ')') {
+    if (ch === ')' || ch === ']') {
+      const { frameKind, plain, endKind } = CLOSERS[ch];
       const open = closeBracket();
-      if (open?.kind !== 'call' && open?.kind !== 'group') fail("unmatched ')'", pos);
-      const params = dslTop();
+      if (open?.kind !== frameKind && open?.kind !== plain) fail(`unmatched '${ch}'`, pos);
+      const params = ch === ')' ? dslTop() : null;
       if (params?.kind === 'island' && params.exit === 'params' && parens.length < params.parens) {
         closeParams(params, pos + 1);
-        pos++;
-        continue;
+      } else {
+        push(open.kind === frameKind ? endKind : ch, ch, pos, pos + 1);
       }
-      push(open.kind === 'call' ? 'CALL_END' : ')', ')', pos, pos + 1);
-      pos++;
-      continue;
-    }
-    if (ch === '[') {
-      const prev = last();
-      // Optional index: an unspaced '[' directly after '?.' retags it to
-      // ES6_OPTIONAL_INDEX and opens a real index.
-      if (prev && !pendingSpaced && prev.kind === '?.') {
-        prev.kind = 'ES6_OPTIONAL_INDEX';
-        openBracket('index', pos);
-        push('INDEX_START', '[', pos, pos + 1);
-        pos++;
-        continue;
-      }
-      const isIndex = prev && !pendingSpaced && !prev.generated && INDEXABLE.has(prev.kind);
-      openBracket(isIndex ? 'index' : 'array', pos);
-      push(isIndex ? 'INDEX_START' : '[', '[', pos, pos + 1);
-      pos++;
-      continue;
-    }
-    if (ch === ']') {
-      const open = closeBracket();
-      if (open?.kind !== 'index' && open?.kind !== 'array') fail("unmatched ']'", pos);
-      push(open.kind === 'index' ? 'INDEX_END' : ']', ']', pos, pos + 1);
       pos++;
       continue;
     }
@@ -2902,15 +2810,13 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (open?.kind === 'interp') {
         // Close of an interpolated expression: resume chunk scanning
         // in the enclosing literal (string or heregex).
-        push('INTERPOLATION_END', ')', pos, pos + 1);
-        pos++;
+        eat('INTERPOLATION_END', ')');
         if (open.heregex) scanHeregexPart(open.ctx);
         else scanDoubleChunk(open.ctx);
         continue;
       }
       if (open?.kind !== 'object') fail("unmatched '}'", pos);
-      push(open.pick ? 'PICK_END' : '}', '}', pos, pos + 1);
-      pos++;
+      eat(open.pick ? 'PICK_END' : '}', '}');
       continue;
     }
     // `::` — prototype access when an identifier character follows
@@ -2965,17 +2871,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         IMPLICIT_FUNC.has(prevTok.kind) && prevTok.kind !== ')' && !ternary.pending &&
         !(prevTok.kind === 'CALL_END' && closesDefParams(tokens, tokens.length - 1));
       const structural = prevTok !== undefined && !callsArgument && (
-        prevTok.kind === 'PROPERTY' ||
-        prevTok.kind === ')' || prevTok.kind === ']' || prevTok.kind === '}' ||
-        prevTok.kind === 'CALL_END' || prevTok.kind === 'INDEX_END' ||
-        prevTok.kind === 'PARAM_END' || prevTok.kind === 'PICK_END' ||
-        prevTok.kind === 'STRING' || prevTok.kind === 'STRING_END' ||
-        prevTok.kind === 'NUMBER' || prevTok.kind === 'REGEX' ||
-        prevTok.kind === 'HEREGEX_END' || prevTok.kind === 'BOOL' ||
-        prevTok.kind === 'NULL' || prevTok.kind === 'UNDEFINED' ||
-        prevTok.kind === 'DAMMIT' || prevTok.kind === '?' ||
-        prevTok.kind === 'MAYBE_DAMMIT' || prevTok.kind === 'OPT_MARKER' ||
-        prevTok.kind === 'THIS' || prevTok.kind === '@' || prevTok.kind === 'SYMBOL' ||
+        COLON_AFTER.has(prevTok.kind) ||
         // A pending ternary's ELSE colon: after a bare identifier the
         // colon closes the ternary (`c ? d :e`); after `?` or another
         // colon the branch NEEDS a value, so `:yes` mints
@@ -2995,8 +2891,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     }
     if (ch === ',' && openModes.island > 0) commaEndsIsland();
     if (ch === '=' || ch === '+' || ch === '-' || ch === '.' || ch === ',' || ch === ':') {
-      push(ch, ch, pos, pos + 1);
-      pos++;
+      eat(ch, ch);
       continue;
     }
 
@@ -3031,7 +2926,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     const tolerable = tolerant && parens.every((f) => f.kind !== 'interp');
     if (!tolerable) {
       const open = parens[0];
-      const glyph = { call: '(', group: '(', index: '[', array: '[', object: '{', interp: '#{' }[open.kind] ?? open.kind;
+      const glyph = FRAME_GLYPH[open.kind];
       failOpenAtEnd(`unclosed '${glyph}' — never closed by end of input`, open.at, open.at + glyph.length);
     }
     // Everything synthesized here anchors where the CURSOR pauses — past
@@ -3044,17 +2939,12 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     while (cursorEnd > 0 && (text[cursorEnd - 1] === '\n' || text[cursorEnd - 1] === '\r')) cursorEnd--;
     while (parens.length > 0) {
       const frame = parens[parens.length - 1];
-      const glyph = { call: '(', group: '(', index: '[', array: '[', object: '{' }[frame.kind] ?? frame.kind;
+      const glyph = FRAME_GLYPH[frame.kind];
       lexDiagnostics.push({
         message: `unclosed '${glyph}' — never closed by end of input`,
         start: frame.at, end: frame.at + glyph.length, expected: [], got: 'end of input',
       });
-      const closerKind =
-        frame.kind === 'call' ? 'CALL_END' :
-        frame.kind === 'group' ? ')' :
-        frame.kind === 'index' ? 'INDEX_END' :
-        frame.kind === 'array' ? ']' :
-        frame.pick ? 'PICK_END' : '}';
+      const closerKind = frame.pick ? 'PICK_END' : FRAME_CLOSER[frame.kind];
       closeBracket();
       // A synthetic closer directly after a comma would let the grammar's
       // trailing-comma tolerance swallow the in-progress argument slot —
@@ -3087,11 +2977,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         (frame.kind === 'call' && tail === 'CALL_START') ||
         (frame.kind === 'index' && tail === 'INDEX_START');
       if (tail === ',' || emptySlot) {
-        const hole = {
-          id: nextId++,
-          kind: 'IDENTIFIER', value: '', start: cursorEnd, end: cursorEnd,
-          spaced: false, newLine: false, generated: true, origin: null,
-        };
+        const hole = syntheticToken(nextId++, 'IDENTIFIER', '', cursorEnd, cursorEnd, null);
         pendingOrigin.push(hole);
         tokens.splice(at, 0, hole);
       }
@@ -3325,13 +3211,7 @@ export function finishLayout(tokens, fail) {
       commas.push(i);
     }
     if (k === 'DO' && doTail === null && tokens[i + 1]?.kind === '(') {
-      let depth = 0, j = i + 1;
-      for (; j < tokens.length; j++) {
-        if (counter.on) counter.n++;
-        if (NESTING[tokens[j].kind] === 1) depth++;
-        else if (NESTING[tokens[j].kind] === -1 && --depth === 0) break;
-      }
-      const tail = tokens[j + 1];
+      const tail = tokens[closerOf(tokens, i + 1) + 1];
       if (tail && DO_TAILS.has(tail.kind)) doTail = tail;
     }
     const n = NESTING[k];
@@ -3499,12 +3379,8 @@ export function makeParserLexer(path = '<anonymous>', { tolerant = false } = {})
       for (let j = end - 1; j >= 0 && last === null; j--) if (!tape[j].generated) last = tape[j];
       const closers = openers.map((opener) => {
         const call = opener.kind === 'CALL_START';
-        const closer = {
-          id: this.nextId++,
-          kind: call ? 'CALL_END' : '}', value: call ? ')' : '}',
-          start: last ? last.end : 0, end: last ? last.end : 0,
-          spaced: false, newLine: false, generated: true, origin: last ? last.id : null,
-        };
+        const at = last ? last.end : 0;
+        const closer = syntheticToken(this.nextId++, call ? 'CALL_END' : '}', call ? ')' : '}', at, at, last ? last.id : null);
         this.early.closed.add(opener);
         this.early.skip.add(opener).add(closer);
         return closer;
@@ -3540,7 +3416,7 @@ export function makeParserLexer(path = '<anonymous>', { tolerant = false } = {})
     },
     // The parse accepted: each schema's descriptor is read from its tree.
     finish(result) {
-      finishSchemas(result, this.source, path, tolerant);
+      finishSchemas(result, this.source, tolerant);
     },
     dataSection() {
       return data;

@@ -81,8 +81,9 @@ export const SCHEMA_PRAGMA_KEYS = new Set(['defaultMaxString']);
 const LITERAL_WORDS = { __proto__: null, true: true, yes: true, false: false, no: false, null: null, undefined: undefined };
 
 import { isIdentifierName, identifierRunAt } from './ident.js';
-import { isPlainCall, leafValue } from './sexpr.js';
+import { isNone, isPlainCall, leafValue } from './sexpr.js';
 import { normalizeTypeText } from './ts/types.js';
+import { NESTING } from './implicit.js';
 // The schema vocabulary and naming rules, shared verbatim with the two
 // runtimes that also need them (src/runtime/schema.js validates
 // declared names, src/runtime/orm.js validates hand-built descriptors).
@@ -135,7 +136,6 @@ export function schemaCodeSites(descriptor) {
 
 // ── reading the tree ─────────────────────────────────────────────────
 
-const isNone = (x) => Array.isArray(x) && x[0] === 'none' && x.length === 2;
 // A STRING token's text as its value. The scanner normalizes every plain
 // string to a double-quoted literal, whose raw control characters (a tab
 // typed inside the quotes) JSON would refuse.
@@ -165,17 +165,12 @@ const kindName = (x) => {
 // A tolerant parse keeps a schema's face through a half-typed member: a
 // callable line the reader rejects is recorded and dropped, as the
 // scanner drops a malformed member head.
-export function finishSchemas(result, source, path, tolerant = false) {
+export function finishSchemas(result, source, tolerant = false) {
   const { stores } = result;
   const bodies = stores.entryValues.filter((v) => v[0] === 'schema-body' && headOf(v[3]) === 'schema-dsl');
   if (bodies.length === 0) return;
   const fail = (message, at, end = at) => {
-    const { line, col } = source.lineColAt(at);
-    const err = new Error(`${path}:${line + 1}:${col + 1}: ${message}`);
-    err.reason = message;
-    err.start = at;
-    err.end = end;
-    throw err;
+    throw source.error(message, at, end);
   };
   const span = (node) => {
     const row = stores.nodes[stores.nodeIds.get(node) - 1];
@@ -1428,14 +1423,8 @@ export function splitTopLevelByComma(tokens) {
   let cur = [];
   let depth = 0;
   for (const t of tokens) {
-    const tag = t.kind;
-    if (tag === '(' || tag === '[' || tag === '{' ||
-        tag === 'CALL_START' || tag === 'INDEX_START' ||
-        tag === 'PARAM_START' || tag === 'INDENT') depth++;
-    if (tag === ')' || tag === ']' || tag === '}' ||
-        tag === 'CALL_END' || tag === 'INDEX_END' ||
-        tag === 'PARAM_END' || tag === 'OUTDENT') depth--;
-    if (tag === ',' && depth === 0) {
+    depth += NESTING[t.kind] ?? 0;
+    if (t.kind === ',' && depth === 0) {
       if (cur.length) parts.push(cur);
       cur = [];
       continue;
@@ -1475,7 +1464,7 @@ export function descriptorSegments(descriptor, schemaName, fns, adapterCode = nu
   // is an object key or a ternary arm, never the descriptor's vocabulary.
   // A callable's segments carry the names it binds (`bound`); the
   // adapter expression evaluates in the enclosing scope and binds none.
-  const emitBody = (s, bound = null) => segs.push({ body: s, bound });
+  const emitBody = (s, bound = null, deep = null) => segs.push({ body: s, bound, deep });
   emit(`{kind: ${JSON.stringify(descriptor.kind)}`);
   if (schemaName) emit(`, name: ${JSON.stringify(schemaName)}`);
   emit(`, entries: [`);
@@ -1543,18 +1532,19 @@ function tsInserts(fnCode, thisType, annots = true) {
 function fnSegments(fnCode, thisType, emitBody, emitTs, tsFace = false) {
   const inserts = tsInserts(fnCode, thisType, tsFace);
   const bound = typeof fnCode === 'string' ? null : fnCode.bound ?? null;
+  const deep = typeof fnCode === 'string' ? null : fnCode.deep ?? null;
   if (inserts.length === 0) {
-    emitBody(fnText(fnCode), bound);
+    emitBody(fnText(fnCode), bound, deep);
     return;
   }
   const { code } = fnCode;
   let prev = 0;
   for (const [at, text] of inserts) {
-    emitBody(code.slice(prev, at), bound);
+    emitBody(code.slice(prev, at), bound, deep);
     emitTs(text);
     prev = at;
   }
-  emitBody(code.slice(prev), bound);
+  emitBody(code.slice(prev), bound, deep);
 }
 
 function entrySegments(e, fnCode, thisType, emit, emitTs, tsFace = false, defaultType = null, ensureType = null, emitBody = emit) {

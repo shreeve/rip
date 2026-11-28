@@ -898,6 +898,22 @@ describe('TS-face emission pins', () => {
     expect(compile(src, { runtimeDelivery: 'inline' }).runtimeRefs).toEqual([]);
   });
 
+  test('runtime references: a nested schema binds its own locals, and a read beside it still records', () => {
+    const src = [
+      'S = schema :model',
+      '  name! string',
+      '  greet: (xs) ->',
+      '    T = schema :model',
+      '      x! string',
+      '      m: ->',
+      '        SchemaError = 1',
+      '    SchemaError',
+    ].join('\n') + '\n';
+    const r = compile(src, { runtimeDelivery: 'import', face: 'ts' });
+    const refs = r.runtimeRefs.filter(([, , name]) => name === 'SchemaError').map(([start, end]) => r.code.slice(start - 'return '.length, end + 1));
+    expect(refs).toEqual(['return SchemaError;']);
+  });
+
   test('catch patterns: the minted parameter carries a face-only `any`, in the statement try and the value try alike', () => {
     const stmt = 'try\n  f()\ncatch {message}\n  message\n';
     const value = 'v = try\n  f()\ncatch [first]\n  first\n';

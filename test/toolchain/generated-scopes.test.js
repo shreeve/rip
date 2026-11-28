@@ -344,18 +344,18 @@ describe('generated-scope inventory', () => {
       }
     }
     expect(unknown).toEqual([]);
-    // semantic 20: ctorAtFields' arrow-boundary propagation compares a
+    // semantic 19: ctorAtFields' arrow-boundary propagation compares a
     // node head against '=>' — whose `this` an assignment describes,
     // not an emission of one; classMethodForm spells '->' as the kind
     // of the method pair a class-body `def` reads as; analyze.js's
     // FUNC_HEADS names the two function heads its walk tests for; the
     // function predicate and exprCore's dispatch name the function heads,
-    // and the predicate walks stop at a function's head, as rejectUnboundIt's walk does.
+    // and the predicate walks stop at a function's head.
     // diagnostic 44 counts analyze.js's three block-nesting rejections,
     // the emitter's render-child rejection, and the bare-`it` message
-    // names.js keeps for the emitter and analysis.
+    // names.js keeps for analysis.
     // type 0: the runtime names' face signatures live in
     // src/ts/runtime-types.js, outside the emitter's sources.
-    expect(categories).toEqual({ diagnostic: 44, semantic: 20, type: 0 });
+    expect(categories).toEqual({ diagnostic: 44, semantic: 19, type: 0 });
   });
 });
