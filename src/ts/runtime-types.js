@@ -72,6 +72,11 @@ export const RUNTIME_TYPES = {
     types: {
       __toPropertyKey: '(value: unknown) => string | symbol',
       __defineOwnDataProperty: '<T extends object>(target: T, key: PropertyKey, value: unknown) => T',
+      // A list or string container takes `includes`, so any value may be
+      // sought; any other container's test takes only a property key.
+      __in: '<C>(key: [C] extends [readonly unknown[] | string] ? unknown : PropertyKey, container: C) => boolean',
+      __mod: '(n: number, d: number) => number',
+      __range: '(from: number, to: number, exclusive?: boolean) => number[]',
     },
   },
   schema: {

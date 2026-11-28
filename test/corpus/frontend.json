@@ -4427,6 +4427,36 @@
   "tolerant": "y1fk6hocncue",
   "complete": "6j7t1thlgyju"
  },
+ "row basic.rip › test an empty BigInt range throws": {
+  "tokens": "336rflvcig3iv",
+  "tree": "29r7bvipq76pt",
+  "tolerant": "3ohhaohqlafc6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row basic.rip › test a BigInt range throws": {
+  "tokens": "bf4ib0e19618",
+  "tree": "2gfiov9urnmll",
+  "tolerant": "38oet2hwzc65s",
+  "complete": "6j7t1thlgyju"
+ },
+ "row basic.rip › test range under parameters named Math and Array": {
+  "tokens": "dx0e7xivtrd9",
+  "tree": "ech3ei3oe6km",
+  "tolerant": "lalv9lg8roy2",
+  "complete": "6j7t1thlgyju"
+ },
+ "row basic.rip › test range beside a binding named __range": {
+  "tokens": "219278xfjdtim",
+  "tree": "squm216stc6m",
+  "tolerant": "2vt3jqn5w7kin",
+  "complete": "6j7t1thlgyju"
+ },
+ "row basic.rip › code range beside a binding named __range takes a minted alias": {
+  "tokens": "35p1mmfm9qliz",
+  "tree": "1btoe975dbodk",
+  "tolerant": "304qokqkwg9mn",
+  "complete": "6j7t1thlgyju"
+ },
  "row basic.rip › test for loop with inclusive range": {
   "tokens": "3syj881i8ky0z",
   "tree": "2m8bqk9v7cj3s",
@@ -12221,6 +12251,120 @@
   "tolerant": "1sq9p9k9m9c9u",
   "complete": "6j7t1thlgyju"
  },
+ "row control.rip › test a collecting tail try pushes from each arm": {
+  "tokens": "71uhe9jinsvr",
+  "tree": "3frmixdce1tup",
+  "tolerant": "1qay2ypx4d3td",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a collecting tail loop pushes its own collection": {
+  "tokens": "2rr424zzbvl3n",
+  "tree": "3h1styu7omjqq",
+  "tolerant": "2utcnj3wjfab1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a collecting tail switch pushes from each arm": {
+  "tokens": "2lve7awrux1sx",
+  "tree": "5nnskd4apxpf",
+  "tolerant": "cddapkevzpds",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a collecting tail if with a construct arm pushes per arm": {
+  "tokens": "27rru520uacwl",
+  "tree": "1g0b2paggpxvd",
+  "tolerant": "16w2eemlxd0fh",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a collecting tail try pushes in each arm": {
+  "tokens": "2if71dqmb1yrc",
+  "tree": "3nvid1lkml7t",
+  "tolerant": "195nmrm3xy7zb",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a yield in a collecting tail try rejects": {
+  "tokens": "259nhm6ji73wq",
+  "tree": "3t6110dlvg1ck",
+  "tolerant": "3cted8x6qkm8w",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a collecting tail switch arm rejects": {
+  "tokens": "aur0i6qjif2c",
+  "tree": "1vwkb46av4dk4",
+  "tolerant": "vf1y8gcjvvu3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a concise arrow over a comprehension returns the collection": {
+  "tokens": "1tt8uotjraaml",
+  "tree": "2b93yu19zltah",
+  "tolerant": "gmvjeutdpmtj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a concise arrow over a try returns either arm": {
+  "tokens": "1ihkoto411e1",
+  "tree": "24sw87kk7pwm2",
+  "tolerant": "1zv3uxogev7y3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a concise arrow over a comprehension takes a braced body": {
+  "tokens": "1n3q8kjd3zb0v",
+  "tree": "fgcirt1t8dlz",
+  "tolerant": "elys0ck5a04g",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a concise arrow try still rejects": {
+  "tokens": "2hhwn6ekegwi6",
+  "tree": "81sl84w104ag",
+  "tolerant": "15q12ibio1ya3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a final comprehension is the program value": {
+  "tokens": "1v2mp51joaswh",
+  "tree": "1owqp4qrdhiy9",
+  "tolerant": "2xx239wlrfzge",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a tail if with a comprehension arm returns per arm": {
+  "tokens": "18nvmy0hceg01",
+  "tree": "3sw4z89ha4k9o",
+  "tolerant": "3q96uh2kgk75l",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a tail if with a comprehension arm lays out its arms": {
+  "tokens": "1xvxecn8qiiuw",
+  "tree": "10qw1ynqikqul",
+  "tolerant": "3k3erk1txth15",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test an operand if with a comprehension arm stays a value": {
+  "tokens": "x1m51hzvl3to",
+  "tree": "2qr6a39uwtvbm",
+  "tolerant": "1hm7fqvzjt4em",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a tail if with a while arm keeps its value": {
+  "tokens": "cja5bz18mwue",
+  "tree": "wjuh1d0hj7gu",
+  "tolerant": "1770m16vysij7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a tail if comprehension arm rejects": {
+  "tokens": "1i6uscwxbe0ef",
+  "tree": "ps4iij8tebv5",
+  "tolerant": "2pfx82s0w2iiw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a yield in a tail if loop arm rejects at the loop": {
+  "tokens": "2gb8ydtqwwt9s",
+  "tree": "12baqe62pin1b",
+  "tolerant": "33shbizo2ffg4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a yield in a tail if condition stays legal": {
+  "tokens": "3pp4nfzwmedd4",
+  "tree": "j7gqo6jxcqe7",
+  "tolerant": "3qzkc4y0x8jhk",
+  "complete": "6j7t1thlgyju"
+ },
  "row data.rip › test data marker length": {
   "tokens": "1tn02ynx7j6h5",
   "tree": "310xxjnwjajfn",
@@ -18485,6 +18629,12 @@
   "tolerant": "1ykkwp2cwkknq",
   "complete": "6j7t1thlgyju"
  },
+ "row operators.rip › code negated membership is a bare not of the call": {
+  "tokens": "hdbl423z7t6j",
+  "tree": "28rnfxrdve6ao",
+  "tolerant": "14nq6f6ltqslv",
+  "complete": "6j7t1thlgyju"
+ },
  "row operators.rip › test grouped or in a plain-name container": {
   "tokens": "39atqc8kxwbs",
   "tree": "3lvxvd4bxbej4",
@@ -18507,6 +18657,36 @@
   "tokens": "2n2rbyr3agsq2",
   "tree": "1nfykc4vbicd2",
   "tolerant": "y78p4nu1fyot",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › test membership under a parameter named Array": {
+  "tokens": "3mv2taovm3y5a",
+  "tree": "1q8lt2gv21h1f",
+  "tolerant": "3mu3b4hvvjihs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › test membership beside a binding named __in": {
+  "tokens": "1mqpfenhi1408",
+  "tree": "33zuzewe9vhz",
+  "tolerant": "2ppv5a0ma2cox",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › test modulo beside a binding named __mod": {
+  "tokens": "38q22htvbuu7c",
+  "tree": "33f031fbo6254",
+  "tolerant": "3ecf7qn60exp9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › code membership beside a binding named __in takes a minted alias": {
+  "tokens": "ih21hno7zt86",
+  "tree": "6ya95gm1jr7e",
+  "tolerant": "3mwxewcazu5yi",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › test membership evaluates the key before the container": {
+  "tokens": "1bf2jwfgnfuw8",
+  "tree": "33c1sak1gh4hj",
+  "tolerant": "1zbkb131xccw6",
   "complete": "6j7t1thlgyju"
  },
  "row operators.rip › code property in object literal": {
@@ -18975,6 +19155,18 @@
   "tokens": "1grq35lwu6f5u",
   "tree": "3bikdorguigfa",
   "tolerant": "2lcwmhw1bc0l8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › code negated membership base of power parenthesized": {
+  "tokens": "270ax7zuyfvue",
+  "tree": "1rmi1cgh1j9kc",
+  "tolerant": "1dkmwcv9h58dj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › test negated membership base of power evaluates": {
+  "tokens": "2m4ydk32ub877",
+  "tree": "npjpmrv4ogj6",
+  "tolerant": "1vwfuuc34vusa",
   "complete": "6j7t1thlgyju"
  },
  "row operators.rip › test not base of power evaluates": {
@@ -20381,6 +20573,24 @@
   "tolerant": "3cv0wo97hu2n0",
   "complete": "6j7t1thlgyju"
  },
+ "row pick.rip › test nested complex sources each bind their own temp": {
+  "tokens": "2mkcn6q9tfify",
+  "tree": "65963mwu11n7",
+  "tolerant": "1mo8gwer3jqzb",
+  "complete": "6j7t1thlgyju"
+ },
+ "row pick.rip › test a recursive call in a default keeps each invocation's source": {
+  "tokens": "f9vo3zq4u2bi",
+  "tree": "2tie3z6wu04ri",
+  "tolerant": "7dwm0oq66vlz",
+  "complete": "6j7t1thlgyju"
+ },
+ "row pick.rip › test a parameter default's complex source: evaluated once": {
+  "tokens": "s0ebh8woyui8",
+  "tree": "eda3m8ydowsf",
+  "tolerant": "2tq0xmyulgndn",
+  "complete": "6j7t1thlgyju"
+ },
  "row pick.rip › test chain property access after pick": {
   "tokens": "1jf9i0sv2ft5u",
   "tree": "2t1tx18261okm",
@@ -20423,10 +20633,16 @@
   "tolerant": "23zim1ok3dh6w",
   "complete": "6j7t1thlgyju"
  },
- "row pick.rip › code complex src uses IIFE": {
+ "row pick.rip › code complex src binds a temp": {
   "tokens": "2v39tdiqfk29i",
   "tree": "c34naztsj7yf",
   "tolerant": "1mnjz0w0orsug",
+  "complete": "6j7t1thlgyju"
+ },
+ "row pick.rip › code a parameter default's complex src binds an arrow parameter": {
+  "tokens": "34c38n6dad6g6",
+  "tree": "155q3is4tlmon",
+  "tolerant": "1waq6fa33afyr",
   "complete": "6j7t1thlgyju"
  },
  "row pick.rip › code rename inverts": {
@@ -20459,7 +20675,7 @@
   "tolerant": "14it2q9buy50",
   "complete": "6j7t1thlgyju"
  },
- "row pick.rip › code this.x uses IIFE": {
+ "row pick.rip › code this.x binds a temp": {
   "tokens": "lovaglbuoveg",
   "tree": "2vnn73dr8nbbp",
   "tolerant": "1dp6fiit4gsiy",

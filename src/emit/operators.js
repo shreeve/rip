@@ -2,10 +2,10 @@
 // forms, relations, ternaries, the synthesized arithmetic and match
 // operators, await, yield and the dammit calls.
 
-import { isAwaitedCall, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
+import { isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { JS_OP } from './helpers.js';
-import { isBinary, isRubyNew, isChainLink, isRange, isFunc, isUpdate, isPostfixTernary, optionalGuard, isObjectShape } from './tree.js';
-import { beginMark, checkExportedConstWrite, checkImportWrite, endMark, expr, grouped, head, isStrRepeat, mark, needsGrouping, operand, positionedError, repeatSafeValue, ternaryHoists, withTarget } from './core.js';
+import { isBinary, isRubyNew, isChainLink, isRange, isFunc, isUpdate, isPostfixTernary, optionalGuard, isMembership } from './tree.js';
+import { beginMark, checkExportedConstWrite, checkImportWrite, emitsBareUnary, endMark, expr, grouped, head, isStrRepeat, jsTier, mark, needsGrouping, operand, positionedError, repeatSafeValue, ternaryHoists, withTarget } from './core.js';
 import { asReference, checkMemberWrite, isReactiveName, renderSyncGuard } from './reactive.js';
 import { runtimeName } from './scope.js';
 import { checkNameWrite, emitPlanCaptures, planTarget, refPlan } from './assign.js';
@@ -19,17 +19,6 @@ const jsOp = (op) => JS_OP[op] ?? op;
 // A binary left child the generic spine walks into: the flattened
 // logical runs, comparison chains and string repetition emit their own.
 const extendsSpine = (x) => isBinary(x) && x[0] !== '&&' && x[0] !== '||' && !isChainLink(x) && !isStrRepeat(x);
-
-// The true-modulo helper, inlined per site (like the range helper —
-// emitted output is self-contained, no shared helper block). Coerces both
-// operands once and normalizes the sign to the divisor's.
-const MODULO = '((n, d) => { n = +n; d = +d; return (n % d + d) % d; })';
-
-// Membership dispatch as a call, for containers whose evaluation
-// must happen exactly once (the inline ternary form re-reads the
-// container; a plain-name container keeps it — bytes and behavior
-// are identical there).
-export const MEMBER_IN = "((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : k in c)";
 
 // A '__proto__' OBJECT-LITERAL key — bare or quoted — is
 // JavaScript's prototype-set form, not an own property; only the
@@ -93,12 +82,10 @@ export function binary(cx, node) {
   }
   const inner = spine[spine.length - 1];
   // JS forbids an unparenthesized unary expression as the LEFT
-  // operand of `**`. The word-form unaries the operand context
-  // emits bare (typeof, `not`, await, dammit) group here; symbol
-  // unaries parse OUTSIDE the power and never reach this slot.
+  // operand of `**`; symbol unaries parse OUTSIDE the power and never
+  // reach this slot.
   const l = inner[2];
-  const bareUnaryLeft = isNode(l) && (l[0] === '!' || l[0] === 'typeof' || l[0] === 'await' || isAwaitedCall(l));
-  if (inner[0] === '**' && bareUnaryLeft) {
+  if (inner[0] === '**' && jsTier(l) === 'unary' && emitsBareUnary(l)) {
     cx.b.emit('(');
     operand(cx, inner, 'left', l);
     cx.b.emit(')');
@@ -318,7 +305,8 @@ export function update(cx, node) {
 }
 
 // ['in'|'of', {}, a, b] — the RELATION lowerings: `in` is membership
-// (includes for arrays/strings, `in` otherwise); `of` is JS `in`.
+// (the intrinsic `__in`), except over an object literal, where it is
+// JavaScript's `in`; `of` is JavaScript's `in`.
 export function relation(cx, node) {
   const [rawOp, , a, b] = node;
   // A negated relation (`not in`/`not of`/`not instanceof`) wraps
@@ -326,46 +314,18 @@ export function relation(cx, node) {
   const negated = rawOp[0] === '!';
   const op = negated ? rawOp.slice(1) : rawOp;
   mark(cx, node, '$self', () => {
-    if (negated) cx.b.emit('!(');
-    // `key in {literal}`: the container is statically an object, so
-    // the array/string membership lowering is dead — plain JS `in`.
-    if (op === 'instanceof' || op === 'of' || (op === 'in' && isObjectShape(b))) {
-      operand(cx, node, 'left', a);
-      cx.b.emit(op === 'instanceof' ? ' instanceof ' : ' in ');
-      operand(cx, node, 'right', b);
-    } else if (isStruct(b)) {
-      // A CONSTRUCTED container (a call, a member read, a literal
-      // list) may carry side effects or getters — the inline
-      // dispatch would evaluate it more than once, so the helper
-      // call evaluates each operand exactly once.
-      cx.face.tsMembershipHelper(cx);
+    if (isMembership(node)) {
+      cx.b.emit(`${negated ? '!' : ''}${runtimeName(cx, '__in')}(`);
       mark(cx, node, 'left', () => expr(cx, a));
       cx.b.emit(', ');
       mark(cx, node, 'right', () => expr(cx, b));
       cx.b.emit(')');
-    } else {
-      cx.b.emit('Array.isArray(');
-      expr(cx, b);
-      cx.b.emit(') || typeof ');
-      expr(cx, b);
-      cx.b.emit(" === 'string' ? ");
-      expr(cx, b);
-      cx.b.emit('.includes(');
-      mark(cx, node, 'left', () => expr(cx, a));
-      cx.b.emit(') : (');
-      // The includes() slot is an argument; this one is an operand
-      // of JavaScript's `in`, so a lower-precedence left side groups.
-      const wrap = needsGrouping(a, 'operand');
-      const left = () => {
-        if (wrap) cx.b.emit('(');
-        expr(cx, a);
-        if (wrap) cx.b.emit(')');
-      };
-      cx.face.tsMemberKey(cx, () => expr(cx, b), left);
-      cx.b.emit(' in ');
-      mark(cx, node, 'right', () => expr(cx, b));
-      cx.b.emit(')');
+      return;
     }
+    if (negated) cx.b.emit('!(');
+    operand(cx, node, 'left', a);
+    cx.b.emit(op === 'instanceof' ? ' instanceof ' : ' in ');
+    operand(cx, node, 'right', b);
     if (negated) cx.b.emit(')');
   });
 }
@@ -484,7 +444,7 @@ export function matchOp(cx, node) {
 // ["%%", {}, left, right] — true modulo (result carries the divisor's sign).
 export function modulo(cx, node) {
   mark(cx, node, '$self', () => {
-    cx.b.emit(MODULO + '(');
+    cx.b.emit(`${runtimeName(cx, '__mod')}(`);
     mark(cx, node, 'left', () => expr(cx, node[2]));
     cx.b.emit(', ');
     mark(cx, node, 'right', () => expr(cx, node[3]));
@@ -539,7 +499,7 @@ export function synthRespell(cx, node, target) {
   mark(cx, node, 'operator', () => cx.b.emit('='));
   cx.b.emit(' ');
   mark(cx, node, 'operator', () => {
-    cx.b.emit(floor ? 'Math.floor(' : MODULO + '(');
+    cx.b.emit(floor ? 'Math.floor(' : `${runtimeName(cx, '__mod')}(`);
     target();
     cx.b.emit(floor ? ' / ' : ', ');
     operand(cx, node, 'value', node[3]);

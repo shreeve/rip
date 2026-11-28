@@ -21,7 +21,6 @@ import { expr, mark } from './core.js';
 import { hoistName } from './scope.js';
 import { eraseTypeOnly } from './modules.js';
 import { emitMemberName } from './components.js';
-import { MEMBER_IN } from './operators.js';
 import { emitParam } from './functions.js';
 
 // Each comment says what a TS override owes at that point.
@@ -406,13 +405,6 @@ export class JsFace {
   // A bound method read (`fn`), emitted; the override casts it to the
   // method's own type.
   tsCastBoundMethod(cx, self, name, fn) { fn(); }
-
-  // A constructed container's membership helper, opened.
-  tsMembershipHelper(cx) { cx.b.emit(MEMBER_IN + '('); }
-
-  // A membership `in` test's key (`key`), emitted; the override checks it
-  // against the container's (`container`) key type.
-  tsMemberKey(cx, container, key) { key(); }
 
   // The emitter for one read of an indexing header's iterable, or null.
   tsIndexedReader(cx) { return null; }

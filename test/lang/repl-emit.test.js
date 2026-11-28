@@ -79,7 +79,7 @@ describe('result capture: the final top-level expression statement', () => {
   test('a final statement-position comprehension captures (its value is the program result)', () => {
     const r = repl('x * 2 for x in [1, 2]');
     expect(r.replResultName).toBe('__result');
-    expect(r.code).toStartWith('const __result = ');
+    expect(r.code).toEndWith('const __result = _result;');
   });
 
   test('a call expression captures', () => {

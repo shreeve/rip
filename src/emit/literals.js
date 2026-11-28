@@ -7,6 +7,7 @@ import { containsAwait, containsYield, emitLeaf, emitOperand, escapeTemplate, ex
 import { bareRewrite, withThisBoundary } from './reactive.js';
 import { collectValue, objectComprehension } from './loops.js';
 import { methodBlock } from './classes.js';
+import { runtimeName } from './scope.js';
 import { emitParams } from './functions.js';
 
 // ["...", {}, value] — an ES spread/rest element (calls, arrays,
@@ -293,19 +294,15 @@ export function negativeLiteralKey(key) {
   return isNode(key) && key[0] === '-' && key.length === 3 && /^\d+$/.test(wordOf(key[2]) ?? '');
 }
 
-// Standalone range: an IIFE lowering.
+// A range value: the intrinsic `__range`, `exclusive` for `...`.
 export function range(cx, node) {
   const [dots, , from, to] = node;
-  const helper = dots === '..'
-    ? '((s, e) => Array.from({length: Math.abs(e - s) + 1}, (_, i) => s + (i * (s <= e ? 1 : -1))))'
-    : '((s, e) => Array.from({length: Math.max(0, Math.abs(e - s))}, (_, i) => s + (i * (s <= e ? 1 : -1))))';
   mark(cx, node, '$self', () => {
-    cx.b.emit(helper);
-    cx.b.emit('(');
+    cx.b.emit(`${runtimeName(cx, '__range')}(`);
     mark(cx, node, 'from', () => expr(cx, from));
     cx.b.emit(', ');
     mark(cx, node, 'to', () => expr(cx, to));
-    cx.b.emit(')');
+    cx.b.emit(dots === '..' ? ')' : ', true)');
   });
 }
 

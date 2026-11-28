@@ -16,7 +16,7 @@ import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
-import { isBinary, isUnary, isAssign, isRelation, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
+import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 import { bareRewrite, binderOf, checkBareRest, effectStatement, effectValue, importSpecOf, memberRead, notePlainRenderRead, pushReactiveFrame, reactiveDecl, reactiveRead, readonlyDecl } from './reactive.js';
 import { applyDeclareInPlace, classDeclNames, hoistEntries, hoistLine, inScope, isPattern, liveStmts, patternNames, rejectDuplicateDefault } from './scope.js';
 import { exportStatement, importStatement } from './modules.js';
@@ -24,7 +24,7 @@ import { schemaExpr } from './schema.js';
 import { defStatement, ifStatement, loopStatement, returnGuardStatement, returnStatement, throwStatement, tryStatement, whileStatement } from './control.js';
 import { switchStatement } from './match.js';
 import { collectValue, forLoop } from './loops.js';
-import { assignInPlace, plainLoopComprehension, rejectEscapes, valueIf, valueSwitch, valueTry } from './values.js';
+import { assignInPlace, collectInto, plainLoopComprehension, rejectEscapes, valueIf, valueSwitch, valueTry } from './values.js';
 import { assign, middleRestAssign, middleRestPattern, optionalAssign, sliceAssignError, sliceAssignStatement, sliceTarget } from './assign.js';
 import { componentExpr, isAcceptNode, isComponentDecl, isOfferNode, isRenderNode } from './components.js';
 import { call, chain, index, member, pick } from './chains.js';
@@ -135,6 +135,10 @@ export class Context {
     // key of the runtime it comes from. Filled by delivery before the
     // program emits.
     this.injected = new Map();
+    // The constructs rejectEscapes has passed. Its verdict is the
+    // subtree's own, and a nested chain of ternary-shaped ifs asks it
+    // again of each inner arm at every level.
+    this.valueChecked = new WeakSet();
     // While a compiled schema callable's text re-emits here, the names
     // that callable binds (its parameters, its locals): a word among
     // them is the callable's own, whatever the enclosing scopes say.
@@ -917,19 +921,17 @@ export const STATEMENT_FORMS = {
   'try': (cx, node, ind) => (tryStatement(cx, node, ind), true),
   'throw': (cx, node) => (throwStatement(cx, node), true),
   // Statement-position comprehensions: the value-usage rule — the
-  // PROGRAM'S FINAL statement keeps the accumulator IIFE (its value
-  // is the program result); everywhere else the result is unused and
-  // a plain loop emits. The plain loop carries a statement semicolon
-  // everywhere EXCEPT as a function body's direct statement.
+  // PROGRAM'S FINAL statement collects in place and ends on the
+  // collection (its value is the program result, which repl mode
+  // captures like any final expression); everywhere else the result is
+  // unused and a plain loop emits. The plain loop carries a statement
+  // semicolon everywhere EXCEPT as a function body's direct statement.
   'comprehension': (cx, node, ind) => {
     if (!isComprehensionNode(node)) return false;
     cx.ind = ind;
     if (node === cx.lastProgramStmt) {
-      // Its value IS the program result, so repl mode captures it
-      // like any final expression.
-      if (cx.options.repl) cx.b.emit(`const ${replSlot(cx)} = `);
-      collectValue(cx, node, ind);
-      cx.b.emit(';');
+      rejectEscapes(cx, node);
+      collectInto(cx, node, ind, (acc) => cx.b.emit(cx.options.repl ? `const ${replSlot(cx)} = ${acc};` : `${acc};`));
     } else {
       const inFuncBody = cx.funcBodyStmt;
       plainLoopComprehension(cx, node, ind);
@@ -1302,6 +1304,8 @@ export function jsTier(x) {
   // Postfix existence emits a `!=` comparison — the binary tier.
   if (x[0] === '?' && x.length === 3) return 'binary';
   if (isStrRepeat(x)) return 'primary';
+  // Membership emits a call, negated a `!` before it.
+  if (isMembership(x)) return x[0] === 'in' ? 'primary' : 'unary';
   if (isBinary(x) || isRelation(x)) return 'binary';
   if (isUnary(x)) return 'unary';
   // await-expressions (and dammit sugar, which EMITS one) sit in the
@@ -1348,9 +1352,7 @@ export function jsTier(x) {
 export function needsGrouping(child, context, stores) {
   const tier = jsTier(child);
   if (context === 'operand' || context === 'return') {
-    if (tier === 'unary') {
-      return !(child[0] === '!' || child[0] === 'typeof' || child[0] === 'await' || isAwaitedCall(child));
-    }
+    if (tier === 'unary') return !emitsBareUnary(child);
     if (tier === 'yield') return context === 'operand';
     return tier === 'binary' || tier === 'ternary' || tier === 'assign' || tier === 'function';
   }
@@ -1369,6 +1371,12 @@ export function needsGrouping(child, context, stores) {
     (isTernary(child) && !ternaryHoists(child, stores)) ||
     (tier === 'unary' && child[0] === 'delete');
 }
+
+// The unary-tier constructs an operand context emits without grouping.
+// Each binds tighter than any binary, but JS still rejects one bare as
+// the LEFT operand of `**`, so the power groups exactly this set.
+export const emitsBareUnary = (x) =>
+  x[0] === '!' || x[0] === '!in' || x[0] === 'typeof' || x[0] === 'await' || isAwaitedCall(x);
 
 // `*` with a string-LITERAL left operand is repetition — it emits
 // `lit.repeat(n)`, a call: the primary tier, never a spine member.

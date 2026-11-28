@@ -142,6 +142,20 @@ describe('repl: continuation and errors', () => {
   });
 });
 
+describe('repl: runtime names a binding claims', () => {
+  test('generated code reaches each runtime under its minted alias, same line and later lines', () => {
+    const r = repl('__in = 1; __mod = 2; __range = 3; __state = 4; x := 5\n[2 in [2], -7 %% 3, [1..2], x]\n__in + __mod + __range + __state\n');
+    expect(r.status).toBe(0);
+    expect(results(r.stdout)).toEqual(['5', '[ true, 2, [ 1, 2 ], 5 ]', '10']);
+  });
+
+  test('-e: a binding named __in leaves membership its runtime', () => {
+    const r = repl(undefined, { args: ['-e', '__in = 1; [1 in [1], __in]'] });
+    expect(r.stderr).toBe('');
+    expect(r.stdout).toBe('[ true, 1 ]\n');
+  });
+});
+
 describe('repl: dot commands', () => {
   test('.vars lists bindings with kind indicators', () => {
     const r = repl('a := 1\nb ~= a * 2\nc =! 3\nd = 4\n.vars\n');

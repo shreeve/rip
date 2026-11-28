@@ -1351,22 +1351,6 @@ export class TsFace extends JsFace {
     this.tsEmit(cx, ` as ${self === 'this' ? 'this' : `(typeof ${self})`}[${JSON.stringify(name)}])`);
   }
 
-  tsMembershipHelper(cx) {
-    cx.b.emit("((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : ");
-    this.tsMemberKey(cx, () => cx.b.emit('c'), () => cx.b.emit('k'));
-    cx.b.emit(' in c)(');
-  }
-
-  // A list or string container takes the `includes` branch, so its `in`
-  // never runs and any value may be sought; any other container's `in`
-  // is a key test, which still takes only a property key.
-  tsMemberKey(cx, container, key) {
-    this.needs.add('memberKey');
-    cx.b.tsOnly(() => { cx.b.emit('__ripMemberKey<typeof '); container(); cx.b.emit('>()('); });
-    key();
-    this.tsEmit(cx, ')');
-  }
-
   // `for k, v in xs` and `for x in xs by n` INDEX their iterable: the
   // header reads its `.length` and the body reads its `[i]`, and
   // JavaScript admits both on anything. A record admits them too — its
@@ -3940,9 +3924,6 @@ function emitHelperDecls(cx) {
   // stash key, or a DOTTED path under one (legal, untyped at the package
   // surface). Spelled off the stash splice so it tracks the stash by
   // reference, never by copied text.
-  if (face.needs.has('memberKey')) {
-    builder.tsOnly(() => builder.emit('\ndeclare function __ripMemberKey<C>(): <K>(k: [C] extends [readonly unknown[] | string] ? K : K & PropertyKey) => PropertyKey;\n'));
-  }
   if (face.needs.has('sourceKey')) {
     const stashKeys = `keyof import(${JSON.stringify(face.appStashSpec)}).__RipStash & string`;
     builder.tsOnly(() => builder.emit(`\ndeclare function __ripSourceKey<const T extends ((${stashKeys}) | \`\${${stashKeys}}.\${string}\`)>(s: T): T;\n`));

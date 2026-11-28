@@ -30,7 +30,7 @@ try {
 } catch (err) {
   if (err) caught = 1;
 }
-let u = ((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : k in c)(s, [5, 6]);
+let u = __in(s, [5, 6]);
 while (true) {
   s -= 1;
   if (!(s > 0)) break;

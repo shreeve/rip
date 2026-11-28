@@ -2270,3 +2270,60 @@ fail 'a return in a tail call argument rejects', "f = (c, log) ->\n  log.push if
 fail 'a return in a tail assignment value rejects', "f = (c) ->\n  x = if c\n    a = 1\n    return 5\n  else 2", ":4:5: emitter: 'return' cannot leave a construct used as a value"
 test 'a tail counted loop returns from its body', "f = ->\n  loop 3\n    return 5 if it is 1\n    it\nf()", 5
 fail "a yield in a tail counted loop rejects", "g = ->\n  loop 3\n    yield 1", "yield cannot suspend a construct used as a value"
+# A collecting loop's tail construct lays out in place: a nested loop
+# collects into its own temp, which pushes, and each arm of an if, try or
+# switch pushes its own tail.
+test 'a collecting tail try pushes from each arm', "r = for s in ['1', 'x']\n  try JSON.parse s catch then null\nr", [1, null]
+test 'a collecting tail loop pushes its own collection', "r = for i in [1, 2]\n  for j in [1..i]\n    j * 10\nr", [[10], [10, 20]]
+test 'a collecting tail switch pushes from each arm', "r = for n in [1, 2, 3]\n  switch n\n    when 1\n      log = n\n      'one'\n    when 2 then 'two'\nr", ['one', 'two', undefined]
+test 'a collecting tail if with a construct arm pushes per arm', "r = for n in [1, 2]\n  if n > 1 then (m * n for m in [1, 2]) else 0\nr", [0, [2, 4]]
+code 'a collecting tail try pushes in each arm', "r = for s in xs\n  try JSON.parse s catch then null", '''
+  const _result = [];
+  for (let s of xs) {
+    try {
+      _result.push(JSON.parse(s));
+    } catch {
+      _result.push(null);
+    }
+  }
+  let r = _result;
+  '''
+fail 'a yield in a collecting tail try rejects', "g = (xs) ->\n  r = for s in xs\n    try yield s catch then null\n  r", ":2:7: emitter: yield cannot suspend a construct used as a value"
+fail 'a return in a collecting tail switch arm rejects', "f = (xs) ->\n  r = for n in xs\n    switch n\n      when 1 then n\n      else\n        log = 1\n        f2 (-> 1)\n        if n then 2 else (try (return 5) catch then 0)\n  r", "emitter: 'return' cannot leave a construct used as a value"
+# A concise arrow whose body is a lone construct takes a braced body.
+test 'a concise arrow over a comprehension returns the collection', "f = (xs) => (x * 2 for x in xs)\nf [1, 2]", [2, 4]
+test 'a concise arrow over a try returns either arm', "f = (s) => try JSON.parse s catch then null\n[f('1'), f('x')]", [1, null]
+code 'a concise arrow over a comprehension takes a braced body', "f = (xs) => (x * 2 for x in xs)", '''
+  let f = xs => {
+    const _result = [];
+    for (let x of xs) {
+      _result.push((x * 2));
+    }
+    return _result;
+  };
+  '''
+fail 'a return in a concise arrow try still rejects', "f = => try return 1 catch then 2", "emitter: 'return' cannot leave a construct used as a value"
+# A program's final comprehension collects in place and ends on the
+# collection, its value.
+test 'a final comprehension is the program value', "(x + 1 for x in [1, 2])", [2, 3]
+# An if whose arm is a construct a tail lays out is an arms construct at
+# a statement sink; as an operand it stays a ternary.
+test 'a tail if with a comprehension arm returns per arm', "f = (c, xs) -> if c then (x * 2 for x in xs) else []\n[f(true, [1, 2]), f(false, [1])]", [[2, 4], []]
+code 'a tail if with a comprehension arm lays out its arms', "f = (c, xs) -> if c then (x for x in xs) else []", '''
+  let f = function(c, xs) {
+    if (c) {
+      const _result = [];
+      for (let x of xs) {
+        _result.push(x);
+      }
+      return _result;
+    } else {
+      return [];
+    }
+  };
+  '''
+test 'an operand if with a comprehension arm stays a value', "g = (a) -> a.length\nf = (c, xs) -> g(if c then (x for x in xs) else [])\n[f(true, [1, 2]), f(false, [1])]", [2, 0]
+test 'a tail if with a while arm keeps its value', "f = (c) ->\n  i = 0\n  if c then (while i < 2 then i += 1) else (x for x in [1])\n[f(true), f(false)]", [[1, 2], [1]]
+fail 'a return in a tail if comprehension arm rejects', "f = (c, xs) -> if c then (for x in xs then return x) else 0", ":1:44: emitter: 'return' cannot leave a construct used as a value"
+fail 'a yield in a tail if loop arm rejects at the loop', "g = (c, xs) -> if c then (for x in xs then yield x) else 0", ":1:27: emitter: yield cannot suspend a construct used as a value"
+test 'a yield in a tail if condition stays legal', "g = (xs) -> if (yield 1) then (x for x in xs) else 0\nit = g [5]\nit.next()\nit.next(true).value", [5]

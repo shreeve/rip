@@ -2,12 +2,12 @@
 // return, return guards and brace blocks.
 
 import { isList, isNode, isNone, mkNode, wordOf } from '../sexpr.js';
-import { isTypedWrapper, isBlock } from './tree.js';
+import { inPlaceValue, isTypedWrapper, isBlock } from './tree.js';
 import { checkExportedConstWrite, checkImportWrite, containsAwait, containsYield, expr, grouped, jsTier, mark, needsGrouping, positionedError, statement, statements, withPattern } from './core.js';
 import { pushReactiveFrame, withBindings } from './reactive.js';
 import { bodyHoistLine, inCtrl, isPattern, liveStmts, loopTempName, scopedHoist } from './scope.js';
 import { inLoop } from './loops.js';
-import { accumulateBlock, accumulateBody, ifChain, inPlaceAssign, inPlaceValue, loopHeader, returnInPlace } from './values.js';
+import { accumulateBlock, accumulateBody, ifChain, inPlaceAssign, loopHeader, returnInPlace } from './values.js';
 import { emitParam, emitParams, funcBlock } from './functions.js';
 
 // ["while", {}, condition, guard, body]: a WHEN guard nests the body in

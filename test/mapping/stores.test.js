@@ -503,6 +503,29 @@ describeExtended('emission scaling', () => {
     }
   });
 
+  // A ternary-shaped if with a construct arm lays out as arms at a sink,
+  // and deciding that asks every arm what it lays out. Asking again at
+  // each level of the chain made each level cost twice the one inside
+  // it: 20 levels took a second, 30 never finished.
+  test('a nested chain of ternary-shaped ifs over a construct emits in linear time, at a sink and a tail', async () => {
+    const { emit } = await import('../../src/emit/emitter.js');
+    const chain = (n) => {
+      let value = '(x for x in [1])';
+      for (let i = n; i > 0; i--) value = `(if c${i} then ${value} else ${i})`;
+      return value;
+    };
+    for (const wrap of [(v) => `y = ${v}`, (v) => `g = ->\n  ${v}`]) {
+      expectLinearDoubling({
+        prepare: (n) => {
+          const src = wrap(chain(n));
+          return { parsed: parser.parse(src), src };
+        },
+        run: ({ parsed, src }) => emit(parsed, { source: src }),
+        sizes: [100, 200, 400],
+      });
+    }
+  }, 60000);
+
   test('S6 wall-clock gate: deep member-spine emit stays linear', async () => {
     const { emit } = await import('../../src/emit/emitter.js');
     // The member spine is the shape the count gate alone cannot fully
