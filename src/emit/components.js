@@ -46,15 +46,8 @@ export class ComponentMethods {
   // A property path's words, root first, or null when anything but a
   // word roots it.
   static gateChain(node) {
-    const segments = [];
-    let current = node;
-    for (; isNode(current) && current[0] === '.' && current.length === 4 && wordOf(current[3]) !== undefined; current = current[2]) {
-      segments.unshift(wordOf(current[3]));
-    }
-    const root = wordOf(current);
-    if (root === undefined) return null;
-    segments.unshift(root);
-    return segments;
+    const words = chainLeaves(node).map(wordOf);
+    return words[0] === undefined ? null : words;
   }
 
   // The leaf of a one-word gate path (`@stash.orders`); a dotted path
@@ -342,9 +335,8 @@ export class ComponentMethods {
       (hook ? model.hooks : model.methods).push({ name, func, isVoid, node: owner });
     };
 
-    const categorize = (stmt, offered) => {
+    const categorize = (stmt) => {
       if (this.isRenderNode(stmt)) {
-        if (offered) rejectOffer(stmt);
         if (model.renderNode !== null) {
           throw this.positionedError(stmt,
             'emitter: duplicate render block — a component takes exactly one', node);
@@ -353,7 +345,6 @@ export class ComponentMethods {
         return;
       }
       if (this.isAcceptNode(stmt)) {
-        if (offered) rejectOffer(stmt);
         this.tsNoteHeadKeyword('context-channel', 'accept', stmt);
         const name = wordOf(stmt[2]);
         if (isNone(stmt[3])) {
@@ -380,7 +371,6 @@ export class ComponentMethods {
         return;
       }
       if (this.isGateDecl(stmt)) {
-        if (offered) rejectOffer(stmt);
         const target = memberTarget(stmt[2]);
         if (target === null) {
           gateError(stmt, 'target', stmt[2],
@@ -442,7 +432,6 @@ export class ComponentMethods {
         return;
       }
       if (this.isEffectDecl(stmt)) {
-        if (offered) rejectOffer(stmt);
         if (!isNone(stmt[2])) {
           throw this.positionedError(stmt,
             `emitter: a bound effect ('${wordOf(stmt[2]) ?? '…'} ~> …') has no component-body reading — ` +
@@ -457,16 +446,11 @@ export class ComponentMethods {
         model.effects.push(stmt);
         return;
       }
-      if (isNode(stmt) && stmt[0] === '?' && stmt.length === 3) {
+      const optional = isNode(stmt) && stmt[0] === '?' && stmt.length === 3;
+      if (optional || isTypedWrapper(stmt)) {
         const t = memberTarget(stmt[2]);
         if (t === null || !t.isPublic) rejectBody(stmt);
-        declareProp(stmt, t.name, false);
-        return;
-      }
-      if (isTypedWrapper(stmt)) {
-        const t = memberTarget(stmt[2]);
-        if (t === null || !t.isPublic) rejectBody(stmt);
-        declareProp(stmt, t.name, true);
+        declareProp(stmt, t.name, !optional);
         return;
       }
       const field = thisField(stmt);
@@ -480,7 +464,6 @@ export class ComponentMethods {
         if (t === null) rejectBody(stmt);
         const isVoid = stmt[1].void === true;
         if (COMPONENT_HOOKS.has(t.name)) {
-          if (offered) rejectOffer(stmt);
           if (!isFunc(stmt[3])) {
             throw this.positionedError(stmt,
               `emitter: the lifecycle hook '${t.name}' takes a function value — \`${t.name} = -> …\``, node);
@@ -501,7 +484,6 @@ export class ComponentMethods {
       // Colon-method groups (`save: (e) -> …` lines wrap into one
       // implicit object statement).
       if (this.isObject(stmt)) {
-        if (offered) rejectOffer(stmt);
         for (let i = 2; i < stmt.length; i++) {
           const pair = stmt[i];
           const name = wordOf(pair[2]);
@@ -518,11 +500,11 @@ export class ComponentMethods {
         const payload = stmt[2];
         if (!(this.isReactiveDecl(payload) && payload[0] === 'state')) rejectOffer(stmt);
         this.tsNoteHeadKeyword('context-channel', 'offer', stmt);
-        categorize(payload, true);
+        categorize(payload);
         model.offeredVars.push(memberTarget(payload[2]).name);
         continue;
       }
-      categorize(stmt, false);
+      categorize(stmt);
     }
     // Declared props — the names a parent may pass; the runtime's
     // constructor validates incoming keys against this set (the
@@ -587,17 +569,7 @@ export class ComponentMethods {
     // The type story: walked ONCE here, after every rejection class
     // above has had its chance.
     const tsInfo = this.tsComponentTypeInfo(node, moduleNamed, host);
-    // The member KINDS this component declares, so a read inside its body
-    // answers the way the declaration does — scoped to the innermost
-    // component, so a consumer holding an instance is never touched.
-    const memberKinds = new Map();
-    for (const m of tsInfo?.members ?? []) {
-      const label = Emitter.memberLabel(m);
-      if (label !== null) memberKinds.set(m.name, { label, optional: m.optional === true });
-    }
-    // The provided `rest` view is no declared member, but its reads mint a
-    // kind of their own: `(rest)`, the view of the undeclared caller props.
-    if (extendsHost !== null) memberKinds.set('rest', { label: 'rest', optional: false });
+    const memberKinds = this.tsMemberKinds(tsInfo, extendsHost !== null);
     // The keys the body reads back through `@rest`: a read of `class`
     // or `style` takes that key out of the host line's automatic merge.
     const restReads = extendsHost !== null ? restReadKeys(stmts) : new Set();
@@ -633,7 +605,7 @@ export class ComponentMethods {
       // (`class<TOption extends TOptionShape> extends __Component`).
       this.tsComponentTypeParams();
       this.b.emit(` extends ${this.runtimeName('__Component')} {\n`);
-      if (tsInfo !== null) this.componentMemberDeclares(tsInfo, pad);
+      this.tsComponentDeclares(tsInfo, pad);
       if (model.gateVars.length > 0) this.emitComponentGates(model.gateVars, tsInfo, pad);
       if (model.declaredProps.length > 0) {
         this.b.emit(`${pad}static __props = [${model.declaredProps.map((n) => `'${n}'`).join(', ')}];\n`);
@@ -651,15 +623,13 @@ export class ComponentMethods {
       }
       if (moduleNamed) {
         this.componentNames.push(this._componentName);
-        if (tsInfo !== null) {
-          this.componentProps[this._componentName] = { required: this.requiredProps(tsInfo) };
-        }
+        this.tsNoteComponentProps(tsInfo);
       }
       // HMR identity/signature — module-scope named components only.
       // Gated on `hmr`: off keeps production bytes unchanged.
       const hmrMeta = this.hmr && this.modulePath && moduleNamed;
       if (hmrMeta) this.emitComponentHmrMeta(pad, model, extendsHost, initNames);
-      if (tsInfo !== null) this.componentCtorDecl(tsInfo, pad);
+      this.tsComponentCtor(tsInfo, pad);
       this.emitComponentInit(model, stmts, ind, tsInfo, { names: initNames, entries: initHoist });
 
       // Under hmr, effects live in `_hmrBindEffects` so `_hmrRerender`
@@ -753,9 +723,7 @@ export class ComponentMethods {
       // nothing for them to answer — and the key's segments, which
       // reach only the minted key fn's own scaffold, decline the same
       // way.
-      const twinned = this.ts && tsInfo !== null &&
-        tsInfo.members.some((m) => m.node === gate.node && this.gateTwinSource(m, tsInfo) !== null);
-      if (!twinned) {
+      if (!this.tsGateTwinned(gate, tsInfo)) {
         this.noteVocabulary('gate-prefix', 'stash', gate.pathNode);
         for (const seg of gate.keyParts ?? []) this.noteSilence(seg, gate.key);
       }
@@ -776,9 +744,9 @@ export class ComponentMethods {
           this.b.emit('{ path: ');
           this.emitQuotedWord(Emitter.gatePathLeaf(gate), gate.path);
           this.b.emit(', key: (params');
-          if (this.ts) this.b.tsOnly(() => this.b.emit(': Record<string, string>'));
+          this.tsScaffoldType('route');
           this.b.emit(', query');
-          if (this.ts) this.b.tsOnly(() => this.b.emit(': Record<string, string>'));
+          this.tsScaffoldType('route');
           this.b.emit(') => ');
           this.mark(gate.node, 'key', () => {
             this.mark(gate.key, '$self', () => {
@@ -809,7 +777,6 @@ export class ComponentMethods {
   emitComponentInit(model, stmts, ind, tsInfo, init) {
     const pad = '  '.repeat(ind + 1);
     const ipad = pad + '  ';
-    const behavior = tsInfo?.behavior ?? null;
     // `_init` overrides the base's public member, so it carries no
     // modifier; the editor's runtime-private list keeps it from consumers.
     // The props parameter is minted: a member initializer may read a
@@ -817,7 +784,7 @@ export class ComponentMethods {
     const given = this.loopTempName('__given');
     this.b.emit(pad);
     this.b.emit(`_init(${given}`);
-    if (tsInfo !== null) this.initPropsType(tsInfo);
+    this.tsInitPropsType(tsInfo);
     this.b.emit(') {\n');
     this.inInitScope(init.names, () => {
       if (init.entries.length) {
@@ -834,45 +801,9 @@ export class ComponentMethods {
         this.mark(stmt, '$self', fn);
         this.b.emit(';\n');
       };
-      // Captured computed bodies, in declaration order — the face's
-      // behavior object, emitted with the companion interface it names.
-      const computedBodies = [];
-      if (tsInfo !== null) tsInfo.computedBodies = computedBodies;
-      // The face's behavior thunk for a member the form table cannot
-      // spell, under the predicate the class field that calls the thunk
-      // shares, so the field always finds it. The copy lowers member
-      // reads exactly as the real emission does; the rollback returns
-      // everything it consumed.
-      const captureBehavior = (m, kind) => {
-        if (behavior === null || tsInfo === null) return;
-        const tm = tsInfo.members.find((x) => x.node === m.node);
-        if (tm === undefined || !this.behaviorValued(tm, kind)) return;
-        const code = this.capturedExprText(() => this.emitMemberValue(m.node, m.value));
-        computedBodies.push({ name: m.name, code, block: false });
-      };
       const emitPlainish = (m, readonly) => {
         initLine(m.node, () => {
-          // A readonly (`=!`) member declares `readonly` on the class,
-          // and TS allows readonly writes only in the CONSTRUCTOR —
-          // _init is the lowering's seam, so its one legitimate write
-          // quiets through a TS-only cast (strip restores `this.x`).
-          // The cast states the MEMBER's own type, mutable: `as any`
-          // would swallow the initializer's value check with TS2540.
-          // The types it spells are copies like every other generated one.
-          if (readonly && this.ts) {
-            const tm = tsInfo?.members.find((x) => x.node === m.node && x.kind === 'readonly');
-            this.b.tsOnly(() => this.b.emit('('));
-            this.b.emit('this');
-            this.b.tsOnly(() => {
-              this.b.emit(' as ');
-              this.emitDeclaredTypeCopies(this.readonlyCastText(tm));
-              this.b.emit(')');
-            });
-            this.b.emit('.');
-            this.mark(m.node, 'target', () => this.b.emit(m.name));
-          } else {
-            this.emitMemberName(m.node, m.name);
-          }
+          this.tsInitTarget(m, readonly, tsInfo);
           this.b.emit(' = ');
           if (m.isPublic) this.b.emit(`${given}.${m.name} ?? `);
           // A member-held component declaration takes the MEMBER's
@@ -883,7 +814,7 @@ export class ComponentMethods {
           this.emitMemberValue(m.node, m.value);
           this._componentName = prevCN;
         });
-        captureBehavior(m, 'plain');
+        this.tsCaptureBehavior(tsInfo, m, 'plain');
       };
       const emitAccept = (name) => {
         const stmt = model.seen.get(name);
@@ -915,14 +846,14 @@ export class ComponentMethods {
             // other's key. The TS-only assertion states it; the
             // optional spellings carry `| undefined` honestly and get
             // none.
-            if (m.required && this.ts) this.b.tsOnly(() => this.b.emit('!'));
+            if (m.required) this.tsNonNull();
           } else {
             if (m.isPublic) this.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name} ?? `);
             this.emitMemberValue(m.node, m.value);
           }
           this.b.emit(')');
         });
-        captureBehavior(m, 'state');
+        this.tsCaptureBehavior(tsInfo, m, 'state');
       };
       const emitComputed = (m) => {
         initLine(m.node, () => {
@@ -931,21 +862,9 @@ export class ComponentMethods {
           this.mark(m.node, 'value', () => this.withExpression(() => this.computedBody(m.node, m.value, ind + 2)));
           this.b.emit(')');
         });
-        // The same body a second time, through capturedExprText, for
-        // the face's behavior object: emitted from HERE because the
-        // component's frames are live only here, so the copy lowers
-        // member reads exactly as the real one does. The capture's
-        // rollback is load-bearing, not hygiene — a body is arbitrary
-        // code, so the copy can mint loop temps and walk the
-        // declare-in-place scan, and everything it consumes or records
-        // must be returned before the real emission continues. An
-        // ANNOTATED computed is skipped: its declaration is the
-        // author's, not the body's.
-        if (behavior === null || tsInfo === null) return;
-        const tm = tsInfo.members.find((x) => x.node === m.node && x.kind === 'computed');
-        if (tm === undefined || tm.annotation != null) return;
-        const code = this.capturedExprText(() => this.computedBody(m.node, m.value, 0));
-        computedBodies.push({ name: m.name, code, block: this.isBlock(m.value) && m.value.length > 3 });
+        // The face's behavior object captures the body from HERE, where
+        // the component's frames are live.
+        this.tsCaptureBehavior(tsInfo, m, 'computed');
       };
       // Under a discovered stash the face names the gate's cell type, the
       // stash projection, so the member's type — an annotation included —
@@ -954,8 +873,7 @@ export class ComponentMethods {
         initLine(gate.node, () => {
           this.emitMemberName(gate.node, gate.name);
           this.b.emit(` = ${this.runtimeName('__gateBind')}`);
-          const projection = this.tsGateProjectionText(gate);
-          if (projection !== null) this.b.tsOnly(() => this.b.emit(`<${projection}>`));
+          this.tsGateTypeArg(gate);
           this.b.emit('(');
           this.mark(gate.node, 'operator', () => {});
           this.mark(gate.node, 'rhs', () => {

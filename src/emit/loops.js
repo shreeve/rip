@@ -528,69 +528,10 @@ export class LoopMethods {
     };
   }
 
-  // `for k, v in xs` and `for x in xs by n` INDEX their iterable: the
-  // header reads its `.length` and the body reads its `[i]`, and
-  // JavaScript admits both on anything. A record admits them too — its
-  // index signature types `.length` as a number — so `for k, v in record`
-  // checks clean and runs zero times. The TS face wraps every read of the
-  // iterable these headers make in `__ripIndexed(…)`, whose parameter
-  // refuses a type that is neither iterable nor array-like (the declare
-  // at the emit tail) and whose result is the argument's own type, so a
-  // loop that passes types exactly as before. The refusal is one TS2345
-  // per read; the first read's record carries the report and the others
-  // drop (mapTsDiagnostic), so a loop reports once, on its head, in the
-  // loop's own words. TS-only: the JS bytes are untouched. A scratch
-  // capture (capturedExprText) re-emits bytes the real pass already
-  // wrapped and reported, with no source to word a record from, so it
-  // reads plain. Returns the emitter for one read of the iterable.
+  // The emitter for one read of an indexing header's iterable (`for k,
+  // v in xs`, `for x in xs by n`).
   indexedReader(node, vars, iter) {
-    const id = this.ts && this.b.source !== null ? this.stores.idOf(node) : null;
-    const self = id !== null ? this.stores.selfSpan(id) : null;
-    if (self === null) return () => this.expr(iter);
-    const roleSpan = (role) => {
-      const r = this.stores.role(id, role);
-      return r?.sourceStart != null ? [r.sourceStart, r.sourceEnd] : null;
-    };
-    const squash = (s) => s.replace(/\s+/g, ' ').trim();
-    const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-    const plainVars = vars.length === 2 && vars.every((v) => wordOf(v) !== undefined);
-    let head, iterText, names;
-    if (roleSpan('iterable') !== null) {
-      const tail = roleSpan('step') ?? roleSpan('iterable');
-      head = [self[0], tail[1]];
-      const iterSpan = roleSpan('iterable');
-      iterText = clip(squash(this.b.source.slice(iterSpan[0], iterSpan[1])), 40);
-      const varsSpan = roleSpan('vars');
-      names = plainVars && varsSpan !== null ? squash(this.b.source.slice(varsSpan[0], varsSpan[1])) : 'key, value';
-    } else {
-      // A comprehension's clause carries no roles of its own: its node is
-      // the comprehension, whose span opens on the value. The clause is
-      // the text from its `for`, the last one in the span, and its parts
-      // are read off that text.
-      const text = this.b.source.slice(self[0], self[1]);
-      const at = Math.max(0, text.search(/\bfor\b(?![\s\S]*\bfor\b)/));
-      head = [self[0] + at, self[1]];
-      const m = /^for\s+([\s\S]+?)\s+in\s+([\s\S]+?)(?:\s+(?:when|by)\b[\s\S]*)?$/.exec(text.slice(at));
-      iterText = m !== null ? clip(squash(m[2]), 40) : '…';
-      names = plainVars && m !== null ? squash(m[1]) : 'key, value';
-    }
-    const construct = clip(squash(this.b.source.slice(head[0], head[1])), 60);
-    const of = `for ${names} of ${iterText}`;
-    let report = true;
-    return () => {
-      this.needs.add('indexed');
-      const wrapStart = this.b.offset;
-      this.b.tsOnly(() => this.b.emit('__ripIndexed('));
-      const start = this.b.offset;
-      this.expr(iter);
-      const value = [start, this.b.offset];
-      this.b.tsOnly(() => this.b.emit(')'));
-      // `wrap` is the whole call: a complaint the checker makes about the
-      // call's VALUE (a nullish iterable, an unknown one) stands there, and
-      // re-anchors on the iterable the author wrote (mapTsDiagnostic).
-      this.indexedLoops.push({ value, wrap: [wrapStart, this.b.offset], head, construct, of, report });
-      report = false;
-    };
+    return this.tsIndexedReader(node, vars, iter) ?? (() => this.expr(iter));
   }
 
   // A loop or a ["comprehension", {}, value, clause] as a value: an IIFE

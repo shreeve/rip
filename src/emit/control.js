@@ -149,7 +149,7 @@ export class ControlMethods {
       this.checkImportWrite(handler, binding);
       // The scaffold parameter is minted, never `error`: the handler
       // body may READ an outer `error`, which a fixed parameter would
-      // shadow. Face-only `any` on it (tsScaffoldAny's doctrine): the
+      // shadow. Face-only `any` on it (tsScaffoldType's doctrine): the
       // destructure is the LOWERING's statement, and TypeScript's
       // `unknown` catch type would publish on it with no narrowing seam
       // the author can reach. Scoped to the minted binding alone — the
@@ -157,7 +157,7 @@ export class ControlMethods {
       // the ordinary ways.
       const param = this.loopTempName('_err');
       this.b.emit(` catch (${param}`);
-      this.tsScaffoldAny();
+      this.tsScaffoldType();
       this.b.emit(') {\n');
       this.b.emit('  '.repeat(ind + 1) + '(');
       this.mark(handler, 'binding', () => this.withPattern(() => this.expr(binding)));

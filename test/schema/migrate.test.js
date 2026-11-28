@@ -1928,6 +1928,7 @@ describe('migrate: the statement splitter', () => {
       ["SELECT E'open \\", ["SELECT E'open \\"]],
       ["SELECT a$b$c; SELECT 2", ["SELECT a$b$c", "SELECT 2"]],
       ["SELECT 1 AS a$1; SELECT $$x;y$$", ["SELECT 1 AS a$1", "SELECT $$x;y$$"]],
+      ["SELECT E'a;b'; SELECT 2", ["SELECT E'a;b'", "SELECT 2"]],
       ["SELECT \"unterminated; still;", ["SELECT \"unterminated; still;"]],
       ["SELECT /* open; ; ", ["SELECT /* open; ;"]],
       ["SELECT $$ open; ;", ["SELECT $$ open; ;"]],
@@ -2328,6 +2329,15 @@ describe('migrate: redaction', () => {
   test('scanner edges: comments, unterminated runs, dollar tags, and where a number can start', () => {
     const cases = [
       ["SELECT 'unterminated", "SELECT ?"],
+      ["SELECT a$b$c; SELECT 2", "SELECT a$b$c; SELECT ?"],
+      ["SELECT 1 AS a$1; SELECT $$x;y$$", "SELECT ? AS a$1; SELECT ?"],
+      ["INSERT INTO p VALUES (E'O\\'Brien, Jane DOB 1970', 1)", "INSERT INTO p VALUES (E?, ?)"],
+      ["INSERT INTO p VALUES ('O''Brien, Jane', 1)", "INSERT INTO p VALUES (?, ?)"],
+      ["INSERT INTO p VALUES ('Jane\\', 1)", "INSERT INTO p VALUES (?, ?)"],
+      ["INSERT INTO p VALUES (E'a\\\\', 'Jane')", "INSERT INTO p VALUES (E?, ?)"],
+      ["INSERT INTO p VALUES (e'x\\'y;z', $$Jane;Doe$$)", "INSERT INTO p VALUES (e?, ?)"],
+      ["INSERT INTO p VALUES (xE'a\\', 'Jane')", "INSERT INTO p VALUES (xE?, ?)"],
+      ["SELECT E'open \\", "SELECT E?"],
       ["SELECT \"unterminated", "SELECT \"unterminated"],
       ["SELECT /* open", "SELECT"],
       ["SELECT 1 /* open /* nested */ still", "SELECT ?"],

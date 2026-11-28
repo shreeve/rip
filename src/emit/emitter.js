@@ -120,7 +120,7 @@ export function emit(parseResult, { source = '', mappings = true, runtimeDeliver
   emitter.useAnalysis(facts);
   emitter.dataPayload = dataPayload;
 
-  emitter.collectSourceChannels(parseResult.tokens ?? [], parseResult.trivia ?? []);
+  emitter.tsCollectSourceChannels(parseResult.tokens ?? [], parseResult.trivia ?? []);
   // TS directive comments: pair each whole-line `# @ts-…` comment from
   // the trivia channel with the statement it governs.
   emitter.collectTsDirectives(program, parseResult.trivia ?? [], source);
@@ -254,9 +254,7 @@ function emitRuntimeUnit(emitter, builder, programId, unit, bound) {
     const types = emitter.tsRuntimeUnitTypes(unit, slots);
     builder.emit(`const { ${slots.map(({ name, local }) => name === local ? name : `${name}: ${local}`).join(', ')} }`);
     builder.emit(' = ');
-    if (types) builder.tsOnly(() => builder.emit('('));
-    builder.emit(`(() => {\n${unit.body}\nreturn { ${unit.names.join(', ')} };\n})()`);
-    if (types) builder.tsOnly(() => builder.emit(` as ${types})`));
+    emitter.tsCast(() => builder.emit(`(() => {\n${unit.body}\nreturn { ${unit.names.join(', ')} };\n})()`), types);
     builder.emit(';\n');
   }
   builder.syntheticRow(programId, 'runtime', start);

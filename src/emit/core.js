@@ -11,7 +11,6 @@
 
 import { MappingBuilder } from './mapping.js';
 import { isIdentifierName } from '../ident.js';
-import { suggestAttribute } from '../dom.js';
 import { wordSafety } from './names.js';
 import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
@@ -19,8 +18,14 @@ import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, 
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
 import { isBinary, isUnary, isAssign, isRelation, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 
-// The member kinds whose own name is their minted word (memberLabel).
-const LABELED_MEMBER_KINDS = new Set(['state', 'computed', 'readonly', 'gate', 'accept']);
+// What a sub-emitter (a schema callable body) shares with its parent: the
+// one temp allocator per module (both emit into the same output module,
+// so chain temps draw from one name pool); the minted runtime aliases,
+// which a callable body must spell rather than the public helper names a
+// parameter or local may shadow; and the side tables and analysis facts
+// a nested schema inside the body reads.
+const SUB_SHARED = ['temps', 'runtimeAliases', 'schemaCode', 'hoists', 'fieldPlans', 'frames', 'predicates', 'schemaBound',
+  'declaresInPlace', 'inlineOwners', 'splitDeclares', 'pinWrites'];
 
 export class Emitter {
   constructor(stores, builder, { script = false, browserModule = false, repl = false, hmr = false, tolerant = false, modulePath = null } = {}) {
@@ -36,11 +41,6 @@ export class Emitter {
     // (an unclosed literal that swallowed the next statement) must
     // still emit, so the dead-code rejections stand down here.
     this.tolerant = tolerant;
-    // The lexer's channels an identifier search over the SOURCE consults
-    // (collectSourceChannels): string, regex, and comment spans no hit
-    // may land in, and the statement ends a search starts after.
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
     this.replResultName = null;
     this.replImportResolver = null;
     this.dataFn = null;
@@ -111,6 +111,7 @@ export class Emitter {
     // Per module-scope component, the props a construction must pass —
     // what a missing-prop diagnostic names (packages/vscode/src/diagnostics.js).
     this.componentProps = {};
+    this.stashKeys = null;
     // Exported object literals whose every pair's value is a bare name
     // (`export Controls = { Panel, Row: Panel }`), as [name, values].
     // Filtered against componentNames once the module is emitted — a
@@ -224,9 +225,6 @@ export class Emitter {
     // them is the callable's own, whatever the enclosing scopes say.
     this.schemaBodyBound = null;
     this.schemaBodyDeep = null;
-    // Which face this emitter is, owned by the class: false here, true
-    // on TsEmitter (src/emit/face.js), whose constructor sets it.
-    this.ts = false;
     // TS directive comments: statement node → the directives governing
     // it (collectTsDirectives' attachment pre-pass, which runs on both
     // faces), and the file-level `@ts-nocheck` record.
@@ -496,10 +494,6 @@ export class Emitter {
   // A postfix type operator: ["cast", {}, value, type] or
   // ["satisfies", {}, value, type]. The walks that skip the operator's
   // type slot ask this. A lowering's own (no row) counts.
-  isPostfixType(x) {
-    return Emitter.isPostfixTypeIn(this.stores, x);
-  }
-
   static isPostfixTypeIn(stores, x) {
     if (!isNode(x) || (x[0] !== 'cast' && x[0] !== 'satisfies') || x.length !== 4) return false;
     const id = stores.idOf(x);
@@ -651,11 +645,7 @@ export class Emitter {
     // The KIND rides the span alone — an open mark is what a mapping ROW
     // needs, not what naming the construct needs, and a read emitted
     // outside one answers about the same declaration.
-    if (span !== null && isIdentifierName(value)) {
-      const k = this.kindOfName(value);
-      const kind = typeof k === 'string' ? { label: k, optional: false } : k;
-      if (kind !== null) this.kinds.push({ start: span[0], end: span[1], label: kind.label, name: value, optional: kind.optional });
-    }
+    if (span !== null) this.tsNoteNameKind(value, span);
     if (owner !== null && span !== null) {
       const role = isIdentifierName(value) ? 'identifier' : 'literal';
       this.b.markSpan(owner.nodeId, role, span[0], span[1], () => this.tsNoteNameSpan(value));
@@ -702,39 +692,6 @@ export class Emitter {
   noteSilence(word, container) {
     const hit = this.tsWordSpanIn(word, container);
     if (hit !== null) this.silences.push([hit[0], hit[1]]);
-  }
-
-  // A member's minted word. The PROP test is the `@` sigil, not the operator:
-  // `@shades?: T := []` is a prop carrying a default, and reading its `:=`
-  // would call it a state. Only the two kinds a parent can supply answer
-  // `prop` — a public computed is still derived, so it stays a computed.
-  // A `plain` member is a plain property and mints nothing.
-  static memberLabel(m) {
-    if (m.isPublic && (m.kind === 'prop' || m.kind === 'state')) return 'prop';
-    return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
-  }
-
-  // The reading a rejected attribute NAME gets. tsgo's own report is
-  // the generic-argument mismatch, whose parameter type is the tag's
-  // WHOLE name union — sixty names, elided, with the one the author
-  // meant among the hidden ones. Both roads record this instead: the
-  // nearest spelling when the tables hold one (a DOM property's
-  // camelCase name folds to its attribute, and that fold is certain),
-  // and otherwise the road's own admission.
-  unknownAttrMessage(tag, name, { bare, svg }) {
-    const near = suggestAttribute(tag, name);
-    if (near !== null) return `'${name}' is not a known attribute of <${tag}> — did you mean '${near}'?`;
-    if (bare) {
-      return `'${name}' is not a known attribute of <${tag}> — a bare word sets the boolean attribute it ` +
-        `names; render a value with \`= ${name}\`, or spell \`name: value\``;
-    }
-    // Each namespace spells its own vocabulary: HTML lowercases, SVG
-    // is verbatim and case-SENSITIVE. Naming the wrong rule would send
-    // an author to the wrong fix.
-    return `'${name}' is not a known attribute of <${tag}> — ` + (svg
-      ? 'SVG attribute names are the spec\'s own, case-sensitive (`viewBox`)'
-      : "HTML attribute names are the spec's own, lowercase") +
-      '; `data-`/`aria-` names take any suffix';
   }
 
   // A leaf the lowering respells (the `__bind_x__` key emits as `x`): its
@@ -891,35 +848,6 @@ export class Emitter {
     if (opened) this.b.endMark();
   }
 
-  // A whole-word search over the source finds a USE only outside the
-  // bytes the lexer read as a literal or skipped as trivia: a string
-  // chunk (an interpolation's code between chunks stays a use), a
-  // regex, a comment. Both channels are the parse's own record; the
-  // emitter never re-lexes the source to tell a word from a literal.
-  collectSourceChannels(tokens, trivia) {
-    const OPAQUE = new Set(['STRING', 'STRING_START', 'STRING_END', 'REGEX', 'HEREGEX_START', 'HEREGEX_END']);
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
-    for (const t of tokens) {
-      if (typeof t.start !== 'number' || typeof t.end !== 'number') continue;
-      if (OPAQUE.has(t.kind)) this.opaqueSpans.push([t.start, t.end]);
-      else if (t.kind === 'TERMINATOR') this.terminatorStarts.push(t.start);
-    }
-    for (const t of trivia) if (t.kind === 'comment') this.opaqueSpans.push([t.start, t.end]);
-  }
-
-  inOpaqueSpan(at) {
-    return this.opaqueSpans.some(([start, end]) => at >= start && at < end);
-  }
-
-  // The end of the statement whose last clause closes at `at`: the first
-  // terminator at or past it, or the end of the source when none follows.
-  statementEndAfter(at) {
-    let end = this.b.source.length;
-    for (const t of this.terminatorStarts) if (t >= at && t < end) end = t;
-    return end;
-  }
-
   // TS directive comments (src/emit/face.js places them) come from the
   // lexer's trivia channel — never from generated text. A directive
   // must sit on the line DIRECTLY above its statement (TypeScript's own
@@ -1022,21 +950,6 @@ export class Emitter {
     return attached;
   }
 
-  // Attach a scope's schema stories' declared types to that scope's
-  // hoist entries: the module's stories at the program hoist line
-  // (only non-exported bindings hoist; exported ones emit `export
-  // const` and infer from the cast), a function scope's at its own
-  // (scopedHoist). A scope's entries see its own stories alone, so a
-  // same-named binding elsewhere never annotates.
-  attachSchemaConsts(entries, stories) {
-    if (!stories) return;
-    const consts = new Map();
-    for (const s of stories) {
-      if (!s.decl.exported && s.constType !== null) consts.set(s.decl.name, s.constType);
-    }
-    if (consts.size) entries.schemaConsts = consts;
-  }
-
   program(sexpr) {
     // Erased statements filter here — BEFORE the leading-import scan
     // and the last-statement determination, both of which must see
@@ -1057,7 +970,7 @@ export class Emitter {
       // provider. The emission split is layout.
       const imported = [...importedNames(all.filter((n) => this.isModuleImport(n))), ...this.moduleSeeds()];
       let entries = this.hoistEntries(this.programHoist);
-      this.attachSchemaConsts(entries, this.schemaModuleStories);
+      this.tsAttachSchemaConsts(entries);
       const names = new Set([...entries.map(([n]) => n), ...imported]);
       for (const n of this.pushReactiveFrame(all, names)) names.add(n);
       this.moduleClassNames = Emitter.classDeclNames(rest);
@@ -1215,26 +1128,7 @@ export class Emitter {
     const sub = new Emitter(this.stores, new MappingBuilder(this.stores, null, { record: false }));
     sub.scopes = [...this.scopes];
     sub.rframes = [...this.rframes];
-    // One temp allocator per module: chain temps in a callable body
-    // draw from the same name pool as the parent's (both emit into
-    // the same output module).
-    sub.temps = this.temps;
-    // Generated runtime helpers are delivered and aliased at module
-    // scope. Callable bodies must spell the parent's minted aliases,
-    // never the public helper names a parameter/local may shadow.
-    sub.runtimeAliases = this.runtimeAliases;
-    // A nested schema inside a callable body reads its code from the
-    // same side table, and its scopes' facts from the same analysis.
-    sub.schemaCode = this.schemaCode;
-    sub.hoists = this.hoists;
-    sub.fieldPlans = this.fieldPlans;
-    sub.frames = this.frames;
-    sub.predicates = this.predicates;
-    sub.schemaBound = this.schemaBound;
-    sub.declaresInPlace = this.declaresInPlace;
-    sub.inlineOwners = this.inlineOwners;
-    sub.splitDeclares = this.splitDeclares;
-    sub.pinWrites = this.pinWrites;
+    for (const k of SUB_SHARED) sub[k] = this[k];
     return sub;
   }
 
@@ -1745,7 +1639,7 @@ export class Emitter {
       case '.': case '?.': if (n === 4) return this.member(node); break;
       case '.{}': case '?.{}': if (n >= 4) return this.pick(node); break;
       case '[]': if (n === 4) return this.index(node); break;
-      case 'optindex': if (n === 4) return this.optIndex(node); break;
+      case 'optindex': if (n === 4) return this.chain(node); break;
       case '->': case '=>': if (n === 4) return this.func(node); break;
       case '++': case '--': if (n === 3) return this.update(node); break;
       case '?:': if (n === 5) return this.ternary(node); break;

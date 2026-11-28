@@ -204,8 +204,16 @@ describe('browser entry surface', () => {
 // Strings that exist only inside the TS face (src/emit/face.js and the
 // src/ts/ modules it imports) and declaration emission — never as names
 // the JS face references. Their absence proves the browser artifact
-// received the bundle stubs, not the real modules.
+// received the bundle stubs, not the real modules, and that the shared
+// lowerings reach the face through hooks rather than carrying its code.
 const IDE_ONLY_MARKERS = [
+  'readonly ripSymbol?',
+  '__ripRefCellSvg',
+  'is not a known attribute of',
+  '__${name}__behavior',
+  '__RipCSSProperties',
+  'satisfies boolean | undefined',
+  'Record<string, string>',
   'emitSchemaAliasBlock',
   'emitAnnotationWords',
   'declare function __ripNarrow',
@@ -260,7 +268,6 @@ describe('browser bundle artifact', () => {
     expect(min.includes('repairTable')).toBeFalse();
     expect(code).toContain('tolerant parsing is unavailable in this build');
     // JS-face helpers that remain after the IDE split.
-    expect(code).toContain('__${name}__behavior');
     expect(code).toContain('beforeMount');
     expect(min).toContain('beforeMount');
   });

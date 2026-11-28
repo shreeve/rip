@@ -4,7 +4,7 @@
 // both emissions answer from one predicate.
 
 import { isCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { BINOPS, ASSIGNS, COMPARISONS, SPINE_HEADS, isHtmlTag } from './helpers.js';
+import { BINOPS, ASSIGNS, COMPARISONS, isHtmlTag } from './helpers.js';
 
 const UNARY_HEADS = new Set(['-', '+', '!', '~', 'typeof', 'delete']);
 const RELATION_HEADS = new Set(['in', 'of', 'instanceof', '!in', '!of', '!instanceof']);
@@ -43,7 +43,6 @@ export const isSourceLoop = (x) => isNode(x) && x[0] === 'loop' && x.length === 
   (x[1].over === 'in' || x[1].over === 'of' || x[1].over === 'as');
 export const isLoopNode = (x) => isNode(x) && ((x[0] === 'loop' && x.length === 7) || (x[0] === 'while' && x.length === 5));
 export const isComprehensionNode = (x) => isNode(x) && x[0] === 'comprehension' && x.length === 4 && isSourceLoop(x[3]);
-export const isSpine = (x) => isNode(x) && SPINE_HEADS.has(x[0]) && x.length === 4;
 // `X.new` as a callee is the construction sugar, never a property read.
 export const isRubyNew = (x) => isNode(x) && x[0] === '.' && x.length === 4 && wordOf(x[3]) === 'new';
 // A comparison whose left operand is a comparison the source did not
