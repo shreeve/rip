@@ -2000,8 +2000,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         // `div`), so its line ends there.
         if (inMode('render')) {
           const before = tokens[tokens.length - 2];
-          return !before || before.kind === 'INDENT' || before.kind === 'OUTDENT' ||
-            before.kind === 'TERMINATOR' || before.kind === 'RENDER';
+          return !before || LINE_BOUNDS.has(before.kind);
         }
         if (prefix.length > current.length) return false;
         if (!IDENT_START.test(text[pos] ?? '')) return false;

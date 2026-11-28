@@ -9537,7 +9537,7 @@ ${baseline}`).join(`
           return false;
         if (inMode("render")) {
           const before = tokens[tokens.length - 2];
-          return !before || before.kind === "INDENT" || before.kind === "OUTDENT" || before.kind === "TERMINATOR" || before.kind === "RENDER";
+          return !before || LINE_BOUNDS.has(before.kind);
         }
         if (prefix.length > current.length)
           return false;
@@ -36179,7 +36179,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "5fc1d2d8c51b93c8";
+var compilerBuild = () => "42fbdd686b765388";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
