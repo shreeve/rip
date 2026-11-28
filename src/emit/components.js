@@ -139,7 +139,7 @@ function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
   const gates = model.gateVars.length;
   const shape = hmrFingerprint({ props, state, computed, gates, extends: extendsHost });
   const impl = hmrFingerprint({ methods: methodNames, hooks: hookNames, render: model.renderNode !== null });
-  const id = `${cx.options.modulePath}#${cx._componentName}`;
+  const id = `${cx.options.modulePath}#${cx.componentBinding}`;
   // `inits` fingerprints each `:=` initializer's COMPILED text, the
   // text its `__hmrInit` thunk re-states, so whitespace and quote
   // style never reset a slot. Source order, which is reset order.
@@ -193,7 +193,7 @@ function emitComponentHmrInit(cx, pad, stateVars, initNames, initFacts) {
 function boundComponentRoot(cx, path) {
   if (path === null) return null;
   const root = componentPathRoot(path);
-  return isComponentName(path.slice(path.lastIndexOf('.') + 1)) && (inScope(cx, root) || cx.moduleBound.has(root)) ? root : null;
+  return isComponentName(path.slice(path.lastIndexOf('.') + 1)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
 }
 
 // `component extends <host>` — the rest-forwarding surface. The host
@@ -211,7 +211,7 @@ function componentHost(cx, node, parent) {
       `emitter: 'component extends' takes an HTML tag or a component bound in this module — rest props forward ` +
       `onto the first one the render creates; '${p ?? '…'}' is neither`);
   }
-  if (p === cx._componentName) {
+  if (p === cx.componentBinding) {
     throw positionedError(cx, node,
       `emitter: component '${p}' cannot extend itself — the render would construct it without end`);
   }
@@ -554,16 +554,16 @@ export function componentExpr(cx, node) {
   // builder probe's re-emission of one statement never self-collides;
   // nested scopes (function bodies, member-held components) are out —
   // their bindings never reach the module surface.
-  const moduleNamed = cx.scopes.length === 1 && typeof cx._componentName === 'string';
+  const moduleNamed = cx.scopes.length === 1 && typeof cx.componentBinding === 'string';
   if (moduleNamed) {
-    const prior = cx.moduleComponentNames.get(cx._componentName);
+    const prior = cx.moduleComponentNames.get(cx.componentBinding);
     if (prior !== undefined && prior !== node) {
       throw positionedError(cx, node,
-        `emitter: component '${cx._componentName}' is bound more than once at module scope — rebinding ` +
+        `emitter: component '${cx.componentBinding}' is bound more than once at module scope — rebinding ` +
         'clobbers the first class silently (existing instances keep the old identity) and the typed artifacts ' +
         'would merge two same-named companion interfaces; give each component its own name');
     }
-    cx.moduleComponentNames.set(cx._componentName, node);
+    cx.moduleComponentNames.set(cx.componentBinding, node);
   }
   // The type story: walked ONCE here, after every rejection class
   // above has had its chance.
@@ -572,7 +572,7 @@ export function componentExpr(cx, node) {
   // The keys the body reads back through `@rest`: a read of `class`
   // or `style` takes that key out of the host line's automatic merge.
   const restReads = extendsHost !== null ? restReadKeys(stmts) : new Set();
-  const frame = { members, memberReactive, memberKinds, name: cx._componentName, extendsTag, extendsComponent, restReads, plainWrites: new Map(), renderPlainReads: new Set() };
+  const frame = { members, memberReactive, memberKinds, name: cx.componentBinding, extendsTag, extendsComponent, restReads, plainWrites: new Map(), renderPlainReads: new Set() };
   const ind = cx.ind;
   const pad = '  '.repeat(ind + 1);
   const ipad = pad + '  ';
@@ -599,7 +599,7 @@ export function componentExpr(cx, node) {
   mark(cx, node, '$self', () => {
     cx.b.emit('class');
     // Generic component: the declaration's TYPE_PARAMS side-band role
-    // (threaded by assign(), the _componentName pattern) emits on the
+    // (threaded by assign(), the componentBinding pattern) emits on the
     // lowered class — a TS-only region on the class expression
     // (`class<TOption extends TOptionShape> extends __Component`).
     cx.face.tsComponentTypeParams(cx);
@@ -621,7 +621,7 @@ export function componentExpr(cx, node) {
       cx.b.emit(';\n');
     }
     if (moduleNamed) {
-      cx.componentNames.push(cx._componentName);
+      cx.componentNames.push(cx.componentBinding);
       cx.face.tsNoteComponentProps(cx, tsInfo);
     }
     // HMR identity/signature — module-scope named components only.
@@ -808,10 +808,10 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
         // A member-held component declaration takes the MEMBER's
         // name (its data-part and placeholder identity), never the
         // enclosing component's.
-        const prevCN = cx._componentName;
-        if (isComponentDecl(cx, m.value)) cx._componentName = m.name;
+        const prevCN = cx.componentBinding;
+        if (isComponentDecl(cx, m.value)) cx.componentBinding = m.name;
         emitMemberValue(cx, m.node, m.value);
-        cx._componentName = prevCN;
+        cx.componentBinding = prevCN;
       });
       cx.face.tsCaptureBehavior(cx, tsInfo, m, 'plain');
     };

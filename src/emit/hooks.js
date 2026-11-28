@@ -26,8 +26,10 @@ import { emitParam } from './functions.js';
 // Each comment says what a TS override owes at that point.
 export class JsFace {
   constructor() {
-    // The records only the editor reads, reported in every emit() result:
-    // the TS face fills them, and the JS face leaves them empty.
+    // The face records: the records only the editor reads, reported in
+    // every emit() result. Only face.js writes them, so the JS face
+    // leaves them empty. The Context's records are the shared
+    // lowerings' to write, whether or not the JS face ever fills them.
 
     // Generated spans of each route-checked surface, KEY and VALUE: on
     // an ATTRIBUTE surface (intrinsic `a href:`, a child component's

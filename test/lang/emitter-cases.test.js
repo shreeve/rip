@@ -251,7 +251,7 @@ describe('intrinsic delivery', () => {
     }
   });
 
-  test('schema callable sub-emitters inherit minted intrinsic aliases', () => {
+  test('schema callable sub-contexts inherit minted intrinsic aliases', () => {
     const source = [
       'S = schema :shape',
       '  items! json',
@@ -322,7 +322,7 @@ describe('compiler-generated runtime aliases', () => {
       .toEqual([1, 2, ['effect:2']]);
   });
 
-  test('schema callable sub-emitters inherit reactive aliases', () => {
+  test('schema callable sub-contexts inherit reactive aliases', () => {
     const source = [
       'S = schema :shape',
       '  n! integer',

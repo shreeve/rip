@@ -22,7 +22,7 @@ import { JsFace } from './hooks.js';
 import { TsFace } from './face.js';
 
 export { PROTO_GENERIC_PARAMS, moduleSourceText } from './helpers.js';
-export { protoMemberTarget, ctorAtFields, isModuleImportNode, containsAwait, containsYield } from './tree.js';
+export { protoMemberTarget, ctorAtFields, isModuleImportNode } from './tree.js';
 export { _runtimeTable, _runtimeExports } from './delivery.js';
 
 // The face of each name. A build without the TS face (the browser
@@ -87,8 +87,6 @@ export function emit(parseResult, { source = '', mappings = true, runtimeDeliver
   // TS directive comments: pair each whole-line `# @ts-…` comment from
   // the trivia channel with the statement it governs.
   collectTsDirectives(cx, tree, parseResult.trivia ?? [], source);
-  cx.typeOnlyImports = facts.typeOnlyImports;
-  cx.appAccessors = facts.appAccessors;
   cx.face.tsCollectValidatorRegistrations(cx, tree);
   cx.face.tsHead(cx, programId);
 

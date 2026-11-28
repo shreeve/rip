@@ -127,12 +127,15 @@ export function inScope(cx, name) {
     cx.rframes.some((f) => f.block === true && f.bound.has(name));
 }
 
-// Index analysis's scope facts — hoists, field plans, reactive frames
-// and predicate bits — for each scope to find as it emits.
+// Index analysis's facts — hoists, field plans, reactive frames,
+// predicate bits, module bindings, type-only imports and app accessors —
+// for each scope to find as it emits.
 export function useAnalysis(cx, facts) {
   cx.facts.predicates = facts.predicateBits;
   cx.facts.schemaBound = facts.schemaBound;
-  cx.moduleBound = facts.moduleBound;
+  cx.facts.moduleBound = facts.moduleBound;
+  cx.facts.typeOnlyImports = facts.typeOnlyImports;
+  cx.facts.appAccessors = facts.appAccessors;
   for (const h of facts.hoists) {
     if (h.list === null) cx.facts.programHoist = h;
     else if (h.key !== null) {
@@ -334,7 +337,7 @@ function pinCandidates(cx, facts, node) {
     const key = pinKey(cx, name, write, path);
     pinnable.set(name, { node: write, key });
     cx.pinWrites.add(write);
-    cx.pinnables?.push({ name, node: write, path, key });
+    cx.pinnables.push({ name, node: write, path, key });
   }
   return pinnable;
 }

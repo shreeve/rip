@@ -10,11 +10,14 @@
 //
 // The shared lowerings reach this file through the face seam alone: the
 // hooks (src/emit/hooks.js), whose members TsFace overrides. A TsFace is
-// per compile and keeps the face's own state; a member that reads the
-// compile takes its context first, like every shared lowering, and the
-// few that read only their arguments do not. The class lays out
-// in hooks.js's sections, every hook override first, then the face-only
-// members each section's overrides call. The browser build, which emits
+// per compile and keeps the face's own state, the face records, which
+// only this file writes (the Context's records belong to the shared
+// lowerings). A member that reads the compile takes its context first,
+// like every shared lowering; `inOpaqueSpan`, which reads face state
+// alone, does not. A face-only helper that reads no face state at all is
+// a module function below the class. The class lays out in hooks.js's
+// sections, every hook override first, then the face-only members each
+// section's overrides call. The browser build, which emits
 // JS alone, replaces this module with one whose TsFace is null.
 
 import { behaviorObjectText, descriptorSegments } from '../schema.js';
@@ -1240,7 +1243,7 @@ export class TsFace extends JsFace {
   // a name the enclosing branch narrowed also lands in narrowedDecls.
   tsReadName(cx, name, leaf) {
     const span = leaf !== null ? emitLeaf(cx, leaf, name) : emitWordAt(cx, name, null);
-    if (span !== null && cx._narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
+    if (span !== null && cx.narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
     return span;
   }
 
@@ -1281,7 +1284,7 @@ export class TsFace extends JsFace {
   // The descent follows the chain driver's head slots, so a call whose
   // callee reads the name reaches the root the way the driver does.
   tsNoteProvidedRead(cx, node) {
-    if (!(cx.cframes?.length > 0)) return;
+    if (!(cx.cframes.length > 0)) return;
     let root = node;
     while (isNode(root)) {
       const slot = chainHeadSlot(root);
@@ -1651,8 +1654,8 @@ export class TsFace extends JsFace {
 
   // The binding's type parameters on the lowered class expression.
   tsComponentTypeParams(cx) {
-    if (!cx._componentTypeParams) return;
-    const { text, owner } = cx._componentTypeParams;
+    if (!cx.componentTypeParams) return;
+    const { text, owner } = cx.componentTypeParams;
     cx.b.tsOnly(() => mark(cx, owner, 'typeParams', () =>
       this.emitTypeText(cx, owner, 'typeParams', text)));
   }
@@ -1695,7 +1698,7 @@ export class TsFace extends JsFace {
   // else — a member-held declaration, a binding inside a function —
   // keeps the form table.
   tsComponentTypeInfo(cx, node, moduleNamed, host) {
-    const behavior = moduleNamed ? `__${cx._componentName}__computed` : null;
+    const behavior = moduleNamed ? `__${cx.componentBinding}__computed` : null;
     const info = componentTypeInfo(cx.stores, cx.b.source, node, behavior);
     if (info !== null) {
       info.hostSpan = host.hostSpan;
@@ -1730,7 +1733,7 @@ export class TsFace extends JsFace {
   }
 
   tsNoteComponentProps(cx, info) {
-    if (info !== null) this.componentProps[cx._componentName] = { required: this.requiredProps(info) };
+    if (info !== null) this.componentProps[cx.componentBinding] = { required: this.requiredProps(info) };
   }
 
   tsComponentCtor(cx, info, pad) {
@@ -2502,7 +2505,7 @@ export class TsFace extends JsFace {
     // the face-only const (TS2451 on the component head) while the JS
     // runs fine. Loud and positioned beats a checker error blamed on
     // the wrong construct.
-    if (cx.scopes[0]?.has(info.behavior) || cx.moduleBound?.has(info.behavior)) {
+    if (cx.scopes[0]?.has(info.behavior) || cx.facts.moduleBound.has(info.behavior)) {
       throw positionedError(cx, compNode,
         `emitter: the module binds '${info.behavior}', the face-only name this component's ` +
         'computed types read through — rename the binding');
@@ -2552,7 +2555,7 @@ export class TsFace extends JsFace {
     const bound = story.scope
       ? cx.scopes.some((s) => s.has(story.behaviorName))
       : cx.scopes[0]?.has(story.behaviorName);
-    if (bound || cx.moduleBound?.has(story.behaviorName)) {
+    if (bound || cx.facts.moduleBound.has(story.behaviorName)) {
       throw positionedError(cx, schemaNode,
         `emitter: ${story.scope ? 'an enclosing scope' : 'the module'} binds '${story.behaviorName}', the face-only name this schema's ` +
         'callable types read through — rename the binding');
@@ -3086,7 +3089,7 @@ export class TsFace extends JsFace {
     if (!isNode(callee) || callee.length !== 4 || wordOf(callee[3]) !== 'source') return null;
     const recv = callee[2];
     if (callee[0] === '.' && thisField(recv) === 'stash') return this.shadowsProvision(cx, 'stash') ? null : arg;
-    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(cx, recv, cx.appAccessors.stash)) return arg;
+    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(cx, recv, cx.facts.appAccessors.stash)) return arg;
     return null;
   }
 
@@ -3110,7 +3113,7 @@ export class TsFace extends JsFace {
     if (method !== 'push' && method !== 'replace') return null;
     const recv = callee[2];
     if (callee[0] === '.' && thisField(recv) === 'router') return this.shadowsProvision(cx, 'router') ? null : { arg, wrap: false };
-    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(cx, recv, cx.appAccessors.router)) return { arg, wrap: true };
+    if ((callee[0] === '.' || callee[0] === '?.') && this.isAccessorCall(cx, recv, cx.facts.appAccessors.router)) return { arg, wrap: true };
     return null;
   }
 

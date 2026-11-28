@@ -299,31 +299,31 @@ const isEffect = (stores, x) => x[0] === 'effect' && semanticKindIn(stores, x) =
 // program. The face, the component type story and the declarations all
 // decide a return type from this, so it is shared rather than read from
 // one emission's analysis.
-export function containsAwait(x, stores) {
+export function awaitsWithin(x, stores) {
   if (!Array.isArray(x)) return false;
-  if (isList(x)) return x.some((item) => containsAwait(item, stores));
+  if (isList(x)) return x.some((item) => awaitsWithin(item, stores));
   if (!isStruct(x)) return false;
   const head = x[0];
   if (head === 'await' || (isCall(x) && x[1].await === true)) return true;
   if (head === 'loop' && x[1].await === true) return true;
   // A class body owns its awaits; its heritage evaluates in this scope.
-  if (head === 'class') return containsAwait(x[3], stores);
+  if (head === 'class') return awaitsWithin(x[3], stores);
   if (head === '->' || head === '=>' || head === 'def' || head === 'schema' || isEffect(stores, x)) return false;
-  for (let i = 2; i < x.length; i++) if (containsAwait(x[i], stores)) return true;
+  for (let i = 2; i < x.length; i++) if (awaitsWithin(x[i], stores)) return true;
   return false;
 }
 
 // Does this subtree yield, making the function that owns it a generator?
-// The same boundaries as containsAwait.
-export function containsYield(x) {
+// The same boundaries as awaitsWithin.
+export function yieldsWithin(x) {
   if (!Array.isArray(x)) return false;
-  if (isList(x)) return x.some(containsYield);
+  if (isList(x)) return x.some(yieldsWithin);
   if (!isStruct(x)) return false;
   const head = x[0];
   if (head === 'yield' || head === 'yield-from') return true;
-  if (head === 'class') return containsYield(x[3]);
+  if (head === 'class') return yieldsWithin(x[3]);
   if (head === '->' || head === '=>' || head === 'def' || head === 'schema') return false;
-  for (let i = 2; i < x.length; i++) if (containsYield(x[i])) return true;
+  for (let i = 2; i < x.length; i++) if (yieldsWithin(x[i])) return true;
   return false;
 }
 
