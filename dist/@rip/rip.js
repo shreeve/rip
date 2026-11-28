@@ -19902,10 +19902,10 @@ function wordReading(cx, word, leaf) {
   const r = resolveBareRead(cx, word);
   if (r === "reactive" || r === "member-reactive")
     return "reactive";
-  if (isComponentName(word))
-    return "component";
   if (r === "member")
     return "member";
+  if (isComponentName(word))
+    return "component";
   if (word === "slot")
     return "slot";
   if (isHtmlTag(base))
@@ -19940,10 +19940,13 @@ function renderWord(cx, leaf, word, reading) {
       return renderElement(cx, leaf, { tag: tag || "div", id });
     }
   }
+  throw unboundWordError(cx, leaf, word);
+}
+function unboundWordError(cx, leaf, word) {
   const message = `emitter: '${word}' names no element, component or binding here — it is not an HTML or SVG tag, a ` + `custom element (which needs a hyphen) or a name in scope, so this line has no render reading; correct the tag, ` + `write \`"${word}"\` for the text, or declare the name`;
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
   const span = id === null ? null : cx.stores.selfSpan(id);
-  throw span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
+  return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
 }
 function renderNode(cx, sexpr, probe = false) {
   if (isRenderBinding(sexpr))
@@ -19956,6 +19959,8 @@ function renderNode(cx, sexpr, probe = false) {
   const word = wordOf(sexpr);
   if (word !== undefined) {
     const reading = wordReading(cx, word, sexpr);
+    if (probe && reading === "unbound")
+      throw unboundWordError(cx, sexpr, word);
     if (probe)
       return MARKUP_READINGS.has(reading);
     return reading === "nothing" ? null : renderWord(cx, sexpr, word, reading);
@@ -34454,7 +34459,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "093e8b8a6b1bdf84";
+var compilerBuild = () => "eab49d02b71d1269";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
