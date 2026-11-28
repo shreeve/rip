@@ -15877,13 +15877,13 @@ function liveReserve(cx, name) {
   cx.liveTemps.push([cx.temps.used, name]);
 }
 function liveScope(cx, fn, kind = "construct") {
-  const mark = cx.liveTemps.length;
+  const liveFloor = cx.liveTemps.length;
   cx.liveKinds.push(kind);
   try {
     return fn();
   } finally {
     cx.liveKinds.pop();
-    for (const [used, name] of cx.liveTemps.splice(mark))
+    for (const [used, name] of cx.liveTemps.splice(liveFloor))
       used.delete(name);
   }
 }
@@ -17288,16 +17288,16 @@ function unary(cx, node) {
       operand(cx, node, "operand", arg);
   });
 }
-function rejectDeleteTarget(cx, node, operand) {
-  const name = wordOf(operand);
+function rejectDeleteTarget(cx, node, deleted) {
+  const name = wordOf(deleted);
   if (name !== undefined && isReactiveName(cx, name)) {
     throw positionedError(cx, node, `emitter: cannot delete the reactive variable '${name}' — \`delete ${name}.value\` would remove the container's accessor and silently kill the reactive`);
   }
-  if (!(isNode(operand) && [".", "[]", "?.", "optindex"].includes(operand[0]))) {
+  if (!(isNode(deleted) && [".", "[]", "?.", "optindex"].includes(deleted[0]))) {
     throw positionedError(cx, node, "emitter: delete requires a property reference (delete obj.a / delete obj[k]) — deleting a plain binding is a strict-mode SyntaxError in modules");
   }
-  if ((operand[0] === "[]" || operand[0] === "optindex") && (isRange(operand[3]) || negativeLiteralKey(operand[3]))) {
-    const range = isRange(operand[3]);
+  if ((deleted[0] === "[]" || deleted[0] === "optindex") && (isRange(deleted[3]) || negativeLiteralKey(deleted[3]))) {
+    const range = isRange(deleted[3]);
     throw positionedError(cx, node, `emitter: delete cannot target a ${range ? "range" : "negative-literal index"} — it reads through a call (${range ? ".slice()" : ".at(-n)"}), so nothing would be deleted; use splice or a computed index`);
   }
 }
@@ -17659,14 +17659,14 @@ function chain(cx, node) {
   }
 }
 function memberTail(cx, n) {
-  const head = n[0];
+  const form = n[0];
   const name = wordOf(n[3]);
   const ofThis = wordOf(n[2]) === "this";
   if (name[0] === '"') {
-    mark(cx, n, "operator", () => cx.b.emit(head === "?." && !cx.deopt ? "?." : ""));
+    mark(cx, n, "operator", () => cx.b.emit(form === "?." && !cx.deopt ? "?." : ""));
     mark(cx, n, "property", () => cx.b.emit(`[${name}]`));
   } else {
-    mark(cx, n, "operator", () => cx.b.emit(cx.deopt && head === "?." ? "." : head));
+    mark(cx, n, "operator", () => cx.b.emit(cx.deopt && form === "?." ? "." : form));
     mark(cx, n, "property", () => {
       const nameStart = cx.b.offset;
       if (cx.stores.idOf(n) === null)
@@ -17728,11 +17728,11 @@ function checkEmitRead(cx, node) {
   throw positionedError(cx, root, "emitter: `@emit` is not a component member — a child notifies its parent through a callback prop: declare `@onSaved?: () => void` and call `onSaved?()`");
 }
 function pick(cx, node, bare = false) {
-  const [head, , source, ...items] = node;
+  const [form, , source, ...items] = node;
   if (cx.inPattern || cx.inTarget) {
     throw positionedError(cx, node, "emitter: a pick expression is not an assignment target — it lowers to a fresh object literal (`({…}) = value` would be invalid JS)");
   }
-  const optional = head === "?.{}";
+  const optional = form === "?.{}";
   const word = wordOf(source);
   const simple = word !== undefined && (word === "this" || isIdentifierName(word));
   if (!simple) {
@@ -18291,7 +18291,7 @@ function accumulateBlock(cx, block, ind, into) {
   cx.b.emit("  ".repeat(ind) + "}");
 }
 function plainLoopComprehension(cx, node, ind) {
-  const [, , expr, clause] = node;
+  const [, , loopBody, clause] = node;
   const guard = clause[5];
   const pad = "  ".repeat(ind);
   inLoop(cx, node, () => mark(cx, node, "$self", () => {
@@ -18306,7 +18306,7 @@ function plainLoopComprehension(cx, node, ind) {
       inner += "  ";
     }
     cx.b.emit(inner);
-    statement(cx, expr, ind + (isNone(guard) ? 1 : 2));
+    statement(cx, loopBody, ind + (isNone(guard) ? 1 : 2));
     cx.b.emit(`
 `);
     if (!isNone(guard))
@@ -19000,11 +19000,11 @@ function comprehensionLoop(cx, node, ind, keySpec, acc) {
   cx.b.emit(`${pad}}`);
 }
 function checkChainedClauses(cx, node) {
-  const [, , expr, clause] = node;
-  if (!isComprehensionNode(expr) || expr.parenthesized)
+  const [, , chained, clause] = node;
+  if (!isComprehensionNode(chained) || chained.parenthesized)
     return;
   const earlier = [];
-  for (let c = expr;isComprehensionNode(c) && !c.parenthesized; c = c[2]) {
+  for (let c = chained;isComprehensionNode(c) && !c.parenthesized; c = c[2]) {
     earlier.push(...loopBindingNames(cx, c));
   }
   const reads = new Set;
@@ -19517,7 +19517,7 @@ var pairClassKeys = (keys) => {
 };
 var LOOP_KEY_ELSEWHERE = "emitter: `key:` identifies loop rows — it is read only on the FIRST element of a `for` body inside " + "render; anywhere else it would leak into the DOM as an attribute";
 var LITERAL_START = /^["'\d]/;
-function renderBody(cx, renderNode, ind, frame) {
+function renderBody(cx, renderStmt, ind, frame) {
   const pad = "  ".repeat(ind + 1);
   const ipad = pad + "  ";
   const prev = cx.rstate;
@@ -19537,7 +19537,7 @@ function renderBody(cx, renderNode, ind, frame) {
     stmts: [],
     forceNonStatic: false,
     root: null,
-    originNode: renderNode,
+    originNode: renderStmt,
     renameHazardNames: new Set
   };
   cx.rstate = {
@@ -19553,7 +19553,7 @@ function renderBody(cx, renderNode, ind, frame) {
     pendingClassKeys: null,
     pad: ipad,
     frame,
-    node: renderNode,
+    node: renderStmt,
     records: [],
     sink: classRecord,
     classRecord,
@@ -19562,7 +19562,7 @@ function renderBody(cx, renderNode, ind, frame) {
     slotSeen: false,
     scopeDepth: cx.scopes.length
   };
-  const body = renderNode[2];
+  const body = renderStmt[2];
   const stmts = isBlock(body) ? body.slice(2) : [body];
   classRecord.stmts = stmts;
   cx.rframes.push({ reactive: new Set, bound: classRecord.bindings });
@@ -19577,7 +19577,7 @@ function renderBody(cx, renderNode, ind, frame) {
   cx.face.tsPrivate(cx);
   cx.b.emit(`_create() {
 `);
-  mark(cx, renderNode, "$self", () => mark(cx, renderNode, "body", () => {
+  mark(cx, renderStmt, "$self", () => mark(cx, renderStmt, "body", () => {
     withRecordContext(cx, classRecord, () => {
       if (classRecord.locals.size > 0) {
         cx.b.emit(`${ipad}let ${[...classRecord.locals].join(", ")};
@@ -19600,7 +19600,7 @@ function renderBody(cx, renderNode, ind, frame) {
 `);
   }
   for (const rec of cx.rstate.records)
-    emitFactory(cx, rec, ind, renderNode);
+    emitFactory(cx, rec, ind, renderStmt);
   cx.rstate = prev;
 }
 function walkRenderRoot(cx, stmts) {
@@ -19751,7 +19751,7 @@ function noteRowClosure(cx, value) {
   if (names.size > 0 && referencesNames(value, names, cx.stores))
     sink.forceNonStatic = true;
 }
-function checkCrossScopeLocals(cx, expr, node) {
+function checkCrossScopeLocals(cx, value, node) {
   const R = cx.rstate;
   if (!R)
     return;
@@ -19761,22 +19761,22 @@ function checkCrossScopeLocals(cx, expr, node) {
       continue;
     loopVars ??= loopVarNames(cx);
     const hidden = new Set([...r.locals].filter((n) => !R.sink.locals.has(n) && !loopVars.has(n)));
-    if (hidden.size > 0 && referencesNames(expr, hidden, cx.stores)) {
+    if (hidden.size > 0 && referencesNames(value, hidden, cx.stores)) {
       throw positionedError(cx, node, "emitter: this expression reads a render local of an ENCLOSING render scope — each dynamic block (a " + "conditional branch, a loop body) is its own factory function, and render locals never cross that boundary; " + "declare the local inside this block, or use a member", cx.rstate.node);
     }
   }
 }
-function checkSetupLocalRefs(cx, expr, node) {
+function checkSetupLocalRefs(cx, value, node) {
   const rec = cx.rstate.sink;
   if (rec.kind !== "class" || rec.locals.size === 0)
     return;
-  if (referencesNames(expr, rec.locals, cx.stores)) {
-    throw positionedError(cx, node ?? expr, "emitter: a render local cannot appear in a LIVE binding or a dynamic block head at the render top level — " + "locals live in _create() and reactive machinery lives in _setup() (a compiled read here would be a " + "mount-time ReferenceError); bind the value to a member instead", isStruct(expr) ? expr : cx.rstate.node);
+  if (referencesNames(value, rec.locals, cx.stores)) {
+    throw positionedError(cx, node ?? value, "emitter: a render local cannot appear in a LIVE binding or a dynamic block head at the render top level — " + "locals live in _create() and reactive machinery lives in _setup() (a compiled read here would be a " + "mount-time ReferenceError); bind the value to a member instead", isStruct(value) ? value : cx.rstate.node);
   }
 }
-function checkBlockHead(cx, expr, node) {
-  checkSetupLocalRefs(cx, expr, node);
-  checkCrossScopeLocals(cx, expr, node);
+function checkBlockHead(cx, value, node) {
+  checkSetupLocalRefs(cx, value, node);
+  checkCrossScopeLocals(cx, value, node);
 }
 function isRenderBinding(stmt) {
   if (!isNode(stmt) || !RENDER_BINDING_HEADS.has(stmt[0]) || stmt.length !== 4 || stmt[1].void === true)
@@ -21823,7 +21823,7 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
 `);
   });
 }
-function emitFactory(cx, rec, ind, renderNode) {
+function emitFactory(cx, rec, ind, renderStmt) {
   const pad = "  ".repeat(ind + 1);
   const p2 = pad + "  ";
   const p3 = p2 + "  ";
@@ -21870,7 +21870,7 @@ function emitFactory(cx, rec, ind, renderNode) {
   };
   if (rec.kind === "loop")
     cx.face.tsIterThunk(cx, rec, types, pad);
-  mark(cx, renderNode, "$self", () => {
+  mark(cx, renderStmt, "$self", () => {
     withRecordContext(cx, rec, () => {
       cx.b.emit(`${pad}${rec.name}(`);
       emitTypedParams(headerParams, types?.header);
@@ -24620,10 +24620,10 @@ function positionedErrorAt(start, end, message) {
 }
 function positionedErrorInMark(cx, node, message, ...fallbacks) {
   const err = positionedError(cx, node, message, ...fallbacks);
-  const mark = cx.b.currentMark;
-  if (typeof err.start !== "number" && mark) {
-    err.start = mark.sourceStart;
-    err.end = mark.sourceEnd;
+  const activeMark = cx.b.currentMark;
+  if (typeof err.start !== "number" && activeMark) {
+    err.start = activeMark.sourceStart;
+    err.end = activeMark.sourceEnd;
   }
   return err;
 }
@@ -25291,9 +25291,9 @@ function exprCore(cx, node) {
     return leafExpr(cx, node, word);
   if (!Array.isArray(node))
     return cx.b.emit(node);
-  const head = node[0];
+  const form = node[0];
   const n = node.length;
-  switch (head) {
+  switch (form) {
     case "call":
       if (isCall(node))
         return call(cx, node);
@@ -25436,7 +25436,7 @@ function exprCore(cx, node) {
     case "state":
     case "computed":
       if (isReactiveDecl(cx, node)) {
-        const op = head === "state" ? ":=" : "~=";
+        const op = form === "state" ? ":=" : "~=";
         throw positionedError(cx, node, `emitter: a reactive declaration ('${wordOf(node[2]) ?? "…"} ${op} …') is a statement — it lowers to a const declaration, which has no expression form`);
       }
       break;
@@ -25520,10 +25520,10 @@ function exprCore(cx, node) {
     case "def":
     case "return":
     case "program":
-      throw positionedError(cx, node, `emitter: '${head}' is not supported in expression position`);
+      throw positionedError(cx, node, `emitter: '${form}' is not supported in expression position`);
     case "type-decl":
     case "typed-var":
-      if (head === "type-decl" || n === 4)
+      if (form === "type-decl" || n === 4)
         throw positionedError(cx, node, "emitter: an erased type statement reached expression position — a statement list missed its filter");
       break;
     case "children":
@@ -25531,14 +25531,14 @@ function exprCore(cx, node) {
         throw positionedError(cx, node, "emitter: a children block has no reading in a value — only an element or a component heading a template line takes one");
       break;
     default:
-      if (isAssignHead(head) && n === 4)
+      if (isAssignHead(form) && n === 4)
         return assignExpr(cx, node);
-      if (BINOPS.has(head) && n === 4)
+      if (BINOPS.has(form) && n === 4)
         return binary(cx, node);
       if (isUnary(node))
         return unary(cx, node);
   }
-  throw positionedError(cx, node, `emitter: no expression emission for a '${typeof head === "string" ? head : typeof head}' node`);
+  throw positionedError(cx, node, `emitter: no expression emission for a '${typeof form === "string" ? form : typeof form}' node`);
 }
 function assignExpr(cx, node) {
   if (!cx.inPattern) {
@@ -34719,7 +34719,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "4653c6b64181dcec";
+var compilerBuild = () => "6aae43ca32ae3a41";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
