@@ -115,7 +115,7 @@ export class ReactiveMethods {
   // face, else the open mark.
   renderAmbiguity(node, message) {
     const word = wordOf(node);
-    const own = word !== undefined && isNode(node) ? this.tsLeafSpan(node, word) : null;
+    const own = word !== undefined && isNode(node) ? this.tsMappedLeafSpan(node, word) : null;
     if (own !== null) return this.positionedErrorAt(own[0], own[1], message);
     return this.positionedErrorInMark(node, message, this.rstate?.node);
   }

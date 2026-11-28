@@ -744,9 +744,9 @@ export class ComponentMethods {
           this.b.emit('{ path: ');
           this.emitQuotedWord(Emitter.gatePathLeaf(gate), gate.path);
           this.b.emit(', key: (params');
-          this.tsEmit(': Record<string, string>');
+          this.tsScaffoldType('route');
           this.b.emit(', query');
-          this.tsEmit(': Record<string, string>');
+          this.tsScaffoldType('route');
           this.b.emit(') => ');
           this.mark(gate.node, 'key', () => {
             this.mark(gate.key, '$self', () => {
@@ -846,7 +846,7 @@ export class ComponentMethods {
             // other's key. The TS-only assertion states it; the
             // optional spellings carry `| undefined` honestly and get
             // none.
-            if (m.required) this.tsEmit('!');
+            if (m.required) this.tsNonNull();
           } else {
             if (m.isPublic) this.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name} ?? `);
             this.emitMemberValue(m.node, m.value);
@@ -873,8 +873,7 @@ export class ComponentMethods {
         initLine(gate.node, () => {
           this.emitMemberName(gate.node, gate.name);
           this.b.emit(` = ${this.runtimeName('__gateBind')}`);
-          const projection = this.tsGateProjectionText(gate);
-          if (projection !== null) this.tsEmit(`<${projection}>`);
+          this.tsGateTypeArg(gate);
           this.b.emit('(');
           this.mark(gate.node, 'operator', () => {});
           this.mark(gate.node, 'rhs', () => {

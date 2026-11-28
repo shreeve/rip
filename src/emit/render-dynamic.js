@@ -671,16 +671,16 @@ export class RenderDynamicMethods {
       this.b.emit(`${pad}{\n`);
       this.b.emit(`${p2}const ${anchor} = ${anchorVar};\n`);
       this.b.emit(`${p2}let ${cur}`);
-      this.tsScaffoldAny();
+      this.tsScaffoldType();
       this.b.emit(' = null;\n');
       this.b.emit(`${p2}let ${showing}`);
-      this.tsScaffoldAny();
+      this.tsScaffoldType();
       this.b.emit(' = null;\n');
       this.b.emit(`${p2}${this.runtimeName('__effect')}(() => {\n`);
       // A dynamic ref inside a branch writes its cell in m(): batch
       // the whole swap so observers see only the final cell value.
       if (hasRef) this.b.emit(`${p3}${this.runtimeName('__batch')}(() => {\n`);
-      this.tsNarrowGuardLine(p3);
+      this.tsNarrowGuard('line', p3);
       this.b.emit(`${p3}const ${show} = !!(`);
       // $self fallback: a SWITCH lowers through this path with
       // markNode = the switch node, which has no 'condition' role —
@@ -732,7 +732,7 @@ export class RenderDynamicMethods {
     this.mark(node, '$self', () => {
       this.b.emit(`${pad}{\n`);
       this.b.emit(`${p2}const ${state}`);
-      this.tsScaffoldAny();
+      this.tsScaffoldType();
       this.b.emit(' = { blocks: [], keys: [] };\n');
       this.b.emit(`${p2}${this.runtimeName('__effect')}(() => {\n`);
       this.b.emit(p3);
@@ -768,7 +768,7 @@ export class RenderDynamicMethods {
         } else this.b.emit(itemVar);
         this.tsEchoType(keyItemType);
         this.b.emit(`, ${indexVar}`);
-        this.tsEmit(': number');
+        this.tsScaffoldType('index');
         this.b.emit(') => ');
         // The keyFn's binding frame carries loopVars too: its body reads
         // the loop's own variables, and it is the one generated
@@ -847,7 +847,7 @@ export class RenderDynamicMethods {
     // (tsLoopItemTypeText; bare where the loop has none — an implicit
     // `any` the strict gauge keeps reporting), index params are the
     // reconciler's counter, and the c/m/p/d plumbing plus the block's
-    // node slots stay explicit `any` (tsScaffoldAny's posture: scaffold
+    // node slots stay explicit `any` (tsScaffoldType's posture: scaffold
     // state, not user code).
     const types = this.tsFactoryTypes(rec, used);
     // A loop-derived param marks with ITS loop's node, so a diagnostic
@@ -877,7 +877,7 @@ export class RenderDynamicMethods {
         if (hit !== undefined) declSpans.set(v, { id, start: hit[0], end: hit[1], owner: entry.owner, which: v === entry.itemVar ? 'item' : 'index' });
       }
     }
-    const emitTypedParams = (names, selfType, typeOf) => {
+    const emitTypedParams = (names, typeOf) => {
       names.forEach((n, i) => {
         if (i > 0) this.b.emit(', ');
         const emitOne = () => {
@@ -892,7 +892,7 @@ export class RenderDynamicMethods {
             if (this.isRenderLoopName(n)) this.loopVars.push([at, this.b.offset]);
             if (decl.owner !== undefined) this.loopVarDecls.push({ span: [at, this.b.offset], owner: decl.owner, which: decl.which });
           } else this.emitWordAt(n, null);
-          if (types !== null) this.tsEchoType(i === 0 ? selfType : typeOf(n, i));
+          if (typeOf !== undefined) this.tsEchoType(typeOf(n, i));
         };
         const owner = paramNodes.get(n);
         if (owner !== undefined) this.mark(owner, '$self', emitOne);
@@ -903,33 +903,33 @@ export class RenderDynamicMethods {
     this.mark(renderNode, '$self', () => {
       this.withRecordContext(rec, () => {
         this.b.emit(`${pad}${rec.name}(`);
-        emitTypedParams(headerParams, 'this', (n) => types.params.get(n));
+        emitTypedParams(headerParams, types?.header);
         this.b.emit(') {\n');
-        if (needsP && types !== null) this.tsEmit(`${p2}type ${types.ctx} = typeof ${self};\n`);
+        if (needsP) this.tsFactoryAlias(types, p2, self);
         if (rec.vars.size > 0) {
           this.b.emit(`${p2}let `);
           [...rec.vars].forEach((v, i) => {
             if (i > 0) this.b.emit(', ');
             this.b.emit(v);
-            this.tsScaffoldAny();
+            this.tsScaffoldType();
           });
           this.b.emit(';\n');
         }
         if (rec.kidsVar !== null) {
           this.b.emit(`${p2}let ${rec.kidsVar}`);
-          this.tsScaffoldAny('[]');
+          this.tsScaffoldType('list');
           this.b.emit(' = [];\n');
         }
         if (hasFrame) {
           this.b.emit(`${p2}let ${frameVar}`);
-          this.tsScaffoldAny();
+          this.tsScaffoldType();
           this.b.emit(';\n');
         }
         this.b.emit(`${p2}return {\n`);
         if (rec.isStatic) this.b.emit(`${p3}_s: true,\n`);
         // c(): build the block's nodes, detached.
         this.b.emit(`${p3}c() {\n`);
-        this.tsNarrowGuardLine(p4);
+        this.tsNarrowGuard('line', p4);
         const prevReads = this._narrowedReads;
         this._narrowedReads = this.tsNarrowedReadNames();
         try { this.replayCreates(rec, p4); } finally { this._narrowedReads = prevReads; }
@@ -939,17 +939,15 @@ export class RenderDynamicMethods {
         // (the literal's contextual type has only c/m/p/d; the slots
         // are the handle contract's, read as `any` everywhere else).
         this.b.emit(p4);
-        this.tsEmit('(');
-        this.b.emit('this');
-        this.tsEmit(' as any)');
+        this.tsCast(() => this.b.emit('this'));
         this.b.emit(`._first = ${nodes[0]};\n`);
         this.b.emit(`${p3}},\n`);
         // m(): insert before the anchor; dynamic refs write AFTER
         // insertion so no subscriber observes a detached node.
         this.b.emit(`${p3}m(target`);
-        this.tsScaffoldAny();
+        this.tsScaffoldType();
         this.b.emit(', anchor');
-        this.tsScaffoldAny();
+        this.tsScaffoldType();
         this.b.emit(') {\n');
         for (const child of nodes) this.b.emit(`${p4}if (target) target.insertBefore(${child}, anchor);\n`);
         for (const r of rec.refs) {
@@ -976,7 +974,7 @@ export class RenderDynamicMethods {
         // author's loop-variable name would be a second, unread
         // declaration of that variable, faded onto the `for` head.
         this.b.emit(`${p3}p(`);
-        if (needsP) emitTypedParams(pParams, types?.ctx, (n, i) => `typeof ${rec.paramNames[i - 1]}`);
+        if (needsP) emitTypedParams(pParams, types?.rebind);
         this.b.emit(') {\n');
         if (needsP && rec.paramNames.length > 0) {
           this.b.emit(p4);
@@ -1006,7 +1004,7 @@ export class RenderDynamicMethods {
         // — a keyed move re-inserts through m() without d()), the DOM
         // detaches.
         this.b.emit(`${p3}d(detaching`);
-        this.tsScaffoldAny();
+        this.tsScaffoldType();
         this.b.emit(') {\n');
         if (rec.kidsVar !== null) {
           this.b.emit(`${p4}for (const ${kidC} of ${rec.kidsVar}) { try { ${kidC}.unmount?.({removeDOM: detaching}); } catch (${kidE}) { console.error('[Rip] factory child unmount error:', ${kidE}); } }\n`);
@@ -1055,9 +1053,7 @@ export class RenderDynamicMethods {
     const name = word.replace(/^["']|["']$/g, '');
     this.renderLine(pair, () => {
       // The handle-slot write's face cast (the `_first` twin above).
-      this.tsEmit('(');
-      this.b.emit('this');
-      this.tsEmit(' as any)');
+      this.tsCast(() => this.b.emit('this'));
       this.b.emit(`._t = "${name}"`);
     });
   }
@@ -1160,15 +1156,7 @@ export class RenderDynamicMethods {
       // The bind's write-back listener is lowering-internal, correct
       // by construction — its param stays explicit `any`.
       this.b.emit(`${el}.addEventListener('${event}', (${ev}`);
-      // The write-back READS the element and assigns into the cell, so its
-      // param carries the event's real type with the host claim — that is
-      // what makes `cell.value = e.target.value` check against the cell.
-      // Without it the param is `any` and the channel is unchecked in both
-      // directions, which lets a number cell take a string on first input.
-      const bindRecv = this.tsElReceiver(el);
-      const evText = this.tsEventTypeText([event], bindRecv.hostText);
-      if (evText !== null) this.tsEmit(`: ${evText}`);
-      else this.tsScaffoldAny();
+      this.tsEventParam(el, event);
       this.b.emit(') => { ');
       // The write-back's left-hand side is the pair's relation site: a
       // cell that cannot hold what the element returns draws TS2322

@@ -209,12 +209,8 @@ export class AssignMethods {
       this.b.emit(' ');
       this.mark(node, 'operator', () => this.b.emit(node[0]));
       this.b.emit(' ');
-      this.withBindingName(node, name, value, () => {
-        const severed = this.tsSeversPin(node);
-        if (severed) this.tsEmit('(');
-        this.mark(node, 'value', () => this.withExpression(() => this.expr(value)));
-        if (severed) this.tsEmit(') satisfies unknown');
-      });
+      this.withBindingName(node, name, value, () =>
+        this.tsSeverPin(node, () => this.mark(node, 'value', () => this.withExpression(() => this.expr(value)))));
       if (wrapParens) this.b.emit(')');
     })));
   }

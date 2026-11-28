@@ -162,7 +162,7 @@ export class ModuleMethods {
       const allErased = specs.length > 0 && specs.every((spec) => (isList(spec) ? spec.length > 0 && spec.every(erased) : erased(spec)));
       if (specs.length > 0) {
         if (!allErased) this.emitImportClause(specs, node);
-        else this.tsOnly(() => this.emitImportClause(specs, node));
+        else this.tsErasedImportClause(specs, node);
       }
       this.emitModuleSource(node, source);
       this.emitImportAttributes(attrs);

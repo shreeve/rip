@@ -39,6 +39,9 @@ const isQuotedLiteral = (x) => {
 
 const NO_HOST = { hostSpan: null, hostNodeId: null };
 
+// The types tsScaffoldType gives a minted declaration, by kind.
+const SCAFFOLD_TYPES = { any: 'any', list: 'any[]', index: 'number', route: 'Record<string, string>' };
+
 // The member kinds whose own name is their minted word (memberLabel).
 const LABELED_MEMBER_KINDS = new Set(['state', 'computed', 'readonly', 'gate', 'accept']);
 
@@ -980,9 +983,11 @@ export class TsEmitter extends Emitter {
   // noImplicitAny; strictNullChecks varies with the user's tsconfig).
   // An explicit `any` keeps swap/reconcile internals quiet under every
   // posture, so effect lines that carry mapped rows to user constructs
-  // never inherit scaffold noise.
-  tsScaffoldAny(suffix = '') {
-    this.b.tsOnly(() => this.b.emit(`: any${suffix}`));
+  // never inherit scaffold noise. A minted parameter whose runtime value
+  // is fixed takes that type instead: a reconciler's index, a gate key
+  // fn's route state.
+  tsScaffoldType(kind = 'any') {
+    this.b.tsOnly(() => this.b.emit(`: ${SCAFFOLD_TYPES[kind]}`));
   }
 
   // The face position a served record points at must answer with the
@@ -1007,7 +1012,7 @@ export class TsEmitter extends Emitter {
   }
 
   // A render-loop item's face type — the element type of its loop's
-  // iterable thunk (tsIterThunkName), spelled through `self`, the
+  // iterable thunk (iterThunkName), spelled through `self`, the
   // consumer's own name for the component instance — or null when the
   // loop has no thunk (the param then stays bare: an implicit `any` the
   // strict gauge still reports, never a silencing `any`). `NonNullable`
@@ -1016,7 +1021,7 @@ export class TsEmitter extends Emitter {
   // must fall to `any`, never to a face error on a line the user
   // cannot see.
   tsLoopItemTypeText(entry, self) {
-    const thunk = this.tsIterThunkName(entry);
+    const thunk = this.iterThunkName(entry);
     return thunk === null ? null : `NonNullable<ReturnType<typeof ${self}.${thunk}>> extends readonly (infer __E)[] ? __E : any`;
   }
 
@@ -1039,7 +1044,7 @@ export class TsEmitter extends Emitter {
   // header, the keyFn, and every nested factory threading the entry
   // agree; each consumer runs after the walk, when the enclosing
   // block's render locals are all known.
-  tsIterThunkName(entry) {
+  iterThunkName(entry) {
     const rec = entry.owner;
     const { iter } = entry;
     if (rec === undefined || iter === undefined) return null;
@@ -1311,12 +1316,6 @@ export class TsEmitter extends Emitter {
       const name = this.b.source?.slice(row.sourceStart, row.sourceEnd) ?? null;
       this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label, name });
     }
-  }
-
-  // The SOURCE span of a bare identifier CHILD: the child's own leaf, when
-  // it is one.
-  tsBareChildSpan(args, k) {
-    return wordOf(args[k]) !== undefined && isNode(args[k]) ? this.leafSpan(args[k], wordOf(args[k]), null) : null;
   }
 
   // A hoisted target's face type, the first that answers: its recorded
@@ -1676,9 +1675,11 @@ export class TsEmitter extends Emitter {
     return member ? readonlyCastType(member) : 'any';
   }
 
-  // A gate's cell type under a discovered stash: the stash projection.
-  tsGateProjectionText(gate) {
-    return this.appStashSpec !== null ? gateProjection(gate, this.appStashSpec) : null;
+  // A gate's cell type under a discovered stash: the stash projection,
+  // spelled as `__gateBind`'s type argument.
+  tsGateTypeArg(gate) {
+    const projection = this.appStashSpec !== null ? gateProjection(gate, this.appStashSpec) : null;
+    if (projection !== null) this.tsEmit(`<${projection}>`);
   }
 
   // The type each component method's or hook's first parameter takes,
@@ -1962,7 +1963,9 @@ export class TsEmitter extends Emitter {
   // The modifier's one generated manifestation: `private` on the TS
   // face, exact on its own bytes. The JS twin carries nothing — the
   // modifier erases exactly as an annotation does.
-  tsPrivate(node) {
+  // A lowering-owned method (no node) is private outright.
+  tsPrivate(node = null) {
+    if (node === null) return this.tsEmit('private ');
     if (!this.isPrivateMember(node)) return;
     this.b.tsOnly(() => {
       this.mark(node, 'visibility', () => this.b.emit('private'));
@@ -2321,7 +2324,7 @@ export class TsEmitter extends Emitter {
     }));
   }
 
-  tsHasNarrow() {
+  hasNarrow() {
     return this.activeNarrowed().length > 0;
   }
 
@@ -2355,7 +2358,7 @@ export class TsEmitter extends Emitter {
   // expression form spells `(__ripNarrow(c), ` per claim for an arrow
   // whose body is the one expression that follows, and
   // tsNarrowGuardClose closes what it opened.
-  tsNarrowGuard(form = 'statement', { trailing = true } = {}) {
+  narrowGuard(form, trailing) {
     const chains = this.activeNarrowed();
     if (chains.length === 0) return false;
     this.needs.add('narrow');
@@ -2379,8 +2382,31 @@ export class TsEmitter extends Emitter {
     return true;
   }
 
-  tsNarrowGuardClose(opened) {
-    if (opened) this.b.tsOnly(() => this.b.emit(')'.repeat(this.activeNarrowed().length)));
+  // The forms beyond the two spellings: `line`, a statement guard on its
+  // own line at `pad`; `thunk`, a function body opened as `{ <guard>
+  // return `; `inline`, a statement guard after a space.
+  tsNarrowGuard(form = 'statement', pad = '') {
+    if (form === 'line') {
+      if (!this.hasNarrow()) return false;
+      this.b.tsOnly(() => { this.b.emit(pad); this.narrowGuard('statement', false); this.b.emit('\n'); });
+      return true;
+    }
+    if (form === 'thunk') {
+      if (!this.hasNarrow()) return false;
+      this.tsEmit('{ ');
+      this.narrowGuard('statement', true);
+      this.tsEmit('return ');
+      return true;
+    }
+    if (form === 'inline') {
+      this.tsEmit(' ');
+      return this.narrowGuard('statement', false);
+    }
+    return this.narrowGuard(form, true);
+  }
+
+  tsNarrowGuardClose(opened, form = 'expression') {
+    if (opened) this.tsEmit(form === 'thunk' ? '; }' : ')'.repeat(this.activeNarrowed().length));
   }
 
   // ["cast", {}, value, type] / ["satisfies", {}, value, type] — the postfix
@@ -2615,8 +2641,11 @@ export class TsEmitter extends Emitter {
   // its contextual type (pinnedWrites); the assignment still checks
   // against the pin. The grouping parens keep an arrow value from
   // swallowing the clause into its body.
-  tsSeversPin(node) {
-    return this.strict && this.pinnedWrites.has(node);
+  tsSeverPin(node, fn) {
+    const severed = this.strict && this.pinnedWrites.has(node);
+    if (severed) this.tsEmit('(');
+    fn();
+    if (severed) this.tsEmit(') satisfies unknown');
   }
 
   // A declare-in-place statement carries its type INLINE (`let x: T =
@@ -2654,9 +2683,9 @@ export class TsEmitter extends Emitter {
     }
   }
 
-  tsPropertySpan(n) {
+  tsNotePropertyValueRead(n) {
     const row = this.propertyRow(n);
-    return row === null ? null : [row.sourceStart, row.sourceEnd];
+    if (row !== null) this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
   }
 
   tsNoteValueRead(span) {
@@ -2716,8 +2745,8 @@ export class TsEmitter extends Emitter {
     return Emitter.isPostfixTypeIn(this.stores, ctor);
   }
 
-  tsOnly(fn) {
-    this.b.tsOnly(fn);
+  tsErasedImportClause(specs, node) {
+    this.b.tsOnly(() => this.emitImportClause(specs, node));
   }
 
   tsAnnotation(node) {
@@ -2962,10 +2991,6 @@ export class TsEmitter extends Emitter {
     this.b.tsOnly(() => this.mark(node, 'annotation', () => this.emitTypeText(node, 'annotation', `<${text}>`)));
   }
 
-  tsLeafSpan(x, text) {
-    return this.leafSpan(x, text, null);
-  }
-
   tsReadName(name, leaf) {
     const span = leaf !== null ? this.emitLeaf(leaf, name) : this.emitWordAt(name, null);
     if (span !== null && this._narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
@@ -3108,11 +3133,6 @@ export class TsEmitter extends Emitter {
     this.mark(m.node, 'target', () => this.b.emit(m.name));
   }
 
-  tsNarrowGuardLine(pad) {
-    if (!this.tsHasNarrow()) return;
-    this.b.tsOnly(() => { this.b.emit(pad); this.tsNarrowGuard('statement', { trailing: false }); this.b.emit('\n'); });
-  }
-
   // A type a diagnostic there restates from elsewhere: echoed.
   tsEchoType(text) {
     if (text != null) this.b.tsOnly(() => this.b.echo(() => this.b.emit(`: ${text}`)));
@@ -3132,13 +3152,22 @@ export class TsEmitter extends Emitter {
       params.set(entry.indexVar, 'number');
     }
     for (const host of rec.hostParams) params.set(host, 'any');
-    return { ctx, params };
+    // A header param's type, the instance's (`this`) first; a p() re-bind
+    // param's, the alias first and then `typeof` the header param it
+    // writes into, so one hole reports once.
+    const header = (n, i) => (i === 0 ? 'this' : params.get(n));
+    const rebind = (n, i) => (i === 0 ? ctx : `typeof ${rec.paramNames[i - 1]}`);
+    return { ctx, params, header, rebind };
+  }
+
+  tsFactoryAlias(types, pad, self) {
+    this.tsEmit(`${pad}type ${types.ctx} = typeof ${self};\n`);
   }
 
   // A loop block's iterable thunk, emitted beside its factory.
   tsIterThunk(rec, types, pad) {
     const entry = rec.loopStack.at(-1);
-    const thunkName = this.tsIterThunkName(entry);
+    const thunkName = this.iterThunkName(entry);
     if (thunkName === null) return;
     const outerNames = rec.paramNames.slice(2, rec.paramNames.length - rec.hostParams.length);
     let text;
@@ -3246,19 +3275,6 @@ export class TsEmitter extends Emitter {
     });
   }
 
-  // The word answers the type its road admits: presence, spelled
-  // outright, for a boolean name; for any other, the value the
-  // instantiated call takes.
-  tsNoteBareAttr(recv, at, tag, name, gen, el) {
-    if (at === null) return;
-    if (recv.surfaced) {
-      this.intrinsics.push(Emitter.BOOLEAN_ATTRS.has(name)
-        ? { start: at[0], end: at[1], kind: 'attr', name, type: 'boolean | undefined' }
-        : { start: at[0], end: at[1], kind: 'attr', name, gen });
-    }
-    this.noteUnknownAttr(at, tag, name, true, el);
-  }
-
   // The row carries the keys the site passes, a bind's minted key under
   // the prop's own name, so a missing required prop is named from the
   // record rather than from the checker's elided sentence.
@@ -3270,14 +3286,6 @@ export class TsEmitter extends Emitter {
       return bindTarget(k) ?? k;
     });
     this.componentUses.push({ start: span[0], end: span[1], name, keys });
-  }
-
-  tsNarrowedThunk() {
-    if (!this.tsHasNarrow()) return false;
-    this.tsEmit('{ ');
-    this.tsNarrowGuard();
-    this.tsEmit('return ');
-    return true;
   }
 
   // Every spelling of a prop KEY records its generated span into the
@@ -3350,17 +3358,18 @@ export class TsEmitter extends Emitter {
     }
     const rec = this.tsPairRelationRecord(pair);
     const receiver = (target) => {
-      this.b.emit(`(${target}`);
+      this.tsEmit('(');
+      this.b.emit(target);
       const hostStart = this.b.offset;
-      this.b.emit(' as '); hostRecord(); this.b.emit("['el']");
+      this.b.tsOnly(() => { this.b.emit(' as '); hostRecord(); this.b.emit("['el']"); });
       if (rec !== null) rec.sites.push([hostStart, this.b.offset]);
-      this.b.emit(')');
+      this.tsEmit(')');
     };
     return { known, receiver };
   }
 
-  tsListenerHead(target, keyNode, event, ev, receiver) {
-    receiver(target);
+  tsListenerHead(target, keyNode, event, ev, emitReceiver) {
+    emitReceiver(target);
     this.b.emit('.addEventListener(');
     this.emitQuotedWord(keyNode[3], event);
     this.b.emit(`, (${ev}`);
@@ -3377,7 +3386,7 @@ export class TsEmitter extends Emitter {
   // recordAttr), BEFORE fn runs — the two spans pair up into one
   // routeWrapSpans entry here.
   tsRoutedProp(pair, key, value) {
-    if (!this.tsRouteWrap(value)) return null;
+    if (!this.tsArmRoute(value)) return null;
     const rec = { pair, key, routeKey: null };
     rec.fn = () => {
       this.tsEmit('__ripRoute(');
@@ -3392,7 +3401,7 @@ export class TsEmitter extends Emitter {
 
   // Armed only when the caller discovered routes; the wrap replaces
   // nothing at runtime.
-  tsRouteWrap(value) {
+  tsArmRoute(value) {
     const wrap = this.routesUnion !== null && this.isRouteLiteralValue(value);
     if (wrap) this.needs.add('route');
     return wrap;
@@ -3450,50 +3459,6 @@ export class TsEmitter extends Emitter {
     const pid = this.rowIdOf(pair);
     const extent = pid !== null ? this.stores.selfSpan(pid) : null;
     if (extent !== null) (this.rstate.pendingClassKeys ??= []).push([extent[0], extent[0] + key.length]);
-  }
-
-  tsNoteAttrType(recv, span, key, type, el = null) {
-    if (!recv.surfaced || span === null) return;
-    this.intrinsics.push({ start: span[0], end: span[1], kind: 'attr', name: key, type });
-    if (el !== null) this.noteUnknownAttr(span, this.renderTagOf(el), key, false, el);
-  }
-
-  // The `satisfies` keyword is the pair's relation site — TS1360 stands
-  // on the keyword, never on the expression.
-  tsSatisfies(text, site) {
-    const satStart = this.b.offset + 1;
-    this.tsEmit(text);
-    site([satStart, satStart + 'satisfies'.length]);
-  }
-
-  tsStyleValueType(recv, keyNode, key) {
-    this.b.tsOnly(() => {
-      if (recv.surfaced) {
-        this.b.emit(`: ${recv.valsName}['`);
-        this.emitKeyLeaf(keyNode, key);
-        this.b.emit("'] | undefined");
-      } else {
-        this.b.emit(': any');
-      }
-    });
-  }
-
-  // A route-checked href answers the type this position actually admits —
-  // the project's route union the wrap checks against — rather than the
-  // road's generic string. No absence arm: the value is a leading-`/`
-  // literal by construction, never nullish. The name the surface will
-  // reject is recorded beside it, the same row the bare road keeps.
-  tsNoteAttrKey(recv, span, gen, el, key, routeWrap) {
-    if (!recv.surfaced) return false;
-    this.intrinsics.push(routeWrap
-      ? { start: span[0], end: span[1], kind: 'attr', name: key, type: this.routesUnion, route: true }
-      : { start: span[0], end: span[1], kind: 'attr', name: key, gen });
-    this.noteUnknownAttr(span, this.renderTagOf(el), key, false, el);
-    return true;
-  }
-
-  tsAttrValueType(recv, key) {
-    this.tsEmit(recv.surfaced ? `: ${recv.valsName}['${key}'] | undefined` : ': any');
   }
 
   // Attach a scope's schema stories' declared types to that scope's
@@ -3601,6 +3566,96 @@ export class TsEmitter extends Emitter {
       ? this.capturedExprText(() => this.computedBody(m.node, m.value, 0))
       : this.capturedExprText(() => this.emitMemberValue(m.node, m.value));
     (info.computedBodies ??= []).push({ name: m.name, code, block: computed && this.isBlock(m.value) && m.value.length > 3 });
+  }
+
+  // An attribute key's ruled hover record at `span`, by its road, beside
+  // the unknown-name row a surfaced tag rejects; returns whether it
+  // recorded. A bare word answers the type its road admits: presence,
+  // spelled outright, for a boolean name; for any other, the value the
+  // instantiated call (at `gen`) takes. A boolean or style key carries
+  // its type outright. A route-checked href answers the type this position
+  // actually admits — the project's route union the wrap checks against —
+  // rather than the road's generic string; no absence arm, since the value
+  // is a leading-`/` literal by construction, never nullish.
+  tsNoteAttr(road, recv, span, el, key, gen = null) {
+    if (span === null) return false;
+    const at = { start: span[0], end: span[1], kind: 'attr', name: key };
+    if (road === 'bare') {
+      if (recv.surfaced) this.intrinsics.push(Emitter.BOOLEAN_ATTRS.has(key) ? { ...at, type: 'boolean | undefined' } : { ...at, gen });
+      this.noteUnknownAttr(span, this.renderTagOf(el), key, true, el);
+      return true;
+    }
+    if (!recv.surfaced) return false;
+    if (road === 'boolean') this.intrinsics.push({ ...at, type: 'boolean | undefined' });
+    else if (road === 'style') this.intrinsics.push({ ...at, type: 'string | __RipCSSProperties | undefined' });
+    else if (road === 'route') this.intrinsics.push({ ...at, type: this.routesUnion, route: true });
+    else this.intrinsics.push({ ...at, gen });
+    if (road !== 'style') this.noteUnknownAttr(span, this.renderTagOf(el), key, false, el);
+    return true;
+  }
+
+  // A scratch const's annotation: the attribute's surfaced value type
+  // (its key spelled through `keyNode`'s token when given), else `any`.
+  tsScratchType(recv, key, keyNode = null) {
+    this.b.tsOnly(() => {
+      if (!recv.surfaced) return this.b.emit(': any');
+      this.b.emit(`: ${recv.valsName}['`);
+      if (keyNode !== null) this.emitKeyLeaf(keyNode, key);
+      else this.b.emit(key);
+      this.b.emit("'] | undefined");
+    });
+  }
+
+  // The `satisfies` keyword is the pair's relation site — TS1360 stands
+  // on the keyword, never on the expression.
+  tsCheckBoolean(site, grouped, fn) {
+    if (grouped) this.tsEmit('(');
+    fn();
+    const satStart = this.b.offset + 1;
+    this.tsEmit(grouped ? ' satisfies boolean | undefined)' : ' satisfies boolean | undefined');
+    site([satStart, satStart + 'satisfies'.length]);
+  }
+
+  // The value checks against the surface's widened `propertyType |
+  // string` road (Rip DOM attributes are coercive by design — numbers and
+  // booleans stringify, so the road admits `| string` while a number into
+  // a string-typed attribute still errors). The __ripRoute wrap CLOSES
+  // WITHOUT a cast: it returns a string-literal type setAttribute already
+  // accepts, and an `as any` here collapses tsgo's string-literal
+  // completions inside the value to the current literal alone. An
+  // UNSURFACED receiver keeps the quieting cast (the lib's string-only
+  // setAttribute view is scaffold noise there).
+  tsAttrValue(recv, routeWrap, keySpan, fn) {
+    if (routeWrap) this.tsEmit('__ripRoute(');
+    const valStart = this.b.offset;
+    fn();
+    const valEnd = this.b.offset;
+    if (routeWrap) {
+      this.tsEmit(')');
+      this.routeWrapSpans.push({ key: keySpan, value: [valStart, valEnd] });
+    } else if (!recv.surfaced) this.tsEmit(' as any');
+  }
+
+  tsCast(fn, type = 'any') {
+    if (type === null) return fn();
+    this.tsEmit('(');
+    fn();
+    this.tsEmit(` as ${type})`);
+  }
+
+  tsNonNull() {
+    this.tsEmit('!');
+  }
+
+  // The write-back READS the element and assigns into the cell, so its
+  // param carries the event's real type with the host claim — that is
+  // what makes `cell.value = e.target.value` check against the cell.
+  // Without it the param is `any` and the channel is unchecked in both
+  // directions, which lets a number cell take a string on first input.
+  tsEventParam(el, event) {
+    const evText = this.tsEventTypeText([event], this.tsElReceiver(el).hostText);
+    if (evText !== null) this.tsEmit(`: ${evText}`);
+    else this.tsScaffoldType();
   }
 }
 

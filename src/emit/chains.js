@@ -173,7 +173,7 @@ export class ChainMethods {
       // so a hover here answers the VALUE type — the same contract
       // memberRead records for the bare spelling (RULINGS.md's
       // member-read row).
-      this.tsNoteValueRead(this.tsPropertySpan(n));
+      this.tsNotePropertyValueRead(n);
       this.b.emit('.value');
     }
   }

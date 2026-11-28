@@ -254,9 +254,7 @@ function emitRuntimeUnit(emitter, builder, programId, unit, bound) {
     const types = emitter.tsRuntimeUnitTypes(unit, slots);
     builder.emit(`const { ${slots.map(({ name, local }) => name === local ? name : `${name}: ${local}`).join(', ')} }`);
     builder.emit(' = ');
-    if (types) emitter.tsEmit('(');
-    builder.emit(`(() => {\n${unit.body}\nreturn { ${unit.names.join(', ')} };\n})()`);
-    if (types) emitter.tsEmit(` as ${types})`);
+    emitter.tsCast(() => builder.emit(`(() => {\n${unit.body}\nreturn { ${unit.names.join(', ')} };\n})()`), types);
     builder.emit(';\n');
   }
   builder.syntheticRow(programId, 'runtime', start);
