@@ -40,27 +40,25 @@ const pr = (() => {
     if (t === 'number' || t === 'boolean') return String(v);
     if (t === 'string') return qs(v);
     if (t === 'symbol') { const n = Symbol.keyFor(v); return n && BARE.test(n) ? ':' + n : null; }
-    if (Array.isArray(v)) {
-      if (v.length === 0) return '[]';
-      const pad = '  '.repeat(d + 1), end = '  '.repeat(d);
-      const parts = v.map((x) => fmt(x, d + 1));
-      if (parts.some((x) => x === null)) return null;
-      return '[\n' + pad + parts.join('\n' + pad) + '\n' + end + ']';
-    }
+    if (Array.isArray(v)) return v.length === 0 ? '[]' : block('[', v.map((x) => fmt(x, d + 1)), ']', d);
     if (t === 'object') {
       const proto = Object.getPrototypeOf(v);
       if (proto !== Object.prototype && proto !== null) return null;
       const keys = Object.keys(v);
       if (keys.length === 0) return '{}';
-      const pad = '  '.repeat(d + 1), end = '  '.repeat(d);
-      const parts = keys.map((k) => {
+      return block('{', keys.map((k) => {
         const value = fmt(v[k], d + 1);
         return value === null ? null : ks(k) + ': ' + value;
-      });
-      if (parts.some((x) => x === null)) return null;
-      return '{\n' + pad + parts.join('\n' + pad) + '\n' + end + '}';
+      }), '}', d);
     }
     return null;
+  };
+  // One entry per line, indented a level past the brackets; null when
+  // an entry has no literal form.
+  const block = (open, parts, close, d) => {
+    if (parts.some((x) => x === null)) return null;
+    const pad = '  '.repeat(d + 1);
+    return open + '\n' + pad + parts.join('\n' + pad) + '\n' + '  '.repeat(d) + close;
   };
   return (v) => { const s = fmt(v, 0); if (s !== null) console.log(s); else console.dir(v, { depth: null, colors: true }); return v; };
 })();

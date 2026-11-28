@@ -9,7 +9,7 @@
 // events — except at the enumerated divergences, each a pinned
 // entry pinned paired in the defect batteries below (#131, #132, #133,
 // #134, #136, #138). Also here: the seam delivering the runtime as
-// its fourth customer (requires: 'reactive', the fused inline IIFE),
+// its fourth customer (requires: ['reactive'], the fused inline IIFE),
 // the zero-cost extension, and the surface-stays-loud pins for
 //  to graduate.
 import { test, expect, describe } from 'bun:test';
@@ -2026,7 +2026,7 @@ const RUN_SRC = [
 ].join('\n');
 
 describe('runtime delivery: the components runtime', () => {
-  test("emit() default is 'none': undecorated output, BOTH runtime uses reported (requires: 'reactive')", () => {
+  test("emit() default is 'none': undecorated output, BOTH runtime uses reported (requires: ['reactive'])", () => {
     const { code, runtimes } = compile(RUN_SRC);
     expect(code).not.toContain('import');
     expect([...runtimes].sort()).toEqual(['components', 'reactive']);
