@@ -595,29 +595,20 @@ export class LoopMethods {
     };
   }
 
-  // ["comprehension", {}, value, clause] — an IIFE with result
-  // accumulation; the clause carries the guard. `keySpec` picks the
-  // accumulator: null builds an array (`result.push(expr)`), a key (or
-  // a {expr, pair, keyNode} record marking its pair) builds an object
-  // (`result[key] = expr` — the object-comprehension form).
-  comprehension(node, ind, keySpec = null) {
-    this.inLoop(node, () => this.comprehensionBody(node, ind, keySpec));
-  }
-
-  comprehensionBody(node, ind, keySpec) {
-    const keyExpr = keySpec?.expr ?? keySpec;
-    const pad = '  '.repeat(ind);
-    this.checkChainedClauses(node);
-    this.rejectYieldInIIFE(node);
-    this.mark(node, '$self', () => {
+  // A loop or a ["comprehension", {}, value, clause] as a value: an IIFE
+  // collecting into an array. `keySpec` (a key, or a {expr, pair,
+  // keyNode} record marking its pair) builds an object comprehension's
+  // object instead (`result[key] = expr`).
+  collectValue(node, ind, keySpec = null) {
+    this.inLoop(node, () => {
+      const p1 = '  '.repeat(ind + 1);
+      this.rejectEscapes(node);
       this.b.emit(this.containsAwait(node) ? 'await (async () => {\n' : '(() => {\n');
       const acc = this.liveTemp('result');
-      this.b.emit(`${pad}  const ${acc} = ${keyExpr === null ? '[]' : '{}'};\n`);
-      this.b.emit(`${pad}  `);
-      this.comprehensionLoop(node, ind + 1, keySpec, acc);
-      this.b.emit('\n');
-      this.b.emit(`${pad}  return ${acc};\n`);
-      this.b.emit(`${pad}})()`);
+      this.b.emit(`${p1}const ${acc} = ${keySpec === null ? '[]' : '{}'};\n${p1}`);
+      if (keySpec === null) this.collectLoop(node, ind + 1, acc);
+      else this.mark(node, '$self', () => this.comprehensionLoop(node, ind + 1, keySpec, acc));
+      this.b.emit(`\n${p1}return ${acc};\n${'  '.repeat(ind)}})()`);
     });
   }
 

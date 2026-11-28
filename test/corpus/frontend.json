@@ -12017,6 +12017,12 @@
   "tolerant": "107rmoj6tbbdx",
   "complete": "6j7t1thlgyju"
  },
+ "row control.rip › code a typed forward re-homes onto the collected write (TS face)": {
+  "tokens": "wtx0ajpmrc3l",
+  "tree": "2lyzg9x36gfuw",
+  "tolerant": "3d49wx96z1ug",
+  "complete": "6j7t1thlgyju"
+ },
  "row control.rip › code a member target keeps the value form": {
   "tokens": "14sczjvnzlj",
   "tree": "22hvru7jud9mj",
@@ -12171,6 +12177,30 @@
   "tokens": "36mxdjbebha7b",
   "tree": "16z2elzjqdzpp",
   "tolerant": "fuyv3p82pyl0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a tail operand rejects": {
+  "tokens": "3sgas4nug8ije",
+  "tree": "2w4fdtncc6eyd",
+  "tolerant": "u3jpzxdwglq8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a tail call argument rejects": {
+  "tokens": "2x8o9uyzn8fkl",
+  "tree": "3vqpk0s8kwmws",
+  "tolerant": "1vwfjkvpl0tiw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a tail assignment value rejects": {
+  "tokens": "219lhcxlhxnwj",
+  "tree": "35wirw18wt46n",
+  "tolerant": "3b4c447o2tgs7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a tail counted loop returns from its body": {
+  "tokens": "yd8wj8amhe7n",
+  "tree": "1nft1zc1db0f2",
+  "tolerant": "3j5mtvc31bztd",
   "complete": "6j7t1thlgyju"
  },
  "row data.rip › test data marker length": {

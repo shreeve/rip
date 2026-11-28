@@ -15,7 +15,7 @@ import { suggestAttribute } from '../dom.js';
 import { wordSafety } from './names.js';
 import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
-import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
+import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, CALL_KINDS, isAssignHead, PATTERN_HEADS, SPINE_HEADS } from './helpers.js';
 import { isBinary, isUnary, isAssign, isRelation, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 
@@ -230,7 +230,6 @@ export class Emitter {
     // it (collectTsDirectives' attachment pre-pass, which runs on both
     // faces), and the file-level `@ts-nocheck` record.
     this.tsDirectiveMap = new Map();
-    this.directedStmts = new WeakSet();
     this.tsNocheck = null;
     // Analysis's scope facts (useAnalysis): each hoisting scope's by its
     // statement list's first node id, the program's, each class field
@@ -417,7 +416,6 @@ export class Emitter {
     this.pinWrites = new WeakSet();
     this.ctrlDepth = 0;
     this.loopDepth = 0;
-    this.tailReturnOk = false;
     // Reactive scope frames, innermost last: { reactive, bound }.
     // `reactive` is the set of names the frame's scope declares with
     // `:=`/`~=`; `bound` is every OTHER binding the scope introduces
@@ -985,7 +983,6 @@ export class Emitter {
   // modes make that layout decision from the same map.
   collectTsDirectives(sexpr, trivia, source) {
     this.tsDirectiveMap = new Map();
-    this.directedStmts = new WeakSet();
     this.tsNocheck = null;
     if (trivia.length === 0) return;
     const lineStarts = [0];
@@ -1049,10 +1046,6 @@ export class Emitter {
       const attached = this.tsDirectiveMap.get(target.el) ?? [];
       attached.push({ t: d, nodeId: target.id });
       this.tsDirectiveMap.set(target.el, attached);
-      // The statements a directive governs, kept as the map is consumed:
-      // a postfix form's guarded statement shares its line.
-      this.directedStmts.add(target.el);
-      if (isNode(target.el) && target.el[0] === 'if' && isList(target.el[3])) this.directedStmts.add(target.el[3][0]);
     }
     // `@ts-nocheck` is file-level in TypeScript — it counts only when
     // no statement precedes it in the source; the FIRST such comment
@@ -1213,7 +1206,7 @@ export class Emitter {
         // Its value IS the program result, so repl mode captures it
         // like any final expression.
         if (e.repl) e.b.emit(`const ${e.replSlot()} = `);
-        e.comprehension(node, ind);
+        e.collectValue(node, ind);
         e.b.emit(';');
       } else {
         const inFuncBody = e.funcBodyStmt;
@@ -1850,7 +1843,7 @@ export class Emitter {
             this.b.emit('")');
           } else this.b.emit(`Symbol.for(${quoted})`);
         });
-      case 'comprehension': if (isComprehensionNode(node)) return this.comprehension(node, this.ind); break;
+      case 'comprehension': if (isComprehensionNode(node)) return this.collectValue(node, this.ind); break;
       case 'do-iife': if (n === 3) return this.doIife(node); break;
       case 'cast': case 'satisfies': if (n === 4) return this.tsPostfixType(node); break;
       case '?': if (n === 3) return this.existence(node); break;
@@ -1918,15 +1911,15 @@ export class Emitter {
       case 'if': if (n === 5) return this.valueIf(node); break;
       case 'try': return this.valueTry(node);
       case 'switch': if (n === 5) return this.valueSwitch(node); break;
-      case 'loop': if (n === 7) return this.accumulatorIIFE(node); break;
-      case 'while': if (n === 5) return this.accumulatorIIFE(node); break;
+      case 'loop': if (n === 7) return this.collectValue(node, this.ind); break;
+      case 'while': if (n === 5) return this.collectValue(node, this.ind); break;
       // `throw` in an operand slot lowers to a throwing IIFE — the one
       // JS spelling that throws from any expression position (`a ?? throw
       // e`, ternary arms, call arguments). `return` stays rejected: it
       // has no expression meaning.
       case 'throw':
         if (n !== 3) break;
-        this.rejectYieldInIIFE(node);
+        this.rejectEscapes(node);
         this.mark(node, '$self', () => {
           this.b.emit(this.containsAwait(node) ? 'await (async () => { throw ' : '(() => { throw ');
           this.mark(node, 'value', () => this.expr(node[2]));

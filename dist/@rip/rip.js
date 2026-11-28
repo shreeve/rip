@@ -15947,7 +15947,6 @@ class Emitter {
     this.schemaBodyBound = null;
     this.ts = false;
     this.tsDirectiveMap = new Map;
-    this.directedStmts = new WeakSet;
     this.tsNocheck = null;
     this.hoists = new Map;
     this.programHoist = null;
@@ -16002,7 +16001,6 @@ class Emitter {
     this.pinWrites = new WeakSet;
     this.ctrlDepth = 0;
     this.loopDepth = 0;
-    this.tailReturnOk = false;
     this.rframes = [];
     this.cframes = [];
     this.thisBoundaries = [];
@@ -16348,7 +16346,6 @@ class Emitter {
   static TS_DIRECTIVE = /^#[ \t]*@ts-(expect-error|ignore|nocheck)(?=\s|$)/;
   collectTsDirectives(sexpr, trivia, source) {
     this.tsDirectiveMap = new Map;
-    this.directedStmts = new WeakSet;
     this.tsNocheck = null;
     if (trivia.length === 0)
       return;
@@ -16416,9 +16413,6 @@ class Emitter {
       const attached = this.tsDirectiveMap.get(target.el) ?? [];
       attached.push({ t: d, nodeId: target.id });
       this.tsDirectiveMap.set(target.el, attached);
-      this.directedStmts.add(target.el);
-      if (isNode(target.el) && target.el[0] === "if" && isList(target.el[3]))
-        this.directedStmts.add(target.el[3][0]);
     }
     const firstStmt = elements.length > 0 ? elements[0].start : Infinity;
     this.tsNocheck = nochecks.find((t) => t.end <= firstStmt) ?? null;
@@ -16547,7 +16541,7 @@ export const __hmrComponents = { ${[...this.moduleComponentNames.keys()].join(",
       if (node === e.lastProgramStmt) {
         if (e.repl)
           e.b.emit(`const ${e.replSlot()} = `);
-        e.comprehension(node, ind);
+        e.collectValue(node, ind);
         e.b.emit(";");
       } else {
         const inFuncBody = e.funcBodyStmt;
@@ -17034,7 +17028,7 @@ const ${this.replSlot()} = ${name}${unwrap ? ".value" : ""};`);
         });
       case "comprehension":
         if (isComprehensionNode(node))
-          return this.comprehension(node, this.ind);
+          return this.collectValue(node, this.ind);
         break;
       case "do-iife":
         if (n === 3)
@@ -17128,16 +17122,16 @@ const ${this.replSlot()} = ${name}${unwrap ? ".value" : ""};`);
         break;
       case "loop":
         if (n === 7)
-          return this.accumulatorIIFE(node);
+          return this.collectValue(node, this.ind);
         break;
       case "while":
         if (n === 5)
-          return this.accumulatorIIFE(node);
+          return this.collectValue(node, this.ind);
         break;
       case "throw":
         if (n !== 3)
           break;
-        this.rejectYieldInIIFE(node);
+        this.rejectEscapes(node);
         this.mark(node, "$self", () => {
           this.b.emit(this.containsAwait(node) ? "await (async () => { throw " : "(() => { throw ");
           this.mark(node, "value", () => this.expr(node[2]));
@@ -19277,7 +19271,7 @@ class ControlMethods {
   ifStatement(node, ind) {
     if (isList(node[3])) {
       const stmt = node[3][0];
-      const braced = isNode(stmt) && (stmt[0] === "loop" && stmt[1].over !== "times" || stmt[0] === "while" || stmt[0] === "comprehension" || stmt[0] === "=" && stmt.length === 4 && this.inPlaceAssign(stmt) || stmt[0] === "return" && this.inPlaceReturn(stmt));
+      const braced = isNode(stmt) && (stmt[0] === "loop" && stmt[1].over !== "times" || stmt[0] === "while" || stmt[0] === "comprehension" || stmt[0] === "=" && stmt.length === 4 && this.inPlaceAssign(stmt) || stmt[0] === "return" && Emitter.inPlaceValue(stmt[2]) !== null);
       this.mark(node, "$self", () => {
         this.b.emit("if (");
         this.mark(node, "condition", () => this.expr(node[2]));
@@ -19413,7 +19407,7 @@ class ControlMethods {
     if (!isNone(value) && this.sideEffectOnly) {
       throw this.positionedError(node, `emitter: cannot return a value from a void function (${this.voidReason ?? "the trailing '!' on its definition suppresses returns"})`);
     }
-    if (this.inPlaceReturn(node))
+    if (Emitter.inPlaceValue(value) !== null)
       return this.returnInPlace(node, this.ind);
     this.mark(node, "$self", () => {
       this.b.emit("return");
@@ -20208,28 +20202,23 @@ ${pad ?? ""}`);
       report = false;
     };
   }
-  comprehension(node, ind, keySpec = null) {
-    this.inLoop(node, () => this.comprehensionBody(node, ind, keySpec));
-  }
-  comprehensionBody(node, ind, keySpec) {
-    const keyExpr = keySpec?.expr ?? keySpec;
-    const pad = "  ".repeat(ind);
-    this.checkChainedClauses(node);
-    this.rejectYieldInIIFE(node);
-    this.mark(node, "$self", () => {
+  collectValue(node, ind, keySpec = null) {
+    this.inLoop(node, () => {
+      const p1 = "  ".repeat(ind + 1);
+      this.rejectEscapes(node);
       this.b.emit(this.containsAwait(node) ? `await (async () => {
 ` : `(() => {
 `);
       const acc = this.liveTemp("result");
-      this.b.emit(`${pad}  const ${acc} = ${keyExpr === null ? "[]" : "{}"};
-`);
-      this.b.emit(`${pad}  `);
-      this.comprehensionLoop(node, ind + 1, keySpec, acc);
+      this.b.emit(`${p1}const ${acc} = ${keySpec === null ? "[]" : "{}"};
+${p1}`);
+      if (keySpec === null)
+        this.collectLoop(node, ind + 1, acc);
+      else
+        this.mark(node, "$self", () => this.comprehensionLoop(node, ind + 1, keySpec, acc));
       this.b.emit(`
-`);
-      this.b.emit(`${pad}  return ${acc};
-`);
-      this.b.emit(`${pad}})()`);
+${p1}return ${acc};
+${"  ".repeat(ind)}})()`);
     });
   }
   comprehensionLoop(node, ind, keySpec, acc) {
@@ -20356,7 +20345,7 @@ class ValueMethods {
   valueIf(node) {
     if (!ifIsSimple(node)) {
       const ind = this.ind;
-      this.rejectYieldInIIFE(node);
+      this.rejectEscapes(node);
       const isAsync = this.containsAwait(node);
       this.b.emit(isAsync ? "await (async () => { " : "(() => { ");
       this.mark(node, "$self", () => this.returnifyIf(node, ind));
@@ -20420,7 +20409,9 @@ class ValueMethods {
         this.mark(node, "else", () => this.returnBlock(otherwise, ind, effect, into));
     }
   }
-  rejectYieldInIIFE(node) {
+  rejectEscapes(node) {
+    if (isComprehensionNode(node))
+      this.checkChainedClauses(node);
     if (this.containsYield(node)) {
       throw this.positionedError(node, "emitter: yield cannot suspend a construct used as a value — restructure it as statements");
     }
@@ -20462,24 +20453,14 @@ class ValueMethods {
     return found;
   }
   rejectCapturedCtrl(node) {
-    const tailOk = this.tailReturnOk;
-    this.tailReturnOk = false;
     const hit = this.containsCtrl(node) ? Emitter.findCapturedCtrl(node) : null;
-    if (hit !== null && !(tailOk && hit.kind === "return")) {
+    if (hit !== null) {
       throw this.positionedError(hit.node ?? node, `emitter: '${hit.kind}' cannot leave a construct used as a value — restructure it as statements`, node);
-    }
-  }
-  withTailReturn(fn) {
-    this.tailReturnOk = true;
-    try {
-      fn();
-    } finally {
-      this.tailReturnOk = false;
     }
   }
   valueTry(node) {
     const ind = this.ind;
-    this.rejectYieldInIIFE(node);
+    this.rejectEscapes(node);
     this.b.emit(this.containsAwait(node) ? "await (async () => { " : "(() => { ");
     this.tryBranches(node, ind);
     this.b.emit(" })()");
@@ -20488,7 +20469,7 @@ class ValueMethods {
     this.tryForm(node, ind, (body) => this.returnBlock(body, ind, effect, into), () => this.b.emit(" catch {}"), (body) => this.returnLines(body, this.branchLive(body), ind + 1, effect, into));
   }
   valueSwitch(node, effect = false) {
-    this.rejectYieldInIIFE(node);
+    this.rejectEscapes(node);
     this.b.emit(this.containsAwait(node) ? "await (async () => { " : "(() => { ");
     this.mark(node, "$self", () => this.switchArms(node, this.ind, effect));
     this.b.emit(" })()");
@@ -20546,13 +20527,13 @@ class ValueMethods {
     if (stmt === undefined)
       return false;
     const word = wordOf(stmt);
-    if (into !== null)
-      return word !== undefined ? word === "break" || word === "continue" : stmt[0] === "return" || stmt[0] === "throw";
     if (word !== undefined)
-      return word !== "debugger";
+      return into === null ? word !== "debugger" : word === "break" || word === "continue";
     const h = stmt[0];
     if (h === "return" || h === "throw")
       return true;
+    if (into !== null)
+      return false;
     if (effect && (this.effectTailWrites(stmt) || this.effectBranchWrites(stmt)))
       return false;
     if (isIf(stmt)) {
@@ -20578,7 +20559,7 @@ class ValueMethods {
       return false;
     return true;
   }
-  loopHeader(node) {
+  loopHeader(node, pad = null) {
     if (node[0] === "while") {
       this.b.emit("while (");
       this.mark(node, "condition", () => this.expr(node[2]));
@@ -20607,25 +20588,8 @@ class ValueMethods {
       this.b.emit("; it++)");
       return { body: node[6], guard: node[5], setups: [] };
     }
-    const setups = this.clauseHeader(node, node);
+    const setups = this.clauseHeader(node, node, pad);
     return { body: node[6], guard: node[5], setups };
-  }
-  accumulatorIIFE(node) {
-    this.inLoop(node, () => this.accumulatorBody(node, this.ind));
-  }
-  accumulatorBody(node, ind) {
-    const p1 = "  ".repeat(ind + 1);
-    this.rejectYieldInIIFE(node);
-    this.b.emit(this.containsAwait(node) ? `await (async () => {
-` : `(() => {
-`);
-    const acc = this.liveTemp("result");
-    this.b.emit(`${p1}const ${acc} = [];
-${p1}`);
-    this.collectLoop(node, ind + 1, acc);
-    this.b.emit(`
-${p1}return ${acc};
-${"  ".repeat(ind)}})()`);
   }
   accumulateBody(body, ind, into) {
     const stmts = this.branchLive(body);
@@ -20730,22 +20694,23 @@ ${pad}${into}.push(...${tmp});`);
     }));
   }
   returnifyLoop(node, ind, into = null) {
-    const shared = this.liveKinds.at(-1) === "switch" ? this.liveTemp("_result") : null;
-    this.inLoop(node, () => this.returnifyLoopBody(node, ind, shared ?? this.liveTemp("_result"), into));
+    this.collectInto(node, ind, (acc) => into === null ? this.b.emit(`return ${acc};`) : this.intoWrite(into, `${acc};`));
   }
-  returnifyLoopBody(node, ind, acc, into) {
+  collectInto(node, ind, finish, owner = null) {
     const pad = "  ".repeat(ind);
-    this.b.emit(`const ${acc} = [];
-`);
-    this.b.emit(pad);
-    this.collectLoop(node, ind, acc);
-    this.b.emit(`
-`);
-    this.b.emit(pad);
-    if (into === null)
-      this.b.emit(`return ${acc};`);
-    else
-      this.intoWrite(into, `${acc};`);
+    const held = owner !== null || this.liveKinds.at(-1) === "switch" ? this.liveTemp("_result") : null;
+    this.inLoop(node, () => {
+      const acc = held ?? this.liveTemp("_result");
+      this.b.emit(`const ${acc} = [];
+${pad}`);
+      if (owner === null)
+        this.collectLoop(node, ind, acc);
+      else
+        this.mark(owner, "value", () => this.collectLoop(node, ind, acc));
+      this.b.emit(`
+${pad}`);
+      finish(acc);
+    });
   }
   collectLoop(node, ind, acc) {
     if (isComprehensionNode(node)) {
@@ -20754,7 +20719,7 @@ ${pad}${into}.push(...${tmp});`);
     }
     const pad = "  ".repeat(ind);
     this.mark(node, "$self", () => {
-      const { body, guard, setups } = this.loopHeader(node);
+      const { body, guard, setups } = this.loopHeader(node, pad);
       this.b.emit(` {
 `);
       const p1 = "  ".repeat(ind + 1);
@@ -20774,23 +20739,20 @@ ${pad}${into}.push(...${tmp});`);
   static inPlaceValue(x) {
     if (isLoopNode(x) || isComprehensionNode(x))
       return "collect";
-    return isIf(x) ? ifIsSimple(x) ? null : "arms" : isNode(x) && (x[0] === "try" || x[0] === "switch" && x.length === 5) ? "arms" : null;
-  }
-  inPlaceReturn(node) {
-    return Emitter.inPlaceValue(node[2]) !== null && !this.directedStmts.has(node);
-  }
-  rejectInPlace(value) {
-    if (isComprehensionNode(value))
-      this.checkChainedClauses(value);
-    this.rejectYieldInIIFE(value);
+    if (isIf(x))
+      return ifIsSimple(x) ? null : "arms";
+    const arms = isNode(x) && (x[0] === "try" || x[0] === "switch" && x.length === 5);
+    return arms ? "arms" : null;
   }
   returnInPlace(node, ind) {
     const value = node[2];
-    this.rejectInPlace(value);
-    if (Emitter.inPlaceValue(value) === "collect")
-      this.collectInPlace(node, ind, (acc) => this.b.emit(`return ${acc};`));
-    else
-      this.mark(node, "$self", () => this.implicitReturnCore(value, ind, false, null));
+    this.rejectEscapes(value);
+    this.mark(node, "$self", () => {
+      if (Emitter.inPlaceValue(value) === "arms")
+        this.implicitReturnCore(value, ind, false, null);
+      else
+        this.collectInto(value, ind, (acc) => this.b.emit(`return ${acc};`), node);
+    });
   }
   inPlaceAssign(node) {
     const [, attrs, target, value] = node;
@@ -20798,7 +20760,7 @@ ${pad}${into}.push(...${tmp});`);
     if (kind === null || attrs.void === true || !isNode(target) || target[0] !== "name")
       return false;
     const name = target[2];
-    if (this.directedStmts.has(node) || this.pinWrites.has(node) || this.annotationText(node) !== null || this.bareRewrite(name) !== null || this.isSeededName(name) || !this.lexicallyBound(name))
+    if (this.pinWrites.has(node) || this.annotationText(node) !== null || this.bareRewrite(name) !== null || this.isSeededName(name) || !this.lexicallyBound(name))
       return false;
     return kind === "collect" || this.splitDeclares.has(node) && this.branchAssignable(value);
   }
@@ -20808,11 +20770,11 @@ ${pad}${into}.push(...${tmp});`);
     const [, , target, value] = node;
     const declares = this.declaresInPlace.has(node);
     this.checkWrite(node, target);
-    this.rejectInPlace(value);
+    this.rejectEscapes(value);
     const pad = "  ".repeat(ind);
     const into = { node };
     if (Emitter.inPlaceValue(value) === "collect") {
-      this.collectInPlace(node, ind, (acc) => this.intoWrite(into, `${acc};`, declares));
+      this.mark(node, "$self", () => this.collectInto(value, ind, (acc) => this.intoWrite(into, `${acc};`, declares), node));
     } else {
       this.b.emit("let ");
       this.intoTarget(into);
@@ -20825,19 +20787,6 @@ ${pad}`);
 ${pad}const ${this.replSlot()} = ${target[2]};`);
     return true;
   }
-  collectInPlace(node, ind, finish) {
-    const value = node[node.length - 1];
-    const acc = this.liveTemp("_result");
-    const pad = "  ".repeat(ind);
-    this.mark(node, "$self", () => {
-      this.b.emit(`const ${acc} = [];
-${pad}`);
-      this.mark(node, "value", () => this.inLoop(value, () => this.collectLoop(value, ind, acc)));
-      this.b.emit(`
-${pad}`);
-      finish(acc);
-    });
-  }
   intoTarget(into) {
     this.mark(into.node, "target", () => this.withTarget(() => this.expr(into.node[2])));
   }
@@ -20845,6 +20794,8 @@ ${pad}`);
     if (declares)
       this.b.emit("let ");
     this.intoTarget(into);
+    if (this.ts && declares)
+      this.inlineAnnotation(into.node);
     this.b.emit(` = ${value}`);
   }
   branchAssignable(x) {
@@ -21011,22 +20962,8 @@ class AssignMethods {
         else
           this.withTarget(() => this.expr(target));
       });
-      if (this.ts && declares) {
-        const owner = this.inlineOwners.get(node);
-        const text = this.annotationText(node) ?? (owner !== undefined ? this.annotationText(owner) : null);
-        if (text !== null) {
-          this.emitAnnotation(owner ?? node, "annotation", text);
-        } else {
-          const story = this.schemaStories?.get(node);
-          if (story && !story.decl.exported && story.constType !== null) {
-            const bind = this.bindingNameSpan(node, "target", story.decl.name);
-            this.b.tsOnly(() => {
-              this.b.emit(": ");
-              this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null);
-            });
-          }
-        }
-      }
+      if (this.ts && declares)
+        this.inlineAnnotation(node);
       this.b.emit(" ");
       this.mark(node, "operator", () => this.b.emit(node[0]));
       this.b.emit(" ");
@@ -21054,6 +20991,22 @@ class AssignMethods {
       if (wrapParens)
         this.b.emit(")");
     })));
+  }
+  inlineAnnotation(node) {
+    const owner = this.inlineOwners.get(node);
+    const text = this.annotationText(node) ?? (owner !== undefined ? this.annotationText(owner) : null);
+    if (text !== null) {
+      this.emitAnnotation(owner ?? node, "annotation", text);
+      return;
+    }
+    const story = this.schemaStories?.get(node);
+    if (story && !story.decl.exported && story.constType !== null) {
+      const bind = this.bindingNameSpan(node, "target", story.decl.name);
+      this.b.tsOnly(() => {
+        this.b.emit(": ");
+        this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null);
+      });
+    }
   }
   protoAugmentation(node) {
     const proto = protoMemberTarget(node);
@@ -26162,7 +26115,7 @@ class LiteralMethods {
     if (comp) {
       const keyNode = isStruct(comp[2]) ? comp[2] : null;
       const keySpec = { expr: keyNode !== null ? keyNode[2] : comp[2], pair: comp, keyNode };
-      return this.mark(node, "$self", () => this.mark(node, "pairs", () => this.mark(comp, "$self", () => this.mark(comp, "value", () => this.comprehension(comp[3], this.ind, keySpec)))));
+      return this.mark(node, "$self", () => this.mark(node, "pairs", () => this.mark(comp, "$self", () => this.mark(comp, "value", () => this.collectValue(comp[3], this.ind, keySpec)))));
     }
     const pairs = node.slice(2);
     if (this.inPattern) {
@@ -27342,19 +27295,19 @@ class FunctionMethods {
       }
       if (plainWrite && Emitter.sliceTarget(stmt[2]) !== null)
         return this.statement(stmt, ind);
+      if (plainWrite && into === null && this.assignInPlace(stmt, ind)) {
+        this.b.emit(`
+${"  ".repeat(ind)}return ${stmt[2][2]};`);
+        return;
+      }
       if (this.isReactiveDecl(stmt) || this.isReadonlyDecl(stmt))
         return this.statement(stmt, ind);
       if (this.isEffectDecl(stmt) && !isNone(stmt[2]))
         return this.statement(stmt, ind);
-      if (isSourceLoop(stmt))
+      if (isComprehensionNode(stmt))
+        this.rejectEscapes(stmt);
+      if (isLoopNode(stmt) || isComprehensionNode(stmt))
         return this.returnifyLoop(stmt, ind, into);
-      if (isComprehensionNode(stmt)) {
-        if (into === null)
-          this.withTailReturn(() => this.rejectInPlace(stmt));
-        else
-          this.rejectInPlace(stmt);
-        return this.returnifyLoop(stmt, ind, into);
-      }
       if (h === "def") {
         throw this.positionedError(stmt, "emitter: implicit return of a 'def' body is not supported yet");
       }
@@ -27364,14 +27317,12 @@ class FunctionMethods {
       this.withExpression(() => this.expr(stmt));
     } else {
       this.b.emit("return ");
-      this.withTailReturn(() => {
-        const wrap = Emitter.needsGrouping(stmt, "return");
-        if (wrap)
-          this.b.emit("(");
-        this.expr(stmt);
-        if (wrap)
-          this.b.emit(")");
-      });
+      const wrap = Emitter.needsGrouping(stmt, "return");
+      if (wrap)
+        this.b.emit("(");
+      this.expr(stmt);
+      if (wrap)
+        this.b.emit(")");
     }
     this.b.emit(";");
     this.tsReturnTail(stmt);
@@ -36533,7 +36484,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "257c743fe358d0ee";
+var compilerBuild = () => "d078a33e707e1ecf";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -2150,6 +2150,17 @@ code 'a declaring write a type query reads keeps the value form (TS face)', 'f =
   };
   export {};
   ''', { face: 'ts' }
+code 'a typed forward re-homes onto the collected write (TS face)', 'f = ->\n  xs: number[]\n  xs = for i in [1, 2]\n    String i\n  xs', '''
+  let f = function() {
+    const _result = [];
+    for (let i of [1, 2]) {
+      _result.push(String(i));
+    }
+    let xs: number[] = _result;
+    return xs;
+  };
+  export {};
+  ''', { face: 'ts' }
 code 'a member target keeps the value form', '''
   f = (o, c) ->
     o.p = if c
@@ -2252,3 +2263,9 @@ code 'a type query inside the block declares there (TS face)', 'if c\n  base = 5
   }
   export {};
   ''', { face: 'ts' }
+# A `return` inside a construct used as a value rejects in every operand of
+# a function's tail, never tunneling to the enclosing return.
+fail 'a return in a tail operand rejects', "f = (c) ->\n  10 + if c\n    a = 1\n    return 5\n  else 1", ":4:5: emitter: 'return' cannot leave a construct used as a value"
+fail 'a return in a tail call argument rejects', "f = (c, log) ->\n  log.push if c\n    a = 1\n    return 5\n  else 1", ":4:5: emitter: 'return' cannot leave a construct used as a value"
+fail 'a return in a tail assignment value rejects', "f = (c) ->\n  x = if c\n    a = 1\n    return 5\n  else 2", ":4:5: emitter: 'return' cannot leave a construct used as a value"
+test 'a tail counted loop returns from its body', "f = ->\n  loop 3\n    return 5 if it is 1\n    it\nf()", 5

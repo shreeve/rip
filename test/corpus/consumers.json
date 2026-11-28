@@ -148,8 +148,8 @@
   "ts": "3sn6ibvyju8at"
  },
  "pkg packages/barcodes/test.rip": {
-  "js": "281c9kl4sb9xm",
-  "ts": "25malkbjbke3k"
+  "js": "13mrzq0go5zck",
+  "ts": "169bpnbjoz55r"
  },
  "pkg packages/barcodes/test/bench.rip": {
   "js": "3qjo019dytvb7",
@@ -6424,24 +6424,24 @@
   "ts": "2n7r1qgsm0ng5"
  },
  "row comprehensions.rip › code function comprehension assignment": {
-  "js": "2q6owng9z71ha",
-  "ts": "2rptvw1dvfvih"
+  "js": "3ded0xkfa2e8u",
+  "ts": "15jdjhdpzlkvb"
  },
  "row comprehensions.rip › code function for-in assignment": {
-  "js": "2q6owng9z71ha",
-  "ts": "2rptvw1dvfvih"
+  "js": "3ded0xkfa2e8u",
+  "ts": "15jdjhdpzlkvb"
  },
  "row comprehensions.rip › test function comprehension execution": {
-  "js": "367uq4x2y73wa",
-  "ts": "2p3sw6d5ns67e"
+  "js": "26w03mu8n6108",
+  "ts": "1aqj8pyz9giy2"
  },
  "row comprehensions.rip › test no iife in generated code": {
-  "js": "2g0whi0601dwg",
-  "ts": "v7c603fqts9j"
+  "js": "3vqfb8e68ksuv",
+  "ts": "3q7nza5qfvx97"
  },
  "row comprehensions.rip › test no iife with guard": {
-  "js": "5exx51239u0",
-  "ts": "24e2xtmauwjxe"
+  "js": "7s88htfaw3ey",
+  "ts": "1ajgyzdu6guii"
  },
  "row comprehensions.rip › test forward for-of comprehension": {
   "js": "389onmsburf83",
@@ -6460,8 +6460,8 @@
   "ts": "1jxb3inowqxr5"
  },
  "row comprehensions.rip › test for-of as last stmt of fn still auto-collects to _result": {
-  "js": "212k7pdm1vp6c",
-  "ts": "3flqfr9u56k7b"
+  "js": "6rjfwpvv1njj",
+  "ts": "2x3206poqk1sa"
  },
  "row comprehensions.rip › test postfix for on implicit call invokes per-iteration": {
   "js": "1oqx19ztx4v9h",
@@ -8011,6 +8011,10 @@
   "js": "32befmbh99gzw",
   "ts": "k7nakprd5fle"
  },
+ "row control.rip › code a typed forward re-homes onto the collected write (TS face)": {
+  "js": "11sr3qt6jyqsa",
+  "ts": "1x248b0zkuqwk"
+ },
  "row control.rip › code a member target keeps the value form": {
   "js": "1oqj03oqc6w3m",
   "ts": "1y1he3frerwmd"
@@ -8114,6 +8118,22 @@
  "row control.rip › code a type query inside the block declares there (TS face)": {
   "js": "1e73ctbtlcu23",
   "ts": "3idrzoiuctf6v"
+ },
+ "row control.rip › fail a return in a tail operand rejects": {
+  "js": "g9mospog3w16",
+  "ts": "g9mospog3w16"
+ },
+ "row control.rip › fail a return in a tail call argument rejects": {
+  "js": "g9mospog3w16",
+  "ts": "g9mospog3w16"
+ },
+ "row control.rip › fail a return in a tail assignment value rejects": {
+  "js": "g9mospog3w16",
+  "ts": "g9mospog3w16"
+ },
+ "row control.rip › test a tail counted loop returns from its body": {
+  "js": "16tac9mwgbzgj",
+  "ts": "24diybhppuy2f"
  },
  "row data.rip › test data marker length": {
   "js": "3o853ot8vg8zi",
@@ -10636,8 +10656,8 @@
   "ts": "3kfg4kxbfw5pt"
  },
  "row loops.rip › test closure in a function's tail loop assigns the variable": {
-  "js": "1nt86tdgw0477",
-  "ts": "3ivf8fk004rk6"
+  "js": "1e5tti8qrvdta",
+  "ts": "1ludha3sak0jp"
  },
  "row loops.rip › test closure reads the loop variable": {
   "js": "3fvdak55vmz97",

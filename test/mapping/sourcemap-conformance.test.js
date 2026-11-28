@@ -229,10 +229,11 @@ describe('representative fixtures through the independent consumer', () => {
     // The scaffolding lines (const result, for-of, return) carry no
     // segments; the body expression anchors into the source line.
     expect(map.names).toEqual(['use', 'n']);
-    // The IIFE the emitter opens anchors to the comprehension's own extent.
-    expect(originalPositionFor(tracer, { line: 1, column: 4 }))
-      .toEqual({ source: 'input.rip', line: 1, column: 5, name: null });
+    // The IIFE scaffolding sits outside the comprehension's marks; its
+    // loop anchors to the comprehension's own extent.
     expect(originalPositionFor(tracer, { line: 2, column: 2 }).line).toBeNull();
+    expect(originalPositionFor(tracer, { line: 3, column: 2 }))
+      .toEqual({ source: 'input.rip', line: 1, column: 5, name: null });
     // Body operands inside the accumulator: `n`, `2`.
     expect(originalPositionFor(tracer, { line: 4, column: 17 }))
       .toEqual({ source: 'input.rip', line: 1, column: 5, name: 'n' });

@@ -1561,11 +1561,16 @@ describe('TS directive comments', () => {
   });
 
   test('multi-line lowered values PLACE — the directive governs the statement head line, never silently dropped', () => {
-    // Comprehension value: the directive rides above the IIFE head, the
-    // value form a governed statement keeps.
+    // Comprehension value: the directive rides above the IIFE head, and
+    // above a collection built in place (the broker governs the
+    // statement's Rip line either way).
+    pin(
+ 'items = [1, 2]\n# @ts-expect-error\ndoubled = (x * 2 for x in items).slice()\ndoubled = []\n',
+ 'let items = [1, 2];\n// @ts-expect-error\nlet doubled = (() => {\n  const result = [];\n  for (let x of items) {\n    result.push((x * 2));\n  }\n  return result;\n})().slice();\ndoubled = [];',
+    );
     pin(
  'items = [1, 2]\n# @ts-expect-error\ndoubled = (x * 2 for x in items)\ndoubled = []\n',
- 'let items = [1, 2];\n// @ts-expect-error\nlet doubled = (() => {\n  const result = [];\n  for (let x of items) {\n    result.push((x * 2));\n  }\n  return result;\n})();\ndoubled = [];',
+ 'let items = [1, 2];\n// @ts-expect-error\nconst _result = [];\nfor (let x of items) {\n  _result.push((x * 2));\n}\nlet doubled = _result;\ndoubled = [];',
     );
     // Switch-as-value: placed the same way, under @ts-ignore too.
     const sw = ts('k = 1\n# @ts-ignore\nv = switch k\n  when 1 then "a"\n  else "b"\nv = "c"\n');

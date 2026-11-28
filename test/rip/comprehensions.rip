@@ -157,13 +157,12 @@ code "function comprehension assignment", '''
 ''', '''
   function makeList() {
     let items;
-    return (items = (() => {
-      const result = [];
-      for (let x of [1, 2, 3]) {
-        result.push((x * 2));
-      }
-      return result;
-    })());
+    const _result = [];
+    for (let x of [1, 2, 3]) {
+      _result.push((x * 2));
+    }
+    items = _result;
+    return items;
   }
 '''
 
@@ -174,13 +173,12 @@ code "function for-in assignment", '''
 ''', '''
   function makeList() {
     let items;
-    return (items = (() => {
-      const result = [];
-      for (let x of [1, 2, 3]) {
-        result.push((x * 2));
-      }
-      return result;
-    })());
+    const _result = [];
+    for (let x of [1, 2, 3]) {
+      _result.push((x * 2));
+    }
+    items = _result;
+    return items;
   }
 '''
 
