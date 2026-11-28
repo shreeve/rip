@@ -30,6 +30,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 
+// Reads the nearest `package.json#rip` block upward from `dir` and returns
+// { strict, noCheck, repl, lint, _configDir } with the defaults above for
+// anything absent or malformed; _configDir is the directory of the package.json found (null if none).
 export function readProjectConfig(dir) {
   const config = { strict: false, noCheck: [], repl: null, lint: null, _configDir: null };
   try {
@@ -40,7 +43,9 @@ export function readProjectConfig(dir) {
         const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
         if (pkg.rip && typeof pkg.rip === 'object') {
           config.strict = pkg.rip.strict === true;
-          // A bare string is one glob; non-string array entries drop.
+          // Normalize to the canonical string[]: a bare string is a
+          // single glob; an array is filtered to its string entries;
+          // anything else leaves the [] default.
           const nc = pkg.rip.noCheck;
           if (typeof nc === 'string') config.noCheck = [nc];
           else if (Array.isArray(nc)) config.noCheck = nc.filter((g) => typeof g === 'string');

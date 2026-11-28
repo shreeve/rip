@@ -3,39 +3,60 @@
 // SATISFIES token the program grammar shifts; the run rides beside it
 // (typeTape) for the grammar's types entry to parse. Nothing here survives
 // into JavaScript. Like schema.js it is a rewrite pass plus one construct's
-// compile-time surface, but a schema becomes CODE (so schema.js carries a
-// serializer) and a type becomes NOTHING.
+// compile-time surface, beside the renderer that turns the result into
+// TypeScript text (ts/types.js here, ts/schema.js there), but a schema
+// becomes CODE (so schema.js carries a serializer) and a type becomes
+// NOTHING.
 //
-// `tokenize` imports two things from here. `rewriteTypes` runs as a tail
-// pass after the scan. The four predicates below it (typeAliasEq,
-// atStatementBoundary, beforeAngleGroupBack, closesTypeGeneric) run DURING
-// the scan: deciding whether a line continues means asking whether a
-// trailing `<` opened a type generic or compared two values, which only
-// type shape can answer. Nothing here reaches back into lexer.js.
+// That is the whole symmetry with schema.js. Both files are a rewrite
+// pass plus the compile-time surface of one construct, and both sit
+// beside the renderer that turns their result into TypeScript text
+// (ts/types.js here, ts/schema.js there). The difference is what
+// the construct becomes: a schema becomes CODE, so schema.js carries a
+// serializer; a type becomes NOTHING, so this file does not.
+//
+// `tokenize` imports two things from here, and the split is worth
+// naming. `rewriteTypes` is the pass — it runs as a tail pass, after
+// the scan. The four predicates below it (typeAliasEq,
+// atStatementBoundary, beforeAngleGroupBack, closesTypeGeneric) run
+// DURING the scan, because deciding whether a line continues means
+// asking whether a trailing `<` opened a type generic or compared two
+// values. The scanner cannot answer that; type shape can. The import
+// is one-directional — nothing here reaches back into lexer.js.
 
 import { counter } from './counter.js';
 import { isIdentifierName } from './ident.js';
 import { syntheticToken } from './implicit.js';
 
 // ── Type-annotation collapse pass ───────────────────────────────────
-// A single-colon annotation in a TYPE POSITION (function params, return
-// types, typed declarations) and the postfix `expr as Type` cast. Deciding
-// WHERE a type runs is this pass's job, not the grammar's: each run
-// collapses into ONE token carrying the normalized type string as its value
-// and the full annotation as its span, with its tokens recorded in the
-// payload map the parser reads (typeTape):
+// Rip types are erased annotations: a single-colon
+// annotation in a TYPE POSITION (function params, return types,
+// statement-level typed declarations) and the postfix `expr as Type`
+// cast. Deciding WHERE a type runs is this pass's job, not the
+// grammar's: it collapses each annotation's token run into ONE token
+// carrying the normalized type string as its value and the
+// annotation's full source extent as its span, and records the run's
+// tokens (typeTape) in the payload map the parser reads them from:
 //   TYPE — `: run` (span from the colon through the type's end)
 //   CAST — `as run` (span from `as` through the type's end)
 //   SATISFIES — `satisfies run` (the same span shape)
-// Runs before the implicit passes: a claimed colon can no longer open an
-// implicit object, and a claimed `as`/`satisfies` can no longer become an
-// implicit call's callee or argument. Colons NOT in a type position (object
-// pairs, ternary branches, pattern renames) are untouched.
+// Runs before implicitBlocks/implicitObjects/implicitCalls:
+// a claimed colon can no longer open an implicit object, and a
+// claimed `as`/`satisfies` can no longer become an implicit call's
+// callee/argument.
+// Colons NOT in a type position — object pairs, ternary branches,
+// pattern renames — are deliberately untouched.
+//
+// This is the pipeline's one COLLAPSE pass: it removes each claimed run from
+// the tape and mints a fresh token in its place (ids stay stable for every
+// surviving token; indices are never stored).
 
-// `expr as T` (CAST, an assertion) and `expr satisfies T` (SATISFIES, a
-// check that leaves the value's own type in place) collapse the same way
-// and stop at the same terminals. Either word stays an ordinary name
-// anywhere but this position (`satisfies = 2`, `{ as: 1 }`).
+// The postfix type operators, by their contextual word: `expr as T`
+// (CAST, an assertion) and `expr satisfies T` (SATISFIES, a check that
+// leaves the value's own type in place). Both collapse the same way
+// and stop at the same terminals; the grammar and the emitter tell
+// them apart by kind. Either word stays an ordinary name anywhere but
+// this position (`satisfies = 2`, `{ as: 1 }`).
 const POSTFIX_TYPE_KINDS = new Map([['as', 'CAST'], ['satisfies', 'SATISFIES']]);
 const isPostfixTypeWord = (t) => t?.kind === 'IDENTIFIER' && POSTFIX_TYPE_KINDS.has(t.value);
 
@@ -83,6 +104,8 @@ const opensMemberRow = (tokens, j) => {
   return isReadonlyWord(t) && t.newLine === true && (after?.kind === 'PROPERTY' || after?.kind === 'IDENTIFIER');
 };
 
+// Bracket kinds a type run balances (depth counting in collectTypeRun and
+// typedDeclEq).
 export const RUN_OPENERS = new Set(['(', 'CALL_START', 'PARAM_START', '[', 'INDEX_START', '{', 'PICK_START', 'OPTPICK_START']);
 export const RUN_CLOSERS = new Set([')', 'CALL_END', 'PARAM_END', ']', 'INDEX_END', '}', 'PICK_END']);
 
@@ -128,7 +151,10 @@ const ALIAS_STOPS = new Set([
 ]);
 
 // The TYPE-TOKEN VOCABULARY: everything a `type`/`interface` BODY may
-// contain (alias right-hand sides, block alias bodies, interface members).
+// contain (alias right-hand sides, block alias bodies, interface members):
+// names and qualified names, literal types, generics, unions/intersections,
+// function-type arrows, grouping parens, tuple/structural brackets and
+// braces, conditional-type tokens, `typeof`, and block layout.
 // `this` is a type atom like any name (TypeScript's polymorphic `this`:
 // `chain(): this`, `isFoo(): this is Foo`); where a position disallows it,
 // the checker says so. Code-shaped tokens (calls, `new`, `await`,
@@ -610,14 +636,17 @@ const isCompleteTypeExpr = (tokens, a, b) => {
 // caller must not claim. Depth counts every bracket kind plus generics
 // (`<`/`>`); `>>`/`>>>` close two/three generic levels.
 //
-// BALANCE: a `<` claimed as a generic opener must meet its `>` inside the
-// run. An unmatched `<` fails LOUDLY from its own position; otherwise the
-// run would swallow the rest of the expression (`x = a as T < b` would emit
-// `x = a;`, the comparison vanishing silently). Balance is checked here, not
-// in the type-body vocabulary floor (assertTypeVocabulary): junk TEXT inside
-// a claimed run stays opaque for the declaration artifact to diagnose, but
-// unbalance changes which TOKENS the run consumes (program structure), so it
-// must fail at claim time.
+// THE BALANCE DISCIPLINE: a `<` claimed as a generic opener
+// must meet its `>` inside the run. An unmatched `<` fails LOUDLY
+// from its own position — without the check the run would swallow
+// the rest of the expression into the type string (`x = a as T < b`
+// would emit `x = a;`, the comparison vanishing silently). Balance is checked HERE and not through
+// the type-body vocabulary floor (assertTypeVocabulary) because the two guards
+// answer different questions: junk TEXT inside a claimed run stays
+// opaque for the declaration artifact to diagnose (the `'T: U'`
+// annotation precedent), but unbalance changes which TOKENS the run
+// consumes — program structure, not type text — so it must fail at
+// claim time.
 const collectTypeRun = (tokens, j, opts, fail) => {
   const parts = [];
   const braceStack = []; // innermost open bracket kind: '{' '[' '(' '<'
@@ -793,6 +822,11 @@ const TAPE_TYPE_STARTERS = new Set([
 const TAPE_RENAMES = new Map([['INDEX_START', '['], ['INDEX_END', ']'], ['TERNARY', '?'], ['OPT_MARKER', '?'], ['ES6_OPTIONAL_CALL', '?']]);
 const isTapeLayout = (t) => t.kind === 'INDENT' || t.kind === 'OUTDENT';
 
+// The flat token records (kind, value, start, end) of tokens[from, to) that
+// a collapsed TYPE/CAST/SATISFIES token carries for the grammar's types
+// entry. Layout tokens drop; `>>`/`>>>` split into single `>`, bracket and
+// optional kinds rename to their plain spellings (TAPE_RENAMES), and an
+// optional marker before `:` joins it into OPTIONAL_COLON.
 export const typeTape = (tokens, from, to) => {
   const tape = [];
   const groups = []; // open bracket kinds, innermost last
@@ -996,17 +1030,22 @@ export const typeAliasEq = (tokens, eqIdx) => {
 //     `foo a<b,` + `c>`) match no head and keep the unfinished-line
 //     continuation.
 //
-//     Computed INCREMENTALLY: a logical line of chained trailing-angle
-//     physical lines asks once per line, and re-walking the accumulated line
-//     each time is O(n²) over the chain (legal comparison chains included).
-//     The memo processes every token ONCE, keyed by the running angle level
-//     relative to the line's last boundary: a head token records its
-//     decisive answer at its level (later events overwrite, matching
-//     backward-first-match order), transparent colons record nothing,
-//     boundaries reset. The query is one map lookup at the level the
-//     trailing close returns to. Bracket closers pop trailing TERMINATORs
-//     off the tape; the identity guard detects any such shift and rebuilds
-//     from the nearest boundary.
+//     Computed INCREMENTALLY: a
+//     logical line of chained trailing-angle physical lines asks this
+//     question once per line, and a backward walk would re-read
+//     the whole accumulated line each time — O(n²) over the chain
+//     (legal comparison chains included). The memo processes every
+//     token ONCE, keyed by the running angle level relative to the
+//     line's last boundary: a head token records its decisive answer
+//     at its level (later events overwrite — backward-first-match
+//     order), transparent colons record nothing, boundaries reset.
+//     The query is then one map lookup at the level the trailing
+//     close returns to — identical to the walk's depth-0 condition,
+//     since a backward walk from the tape end reaches depth 0 exactly
+//     at tokens whose running level equals the end's. Bracket closers
+//     pop trailing TERMINATORs off the tape; the identity guard
+//     detects any such shift and rebuilds from the nearest boundary
+//     (one bounded rescan, never a per-line re-walk).
 const angleWeight = (t) =>
   t.kind === 'COMPARE' && t.value === '<' ? 1 :
   t.kind === 'COMPARE' && t.value === '>' ? -1 :
@@ -1129,6 +1168,9 @@ const syncTypeGenericMemo = (tokens, memo) => {
   memo.ref = tokens[tokens.length - 1] ?? null;
 };
 
+// Does the trailing `>`/`>>`/`>>>` on the tape close a type generic (so the
+// line ends there) rather than compare? True inside a type body; elsewhere
+// answered from `memo`, the per-run incremental state tokenize() owns.
 export const closesTypeGeneric = (tokens, inTypeBody, memo) => {
   const last = tokens[tokens.length - 1];
   if (!last) return false;
@@ -1206,24 +1248,27 @@ const patternBindingTokens = (tokens, open, close, bind) => {
   }
 };
 
-// A bare typed forward declaration (`r: T` alone on its line) needs
-// POSITIVE evidence that the name is a runtime binding: the same identifier
-// is ASSIGNED later in the same block, as a plain target (`r = …`) or a
-// name a statement-level destructuring pattern binds, at any nesting depth
-// reachable without crossing a CLOSURE boundary. The boundary is
-// INDENT-based (an INDENT directly after `->`/`=>`): a MULTI-LINE arrow
-// body is a closure and its assignments never count, but a SINGLE-LINE
-// arrow body carries no INDENT at this stage (implicitBlocks runs later),
-// so `f = -> r = 5` assigns at the enclosing level and DOES count. Both
-// are pinned in test/types.test.js.
+// A bare typed forward declaration (`r: T` alone on its line)
+// needs POSITIVE
+// evidence that the name is a runtime binding: the same identifier is
+// ASSIGNED later in the same block — as a plain target (`r = …`) or as
+// a name a statement-level destructuring pattern binds (`[r, s] = …`,
+// `{ r, k: s } = …`) — at any nesting depth reachable
+// without crossing a CLOSURE boundary. The boundary is INDENT-based
+// (an INDENT directly after `->`/`=>`): a MULTI-LINE arrow body is a
+// closure and its assignments never count — but a SINGLE-LINE arrow
+// body carries no INDENT at this stage (implicitBlocks runs later),
+// so `f = -> r = 5` assigns at the enclosing statement level and DOES
+// count. Both spellings are pinned in test/types.test.js.
 //
-// Built as a LINEAR index over the tape on the first candidate (type-free
-// programs never pay): each block maps name → LAST `name =` index, and
-// every assignment registers in its own block and each enclosing block up
-// to the nearest closure boundary. A candidate is one lookup: evidence iff
-// the block's last assignment of the name sits at or after the scan start.
-// A per-candidate forward scan would make n far-assigned declarations
-// quadratic.
+// Built as a LINEAR index over the whole tape (one pass, on the first
+// candidate — type-free programs never pay): each block gets a map of
+// name → LAST `name =` index, and every assignment registers in its
+// own block and each enclosing block up to the nearest closure
+// boundary. A candidate is then one lookup: evidence iff the block's
+// last assignment of the name sits at or after the scan start. (A
+// per-candidate forward scan here would be O(block) each — n
+// far-assigned declarations make the pass quadratic.)
 const buildAssignIndex = (tokens) => {
   const blockMaps = [new Map()];
   const blockIdAt = new Array(tokens.length);
@@ -1490,7 +1535,9 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
   // OBJECT (the sibling guard).
   let prevSiblingKV = false, curLineKV = false;
 
-  // The bare-declaration claim's assigned-later evidence (buildAssignIndex).
+  // The bare-declaration claim's assigned-later evidence: the linear
+  // per-block index (buildAssignIndex), built once on the first
+  // candidate — every candidate afterwards is one map lookup.
   let assignIndex = null;
   const assignedLater = (start, name) => {
     // A line ending the tape (`a: 1;` as the last statement) has nothing
@@ -1501,10 +1548,11 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     return (m.get(name) ?? -1) >= start;
   };
 
-  // A RUN is the maximal sequence of adjacent statement-level `name:` lines
-  // starting at the first bare candidate; typed-declaration lines
-  // (typedDeclEq) end it without joining it. The run decides
-  // ALL-OR-NOTHING, since splitting would tear the object reading apart:
+  // The sibling-run claim: a RUN is the maximal sequence of
+  // adjacent statement-level `name:` lines starting at the first bare
+  // candidate; typed-declaration lines (typedDeclEq) end the run as
+  // separators without joining it. The run decides ALL-OR-NOTHING —
+  // splitting it would tear the object reading into fragments:
   //   - every member a bare complete-TYPE line whose name is ASSIGNED
   //     later in the block, and the run's last line NON-TAIL (a
   //     block's last expression stays an implicit-return object) →
@@ -1515,13 +1563,16 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
   //     reading is trustworthy there (the object reading is a
   //     discarded statement reading type names as values; the forward
   //     reading lacks its evidence);
-  //   - anything else (no type-shaped member, no assigned name, a tail run,
-  //     a non-bare or clause-guarded member) keeps the implicit-object
-  //     reading. Requiring an assigned name before rejecting is
+  //   - anything else (no type-shaped member, no assigned name, a
+  //     tail run, a non-bare or clause-guarded member) keeps the
+  //     implicit-object reading. Requiring an assigned name before
+  //     rejecting is
   //     load-bearing: call-argument object blocks sit at statement
-  //     boundaries with block-scoped evidence, so without the requirement
-  //     every type-shaped call-block object would reject.
-  // Decisions are memoized per colon (runClaims): each run walks once.
+  //     boundaries and their evidence is block-scoped, so they can
+  //     never bind a run name — without the requirement every
+  //     type-shaped call-block object would reject.
+  // Decisions are memoized per colon (runClaims), so each run walks
+  // once regardless of length.
   let runClaims = null;
   const decideBareRun = (firstColon) => {
     const members = [];
@@ -1723,9 +1774,12 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     const prev = out[out.length - 1] ?? null;
 
     // ── `type Name = …` / `interface Name` — whole-statement type
-    // declarations. The entire declaration collapses into ONE TYPE_DECL
-    // token whose value is the raw source text (opaque to the grammar;
-    // src/ts/dts.js structures it). An `export` prefix folds in.
+    // declarations. The entire declaration collapses into ONE
+    // TYPE_DECL token whose value is the raw source text (opaque to
+    // the grammar; declaration emission — src/ts/dts.js — structures
+    // it); the grammar reduces it to an erased statement node
+    // carrying the span. An `export` prefix folds in — the whole
+    // exported declaration erases.
     if (atStatementLevel() &&
         ((kd === 'IDENTIFIER' && tok.value === 'type') ||
          (kd === 'RESERVED' && tok.value === 'interface')) &&
@@ -1940,10 +1994,14 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         }
       }
 
-      // Set BEFORE any claim; a line that CLAIMS resets it, so claimed lines
-      // never count as object siblings and bare forwards interleave freely
-      // with annotated assignments. An OPT_MARKER between the name and its
-      // colon is TRANSPARENT to the typed claims (`@name?: string := v`).
+      // Track `name:`-shaped statement lines for the bare-declaration
+      // sibling logic below — set BEFORE any claim; a line that CLAIMS
+      // (typed declaration or bare forward) resets it, so claimed
+      // lines never count as object siblings and bare forwards
+      // interleave freely with annotated assignments. An
+      // OPT_MARKER between the name and its colon is TRANSPARENT to
+      // the typed claims (`@name?: string := v` — the declaration
+      // rows drop the real token as a side-band role).
       const marker = prev.kind === 'OPT_MARKER' ? 1 : 0;
       const nameTok = marker ? (out[out.length - 2] ?? null) : prev;
       const isAtName = (out[out.length - 2 - marker] ?? null)?.kind === '@';
@@ -2075,14 +2133,19 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     }
 
     // ── class-HEAD generic rejection ───────────────────────────────
-    // A `<` at the head's own bracket depth (`class Box<T>`, `extends
-    // Base<T>`, `class <T>`) parses as a COMPARISON and the chained-
-    // comparison lowering compiles the head to garbage
-    // (`(class Box {} < T) && (T > {…})`): a silent miscompile. Class
-    // generics are unsupported, so the `<` rejects loudly. No legal `<`
-    // lives at head depth: the head grammar is `class [Name] [extends
-    // Parent]`, and every token that can legally follow a class head ends
-    // the armed window first.
+    // A `<` at the head's own bracket depth — `class Box<T>`, the
+    // parent form `extends Base<T>`, the anonymous `class <T>` —
+    // parses as a COMPARISON, and the chained-comparison lowering
+    // makes the head compile to garbage
+    // (`(class Box {} < T) && (T > {…})`): a silent miscompile.
+    // Class generics are unsupported (types erase — a generic list
+    // has no runtime meaning), so the `<` rejects loudly from its
+    // own position. No legal `<` lives at head depth: the head
+    // grammar is `class [Name] [extends Parent]`, brackets carry
+    // their own depth, and every token that can legally follow a
+    // class head (statement layout, clause keywords, operators that
+    // take the class expression as an operand, string boundaries)
+    // ends the armed window first.
     if (RUN_OPENERS.has(kd)) classHeadRunDepth++;
     else if (RUN_CLOSERS.has(kd)) {
       classHeadRunDepth--;

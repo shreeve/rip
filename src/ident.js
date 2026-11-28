@@ -1,11 +1,15 @@
 // The identifier vocabulary — one definition, for the whole repository.
 //
 // What counts as an identifier character is a fact about Rip's surface
-// syntax that many modules need (emitter, type-text renderer, `rip check`,
-// the REPL, the sites monitor, the audit's masking). A leaf with no
-// imports, so none of them has to depend on the lexer to get a name test.
-// IDENT_START / IDENT_PART are exported for the scanner, which walks
-// characters rather than calling the helpers.
+// syntax, and six other modules need it: the emitter (scaffold names),
+// the type-text renderer, `rip check`, the REPL, the sites monitor, and
+// the audit's masking. Living here keeps each of them from importing a
+// 3,900-line lexer for thirty lines of regex.
+//
+// A leaf with no imports, so nothing that needs a name test has to
+// depend on the lexer to get one. IDENT_START / IDENT_PART are exported
+// for the scanner itself, which walks characters rather than calling
+// these helpers.
 
 // Identifier characters ([$\w\x7f-\uffff]):
 // Unicode BMP letters and astral surrogate pairs are identifier text.
@@ -32,7 +36,9 @@ export function isCustomElementName(value) {
 // Every identifier-shaped run in a text, for consumers that mint scaffold
 // names against everything a source spells. String.match with /g resets
 // lastIndex itself, so the shared regex stays stateless across calls;
-// IDENT_RE has no flags so `exec` carries no state either.
+// IDENT_RE (no flags) finds the first run with no `exec` state;
+// IDENT_SOURCE composes the run into larger patterns; identifierMatches
+// yields every run with its index.
 export const IDENT_SOURCE = `${IDENT_START.source}${IDENT_PART.source}*`;
 export const IDENT_RE = new RegExp(IDENT_SOURCE);
 const IDENT_RUN_RE = new RegExp(IDENT_SOURCE, 'g');

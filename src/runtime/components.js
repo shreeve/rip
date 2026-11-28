@@ -1,8 +1,51 @@
-// The component runtime: the class components compile onto, the
-// component stack, context, and the render-DSL helpers.
+// The component runtime — the class components compile onto,
+// the component stack, context, and the render-DSL helpers.
 //
-// The block-handle contract (what __reconcile drives and render-factory
-// emission produces):
+//   __Component               - the base class (props/mount/unmount;
+//                               an explicit `children:` prop rides the
+//                               constructor and a body projection lands
+//                               through _setChildren, built under the
+//                               instance; `__bind_x__` keys carry
+//                               shared containers for declared props,
+//                               and `static __extends` opens the rest
+//                               seam — undeclared props collect into the
+//                               reactive `rest` view and forward onto
+//                               the inherited element; `asChild: true`
+//                               there makes the projected element the
+//                               inherited element)
+//   __pushComponent(c)        - make c the current component; returns prev
+//   __popComponent(prev)      - restore the previous component
+//   setContext(key, value)    - provide a context value on the current
+//                               component (init-time only)
+//   getContext(Provider, key) - read a context value from the nearest
+//                               ancestor instance of Provider; a miss
+//                               REJECTS loudly (hasContext is the
+//                               optional-use probe)
+//   hasContext(Provider, key) - does such an ancestor answer the key?
+//   __gateBind(self, index)   - computed last-good app-data binding
+//                               (resolves the renderer's captured
+//                               source through __gateMetadata)
+//   __hmrRegistry             - id → { definition, instances }
+//   __hmrLookup(id)           - registry entry or undefined
+//   __hmrRegisterDefinition(c)- record/replace a component definition
+//   __hmrClassify(old, next)  - 'patch' | 'migrate' | 'remount'
+//   __hmrInitDiff(old, next)  - `:=` slots whose compiled initializer changed
+//   __hmrPreserveState(a, b)  - copy intersecting __hmrSig.state .value
+//                               (a slot whose initializer changed keeps
+//                               the new instance's value)
+//   __hmrPatch(inst, NewCtor) - prototype swap + _hmrRerender; changed
+//                               initializers re-run on the instance
+//   __hmrMigrateRemount(...)  - new instance + preserve (app remounts)
+//   __hmrSnapshotUi()         - focus/selection/scroll snapshot
+//   __hmrRestoreUi(snap)      - restore a snapshot
+//   __clsx(...args)           - flatten strings/arrays/objects to a
+//                               class string
+//   __lis(arr)                - longest increasing subsequence indices
+//   __reconcile(...)          - keyed-LIS list reconciliation over
+//                               block handles
+//
+// The block-handle contract (what __reconcile drives and the render layer's
+// render-factory emission produces):
 //   c()                    - create the block's nodes, detached
 //   m(parent, anchor)      - mount: insert the nodes before anchor
 //   p(ctx, item, i, ...outer) - patch the block for a new item/index
@@ -11,41 +54,65 @@
 //                            ancestor is coming down whole)
 //   _first                 - the block's FIRST node: the anchor
 //                            __reconcile inserts and moves against
+//                            (phase 3a's insertion point, phase 4's
+//                            LIS move walk)
 //   _s                     - the static flag: a block with no
 //                            item-dependent parts; __reconcile skips
 //                            p() on it entirely
+//   __transition(el, name, dir, done) - CSS enter/leave transition with
+//                               injected presets
+//   __handleComponentError(e, c) - walk the parent chain to the nearest
+//                               onError boundary; rethrow past the root
+//   __hostOf(inst, event)     - the inherited element a parent's
+//                               `@event:` listens on; a component with
+//                               no host REJECTS (a callback prop is
+//                               the channel)
+//   __mountChild(self, name, ...) / __setupChild(inst, node, name, block)
+//                             - a render site's child, create and setup
+//   __reportChildFailure(name, e) - the report for a child the construct
+//                               site contained (no boundary took its
+//                               error); prints and continues unless a
+//                               host swapped the reporter
 //
-// Host-facing exports a program never spells: __setChildFailureReporter
-// swaps the reporter for a child failure no boundary took (a reporter
-// that throws fails the enclosing mount, which is how a host that cannot
-// show a hole, a terminal, makes the failure loud), __detach and
-// __heldSlot.
-//
-// Context reads REJECT loudly on a miss (hasContext is the optional-use
-// probe); a parent's `@event:` on a component with no host REJECTS, since
-// a callback prop is the channel.
+// Host-facing (exported, never delivered — a program does not spell it):
+//   __setChildFailureReporter(fn) - swap that reporter; returns the
+//                               previous one. A reporter that throws
+//                               fails the enclosing mount, which is how
+//                               a host that cannot show a hole (a
+//                               terminal) makes the failure loud.
+//   __detach(node)            - remove a node from the DOM, tolerant of
+//                               fragments and detached nodes
+//   __heldSlot(children)      - the node a slot under a conditional
+//                               projects; a fragment detaches whole
 //
 // Ownership: every instance holds a NON-NESTED owner frame from the
 // reactive runtime's seam; __effect disposers created during _init /
 // _create / _setup / hooks land on it, and unmount disposes it.
-// Cross-component teardown is the _children unmount cascade, never frame
-// nesting (a child's lifetime is not its construction scope's).
-// Render-block factories hold NESTED frames, so block teardown rides the
-// component structurally on EVERY run: an effect restores its
-// creation-time owner around each run body, so blocks a reconcile builds
-// during a RE-run land on the owning frame with no explicit push.
+// Cross-component teardown is the _children unmount cascade, never
+// frame nesting (a child component's lifetime is not its construction
+// scope's). Render-block factories (render emission) hold NESTED
+// frames instead, so block teardown rides the component structurally
+// — on EVERY run: an effect restores its creation-time owner around
+// each run body, so blocks a reconcile builds during a RE-run land on
+// the owning frame with no explicit push at the factory site.
 //
-// The component stack is module state, so parent chains and context
-// walks span every consumer in the process. `document` is referenced
-// only inside methods: importing this module DOM-free is legal, and
-// mounting without a DOM throws JavaScript's own ReferenceError.
+// The component stack is module state: exactly one copy exists per
+// process per path, so parent chains and context walks span every
+// consumer in the process. `document` is referenced only inside
+// methods — importing this module DOM-free is legal; mounting without
+// a DOM throws JavaScript's own ReferenceError.
 //
-// Delivery: this file is BOTH the shared module toolchain paths import
-// and the body standalone output inlines once (fused into one IIFE with
-// the reactive runtime's body; the import line below strips as export
-// lines do). Two standalone copies would hold separate component stacks and
-// silently break context and error boundaries, so a second copy rejects
-// loudly.
+// Delivery: this file is BOTH the shared module toolchain paths
+// import and the body standalone output inlines once (IIFE-wrapped,
+// fused into one IIFE with the reactive runtime's body — the import
+// line below strips exactly as export lines do). It compiles
+// inject-free by construction.
+//
+// Process-wide sentinel: two standalone copies meeting in one process
+// would hold separate component stacks — a child constructed through
+// one copy could never see a parent pushed through the other, so
+// context and error boundaries would silently break. Loading a second
+// copy therefore rejects LOUDLY with instructions.
 
 import { __batch, __state, __computed, __effect, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked } from './reactive.js';
 
@@ -112,7 +179,8 @@ function __hmrUnregisterInstance(instance) {
   __hmrRegistry.get(__hmrIdOf(instance?.constructor))?.instances.delete(instance);
 }
 
-// Reads compiler-emitted __hmrSig arrays, never generated method tables.
+// Signature tiers from compiler-emitted __hmrSig arrays (never from
+// scanning generated method tables).
 function __hmrClassify(oldCtor, newCtor) {
   const a = oldCtor?.__hmrSig;
   const b = newCtor?.__hmrSig;
@@ -126,6 +194,7 @@ function __hmrClassify(oldCtor, newCtor) {
   return 'patch';
 }
 
+// Named-state migrate diff — kept / added / removed (orphaned) slots.
 function __hmrMigrateDiff(oldSig, newSig) {
   const prev = Array.isArray(oldSig?.state) ? oldSig.state : [];
   const next = Array.isArray(newSig?.state) ? newSig.state : [];
@@ -156,7 +225,8 @@ function __hmrEmit(type, detail = {}) {
   const event = { type, at: Date.now(), ...detail };
   __hmrEventLog.push(event);
   if (__hmrEventLog.length > __HMR_EVENT_CAP) __hmrEventLog.shift();
-  // No console traffic: suite runs and headless boots must stay quiet.
+  // Event log + rip:hmr CustomEvent are the seams. No console traffic —
+  // suite runs and headless boots must stay quiet; tooling reads __hmrEvents.
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
     try {
       window.dispatchEvent(new CustomEvent('rip:hmr', { detail: event }));
@@ -462,9 +532,11 @@ function __heldSlot(children) {
 }
 
 function __pushComponent(component) {
-  // Parent assignment happens ONCE, on the first push with a non-self
-  // predecessor: without the guard a re-push (mount, hooks, factory
-  // re-entry) with no enclosing component would overwrite the
+  // The component stack tracks the currently-active scope. Parent
+  // assignment happens ONCE — on the first push that has a non-self
+  // predecessor. Later pushes (mount, hooks, factory re-entry)
+  // preserve the existing chain: without the set-once guard, a
+  // re-push with no enclosing component would overwrite the
   // construction-time parent and silently break cross-layer context.
   const prev = __currentComponent;
   if (component && component._parent == null && prev && prev !== component) {
@@ -590,10 +662,12 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
   const hasKeyFn = keyFn != null;
   const newKeys = hasKeyFn ? items.map((item, i) => keyFn(item, i)) : items;
 
-  // Explicit keys are row identities: a shared one is a contradiction
-  // (which block is whose?) and the plain key map would silently overwrite,
-  // stranding a block in the DOM. Identity keying (keyFn null) is exempt:
-  // equal items ARE legal duplicate rows, handled by the phase-4 queues.
+  // Explicit keys are row identities: two rows sharing one is a
+  // contradiction the reconciler cannot honor (which block is whose?)
+  // — reject loudly rather than corrupt (the plain key map silently
+  // overwrites, stranding the overwritten block in the DOM). Identity keying (keyFn null) is
+  // exempt: equal items ARE legal duplicate rows, handled by the
+  // phase-4 index queues below.
   if (hasKeyFn) {
     const seen = new Set();
     for (const k of newKeys) {
@@ -650,9 +724,12 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
     }
     parent.insertBefore(frag, next);
   } else {
-    // Phase 4: general case — temp map + LIS. Each key holds an index
-    // QUEUE: identity keying admits duplicate keys, and a plain map would
-    // overwrite, stranding the overwritten block's node in the DOM.
+    // Phase 4: general case — temp map + LIS. Each key holds its
+    // index QUEUE: identity keying admits duplicate keys (equal items
+    // are distinct rows), and a plain map would overwrite — the
+    // overwritten block neither reused nor destroyed, a stale node
+    // stranded in the DOM. Queued, every old block is reused at most
+    // once and the leftovers destroy.
     const oldKeyIdx = new Map();
     for (let i = start; i <= oldEnd; i++) {
       const k = oldKeys[i];
@@ -901,13 +978,16 @@ function __handleComponentError(error, component) {
   throw error;
 }
 
-// The declared-props contract: a class states its prop names
-// (`static __props`); the constructor rejects any incoming key outside
-// that set. The declared list itself validates ONCE per class: an
+// The declared-props contract: a class states its
+// prop names (`static __props`, generated by the component
+// declaration's member model); the constructor validates every
+// incoming key against that set and rejects unknowns loudly. The
+// declared list itself validates ONCE per class: an
 // underscore-prefixed name would collide with instance internals
-// (_children, _parent, _frame, …) and a name the prototype chain already
-// answers (mount, unmount, _init, a user method) would shadow machinery;
-// both reject at first construction, naming the class and the name.
+// (_children, _parent, _frame, …) and a name the prototype chain
+// already answers (mount, unmount, _init, a user method) would
+// shadow machinery — both reject at first construction, naming the
+// class and the name.
 const __validatedProps = new WeakSet();
 function __checkDeclaredProps(ctor, instance) {
   if (__validatedProps.has(ctor)) return;
@@ -1111,10 +1191,12 @@ class __Component {
     // adopts it. Inside a projection that is the projection's owner,
     // not the receiver the parent chain runs through.
     this._owner = __currentComponent?._projectionOwner ?? __currentComponent ?? null;
-    // Validate BEFORE any injection: a declared prop named like an ambient
-    // (`router`, `params`, …) is supported shadowing, and checked after
-    // injection the verdict would depend on whether the first-constructed
-    // instance happened to carry the ambients.
+    // Validate BEFORE any injection: the ambient assignments below put
+    // `app`/`router`/`params`/`query` on the instance, and a declared
+    // prop of the same name is supported shadowing (the emitter and
+    // the type face both spell it) — checked after injection, the
+    // verdict depended on whether the first-constructed instance
+    // happened to carry the ambients.
     __checkDeclaredProps(this.constructor, this);
     const gates = this.constructor.__gates;
     const mount = __pendingGateConstruction;
@@ -1132,6 +1214,8 @@ class __Component {
     if (rendererAuthorized) {
       __gateMetadata.set(this, mount);
       if (mount.parent) this._parent = mount.parent;
+      // Inject before `_init`: gated/route members read `@stash`,
+      // `@router`, `@params`, and `@query` during construction.
       if (mount.stash != null) this.stash = mount.stash;
       if (mount.router != null) {
         this.router = mount.router;
@@ -1156,12 +1240,17 @@ class __Component {
     if ('children' in props) this.children = props.children;
     if (this.constructor.__hmrId) this._hmrPropKeys = __hmrPropKeys(props);
     if (this.constructor.__extends != null) {
-      // Set BEFORE _init so member initializers and effects can read it.
+      // The reactive rest view: reads (`@rest.disabled`) track through
+      // `this.rest.value`; `_setRestProp` mutates and touches. Set
+      // BEFORE _init so member initializers and effects can read it.
       this._rest = rest ?? {};
       this.rest = __state(__restView(this._rest));
       this._asChild = __asChildOf(this.constructor, this._rest);
     }
-    // NON-nested: cross-component teardown is the _children cascade.
+    // The instance's owner frame: NON-nested (cross-component
+    // teardown is the _children cascade, never frame nesting), alive
+    // from _init through unmount. Every __effect created inside
+    // _init / _create / _setup / hooks registers its disposer here.
     this._frame = __ownerFrame({ nested: false });
     const prevC = __pushComponent(this);
     const prevO = __pushOwner(this._frame);
@@ -1243,10 +1332,12 @@ class __Component {
     if (prev == null || this._root === prev || !above?._asChild || above._state !== 'mounted' || above._inheritedEl !== prev) return;
     above._setChildren(this._root);
   }
-  // The prop updater the parent's prop-updater effects call. A
-  // signal-shaped member takes the .value write; a non-reactive member
-  // is a declaration-level fact the parent's update can never reach, so
-  // it rejects loudly, naming the fix.
+  // The first-class prop updater: the child
+  // emission's prop-updater effects call this instead of guessing at
+  // member shapes. A signal-shaped member takes the .value write; a
+  // non-reactive member is a declaration-level fact the parent's
+  // update can never reach — loud, naming the fix. Rest routing under
+  // `extends` extends this seam.
   _updateProp(name, value) {
     if (this._state === 'failed' || this._state === 'unmounted') return;
     const declared = this.constructor.__props ?? [];
@@ -1287,11 +1378,12 @@ class __Component {
     if (value == null) delete this._rest[key];
     else this._rest[key] = value;
     this.rest.touch();
-    // The application runs under THIS instance's frame regardless of the
-    // call path: an UPDATE-path call arrives from the parent's updater
-    // effect with the PARENT's frame current, and a container writer
-    // registered there would outlive the child and accumulate one
-    // disposer per update on a long-lived parent.
+    // The application runs under THIS instance's frame regardless of
+    // the call path: an UPDATE-path call arrives from the parent's
+    // updater effect with the PARENT's frame current, and a container
+    // writer registered there would outlive the child and accumulate
+    // one disposer per update on a long-lived parent. The push makes writer ownership a fact of the
+    // instance, not of the caller.
     const tok = __pushOwner(this._frame);
     try {
       this._applyInheritedProp(this._inheritedInst ?? this._inheritedEl, key, value);
@@ -1332,20 +1424,29 @@ class __Component {
     if (this._state === 'failed' || this._state === 'unmounted') return;
     if (!host || key === 'key' || key === 'ref' || key === 'children' || key === 'asChild' || key.startsWith('__bind_')) return;
     if (this._inheritedOwn?.has(key)) return;
-    // Each key holds at most ONE live writer: the previous one is disposed
-    // FIRST and removed from the frame's list (a hot prop stays flat), or a
-    // later write to an old container would resurrect a deleted attribute.
+    // Each key holds at most ONE live writer: overwriting or deleting
+    // a rest key disposes the previous container writer FIRST — and
+    // removes its dead disposer from the instance frame's list, so a
+    // hot prop stays FLAT instead of growing one entry per update —
+    // so a replaced or removed key's old container can never re-apply
+    // (without the disposal, `_updateProp('disabled', null)` deletes
+    // the rest key and a later write to the old container resurrects
+    // the attribute).
     const prevWriter = this._restWriters?.[key];
     if (prevWriter) {
       prevWriter();
       if (this._frame) this._frame.remove(prevWriter);
       delete this._restWriters[key];
     }
-    // A shared CONTAINER in rest forwards its LIVE value through an effect
-    // owned by THIS instance's frame on every path (_create runs under the
-    // child protocol's push, _setRestProp pushes around this call), so the
-    // writer dies on the CHILD's unmount, never the caller's. Assigning the
-    // raw signal object would drop every later update.
+    // A shared CONTAINER in rest (a bare reactive member at the call
+    // site, the #135 sharing rule over an undeclared prop): apply its
+    // LIVE value through an effect owned by THIS instance's frame on
+    // every path — _create runs under the child protocol's push,
+    // _setRestProp pushes it around this call — so the writer dies on
+    // the CHILD's unmount, never the caller's; its disposer joins the
+    // per-key writer map above. Assigning the raw signal object to
+    // the DOM property would drop every later update — a reactive
+    // value forwards through an effect, never by reference.
     if (value != null && typeof value === 'object' && typeof value.read === 'function') {
       (this._restWriters ??= {})[key] = __effect(() => { this._applyPlainInheritedProp(host, key, value.value); });
       return;
@@ -1574,7 +1675,7 @@ class __Component {
   // body effects under the new owner before `_create`. Emitter-minted
   // `_hmrRefreshComputeds` / `_hmrBindEffects` (hmr builds only)
   // refresh derived closures and recreate body effects on the new
-  // owner frame; skipping it leaves stale math and dead effects.
+  // owner frame — the silent-wrong-math / dead-effect defect class.
   // False when the rebind failed and the instance was torn down.
   _hmrRebind() {
     this._hmrReset = [];
@@ -1768,9 +1869,11 @@ function __hostOf(inst, event) {
   );
 }
 
-// The owner-seam names re-export here: factory emission spells them in
-// generated component output, so they ride the COMPONENTS delivered-name
-// table and reactive-only programs' injected bytes stay untouched.
+// The owner-seam names re-export here (beside their reactive home):
+// the render layer's factory emission spells them in generated component output,
+// so they ride the COMPONENTS delivered-name table — the reactive
+// table (and every reactive-only program's injected bytes) stays
+// untouched.
 export {
   __Component, __pushComponent, __popComponent, setContext, getContext, hasContext,
   __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot,
