@@ -4,7 +4,7 @@ This document records a proposal to change how Solar writes the parser
 tables into `src/parser.js`, with everything needed to decide on it
 later: what the tables are, the proposed encodings, the measurements,
 the verification, the defects found, the costs, and the landing plan.
-It is a proposal, not a contract. Nothing here is implemented.
+It is a proposal, not a contract.
 
 Status: **declined (2026-10-08).** An interesting idea, and verified
 lossless, but passed on: the packed tables obscure much of the parser's
@@ -14,6 +14,12 @@ the bytes a browser actually downloads, shrinks by only 7.4 KB (4.0%).
 The minified-size saving (−30.7%) is real but buys only a few
 milliseconds on a first visit, and none on a repeat visit once the
 compiled-module cache and the engine's code cache are warm.
+
+Two encodings with no grammar assumptions are implemented: run-length
+parse-table values and positional semantic rows (`_generateTableCode`,
+`_generateSemanticsCode` in solar.rip). Both decode at load into the
+objects the JSON tables held, so `src/parser.js` still reads as before
+everywhere but those two lines.
 
 The evaluation below is kept so the question never reopens from scratch.
 Four adversarial reviews and three independent verdicts (2026-10-07,

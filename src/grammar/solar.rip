@@ -2068,7 +2068,7 @@ class Generator
     """{
       symbolIds: #{JSON.stringify @symbolIds},
       tokenNames: #{JSON.stringify(@tokenNames).replace /"([0-9]+)":/g, "$1:"},
-      semantics: #{JSON.stringify @semantics},
+      semantics: #{@_generateSemanticsCode()},
       accumulators: #{JSON.stringify @accumulators},
       leaves: #{JSON.stringify @leaves},
       parseTable: #{tableCode},
@@ -2083,9 +2083,13 @@ class Generator
     }"""
 
   _generateTableCode: (stateTable) ->
-    # Interleaved delta-encoded format for optimal Brotli compression (~30% smaller)
-    # Format per row: [count, Δkey₁, Δkey₂..., val₁, val₂...]
-    # Actions: positive=SHIFT/GOTO, negative=REDUCE, zero=ACCEPT
+    # Per row: [count, Δkey₁, Δkey₂..., values...]. Actions: positive =
+    # SHIFT/GOTO, negative = REDUCE, zero = ACCEPT. A run of equal values
+    # (a reduction over many lookaheads) is written [ESC, length, value];
+    # ESC is one past the last state id, so no action ever equals it.
+    # Integer keys enumerate ascending, so a decoded row equals the
+    # original's key order.
+    esc = stateTable.length
     data = []
 
     for state in stateTable
@@ -2105,11 +2109,42 @@ class Generator
       for [key] in entries
         data.push key - k
         k = key
-      for [, val] in entries
-        data.push val
+      i = 0
+      while i < entries.length
+        val = entries[i][1]
+        j = i + 1
+        j++ while j < entries.length and entries[j][1] is val
+        if j - i > 1 then data.push esc, j - i, val else data.push val
+        i = j
 
-    # Decoder reconstructs [{key: val}, ...] at runtime
-    "(()=>{let d=[#{data.join ','}],t=[],p=0,n,o,k,a;while(p<d.length){n=d[p++];o={};k=0;a=[];while(n--)k+=d[p++],a.push(k);for(k of a)o[k]=d[p++];t.push(o)}return t})()"
+    "(()=>{let d=[#{data.join ','}],t=[],p=0,n,o,k,a,i,c,v;while(p<d.length){n=d[p++];o={};k=0;a=[];while(n--)k+=d[p++],a.push(k);for(i=0;i<a.length;){v=d[p++];c=1;if(v===#{esc})c=d[p++],v=d[p++];while(c--)o[a[i++]]=v}t.push(o)}return t})()"
+
+  # The semantics table as positional rows, decoded at load into the
+  # objects JSON would have written, keys in the same order. A row is
+  # [kind, roles] or [kind, roles, nested]; a role is [name, grammarRef,
+  # childSlot, spread] or [name, childSlot, literal] (its grammarRef is
+  # null); a nested entry is [role, path, kind, roles, nested]. Rows are
+  # keyed by Δ rule id. The decoder knows only these shapes, so any other
+  # rejects here instead of decoding to a different object.
+  _generateSemanticsCode: ->
+    same = (o, keys) -> Object.keys(o).join(',') is keys
+    role = (r) ->
+      return [r.name, r.grammarRef, r.childSlot, (if r.spread then 1 else 0)] if same(r, 'name,grammarRef,childSlot,spread') and typeof r.grammarRef is 'number' and typeof r.spread is 'boolean'
+      return [r.name, r.childSlot, r.literal] if same(r, 'name,grammarRef,childSlot,literal') and r.grammarRef is null
+      throw Error.new "semantics: a role of shape #{JSON.stringify r} has no positional encoding"
+    nest = (n) ->
+      throw Error.new "semantics: a nested entry of shape #{JSON.stringify n} has no positional encoding" unless same(n, 'role,path,kind,roles,nested')
+      [n.role, n.path, n.kind, n.roles.map(role), n.nested.map(nest)]
+    {semantics} = this
+    data = []
+    prev = 0
+    for own id, sem of semantics
+      row = if same(sem, 'kind,roles') then [sem.kind, sem.roles.map(role)]
+      else if same(sem, 'kind,roles,nested') then [sem.kind, sem.roles.map(role), sem.nested.map(nest)]
+      else throw Error.new "semantics: rule #{id}'s row #{JSON.stringify sem} has no positional encoding"
+      data.push +id - prev, row
+      prev = +id
+    "(()=>{let R=r=>r.length>3?{name:r[0],grammarRef:r[1],childSlot:r[2],spread:!!r[3]}:{name:r[0],grammarRef:null,childSlot:r[1],literal:r[2]},N=n=>({role:n[0],path:n[1],kind:n[2],roles:n[3].map(R),nested:n[4].map(N)}),d=#{JSON.stringify data},t={},p=0,i=0,s;while(p<d.length){i+=d[p++];s=d[p++];t[i]=s.length>2?{kind:s[0],roles:s[1].map(R),nested:s[2].map(N)}:{kind:s[0],roles:s[1].map(R)}}return t})()"
 
   # ============================================================================
   # Runtime Parser
