@@ -2552,6 +2552,22 @@ describe('orm: the defect battery (#102–#105)', () => {
     });
   });
 
+  test("a mixin field's inline @primary rejects at expansion rather than dropping", async () => {
+    // The compiler refuses inline @primary on a :mixin field; a
+    // hand-built one used to vanish in expansion, leaving the model on
+    // a surrogate `id` with `code` an ordinary column.
+    await K4.scope(() => {
+      K4.__schema({ kind: 'mixin', name: 'Keyed', entries: [field('code', 'string', { primary: true })] });
+      const M = K4.__schema(model('Country', field('name'), dir('mixin', { target: 'Keyed' })));
+      expect(() => M._normalize()).toThrow(/code from mixin Keyed carries inline '@primary' — a mixin cannot declare the primary key/);
+    });
+    // The same field declared on the model names the key.
+    await K4.scope(() => {
+      const M = K4.__schema(model('Country', field('code', 'string', { primary: true }), field('name')));
+      expect(M._normalize().primaryKey).toBe('code');
+    });
+  });
+
   test('#105: acronym-style relation targets reject', async () => {
     const acro = model('Widget', field('name'), dir('belongsTo', { target: 'MDMUser', optional: false }));
     await loud4(acro, /not canonical PascalCase/);
