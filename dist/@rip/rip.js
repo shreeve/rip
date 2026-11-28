@@ -2790,18 +2790,10 @@ function fkName(model) {
   return snakeCase(model) + "_id";
 }
 function isCanonicalName(name) {
-  if (typeof name !== "string" || !/^[a-z][a-zA-Z0-9]*$/.test(name))
-    return false;
-  if (/[A-Z]{2,}/.test(name))
-    return false;
-  return true;
+  return typeof name === "string" && /^[a-z][a-zA-Z0-9]*$/.test(name) && !/[A-Z]{2,}/.test(name);
 }
 function isCanonicalTarget(target) {
-  if (typeof target !== "string" || !/^[A-Z][a-zA-Z0-9]*$/.test(target))
-    return false;
-  if (/[A-Z]{2,}/.test(target))
-    return false;
-  return true;
+  return typeof target === "string" && /^[A-Z][a-zA-Z0-9]*$/.test(target) && !/[A-Z]{2,}/.test(target);
 }
 function isColumnName(col) {
   return typeof col === "string" && /^[a-z_][a-z0-9_]*$/.test(col);
@@ -11075,11 +11067,11 @@ var RUNTIMES = [
       "__detachRef"
     ],
     module: "components.js",
-    requires: "reactive",
+    requires: ["reactive"],
     trigger: "component"
   }
 ];
-var runtimeRequires = (rt) => rt.requires == null ? [] : Array.isArray(rt.requires) ? rt.requires : [rt.requires];
+var runtimeRequires = (rt) => rt.requires ?? [];
 var locateRuntimes = (base) => RUNTIMES.map((rt) => ({ ...rt, url: new URL(rt.module, base) }));
 
 // src/emit/helpers.js
@@ -11213,6 +11205,9 @@ function isMatchArm(c) {
     return w.startsWith("/");
   return isNode(c) && (c[0] === "here-regex" || (c[0] === ".." || c[0] === "...") && c.length === 4);
 }
+var slicesRange = (node) => node[0] === "[]" && node.length === 4 && isRange(node[3]);
+var countsRange = (clause) => clause[1].over === "in" && isRange(clause[3]);
+var testedRanges = (node) => node[3].flatMap((when) => isNode(when) && when[0] === "when" ? when[2].filter(isRange) : []);
 function importBindings(x) {
   const out = [];
   for (const spec of [x[2], x[3]]) {
@@ -11285,47 +11280,55 @@ function statementOnly(stmt) {
     return word === "break" || word === "continue" || word === "debugger";
   return isNode(stmt) && (stmt[0] === "return" || stmt[0] === "throw" || stmt[0] === "def");
 }
+var placeKinds = new WeakMap;
 function inPlaceValue(x) {
+  if (!isNode(x))
+    return null;
+  let kind = placeKinds.get(x);
+  if (kind === undefined)
+    placeKinds.set(x, kind = placeKind(x));
+  return kind;
+}
+function placeKind(x) {
   if (isLoopNode(x) || isComprehensionNode(x))
     return "collect";
   if (isIf(x))
-    return ifIsSimple(x) && !layoutArm(x) ? null : "arms";
-  const arms = isNode(x) && (x[0] === "try" || x[0] === "switch" && x.length === 5);
-  return arms ? "arms" : null;
+    return ifIsSimple(x) && !hasLayoutArm(x) ? null : "arms";
+  return x[0] === "try" || x[0] === "switch" && x.length === 5 ? "arms" : null;
 }
-function layoutArm(node) {
-  const arms = [];
-  for (let cur = node;; ) {
-    arms.push(branchStmts(cur[3])[0]);
-    if (isNone(cur[4]))
-      break;
-    if (!isIf(cur[4])) {
-      arms.push(branchStmts(cur[4])[0]);
-      break;
-    }
-    cur = cur[4];
+function hasLayoutArm(node) {
+  let lays = false;
+  for (const branch of ifBranches(node)) {
+    const arm = branchStmts(branch)[0];
+    const kind = inPlaceValue(arm);
+    if (kind === "collect" && !collectsAtTail(arm))
+      return false;
+    lays ||= kind !== null;
   }
-  return arms.some(laysOutTail) && !arms.some((s) => inPlaceValue(s) === "collect" && !laysOutTail(s));
+  return lays;
 }
 function laysOutTail(x) {
   const kind = inPlaceValue(x);
-  return kind === "arms" || kind === "collect" && x[0] !== "while" && x[1].over !== "forever";
+  return kind === "arms" || kind === "collect" && collectsAtTail(x);
 }
-function ifIsSimple(node) {
-  const simple = (branch) => {
-    const stmts = branchStmts(branch);
-    return stmts.length === 1 && !statementOnly(stmts[0]);
-  };
+var collectsAtTail = (x) => x[0] !== "while" && x[1].over !== "forever";
+function ifBranches(node) {
+  const branches = [];
   for (let cur = node;; ) {
-    if (!simple(cur[3]))
-      return false;
+    branches.push(cur[3]);
     const rest = cur[4];
     if (isNone(rest))
-      return true;
+      return branches;
     if (!isIf(rest))
-      return simple(rest);
+      return [...branches, rest];
     cur = rest;
   }
+}
+function ifIsSimple(node) {
+  return ifBranches(node).every((branch) => {
+    const stmts = branchStmts(branch);
+    return stmts.length === 1 && !statementOnly(stmts[0]);
+  });
 }
 function templateClasses(sexpr) {
   const classes = [];
@@ -11359,6 +11362,13 @@ function isTagHead(head) {
 
 // src/emit/names.js
 var LITERAL_WORDS2 = new Set(["true", "false", "null", "undefined", "NaN", "Infinity"]);
+function mintName(base, used) {
+  let name = base;
+  while (used.has(name))
+    name = `${name}_`;
+  used.add(name);
+  return name;
+}
 var COMPONENT_HOOKS = new Set(["beforeMount", "mounted", "beforeUnmount", "unmounted", "onError", "load"]);
 var UNBOUND_IT = "emitter: bare `it` has no binding here — only a parameterless function value binds an implicit `it` (a def, a method, an effect, a computed, a render body and a function that takes parameters bind none); " + "name a parameter `it`, or read the value by its own name";
 var RENDER_LOCAL_HIDDEN = (name) => `emitter: render local '${name}' is not visible here — each dynamic block (a conditional branch, a loop body) is its own factory function, and render locals never cross that boundary; declare the local inside this block, or use a member`;
@@ -12246,16 +12256,11 @@ class Analysis {
     this.noteNode(x, hv, m);
     if (hv === "%%" || hv === "%%=" || isMembership(x) || isRange(x) && !this.held.has(x))
       this.trig.intrinsic = true;
-    if (hv === "[]" && isRange(x[3]))
+    if (slicesRange(x))
       this.held.add(x[3]);
-    if (hv === "switch" && !isNone(x[2])) {
-      for (const w of x[3])
-        if (isNode(w) && w[0] === "when") {
-          for (const t of w[2])
-            if (isRange(t))
-              this.held.add(t);
-        }
-    }
+    if (hv === "switch")
+      for (const range of testedRanges(x))
+        this.held.add(range);
     if (rs !== null && (hv === "++" || hv === "--") && x.length === 3) {
       const w = wordOf(x[2]);
       if (w !== undefined && !(rs.heads?.has(w) ?? false) && !(rs.fieldDepth > 0))
@@ -13076,7 +13081,7 @@ class Analysis {
       this.extra = { names: bound, next: extra };
     const outerSource = this.loopSource;
     this.loopSource = this.env;
-    if (over === "in" && isRange(x[3]))
+    if (countsRange(x))
       this.held.add(x[3]);
     this.visit(x[3], c, cs, rs);
     if (!isNone(x[4]))
@@ -13124,7 +13129,7 @@ class Analysis {
     const outerSource = this.loopSource;
     this.loopSource = this.env;
     const over = clause[1].over;
-    if (over === "in" && isRange(clause[3]))
+    if (countsRange(clause))
       this.held.add(clause[3]);
     this.visit(clause[3], cc, cs, rs);
     if (over === "in") {
@@ -16098,6 +16103,29 @@ var referencesNames = (sexpr, names, stores) => {
   };
   return walk(sexpr);
 };
+function collectLeafNames(x, set, mode = "skip-keys") {
+  const word = wordOf(x);
+  if (word !== undefined) {
+    if (isIdentifierName(word))
+      set.add(word);
+    return;
+  }
+  const start = childStart(x);
+  if (start < 0)
+    return;
+  if (mode !== "every-word" && isNode(x) && x.length === 4) {
+    const h = x[0];
+    if (h === ":" && wordOf(x[2]) !== undefined)
+      return collectLeafNames(x[3], set, mode);
+    if ((h === "." || h === "?.") && wordOf(x[3]) !== undefined)
+      return collectLeafNames(x[2], set, mode);
+    if (mode === "skip-keys-and-targets" && RENDER_BINDING_HEADS.has(h) && x[1].void !== true && wordOf(x[2]) !== undefined) {
+      return collectLeafNames(x[3], set, mode);
+    }
+  }
+  for (let i = start;i < x.length; i++)
+    collectLeafNames(x[i], set, mode);
+}
 
 // src/emit/functions.js
 function emitParam(cx, p) {
@@ -16221,10 +16249,12 @@ function emitFunc(cx, node) {
       mark(cx, node, "kind", () => cx.b.emit("=>"));
       cx.b.emit(" ");
       const gap = params.some((p) => isNode(p) && p[0] === "expansion");
-      const inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
-      if (inline && laysOutTail(stmts[0]))
+      let inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
+      if (inline && laysOutTail(stmts[0])) {
         rejectEscapes(cx, stmts[0]);
-      if (inline && !laysOutTail(stmts[0])) {
+        inline = false;
+      }
+      if (inline) {
         mark(cx, node, "body", () => {
           const wrap = needsGrouping(stmts[0], "operand") || isObjectShape(stmts[0]);
           if (wrap)
@@ -17194,8 +17224,7 @@ function binary(cx, node) {
   }
   const inner = spine[spine.length - 1];
   const l = inner[2];
-  const bareUnaryLeft = isNode(l) && (l[0] === "!" || l[0] === "typeof" || l[0] === "await" || isAwaitedCall(l));
-  if (inner[0] === "**" && bareUnaryLeft) {
+  if (inner[0] === "**" && jsTier(l) === "unary" && emitsBareUnary(l)) {
     cx.b.emit("(");
     operand(cx, inner, "left", l);
     cx.b.emit(")");
@@ -17826,7 +17855,7 @@ function callArg(cx, arg) {
 }
 function indexTail(cx, node, opt, isWrite) {
   const key = node[3];
-  if (!opt && isRange(key)) {
+  if (!opt && slicesRange(node)) {
     mark(cx, node, "key", () => slice(cx, key));
   } else if (negativeLiteralKey(key)) {
     if (isWrite) {
@@ -18051,25 +18080,21 @@ function returnifyIf(cx, node, ind, effect = false, into = null) {
   }
 }
 function rejectEscapes(cx, node) {
+  if (cx.valueChecked.has(node))
+    return;
   if (isIf(node) && ifIsSimple(node)) {
-    for (let cur = node;; ) {
-      rejectArm(cx, cur[3]);
-      if (isNone(cur[4]))
-        return;
-      if (!isIf(cur[4]))
-        return rejectArm(cx, cur[4]);
-      cur = cur[4];
+    for (const branch of ifBranches(node)) {
+      const arm = branchStmts(branch)[0];
+      if (inPlaceValue(arm) !== null)
+        rejectEscapes(cx, arm);
     }
+  } else {
+    if (isComprehensionNode(node))
+      checkChainedClauses(cx, node);
+    rejectYield(cx, node);
+    rejectCapturedCtrl(cx, node);
   }
-  if (isComprehensionNode(node))
-    checkChainedClauses(cx, node);
-  rejectYield(cx, node);
-  rejectCapturedCtrl(cx, node);
-}
-function rejectArm(cx, branch) {
-  const stmt = branchStmts(branch)[0];
-  if (inPlaceValue(stmt) !== null)
-    rejectEscapes(cx, stmt);
+  cx.valueChecked.add(node);
 }
 function rejectYield(cx, node) {
   if (containsYield(cx, node)) {
@@ -18524,7 +18549,7 @@ function checkLoopSource(cx, loop, names) {
     return;
   const [, { over, own }, vars, source] = loop;
   const namesOf = (v) => patternNames(cx, v);
-  const ranged = over === "in" && isRange(source);
+  const ranged = countsRange(loop);
   const step = over === "in" && !isNone(loop[4]) ? loop[4] : null;
   let header, body = [];
   if (over === "of") {
@@ -18789,10 +18814,10 @@ function asHeader(cx, node, clause) {
 function inHeader(cx, node, clause) {
   const [, , vars, iter] = clause;
   const step = isNone(clause[4]) ? null : clause[4];
-  if (isStruct(vars[0]) && (isRange(iter) || step !== null)) {
+  if (isStruct(vars[0]) && (countsRange(clause) || step !== null)) {
     throw positionedError(cx, node, "emitter: pattern loop variables with ranges or BY steps are not supported yet");
   }
-  if (isRange(iter)) {
+  if (countsRange(clause)) {
     rangedHeader(cx, node, (v) => markLoopVar(cx, node, v), vars, iter, step);
     return [];
   }
@@ -19531,8 +19556,248 @@ function caseBody(cx, block, ind, into = null, braced = false) {
   }, false);
 }
 
-// src/emit/render-dynamic.js
+// src/emit/render.js
+var isNothing = (word) => word === "null" || word === "undefined";
+var unquote = (word) => word.startsWith('"') && word.endsWith('"') ? word.slice(1, -1) : word;
+var bindTarget = (key) => key.startsWith("__bind_") && key.endsWith("__") ? key.slice(7, -2) : null;
+var reservedRenderName = (what, name) => `emitter: ${what} '${name}' — double-underscore names are the ` + "compiler/runtime namespace inside render (factory scaffolding and injected helpers live there)";
+var CHILDREN_SPELLINGS = {
+  prop: "an explicit `children:` prop",
+  body: "element body content",
+  slot: "a nested `slot`"
+};
+var pairClassKeys = (keys) => {
+  if (keys.has("class") || keys.has("className")) {
+    keys.add("class");
+    keys.add("className");
+  }
+};
+var LOOP_KEY_ELSEWHERE = "emitter: `key:` identifies loop rows — it is read only on the FIRST element of a `for` body inside " + "render; anywhere else it would leak into the DOM as an attribute";
 var LITERAL_START = /^["'\d]/;
+function renderBody(cx, renderStmt, ind, frame) {
+  const pad = "  ".repeat(ind + 1);
+  const ipad = pad + "  ";
+  const prev = cx.rstate;
+  const classRecord = {
+    kind: "class",
+    name: null,
+    parent: null,
+    self: null,
+    creates: [],
+    setups: [],
+    vars: null,
+    locals: new Set,
+    localDecls: new Map,
+    bindings: new Set,
+    refs: [],
+    loopStack: [],
+    stmts: [],
+    forceNonStatic: false,
+    root: null,
+    originNode: renderStmt,
+    renameHazardNames: new Set
+  };
+  cx.rstate = {
+    elCount: 0,
+    textCount: 0,
+    blockCount: 0,
+    svgDepth: 0,
+    fragChildren: new Map,
+    tags: new Map,
+    svgEls: new Set,
+    pendingClassArgs: null,
+    pendingClassEl: null,
+    pendingClassKeys: null,
+    pad: ipad,
+    frame,
+    node: renderStmt,
+    records: [],
+    sink: classRecord,
+    classRecord,
+    transitionSlot: null,
+    suppressedPairs: new Set,
+    slotSeen: false,
+    scopeDepth: cx.scopes.length
+  };
+  const body = renderStmt[2];
+  const stmts = isBlock(body) ? body.slice(2) : [body];
+  classRecord.stmts = stmts;
+  cx.rframes.push({ reactive: new Set, bound: classRecord.bindings });
+  let rootVar;
+  try {
+    rootVar = walkRenderRoot(cx, stmts);
+  } finally {
+    cx.rframes.pop();
+  }
+  closeRenderScope(cx, classRecord);
+  cx.b.emit(pad);
+  cx.face.tsPrivate(cx);
+  cx.b.emit(`_create() {
+`);
+  mark(cx, renderStmt, "$self", () => mark(cx, renderStmt, "body", () => {
+    withRecordContext(cx, classRecord, () => {
+      if (classRecord.locals.size > 0) {
+        cx.b.emit(`${ipad}let ${[...classRecord.locals].join(", ")};
+`);
+      }
+      replayCreates(cx, classRecord, ipad);
+    });
+    cx.b.emit(`${ipad}return ${rootVar};
+`);
+  }));
+  cx.b.emit(`${pad}}
+`);
+  if (classRecord.setups.length > 0) {
+    cx.b.emit(pad);
+    cx.face.tsPrivate(cx);
+    cx.b.emit(`_setup() {
+`);
+    withRecordContext(cx, classRecord, () => replaySetups(cx, classRecord, ipad));
+    cx.b.emit(`${pad}}
+`);
+  }
+  for (const rec of cx.rstate.records)
+    emitFactory(cx, rec, ind, renderStmt);
+  cx.rstate = prev;
+}
+function walkRenderRoot(cx, stmts) {
+  if (stmts.length === 0 || stmts.length === 1 && wordOf(stmts[0]) === "null") {
+    return "null";
+  }
+  const rootVar = walkChildStmts(cx, stmts);
+  if (cx.rstate.fragChildren.has(rootVar)) {
+    renderLine(cx, null, () => cx.b.emit(`this._nodes = [...${rootVar}.childNodes]`));
+  }
+  return rootVar;
+}
+function withRecordContext(cx, rec, fn) {
+  const prevSelf = cx.renderSelf;
+  const prevRecord = cx.renderRecord;
+  cx.renderSelf = rec.self;
+  cx.renderRecord = rec;
+  pushReplayFrame(cx, rec);
+  try {
+    fn();
+  } finally {
+    cx.rframes.pop();
+    cx.renderSelf = prevSelf;
+    cx.renderRecord = prevRecord;
+  }
+}
+function recordFrame(rec) {
+  return { reactive: new Set, bound: rec.bindings, loopVars: rec.bindings, loopBindings: loopBindingsOf(rec) };
+}
+function pushWalkFrame(cx, rec) {
+  cx.rframes.push({ ...recordFrame(rec), block: false });
+}
+function pushReplayFrame(cx, rec) {
+  cx.rframes.push({ ...recordFrame(rec), block: true });
+}
+function replayCreates(cx, rec, pad) {
+  const prevPad = cx.replayPad;
+  try {
+    for (const { node, fn, semi, indent = "" } of rec.creates) {
+      const linePad = pad + indent;
+      cx.replayPad = linePad;
+      cx.face.tsRenderDirectives(cx, node, linePad);
+      cx.b.emit(linePad);
+      mark(cx, node, "$self", fn);
+      cx.b.emit(semi ? `;
+` : `
+`);
+    }
+  } finally {
+    cx.replayPad = prevPad;
+  }
+}
+function replaySetups(cx, rec, pad) {
+  for (const s of rec.setups) {
+    if (s.kind === "effect") {
+      cx.face.tsRenderDirectives(cx, s.node, pad);
+      cx.b.emit(pad);
+      mark(cx, s.node, "$self", () => {
+        cx.b.emit(`${runtimeName(cx, "__effect")}(() => { `);
+        withNarrowedReads(cx, () => {
+          cx.face.tsNarrowGuard(cx);
+          s.fn();
+        });
+        cx.b.emit(" })");
+      });
+      cx.b.emit(`;
+`);
+    } else {
+      cx.face.tsRenderDirectives(cx, s.node, pad);
+      s.fn(pad);
+    }
+  }
+}
+function withNarrowedReads(cx, fn) {
+  const prev = cx._narrowedReads;
+  cx._narrowedReads = cx.face.tsNarrowedReadNames(cx);
+  try {
+    fn();
+  } finally {
+    cx._narrowedReads = prev;
+  }
+}
+function renderLine(cx, node, fn, semi = true) {
+  cx.rstate.sink.creates.push({ node, fn, semi });
+}
+function newRenderVar(cx, hint = "el") {
+  return recordVar(cx, `_${hint}${cx.rstate.elCount++}`);
+}
+function newRenderText(cx) {
+  return recordVar(cx, `_t${cx.rstate.textCount++}`);
+}
+function recordVar(cx, name) {
+  const rec = cx.rstate.sink;
+  if (rec.kind === "class")
+    return `this.${name}`;
+  rec.vars.add(name);
+  return name;
+}
+function renderPlaceholder(cx) {
+  const c = newRenderVar(cx, "empty");
+  renderLine(cx, null, () => cx.b.emit(`${c} = document.createComment('')`));
+  return c;
+}
+function newBlockName(cx) {
+  let name;
+  do {
+    name = `create_block_${cx.rstate.blockCount++}`;
+  } while (cx.rstate.frame.members.has(name) || cx.rstate.frame.members.has(`${name}_iter`));
+  return name;
+}
+function renderEffect(cx, node, fn, checkExpr) {
+  if (checkExpr !== undefined)
+    checkSetupLocalRefs(cx, checkExpr, node);
+  cx.rstate.sink.setups.push({ kind: "effect", node, fn });
+}
+function renderVarKind(cx, name, node) {
+  const R = cx.rstate;
+  if (!R)
+    return null;
+  if (R.sink.locals.has(name))
+    return "local";
+  const entry = loopEntryOf(cx, name);
+  if (entry !== null)
+    return entry.reactiveSource ? "loop-reactive" : "loop";
+  if (node !== undefined) {
+    for (let r = R.sink.parent;r; r = r.parent) {
+      if (r.locals.has(name))
+        throw positionedError(cx, node, RENDER_LOCAL_HIDDEN(name), cx.rstate.node);
+    }
+  }
+  return null;
+}
+function loopEntryOf(cx, name) {
+  const stack = cx.rstate.sink.loopStack;
+  for (let i = stack.length - 1;i >= 0; i--) {
+    if (stack[i].itemVar === name || stack[i].indexVar === name)
+      return stack[i];
+  }
+  return null;
+}
 function loopVarNames(cx) {
   const names = new Set;
   for (const v of cx.rstate.sink.loopStack) {
@@ -19549,20 +19814,38 @@ function noteRowClosure(cx, value) {
   if (names.size > 0 && referencesNames(value, names, cx.stores))
     sink.forceNonStatic = true;
 }
-function checkCrossScopeLocals(cx, expr, node) {
+function checkCrossScopeLocals(cx, value, node) {
   const R = cx.rstate;
   if (!R)
     return;
-  const loopVars = loopVarNames(cx);
-  const visible = (n) => R.sink.locals.has(n) || loopVars.has(n);
+  let loopVars = null;
   for (let r = R.sink.parent;r !== null; r = r.parent) {
     if (r.locals.size === 0)
       continue;
-    const hidden = new Set([...r.locals].filter((n) => !visible(n)));
-    if (hidden.size > 0 && referencesNames(expr, hidden, cx.stores)) {
+    loopVars ??= loopVarNames(cx);
+    const hidden = new Set([...r.locals].filter((n) => !R.sink.locals.has(n) && !loopVars.has(n)));
+    if (hidden.size > 0 && referencesNames(value, hidden, cx.stores)) {
       throw positionedError(cx, node, "emitter: this expression reads a render local of an ENCLOSING render scope — each dynamic block (a " + "conditional branch, a loop body) is its own factory function, and render locals never cross that boundary; " + "declare the local inside this block, or use a member", cx.rstate.node);
     }
   }
+}
+function checkSetupLocalRefs(cx, value, node) {
+  const rec = cx.rstate.sink;
+  if (rec.kind !== "class" || rec.locals.size === 0)
+    return;
+  if (referencesNames(value, rec.locals, cx.stores)) {
+    throw positionedError(cx, node ?? value, "emitter: a render local cannot appear in a LIVE binding or a dynamic block head at the render top level — " + "locals live in _create() and reactive machinery lives in _setup() (a compiled read here would be a " + "mount-time ReferenceError); bind the value to a member instead", isStruct(value) ? value : cx.rstate.node);
+  }
+}
+function checkBlockHead(cx, value, node) {
+  checkSetupLocalRefs(cx, value, node);
+  checkCrossScopeLocals(cx, value, node);
+}
+function isRenderBinding(stmt) {
+  if (!isNode(stmt) || !RENDER_BINDING_HEADS.has(stmt[0]) || stmt.length !== 4 || stmt[1].void === true)
+    return false;
+  const name = wordOf(stmt[2]);
+  return name !== undefined && isIdentifierName(name);
 }
 function renderBinding(cx, stmt) {
   const [op, , target, value] = stmt;
@@ -19572,9 +19855,9 @@ function renderBinding(cx, stmt) {
   if (control !== null)
     throw renderSyncError(cx, control);
   if (name.startsWith("__")) {
-    throw positionedError(cx, stmt, `emitter: render local '${name}' — double-underscore names are the compiler/runtime namespace inside render ` + "(factory scaffolding and injected helpers live there)");
+    throw positionedError(cx, stmt, reservedRenderName("render local", name));
   }
-  if (rec.loopStack.some((v) => v.itemVar === name || v.indexVar === name)) {
+  if (loopEntryOf(cx, name) !== null) {
     throw positionedError(cx, stmt, `emitter: '${name}' is a loop variable — a render local cannot re-declare or assign it; give the local another name`);
   }
   if (op === "=") {
@@ -19600,1285 +19883,12 @@ function closeRenderScope(cx, rec) {
   if (rec.localDecls.size === 0)
     return;
   const reads = new Set;
-  const walk = (x) => {
-    const word = wordOf(x);
-    if (word !== undefined) {
-      reads.add(word);
-      return;
-    }
-    const start = childStart(x);
-    if (start < 0)
-      return;
-    if (isNode(x)) {
-      if (RENDER_BINDING_HEADS.has(x[0]) && x.length === 4 && x[1].void !== true && wordOf(x[2]) !== undefined) {
-        walk(x[3]);
-        return;
-      }
-      if (x[0] === ":" && x.length === 4 && wordOf(x[2]) !== undefined) {
-        walk(x[3]);
-        return;
-      }
-      if ((x[0] === "." || x[0] === "?.") && x.length === 4 && wordOf(x[3]) !== undefined) {
-        walk(x[2]);
-        return;
-      }
-    }
-    for (let i = start;i < x.length; i++)
-      walk(x[i]);
-  };
-  for (const s of rec.stmts)
-    walk(s);
+  collectLeafNames(rec.stmts, reads, "skip-keys-and-targets");
   for (const [name, decl] of rec.localDecls) {
     if (!reads.has(name)) {
       throw positionedError(cx, decl, `emitter: render local '${name}' is never read — a dead local renders NOTHING (if this line meant an ` + `element with expression text, spell it \`${name}\` + indented \`= expr\`: inside render \`${name} = expr\` ` + "declares a local named the tag)", cx.rstate.node);
     }
   }
-}
-function blockNodes(cx, rec) {
-  return cx.rstate.fragChildren.get(rec.root) ?? [rec.root];
-}
-function collectLeafNames(x, set) {
-  const word = wordOf(x);
-  if (word !== undefined) {
-    if (isIdentifierName(word))
-      set.add(word);
-    return;
-  }
-  const start = childStart(x);
-  if (start < 0)
-    return;
-  if (isNode(x) && x[0] === ":" && x.length === 4 && wordOf(x[2]) !== undefined) {
-    collectLeafNames(x[3], set);
-    return;
-  }
-  if (isNode(x) && (x[0] === "." || x[0] === "?.") && x.length === 4 && wordOf(x[3]) !== undefined) {
-    collectLeafNames(x[2], set);
-    return;
-  }
-  for (let i = start;i < x.length; i++)
-    collectLeafNames(x[i], set);
-}
-function mintName(base, used) {
-  let name = base;
-  while (used.has(name))
-    name = `${name}_`;
-  used.add(name);
-  return name;
-}
-function eventParamName(handler) {
-  const used = new Set;
-  collectLeafNames(handler, used);
-  return mintName("e", used);
-}
-function threadProjectionHost(cx, held) {
-  if (held === null || held.startsWith("this."))
-    return;
-  for (let rec = cx.rstate.sink;rec && rec.hostParams !== undefined && !rec.vars.has(held); rec = rec.parent) {
-    if (rec.hostParams.includes(held))
-      continue;
-    rec.hostParams.push(held);
-    rec.paramNames.push(held);
-  }
-}
-function walkFactory(cx, part, kind, originNode, loopEntry = null) {
-  const R = cx.rstate;
-  const parent = R.sink;
-  const name = newBlockName(cx);
-  const ownVars = loopEntry !== null ? [loopEntry.itemVar, loopEntry.indexVar] : [];
-  const headerSet = new Set(ownVars);
-  const bodySpells = new Set;
-  collectLeafNames(part, bodySpells);
-  const renameHazardNames = new Set(parent.renameHazardNames ?? []);
-  const remap = (n) => {
-    if (!headerSet.has(n)) {
-      headerSet.add(n);
-      return n;
-    }
-    let cand = `${n}_`;
-    while (headerSet.has(cand) || bodySpells.has(cand))
-      cand += "_";
-    headerSet.add(cand);
-    renameHazardNames.add(n);
-    renameHazardNames.add(cand);
-    return cand;
-  };
-  const visibleOuter = parent.loopStack.map((v) => ({ ...v, itemVar: remap(v.itemVar), indexVar: remap(v.indexVar) }));
-  const outerVars = visibleOuter.flatMap((v) => [v.itemVar, v.indexVar]);
-  const loopStack = loopEntry !== null ? [...visibleOuter, loopEntry] : visibleOuter;
-  const rec = {
-    kind,
-    name,
-    parent,
-    self: "ctx",
-    paramNames: [...ownVars, ...outerVars],
-    hostParams: [],
-    frameVar: "__fr",
-    ownerVar: "__o",
-    creates: [],
-    setups: [],
-    vars: new Set,
-    locals: new Set,
-    localDecls: new Map,
-    bindings: new Set([...outerVars, ...ownVars]),
-    refs: [],
-    loopStack,
-    stmts: [],
-    forceNonStatic: false,
-    root: null,
-    isStatic: false,
-    originNode,
-    hasKids: false,
-    kidsVar: null,
-    renameHazardNames,
-    readVars: new Set,
-    narrowed: [...parent.narrowed ?? [], ...cx._narrowNext ?? []]
-  };
-  cx._narrowNext = null;
-  if (loopEntry !== null)
-    loopEntry.owner = rec;
-  R.records.push(rec);
-  const prevSlot = R.transitionSlot;
-  R.transitionSlot = kind === "branch" ? { record: rec, el: null } : null;
-  R.sink = rec;
-  cx.rframes.push({ reactive: new Set, bound: rec.bindings, loopVars: rec.bindings, loopBindings: loopBindingsOf(rec) });
-  try {
-    const stmts = isBlock(part) ? part.slice(2) : isList(part) ? part : [part];
-    rec.stmts = stmts;
-    rec.root = stmts.length === 0 ? null : walkChildStmts(cx, stmts);
-    if (rec.root === null) {
-      rec.root = newRenderVar(cx, "empty");
-      renderLine(cx, null, () => cx.b.emit(`${rec.root} = document.createComment('')`));
-    }
-  } finally {
-    cx.rframes.pop();
-    R.sink = parent;
-    R.transitionSlot = prevSlot;
-  }
-  closeRenderScope(cx, rec);
-  rec.isStatic = kind === "loop" && rec.setups.length === 0 && !rec.forceNonStatic;
-  const used = new Set([...rec.bindings, ...rec.locals, ...rec.vars]);
-  collectLeafNames(rec.stmts, used);
-  rec.self = mintName("ctx", used);
-  rec.frameVar = mintName("__fr", used);
-  rec.ownerVar = mintName("__o", used);
-  if (rec.hasKids)
-    rec.kidsVar = mintName("_factoryChildren", used);
-  return rec;
-}
-function narrowConjuncts(cx, cond) {
-  if (isNode(cond) && cond[0] === "&&" && cond.length === 4) {
-    return [...narrowConjuncts(cx, cond[2]), ...narrowConjuncts(cx, cond[3])];
-  }
-  const roots = [];
-  return collectClaimRoots(cx, cond, roots) ? [{ node: cond, roots }] : [];
-}
-function collectClaimRoots(cx, x, roots) {
-  if (isNode(x) && x[0] === "||" && x.length === 4) {
-    return collectClaimRoots(cx, x[2], roots) && collectClaimRoots(cx, x[3], roots);
-  }
-  if (isNode(x) && (x[0] === "==" || x[0] === "!=") && x.length === 4) {
-    if (isNarrowLiteral(x[3]))
-      return collectClaimRoots(cx, x[2], roots);
-    if (isNarrowLiteral(x[2]))
-      return collectClaimRoots(cx, x[3], roots);
-    return false;
-  }
-  const bare = wordOf(x) !== undefined;
-  if (!bare && !isDotChain(x))
-    return false;
-  let rootNode = x;
-  while (isStruct(rootNode))
-    rootNode = rootNode[2];
-  const root = wordOf(rootNode);
-  if (root === "this")
-    return !bare;
-  if (!isIdentifierName(root) || renderVarKind(cx, root) === "local")
-    return false;
-  const entry = loopEntryOf(cx, root);
-  if (entry === null && bareRewrite(cx, root) === null)
-    return false;
-  roots.push({ name: root, owner: entry === null ? null : entry.owner, which: entry === null ? null : entry.itemVar === root ? "item" : "index" });
-  return true;
-}
-function isNarrowLiteral(x) {
-  const word = wordOf(x);
-  if (word === undefined)
-    return isNode(x) && x[0] === "-" && x.length === 3 && /^\d/.test(wordOf(x[2]) ?? "");
-  return LITERAL_START.test(word) || word === "true" || word === "false" || word === "null" || word === "undefined";
-}
-function loopEntryOf(cx, name) {
-  const stack = cx.rstate?.sink.loopStack ?? [];
-  for (let i = stack.length - 1;i >= 0; i--) {
-    if (stack[i].itemVar === name || stack[i].indexVar === name)
-      return stack[i];
-  }
-  return null;
-}
-function isDotChain(n) {
-  if (!isNode(n) || n[0] !== "." || n.length !== 4)
-    return false;
-  const property = wordOf(n[3]);
-  if (property === undefined || property[0] === '"')
-    return false;
-  const o = wordOf(n[2]);
-  if (o !== undefined)
-    return o === "this" || isIdentifierName(o);
-  return isDotChain(n[2]);
-}
-function renderCond(cx, node, markNode = node) {
-  if (rowIdOf(cx, markNode) === null && cx._chainMarkNode)
-    markNode = cx._chainMarkNode;
-  const [, , cond, thenPart] = node;
-  const elsePart = isNone(node[4]) ? null : node[4];
-  checkSetupLocalRefs(cx, cond, markNode);
-  checkCrossScopeLocals(cx, cond, markNode);
-  const anchorVar = newRenderVar(cx, "anchor");
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('if')`));
-  cx._narrowNext = narrowConjuncts(cx, cond);
-  const thenRec = walkFactory(cx, thenPart, "branch", markNode);
-  const prevChain = cx._chainMarkNode;
-  if (isNode(elsePart) && elsePart[0] === "if" && rowIdOf(cx, elsePart) === null) {
-    cx._chainMarkNode = markNode;
-  }
-  const elseRec = elsePart !== null ? walkFactory(cx, elsePart, "branch", markNode) : null;
-  cx._chainMarkNode = prevChain;
-  const hasRef = thenRec.refs.length > 0 || elseRec !== null && elseRec.refs.length > 0;
-  const sink = cx.rstate.sink;
-  if (elseRec !== null) {
-    for (const [from, to] of [[thenRec, elseRec], [elseRec, thenRec]]) {
-      for (const held of from.hostParams) {
-        if (to.hostParams.includes(held))
-          continue;
-        to.hostParams.push(held);
-        to.paramNames.push(held);
-      }
-    }
-    elseRec.hostParams.sort((a, b) => thenRec.hostParams.indexOf(a) - thenRec.hostParams.indexOf(b));
-    elseRec.paramNames.splice(elseRec.paramNames.length - elseRec.hostParams.length, elseRec.hostParams.length, ...elseRec.hostParams);
-  }
-  const outer = [...sink.loopStack.flatMap((v) => [v.itemVar, v.indexVar]), ...thenRec.hostParams];
-  sink.setups.push({
-    kind: "raw",
-    node: markNode,
-    fn: (pad) => emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer)
-  });
-  return anchorVar;
-}
-function renderSwitch(cx, node) {
-  const [, , disc, whens, dflt] = node;
-  if (hasMatchArms(whens))
-    checkMatchSwitch(cx, node);
-  const either = (a, t) => a === null ? t : mkNode("||", a, t);
-  let chain = isNone(dflt) ? null : dflt;
-  for (let i = whens.length - 1;i >= 0; i--) {
-    const [, , tests, body] = whens[i];
-    const cond = isNone(disc) ? tests.reduce(either, null) : tests.map((t) => matchArmSexpr(disc, t)).reduce(either, null);
-    chain = mkNode("if", cond, body, chain ?? mkNode("none"));
-  }
-  if (chain === null || chain[0] !== "if") {
-    return chain === null ? renderPlaceholder(cx) : renderChildBlock(cx, chain);
-  }
-  return renderCond(cx, chain, node);
-}
-function renderLoop(cx, node) {
-  const [, , varNodes, iter, step, guard, body] = node;
-  if (!isNone(step)) {
-    throw positionedError(cx, node, "emitter: a `by` step has no render reading — the reconciler patches whole collections; step the collection itself: `items.filter((x, i) -> i % 2 == 0)`");
-  }
-  if (!isNone(guard)) {
-    throw positionedError(cx, node, "emitter: a `when` guard has no render reading — the reconciler patches whole collections; filter the collection itself: `for x in items.filter((x) -> cond)`");
-  }
-  const vars = varNodes.map(wordOf);
-  if (vars.length > 2 || vars.some((v) => v === undefined)) {
-    throw positionedError(cx, node, "emitter: a render loop takes plain item and index variables (`for item, i in items`) — destructuring loop " + "variables have no factory-parameter reading here; destructure inside the body");
-  }
-  if (vars.length === 2 && vars[0] === vars[1]) {
-    throw positionedError(cx, node, `emitter: a render loop cannot bind '${vars[0]}' as BOTH item and index — one name cannot hold two row facts; name them apart (\`for item, i in items\`)`);
-  }
-  for (const v of vars) {
-    if (v.startsWith("__")) {
-      throw positionedError(cx, node, `emitter: render loop variable '${v}' — double-underscore names are the compiler/runtime namespace inside ` + "render (factory scaffolding and injected helpers live there)");
-    }
-  }
-  checkSetupLocalRefs(cx, iter, node);
-  checkCrossScopeLocals(cx, iter, node);
-  const itemVar = vars[0];
-  let indexVar = vars[1] ?? null;
-  if (indexVar === null) {
-    const used = new Set(loopVarNames(cx));
-    used.add(itemVar);
-    collectRenderBodyBindings(body, used);
-    const spells = (x, name) => {
-      const word = wordOf(x);
-      if (word !== undefined)
-        return word === name;
-      const start = childStart(x);
-      if (start < 0)
-        return false;
-      for (let i = start;i < x.length; i++)
-        if (spells(x[i], name))
-          return true;
-      return false;
-    };
-    for (const candidate of ["i", "j", "k", "l", "m", "n"]) {
-      if (!used.has(candidate) && !spells(body, candidate)) {
-        indexVar = candidate;
-        break;
-      }
-    }
-    indexVar = indexVar ?? `__rip_idx${cx.rstate.sink.loopStack.length}`;
-  }
-  const anchorVar = newRenderVar(cx, "anchor");
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('for')`));
-  const reactiveSource = renderReactive(cx, iter);
-  const keyExpr = extractLoopKey(cx, body, node);
-  const keySpan = keyExpr !== null ? cx.rstate.keySpan ?? null : null;
-  if (keyExpr !== null) {
-    checkSetupLocalRefs(cx, keyExpr, node);
-    checkCrossScopeLocals(cx, keyExpr, node);
-  }
-  const rec = walkFactory(cx, body, "loop", node, { itemVar, indexVar, reactiveSource, iter, node });
-  if (keyExpr !== null) {
-    if (rec.locals.size > 0 && referencesNames(keyExpr, rec.locals, cx.stores)) {
-      throw positionedError(cx, node, "emitter: a `key:` expression must be evaluable in the loop HEADER scope — it reads a render local declared " + "inside the loop body, which lives in the row factory (derive the key from the item inline: `key: item.id`)");
-    }
-    if (!referencesNames(keyExpr, new Set([itemVar, indexVar]), cx.stores)) {
-      throw positionedError(cx, node, `emitter: a loop key must derive from the row — this \`key:\` expression never reads '${itemVar}'` + `${vars.length === 2 ? ` or '${indexVar}'` : ""} (a row-independent key cannot identify rows)`);
-    }
-  }
-  const hasRef = rec.refs.length > 0;
-  const sink = cx.rstate.sink;
-  const outer = [...sink.loopStack.flatMap((v) => [v.itemVar, v.indexVar]), ...rec.hostParams];
-  sink.setups.push({
-    kind: "raw",
-    node,
-    fn: (pad) => emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan)
-  });
-  return anchorVar;
-}
-function collectRenderBodyBindings(x, set) {
-  const start = childStart(x);
-  if (start < 0)
-    return;
-  if (isNode(x) && x[0] === "loop" && isList(x[2])) {
-    for (const v of x[2])
-      if (wordOf(v) !== undefined)
-        set.add(wordOf(v));
-  } else if (isNode(x) && x[0] === "=" && x.length === 4 && x[1].void !== true && wordOf(x[2]) !== undefined) {
-    set.add(wordOf(x[2]));
-  }
-  for (let i = start;i < x.length; i++)
-    collectRenderBodyBindings(x[i], set);
-}
-function extractLoopKey(cx, body, loopNode) {
-  const stmts = isBlock(body) ? body.slice(2) : [body];
-  const first = stmts.find((s) => !isRenderBinding(s));
-  if (!isStruct(first))
-    return null;
-  const scanObject = (obj) => {
-    for (let i = 2;i < obj.length; i++) {
-      const pair = obj[i];
-      if (isValuePair(pair) && wordOf(pair[2]) === "key") {
-        noteVocabulary(cx, "render-channel", "key", pair);
-        cx.rstate.keySpan = cx.face.tsWordSpanIn(cx, "key", pair);
-        cx.rstate.suppressedPairs.add(pair);
-        return pair[3];
-      }
-    }
-    return null;
-  };
-  for (const arg of first.slice(2)) {
-    if (isObjectShape(arg)) {
-      const found = scanObject(arg);
-      if (found !== null)
-        return found;
-    } else if (isChildren(arg) && isBlock(arg[2])) {
-      for (const child of arg[2].slice(2)) {
-        if (isObjectShape(child)) {
-          const found = scanObject(child);
-          if (found !== null)
-            return found;
-        }
-      }
-    }
-  }
-  return null;
-}
-function emitOuterLoopArgs(cx, outer) {
-  if (outer.length === 0)
-    return;
-  cx.b.emit(", ");
-  cx.b.echo(() => cx.b.emit(outer.join(", ")));
-}
-function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer) {
-  const self = cx.renderSelf ?? "this";
-  const p2 = pad + "  ";
-  const p3 = p2 + "  ";
-  const used = new Set([self, ...outer]);
-  collectLeafNames(node[2], used);
-  const anchor = mintName("anchor", used);
-  const cur = mintName("currentBlock", used);
-  const showing = mintName("showing", used);
-  const show = mintName("show", used);
-  const want = mintName("want", used);
-  const leaving = mintName("leaving", used);
-  const transition = runtimeName(cx, "__transition");
-  const armLines = (rec) => {
-    cx.b.emit(`${p3}  ${cur} = ${self}.${rec.name}(${self}`);
-    emitOuterLoopArgs(cx, outer);
-    cx.b.emit(`);
-`);
-    cx.b.emit(`${p3}  ${cur}.c();
-`);
-    cx.b.emit(`${p3}  if (${anchor}.parentNode) ${cur}.m(${anchor}.parentNode, ${anchor}.nextSibling);
-`);
-    cx.b.emit(`${p3}  ${cur}.p(${self}`);
-    emitOuterLoopArgs(cx, outer);
-    cx.b.emit(`);
-`);
-    cx.b.emit(`${p3}  if (${cur}._t) ${transition}(${cur}._first, ${cur}._t, 'enter', undefined);
-`);
-  };
-  const emitBody = () => {
-    cx.b.emit(`${pad}{
-`);
-    cx.b.emit(`${p2}const ${anchor} = ${anchorVar};
-`);
-    cx.b.emit(`${p2}let ${cur}`);
-    cx.face.tsScaffoldType(cx);
-    cx.b.emit(` = null;
-`);
-    cx.b.emit(`${p2}let ${showing}`);
-    cx.face.tsScaffoldType(cx);
-    cx.b.emit(` = null;
-`);
-    cx.b.emit(`${p2}${runtimeName(cx, "__effect")}(() => {
-`);
-    if (hasRef)
-      cx.b.emit(`${p3}${runtimeName(cx, "__batch")}(() => {
-`);
-    cx.face.tsNarrowGuard(cx, "line", p3);
-    cx.b.emit(`${p3}const ${show} = !!(`);
-    mark(cx, markNode, "$self", () => mark(cx, markNode, "condition", () => renderExpr(cx, node[2])));
-    cx.b.emit(`);
-`);
-    cx.b.emit(`${p3}const ${want} = ${show} ? 'then' : ${elseRec !== null ? "'else'" : "null"};
-`);
-    cx.b.emit(`${p3}if (${want} === ${showing}) return;
-`);
-    cx.b.emit(`${p3}if (${cur}) {
-`);
-    cx.b.emit(`${p3}  const ${leaving} = ${cur};
-`);
-    cx.b.emit(`${p3}  if (${leaving}._t) { ${leaving}.f(); ${transition}(${leaving}._first, ${leaving}._t, 'leave', () => ${leaving}.d(true)); }
-`);
-    cx.b.emit(`${p3}  else { ${leaving}.d(true); }
-`);
-    cx.b.emit(`${p3}  ${cur} = null;
-`);
-    cx.b.emit(`${p3}}
-`);
-    cx.b.emit(`${p3}${showing} = ${want};
-`);
-    cx.b.emit(`${p3}if (${want} === 'then') {
-`);
-    armLines(thenRec);
-    cx.b.emit(`${p3}}
-`);
-    if (elseRec !== null) {
-      cx.b.emit(`${p3}if (${want} === 'else') {
-`);
-      armLines(elseRec);
-      cx.b.emit(`${p3}}
-`);
-    }
-    if (hasRef)
-      cx.b.emit(`${p3}});
-`);
-    cx.b.emit(`${p2}});
-`);
-    cx.b.emit(`${p2}${runtimeName(cx, "__ownerFrame")}().add(() => { if (${cur}) { ${cur}.d(true); ${cur} = null; } });
-`);
-    cx.b.emit(`${pad}}
-`);
-  };
-  mark(cx, markNode, "$self", emitBody);
-}
-function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan = null) {
-  const self = cx.renderSelf ?? "this";
-  const p2 = pad + "  ";
-  const p3 = p2 + "  ";
-  const used = new Set([self, itemVar, indexVar, ...outer]);
-  collectLeafNames(iter, used);
-  if (keyExpr !== null)
-    collectLeafNames(keyExpr, used);
-  const state = mintName("__s", used);
-  const each = mintName("__b", used);
-  mark(cx, node, "$self", () => {
-    cx.b.emit(`${pad}{
-`);
-    cx.b.emit(`${p2}const ${state}`);
-    cx.face.tsScaffoldType(cx);
-    cx.b.emit(` = { blocks: [], keys: [] };
-`);
-    cx.b.emit(`${p2}${runtimeName(cx, "__effect")}(() => {
-`);
-    cx.b.emit(p3);
-    if (hasRef)
-      cx.b.emit(`${runtimeName(cx, "__batch")}(() => `);
-    const guarded = cx.face.tsNarrowGuard(cx, hasRef ? "expression" : "statement");
-    cx.b.emit(`${runtimeName(cx, "__reconcile")}(${anchorVar}, ${state}, `);
-    const prevNarrowed = cx._narrowedReads;
-    cx._narrowedReads = cx.face.tsNarrowedReadNames(cx);
-    try {
-      withExpression(cx, () => expr(cx, iter));
-    } finally {
-      cx._narrowedReads = prevNarrowed;
-    }
-    cx.b.emit(`, ${self}, ${self}.${rec.name}, `);
-    if (keyExpr !== null) {
-      const keyItemType = cx.face.tsLoopItemTypeText(cx, rec.loopStack.at(-1), self);
-      const headId = rowIdOf(cx, node);
-      const headVars = headId !== null ? cx.stores.role(headId, "vars") : null;
-      const decl = headVars?.sourceStart != null ? cx.face.tsLeafSpansIn(cx, node[2], itemVar)[0] ?? null : null;
-      cx.b.emit("(");
-      if (decl) {
-        const at = cx.b.offset;
-        cx.b.markSpan(headId, "identifier", decl[0], decl[1], () => cx.b.emit(itemVar));
-        cx.loopVars.push([at, cx.b.offset]);
-        cx.loopVarDecls.push({ span: [at, cx.b.offset], owner: rec, which: "item" });
-      } else
-        cx.b.emit(itemVar);
-      cx.face.tsEchoType(cx, keyItemType);
-      cx.b.emit(`, ${indexVar}`);
-      cx.face.tsScaffoldType(cx, "index");
-      cx.b.emit(") => ");
-      cx.rframes.push({
-        reactive: new Set,
-        bound: new Set([itemVar, indexVar]),
-        block: true,
-        loopVars: new Set([itemVar, indexVar]),
-        loopBindings: new Map([[itemVar, { owner: rec, which: "item" }], [indexVar, { owner: rec, which: "index" }]])
-      });
-      try {
-        withExpression(cx, () => {
-          const wrap = needsGrouping(keyExpr, "operand") || isObjectShape(keyExpr);
-          const gen = cx.face.tsServedValue(cx, "__key", () => {
-            if (wrap)
-              cx.b.emit("(");
-            expr(cx, keyExpr);
-            if (wrap)
-              cx.b.emit(")");
-          });
-          cx.face.tsNoteIntrinsic(cx, keySpan, "key", gen);
-        });
-      } finally {
-        cx.rframes.pop();
-      }
-    } else {
-      cx.b.emit("null");
-    }
-    emitOuterLoopArgs(cx, outer);
-    cx.b.emit(")");
-    if (hasRef)
-      cx.face.tsNarrowGuardClose(cx, guarded);
-    if (hasRef)
-      cx.b.emit(")");
-    cx.b.emit(`;
-`);
-    cx.b.emit(`${p2}});
-`);
-    cx.b.emit(`${p2}${runtimeName(cx, "__ownerFrame")}().add(() => { for (const ${each} of ${state}.blocks) { try { ${each}.d(true); } catch {} } ${state}.blocks = []; ${state}.keys = []; ${state}.items = []; });
-`);
-    cx.b.emit(`${pad}}
-`);
-  });
-}
-function emitFactory(cx, rec, ind, renderNode) {
-  const pad = "  ".repeat(ind + 1);
-  const p2 = pad + "  ";
-  const p3 = p2 + "  ";
-  const p4 = p3 + "  ";
-  const { self, frameVar, ownerVar } = rec;
-  const headerParams = [self, ...rec.paramNames];
-  const hasFrame = rec.setups.length > 0;
-  const used = new Set([...rec.bindings, ...rec.locals, ...rec.vars, self, frameVar, ownerVar]);
-  if (rec.kidsVar !== null)
-    used.add(rec.kidsVar);
-  collectLeafNames(rec.stmts, used);
-  const pParams = [self, ...rec.paramNames.map((n) => mintName(`__${n}`, used))];
-  const kidC = rec.kidsVar !== null ? mintName("__c", used) : null;
-  const kidE = rec.kidsVar !== null ? mintName("__e", used) : null;
-  const needsP = !rec.isStatic;
-  const types = cx.face.tsFactoryTypes(cx, rec, used);
-  const paramNodes = new Map;
-  rec.loopStack.forEach((entry) => {
-    if (entry.node !== undefined) {
-      paramNodes.set(entry.itemVar, entry.node);
-      paramNodes.set(entry.indexVar, entry.node);
-    }
-  });
-  const declSpans = new Map;
-  for (const entry of rec.loopStack) {
-    const id = entry.node ? rowIdOf(cx, entry.node) : null;
-    const r = id !== null ? cx.stores.role(id, "vars") : null;
-    if (r?.sourceStart == null)
-      continue;
-    for (const v of [entry.itemVar, entry.indexVar]) {
-      if (typeof v !== "string" || declSpans.has(v))
-        continue;
-      const hit = cx.face.tsLeafSpansIn(cx, entry.node[2], v)[0];
-      if (hit !== undefined)
-        declSpans.set(v, { id, start: hit[0], end: hit[1], owner: entry.owner, which: v === entry.itemVar ? "item" : "index" });
-    }
-  }
-  const emitTypedParams = (names, typeOf) => {
-    names.forEach((n, i) => {
-      if (i > 0)
-        cx.b.emit(", ");
-      const emitOne = () => {
-        const decl = declSpans.get(n);
-        if (decl) {
-          const at = cx.b.offset;
-          cx.b.markSpan(decl.id, "identifier", decl.start, decl.end, () => cx.b.emit(n));
-          if (isRenderLoopName(cx, n))
-            cx.loopVars.push([at, cx.b.offset]);
-          if (decl.owner !== undefined)
-            cx.loopVarDecls.push({ span: [at, cx.b.offset], owner: decl.owner, which: decl.which });
-        } else
-          emitWordAt(cx, n, null);
-        if (typeOf !== undefined)
-          cx.face.tsEchoType(cx, typeOf(n, i));
-      };
-      const owner = paramNodes.get(n);
-      if (owner !== undefined)
-        mark(cx, owner, "$self", emitOne);
-      else
-        emitOne();
-    });
-  };
-  if (rec.kind === "loop")
-    cx.face.tsIterThunk(cx, rec, types, pad);
-  mark(cx, renderNode, "$self", () => {
-    withRecordContext(cx, rec, () => {
-      cx.b.emit(`${pad}${rec.name}(`);
-      emitTypedParams(headerParams, types?.header);
-      cx.b.emit(`) {
-`);
-      if (needsP)
-        cx.face.tsFactoryAlias(cx, types, p2, self);
-      if (rec.vars.size > 0) {
-        cx.b.emit(`${p2}let `);
-        [...rec.vars].forEach((v, i) => {
-          if (i > 0)
-            cx.b.emit(", ");
-          cx.b.emit(v);
-          cx.face.tsScaffoldType(cx);
-        });
-        cx.b.emit(`;
-`);
-      }
-      if (rec.kidsVar !== null) {
-        cx.b.emit(`${p2}let ${rec.kidsVar}`);
-        cx.face.tsScaffoldType(cx, "list");
-        cx.b.emit(` = [];
-`);
-      }
-      if (hasFrame) {
-        cx.b.emit(`${p2}let ${frameVar}`);
-        cx.face.tsScaffoldType(cx);
-        cx.b.emit(`;
-`);
-      }
-      cx.b.emit(`${p2}return {
-`);
-      if (rec.isStatic)
-        cx.b.emit(`${p3}_s: true,
-`);
-      cx.b.emit(`${p3}c() {
-`);
-      cx.face.tsNarrowGuard(cx, "line", p4);
-      const prevReads = cx._narrowedReads;
-      cx._narrowedReads = cx.face.tsNarrowedReadNames(cx);
-      try {
-        replayCreates(cx, rec, p4);
-      } finally {
-        cx._narrowedReads = prevReads;
-      }
-      const nodes = blockNodes(cx, rec);
-      cx.b.emit(p4);
-      cx.face.tsCast(cx, () => cx.b.emit("this"));
-      cx.b.emit(`._first = ${nodes[0]};
-`);
-      cx.b.emit(`${p3}},
-`);
-      cx.b.emit(`${p3}m(target`);
-      cx.face.tsScaffoldType(cx);
-      cx.b.emit(", anchor");
-      cx.face.tsScaffoldType(cx);
-      cx.b.emit(`) {
-`);
-      for (const child of nodes)
-        cx.b.emit(`${p4}if (target) target.insertBefore(${child}, anchor);
-`);
-      for (const r of rec.refs) {
-        cx.b.emit(p4);
-        mark(cx, r.node, "$self", () => {
-          emitRefWrite(cx, self, r.leaf, r.name, r.elVar, r.typed, r.site);
-          cx.b.emit(";");
-        });
-        cx.b.emit(`
-`);
-      }
-      cx.b.emit(`${p3}},
-`);
-      cx.b.emit(`${p3}p(`);
-      if (needsP)
-        emitTypedParams(pParams, types?.rebind);
-      cx.b.emit(`) {
-`);
-      if (needsP && rec.paramNames.length > 0) {
-        cx.b.emit(p4);
-        cx.b.echo(() => cx.b.emit(rec.paramNames.map((n, i) => `${n} = ${pParams[i + 1]};`).join(" ")));
-        cx.b.emit(`
-`);
-      }
-      if (hasFrame) {
-        cx.b.emit(`${p4}if (${frameVar}) ${frameVar}.dispose();
-`);
-        cx.b.emit(`${p4}const ${ownerVar} = ${runtimeName(cx, "__pushOwner")}(${frameVar} = ${runtimeName(cx, "__ownerFrame")}());
-`);
-        cx.b.emit(`${p4}try {
-`);
-        replaySetups(cx, rec, p4 + "  ");
-        cx.b.emit(`${p4}} finally { ${runtimeName(cx, "__popOwner")}(${ownerVar}); }
-`);
-      }
-      cx.b.emit(`${p3}},
-`);
-      if (rec.kind === "branch") {
-        cx.b.emit(`${p3}f() {`);
-        if (hasFrame)
-          cx.b.emit(` if (${frameVar}) { ${frameVar}.dispose(); ${frameVar} = null; }`);
-        cx.b.emit(` },
-`);
-      }
-      cx.b.emit(`${p3}d(detaching`);
-      cx.face.tsScaffoldType(cx);
-      cx.b.emit(`) {
-`);
-      if (rec.kidsVar !== null) {
-        cx.b.emit(`${p4}for (const ${kidC} of ${rec.kidsVar}) { try { ${kidC}.unmount?.({removeDOM: detaching}); } catch (${kidE}) { console.error('[Rip] factory child unmount error:', ${kidE}); } }
-`);
-        cx.b.emit(`${p4}${rec.kidsVar} = [];
-`);
-      }
-      if (hasFrame)
-        cx.b.emit(`${p4}if (${frameVar}) { ${frameVar}.dispose(); ${frameVar} = null; }
-`);
-      if (rec.refs.length > 0) {
-        cx.b.emit(`${p4}if (detaching) ${runtimeName(cx, "__batch")}(() => {
-`);
-        for (const r of rec.refs) {
-          cx.b.emit(`${p4}  ${runtimeName(cx, "__detachRef")}(${self}.${r.name}, ${r.elVar});
-`);
-        }
-        cx.b.emit(`${p4}});
-`);
-      }
-      for (const child of nodes)
-        cx.b.emit(`${p4}if (detaching) ${runtimeName(cx, "__detach")}(${child});
-`);
-      cx.b.emit(`${p3}}
-`);
-      cx.b.emit(`${p2}};
-`);
-      cx.b.emit(`${pad}}
-`);
-    });
-  });
-}
-function renderTransition(cx, el, pair, value) {
-  const R = cx.rstate;
-  const slot = R.transitionSlot;
-  if (slot === null || slot.record !== R.sink || slot.el !== el) {
-    const where = R.sink.kind === "class" ? "a static element" : R.sink.kind === "loop" ? "a loop body — the reconciler has no enter/leave phase for rows" : "a nested position — the swap animates the branch's FIRST node, so a deeper directive would animate an " + "element it does not name";
-    throw positionedError(cx, pair, `emitter: a transition (\`~name\`) runs where a conditional branch enters or leaves, and this directive sits on ${where}; ` + "put it on the FIRST top-level element of an if/else branch", cx.rstate.node);
-  }
-  const word = wordOf(value);
-  if (word === undefined || !(word.startsWith('"') || word.startsWith("'"))) {
-    throw positionedError(cx, pair, "emitter: a transition takes a literal name (`~fade`) — computed transition names have no reading", cx.rstate.node);
-  }
-  const name = word.replace(/^["']|["']$/g, "");
-  renderLine(cx, pair, () => {
-    cx.face.tsCast(cx, () => cx.b.emit("this"));
-    cx.b.emit(`._t = "${name}"`);
-  });
-}
-function renderRef(cx, el, pair, value, site) {
-  const word = wordOf(value);
-  const refName = word !== undefined && isIdentifierName(word) ? word : null;
-  if (refName === null) {
-    throw positionedError(cx, pair, "emitter: ref: expects a state cell — declare `el := null` then write `ref: el`", cx.rstate.node);
-  }
-  const kind = cx.rstate.frame.members.get(refName);
-  if (kind !== "state" && kind !== "prop") {
-    throw positionedError(cx, pair, kind !== undefined ? `emitter: ref: target '${refName}' is not a writable state cell — declare it with ':=' (computed '~=' and ` + "readonly '=!' members can't hold a ref)" : `emitter: ref: target '${refName}' must be a state cell declared with ':=' (e.g. \`${refName} := null\`)`, cx.rstate.node);
-  }
-  const typed = cx.face.tsRefTarget(cx, el, pair, refName);
-  if (cx.rstate.sink.kind === "class") {
-    renderLine(cx, pair, () => emitRefWrite(cx, "this", value, refName, el, typed, site));
-    renderLine(cx, pair, () => {
-      cx.b.emit(`(this._refCleanups ??= []).push(() => ${runtimeName(cx, "__detachRef")}(this.`);
-      emitLeaf(cx, value, refName);
-      cx.b.emit(`, ${el}))`);
-    });
-  } else {
-    cx.rstate.sink.refs.push({ name: refName, leaf: value, elVar: el, node: pair, typed, site });
-  }
-}
-function emitRefWrite(cx, self, leaf, name, elVar, typed, site) {
-  cx.face.tsRefWrite(cx, typed, site, elVar, () => {
-    cx.b.emit(`${self}.`);
-    cx.face.tsNoteValueRead(cx, emitLeaf(cx, leaf, name));
-  });
-}
-function renderBind(cx, el, pair, prop, value, objExpr, site) {
-  checkBindTarget(cx, pair, value);
-  noteRowClosure(cx, value);
-  let inputType = null;
-  for (const p of objExpr.slice(2)) {
-    const key = p.length === 4 ? wordOf(p[2]) : undefined;
-    if ((key === "type" || key === '"type"') && wordOf(p[3]) !== undefined) {
-      inputType = wordOf(p[3]).replace(/^["']|["']$/g, "");
-    }
-  }
-  let event, accessor;
-  if (prop === "checked") {
-    event = "change";
-    accessor = "target.checked";
-  } else {
-    event = "input";
-    accessor = inputType === "number" || inputType === "range" ? "target.valueAsNumber" : "target.value";
-  }
-  renderEffect(cx, pair, () => {
-    cx.b.emit(`${el}.`);
-    const span = emitLeafAs(cx, pair[2], prop);
-    cx.b.emit(" = ");
-    const gen = cx.face.tsServedValue(cx, "__bind", () => withExpression(cx, () => expr(cx, value)));
-    cx.face.tsNoteIntrinsic(cx, span, "bind", gen, prop);
-    if (prop === "value")
-      cx.b.emit(" ?? ''");
-    cx.b.emit(";");
-  }, value);
-  const touch = bindRootTouch(cx, value);
-  const ev = eventParamName(value);
-  renderLine(cx, pair, () => {
-    cx.b.emit(`${el}.addEventListener('${event}', (${ev}`);
-    cx.face.tsEventParam(cx, el, event);
-    cx.b.emit(") => { ");
-    const targetStart = cx.b.offset;
-    withExpression(cx, () => expr(cx, value));
-    site([targetStart, cx.b.offset]);
-    cx.b.emit(` = ${ev}.${accessor};`);
-    if (touch !== null) {
-      cx.b.emit(" ");
-      touch();
-      cx.b.emit(".touch?.();");
-    }
-    cx.b.emit(" })");
-  });
-}
-function checkBindTarget(cx, pair, value) {
-  const reject = (msg) => {
-    throw positionedError(cx, pair, msg, cx.rstate.node);
-  };
-  const word = wordOf(value);
-  if (word !== undefined) {
-    if (!isIdentifierName(word)) {
-      reject("emitter: a two-way binding (`<=>`) needs an assignable target — a literal cannot receive the input");
-    }
-    const kind = renderVarKind(cx, word, pair);
-    if (kind !== null) {
-      reject(`emitter: a two-way binding cannot target a ${kind === "local" ? "render local" : "loop variable"} — ` + "the write would land on a factory parameter and reach nothing; bind a state member or a chain into row data");
-    }
-    const r = resolveBareRead(cx, word);
-    if (r === "member-reactive" && cx.rstate.frame.members.get(word) === "computed") {
-      reject(`emitter: '<=>' targets '${word}', a computed ('~=') member — a derived value has no writable ` + "container (its .value is get-only); bind the state it derives from");
-    }
-    if (r === "reactive" || r === "member-reactive")
-      return;
-    if (r === "member") {
-      reject(`emitter: '<=>' targets '${word}', a plain (\`=\`) member — writes would never notify and the display ` + "would never update; declare it with ':='");
-    }
-    reject(`emitter: '<=>' targets '${word}', which is not declared — declare a state member (\`${word} := ""\`) to bind it`);
-  }
-  const field = thisField(value);
-  if (field !== null) {
-    if (memberIsReactive(cx, field) && cx.rstate.frame.members.get(field) === "computed") {
-      reject(`emitter: '<=>' targets '@${field}', a computed ('~=') member — a derived value has no writable ` + "container; bind the state it derives from");
-    }
-    if (memberIsReactive(cx, field))
-      return;
-    if (cx.rstate.frame.members.has(field)) {
-      reject(`emitter: '<=>' targets '@${field}', a non-reactive member — writes would never notify; declare it with ':='`);
-    }
-    reject(`emitter: '<=>' targets '@${field}', which is not a declared member`);
-  }
-  if (optionalGuard(value) !== null) {
-    reject("emitter: a two-way binding target cannot carry optional links — the write form would be invalid JS");
-  }
-  if (isNode(value) && (value[0] === "." || value[0] === "[]") && value.length === 4)
-    return;
-  reject("emitter: a two-way binding (`<=>`) needs an assignable target — a state member or a member/index chain");
-}
-function bindRootTouch(cx, value) {
-  if (wordOf(value) !== undefined)
-    return null;
-  if (isNode(value) && value[0] === "." && value.length === 4 && wordOf(value[2]) === "this")
-    return null;
-  let n = value;
-  while (isNode(n) && (n[0] === "." || n[0] === "[]") && n.length === 4) {
-    const name = thisField(n);
-    if (name !== null) {
-      if (memberIsReactive(cx, name))
-        return () => cx.b.emit(`${cx.renderSelf ?? "this"}.${name}`);
-      return null;
-    }
-    n = n[2];
-  }
-  const name = wordOf(n);
-  if (name !== undefined) {
-    if (renderVarKind(cx, name) !== null)
-      return null;
-    const r = resolveBareRead(cx, name);
-    if (r === "member-reactive")
-      return () => cx.b.emit(`${cx.renderSelf ?? "this"}.${name}`);
-    if (r === "reactive")
-      return () => cx.b.emit(name);
-  }
-  return null;
-}
-function checkUserSpelledBind(cx, pair) {
-  const id = rowIdOf(cx, pair);
-  const row = id !== null ? cx.stores.role(id, "key") : null;
-  if (!row || row.sourceStart == null || cx.b.source === null)
-    return;
-  if (cx.b.source.slice(row.sourceStart, row.sourceEnd).startsWith("__bind_")) {
-    throw positionedError(cx, pair, "emitter: '__bind_…__:' is the compiler's two-way-binding channel — spell the binding `name <=> container` " + "(`__`-prefixed names are the compiler/runtime namespace)", cx.rstate.node);
-  }
-}
-
-// src/emit/render.js
-var isNothing = (word) => word === "null" || word === "undefined";
-var unquoteKey = (key) => key.startsWith('"') && key.endsWith('"') ? key.slice(1, -1) : key;
-var bindTarget = (key) => key.startsWith("__bind_") && key.endsWith("__") ? key.slice(7, -2) : null;
-var CHILDREN_SPELLINGS = {
-  prop: "an explicit `children:` prop",
-  body: "element body content",
-  slot: "a nested `slot`"
-};
-var pairClassKeys = (keys) => {
-  if (keys.has("class") || keys.has("className")) {
-    keys.add("class");
-    keys.add("className");
-  }
-};
-function renderBody(cx, renderNode, ind, frame) {
-  const pad = "  ".repeat(ind + 1);
-  const ipad = pad + "  ";
-  const prev = cx.rstate;
-  const classRecord = {
-    kind: "class",
-    name: null,
-    parent: null,
-    self: null,
-    creates: [],
-    setups: [],
-    vars: null,
-    locals: new Set,
-    localDecls: new Map,
-    bindings: new Set,
-    refs: [],
-    loopStack: [],
-    stmts: [],
-    forceNonStatic: false,
-    root: null,
-    originNode: renderNode,
-    renameHazardNames: new Set
-  };
-  cx.rstate = {
-    elCount: 0,
-    textCount: 0,
-    blockCount: 0,
-    svgDepth: 0,
-    fragChildren: new Map,
-    tags: new Map,
-    svgEls: new Set,
-    pendingClassArgs: null,
-    pendingClassEl: null,
-    pendingClassKeys: null,
-    pad: ipad,
-    frame,
-    node: renderNode,
-    records: [],
-    sink: classRecord,
-    classRecord,
-    transitionSlot: null,
-    suppressedPairs: new Set,
-    slotSeen: false,
-    scopeDepth: cx.scopes.length
-  };
-  const body = renderNode[2];
-  const stmts = isBlock(body) ? body.slice(2) : [body];
-  classRecord.stmts = stmts;
-  cx.rframes.push({ reactive: new Set, bound: classRecord.bindings });
-  let rootVar;
-  try {
-    rootVar = walkRenderRoot(cx, stmts, classRecord);
-  } finally {
-    cx.rframes.pop();
-  }
-  closeRenderScope(cx, classRecord);
-  cx.b.emit(pad);
-  cx.face.tsPrivate(cx);
-  cx.b.emit(`_create() {
-`);
-  mark(cx, renderNode, "$self", () => mark(cx, renderNode, "body", () => {
-    withRecordContext(cx, classRecord, () => {
-      if (classRecord.locals.size > 0) {
-        cx.b.emit(`${ipad}let ${[...classRecord.locals].join(", ")};
-`);
-      }
-      replayCreates(cx, classRecord, ipad);
-    });
-    cx.b.emit(`${ipad}return ${rootVar};
-`);
-  }));
-  cx.b.emit(`${pad}}
-`);
-  if (classRecord.setups.length > 0) {
-    cx.b.emit(pad);
-    cx.face.tsPrivate(cx);
-    cx.b.emit(`_setup() {
-`);
-    withRecordContext(cx, classRecord, () => replaySetups(cx, classRecord, ipad));
-    cx.b.emit(`${pad}}
-`);
-  }
-  for (const rec of cx.rstate.records)
-    emitFactory(cx, rec, ind, renderNode);
-  cx.rstate = prev;
-}
-function walkRenderRoot(cx, stmts, record) {
-  if (stmts.length === 0 || stmts.length === 1 && wordOf(stmts[0]) === "null") {
-    return "null";
-  }
-  const rootVar = walkChildStmts(cx, stmts);
-  if (record.kind === "class" && cx.rstate.fragChildren.has(rootVar)) {
-    renderLine(cx, null, () => cx.b.emit(`this._nodes = [...${rootVar}.childNodes]`));
-  }
-  return rootVar;
-}
-function walkChildStmts(cx, stmts) {
-  const R = cx.rstate;
-  const closeSlot = () => {
-    if (R.transitionSlot !== null && R.transitionSlot.record === R.sink)
-      R.transitionSlot = null;
-  };
-  const renderables = stmts.reduce((n, s) => n + (isRenderBinding(s) || isNothing(wordOf(s)) ? 0 : 1), 0);
-  if (renderables === 0) {
-    for (const stmt of stmts)
-      renderNode(cx, stmt);
-    return renderPlaceholder(cx);
-  }
-  if (renderables === 1) {
-    let only = null;
-    for (const stmt of stmts) {
-      const v = renderNode(cx, stmt);
-      if (v != null) {
-        only = v;
-        closeSlot();
-      }
-    }
-    return only;
-  }
-  const frag = newRenderVar(cx, "frag");
-  renderLine(cx, null, () => cx.b.emit(`${frag} = document.createDocumentFragment()`));
-  const children = [];
-  for (const stmt of stmts) {
-    const childVar = renderNode(cx, stmt);
-    if (childVar == null)
-      continue;
-    closeSlot();
-    renderLine(cx, null, () => cx.b.emit(`${frag}.appendChild(${childVar})`));
-    children.push(childVar);
-  }
-  cx.rstate.fragChildren.set(frag, children);
-  return frag;
-}
-function withRecordContext(cx, rec, fn) {
-  const prevSelf = cx.renderSelf;
-  const prevRecord = cx.renderRecord;
-  cx.renderSelf = rec.self;
-  cx.renderRecord = rec;
-  cx.rframes.push({ reactive: new Set, bound: rec.bindings, block: true, loopVars: rec.bindings, loopBindings: loopBindingsOf(rec) });
-  try {
-    fn();
-  } finally {
-    cx.rframes.pop();
-    cx.renderSelf = prevSelf;
-    cx.renderRecord = prevRecord;
-  }
-}
-function replayCreates(cx, rec, pad) {
-  const prevPad = cx.replayPad;
-  try {
-    for (const { node, fn, semi, indent = "" } of rec.creates) {
-      const linePad = pad + indent;
-      cx.replayPad = linePad;
-      cx.face.tsRenderDirectives(cx, node, linePad);
-      cx.b.emit(linePad);
-      if (node != null)
-        mark(cx, node, "$self", fn);
-      else
-        fn();
-      cx.b.emit(semi ? `;
-` : `
-`);
-    }
-  } finally {
-    cx.replayPad = prevPad;
-  }
-}
-function replaySetups(cx, rec, pad) {
-  for (const s of rec.setups) {
-    if (s.kind === "effect") {
-      cx.face.tsRenderDirectives(cx, s.node, pad);
-      cx.b.emit(pad);
-      const emitIt = () => {
-        cx.b.emit(`${runtimeName(cx, "__effect")}(() => { `);
-        const prev = cx._narrowedReads;
-        cx._narrowedReads = cx.face.tsNarrowedReadNames(cx);
-        try {
-          cx.face.tsNarrowGuard(cx);
-          s.fn();
-        } finally {
-          cx._narrowedReads = prev;
-        }
-        cx.b.emit(" })");
-      };
-      if (s.node != null)
-        mark(cx, s.node, "$self", emitIt);
-      else
-        emitIt();
-      cx.b.emit(`;
-`);
-    } else {
-      if (s.node != null)
-        cx.face.tsRenderDirectives(cx, s.node, pad);
-      s.fn(pad);
-    }
-  }
-}
-function renderLine(cx, node, fn, semi = true) {
-  cx.rstate.sink.creates.push({ node, fn, semi });
-}
-function newRenderVar(cx, hint = "el") {
-  return recordVar(cx, `_${hint}${cx.rstate.elCount++}`);
-}
-function newRenderText(cx) {
-  return recordVar(cx, `_t${cx.rstate.textCount++}`);
-}
-function recordVar(cx, name) {
-  const rec = cx.rstate.sink;
-  if (rec.kind === "class")
-    return `this.${name}`;
-  rec.vars.add(name);
-  return name;
-}
-function renderStaticText(cx, node, emitValue) {
-  const t = newRenderText(cx);
-  renderLine(cx, node, () => {
-    cx.b.emit(`${t} = document.createTextNode(`);
-    emitValue();
-    cx.b.emit(")");
-  });
-  return t;
-}
-function renderLiveText(cx, node, emitValue, checkExpr) {
-  const t = newRenderText(cx);
-  renderLine(cx, node, () => cx.b.emit(`${t} = document.createTextNode('')`));
-  renderEffect(cx, node, () => {
-    cx.b.emit(`${t}.data = `);
-    emitValue();
-    cx.b.emit(";");
-  }, checkExpr);
-  return t;
-}
-function emitString(cx, emitValue) {
-  cx.b.emit("String(");
-  emitValue();
-  cx.b.emit(")");
-}
-function renderPlaceholder(cx) {
-  const c = newRenderVar(cx, "empty");
-  renderLine(cx, null, () => cx.b.emit(`${c} = document.createComment('')`));
-  return c;
-}
-function newBlockName(cx) {
-  let name;
-  do {
-    name = `create_block_${cx.rstate.blockCount++}`;
-  } while (cx.rstate.frame.members.has(name) || cx.rstate.frame.members.has(`${name}_iter`));
-  return name;
-}
-function renderEffect(cx, node, fn, checkExpr) {
-  if (checkExpr !== undefined)
-    checkSetupLocalRefs(cx, checkExpr, node);
-  cx.rstate.sink.setups.push({ kind: "effect", node, fn });
-}
-function checkSetupLocalRefs(cx, expr, node) {
-  const rec = cx.rstate.sink;
-  if (rec.kind !== "class" || rec.locals.size === 0)
-    return;
-  if (referencesNames(expr, rec.locals, cx.stores)) {
-    throw positionedError(cx, node ?? expr, "emitter: a render local cannot appear in a LIVE binding or a dynamic block head at the render top level — " + "locals live in _create() and reactive machinery lives in _setup() (a compiled read here would be a " + "mount-time ReferenceError); bind the value to a member instead", isStruct(expr) ? expr : cx.rstate.node);
-  }
-}
-function renderExpr(cx, value) {
-  let span = null;
-  withExpression(cx, () => {
-    const wrap = needsGrouping(value, "operand");
-    if (wrap)
-      cx.b.emit("(");
-    const start = cx.b.offset;
-    expr(cx, value);
-    span = [start, cx.b.offset];
-    if (wrap)
-      cx.b.emit(")");
-  });
-  return span;
-}
-function renderVarKind(cx, name, node) {
-  const R = cx.rstate;
-  if (!R)
-    return null;
-  if (R.sink.locals.has(name))
-    return "local";
-  for (let i = R.sink.loopStack.length - 1;i >= 0; i--) {
-    const v = R.sink.loopStack[i];
-    if (v.itemVar === name || v.indexVar === name) {
-      return v.reactiveSource ? "loop-reactive" : "loop";
-    }
-  }
-  if (node !== undefined) {
-    for (let r = R.sink.parent;r; r = r.parent) {
-      if (r.locals.has(name))
-        throw positionedError(cx, node, RENDER_LOCAL_HIDDEN(name), cx.rstate.node);
-    }
-  }
-  return null;
 }
 function renderReactive(cx, sexpr) {
   const word = wordOf(sexpr);
@@ -20928,11 +19938,19 @@ function chainRootsAtLiveLoopVar(cx, n) {
   const name = wordOf(n);
   return name !== undefined && renderVarKind(cx, name) === "loop-reactive";
 }
-function isRenderBinding(stmt) {
-  if (!isNode(stmt) || !RENDER_BINDING_HEADS.has(stmt[0]) || stmt.length !== 4 || stmt[1].void === true)
-    return false;
-  const name = wordOf(stmt[2]);
-  return name !== undefined && isIdentifierName(name);
+function renderExpr(cx, value) {
+  let span = null;
+  withExpression(cx, () => {
+    const wrap = needsGrouping(value, "operand");
+    if (wrap)
+      cx.b.emit("(");
+    const start = cx.b.offset;
+    expr(cx, value);
+    span = [start, cx.b.offset];
+    if (wrap)
+      cx.b.emit(")");
+  });
+  return span;
 }
 function renderSpreadError(cx, spread, component = null) {
   return positionedError(cx, spread, component !== null ? "emitter: a spread has no reading on a child component — pass each prop as a named pair; to forward the " + `caller's undeclared props onto '${component}', declare the wrapper \`component extends ${component}\` and ` + "construct it in the render" : "emitter: a spread has no render reading — an element takes named attribute pairs, and `= expr` renders ONE value", cx.rstate.node);
@@ -20964,16 +19982,14 @@ function renderNode(cx, sexpr, probe = false) {
       return r !== "reactive" && r !== "member-reactive" && r !== "member";
     if (r === "reactive" || r === "member-reactive")
       return renderLiveText(cx, null, () => expr(cx, sexpr));
-    if (word === "slot") {
+    if (word === "slot")
       return renderSlot(cx, sexpr, []);
-    }
-    if (isComponentName(word)) {
+    if (isComponentName(word))
       return renderChildComponent(cx, sexpr, word, []);
-    }
     if (r === "member")
       return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, sexpr)));
     const [tagStr, idStr] = word.split("#");
-    return renderTag(cx, sexpr, tagStr || "div", [], [], idStr);
+    return renderElement(cx, sexpr, { tag: tagStr || "div", id: idStr });
   }
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, "emitter: unsupported render child");
@@ -20986,16 +20002,13 @@ function renderNode(cx, sexpr, probe = false) {
   if (branch !== null) {
     throw positionedError(cx, branch, "emitter: a parenthesized branch is a value, and this branch reads as render " + "markup — drop the parentheses and write the branch as a block to render it", sexpr);
   }
-  if (isIf(sexpr) && !sexpr.parenthesized) {
+  if (isIf(sexpr) && !sexpr.parenthesized)
     return probe || renderCond(cx, sexpr);
-  }
-  if (headStr === "switch" && sexpr.length === 5 && !sexpr.parenthesized) {
+  if (headStr === "switch" && sexpr.length === 5 && !sexpr.parenthesized)
     return probe || renderSwitch(cx, sexpr);
-  }
   const over = headStr === "loop" && sexpr.length === 7 ? sexpr[1].over : null;
-  if (over === "in") {
+  if (over === "in")
     return probe || renderLoop(cx, sexpr);
-  }
   if (over === "of") {
     throw positionedError(cx, sexpr, "emitter: `for … of` (object iteration) has no reconcile reading inside render — " + "__reconcile expects an array and crashes at mount; iterate entries instead: " + "`for pair in Object.entries(obj)`");
   }
@@ -21008,12 +20021,10 @@ function renderNode(cx, sexpr, probe = false) {
   if (isEffectDecl(cx, sexpr) || isReactiveDecl(cx, sexpr) || isReadonlyDecl(cx, sexpr)) {
     throw positionedError(cx, sexpr, "emitter: declarations and effects have no render-body reading — declare members in the component body, above render");
   }
-  if (calleeStr === "slot") {
+  if (calleeStr === "slot")
     return probe || renderSlot(cx, sexpr, args);
-  }
-  if (calleeStr !== null && isComponentName(calleeStr)) {
+  if (calleeStr !== null && isComponentName(calleeStr))
     return probe || renderChildComponent(cx, sexpr, calleeStr, args);
-  }
   const field = thisField(sexpr);
   if (field !== null) {
     throw positionedError(cx, sexpr, `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
@@ -21028,7 +20039,7 @@ function renderNode(cx, sexpr, probe = false) {
     const { tag, classes, id } = templateClasses(sexpr);
     if (tag !== null && isHtmlTag(tag) && renderVarKind(cx, tag) === null) {
       rejectBoundTagRoot(cx, sexpr, tag);
-      return probe || renderTag(cx, sexpr, tag, classes, [], id);
+      return probe || renderElement(cx, sexpr, { tag, id, classes });
     }
     return !probe && renderTextExpr(cx, sexpr);
   }
@@ -21036,7 +20047,7 @@ function renderNode(cx, sexpr, probe = false) {
     return !probe && renderTextExpr(cx, sexpr[2], sexpr, true);
   if (calleeStr !== null && isHtmlTag(calleeStr.split("#")[0]) && renderVarKind(cx, calleeStr) === null) {
     const [tagName, id] = calleeStr.split("#");
-    return probe || renderTag(cx, sexpr, tagName || "div", [], args, id);
+    return probe || renderElement(cx, sexpr, { tag: tagName || "div", id, args });
   }
   if (isStruct(callee)) {
     const tagExpr = clsxTagExpr(callee);
@@ -21045,12 +20056,11 @@ function renderNode(cx, sexpr, probe = false) {
       const classExprs = callee.slice(3);
       if (tagWord === undefined) {
         const { tag, classes, id } = templateClasses(tagExpr);
-        if (tag !== null && isHtmlTag(tag)) {
-          return probe || renderDynamicTag(cx, sexpr, tag, classExprs, args, classes, id);
-        }
+        if (tag !== null && isHtmlTag(tag))
+          return probe || renderElement(cx, sexpr, { tag, id, args, classes, classExprs });
       } else if (isHtmlTag(tagWord.split("#")[0])) {
         const [tagName, id] = tagWord.split("#");
-        return probe || renderDynamicTag(cx, sexpr, tagName || "div", classExprs, args, [], id);
+        return probe || renderElement(cx, sexpr, { tag: tagName || "div", id, args, classExprs });
       }
     }
     const { tag, classes, id } = templateClasses(callee);
@@ -21058,9 +20068,9 @@ function renderNode(cx, sexpr, probe = false) {
       if (classes.length > 0)
         rejectBoundTagRoot(cx, sexpr, tag);
       if (classes.length > 0 && classes[classes.length - 1] === "__clsx") {
-        return probe || renderDynamicTag(cx, sexpr, tag, args, [], classes.slice(0, -1), id);
+        return probe || renderElement(cx, sexpr, { tag, id, classes: classes.slice(0, -1), classExprs: args });
       }
-      return probe || renderTag(cx, sexpr, tag, classes, args, id);
+      return probe || renderElement(cx, sexpr, { tag, id, args, classes });
     }
   }
   if (isFunc(sexpr))
@@ -21076,6 +20086,73 @@ function markupBranch(cx, x) {
       return found;
   }
   return null;
+}
+function walkRootStmts(cx, stmts, build) {
+  const renderables = stmts.reduce((n, s) => n + (isRenderBinding(s) || isNothing(wordOf(s)) ? 0 : 1), 0);
+  if (renderables === 0) {
+    for (const stmt of stmts)
+      build(stmt);
+    return renderPlaceholder(cx);
+  }
+  if (renderables === 1) {
+    let only = null;
+    for (const stmt of stmts) {
+      const v = build(stmt);
+      if (v != null)
+        only = v;
+    }
+    return only;
+  }
+  const frag = newRenderVar(cx, "frag");
+  renderLine(cx, null, () => cx.b.emit(`${frag} = document.createDocumentFragment()`));
+  const children = [];
+  for (const stmt of stmts) {
+    const childVar = build(stmt);
+    if (childVar == null)
+      continue;
+    renderLine(cx, null, () => cx.b.emit(`${frag}.appendChild(${childVar})`));
+    children.push(childVar);
+  }
+  cx.rstate.fragChildren.set(frag, children);
+  return frag;
+}
+function walkChildStmts(cx, stmts) {
+  const R = cx.rstate;
+  return walkRootStmts(cx, stmts, (stmt) => {
+    const v = renderNode(cx, stmt);
+    if (v != null && R.transitionSlot !== null && R.transitionSlot.record === R.sink)
+      R.transitionSlot = null;
+    return v;
+  });
+}
+function renderChildBlock(cx, body) {
+  if (isBlock(body))
+    return walkChildStmts(cx, body.slice(2));
+  return renderNode(cx, body) ?? renderPlaceholder(cx);
+}
+function renderStaticText(cx, node, emitValue) {
+  const t = newRenderText(cx);
+  renderLine(cx, node, () => {
+    cx.b.emit(`${t} = document.createTextNode(`);
+    emitValue();
+    cx.b.emit(")");
+  });
+  return t;
+}
+function renderLiveText(cx, node, emitValue, checkExpr) {
+  const t = newRenderText(cx);
+  renderLine(cx, node, () => cx.b.emit(`${t} = document.createTextNode('')`));
+  renderEffect(cx, node, () => {
+    cx.b.emit(`${t}.data = `);
+    emitValue();
+    cx.b.emit(";");
+  }, checkExpr);
+  return t;
+}
+function emitString(cx, emitValue) {
+  cx.b.emit("String(");
+  emitValue();
+  cx.b.emit(")");
 }
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
@@ -21142,26 +20219,30 @@ function bindInheritedTarget(cx, node, tag, el, own) {
   }
   renderLine(cx, node, () => cx.b.emit("this._applyRestToInheritedEl()"));
 }
+function attrObjects(args) {
+  const objects = [];
+  for (const arg of args) {
+    if (isObjectShape(arg))
+      objects.push(arg);
+    else if (isChildren(arg) && isBlock(arg[2])) {
+      for (const child of arg[2].slice(2))
+        if (isObjectShape(child))
+          objects.push(child);
+    }
+  }
+  return objects;
+}
 function elementOwnKeys(hasClass, args, id) {
   const keys = new Set;
   if (id)
     keys.add("id");
   if (hasClass)
     keys.add("class");
-  const take = (obj) => {
+  for (const obj of attrObjects(args)) {
     for (const pair of obj.slice(2)) {
       const key = pair.length === 4 ? wordOf(pair[2]) : undefined;
       if (key !== undefined)
-        keys.add(unquoteKey(key));
-    }
-  };
-  for (const arg of args) {
-    if (isObjectShape(arg))
-      take(arg);
-    else if (isChildren(arg) && isBlock(arg[2])) {
-      for (const child of arg[2].slice(2))
-        if (isObjectShape(child))
-          take(child);
+        keys.add(unquote(key));
     }
   }
   for (const k of ["ref", "key"])
@@ -21231,53 +20312,51 @@ function closeClassMerge(cx, outer) {
   R.pendingClassEl = outer.el;
   R.pendingClassKeys = outer.keys;
 }
-function renderTag(cx, node, tag, classes, args, id) {
+function renderElement(cx, node, { tag, id, args = [], classes = [], classExprs = null }) {
   noteShorthandClasses(cx, classes, node);
   const R = cx.rstate;
   const { el, isSvg } = renderElementPrologue(cx, node, tag);
-  renderElementBasics(cx, node, tag, el, id, elementOwnKeys(classes.length > 0, args, id));
-  const outer = classes.length > 0 ? openClassMerge(cx, el, [`'${classes.join(" ")}'`]) : null;
-  if (isSvg)
-    R.svgDepth++;
-  renderChildrenOf(cx, el, args, node);
-  if (isSvg)
-    R.svgDepth--;
-  if (outer !== null) {
-    if (mergesRestKey(cx, el, "class"))
-      R.pendingClassArgs.push(() => emitRestRead(cx, "class"));
-    if (R.pendingClassArgs.length === 1) {
-      renderLine(cx, node, () => cx.b.emit(isSvg ? `${el}.setAttribute('class', '${classes.join(" ")}')` : `${el}.className = '${classes.join(" ")}'`));
-    } else {
-      emitClassEffect(cx, node, cx.face.tsElReceiver(cx, el).emit, isSvg, R.pendingClassArgs, R.pendingClassKeys ?? []);
-    }
-    closeClassMerge(cx, outer);
+  const hasClasses = classExprs !== null || classes.length > 0;
+  renderElementBasics(cx, node, tag, el, id, elementOwnKeys(hasClasses, args, id));
+  const renderChildren = () => {
+    if (isSvg)
+      R.svgDepth++;
+    renderChildrenOf(cx, el, args, node);
+    if (isSvg)
+      R.svgDepth--;
+  };
+  if (!hasClasses) {
+    renderChildren();
+    return el;
   }
-  return el;
-}
-function renderDynamicTag(cx, node, tag, classExprs, children, staticClasses, id) {
-  noteShorthandClasses(cx, staticClasses, node);
-  const R = cx.rstate;
-  const { el, isSvg } = renderElementPrologue(cx, node, tag);
-  renderElementBasics(cx, node, tag, el, id, elementOwnKeys(true, children, id));
-  for (const expr of classExprs)
-    checkCrossScopeLocals(cx, expr, node);
-  const outer = openClassMerge(cx, el, [
-    ...staticClasses.map((c) => `'${c}'`),
-    ...classExprs.map((e) => () => renderExpr(cx, e))
-  ]);
-  if (isSvg)
-    R.svgDepth++;
-  renderChildrenOf(cx, el, children, node);
-  if (isSvg)
-    R.svgDepth--;
+  const road = classExprs === null ? selectorClassRoad(cx, el, isSvg, classes) : dynamicClassRoad(cx, node, classes, classExprs);
+  const outer = openClassMerge(cx, el, road.parts);
+  renderChildren();
   if (mergesRestKey(cx, el, "class"))
     R.pendingClassArgs.push(() => emitRestRead(cx, "class"));
   const parts = R.pendingClassArgs;
-  const keys = R.pendingClassKeys ?? [];
-  if (parts.length > 0)
-    emitClassEffect(cx, node, () => cx.b.emit(el), isSvg, parts, keys);
+  if (road.plainWrite !== null && parts.length === 1) {
+    renderLine(cx, node, road.plainWrite);
+  } else if (parts.length > 0) {
+    emitClassEffect(cx, node, cx.face.tsElReceiver(cx, el).emit, isSvg, parts, R.pendingClassKeys ?? []);
+  }
   closeClassMerge(cx, outer);
   return el;
+}
+function selectorClassRoad(cx, el, isSvg, classes) {
+  const list = classes.join(" ");
+  return {
+    parts: [`'${list}'`],
+    plainWrite: () => cx.b.emit(isSvg ? `${el}.setAttribute('class', '${list}')` : `${el}.className = '${list}'`)
+  };
+}
+function dynamicClassRoad(cx, node, classes, classExprs) {
+  for (const e of classExprs)
+    checkCrossScopeLocals(cx, e, node);
+  return {
+    parts: [...classes.map((c) => `'${c}'`), ...classExprs.map((e) => () => renderExpr(cx, e))],
+    plainWrite: null
+  };
 }
 function emitClassEffect(cx, node, recv, isSvg, parts, keys) {
   renderEffect(cx, node, () => {
@@ -21286,7 +20365,7 @@ function emitClassEffect(cx, node, recv, isSvg, parts, keys) {
     const gen = cx.b.offset + 1;
     cx.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
     for (const k of keys)
-      cx.face.tsNoteIntrinsic(cx, k, isSvg ? "attr" : "classkey", gen, isSvg ? "class" : null);
+      cx.face.tsNoteIntrinsic(cx, k.span, isSvg ? "attr" : "classkey", gen, isSvg ? "class" : k.key);
     parts.forEach((p, i) => {
       if (i > 0)
         cx.b.emit(", ");
@@ -21297,12 +20376,6 @@ function emitClassEffect(cx, node, recv, isSvg, parts, keys) {
     });
     cx.b.emit(isSvg ? "));" : ");");
   });
-}
-function renderChildBlock(cx, body) {
-  if (!isBlock(body))
-    return renderNode(cx, body) ?? renderPlaceholder(cx);
-  const stmts = body.slice(2);
-  return stmts.length === 0 ? renderPlaceholder(cx) : walkChildStmts(cx, stmts);
 }
 function renderAppend(cx, el, v) {
   renderLine(cx, null, () => {
@@ -21346,8 +20419,7 @@ function renderChildrenOf(cx, el, args, owner) {
       const scopeKind = base === word ? renderVarKind(cx, word, arg) : null;
       if (scopeKind !== null) {
         const emitName = () => emitLeaf(cx, arg, word);
-        const t = scopeKind === "loop-reactive" ? renderLiveText(cx, null, emitName) : renderStaticText(cx, null, emitName);
-        renderLine(cx, null, () => cx.b.emit(`${el}.appendChild(${t})`));
+        renderAppend(cx, el, scopeKind === "loop-reactive" ? renderLiveText(cx, null, emitName) : renderStaticText(cx, null, emitName));
         continue;
       }
       if (isHtmlTag(base || "div")) {
@@ -21375,7 +20447,7 @@ function renderChildrenOf(cx, el, args, owner) {
         t = renderStaticText(cx, null, () => emitString(cx, () => expr(cx, arg)));
       else
         t = renderStaticText(cx, null, () => expr(cx, arg));
-      renderLine(cx, null, () => cx.b.emit(`${el}.appendChild(${t})`));
+      renderAppend(cx, el, t);
       continue;
     }
     if (arg != null) {
@@ -21418,530 +20490,6 @@ function renderOwnLineWord(cx, el, child, siblings, k, owner) {
     return false;
   renderBareAttribute(cx, el, word, siblings, k, owner);
   return true;
-}
-function claimSlot(cx, markNode) {
-  const R = cx.rstate;
-  const at = markNode ?? cx.rstate.node;
-  if (R.sink.loopStack.length > 0) {
-    throw positionedError(cx, at, "emitter: `slot` inside a loop row has no working reading — `children` is ONE node, and every row would fight " + "over it; project it once, outside the loop", cx.rstate.node);
-  }
-  if (R.slotSeen) {
-    throw positionedError(cx, at, "emitter: a second `slot` in one render — `children` is ONE node, and a second projection point MOVES it out of the first; project it once", cx.rstate.node);
-  }
-  R.slotSeen = true;
-  noteVocabulary(cx, "render-channel", "slot", at);
-}
-function childrenReadText(cx) {
-  const s = cx.renderSelf ?? "this";
-  return `${s}.children${memberIsReactive(cx, "children") ? ".value" : ""}`;
-}
-function emitChildrenRead(cx, slotSpan) {
-  cx.b.emit(`${cx.renderSelf ?? "this"}.`);
-  cx.face.tsNoteIntrinsic(cx, slotSpan, "slot", cx.b.offset);
-  cx.b.emit("children");
-  if (memberIsReactive(cx, "children"))
-    cx.b.emit(".value");
-}
-function renderSlot(cx, node, args) {
-  const markNode = isStruct(node) ? node : null;
-  if (args.length > 0) {
-    throw positionedError(cx, markNode ?? node, "emitter: `slot` takes no arguments — fallback content has no " + "reading here (render it through a conditional around the slot)", cx.rstate.node);
-  }
-  claimSlot(cx, markNode);
-  const v = newRenderVar(cx, "slot");
-  if (cx.rstate.frame.extendsTag !== null && cx.rstate.sink.kind === "class")
-    cx.rstate.frame.asChildSlot = v;
-  const slotSpan = cx.face.tsWordSpanIn(cx, "slot", markNode ?? cx.rstate.node);
-  if (cx.rstate.sink.kind !== "class") {
-    renderLine(cx, markNode, () => {
-      cx.b.emit(`${v} = ${runtimeName(cx, "__heldSlot")}(`);
-      emitChildrenRead(cx, slotSpan);
-      cx.b.emit(")");
-    });
-    return v;
-  }
-  renderLine(cx, markNode, () => {
-    const c = childrenReadText(cx);
-    cx.b.emit(`${v} = `);
-    emitChildrenRead(cx, slotSpan);
-    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(String(${c})) : document.createComment(''))`);
-  });
-  return v;
-}
-function renderChildComponent(cx, node, name, args) {
-  const R = cx.rstate;
-  const rec = R.sink;
-  const markNode = isStruct(node) ? node : null;
-  const ref = typeof name === "string" ? null : name;
-  if (ref !== null)
-    name = ref.text;
-  const root = ref !== null ? componentPathRoot(ref.text) : name;
-  const nameLeaf = ref !== null ? null : isCall(node) ? node[2] : node;
-  const emitName = () => wordOf(nameLeaf) === name ? emitLeaf(cx, nameLeaf, name) : emitWordAt(cx, name, null);
-  const use = { span: null };
-  const noteUse = (span) => cx.face.tsNoteComponentUse(cx, use, span, name, props);
-  let ctorRef;
-  if (ref !== null) {
-    if (renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null && !inScope(cx, root) && !cx.moduleBound.has(root)) {
-      throw positionedError(cx, markNode ?? node, `emitter: component '${name}' is not defined in this module — a child component's path starts at a module ` + `binding, an import, or a component member, and '${root}' is none of these`, cx.rstate.node);
-    }
-    const pathId = rowIdOf(cx, ref.node) ?? null;
-    ctorRef = () => {
-      noteUse(pathId !== null ? cx.stores.selfSpan(pathId) : null);
-      renderExpr(cx, ref.node);
-    };
-  } else if (renderVarKind(cx, name) !== null) {
-    ctorRef = () => noteUse(emitName());
-  } else {
-    const r = resolveBareRead(cx, name);
-    if (r === "member" || r === "member-reactive") {
-      ctorRef = () => {
-        cx.b.emit(`${cx.renderSelf ?? "this"}.`);
-        noteUse(emitName());
-        if (r === "member-reactive")
-          cx.b.emit(".value");
-      };
-    } else if (r === "reactive") {
-      ctorRef = () => {
-        noteUse(emitName());
-        cx.b.emit(".value");
-      };
-    } else if (inScope(cx, name) || cx.moduleBound.has(name)) {
-      ctorRef = () => noteUse(emitName());
-    } else {
-      throw positionedError(cx, markNode ?? node, `emitter: component '${name}' is not defined in this module — a child component must be a module binding, ` + "an import, or a component member (an undefined name would degrade to a comment placeholder at mount)", cx.rstate.node);
-    }
-  }
-  const instVar = newRenderVar(cx, "inst");
-  const elVar = newRenderVar(cx, "el");
-  const isHost = R.frame.extendsComponent === name && rec.kind === "class" && R.frame.inheritedBound !== true && renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null;
-  if (isHost)
-    R.frame.inheritedBound = true;
-  const props = [];
-  const updaters = [];
-  const eventBindings = [];
-  const seenKeys = new Map;
-  let childrenFrom = null;
-  const declareKey = (rawKey, pair, spelling = "prop") => {
-    const k = bindTarget(rawKey) ?? rawKey;
-    if (seenKeys.has(k)) {
-      if (k === "children") {
-        throw positionedError(cx, pair ?? markNode ?? node, `emitter: this child component receives \`children\` TWICE — ${CHILDREN_SPELLINGS[childrenFrom]} beside ` + `${CHILDREN_SPELLINGS[spelling]}; give the children ONE spelling: the element body (indented or inline), ` + "the explicit `children:` prop, or a nested `slot` forwarding the received children", cx.rstate.node);
-      }
-      throw positionedError(cx, pair ?? markNode ?? node, `emitter: duplicate prop '${k}' on a child component — duplicate keys emit one object literal where the ` + "last silently wins, and on an extends child the pair leaves two live writers racing over the inherited " + "element; pass one value per prop", cx.rstate.node);
-    }
-    seenKeys.set(k, pair ?? null);
-    if (k === "children")
-      childrenFrom = spelling;
-  };
-  const addPair = (pair) => {
-    if (isSpread(pair))
-      throw renderSpreadError(cx, pair, name);
-    if (!isNode(pair) || pair.length !== 4) {
-      throw positionedError(cx, pair, "emitter: unsupported attribute form on a child component", markNode ?? cx.rstate.node);
-    }
-    if (R.suppressedPairs.has(pair))
-      return;
-    const [, , keyNode, value] = pair;
-    const event = thisField(keyNode);
-    if (event !== null) {
-      checkCrossScopeLocals(cx, value, pair);
-      eventBindings.push({ pair, event, value });
-      return;
-    }
-    takePropDirectives(pair);
-    const key = wordOf(keyNode);
-    if (key === undefined) {
-      throw positionedError(cx, pair, "emitter: computed prop keys are not supported on a child component", markNode ?? cx.rstate.node);
-    }
-    const cleanKey = unquoteKey(key);
-    if (cleanKey === "__transition__") {
-      throw positionedError(cx, pair, "emitter: a transition directive has no child-component reading — the enter/leave phases animate ELEMENTS; " + "put it on the branch's first element, inside the child's own render", cx.rstate.node);
-    }
-    if (cleanKey === "ref") {
-      throw positionedError(cx, pair, "emitter: `ref:` captures ELEMENTS — on a child component it has no reading " + "(a dead prop, silently); put the ref on an element inside the child, or emit the instance " + "through an event", cx.rstate.node);
-    }
-    if (cleanKey === "key") {
-      throw positionedError(cx, pair, "emitter: `key:` identifies loop rows — it is read only on the FIRST element of a `for` body inside render; " + "anywhere else it would leak into the DOM as an attribute", cx.rstate.node);
-    }
-    declareKey(cleanKey, pair);
-    const boundName = bindTarget(cleanKey);
-    if (boundName !== null) {
-      checkUserSpelledBind(cx, pair);
-      noteVocabulary(cx, "render-channel", cleanKey, pair);
-      const container = childContainerRef(cx, value);
-      if (container !== null) {
-        props.push({ pair, key, fn: container });
-        return;
-      }
-      const dead = (what, fix) => positionedError(cx, pair, `emitter: \`${boundName} <=> …\` on a child component shares a reactive CONTAINER, and ${what}; ${fix}`, cx.rstate.node);
-      const valueWord = wordOf(value);
-      if (valueWord !== undefined && renderVarKind(cx, valueWord) === null) {
-        const r = resolveBareRead(cx, valueWord);
-        if (r === "member")
-          throw dead(`'${valueWord}' is a plain member`, "declare it with ':=' to share it");
-        if (r === null && !inScope(cx, valueWord)) {
-          throw dead(`'${valueWord}' is not declared`, "bind a reactive member or module reactive name");
-        }
-      }
-      if (thisField(value) !== null) {
-        throw dead(`'@${thisField(value)}' is not a reactive member`, "declare it with ':=' to share it");
-      }
-      if (valueWord === undefined && !isChainNodeOf(value)) {
-        throw dead("this expression is never a container", "bind a reactive member or module reactive name");
-      }
-      checkCrossScopeLocals(cx, value, pair);
-      props.push({ pair, key, fn: () => renderExpr(cx, value) });
-      return;
-    }
-    const merge = isHost ? hostMergeKey(cx, cleanKey) : null;
-    if (merge !== null) {
-      checkCrossScopeLocals(cx, value, pair);
-      props.push({ pair, key, fn: () => emitHostMerge(cx, merge, value) });
-      updaters.push({ pair, key, value, merge });
-      return;
-    }
-    addChildProp(cx, props, updaters, pair, key, cleanKey, value);
-  };
-  const rejectTagWord = (owner, word) => {
-    throw positionedError(cx, owner, `emitter: bare '${word}' under a child component is ambiguous — it names an HTML element AND a ` + `value in scope, and the value would win silently; render the value with \`= ${word}\`, ` + "or give the element content or attributes", cx.rstate.node);
-  };
-  const addBareWord = (leaf, word) => {
-    declareKey(word, null);
-    props.push({ pair: null, key: word, span: cx.face.tsMappedLeafSpan(cx, leaf, word), fn: () => cx.b.emit("true") });
-  };
-  const propDirs = new Map;
-  const takePropDirectives = (pair) => {
-    const attached = takeTsDirectives(cx, pair);
-    if (attached === undefined)
-      return;
-    propDirs.set(pair, [...propDirs.get(pair) ?? [], ...attached]);
-  };
-  const rehomeObjectDirectives = (obj) => {
-    if (!cx.tsDirectiveMap.has(obj))
-      return;
-    const firstPair = obj[2];
-    if (firstPair === undefined || R.suppressedPairs.has(firstPair))
-      return;
-    rehomeDirectives(cx, obj, firstPair);
-  };
-  const domItems = [];
-  let forwardSlot = false;
-  const isTextChild = (arg) => {
-    const word = wordOf(arg);
-    return word !== undefined && !((isHtmlTag(word.split(/[#.]/)[0]) || isComponentName(word.split(/[#.]/)[0])) && renderVarKind(cx, word) === null && resolveBareRead(cx, word) === null);
-  };
-  const classifyChild = (arg) => {
-    if (arg == null)
-      return;
-    if (isSpread(arg))
-      throw renderSpreadError(cx, arg, name);
-    const word = wordOf(arg);
-    if (isNothing(word))
-      return;
-    const isBareWord = word !== undefined && isIdentifierName(word) && renderVarKind(cx, word) === null && resolveBareRead(cx, word) === null;
-    if (isBareWord && (isHtmlTag(word) || word === "slot") && (inScope(cx, word) || cx.moduleBound.has(word))) {
-      rejectTagWord(markNode ?? cx.rstate.node, word);
-    }
-    if (isBareWord && word === "slot") {
-      forwardSlot = true;
-      domItems.push(arg);
-      return;
-    }
-    if (isBareWord && !inScope(cx, word) && !cx.moduleBound.has(word)) {
-      addBareWord(arg, word);
-      return;
-    }
-    domItems.push(arg);
-  };
-  for (const arg of args) {
-    if (isObjectShape(arg)) {
-      rehomeObjectDirectives(arg);
-      for (const pair of arg.slice(2))
-        addPair(pair);
-    } else if (isFunc(arg)) {
-      throw positionedError(cx, arg, arg[2].length > 0 ? `emitter: a parameterized function is not a render child — the children of '${name}' arrive as a bare block ` + "(a callback the component should run is passed as a named prop)" : RENDER_FUNC_CHILD, cx.rstate.node);
-    } else if (isChildren(arg)) {
-      for (const child of arg[2].slice(2)) {
-        if (isObjectShape(child)) {
-          rehomeObjectDirectives(child);
-          for (const pair of child.slice(2))
-            addPair(pair);
-        } else {
-          classifyChild(child);
-        }
-      }
-    } else {
-      classifyChild(arg);
-    }
-  }
-  const buildChild = (arg) => {
-    if (!isTextChild(arg))
-      return renderNode(cx, arg);
-    checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
-    const emitValue = () => renderExpr(cx, arg);
-    return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
-  };
-  let projection = null;
-  const renderables = domItems.filter((a) => !isRenderBinding(a));
-  if (renderables.length === 1 && forwardSlot) {
-    declareKey("children", null, "slot");
-    claimSlot(cx, markNode);
-    const slotSpan = cx.face.tsWordSpanIn(cx, "slot", markNode ?? cx.rstate.node);
-    for (const arg of domItems)
-      if (wordOf(arg) !== "slot")
-        buildChild(arg);
-    props.push({ pair: null, key: "children", fn: () => emitChildrenRead(cx, slotSpan) });
-  } else if (renderables.length === 1) {
-    declareKey("children", null, "body");
-    projection = () => {
-      let childrenVar = null;
-      for (const arg of domItems) {
-        const v = buildChild(arg);
-        if (v != null)
-          childrenVar = v;
-      }
-      return childrenVar;
-    };
-  } else if (renderables.length > 1) {
-    declareKey("children", null, "body");
-    projection = () => {
-      const frag = newRenderVar(cx, "frag");
-      renderLine(cx, null, () => cx.b.emit(`${frag} = document.createDocumentFragment()`));
-      for (const arg of domItems) {
-        const v = buildChild(arg);
-        if (v != null)
-          renderLine(cx, null, () => cx.b.emit(`${frag}.appendChild(${v})`));
-      }
-      return frag;
-    };
-  } else {
-    for (const arg of domItems)
-      buildChild(arg);
-  }
-  if (rec.kind !== "class")
-    rec.hasKids = true;
-  const line = (fn) => renderLine(cx, markNode, fn, false);
-  const self = () => cx.renderSelf ?? "this";
-  const param = cx.projectionParam?.rec === rec ? cx.projectionParam.name : null;
-  const held = param ?? cx.projectionHost;
-  if (param === null)
-    threadProjectionHost(cx, held);
-  const host = () => held !== null && held.startsWith("this.") ? `${self()}.${held.slice(5)}` : held;
-  let own = null;
-  if (isHost) {
-    const ownKeys = new Set([...seenKeys.keys()].filter((k) => k !== "children"));
-    pairClassKeys(ownKeys);
-    own = `[${[...ownKeys].map((k) => JSON.stringify(k)).join(", ")}]`;
-  }
-  const tail = () => {
-    const args = [rec.kind === "class" ? "null" : rec.kidsVar, held !== null ? host() : "undefined", own ?? "null"];
-    let n = args.length;
-    if (projection === null)
-      while (n > 0 && ["null", "undefined"].includes(args[n - 1]))
-        n--;
-    return args.slice(0, n).map((a) => `, ${a}`).join("");
-  };
-  const used = new Set(param !== null ? [param] : []);
-  if (isStruct(node))
-    collectLeafNames(node, used);
-  const paramName = projection !== null ? mintName("__host", used) : null;
-  line(() => {
-    cx.b.emit(`[${instVar}, ${elVar}] = ${runtimeName(cx, "__mountChild")}(${self()}, '${name}', () => `);
-    const narrowed = cx.face.tsNarrowGuard(cx, "thunk");
-    cx.b.emit("new ");
-    ctorRef();
-    cx.b.emit("(");
-    if (props.length === 0) {
-      cx.b.emit(isHost ? `{ ...${self()}._rest }` : "{}");
-    } else {
-      const multi = propDirs.size > 0;
-      const inner = cx.replayPad + "  ";
-      cx.b.emit(multi ? "{" : "{ ");
-      if (isHost)
-        cx.b.emit(multi ? `
-${inner}...${self()}._rest,` : `...${self()}._rest, `);
-      props.forEach((p, i) => {
-        if (multi) {
-          if (i > 0)
-            cx.b.emit(",");
-          cx.b.emit(`
-`);
-          const dirs = p.pair !== null ? propDirs.get(p.pair) : undefined;
-          cx.face.tsDirectiveLines(cx, dirs, inner, true);
-          cx.b.emit(inner);
-        } else if (i > 0)
-          cx.b.emit(", ");
-        const emitPair = () => {
-          const recordAttr = (fn) => {
-            const start = cx.b.offset;
-            const keySpan = fn();
-            if ("routeKey" in p)
-              p.routeKey = [start, cx.b.offset];
-            cx.face.tsNotePropKey(cx, start, keySpan, p.pair);
-          };
-          if (cx.face.tsShorthandProp(cx, p, markNode, recordAttr))
-            return;
-          const bound = bindTarget(p.key);
-          if (bound !== null) {
-            recordAttr(() => {
-              const gen = cx.b.offset;
-              cx.b.emit("__bind_");
-              const span = p.pair !== null ? emitLeafAs(cx, p.pair[2], bound) : (cx.b.emit(bound), null);
-              cx.face.tsNoteIntrinsic(cx, span, "bind", gen, bound);
-              cx.b.emit("__");
-              return span;
-            });
-          } else {
-            recordAttr(() => p.pair !== null ? emitLeaf(cx, p.pair[2], p.key) : emitWordAt(cx, p.key, null));
-          }
-          cx.b.emit(": ");
-          p.fn();
-        };
-        if (p.pair !== null && rowIdOf(cx, p.pair) !== null)
-          mark(cx, p.pair, "$self", emitPair);
-        else
-          emitPair();
-      });
-      cx.b.emit(multi ? `
-${cx.replayPad}}` : " }");
-    }
-    cx.b.emit(")");
-    cx.face.tsNarrowGuardClose(cx, narrowed, "thunk");
-    cx.b.emit(tail());
-    if (projection === null) {
-      cx.b.emit(");");
-      return;
-    }
-    cx.b.emit(`, (${paramName}) => {`);
-    if (narrowed)
-      cx.face.tsNarrowGuard(cx, "inline");
-  });
-  if (projection !== null) {
-    const outerHost = cx.projectionHost;
-    const outerParam = cx.projectionParam;
-    cx.projectionHost = instVar;
-    cx.projectionParam = { rec, name: paramName };
-    const from = rec.setups.length;
-    const firstLine = rec.creates.length;
-    let childrenVar;
-    try {
-      childrenVar = projection();
-    } finally {
-      cx.projectionHost = outerHost;
-      cx.projectionParam = outerParam;
-    }
-    line(() => cx.b.emit(`return ${childrenVar};`));
-    for (const c of rec.creates.slice(firstLine))
-      c.indent = `${c.indent ?? ""}  `;
-    line(() => cx.b.emit("});"));
-    const guard = (setups) => ({
-      kind: "raw",
-      node: null,
-      fn: (pad) => {
-        cx.b.emit(`${pad}if (${instVar}) {
-`);
-        replaySetups(cx, { setups }, `${pad}  `);
-        cx.b.emit(`${pad}}
-`);
-      }
-    });
-    let run = [];
-    for (const s of rec.setups.splice(from)) {
-      if (s.latch !== true) {
-        run.push(s);
-        continue;
-      }
-      if (run.length > 0)
-        rec.setups.push(guard(run));
-      run = [];
-      rec.setups.push(s);
-    }
-    if (run.length > 0)
-      rec.setups.push(guard(run));
-  }
-  for (const { pair, event, value } of eventBindings) {
-    const listener = cx.face.tsChildListener(cx, pair, event, name, ref === null ? use : null);
-    const ev = eventParamName(value);
-    renderLine(cx, pair, () => {
-      const target = `${runtimeName(cx, "__hostOf")}(${instVar}, '${event}')`;
-      cx.b.emit(`if (${instVar}) `);
-      cx.face.tsListenerHead(cx, target, pair[2], event, ev, listener?.receiver);
-      cx.face.tsScaffoldType(cx);
-      cx.b.emit(`) => ${runtimeName(cx, "__batch")}(() => (`);
-      const evType = cx.face.tsHandlerCastType(cx, value, listener?.known ?? null);
-      cx.face.tsHandlerCast(cx, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))), evType);
-      cx.b.emit(`)(${ev})))`);
-    });
-  }
-  rec.setups.push({
-    kind: "raw",
-    latch: true,
-    fn: (pad) => {
-      cx.b.emit(pad);
-      const emitLatch = () => {
-        cx.b.emit(`${elVar} = ${runtimeName(cx, "__setupChild")}(${instVar}, ${elVar}, '${name}'`);
-        if (rec.kind !== "class" && blockNodes(cx, rec)[0] === elVar)
-          cx.b.emit(", this");
-        cx.b.emit(");");
-      };
-      if (markNode !== null)
-        mark(cx, markNode, "$self", emitLatch);
-      else
-        emitLatch();
-      cx.b.emit(`
-`);
-    }
-  });
-  for (const { pair, key, value, merge = null } of updaters) {
-    renderEffect(cx, pair, () => {
-      cx.b.emit(`if (${instVar}) ${instVar}._updateProp('${unquoteKey(key)}', `);
-      if (merge !== null)
-        emitHostMerge(cx, merge, value);
-      else
-        renderExpr(cx, value);
-      cx.b.emit(");");
-    }, value);
-  }
-  return elVar;
-}
-function addChildProp(cx, props, updaters, pair, key, cleanKey, value) {
-  const container = childContainerRef(cx, value);
-  if (container !== null) {
-    props.push({ pair, key, fn: container });
-    return;
-  }
-  checkCrossScopeLocals(cx, value, pair);
-  const routed = cleanKey === "href" ? cx.face.tsRoutedProp(cx, pair, key, value) : null;
-  props.push(routed ?? { pair, key, fn: () => renderExpr(cx, value) });
-  if (!isFunc(value) && renderReactive(cx, value))
-    updaters.push({ pair, key, value });
-}
-function childContainerRef(cx, value) {
-  const word = wordOf(value);
-  if (word !== undefined) {
-    if (renderVarKind(cx, word) !== null)
-      return null;
-    const r = resolveBareRead(cx, word);
-    if (r === "member-reactive")
-      return cx.face.tsNarrowedContainer(cx, word, () => {
-        cx.b.emit(`${cx.renderSelf ?? "this"}.`);
-        const span = emitLeaf(cx, value, word);
-        cx.face.tsNoteValueRead(cx, span);
-        return span;
-      });
-    if (r === "reactive")
-      return cx.face.tsNarrowedContainer(cx, word, () => emitLeaf(cx, value, word));
-    return null;
-  }
-  const field = thisField(value);
-  if (field !== null && memberIsReactive(cx, field)) {
-    return cx.face.tsNarrowedContainer(cx, field, () => {
-      cx.b.emit(`${cx.renderSelf ?? "this"}.`);
-      return emitLeaf(cx, value[3], field);
-    });
-  }
-  return null;
 }
 function rehomeDirectives(cx, obj, firstPair) {
   const attached = takeTsDirectives(cx, obj);
@@ -22009,7 +20557,7 @@ function renderAttributes(cx, el, objExpr) {
     if (key === undefined) {
       throw positionedError(cx, pair, "emitter: computed attribute keys are not supported in render", objExpr);
     }
-    key = unquoteKey(key);
+    key = unquote(key);
     if (key === "__transition__") {
       noteVocabulary(cx, "render-channel", key, pair);
       renderTransition(cx, el, pair, value);
@@ -22028,7 +20576,7 @@ function renderAttributes(cx, el, objExpr) {
       continue;
     }
     if (key === "key") {
-      throw positionedError(cx, pair, "emitter: `key:` identifies loop rows — it is read only on the FIRST element of a `for` body inside render; " + "anywhere else it would leak into the DOM as an attribute", objExpr);
+      throw positionedError(cx, pair, LOOP_KEY_ELSEWHERE, objExpr);
     }
     if (key === "class" || key === "className") {
       const emitClassTarget = (isSvg) => {
@@ -22220,6 +20768,1314 @@ function renderAttributes(cx, el, objExpr) {
       renderLine(cx, pair, () => emitDirectSet(")"));
     }
   }
+}
+function renderTransition(cx, el, pair, value) {
+  const R = cx.rstate;
+  const slot = R.transitionSlot;
+  if (slot === null || slot.record !== R.sink || slot.el !== el) {
+    const where = R.sink.kind === "class" ? "a static element" : R.sink.kind === "loop" ? "a loop body — the reconciler has no enter/leave phase for rows" : "a nested position — the swap animates the branch's FIRST node, so a deeper directive would animate an " + "element it does not name";
+    throw positionedError(cx, pair, `emitter: a transition (\`~name\`) runs where a conditional branch enters or leaves, and this directive sits on ${where}; ` + "put it on the FIRST top-level element of an if/else branch", cx.rstate.node);
+  }
+  const word = wordOf(value);
+  if (word === undefined || !(word.startsWith('"') || word.startsWith("'"))) {
+    throw positionedError(cx, pair, "emitter: a transition takes a literal name (`~fade`) — computed transition names have no reading", cx.rstate.node);
+  }
+  const name = unquote(word);
+  renderLine(cx, pair, () => {
+    cx.face.tsCast(cx, () => cx.b.emit("this"));
+    cx.b.emit(`._t = "${name}"`);
+  });
+}
+function renderRef(cx, el, pair, value, site) {
+  const word = wordOf(value);
+  const refName = word !== undefined && isIdentifierName(word) ? word : null;
+  if (refName === null) {
+    throw positionedError(cx, pair, "emitter: ref: expects a state cell — declare `el := null` then write `ref: el`", cx.rstate.node);
+  }
+  const kind = cx.rstate.frame.members.get(refName);
+  if (kind !== "state" && kind !== "prop") {
+    throw positionedError(cx, pair, kind !== undefined ? `emitter: ref: target '${refName}' is not a writable state cell — declare it with ':=' (computed '~=' and ` + "readonly '=!' members can't hold a ref)" : `emitter: ref: target '${refName}' must be a state cell declared with ':=' (e.g. \`${refName} := null\`)`, cx.rstate.node);
+  }
+  const typed = cx.face.tsRefTarget(cx, el, pair, refName);
+  if (cx.rstate.sink.kind === "class") {
+    renderLine(cx, pair, () => emitRefWrite(cx, "this", value, refName, el, typed, site));
+    renderLine(cx, pair, () => {
+      cx.b.emit(`(this._refCleanups ??= []).push(() => ${runtimeName(cx, "__detachRef")}(this.`);
+      emitLeaf(cx, value, refName);
+      cx.b.emit(`, ${el}))`);
+    });
+  } else {
+    cx.rstate.sink.refs.push({ name: refName, leaf: value, elVar: el, node: pair, typed, site });
+  }
+}
+function emitRefWrite(cx, self, leaf, name, elVar, typed, site) {
+  cx.face.tsRefWrite(cx, typed, site, elVar, () => {
+    cx.b.emit(`${self}.`);
+    cx.face.tsNoteValueRead(cx, emitLeaf(cx, leaf, name));
+  });
+}
+function renderBind(cx, el, pair, prop, value, objExpr, site) {
+  checkBindTarget(cx, pair, value);
+  noteRowClosure(cx, value);
+  let inputType = null;
+  for (const p of objExpr.slice(2)) {
+    const key = p.length === 4 ? wordOf(p[2]) : undefined;
+    if ((key === "type" || key === '"type"') && wordOf(p[3]) !== undefined) {
+      inputType = unquote(wordOf(p[3]));
+    }
+  }
+  let event, accessor;
+  if (prop === "checked") {
+    event = "change";
+    accessor = "target.checked";
+  } else {
+    event = "input";
+    accessor = inputType === "number" || inputType === "range" ? "target.valueAsNumber" : "target.value";
+  }
+  renderEffect(cx, pair, () => {
+    cx.b.emit(`${el}.`);
+    const span = emitLeafAs(cx, pair[2], prop);
+    cx.b.emit(" = ");
+    const gen = cx.face.tsServedValue(cx, "__bind", () => withExpression(cx, () => expr(cx, value)));
+    cx.face.tsNoteIntrinsic(cx, span, "bind", gen, prop);
+    if (prop === "value")
+      cx.b.emit(" ?? ''");
+    cx.b.emit(";");
+  }, value);
+  const touch = bindRootTouch(cx, value);
+  const ev = eventParamName(value);
+  renderLine(cx, pair, () => {
+    cx.b.emit(`${el}.addEventListener('${event}', (${ev}`);
+    cx.face.tsEventParam(cx, el, event);
+    cx.b.emit(") => { ");
+    const targetStart = cx.b.offset;
+    withExpression(cx, () => expr(cx, value));
+    site([targetStart, cx.b.offset]);
+    cx.b.emit(` = ${ev}.${accessor};`);
+    if (touch !== null) {
+      cx.b.emit(" ");
+      touch();
+      cx.b.emit(".touch?.();");
+    }
+    cx.b.emit(" })");
+  });
+}
+function checkBindTarget(cx, pair, value) {
+  const reject = (msg) => {
+    throw positionedError(cx, pair, msg, cx.rstate.node);
+  };
+  const word = wordOf(value);
+  if (word !== undefined) {
+    if (!isIdentifierName(word)) {
+      reject("emitter: a two-way binding (`<=>`) needs an assignable target — a literal cannot receive the input");
+    }
+    const kind = renderVarKind(cx, word, pair);
+    if (kind !== null) {
+      reject(`emitter: a two-way binding cannot target a ${kind === "local" ? "render local" : "loop variable"} — ` + "the write would land on a factory parameter and reach nothing; bind a state member or a chain into row data");
+    }
+    const r = resolveBareRead(cx, word);
+    if (r === "member-reactive" && cx.rstate.frame.members.get(word) === "computed") {
+      reject(`emitter: '<=>' targets '${word}', a computed ('~=') member — a derived value has no writable ` + "container (its .value is get-only); bind the state it derives from");
+    }
+    if (r === "reactive" || r === "member-reactive")
+      return;
+    if (r === "member") {
+      reject(`emitter: '<=>' targets '${word}', a plain (\`=\`) member — writes would never notify and the display ` + "would never update; declare it with ':='");
+    }
+    reject(`emitter: '<=>' targets '${word}', which is not declared — declare a state member (\`${word} := ""\`) to bind it`);
+  }
+  const field = thisField(value);
+  if (field !== null) {
+    if (memberIsReactive(cx, field) && cx.rstate.frame.members.get(field) === "computed") {
+      reject(`emitter: '<=>' targets '@${field}', a computed ('~=') member — a derived value has no writable ` + "container; bind the state it derives from");
+    }
+    if (memberIsReactive(cx, field))
+      return;
+    if (cx.rstate.frame.members.has(field)) {
+      reject(`emitter: '<=>' targets '@${field}', a non-reactive member — writes would never notify; declare it with ':='`);
+    }
+    reject(`emitter: '<=>' targets '@${field}', which is not a declared member`);
+  }
+  if (optionalGuard(value) !== null) {
+    reject("emitter: a two-way binding target cannot carry optional links — the write form would be invalid JS");
+  }
+  if (isNode(value) && (value[0] === "." || value[0] === "[]") && value.length === 4)
+    return;
+  reject("emitter: a two-way binding (`<=>`) needs an assignable target — a state member or a member/index chain");
+}
+function bindRootTouch(cx, value) {
+  if (wordOf(value) !== undefined)
+    return null;
+  if (isNode(value) && value[0] === "." && value.length === 4 && wordOf(value[2]) === "this")
+    return null;
+  let n = value;
+  while (isNode(n) && (n[0] === "." || n[0] === "[]") && n.length === 4) {
+    const name = thisField(n);
+    if (name !== null) {
+      if (memberIsReactive(cx, name))
+        return () => cx.b.emit(`${cx.renderSelf ?? "this"}.${name}`);
+      return null;
+    }
+    n = n[2];
+  }
+  const name = wordOf(n);
+  if (name !== undefined) {
+    if (renderVarKind(cx, name) !== null)
+      return null;
+    const r = resolveBareRead(cx, name);
+    if (r === "member-reactive")
+      return () => cx.b.emit(`${cx.renderSelf ?? "this"}.${name}`);
+    if (r === "reactive")
+      return () => cx.b.emit(name);
+  }
+  return null;
+}
+function checkUserSpelledBind(cx, pair) {
+  const id = rowIdOf(cx, pair);
+  const row = id !== null ? cx.stores.role(id, "key") : null;
+  if (!row || row.sourceStart == null || cx.b.source === null)
+    return;
+  if (cx.b.source.slice(row.sourceStart, row.sourceEnd).startsWith("__bind_")) {
+    throw positionedError(cx, pair, "emitter: '__bind_…__:' is the compiler's two-way-binding channel — spell the binding `name <=> container` " + "(`__`-prefixed names are the compiler/runtime namespace)", cx.rstate.node);
+  }
+}
+function eventParamName(handler) {
+  const used = new Set;
+  collectLeafNames(handler, used);
+  return mintName("e", used);
+}
+function claimSlot(cx, markNode) {
+  const R = cx.rstate;
+  const at = markNode ?? cx.rstate.node;
+  if (R.sink.loopStack.length > 0) {
+    throw positionedError(cx, at, "emitter: `slot` inside a loop row has no working reading — `children` is ONE node, and every row would fight " + "over it; project it once, outside the loop", cx.rstate.node);
+  }
+  if (R.slotSeen) {
+    throw positionedError(cx, at, "emitter: a second `slot` in one render — `children` is ONE node, and a second projection point MOVES it out of the first; project it once", cx.rstate.node);
+  }
+  R.slotSeen = true;
+  noteVocabulary(cx, "render-channel", "slot", at);
+}
+function childrenReadText(cx) {
+  const s = cx.renderSelf ?? "this";
+  return `${s}.children${memberIsReactive(cx, "children") ? ".value" : ""}`;
+}
+function emitChildrenRead(cx, slotSpan) {
+  cx.b.emit(`${cx.renderSelf ?? "this"}.`);
+  cx.face.tsNoteIntrinsic(cx, slotSpan, "slot", cx.b.offset);
+  cx.b.emit("children");
+  if (memberIsReactive(cx, "children"))
+    cx.b.emit(".value");
+}
+function renderSlot(cx, node, args) {
+  const markNode = isStruct(node) ? node : null;
+  if (args.length > 0) {
+    throw positionedError(cx, markNode ?? node, "emitter: `slot` takes no arguments — fallback content has no " + "reading here (render it through a conditional around the slot)", cx.rstate.node);
+  }
+  claimSlot(cx, markNode);
+  const v = newRenderVar(cx, "slot");
+  if (cx.rstate.frame.extendsTag !== null && cx.rstate.sink.kind === "class")
+    cx.rstate.frame.asChildSlot = v;
+  const slotSpan = cx.face.tsWordSpanIn(cx, "slot", markNode ?? cx.rstate.node);
+  if (cx.rstate.sink.kind !== "class") {
+    renderLine(cx, markNode, () => {
+      cx.b.emit(`${v} = ${runtimeName(cx, "__heldSlot")}(`);
+      emitChildrenRead(cx, slotSpan);
+      cx.b.emit(")");
+    });
+    return v;
+  }
+  renderLine(cx, markNode, () => {
+    const c = childrenReadText(cx);
+    cx.b.emit(`${v} = `);
+    emitChildrenRead(cx, slotSpan);
+    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(String(${c})) : document.createComment(''))`);
+  });
+  return v;
+}
+function renderChildComponent(cx, node, name, args) {
+  const R = cx.rstate;
+  const rec = R.sink;
+  const markNode = isStruct(node) ? node : null;
+  const ref = typeof name === "string" ? null : name;
+  if (ref !== null)
+    name = ref.text;
+  const root = ref !== null ? componentPathRoot(ref.text) : name;
+  const nameLeaf = ref !== null ? null : isCall(node) ? node[2] : node;
+  const emitName = () => wordOf(nameLeaf) === name ? emitLeaf(cx, nameLeaf, name) : emitWordAt(cx, name, null);
+  const use = { span: null };
+  const noteUse = (span) => cx.face.tsNoteComponentUse(cx, use, span, name, props);
+  let ctorRef;
+  if (ref !== null) {
+    if (renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null && !inScope(cx, root) && !cx.moduleBound.has(root)) {
+      throw positionedError(cx, markNode ?? node, `emitter: component '${name}' is not defined in this module — a child component's path starts at a module ` + `binding, an import, or a component member, and '${root}' is none of these`, cx.rstate.node);
+    }
+    const pathId = rowIdOf(cx, ref.node) ?? null;
+    ctorRef = () => {
+      noteUse(pathId !== null ? cx.stores.selfSpan(pathId) : null);
+      renderExpr(cx, ref.node);
+    };
+  } else if (renderVarKind(cx, name) !== null) {
+    ctorRef = () => noteUse(emitName());
+  } else {
+    const r = resolveBareRead(cx, name);
+    if (r === "member" || r === "member-reactive") {
+      ctorRef = () => {
+        cx.b.emit(`${cx.renderSelf ?? "this"}.`);
+        noteUse(emitName());
+        if (r === "member-reactive")
+          cx.b.emit(".value");
+      };
+    } else if (r === "reactive") {
+      ctorRef = () => {
+        noteUse(emitName());
+        cx.b.emit(".value");
+      };
+    } else if (inScope(cx, name) || cx.moduleBound.has(name)) {
+      ctorRef = () => noteUse(emitName());
+    } else {
+      throw positionedError(cx, markNode ?? node, `emitter: component '${name}' is not defined in this module — a child component must be a module binding, ` + "an import, or a component member (an undefined name would degrade to a comment placeholder at mount)", cx.rstate.node);
+    }
+  }
+  const instVar = newRenderVar(cx, "inst");
+  const elVar = newRenderVar(cx, "el");
+  const isHost = R.frame.extendsComponent === name && rec.kind === "class" && R.frame.inheritedBound !== true && renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null;
+  if (isHost)
+    R.frame.inheritedBound = true;
+  const props = [];
+  const updaters = [];
+  const eventBindings = [];
+  const seenKeys = new Map;
+  let childrenFrom = null;
+  const declareKey = (rawKey, pair, spelling = "prop") => {
+    const k = bindTarget(rawKey) ?? rawKey;
+    if (seenKeys.has(k)) {
+      if (k === "children") {
+        throw positionedError(cx, pair ?? markNode ?? node, `emitter: this child component receives \`children\` TWICE — ${CHILDREN_SPELLINGS[childrenFrom]} beside ` + `${CHILDREN_SPELLINGS[spelling]}; give the children ONE spelling: the element body (indented or inline), ` + "the explicit `children:` prop, or a nested `slot` forwarding the received children", cx.rstate.node);
+      }
+      throw positionedError(cx, pair ?? markNode ?? node, `emitter: duplicate prop '${k}' on a child component — duplicate keys emit one object literal where the ` + "last silently wins, and on an extends child the pair leaves two live writers racing over the inherited " + "element; pass one value per prop", cx.rstate.node);
+    }
+    seenKeys.set(k, pair ?? null);
+    if (k === "children")
+      childrenFrom = spelling;
+  };
+  const addPair = (pair) => {
+    if (isSpread(pair))
+      throw renderSpreadError(cx, pair, name);
+    if (!isNode(pair) || pair.length !== 4) {
+      throw positionedError(cx, pair, "emitter: unsupported attribute form on a child component", markNode ?? cx.rstate.node);
+    }
+    if (R.suppressedPairs.has(pair))
+      return;
+    const [, , keyNode, value] = pair;
+    const event = thisField(keyNode);
+    if (event !== null) {
+      checkCrossScopeLocals(cx, value, pair);
+      eventBindings.push({ pair, event, value });
+      return;
+    }
+    takePropDirectives(pair);
+    const key = wordOf(keyNode);
+    if (key === undefined) {
+      throw positionedError(cx, pair, "emitter: computed prop keys are not supported on a child component", markNode ?? cx.rstate.node);
+    }
+    const cleanKey = unquote(key);
+    if (cleanKey === "__transition__") {
+      throw positionedError(cx, pair, "emitter: a transition directive has no child-component reading — the enter/leave phases animate ELEMENTS; " + "put it on the branch's first element, inside the child's own render", cx.rstate.node);
+    }
+    if (cleanKey === "ref") {
+      throw positionedError(cx, pair, "emitter: `ref:` captures ELEMENTS — on a child component it has no reading " + "(a dead prop, silently); put the ref on an element inside the child, or emit the instance " + "through an event", cx.rstate.node);
+    }
+    if (cleanKey === "key") {
+      throw positionedError(cx, pair, LOOP_KEY_ELSEWHERE, cx.rstate.node);
+    }
+    declareKey(cleanKey, pair);
+    const boundName = bindTarget(cleanKey);
+    if (boundName !== null) {
+      checkUserSpelledBind(cx, pair);
+      noteVocabulary(cx, "render-channel", cleanKey, pair);
+      const container = childContainerRef(cx, value);
+      if (container !== null) {
+        props.push({ pair, key, fn: container });
+        return;
+      }
+      const dead = (what, fix) => positionedError(cx, pair, `emitter: \`${boundName} <=> …\` on a child component shares a reactive CONTAINER, and ${what}; ${fix}`, cx.rstate.node);
+      const valueWord = wordOf(value);
+      if (valueWord !== undefined && renderVarKind(cx, valueWord) === null) {
+        const r = resolveBareRead(cx, valueWord);
+        if (r === "member")
+          throw dead(`'${valueWord}' is a plain member`, "declare it with ':=' to share it");
+        if (r === null && !inScope(cx, valueWord)) {
+          throw dead(`'${valueWord}' is not declared`, "bind a reactive member or module reactive name");
+        }
+      }
+      if (thisField(value) !== null) {
+        throw dead(`'@${thisField(value)}' is not a reactive member`, "declare it with ':=' to share it");
+      }
+      if (valueWord === undefined && !isChainNodeOf(value)) {
+        throw dead("this expression is never a container", "bind a reactive member or module reactive name");
+      }
+      checkCrossScopeLocals(cx, value, pair);
+      props.push({ pair, key, fn: () => renderExpr(cx, value) });
+      return;
+    }
+    const merge = isHost ? hostMergeKey(cx, cleanKey) : null;
+    if (merge !== null) {
+      checkCrossScopeLocals(cx, value, pair);
+      props.push({ pair, key, fn: () => emitHostMerge(cx, merge, value) });
+      updaters.push({ pair, key, value, merge });
+      return;
+    }
+    addChildProp(cx, props, updaters, pair, key, cleanKey, value);
+  };
+  const rejectTagWord = (owner, word) => {
+    throw positionedError(cx, owner, `emitter: bare '${word}' under a child component is ambiguous — it names an HTML element AND a ` + `value in scope, and the value would win silently; render the value with \`= ${word}\`, ` + "or give the element content or attributes", cx.rstate.node);
+  };
+  const addBareWord = (leaf, word) => {
+    declareKey(word, null);
+    props.push({ pair: null, key: word, span: cx.face.tsMappedLeafSpan(cx, leaf, word), fn: () => cx.b.emit("true") });
+  };
+  const propDirs = new Map;
+  const takePropDirectives = (pair) => {
+    const attached = takeTsDirectives(cx, pair);
+    if (attached === undefined)
+      return;
+    propDirs.set(pair, [...propDirs.get(pair) ?? [], ...attached]);
+  };
+  const rehomeObjectDirectives = (obj) => {
+    if (!cx.tsDirectiveMap.has(obj))
+      return;
+    const firstPair = obj[2];
+    if (firstPair === undefined || R.suppressedPairs.has(firstPair))
+      return;
+    rehomeDirectives(cx, obj, firstPair);
+  };
+  const domItems = [];
+  let forwardSlot = false;
+  const isTextChild = (arg) => {
+    const word = wordOf(arg);
+    return word !== undefined && !((isHtmlTag(word.split(/[#.]/)[0]) || isComponentName(word.split(/[#.]/)[0])) && renderVarKind(cx, word) === null && resolveBareRead(cx, word) === null);
+  };
+  const classifyChild = (arg) => {
+    if (arg == null)
+      return;
+    if (isSpread(arg))
+      throw renderSpreadError(cx, arg, name);
+    const word = wordOf(arg);
+    if (isNothing(word))
+      return;
+    const isBareWord = word !== undefined && isIdentifierName(word) && renderVarKind(cx, word) === null && resolveBareRead(cx, word) === null;
+    if (isBareWord && (isHtmlTag(word) || word === "slot") && (inScope(cx, word) || cx.moduleBound.has(word))) {
+      rejectTagWord(markNode ?? cx.rstate.node, word);
+    }
+    if (isBareWord && word === "slot") {
+      forwardSlot = true;
+      domItems.push(arg);
+      return;
+    }
+    if (isBareWord && !inScope(cx, word) && !cx.moduleBound.has(word)) {
+      addBareWord(arg, word);
+      return;
+    }
+    domItems.push(arg);
+  };
+  for (const arg of args) {
+    if (isObjectShape(arg)) {
+      rehomeObjectDirectives(arg);
+      for (const pair of arg.slice(2))
+        addPair(pair);
+    } else if (isFunc(arg)) {
+      throw positionedError(cx, arg, arg[2].length > 0 ? `emitter: a parameterized function is not a render child — the children of '${name}' arrive as a bare block ` + "(a callback the component should run is passed as a named prop)" : RENDER_FUNC_CHILD, cx.rstate.node);
+    } else if (isChildren(arg)) {
+      for (const child of arg[2].slice(2)) {
+        if (isObjectShape(child)) {
+          rehomeObjectDirectives(child);
+          for (const pair of child.slice(2))
+            addPair(pair);
+        } else {
+          classifyChild(child);
+        }
+      }
+    } else {
+      classifyChild(arg);
+    }
+  }
+  const buildChild = (arg) => {
+    if (!isTextChild(arg))
+      return renderNode(cx, arg);
+    checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
+    const emitValue = () => renderExpr(cx, arg);
+    return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
+  };
+  let projection = null;
+  const renderables = domItems.filter((a) => !isRenderBinding(a));
+  if (renderables.length === 1 && forwardSlot) {
+    declareKey("children", null, "slot");
+    claimSlot(cx, markNode);
+    const slotSpan = cx.face.tsWordSpanIn(cx, "slot", markNode ?? cx.rstate.node);
+    for (const arg of domItems)
+      if (wordOf(arg) !== "slot")
+        buildChild(arg);
+    props.push({ pair: null, key: "children", fn: () => emitChildrenRead(cx, slotSpan) });
+  } else if (renderables.length > 0) {
+    declareKey("children", null, "body");
+    projection = () => walkRootStmts(cx, domItems, buildChild);
+  } else {
+    for (const arg of domItems)
+      buildChild(arg);
+  }
+  if (rec.kind !== "class")
+    rec.hasKids = true;
+  const line = (fn) => renderLine(cx, markNode, fn, false);
+  const self = () => cx.renderSelf ?? "this";
+  const param = cx.projectionParam?.rec === rec ? cx.projectionParam.name : null;
+  const held = param ?? cx.projectionHost;
+  if (param === null)
+    threadProjectionHost(cx, held);
+  const host = () => held !== null && held.startsWith("this.") ? `${self()}.${held.slice(5)}` : held;
+  let own = null;
+  if (isHost) {
+    const ownKeys = new Set([...seenKeys.keys()].filter((k) => k !== "children"));
+    pairClassKeys(ownKeys);
+    own = `[${[...ownKeys].map((k) => JSON.stringify(k)).join(", ")}]`;
+  }
+  const tail = () => {
+    const args = [rec.kind === "class" ? "null" : rec.kidsVar, held !== null ? host() : "undefined", own ?? "null"];
+    let n = args.length;
+    if (projection === null)
+      while (n > 0 && ["null", "undefined"].includes(args[n - 1]))
+        n--;
+    return args.slice(0, n).map((a) => `, ${a}`).join("");
+  };
+  const used = new Set(param !== null ? [param] : []);
+  if (isStruct(node))
+    collectLeafNames(node, used);
+  const paramName = projection !== null ? mintName("__host", used) : null;
+  line(() => {
+    cx.b.emit(`[${instVar}, ${elVar}] = ${runtimeName(cx, "__mountChild")}(${self()}, '${name}', () => `);
+    const narrowed = cx.face.tsNarrowGuard(cx, "thunk");
+    cx.b.emit("new ");
+    ctorRef();
+    cx.b.emit("(");
+    if (props.length === 0) {
+      cx.b.emit(isHost ? `{ ...${self()}._rest }` : "{}");
+    } else {
+      const multi = propDirs.size > 0;
+      const inner = cx.replayPad + "  ";
+      cx.b.emit(multi ? "{" : "{ ");
+      if (isHost)
+        cx.b.emit(multi ? `
+${inner}...${self()}._rest,` : `...${self()}._rest, `);
+      props.forEach((p, i) => {
+        if (multi) {
+          if (i > 0)
+            cx.b.emit(",");
+          cx.b.emit(`
+`);
+          const dirs = p.pair !== null ? propDirs.get(p.pair) : undefined;
+          cx.face.tsDirectiveLines(cx, dirs, inner, true);
+          cx.b.emit(inner);
+        } else if (i > 0)
+          cx.b.emit(", ");
+        const emitPair = () => {
+          const recordAttr = (fn) => {
+            const start = cx.b.offset;
+            const keySpan = fn();
+            if ("routeKey" in p)
+              p.routeKey = [start, cx.b.offset];
+            cx.face.tsNotePropKey(cx, start, keySpan, p.pair);
+          };
+          if (cx.face.tsShorthandProp(cx, p, markNode, recordAttr))
+            return;
+          const bound = bindTarget(p.key);
+          if (bound !== null) {
+            recordAttr(() => {
+              const gen = cx.b.offset;
+              cx.b.emit("__bind_");
+              const span = p.pair !== null ? emitLeafAs(cx, p.pair[2], bound) : (cx.b.emit(bound), null);
+              cx.face.tsNoteIntrinsic(cx, span, "bind", gen, bound);
+              cx.b.emit("__");
+              return span;
+            });
+          } else {
+            recordAttr(() => p.pair !== null ? emitLeaf(cx, p.pair[2], p.key) : emitWordAt(cx, p.key, null));
+          }
+          cx.b.emit(": ");
+          p.fn();
+        };
+        mark(cx, p.pair, "$self", emitPair);
+      });
+      cx.b.emit(multi ? `
+${cx.replayPad}}` : " }");
+    }
+    cx.b.emit(")");
+    cx.face.tsNarrowGuardClose(cx, narrowed, "thunk");
+    cx.b.emit(tail());
+    if (projection === null) {
+      cx.b.emit(");");
+      return;
+    }
+    cx.b.emit(`, (${paramName}) => {`);
+    if (narrowed)
+      cx.face.tsNarrowGuard(cx, "inline");
+  });
+  if (projection !== null) {
+    const outerHost = cx.projectionHost;
+    const outerParam = cx.projectionParam;
+    cx.projectionHost = instVar;
+    cx.projectionParam = { rec, name: paramName };
+    const from = rec.setups.length;
+    const firstLine = rec.creates.length;
+    let childrenVar;
+    try {
+      childrenVar = projection();
+    } finally {
+      cx.projectionHost = outerHost;
+      cx.projectionParam = outerParam;
+    }
+    line(() => cx.b.emit(`return ${childrenVar};`));
+    for (const c of rec.creates.slice(firstLine))
+      c.indent = `${c.indent ?? ""}  `;
+    line(() => cx.b.emit("});"));
+    const guard = (setups) => ({
+      kind: "raw",
+      node: null,
+      fn: (pad) => {
+        cx.b.emit(`${pad}if (${instVar}) {
+`);
+        replaySetups(cx, { setups }, `${pad}  `);
+        cx.b.emit(`${pad}}
+`);
+      }
+    });
+    let run = [];
+    for (const s of rec.setups.splice(from)) {
+      if (s.latch !== true) {
+        run.push(s);
+        continue;
+      }
+      if (run.length > 0)
+        rec.setups.push(guard(run));
+      run = [];
+      rec.setups.push(s);
+    }
+    if (run.length > 0)
+      rec.setups.push(guard(run));
+  }
+  for (const { pair, event, value } of eventBindings) {
+    const listener = cx.face.tsChildListener(cx, pair, event, name, ref === null ? use : null);
+    const ev = eventParamName(value);
+    renderLine(cx, pair, () => {
+      const target = `${runtimeName(cx, "__hostOf")}(${instVar}, '${event}')`;
+      cx.b.emit(`if (${instVar}) `);
+      cx.face.tsListenerHead(cx, target, pair[2], event, ev, listener?.receiver);
+      cx.face.tsScaffoldType(cx);
+      cx.b.emit(`) => ${runtimeName(cx, "__batch")}(() => (`);
+      const evType = cx.face.tsHandlerCastType(cx, value, listener?.known ?? null);
+      cx.face.tsHandlerCast(cx, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))), evType);
+      cx.b.emit(`)(${ev})))`);
+    });
+  }
+  rec.setups.push({
+    kind: "raw",
+    latch: true,
+    fn: (pad) => {
+      cx.b.emit(pad);
+      mark(cx, markNode, "$self", () => {
+        cx.b.emit(`${elVar} = ${runtimeName(cx, "__setupChild")}(${instVar}, ${elVar}, '${name}'`);
+        if (rec.kind !== "class" && blockNodes(cx, rec)[0] === elVar)
+          cx.b.emit(", this");
+        cx.b.emit(");");
+      });
+      cx.b.emit(`
+`);
+    }
+  });
+  for (const { pair, key, value, merge = null } of updaters) {
+    renderEffect(cx, pair, () => {
+      cx.b.emit(`if (${instVar}) ${instVar}._updateProp('${unquote(key)}', `);
+      if (merge !== null)
+        emitHostMerge(cx, merge, value);
+      else
+        renderExpr(cx, value);
+      cx.b.emit(");");
+    }, value);
+  }
+  return elVar;
+}
+function addChildProp(cx, props, updaters, pair, key, cleanKey, value) {
+  const container = childContainerRef(cx, value);
+  if (container !== null) {
+    props.push({ pair, key, fn: container });
+    return;
+  }
+  checkCrossScopeLocals(cx, value, pair);
+  const routed = cleanKey === "href" ? cx.face.tsRoutedProp(cx, pair, key, value) : null;
+  props.push(routed ?? { pair, key, fn: () => renderExpr(cx, value) });
+  if (!isFunc(value) && renderReactive(cx, value))
+    updaters.push({ pair, key, value });
+}
+function childContainerRef(cx, value) {
+  const word = wordOf(value);
+  if (word !== undefined) {
+    if (renderVarKind(cx, word) !== null)
+      return null;
+    const r = resolveBareRead(cx, word);
+    if (r === "member-reactive")
+      return cx.face.tsNarrowedContainer(cx, word, () => {
+        cx.b.emit(`${cx.renderSelf ?? "this"}.`);
+        const span = emitLeaf(cx, value, word);
+        cx.face.tsNoteValueRead(cx, span);
+        return span;
+      });
+    if (r === "reactive")
+      return cx.face.tsNarrowedContainer(cx, word, () => emitLeaf(cx, value, word));
+    return null;
+  }
+  const field = thisField(value);
+  if (field !== null && memberIsReactive(cx, field)) {
+    return cx.face.tsNarrowedContainer(cx, field, () => {
+      cx.b.emit(`${cx.renderSelf ?? "this"}.`);
+      return emitLeaf(cx, value[3], field);
+    });
+  }
+  return null;
+}
+function threadProjectionHost(cx, held) {
+  if (held === null || held.startsWith("this."))
+    return;
+  for (let rec = cx.rstate.sink;rec !== null && rec.kind !== "class" && !rec.vars.has(held); rec = rec.parent) {
+    if (rec.hostParams.includes(held))
+      continue;
+    rec.hostParams.push(held);
+    rec.paramNames.push(held);
+  }
+}
+function blockNodes(cx, rec) {
+  return cx.rstate.fragChildren.get(rec.root) ?? [rec.root];
+}
+function walkFactory(cx, part, kind, originNode, loopEntry = null) {
+  const R = cx.rstate;
+  const parent = R.sink;
+  const name = newBlockName(cx);
+  const ownVars = loopEntry !== null ? [loopEntry.itemVar, loopEntry.indexVar] : [];
+  const headerSet = new Set(ownVars);
+  const stmts = isBlock(part) ? part.slice(2) : isList(part) ? part : [part];
+  const spelled = new Set;
+  collectLeafNames(stmts, spelled);
+  const renameHazardNames = new Set(parent.renameHazardNames ?? []);
+  const remap = (n) => {
+    if (!headerSet.has(n)) {
+      headerSet.add(n);
+      return n;
+    }
+    let cand = `${n}_`;
+    while (headerSet.has(cand) || spelled.has(cand))
+      cand += "_";
+    headerSet.add(cand);
+    renameHazardNames.add(n);
+    renameHazardNames.add(cand);
+    return cand;
+  };
+  const visibleOuter = parent.loopStack.map((v) => ({ ...v, itemVar: remap(v.itemVar), indexVar: remap(v.indexVar) }));
+  const outerVars = visibleOuter.flatMap((v) => [v.itemVar, v.indexVar]);
+  const loopStack = loopEntry !== null ? [...visibleOuter, loopEntry] : visibleOuter;
+  const rec = {
+    kind,
+    name,
+    parent,
+    self: "ctx",
+    paramNames: [...ownVars, ...outerVars],
+    hostParams: [],
+    frameVar: "__fr",
+    ownerVar: "__o",
+    creates: [],
+    setups: [],
+    vars: new Set,
+    locals: new Set,
+    localDecls: new Map,
+    bindings: new Set([...outerVars, ...ownVars]),
+    refs: [],
+    loopStack,
+    stmts,
+    forceNonStatic: false,
+    root: null,
+    isStatic: false,
+    originNode,
+    hasKids: false,
+    kidsVar: null,
+    renameHazardNames,
+    takenNames: null,
+    readVars: new Set,
+    narrowed: [...parent.narrowed ?? [], ...cx._narrowNext ?? []]
+  };
+  cx._narrowNext = null;
+  if (loopEntry !== null)
+    loopEntry.owner = rec;
+  R.records.push(rec);
+  const prevSlot = R.transitionSlot;
+  R.transitionSlot = kind === "branch" ? { record: rec, el: null } : null;
+  R.sink = rec;
+  pushWalkFrame(cx, rec);
+  try {
+    rec.root = walkChildStmts(cx, stmts) ?? renderPlaceholder(cx);
+  } finally {
+    cx.rframes.pop();
+    R.sink = parent;
+    R.transitionSlot = prevSlot;
+  }
+  closeRenderScope(cx, rec);
+  rec.isStatic = kind === "loop" && rec.setups.length === 0 && !rec.forceNonStatic;
+  const used = rec.takenNames = new Set([...rec.bindings, ...rec.locals, ...rec.vars, ...spelled]);
+  rec.self = mintName("ctx", used);
+  rec.frameVar = mintName("__fr", used);
+  rec.ownerVar = mintName("__o", used);
+  if (rec.hasKids)
+    rec.kidsVar = mintName("_factoryChildren", used);
+  return rec;
+}
+function narrowConjuncts(cx, cond) {
+  if (isNode(cond) && cond[0] === "&&" && cond.length === 4) {
+    return [...narrowConjuncts(cx, cond[2]), ...narrowConjuncts(cx, cond[3])];
+  }
+  const roots = [];
+  return collectClaimRoots(cx, cond, roots) ? [{ node: cond, roots }] : [];
+}
+function collectClaimRoots(cx, x, roots) {
+  if (isNode(x) && x[0] === "||" && x.length === 4) {
+    return collectClaimRoots(cx, x[2], roots) && collectClaimRoots(cx, x[3], roots);
+  }
+  if (isNode(x) && (x[0] === "==" || x[0] === "!=") && x.length === 4) {
+    if (isNarrowLiteral(x[3]))
+      return collectClaimRoots(cx, x[2], roots);
+    if (isNarrowLiteral(x[2]))
+      return collectClaimRoots(cx, x[3], roots);
+    return false;
+  }
+  const bare = wordOf(x) !== undefined;
+  if (!bare && !isDotChain(x))
+    return false;
+  let rootNode = x;
+  while (isStruct(rootNode))
+    rootNode = rootNode[2];
+  const root = wordOf(rootNode);
+  if (root === "this")
+    return !bare;
+  if (!isIdentifierName(root) || renderVarKind(cx, root) === "local")
+    return false;
+  const entry = loopEntryOf(cx, root);
+  if (entry === null && bareRewrite(cx, root) === null)
+    return false;
+  roots.push({ name: root, owner: entry === null ? null : entry.owner, which: entry === null ? null : entry.itemVar === root ? "item" : "index" });
+  return true;
+}
+function isNarrowLiteral(x) {
+  const word = wordOf(x);
+  if (word === undefined)
+    return isNode(x) && x[0] === "-" && x.length === 3 && /^\d/.test(wordOf(x[2]) ?? "");
+  return LITERAL_START.test(word) || word === "true" || word === "false" || word === "null" || word === "undefined";
+}
+function isDotChain(n) {
+  if (!isNode(n) || n[0] !== "." || n.length !== 4)
+    return false;
+  const property = wordOf(n[3]);
+  if (property === undefined || property[0] === '"')
+    return false;
+  const o = wordOf(n[2]);
+  if (o !== undefined)
+    return o === "this" || isIdentifierName(o);
+  return isDotChain(n[2]);
+}
+function renderCond(cx, node, markNode = node) {
+  if (rowIdOf(cx, markNode) === null && cx._chainMarkNode)
+    markNode = cx._chainMarkNode;
+  const [, , cond, thenPart] = node;
+  const elsePart = isNone(node[4]) ? null : node[4];
+  checkBlockHead(cx, cond, markNode);
+  const anchorVar = newRenderVar(cx, "anchor");
+  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('if')`));
+  cx._narrowNext = narrowConjuncts(cx, cond);
+  const thenRec = walkFactory(cx, thenPart, "branch", markNode);
+  const prevChain = cx._chainMarkNode;
+  if (isNode(elsePart) && elsePart[0] === "if" && rowIdOf(cx, elsePart) === null) {
+    cx._chainMarkNode = markNode;
+  }
+  const elseRec = elsePart !== null ? walkFactory(cx, elsePart, "branch", markNode) : null;
+  cx._chainMarkNode = prevChain;
+  const hasRef = thenRec.refs.length > 0 || elseRec !== null && elseRec.refs.length > 0;
+  const sink = cx.rstate.sink;
+  if (elseRec !== null) {
+    for (const [from, to] of [[thenRec, elseRec], [elseRec, thenRec]]) {
+      for (const held of from.hostParams) {
+        if (to.hostParams.includes(held))
+          continue;
+        to.hostParams.push(held);
+        to.paramNames.push(held);
+      }
+    }
+    elseRec.hostParams.sort((a, b) => thenRec.hostParams.indexOf(a) - thenRec.hostParams.indexOf(b));
+    elseRec.paramNames.splice(elseRec.paramNames.length - elseRec.hostParams.length, elseRec.hostParams.length, ...elseRec.hostParams);
+  }
+  const outer = threadedArgs(sink, thenRec);
+  sink.setups.push({
+    kind: "raw",
+    node: markNode,
+    fn: (pad) => emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer)
+  });
+  return anchorVar;
+}
+function renderSwitch(cx, node) {
+  const [, , disc, whens, dflt] = node;
+  if (hasMatchArms(whens))
+    checkMatchSwitch(cx, node);
+  const either = (a, t) => a === null ? t : mkNode("||", a, t);
+  let chain = isNone(dflt) ? null : dflt;
+  for (let i = whens.length - 1;i >= 0; i--) {
+    const [, , tests, body] = whens[i];
+    const cond = isNone(disc) ? tests.reduce(either, null) : tests.map((t) => matchArmSexpr(disc, t)).reduce(either, null);
+    chain = mkNode("if", cond, body, chain ?? mkNode("none"));
+  }
+  if (chain === null || chain[0] !== "if") {
+    return chain === null ? renderPlaceholder(cx) : renderChildBlock(cx, chain);
+  }
+  return renderCond(cx, chain, node);
+}
+function renderLoop(cx, node) {
+  const [, , varNodes, iter, step, guard, body] = node;
+  if (!isNone(step)) {
+    throw positionedError(cx, node, "emitter: a `by` step has no render reading — the reconciler patches whole collections; step the collection itself: `items.filter((x, i) -> i % 2 == 0)`");
+  }
+  if (!isNone(guard)) {
+    throw positionedError(cx, node, "emitter: a `when` guard has no render reading — the reconciler patches whole collections; filter the collection itself: `for x in items.filter((x) -> cond)`");
+  }
+  const vars = varNodes.map(wordOf);
+  if (vars.length > 2 || vars.some((v) => v === undefined)) {
+    throw positionedError(cx, node, "emitter: a render loop takes plain item and index variables (`for item, i in items`) — destructuring loop " + "variables have no factory-parameter reading here; destructure inside the body");
+  }
+  if (vars.length === 2 && vars[0] === vars[1]) {
+    throw positionedError(cx, node, `emitter: a render loop cannot bind '${vars[0]}' as BOTH item and index — one name cannot hold two row facts; name them apart (\`for item, i in items\`)`);
+  }
+  for (const v of vars) {
+    if (v.startsWith("__")) {
+      throw positionedError(cx, node, reservedRenderName("render loop variable", v));
+    }
+  }
+  checkBlockHead(cx, iter, node);
+  const itemVar = vars[0];
+  let indexVar = vars[1] ?? null;
+  if (indexVar === null) {
+    const used = new Set(loopVarNames(cx));
+    used.add(itemVar);
+    collectLeafNames(body, used, "every-word");
+    indexVar = ["i", "j", "k", "l", "m", "n"].find((c) => !used.has(c)) ?? `__rip_idx${cx.rstate.sink.loopStack.length}`;
+  }
+  const anchorVar = newRenderVar(cx, "anchor");
+  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('for')`));
+  const reactiveSource = renderReactive(cx, iter);
+  const keyExpr = extractLoopKey(cx, body, node);
+  const keySpan = keyExpr !== null ? cx.rstate.keySpan ?? null : null;
+  if (keyExpr !== null)
+    checkBlockHead(cx, keyExpr, node);
+  const rec = walkFactory(cx, body, "loop", node, { itemVar, indexVar, reactiveSource, iter, node });
+  if (keyExpr !== null) {
+    if (rec.locals.size > 0 && referencesNames(keyExpr, rec.locals, cx.stores)) {
+      throw positionedError(cx, node, "emitter: a `key:` expression must be evaluable in the loop HEADER scope — it reads a render local declared " + "inside the loop body, which lives in the row factory (derive the key from the item inline: `key: item.id`)");
+    }
+    if (!referencesNames(keyExpr, new Set([itemVar, indexVar]), cx.stores)) {
+      throw positionedError(cx, node, `emitter: a loop key must derive from the row — this \`key:\` expression never reads '${itemVar}'` + `${vars.length === 2 ? ` or '${indexVar}'` : ""} (a row-independent key cannot identify rows)`);
+    }
+  }
+  const hasRef = rec.refs.length > 0;
+  const sink = cx.rstate.sink;
+  const outer = threadedArgs(sink, rec);
+  sink.setups.push({
+    kind: "raw",
+    node,
+    fn: (pad) => emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan)
+  });
+  return anchorVar;
+}
+function extractLoopKey(cx, body, loopNode) {
+  const stmts = isBlock(body) ? body.slice(2) : [body];
+  const first = stmts.find((s) => !isRenderBinding(s));
+  if (!isStruct(first))
+    return null;
+  for (const obj of attrObjects(first.slice(2))) {
+    const pair = obj.slice(2).find((p) => isValuePair(p) && wordOf(p[2]) === "key");
+    if (pair === undefined)
+      continue;
+    noteVocabulary(cx, "render-channel", "key", pair);
+    cx.rstate.keySpan = cx.face.tsWordSpanIn(cx, "key", pair);
+    cx.rstate.suppressedPairs.add(pair);
+    return pair[3];
+  }
+  return null;
+}
+function loopVarDecl(cx, loopNode, name, owner, which) {
+  const id = loopNode !== undefined ? rowIdOf(cx, loopNode) : null;
+  if (id === null || cx.stores.role(id, "vars")?.sourceStart == null)
+    return null;
+  const hit = cx.face.tsLeafSpansIn(cx, loopNode[2], name)[0];
+  return hit === undefined ? null : { id, start: hit[0], end: hit[1], owner, which };
+}
+function threadedArgs(sink, rec) {
+  return [...sink.loopStack.flatMap((v) => [v.itemVar, v.indexVar]), ...rec.hostParams];
+}
+function emitLoopVarDecl(cx, decl, name, { asLoopVar }) {
+  const at = cx.b.offset;
+  cx.b.markSpan(decl.id, "identifier", decl.start, decl.end, () => cx.b.emit(name));
+  if (asLoopVar)
+    cx.loopVars.push([at, cx.b.offset]);
+  if (decl.owner !== undefined)
+    cx.loopVarDecls.push({ span: [at, cx.b.offset], owner: decl.owner, which: decl.which });
+}
+function emitScaffoldDecl(cx, head, init, kind) {
+  cx.b.emit(head);
+  cx.face.tsScaffoldType(cx, kind);
+  cx.b.emit(init === undefined ? `;
+` : ` = ${init};
+`);
+}
+function emitOuterLoopArgs(cx, outer) {
+  if (outer.length === 0)
+    return;
+  cx.b.emit(", ");
+  cx.b.echo(() => cx.b.emit(outer.join(", ")));
+}
+function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer) {
+  const self = cx.renderSelf ?? "this";
+  const p2 = pad + "  ";
+  const p3 = p2 + "  ";
+  const used = new Set([self, ...outer]);
+  collectLeafNames(node[2], used);
+  const anchor = mintName("anchor", used);
+  const cur = mintName("currentBlock", used);
+  const showing = mintName("showing", used);
+  const show = mintName("show", used);
+  const want = mintName("want", used);
+  const leaving = mintName("leaving", used);
+  const transition = runtimeName(cx, "__transition");
+  const armLines = (rec) => {
+    cx.b.emit(`${p3}  ${cur} = ${self}.${rec.name}(${self}`);
+    emitOuterLoopArgs(cx, outer);
+    cx.b.emit(`);
+`);
+    cx.b.emit(`${p3}  ${cur}.c();
+`);
+    cx.b.emit(`${p3}  if (${anchor}.parentNode) ${cur}.m(${anchor}.parentNode, ${anchor}.nextSibling);
+`);
+    cx.b.emit(`${p3}  ${cur}.p(${self}`);
+    emitOuterLoopArgs(cx, outer);
+    cx.b.emit(`);
+`);
+    cx.b.emit(`${p3}  if (${cur}._t) ${transition}(${cur}._first, ${cur}._t, 'enter', undefined);
+`);
+  };
+  mark(cx, markNode, "$self", () => {
+    cx.b.emit(`${pad}{
+`);
+    cx.b.emit(`${p2}const ${anchor} = ${anchorVar};
+`);
+    emitScaffoldDecl(cx, `${p2}let ${cur}`, "null");
+    emitScaffoldDecl(cx, `${p2}let ${showing}`, "null");
+    cx.b.emit(`${p2}${runtimeName(cx, "__effect")}(() => {
+`);
+    if (hasRef)
+      cx.b.emit(`${p3}${runtimeName(cx, "__batch")}(() => {
+`);
+    cx.face.tsNarrowGuard(cx, "line", p3);
+    cx.b.emit(`${p3}const ${show} = !!(`);
+    mark(cx, markNode, "$self", () => mark(cx, markNode, "condition", () => renderExpr(cx, node[2])));
+    cx.b.emit(`);
+`);
+    cx.b.emit(`${p3}const ${want} = ${show} ? 'then' : ${elseRec !== null ? "'else'" : "null"};
+`);
+    cx.b.emit(`${p3}if (${want} === ${showing}) return;
+`);
+    cx.b.emit(`${p3}if (${cur}) {
+`);
+    cx.b.emit(`${p3}  const ${leaving} = ${cur};
+`);
+    cx.b.emit(`${p3}  if (${leaving}._t) { ${leaving}.f(); ${transition}(${leaving}._first, ${leaving}._t, 'leave', () => ${leaving}.d(true)); }
+`);
+    cx.b.emit(`${p3}  else { ${leaving}.d(true); }
+`);
+    cx.b.emit(`${p3}  ${cur} = null;
+`);
+    cx.b.emit(`${p3}}
+`);
+    cx.b.emit(`${p3}${showing} = ${want};
+`);
+    cx.b.emit(`${p3}if (${want} === 'then') {
+`);
+    armLines(thenRec);
+    cx.b.emit(`${p3}}
+`);
+    if (elseRec !== null) {
+      cx.b.emit(`${p3}if (${want} === 'else') {
+`);
+      armLines(elseRec);
+      cx.b.emit(`${p3}}
+`);
+    }
+    if (hasRef)
+      cx.b.emit(`${p3}});
+`);
+    cx.b.emit(`${p2}});
+`);
+    cx.b.emit(`${p2}${runtimeName(cx, "__ownerFrame")}().add(() => { if (${cur}) { ${cur}.d(true); ${cur} = null; } });
+`);
+    cx.b.emit(`${pad}}
+`);
+  });
+}
+function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan = null) {
+  const self = cx.renderSelf ?? "this";
+  const p2 = pad + "  ";
+  const p3 = p2 + "  ";
+  const used = new Set([self, itemVar, indexVar, ...outer]);
+  collectLeafNames(iter, used);
+  if (keyExpr !== null)
+    collectLeafNames(keyExpr, used);
+  const state = mintName("__s", used);
+  const each = mintName("__b", used);
+  mark(cx, node, "$self", () => {
+    cx.b.emit(`${pad}{
+`);
+    emitScaffoldDecl(cx, `${p2}const ${state}`, "{ blocks: [], keys: [] }");
+    cx.b.emit(`${p2}${runtimeName(cx, "__effect")}(() => {
+`);
+    cx.b.emit(p3);
+    if (hasRef)
+      cx.b.emit(`${runtimeName(cx, "__batch")}(() => `);
+    const guarded = cx.face.tsNarrowGuard(cx, hasRef ? "expression" : "statement");
+    cx.b.emit(`${runtimeName(cx, "__reconcile")}(${anchorVar}, ${state}, `);
+    withNarrowedReads(cx, () => withExpression(cx, () => expr(cx, iter)));
+    cx.b.emit(`, ${self}, ${self}.${rec.name}, `);
+    if (keyExpr !== null) {
+      const keyItemType = cx.face.tsLoopItemTypeText(cx, rec.loopStack.at(-1), self);
+      const decl = loopVarDecl(cx, node, itemVar, rec, "item");
+      cx.b.emit("(");
+      if (decl !== null)
+        emitLoopVarDecl(cx, decl, itemVar, { asLoopVar: true });
+      else
+        cx.b.emit(itemVar);
+      cx.face.tsEchoType(cx, keyItemType);
+      cx.b.emit(`, ${indexVar}`);
+      cx.face.tsScaffoldType(cx, "index");
+      cx.b.emit(") => ");
+      cx.rframes.push({
+        reactive: new Set,
+        bound: new Set([itemVar, indexVar]),
+        block: true,
+        loopVars: new Set([itemVar, indexVar]),
+        loopBindings: new Map([[itemVar, { owner: rec, which: "item" }], [indexVar, { owner: rec, which: "index" }]])
+      });
+      try {
+        withExpression(cx, () => {
+          const wrap = needsGrouping(keyExpr, "operand") || isObjectShape(keyExpr);
+          const gen = cx.face.tsServedValue(cx, "__key", () => {
+            if (wrap)
+              cx.b.emit("(");
+            expr(cx, keyExpr);
+            if (wrap)
+              cx.b.emit(")");
+          });
+          cx.face.tsNoteIntrinsic(cx, keySpan, "key", gen);
+        });
+      } finally {
+        cx.rframes.pop();
+      }
+    } else {
+      cx.b.emit("null");
+    }
+    emitOuterLoopArgs(cx, outer);
+    cx.b.emit(")");
+    if (hasRef)
+      cx.face.tsNarrowGuardClose(cx, guarded);
+    if (hasRef)
+      cx.b.emit(")");
+    cx.b.emit(`;
+`);
+    cx.b.emit(`${p2}});
+`);
+    cx.b.emit(`${p2}${runtimeName(cx, "__ownerFrame")}().add(() => { for (const ${each} of ${state}.blocks) { try { ${each}.d(true); } catch {} } ${state}.blocks = []; ${state}.keys = []; ${state}.items = []; });
+`);
+    cx.b.emit(`${pad}}
+`);
+  });
+}
+function emitFactory(cx, rec, ind, renderStmt) {
+  const pad = "  ".repeat(ind + 1);
+  const p2 = pad + "  ";
+  const p3 = p2 + "  ";
+  const p4 = p3 + "  ";
+  const { self, frameVar, ownerVar } = rec;
+  const headerParams = [self, ...rec.paramNames];
+  const hasFrame = rec.setups.length > 0;
+  const used = rec.takenNames;
+  const pParams = [self, ...rec.paramNames.map((n) => mintName(`__${n}`, used))];
+  const kidC = rec.kidsVar !== null ? mintName("__c", used) : null;
+  const kidE = rec.kidsVar !== null ? mintName("__e", used) : null;
+  const needsP = !rec.isStatic;
+  const types = cx.face.tsFactoryTypes(cx, rec, used);
+  const paramNodes = new Map;
+  rec.loopStack.forEach((entry) => {
+    if (entry.node !== undefined) {
+      paramNodes.set(entry.itemVar, entry.node);
+      paramNodes.set(entry.indexVar, entry.node);
+    }
+  });
+  const declSpans = new Map;
+  for (const entry of rec.loopStack) {
+    for (const [v, which] of [[entry.itemVar, "item"], [entry.indexVar, "index"]]) {
+      const decl = declSpans.has(v) ? null : loopVarDecl(cx, entry.node, v, entry.owner, which);
+      if (decl !== null)
+        declSpans.set(v, decl);
+    }
+  }
+  const emitTypedParams = (names, typeOf) => {
+    names.forEach((n, i) => {
+      if (i > 0)
+        cx.b.emit(", ");
+      const emitOne = () => {
+        const decl = declSpans.get(n);
+        if (decl !== undefined)
+          emitLoopVarDecl(cx, decl, n, { asLoopVar: isRenderLoopName(cx, n) });
+        else
+          emitWordAt(cx, n, null);
+        if (typeOf !== undefined)
+          cx.face.tsEchoType(cx, typeOf(n, i));
+      };
+      mark(cx, paramNodes.get(n), "$self", emitOne);
+    });
+  };
+  if (rec.kind === "loop")
+    cx.face.tsIterThunk(cx, rec, types, pad);
+  mark(cx, renderStmt, "$self", () => {
+    withRecordContext(cx, rec, () => {
+      cx.b.emit(`${pad}${rec.name}(`);
+      emitTypedParams(headerParams, types?.header);
+      cx.b.emit(`) {
+`);
+      if (needsP)
+        cx.face.tsFactoryAlias(cx, types, p2, self);
+      if (rec.vars.size > 0) {
+        cx.b.emit(`${p2}let `);
+        [...rec.vars].forEach((v, i) => {
+          if (i > 0)
+            cx.b.emit(", ");
+          cx.b.emit(v);
+          cx.face.tsScaffoldType(cx);
+        });
+        cx.b.emit(`;
+`);
+      }
+      if (rec.kidsVar !== null)
+        emitScaffoldDecl(cx, `${p2}let ${rec.kidsVar}`, "[]", "list");
+      if (hasFrame)
+        emitScaffoldDecl(cx, `${p2}let ${frameVar}`);
+      cx.b.emit(`${p2}return {
+`);
+      if (rec.isStatic)
+        cx.b.emit(`${p3}_s: true,
+`);
+      cx.b.emit(`${p3}c() {
+`);
+      cx.face.tsNarrowGuard(cx, "line", p4);
+      withNarrowedReads(cx, () => replayCreates(cx, rec, p4));
+      const nodes = blockNodes(cx, rec);
+      cx.b.emit(p4);
+      cx.face.tsCast(cx, () => cx.b.emit("this"));
+      cx.b.emit(`._first = ${nodes[0]};
+`);
+      cx.b.emit(`${p3}},
+`);
+      cx.b.emit(`${p3}m(target`);
+      cx.face.tsScaffoldType(cx);
+      cx.b.emit(", anchor");
+      cx.face.tsScaffoldType(cx);
+      cx.b.emit(`) {
+`);
+      for (const child of nodes)
+        cx.b.emit(`${p4}if (target) target.insertBefore(${child}, anchor);
+`);
+      for (const r of rec.refs) {
+        cx.b.emit(p4);
+        mark(cx, r.node, "$self", () => {
+          emitRefWrite(cx, self, r.leaf, r.name, r.elVar, r.typed, r.site);
+          cx.b.emit(";");
+        });
+        cx.b.emit(`
+`);
+      }
+      cx.b.emit(`${p3}},
+`);
+      cx.b.emit(`${p3}p(`);
+      if (needsP)
+        emitTypedParams(pParams, types?.rebind);
+      cx.b.emit(`) {
+`);
+      if (needsP && rec.paramNames.length > 0) {
+        cx.b.emit(p4);
+        cx.b.echo(() => cx.b.emit(rec.paramNames.map((n, i) => `${n} = ${pParams[i + 1]};`).join(" ")));
+        cx.b.emit(`
+`);
+      }
+      if (hasFrame) {
+        cx.b.emit(`${p4}if (${frameVar}) ${frameVar}.dispose();
+`);
+        cx.b.emit(`${p4}const ${ownerVar} = ${runtimeName(cx, "__pushOwner")}(${frameVar} = ${runtimeName(cx, "__ownerFrame")}());
+`);
+        cx.b.emit(`${p4}try {
+`);
+        replaySetups(cx, rec, p4 + "  ");
+        cx.b.emit(`${p4}} finally { ${runtimeName(cx, "__popOwner")}(${ownerVar}); }
+`);
+      }
+      cx.b.emit(`${p3}},
+`);
+      if (rec.kind === "branch") {
+        cx.b.emit(`${p3}f() {`);
+        if (hasFrame)
+          cx.b.emit(` if (${frameVar}) { ${frameVar}.dispose(); ${frameVar} = null; }`);
+        cx.b.emit(` },
+`);
+      }
+      cx.b.emit(`${p3}d(detaching`);
+      cx.face.tsScaffoldType(cx);
+      cx.b.emit(`) {
+`);
+      if (rec.kidsVar !== null) {
+        cx.b.emit(`${p4}for (const ${kidC} of ${rec.kidsVar}) { try { ${kidC}.unmount?.({removeDOM: detaching}); } catch (${kidE}) { console.error('[Rip] factory child unmount error:', ${kidE}); } }
+`);
+        cx.b.emit(`${p4}${rec.kidsVar} = [];
+`);
+      }
+      if (hasFrame)
+        cx.b.emit(`${p4}if (${frameVar}) { ${frameVar}.dispose(); ${frameVar} = null; }
+`);
+      if (rec.refs.length > 0) {
+        cx.b.emit(`${p4}if (detaching) ${runtimeName(cx, "__batch")}(() => {
+`);
+        for (const r of rec.refs) {
+          cx.b.emit(`${p4}  ${runtimeName(cx, "__detachRef")}(${self}.${r.name}, ${r.elVar});
+`);
+        }
+        cx.b.emit(`${p4}});
+`);
+      }
+      for (const child of nodes)
+        cx.b.emit(`${p4}if (detaching) ${runtimeName(cx, "__detach")}(${child});
+`);
+      cx.b.emit(`${p3}}
+`);
+      cx.b.emit(`${p2}};
+`);
+      cx.b.emit(`${pad}}
+`);
+    });
+  });
 }
 
 // src/emit/components.js
@@ -24698,6 +24554,7 @@ class Context {
     this.loopVars = [];
     this.loopVarDecls = [];
     this.injected = new Map;
+    this.valueChecked = new WeakSet;
     this.schemaBodyBound = null;
     this.schemaBodyDeep = null;
     this.tsDirectiveMap = new Map;
@@ -25414,9 +25271,8 @@ function jsTier(x) {
 function needsGrouping(child, context, stores) {
   const tier = jsTier(child);
   if (context === "operand" || context === "return") {
-    if (tier === "unary") {
-      return !(child[0] === "!" || child[0] === "!in" || child[0] === "typeof" || child[0] === "await" || isAwaitedCall(child));
-    }
+    if (tier === "unary")
+      return !emitsBareUnary(child);
     if (tier === "yield")
       return context === "operand";
     return tier === "binary" || tier === "ternary" || tier === "assign" || tier === "function";
@@ -25427,6 +25283,7 @@ function needsGrouping(child, context, stores) {
     return true;
   return tier === "object" || isUpdate(child) || tier === "function" && child[0] === "->" || isNode(child) && (child[0] === "class" || child[0] === "component") || isTernary(child) && !ternaryHoists(child, stores) || tier === "unary" && child[0] === "delete";
 }
+var emitsBareUnary = (x) => x[0] === "!" || x[0] === "!in" || x[0] === "typeof" || x[0] === "await" || isAwaitedCall(x);
 function isStrRepeat(x) {
   if (!isNode(x) || x[0] !== "*" || x.length !== 4)
     return false;
@@ -25919,7 +25776,7 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   const globalDecls = cx.face.tsTail(cx, tree);
   const partNames = cx.exportedObjects.filter(([, values]) => values.every((value) => cx.componentNames.includes(value))).map(([name]) => name);
   const pinnables = pinnableRecords(cx);
-  return { code: builder.code, mappings: builder.rows, runtimeImports: cx.runtimeImports, vocabulary: cx.vocabulary, silences: cx.silences, memberDecls: cx.face.memberDecls, narrowedDecls: cx.face.narrowedDecls, importedRefs: cx.face.importedRefs, runtimeRefs: cx.face.runtimeRefs, stores, runtimes, bindings, bindingNames, replResultName: cx.replResultName, replImportResolver: cx.replImportResolver, tsRegions: builder.tsRegions, echoSpans: builder.echoSpans, globalDecls, pinnables, mutables: cx.face.mutables, classDecls: cx.face.classDecls, pinSpans: cx.face.pinSpans, loopVars: cx.loopVars, readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span), attrNames: cx.face.attrNames, routeWraps: cx.face.routeWrapSpans, sourceKeys: cx.face.sourceKeySpans, stashMembers: cx.face.stashMemberSpans, stashKeys: cx.face.stashKeys, memberInits: cx.face.memberInitSites, imports: cx.importSpans, intrinsics: cx.face.intrinsics, indexedLoops: cx.face.indexedLoops, componentUses: cx.face.componentUses, componentProps: cx.face.componentProps, namespaceExports: cx.namespaceExports, componentNames: cx.componentNames, partNames, renderPairs: cx.face.renderPairs, kinds: cx.face.kinds };
+  return { code: builder.code, mappings: builder.rows, runtimeImports: cx.runtimeImports, vocabulary: cx.vocabulary, silences: cx.silences, memberDecls: cx.face.memberDecls, narrowedDecls: cx.face.narrowedDecls, importedRefs: cx.face.importedRefs, runtimeRefs: cx.face.runtimeRefs, stores, runtimes, runtimeAliases: [...cx.runtimeAliases].filter(([name, local]) => name !== local).map(([name, local]) => ({ name, local })), bindings, bindingNames, replResultName: cx.replResultName, replImportResolver: cx.replImportResolver, tsRegions: builder.tsRegions, echoSpans: builder.echoSpans, globalDecls, pinnables, mutables: cx.face.mutables, classDecls: cx.face.classDecls, pinSpans: cx.face.pinSpans, loopVars: cx.loopVars, readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span), attrNames: cx.face.attrNames, routeWraps: cx.face.routeWrapSpans, sourceKeys: cx.face.sourceKeySpans, stashMembers: cx.face.stashMemberSpans, stashKeys: cx.face.stashKeys, memberInits: cx.face.memberInitSites, imports: cx.importSpans, intrinsics: cx.face.intrinsics, indexedLoops: cx.face.indexedLoops, componentUses: cx.face.componentUses, componentProps: cx.face.componentProps, namespaceExports: cx.namespaceExports, componentNames: cx.componentNames, partNames, renderPairs: cx.face.renderPairs, kinds: cx.face.kinds };
 }
 var importUnits = (active) => active.map((rt) => ({ runtimes: [rt], names: rt.names, imp: decodeURIComponent(rt.url.pathname) }));
 function inlineUnits(active) {
@@ -26208,6 +26065,7 @@ function emitSource(parsed, { path = "<anonymous>", mappings = true, runtimeDeli
     memberDecls: emitted.memberDecls ?? [],
     narrowedDecls: emitted.narrowedDecls ?? [],
     runtimes: emitted.runtimes,
+    runtimeAliases: emitted.runtimeAliases,
     bindings: emitted.bindings,
     bindingNames: emitted.bindingNames,
     replResultName: emitted.replResultName,
@@ -26279,7 +26137,7 @@ var __mod = (n, d) => {
   return (n % d + d) % d;
 };
 var __range = (from, to, exclusive) => {
-  const d = to - from;
+  const d = +(to - from);
   const span = d < 0 ? -d : d;
   const length = exclusive ? span > 0 ? span : 0 : span + 1;
   return __arrayFromIntrinsic({ length }, (_, i) => from + i * (from <= to ? 1 : -1));
@@ -26338,18 +26196,8 @@ var pr = (() => {
       const n = Symbol.keyFor(v);
       return n && BARE.test(n) ? ":" + n : null;
     }
-    if (Array.isArray(v)) {
-      if (v.length === 0)
-        return "[]";
-      const pad = "  ".repeat(d + 1), end = "  ".repeat(d);
-      const parts = v.map((x) => fmt(x, d + 1));
-      if (parts.some((x) => x === null))
-        return null;
-      return `[
-` + pad + parts.join(`
-` + pad) + `
-` + end + "]";
-    }
+    if (Array.isArray(v))
+      return v.length === 0 ? "[]" : block("[", v.map((x) => fmt(x, d + 1)), "]", d);
     if (t === "object") {
       const proto = Object.getPrototypeOf(v);
       if (proto !== Object.prototype && proto !== null)
@@ -26357,19 +26205,21 @@ var pr = (() => {
       const keys = Object.keys(v);
       if (keys.length === 0)
         return "{}";
-      const pad = "  ".repeat(d + 1), end = "  ".repeat(d);
-      const parts = keys.map((k) => {
+      return block("{", keys.map((k) => {
         const value = fmt(v[k], d + 1);
         return value === null ? null : ks(k) + ": " + value;
-      });
-      if (parts.some((x) => x === null))
-        return null;
-      return `{
-` + pad + parts.join(`
-` + pad) + `
-` + end + "}";
+      }), "}", d);
     }
     return null;
+  };
+  const block = (open, parts, close, d) => {
+    if (parts.some((x) => x === null))
+      return null;
+    const pad = "  ".repeat(d + 1);
+    return open + `
+` + pad + parts.join(`
+` + pad) + `
+` + "  ".repeat(d) + close;
   };
   return (v) => {
     const s = fmt(v, 0);
@@ -26502,12 +26352,7 @@ var COERCERS = {
       return Number.isNaN(v.getTime()) ? { ok: false } : { ok: true, value: v };
     if (typeof v === "number" && Number.isFinite(v))
       return { ok: true, value: new Date(v) };
-    const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null;
-    if (m) {
-      const mo = +m[2], day = +m[3];
-      const daysInMonth = new Date(Date.UTC(+m[1], mo, 0)).getUTCDate();
-      if (mo < 1 || mo > 12 || day < 1 || day > daysInMonth)
-        return { ok: false };
+    if (typeof v === "string" && dayExists(v)) {
       const d = new Date(v);
       if (!Number.isNaN(d.getTime()))
         return { ok: true, value: d };
@@ -26516,6 +26361,13 @@ var COERCERS = {
   }
 };
 COERCERS.datetime = COERCERS.date;
+function dayExists(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (!m)
+    return false;
+  const mo = +m[2], day = +m[3];
+  return mo >= 1 && mo <= 12 && day >= 1 && day <= new Date(Date.UTC(+m[1], mo, 0)).getUTCDate();
+}
 function objectIssue(data) {
   if (data !== null && typeof data === "object" && !Array.isArray(data))
     return null;
@@ -26564,49 +26416,33 @@ function validateValue(v, typeName, opts) {
   if (subDef.kind === "mixin") {
     return { errors: [{ field: "", error: "type", message: ":mixin " + typeName + " is not usable as a field type" }] };
   }
-  if (subDef.kind === "union") {
-    const r = subDef._unionResolve(v);
-    if (r.issue)
-      return { errors: [r.issue] };
-    const res = opts?.existing ? r.def._runExistingSync(v, { ...opts, materialize: false, materializeNested: false }) : r.def._runSync(v, { ...opts, materialize: false, materializeNested: false });
-    if (res.thrown) {
-      if (opts?.derived === "throw")
-        throw res.thrown;
-      return { errors: [{ field: "", error: "derived", message: res.thrown?.message || String(res.thrown) }] };
-    }
-    return res.ok ? { value: res.value } : { errors: res.errors };
-  }
-  if (v === null || typeof v !== "object" || Array.isArray(v)) {
-    return { errors: [{ field: "", error: "type", message: "must be a " + typeName + " object" }] };
-  }
-  const res = opts?.existing ? subDef._runExistingSync(v, { ...opts, materialize: false, materializeNested: false }) : subDef._runSync(v, { ...opts, materialize: false, materializeNested: false });
-  if (res.thrown) {
-    if (opts?.derived === "throw")
-      throw res.thrown;
-    return { errors: [{ field: "", error: "derived", message: res.thrown?.message || String(res.thrown) }] };
-  }
-  return res.ok ? { value: res.value } : { errors: res.errors };
+  const t = nestedTarget(subDef, v, typeName);
+  if (!(t instanceof SchemaDef))
+    return t;
+  const childOpts = { ...opts, materialize: false, materializeNested: false };
+  return nestedOutcome(opts?.existing ? t._runExistingSync(v, childOpts) : t._runSync(v, childOpts), opts);
 }
 async function validateValueAsync(v, typeName, opts) {
   const subDef = nestedDef(typeName);
   if (subDef === null)
     return validateValue(v, typeName, opts);
+  const t = nestedTarget(subDef, v, typeName);
+  if (!(t instanceof SchemaDef))
+    return t;
+  const childOpts = { ...opts, materialize: false, materializeNested: false };
+  return nestedOutcome(await (opts?.existing ? t._runExistingAsync(v, childOpts) : t._runAsync(v, childOpts)), opts);
+}
+function nestedTarget(subDef, v, typeName) {
   if (subDef.kind === "union") {
     const r = subDef._unionResolve(v);
-    if (r.issue)
-      return { errors: [r.issue] };
-    const res = opts?.existing ? await r.def._runExistingAsync(v, { ...opts, materialize: false, materializeNested: false }) : await r.def._runAsync(v, { ...opts, materialize: false, materializeNested: false });
-    if (res.thrown) {
-      if (opts?.derived === "throw")
-        throw res.thrown;
-      return { errors: [{ field: "", error: "derived", message: res.thrown?.message || String(res.thrown) }] };
-    }
-    return res.ok ? { value: res.value } : { errors: res.errors };
+    return r.issue ? { errors: [r.issue] } : r.def;
   }
   if (v === null || typeof v !== "object" || Array.isArray(v)) {
     return { errors: [{ field: "", error: "type", message: "must be a " + typeName + " object" }] };
   }
-  const res = opts?.existing ? await subDef._runExistingAsync(v, { ...opts, materialize: false, materializeNested: false }) : await subDef._runAsync(v, { ...opts, materialize: false, materializeNested: false });
+  return subDef;
+}
+function nestedOutcome(res, opts) {
   if (res.thrown) {
     if (opts?.derived === "throw")
       throw res.thrown;
@@ -26627,6 +26463,46 @@ function rewriteMessage(joinedField, childField, childMessage) {
   }
   return joinedField + ": " + childMessage;
 }
+function prefixIssues(errors, head, issues) {
+  for (const e of issues) {
+    const joined = joinField(head, e.field);
+    errors.push({ field: joined, error: e.error, message: rewriteMessage(joined, e.field, e.message) });
+  }
+}
+function literalIssue(n, f) {
+  return { field: n, error: "enum", message: n + " must be one of " + f.literals.map((l) => JSON.stringify(l)).join(", ") };
+}
+function constraintIssues(out, n, v, c, isArray) {
+  if (!c)
+    return out;
+  if (isArray) {
+    if (c.min != null && v.length < c.min)
+      out = addIssue(out, n, "min", " must have at least " + c.min + " items");
+    if (c.max != null && v.length > c.max)
+      out = addIssue(out, n, "max", " must have at most " + c.max + " items");
+  } else if (typeof v === "string") {
+    if (c.min != null && v.length < c.min)
+      out = addIssue(out, n, "min", " must be at least " + c.min + " chars");
+    if (c.max != null && v.length > c.max)
+      out = addIssue(out, n, "max", " must be at most " + c.max + " chars");
+    if (c.regex) {
+      if (c.regex.global || c.regex.sticky)
+        c.regex.lastIndex = 0;
+      if (!c.regex.test(v))
+        out = addIssue(out, n, "pattern", " is invalid");
+    }
+  } else if (typeof v === "number") {
+    if (c.min != null && v < c.min)
+      out = addIssue(out, n, "min", " must be >= " + c.min);
+    if (c.max != null && v > c.max)
+      out = addIssue(out, n, "max", " must be <= " + c.max);
+  }
+  return out;
+}
+function addIssue(out, field, error, message) {
+  (out ??= []).push({ field, error, message: field + message });
+  return out;
+}
 var MATERIALIZATION_ERROR = Symbol("schema.materialization-error");
 function materializationError(error, field) {
   if (error && error[MATERIALIZATION_ERROR]) {
@@ -26641,7 +26517,6 @@ function materializationError(error, field) {
 function unwrapMaterializationError(error) {
   return error && error[MATERIALIZATION_ERROR] ? { thrown: error.error, derivedField: error.field } : { thrown: error, derivedField: "" };
 }
-var validateCanonicalName = isCanonicalName;
 function signature(def) {
   const safe = (v) => JSON.stringify(v ?? null, (k, x) => x instanceof RegExp ? String(x) : typeof x === "function" ? "<fn>" : x);
   const parts = [def.kind];
@@ -26676,11 +26551,7 @@ var SchemaRegistry = {
     const existing = this._entries.get(def.name);
     if (existing && existing.def !== def && !this.replace) {
       if (signature(existing.def) !== signature(def)) {
-        throw new SchemaError([{
-          field: def.name,
-          error: "collision",
-          message: "schema name '" + def.name + "' is already registered with a different definition. " + "Schema names are app-global (they resolve nested field types and @mixin references), so two " + "different schemas cannot share one name. Rename one — or, for dev/HMR reload semantics, set " + "SchemaRegistry.replace = true before re-evaluating modules."
-        }], def.name, def.kind);
+        def._reject(def.name, "collision", "schema name '" + def.name + "' is already registered with a different definition. " + "Schema names are app-global (they resolve nested field types and @mixin references), so two " + "different schemas cannot share one name. Rename one — or, for dev/HMR reload semantics, set " + "SchemaRegistry.replace = true before re-evaluating modules.");
       }
     }
     this._entries.set(def.name, { def, kind: def.kind });
@@ -26723,6 +26594,54 @@ var SchemaRegistry = {
     }
   }
 };
+function fieldRecord(e) {
+  return {
+    name: e.name,
+    required: e.modifiers.includes("!"),
+    optional: e.modifiers.includes("?"),
+    unique: e.unique === true,
+    primary: e.primary === true,
+    attrs: e.attrs || null,
+    typeName: e.typeName,
+    literals: e.literals || null,
+    array: e.array === true,
+    coerce: e.coerce === true,
+    coercer: e.coercer || null,
+    constraints: e.constraints || null,
+    transform: e.transform || null
+  };
+}
+var PARSE = { materialize: true, materializeNested: true, derived: "throw" };
+var SAFE = { materialize: true, materializeNested: true, derived: "issue" };
+var OK = { materialize: false, materializeNested: false, derived: "issue" };
+function parsed(def, r) {
+  if (r.ok)
+    return r.value;
+  if (r.thrown)
+    throw r.thrown;
+  const src = r.from || def;
+  throw new SchemaError(r.errors, src.name, src.kind);
+}
+function verdict(r) {
+  if (r.ok)
+    return { ok: true, value: r.value, errors: null };
+  if (r.thrown) {
+    return { ok: false, value: null, errors: [{ field: r.derivedField || "", error: "derived", message: r.thrown?.message || String(r.thrown) }] };
+  }
+  return { ok: false, value: null, errors: r.errors };
+}
+function notInstantiable(def) {
+  return new Error(":mixin schema '" + (def.name || "anon") + "' is not instantiable");
+}
+function mixinVerdict() {
+  return { ok: false, value: null, errors: [{ field: "", error: "mixin", message: "not instantiable" }] };
+}
+function fromConstituent(res, def) {
+  return res.ok ? res : { ...res, from: res.from || def };
+}
+function ensureIssue(r) {
+  return { field: r.field || "", error: "ensure", message: r.message || "ensure failed" };
+}
 
 class SchemaDef {
   constructor(desc) {
@@ -26739,6 +26658,9 @@ class SchemaDef {
     if (desc.kind === "model")
       persistence.decorateDef(this, desc);
   }
+  _reject(field, error, message) {
+    throw new SchemaError([{ field, error, message }], this.name, this.kind);
+  }
   _normalize() {
     if (this._norm)
       return this._norm;
@@ -26752,12 +26674,7 @@ class SchemaDef {
     const directives = [];
     const enumMembers = new Map;
     const ensures = [];
-    const enumAmbiguity = (n, message) => {
-      throw new SchemaError([{ field: n, error: "enum", message }], this.name, this.kind);
-    };
-    const collision = (n, where) => {
-      throw new SchemaError([{ field: n, error: "collision", message: n + " collides with " + where }], this.name, this.kind);
-    };
+    const collision = (n, where) => this._reject(n, "collision", n + " collides with " + where);
     const noteCollision = (n) => {
       if (fields.has(n))
         collision(n, "field");
@@ -26770,39 +26687,16 @@ class SchemaDef {
       if (hooks.has(n))
         collision(n, "hook");
     };
-    const modelOnly = (what) => {
-      throw new SchemaError([{ field: "", error: "kind", message: what + " is :model-only (this schema is :" + this.kind + ")" }], this.name, this.kind);
-    };
+    const modelOnly = (what) => this._reject("", "kind", what + " is :model-only (this schema is :" + this.kind + ")");
     const baseDirectives = this.kind === "union" ? new Set(["on"]) : new Set(["mixin"]);
-    const requireCanonicalName = (n, kindLabel) => {
-      if (!validateCanonicalName(n)) {
-        throw new SchemaError([{
-          field: n,
-          error: "invalid-name",
-          message: kindLabel + " name '" + n + "' is not canonical camelCase. " + "Use a lowercase-first, alphanumeric identifier with no consecutive uppercase letters " + "(e.g. 'mdmId' not 'mdmID')."
-        }], this.name, this.kind);
-      }
-    };
     for (const e of this._desc.entries) {
       switch (e.tag) {
         case "field":
-          requireCanonicalName(e.name, "field");
+          if (!isCanonicalName(e.name)) {
+            this._reject(e.name, "invalid-name", "field name '" + e.name + "' is not canonical camelCase. " + "Use a lowercase-first, alphanumeric identifier with no consecutive uppercase letters " + "(e.g. 'mdmId' not 'mdmID').");
+          }
           noteCollision(e.name);
-          fields.set(e.name, {
-            name: e.name,
-            required: e.modifiers.includes("!"),
-            optional: e.modifiers.includes("?"),
-            unique: e.unique === true,
-            primary: e.primary === true,
-            attrs: e.attrs || null,
-            typeName: e.typeName,
-            literals: e.literals || null,
-            array: e.array === true,
-            coerce: e.coerce === true,
-            coercer: e.coercer || null,
-            constraints: e.constraints || null,
-            transform: e.transform || null
-          });
+          fields.set(e.name, fieldRecord(e));
           break;
         case "method":
           noteCollision(e.name);
@@ -26833,24 +26727,19 @@ class SchemaDef {
         case "defaultScope":
           if (this.kind !== "model")
             modelOnly("@defaultScope");
-          if (defaultScope) {
-            throw new SchemaError([{ field: "", error: "collision", message: "only one @defaultScope per model" }], this.name, this.kind);
-          }
+          if (defaultScope)
+            this._reject("", "collision", "only one @defaultScope per model");
           defaultScope = e.fn;
           break;
         case "directive":
           if (this.kind !== "model" && !baseDirectives.has(e.name)) {
-            throw new SchemaError([{
-              field: "",
-              error: "directive",
-              message: "unknown directive '@" + e.name + "' on :" + this.kind + " — legal here: " + [...baseDirectives].map((d) => "@" + d).join(", ")
-            }], this.name, this.kind);
+            this._reject("", "directive", "unknown directive '@" + e.name + "' on :" + this.kind + " — legal here: " + [...baseDirectives].map((d) => "@" + d).join(", "));
           }
           directives.push({ name: e.name, args: e.args || [] });
           break;
         case "enum-member":
           if (enumMembers.has(e.name))
-            enumAmbiguity(e.name, "enum member ':" + e.name + "' is declared twice");
+            this._reject(e.name, "enum", "enum member ':" + e.name + "' is declared twice");
           enumMembers.set(e.name, e.value !== undefined ? e.value : e.name);
           break;
         case "union-member":
@@ -26864,7 +26753,7 @@ class SchemaDef {
           });
           break;
         default:
-          throw new SchemaError([{ field: "", error: "entry", message: "unknown schema entry tag '" + e.tag + "'" }], this.name, this.kind);
+          this._reject("", "entry", "unknown schema entry tag '" + e.tag + "'");
       }
     }
     if (this.kind === "shape" || this.kind === "input" || this.kind === "mixin" || this.kind === "model") {
@@ -26875,7 +26764,7 @@ class SchemaDef {
     }
     for (const [n, v] of enumMembers) {
       if (typeof v === "string" && enumMembers.has(v) && enumMembers.get(v) !== v) {
-        enumAmbiguity(n, "enum member ':" + n + "' has the value " + JSON.stringify(v) + ", which is the name of member ':" + v + "' — an input " + JSON.stringify(v) + " would name both");
+        this._reject(n, "enum", "enum member ':" + n + "' has the value " + JSON.stringify(v) + ", which is the name of member ':" + v + "' — an input " + JSON.stringify(v) + " would name both");
       }
     }
     let unionOn = null;
@@ -26923,17 +26812,16 @@ class SchemaDef {
     const members = [];
     for (const name of norm.unionMembers) {
       const def = SchemaRegistry.get(name);
-      if (!def) {
-        throw new SchemaError([{ field: "", error: "union", message: "unknown union constituent: " + name + " (import the file that declares it)" }], this.name, this.kind);
-      }
+      if (!def)
+        this._reject("", "union", "unknown union constituent: " + name + " (import the file that declares it)");
       members.push(def);
       const f = def._normalize().fields.get(disc);
       if (!f || f.typeName !== "literal-union" || !f.literals?.length) {
-        throw new SchemaError([{ field: disc, error: "union", message: name + " must declare '" + disc + "' as a string-literal type (e.g. " + disc + '! "click") to join union ' + (this.name || "") }], this.name, this.kind);
+        this._reject(disc, "union", name + " must declare '" + disc + "' as a string-literal type (e.g. " + disc + '! "click") to join union ' + (this.name || ""));
       }
       for (const lit of f.literals) {
         if (map.has(lit)) {
-          throw new SchemaError([{ field: disc, error: "union", message: "duplicate discriminator value " + JSON.stringify(lit) + " in " + (map.get(lit).name || "anon") + " and " + name }], this.name, this.kind);
+          this._reject(disc, "union", "duplicate discriminator value " + JSON.stringify(lit) + " in " + (map.get(lit).name || "anon") + " and " + name);
         }
         map.set(lit, def);
       }
@@ -27036,68 +26924,41 @@ class SchemaDef {
     return this._materializeValidatedValue(working, original, existing);
   }
   _applyEnsures(data) {
-    const norm = this._normalize();
-    if (!norm.ensures.length)
+    const ensures = this._normalize().ensures;
+    if (!ensures.length)
       return [];
     const errs = [];
-    for (const r of norm.ensures) {
-      let ok = false;
-      try {
-        ok = this._syncEnsureVerdict(r, data);
-      } catch (err) {
-        if (err instanceof SchemaEnsureError)
-          throw err;
-        errs.push({ field: r.field || "", error: "ensure", message: r.message || "ensure failed" });
-        continue;
-      }
-      if (!ok) {
-        errs.push({ field: r.field || "", error: "ensure", message: r.message || "ensure failed" });
-      }
+    for (const r of ensures) {
+      if (!this._syncEnsureVerdict(r, data))
+        errs.push(ensureIssue(r));
     }
     return errs;
   }
   _syncEnsureVerdict(r, data) {
-    const result = r.fn(data);
-    if (result !== null && typeof result === "object" && typeof result.then === "function") {
-      throw new SchemaEnsureError("schema '" + (this.name || "anon") + `': @ensure "` + (r.message || "ensure") + `" answered with a promise, which a plain @ensure would read as passing — declare it '@ensure!' to await it`);
+    try {
+      const result = r.fn(data);
+      if (result !== null && typeof result === "object" && typeof result.then === "function") {
+        throw new SchemaEnsureError("schema '" + (this.name || "anon") + `': @ensure "` + (r.message || "ensure") + `" answered with a promise, which a plain @ensure would read as passing — declare it '@ensure!' to await it`);
+      }
+      return !!result;
+    } catch (err) {
+      if (err instanceof SchemaEnsureError)
+        throw err;
+      return false;
     }
-    return !!result;
   }
   async _applyEnsuresAsync(data) {
-    const norm = this._normalize();
-    if (!norm.ensures.length)
+    const ensures = this._normalize().ensures;
+    if (!ensures.length)
       return [];
-    const results = [];
-    const pending = [];
-    norm.ensures.forEach((r, idx) => {
-      const issue = () => ({ field: r.field || "", error: "ensure", message: r.message || "ensure failed" });
-      if (r.async) {
-        pending.push((async () => {
-          let ok = false;
-          try {
-            ok = !!await r.fn(data);
-          } catch {
-            ok = false;
-          }
-          if (!ok)
-            results.push({ idx, issue: issue() });
-        })());
-      } else {
-        let ok = false;
-        try {
-          ok = this._syncEnsureVerdict(r, data);
-        } catch (err) {
-          if (err instanceof SchemaEnsureError)
-            throw err;
-          ok = false;
-        }
-        if (!ok)
-          results.push({ idx, issue: issue() });
+    const passed = await Promise.all(ensures.map((r) => r.async ? (async () => {
+      try {
+        return !!await r.fn(data);
+      } catch {
+        return false;
       }
-    });
-    await Promise.all(pending);
-    results.sort((a, b) => a.idx - b.idx);
-    return results.map((r) => r.issue);
+    })() : this._syncEnsureVerdict(r, data)));
+    return ensures.filter((r, i) => !passed[i]).map(ensureIssue);
   }
   _transitiveAsync() {
     if (this._taGen === registryGen)
@@ -27185,11 +27046,6 @@ class SchemaDef {
   _coerceDates(working) {
     const norm = this._normalize();
     const isoShaped = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(s);
-    const dayExists = (s) => {
-      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-      const mo = +m[2], day = +m[3];
-      return mo >= 1 && mo <= 12 && day >= 1 && day <= new Date(Date.UTC(+m[1], mo, 0)).getUTCDate();
-    };
     const toDate = (s) => {
       if (!dayExists(s))
         return s;
@@ -27230,21 +27086,8 @@ class SchemaDef {
           errors.push({ field: n, error: "type", message: n + " must be an array" });
           continue;
         }
-        const ac = f.constraints;
-        if (ac) {
-          if (ac.min != null && v.length < ac.min) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "min", message: n + " must have at least " + ac.min + " items" });
-          }
-          if (ac.max != null && v.length > ac.max) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "max", message: n + " must have at most " + ac.max + " items" });
-          }
-        }
-        if (opts?.deferNested && nestedDef(f.typeName))
-          continue;
+        if (constraintIssues(errors, n, v, f.constraints, true) !== null && !collect)
+          return false;
         let bad = false;
         let changed = false;
         const out = new Array(v.length);
@@ -27253,15 +27096,7 @@ class SchemaDef {
           if (res.errors) {
             if (!collect)
               return false;
-            const head = n + "[" + i + "]";
-            for (const e of res.errors) {
-              const joined = joinField(head, e.field);
-              errors.push({
-                field: joined,
-                error: e.error,
-                message: rewriteMessage(joined, e.field, e.message)
-              });
-            }
+            prefixIssues(errors, n + "[" + i + "]", res.errors);
             bad = true;
           } else {
             out[i] = res.value;
@@ -27269,72 +27104,30 @@ class SchemaDef {
               changed = true;
           }
         }
-        if (bad)
-          continue;
-        if (changed)
+        if (!bad && changed)
           data[n] = out;
-      } else if (f.typeName === "literal-union") {
+        continue;
+      }
+      if (f.typeName === "literal-union") {
         if (!f.literals.includes(v)) {
           if (!collect)
             return false;
-          errors.push({ field: n, error: "enum", message: n + " must be one of " + f.literals.map((l) => JSON.stringify(l)).join(", ") });
+          errors.push(literalIssue(n, f));
           continue;
         }
       } else {
-        if (opts?.deferNested && nestedDef(f.typeName))
-          continue;
         const res = validateValue(v, f.typeName, opts);
         if (res.errors) {
           if (!collect)
             return false;
-          for (const e of res.errors) {
-            const joined = joinField(n, e.field);
-            errors.push({
-              field: joined,
-              error: e.error,
-              message: rewriteMessage(joined, e.field, e.message)
-            });
-          }
+          prefixIssues(errors, n, res.errors);
           continue;
         }
         if (res.value !== v)
           data[n] = v = res.value;
       }
-      const c = f.constraints;
-      if (c) {
-        if (typeof v === "string") {
-          if (c.min != null && v.length < c.min) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "min", message: n + " must be at least " + c.min + " chars" });
-          }
-          if (c.max != null && v.length > c.max) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "max", message: n + " must be at most " + c.max + " chars" });
-          }
-          if (c.regex) {
-            if (c.regex.global || c.regex.sticky)
-              c.regex.lastIndex = 0;
-            if (!c.regex.test(v)) {
-              if (!collect)
-                return false;
-              errors.push({ field: n, error: "pattern", message: n + " is invalid" });
-            }
-          }
-        } else if (typeof v === "number") {
-          if (c.min != null && v < c.min) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "min", message: n + " must be >= " + c.min });
-          }
-          if (c.max != null && v > c.max) {
-            if (!collect)
-              return false;
-            errors.push({ field: n, error: "max", message: n + " must be <= " + c.max });
-          }
-        }
-      }
+      if (f.constraints !== null && constraintIssues(errors, n, v, f.constraints, false) !== null && !collect)
+        return false;
     }
     return collect ? errors : true;
   }
@@ -27433,10 +27226,7 @@ class SchemaDef {
   _runSync(data, opts) {
     if (this.kind === "union") {
       const r = this._unionResolve(data);
-      if (r.issue)
-        return { ok: false, errors: [r.issue] };
-      const res = r.def._runSync(data, opts);
-      return res.ok ? res : { ...res, from: res.from || r.def };
+      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(r.def._runSync(data, opts), r.def);
     }
     if (this.kind === "enum") {
       const errs = this._validateEnum(data, true);
@@ -27445,72 +27235,52 @@ class SchemaDef {
     const objIssue = objectIssue(data);
     if (objIssue)
       return { ok: false, errors: [objIssue] };
-    const raw = data;
-    const working = { ...raw };
+    const working = { ...data };
     const failed = new Set;
-    const transformErrors = this._applyTransforms(raw, working);
-    const coerceErrors = this._applyCoercions(working, failed);
-    this._applyDefaults(working);
-    this._coerceDates(working);
-    const errs = this._orderFieldErrors(transformErrors, coerceErrors, this._validateFields(working, true, failed, opts));
+    const early = this._prepare(data, working, failed);
+    const errs = this._orderFieldErrors(early, this._validateFields(working, true, failed, opts));
     if (errs.length)
       return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : this._applyEnsures(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    if (opts?.materializeNested) {
-      try {
-        this._materializeNestedValues(working, null, false);
-      } catch (error) {
-        return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-      }
-    }
-    if (!opts?.materialize)
-      return { ok: true, value: working };
-    try {
-      return { ok: true, value: this._materializeOwnValidatedValue(working, null, false) };
-    } catch (error) {
-      return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-    }
+    return this._finish(working, null, opts);
   }
   async _runAsync(data, opts) {
     if (this.kind === "union") {
       const r = this._unionResolve(data);
-      if (r.issue)
-        return { ok: false, errors: [r.issue] };
-      const res = await r.def._runAsync(data, opts);
-      return res.ok ? res : { ...res, from: res.from || r.def };
+      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(await r.def._runAsync(data, opts), r.def);
     }
     if (this.kind === "enum")
       return this._runSync(data, opts);
     const objIssue = objectIssue(data);
     if (objIssue)
       return { ok: false, errors: [objIssue] };
-    const raw = data;
-    const working = { ...raw };
+    const working = { ...data };
     const failed = new Set;
-    const transformErrors = this._applyTransforms(raw, working);
-    const coerceErrors = this._applyCoercions(working, failed);
-    this._applyDefaults(working);
-    this._coerceDates(working);
-    const fieldErrs = await this._validateFieldsAsync(working, failed, opts);
-    const errs = this._orderFieldErrors(transformErrors, coerceErrors, fieldErrs);
+    const early = this._prepare(data, working, failed);
+    const errs = this._orderFieldErrors(early, await this._validateFieldsAsync(working, failed, opts));
     if (errs.length)
       return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : await this._applyEnsuresAsync(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    if (opts?.materializeNested) {
-      try {
-        this._materializeNestedValues(working, null, false);
-      } catch (error) {
-        return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-      }
-    }
-    if (!opts?.materialize)
-      return { ok: true, value: working };
+    return this._finish(working, null, opts);
+  }
+  _prepare(raw, working, failed) {
+    const early = this._applyTransforms(raw, working);
+    for (const issue of this._applyCoercions(working, failed))
+      early.push(issue);
+    this._applyDefaults(working);
+    this._coerceDates(working);
+    return early;
+  }
+  _finish(working, original, opts) {
+    const existing = original !== null;
     try {
-      return { ok: true, value: this._materializeOwnValidatedValue(working, null, false) };
+      if (opts?.materializeNested)
+        this._materializeNestedValues(working, original, existing);
+      return { ok: true, value: opts?.materialize ? this._materializeOwnValidatedValue(working, original, existing) : working };
     } catch (error) {
       return { ok: false, errors: null, ...unwrapMaterializationError(error) };
     }
@@ -27533,76 +27303,44 @@ class SchemaDef {
           errors.push({ field: n, error: "type", message: n + " must be an array" });
           continue;
         }
-        const ac = f.constraints;
-        if (ac?.min != null && v.length < ac.min) {
-          errors.push({ field: n, error: "min", message: n + " must have at least " + ac.min + " items" });
-        }
-        if (ac?.max != null && v.length > ac.max) {
-          errors.push({ field: n, error: "max", message: n + " must have at most " + ac.max + " items" });
-        }
+        constraintIssues(errors, n, v, f.constraints, true);
         const out = new Array(v.length);
         let bad = false;
         for (let i = 0;i < v.length; i++) {
           const res = await validateValueAsync(v[i], f.typeName, opts);
           if (res.errors) {
             bad = true;
-            const head = n + "[" + i + "]";
-            for (const e of res.errors) {
-              const joined = joinField(head, e.field);
-              errors.push({ field: joined, error: e.error, message: rewriteMessage(joined, e.field, e.message) });
-            }
+            prefixIssues(errors, n + "[" + i + "]", res.errors);
           } else {
             out[i] = res.value;
           }
         }
         if (!bad)
           working[n] = out;
-      } else if (f.typeName === "literal-union") {
+        continue;
+      }
+      if (f.typeName === "literal-union") {
         if (!f.literals.includes(v)) {
-          errors.push({ field: n, error: "enum", message: n + " must be one of " + f.literals.map((l) => JSON.stringify(l)).join(", ") });
+          errors.push(literalIssue(n, f));
+          continue;
         }
       } else {
         const res = await validateValueAsync(v, f.typeName, opts);
         if (res.errors) {
-          for (const e of res.errors) {
-            const joined = joinField(n, e.field);
-            errors.push({ field: joined, error: e.error, message: rewriteMessage(joined, e.field, e.message) });
-          }
-        } else {
-          working[n] = res.value;
+          prefixIssues(errors, n, res.errors);
+          continue;
         }
+        working[n] = res.value;
       }
-      const current = working[n];
-      const c = f.constraints;
-      if (c) {
-        if (typeof current === "string") {
-          if (c.min != null && current.length < c.min)
-            errors.push({ field: n, error: "min", message: n + " must be at least " + c.min + " chars" });
-          if (c.max != null && current.length > c.max)
-            errors.push({ field: n, error: "max", message: n + " must be at most " + c.max + " chars" });
-          if (c.regex) {
-            if (c.regex.global || c.regex.sticky)
-              c.regex.lastIndex = 0;
-            if (!c.regex.test(current))
-              errors.push({ field: n, error: "pattern", message: n + " is invalid" });
-          }
-        } else if (typeof current === "number") {
-          if (c.min != null && current < c.min)
-            errors.push({ field: n, error: "min", message: n + " must be >= " + c.min });
-          if (c.max != null && current > c.max)
-            errors.push({ field: n, error: "max", message: n + " must be <= " + c.max });
-        }
-      }
+      if (f.constraints !== null)
+        constraintIssues(errors, n, working[n], f.constraints, false);
     }
     return errors;
   }
   _runExistingSync(data, opts) {
     if (this.kind === "union") {
       const r = this._unionResolve(data);
-      if (r.issue)
-        return { ok: false, errors: [r.issue] };
-      const res = r.def._runExistingSync(data, opts);
-      return res.ok ? res : { ...res, from: res.from || r.def };
+      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(r.def._runExistingSync(data, opts), r.def);
     }
     if (this.kind === "enum")
       return this._runSync(data, opts);
@@ -27616,22 +27354,12 @@ class SchemaDef {
     const ensureErrs = opts?.skipEnsures ? [] : this._applyEnsures(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    if (opts?.materializeNested) {
-      try {
-        this._materializeNestedValues(working, data, true);
-      } catch (error) {
-        return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-      }
-    }
-    return this._finishExistingValue(data, working, opts);
+    return this._finish(working, data, opts);
   }
   async _runExistingAsync(data, opts) {
     if (this.kind === "union") {
       const r = this._unionResolve(data);
-      if (r.issue)
-        return { ok: false, errors: [r.issue] };
-      const res = await r.def._runExistingAsync(data, opts);
-      return res.ok ? res : { ...res, from: res.from || r.def };
+      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(await r.def._runExistingAsync(data, opts), r.def);
     }
     if (this.kind === "enum")
       return this._runSync(data, opts);
@@ -27645,48 +27373,13 @@ class SchemaDef {
     const ensureErrs = opts?.skipEnsures ? [] : await this._applyEnsuresAsync(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    if (opts?.materializeNested) {
-      try {
-        this._materializeNestedValues(working, data, true);
-      } catch (error) {
-        return { ok: false, errors: null, ...unwrapMaterializationError(error) };
-      }
-    }
-    return this._finishExistingValue(data, working, opts);
-  }
-  _finishExistingValue(original, working, opts) {
-    if (!opts?.materialize)
-      return { ok: true, value: working };
-    const klass = this._getClass();
-    let unchanged = true;
-    for (const [n] of this._normalize().fields) {
-      if (working[n] !== original[n]) {
-        unchanged = false;
-        break;
-      }
-    }
-    if (unchanged)
-      return { ok: true, value: original };
-    const inst = new klass(working);
-    try {
-      this._applyEagerDerived(inst);
-    } catch (e) {
-      return { ok: false, errors: null, thrown: e };
-    }
-    return { ok: true, value: inst };
+    return this._finish(working, data, opts);
   }
   parse(data) {
-    if (this.kind === "mixin") {
-      throw new Error(":mixin schema '" + (this.name || "anon") + "' is not instantiable");
-    }
+    if (this.kind === "mixin")
+      throw notInstantiable(this);
     this._assertSyncValidatable("parse");
-    const r = this._runSync(data, { materialize: true, materializeNested: true, derived: "throw" });
-    if (r.ok)
-      return r.value;
-    if (r.thrown)
-      throw r.thrown;
-    const src = r.from || this;
-    throw new SchemaError(r.errors, src.name, src.kind);
+    return parsed(this, this._runSync(data, PARSE));
   }
   get array() {
     const elem = this;
@@ -27694,6 +27387,7 @@ class SchemaDef {
       const got = data === null ? "null" : data === undefined ? "undefined" : typeof data === "object" ? "an object with keys [" + Object.keys(data).join(", ") + "]" : typeof data;
       return { field: "", error: "not_array", message: "expected an array, received " + got };
     };
+    const at = (i, issue) => ({ ...issue, field: "[" + i + "]" + (issue.field ? "." + issue.field : "") });
     const collect = (results) => {
       const value = [];
       const errors = [];
@@ -27701,11 +27395,16 @@ class SchemaDef {
         if (r.ok)
           value.push(r.value);
         else
-          for (const e of r.errors) {
-            errors.push({ ...e, field: "[" + i + "]" + (e.field ? "." + e.field : "") });
-          }
+          for (const e of r.errors)
+            errors.push(at(i, e));
       });
       return { value, errors };
+    };
+    const itemFailed = (errors, i, e) => {
+      if (!(e instanceof SchemaError))
+        throw e;
+      for (const issue of e.issues)
+        errors.push(at(i, issue));
     };
     const parseItems = (data) => {
       const value = [];
@@ -27714,11 +27413,7 @@ class SchemaDef {
         try {
           value.push(elem.parse(x));
         } catch (e) {
-          if (!(e instanceof SchemaError))
-            throw e;
-          for (const issue of e.issues) {
-            errors.push({ ...issue, field: "[" + i + "]" + (issue.field ? "." + issue.field : "") });
-          }
+          itemFailed(errors, i, e);
         }
       });
       return { value, errors };
@@ -27730,46 +27425,41 @@ class SchemaDef {
         try {
           value.push(await elem.parseAsync(data[i]));
         } catch (e) {
-          if (!(e instanceof SchemaError))
-            throw e;
-          for (const issue of e.issues) {
-            errors.push({ ...issue, field: "[" + i + "]" + (issue.field ? "." + issue.field : "") });
-          }
+          itemFailed(errors, i, e);
         }
       }
       return { value, errors };
     };
+    const requireArray = (data) => {
+      if (!Array.isArray(data))
+        throw new SchemaError([notArray(data)], elem.name, elem.kind);
+      return data;
+    };
+    const parsedList = ({ value, errors }) => {
+      if (errors.length)
+        throw new SchemaError(errors, elem.name, elem.kind);
+      return value;
+    };
+    const safeList = ({ value, errors }) => errors.length ? { ok: false, value: null, errors } : { ok: true, value, errors: null };
     return {
       parse(data) {
-        if (!Array.isArray(data))
-          throw new SchemaError([notArray(data)], elem.name, elem.kind);
-        const { value, errors } = parseItems(data);
-        if (errors.length)
-          throw new SchemaError(errors, elem.name, elem.kind);
-        return value;
+        return parsedList(parseItems(requireArray(data)));
       },
       safe(data) {
         if (!Array.isArray(data))
           return { ok: false, value: null, errors: [notArray(data)] };
-        const { value, errors } = collect(data.map((x) => elem.safe(x)));
-        return errors.length ? { ok: false, value: null, errors } : { ok: true, value, errors: null };
+        return safeList(collect(data.map((x) => elem.safe(x))));
       },
       ok(data) {
         return Array.isArray(data) && data.every((x) => elem.ok(x));
       },
       async parseAsync(data) {
-        if (!Array.isArray(data))
-          throw new SchemaError([notArray(data)], elem.name, elem.kind);
-        const { value, errors } = await parseItemsAsync(data);
-        if (errors.length)
-          throw new SchemaError(errors, elem.name, elem.kind);
-        return value;
+        return parsedList(await parseItemsAsync(requireArray(data)));
       },
       async safeAsync(data) {
         if (!Array.isArray(data))
           return { ok: false, value: null, errors: [notArray(data)] };
-        const { value, errors } = collect(await Promise.all(data.map((x) => elem.safeAsync(x))));
-        return errors.length ? { ok: false, value: null, errors } : { ok: true, value, errors: null };
+        return safeList(collect(await Promise.all(data.map((x) => elem.safeAsync(x)))));
       },
       async okAsync(data) {
         return Array.isArray(data) && (await Promise.all(data.map((x) => elem.okAsync(x)))).every(Boolean);
@@ -27780,72 +27470,43 @@ class SchemaDef {
     };
   }
   safe(data) {
-    if (this.kind === "mixin") {
-      return { ok: false, value: null, errors: [{ field: "", error: "mixin", message: "not instantiable" }] };
-    }
+    if (this.kind === "mixin")
+      return mixinVerdict();
     this._assertSyncValidatable("safe");
-    const r = this._runSync(data, { materialize: true, materializeNested: true, derived: "issue" });
-    if (r.ok)
-      return { ok: true, value: r.value, errors: null };
-    if (r.thrown) {
-      return { ok: false, value: null, errors: [{ field: r.derivedField || "", error: "derived", message: r.thrown?.message || String(r.thrown) }] };
-    }
-    return { ok: false, value: null, errors: r.errors };
+    return verdict(this._runSync(data, SAFE));
   }
   ok(data) {
     if (this.kind === "mixin")
       return false;
     this._assertSyncValidatable("ok");
-    return this._runSync(data, { materialize: false, materializeNested: false, derived: "issue" }).ok;
+    return this._runSync(data, OK).ok;
   }
   async parseAsync(data) {
-    if (this.kind === "mixin") {
-      throw new Error(":mixin schema '" + (this.name || "anon") + "' is not instantiable");
-    }
-    const r = await this._runAsync(data, { materialize: true, materializeNested: true, derived: "throw" });
-    if (r.ok)
-      return r.value;
-    if (r.thrown)
-      throw r.thrown;
-    const src = r.from || this;
-    throw new SchemaError(r.errors, src.name, src.kind);
+    if (this.kind === "mixin")
+      throw notInstantiable(this);
+    return parsed(this, await this._runAsync(data, PARSE));
   }
   async safeAsync(data) {
-    if (this.kind === "mixin") {
-      return { ok: false, value: null, errors: [{ field: "", error: "mixin", message: "not instantiable" }] };
-    }
-    const r = await this._runAsync(data, { materialize: true, materializeNested: true, derived: "issue" });
-    if (r.ok)
-      return { ok: true, value: r.value, errors: null };
-    if (r.thrown) {
-      return { ok: false, value: null, errors: [{ field: r.derivedField || "", error: "derived", message: r.thrown?.message || String(r.thrown) }] };
-    }
-    return { ok: false, value: null, errors: r.errors };
+    if (this.kind === "mixin")
+      return mixinVerdict();
+    return verdict(await this._runAsync(data, SAFE));
   }
   async okAsync(data) {
     if (this.kind === "mixin")
       return false;
-    return (await this._runAsync(data, { materialize: false, materializeNested: false, derived: "issue" })).ok;
+    return (await this._runAsync(data, OK)).ok;
   }
   pick(...keys) {
     return derive(this, (src) => {
-      const names = flatten(keys);
       const out = new Map;
-      for (const k of names) {
-        if (!src.has(k))
-          throw new Error("pick: unknown field '" + k + "' on " + (this.name || "schema"));
+      for (const k of knownFields(this, src, keys, "pick"))
         out.set(k, src.get(k));
-      }
       return out;
     });
   }
   omit(...keys) {
     return derive(this, (src) => {
-      const drop = new Set(flatten(keys));
-      for (const k of drop) {
-        if (!src.has(k))
-          throw new Error("omit: unknown field '" + k + "' on " + (this.name || "schema"));
-      }
+      const drop = new Set(knownFields(this, src, keys, "omit"));
       const out = new Map;
       for (const [k, v] of src)
         if (!drop.has(k))
@@ -27863,11 +27524,7 @@ class SchemaDef {
   }
   required(...keys) {
     return derive(this, (src) => {
-      const req = new Set(flatten(keys));
-      for (const k of req) {
-        if (!src.has(k))
-          throw new Error("required: unknown field '" + k + "' on " + (this.name || "schema"));
-      }
+      const req = new Set(knownFields(this, src, keys, "required"));
       const out = new Map;
       for (const [k, v] of src)
         out.set(k, { ...v, required: req.has(k) ? true : v.required });
@@ -27963,12 +27620,13 @@ function fieldJSONSchema(f, ctx) {
   }
   if (c && c.default !== undefined)
     s.default = c.default;
-  if (f.coerce) {
-    s.description = ((s.description ? s.description + " " : "") + "Coerced from wire data (" + (f.coercer ? "~:" + f.coercer : "~" + f.typeName) + ").").trim();
-  }
-  if (f.transform) {
-    s.description = ((s.description ? s.description + " " : "") + "Derived via transform; the raw input may use different keys.").trim();
-  }
+  const note = (text) => {
+    s.description = (s.description ? s.description + " " : "") + text;
+  };
+  if (f.coerce)
+    note("Coerced from wire data (" + (f.coercer ? "~:" + f.coercer : "~" + f.typeName) + ").");
+  if (f.transform)
+    note("Derived via transform; the raw input may use different keys.");
   return s;
 }
 function jSONSchemaRef(def, ctx) {
@@ -28012,16 +27670,13 @@ function jSONSchemaBody(def, ctx) {
   }
   return out;
 }
-function flatten(keys) {
-  const out = [];
-  for (const k of keys) {
-    if (Array.isArray(k))
-      for (const kk of k)
-        out.push(kk);
-    else
-      out.push(k);
+function knownFields(def, src, keys, op) {
+  const names = keys.flat();
+  for (const k of names) {
+    if (!src.has(k))
+      throw new Error(op + ": unknown field '" + k + "' on " + (def.name || "schema"));
   }
-  return out;
+  return names;
 }
 function derive(source, transform) {
   if (source.kind === "union") {
@@ -28031,29 +27686,9 @@ function derive(source, transform) {
     throw new Error("schema algebra is not supported on :enum — an enum has no field set");
   }
   const src = source.kind === "model" ? persistence.projectableFields(source) : source._normalize().fields;
-  const derivedFields = transform(src);
   const entries = [];
-  for (const [, f] of derivedFields) {
-    const mods = [];
-    if (f.required)
-      mods.push("!");
-    if (f.optional && !f.required)
-      mods.push("?");
-    entries.push({
-      tag: "field",
-      name: f.name,
-      modifiers: mods,
-      unique: f.unique === true,
-      primary: f.primary === true,
-      attrs: f.attrs || null,
-      typeName: f.typeName,
-      array: f.array,
-      literals: f.literals || null,
-      coerce: f.coerce === true,
-      coercer: f.coercer || null,
-      constraints: f.constraints,
-      transform: f.transform || null
-    });
+  for (const [, f] of transform(src)) {
+    entries.push({ ...f, tag: "field", modifiers: f.required ? ["!"] : f.optional ? ["?"] : [] });
   }
   const name = (source.name || "Schema") + "Derived";
   const derived = new SchemaDef({ kind: "shape", name, entries });
@@ -28067,15 +27702,13 @@ function expandMixins(host, fields, directives, ctx) {
     const target = d.args[0].target;
     if (!target)
       continue;
-    if (ctx.stack.includes(target)) {
-      throw new SchemaError([{ field: "", error: "mixin-cycle", message: "mixin cycle: " + ctx.stack.concat(target).join(" -> ") }], host.name, host.kind);
-    }
+    if (ctx.stack.includes(target))
+      host._reject("", "mixin-cycle", "mixin cycle: " + ctx.stack.concat(target).join(" -> "));
     if (ctx.seen.has(target))
       continue;
     const mx = SchemaRegistry.getKind(target, "mixin");
-    if (!mx) {
-      throw new SchemaError([{ field: "", error: "mixin-missing", message: "unknown mixin: " + target }], host.name, host.kind);
-    }
+    if (!mx)
+      host._reject("", "mixin-missing", "unknown mixin: " + target);
     ctx.seen.add(target);
     ctx.stack.push(target);
     const childDirectives = mx._desc.entries.filter((e) => e.tag === "directive" && e.name === "mixin").map((e) => ({ name: e.name, args: e.args || [] }));
@@ -28083,30 +27716,16 @@ function expandMixins(host, fields, directives, ctx) {
     for (const e of mx._desc.entries) {
       if (e.tag !== "field")
         continue;
-      if (fields.has(e.name)) {
-        throw new SchemaError([{ field: e.name, error: "mixin-collision", message: e.name + " from mixin " + target + " collides with existing field" }], host.name, host.kind);
+      const from = e.name + " from mixin " + target;
+      if (fields.has(e.name))
+        host._reject(e.name, "mixin-collision", from + " collides with existing field");
+      if (e.primary === true) {
+        host._reject(e.name, "mixin-primary", from + " carries inline '@primary' — a mixin cannot declare the primary key; declare it on the :model");
       }
       if (host.kind !== "model" && (e.unique === true || e.attrs)) {
-        throw new SchemaError([{
-          field: e.name,
-          error: "mixin-persistence",
-          message: e.name + " from mixin " + target + " carries persistence metadata (@unique/attrs) — :model-only; a :" + host.kind + " cannot include it"
-        }], host.name, host.kind);
+        host._reject(e.name, "mixin-persistence", from + " carries persistence metadata (@unique/attrs) — :model-only; a :" + host.kind + " cannot include it");
       }
-      fields.set(e.name, {
-        name: e.name,
-        required: e.modifiers.includes("!"),
-        optional: e.modifiers.includes("?"),
-        unique: e.unique === true,
-        attrs: e.attrs || null,
-        typeName: e.typeName,
-        literals: e.literals || null,
-        array: e.array === true,
-        coerce: e.coerce === true,
-        coercer: e.coercer || null,
-        constraints: e.constraints || null,
-        transform: e.transform || null
-      });
+      fields.set(e.name, fieldRecord(e));
     }
     ctx.stack.pop();
   }
@@ -28828,15 +28447,13 @@ function __setErrorHandler(handler) {
   return prev;
 }
 function __handleError(error) {
-  if (__errorHandler) {
-    try {
-      __errorHandler(error);
-    } catch (handlerError) {
-      console.error("Error in error handler:", handlerError);
-      console.error("Original error:", error);
-    }
-  } else {
+  if (!__errorHandler)
     throw error;
+  try {
+    __errorHandler(error);
+  } catch (handlerError) {
+    console.error("Error in error handler:", handlerError);
+    console.error("Original error:", error);
   }
 }
 function __catchErrors(fn) {
@@ -28871,6 +28488,10 @@ function __hmrSameNames(a, b) {
       return false;
   return true;
 }
+function __hmrIdOf(ctor) {
+  const id = ctor?.__hmrId;
+  return typeof id === "string" && id ? id : null;
+}
 function __hmrLookup(id) {
   return __hmrRegistry.get(id);
 }
@@ -28878,8 +28499,8 @@ function __hmrEntries() {
   return [...__hmrRegistry.entries()];
 }
 function __hmrRegisterDefinition(ctor) {
-  const id = ctor?.__hmrId;
-  if (typeof id !== "string" || !id)
+  const id = __hmrIdOf(ctor);
+  if (id === null)
     return;
   let entry = __hmrRegistry.get(id);
   if (!entry) {
@@ -28891,20 +28512,10 @@ function __hmrRegisterDefinition(ctor) {
   return entry;
 }
 function __hmrRegisterInstance(instance) {
-  const id = instance?.constructor?.__hmrId;
-  if (typeof id !== "string" || !id)
-    return;
-  const entry = __hmrRegisterDefinition(instance.constructor);
-  entry.instances.add(instance);
+  __hmrRegisterDefinition(instance?.constructor)?.instances.add(instance);
 }
 function __hmrUnregisterInstance(instance) {
-  const id = instance?.constructor?.__hmrId;
-  if (typeof id !== "string" || !id)
-    return;
-  const entry = __hmrRegistry.get(id);
-  if (!entry)
-    return;
-  entry.instances.delete(instance);
+  __hmrRegistry.get(__hmrIdOf(instance?.constructor))?.instances.delete(instance);
 }
 function __hmrClassify(oldCtor, newCtor) {
   const a = oldCtor?.__hmrSig;
@@ -29073,10 +28684,7 @@ function __hmrRestoreUi(snap) {
   } catch {}
 }
 function __hmrSwapDefinition(instance, NewCtor) {
-  const oldId = instance.constructor?.__hmrId;
-  if (typeof oldId === "string" && oldId) {
-    __hmrRegistry.get(oldId)?.instances.delete(instance);
-  }
+  __hmrUnregisterInstance(instance);
   instance._hmrResetPending = __hmrInitDiff(instance.constructor?.__hmrSig, NewCtor.__hmrSig);
   Object.setPrototypeOf(instance, NewCtor.prototype);
   Object.defineProperty(instance, "constructor", {
@@ -29084,8 +28692,7 @@ function __hmrSwapDefinition(instance, NewCtor) {
     writable: true,
     configurable: true
   });
-  __hmrRegisterDefinition(NewCtor);
-  __hmrRegistry.get(NewCtor.__hmrId)?.instances.add(instance);
+  __hmrRegisterDefinition(NewCtor)?.instances.add(instance);
 }
 function __hmrPatch(instance, NewCtor) {
   if (!instance || !NewCtor) {
@@ -29311,24 +28918,6 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
       seen.add(k);
     }
   }
-  if (oldLen === 0) {
-    if (newLen > 0) {
-      const frag = document.createDocumentFragment();
-      for (let i = 0;i < newLen; i++) {
-        const block = factory(ctx, items[i], i, ...outer);
-        block.c();
-        block.m(frag, null);
-        if (!block._s)
-          block.p(ctx, items[i], i, ...outer);
-        newBlocks[i] = block;
-      }
-      parent.insertBefore(frag, anchor);
-    }
-    state.keys = hasKeyFn ? newKeys : items.slice();
-    state.items = items.slice();
-    state.blocks = newBlocks;
-    return;
-  }
   let start = 0;
   const minLen = oldLen < newLen ? oldLen : newLen;
   while (start < minLen && oldKeys[start] === newKeys[start]) {
@@ -29495,6 +29084,25 @@ function __setChildFailureReporter(reporter) {
 function __reportChildFailure(name, error) {
   __childFailureReporter(name, error);
 }
+function __report(label, error) {
+  console.error(`[Rip] ${label} error:`, error);
+}
+function __inScope(component, fn) {
+  const prevC = __pushComponent(component);
+  const prevO = __pushOwner(component._frame);
+  try {
+    return fn();
+  } finally {
+    __popOwner(prevO);
+    __popComponent(prevC);
+  }
+}
+function __nameOf(ctor) {
+  return ctor.name || "component";
+}
+function __unknownProp(ctor, what, name) {
+  return new Error(`${__nameOf(ctor)}: ${what} '${name}' — declared props are [${(ctor.__props ?? []).join(", ")}]`);
+}
 function __mountChild(self, name, make, kids, host, own, project) {
   const prev = host === undefined ? __pushComponent(self) : host._beginProjection(self);
   try {
@@ -29545,15 +29153,10 @@ function __handleComponentError(error, component) {
     visited.add(current);
     const hook = Object.getPrototypeOf(current)?.onError;
     if (typeof hook === "function") {
-      const prevC = __pushComponent(current);
-      const prevO = __pushOwner(current._frame);
       try {
-        hook.call(current, failure, component);
+        __inScope(current, () => hook.call(current, failure, component));
         return;
-      } catch (_) {} finally {
-        __popOwner(prevO);
-        __popComponent(prevC);
-      }
+      } catch (_) {}
     }
     current = current._parent;
   }
@@ -29565,17 +29168,17 @@ function __checkDeclaredProps(ctor, instance) {
     return;
   const declared = ctor.__props ?? [];
   if (!Array.isArray(declared)) {
-    throw new Error(`${ctor.name || "component"}: static __props must be an array of declared prop names`);
+    throw new Error(`${__nameOf(ctor)}: static __props must be an array of declared prop names`);
   }
   for (const name of declared) {
     if (typeof name !== "string" || name.length === 0) {
-      throw new Error(`${ctor.name || "component"}: static __props entries must be non-empty strings`);
+      throw new Error(`${__nameOf(ctor)}: static __props entries must be non-empty strings`);
     }
     if (name.startsWith("_")) {
-      throw new Error(`${ctor.name || "component"}: declared prop '${name}' collides with component internals — ` + "underscore-prefixed names are reserved for the runtime");
+      throw new Error(`${__nameOf(ctor)}: declared prop '${name}' collides with component internals — ` + "underscore-prefixed names are reserved for the runtime");
     }
     if (name in instance) {
-      throw new Error(`${ctor.name || "component"}: declared prop '${name}' collides with a component member ` + `(a method or lifecycle slot already answers '${name}')`);
+      throw new Error(`${__nameOf(ctor)}: declared prop '${name}' collides with a component member ` + `(a method or lifecycle slot already answers '${name}')`);
     }
   }
   __validatedProps.add(ctor);
@@ -29691,7 +29294,7 @@ function __splitProps(ctor, props) {
       const bound = key.slice(7, -2);
       if (declared.includes(bound))
         continue;
-      throw new Error(`${ctor.name || "component"}: cannot bind unknown prop '${bound}' — declared ` + `props are [${declared.join(", ")}]`);
+      throw __unknownProp(ctor, "cannot bind unknown prop", bound);
     }
     if (declared.includes(key))
       continue;
@@ -29699,7 +29302,7 @@ function __splitProps(ctor, props) {
       (rest ??= {})[__restKey(key)] = props[key];
       continue;
     }
-    throw new Error(`${ctor.name || "component"}: unknown prop '${key}' — declared props are ` + `[${declared.join(", ")}]`);
+    throw __unknownProp(ctor, "unknown prop", key);
   }
   return rest;
 }
@@ -29710,7 +29313,7 @@ function __asChildOf(ctor, rest) {
   if (value === true)
     return true;
   const shape = typeof value === "object" && typeof value.read === "function" ? "a reactive value" : `${typeof value} ${String(value)}`;
-  throw new Error(`${ctor.name || "component"}: asChild takes true or nothing, fixed at construction — got ${shape}`);
+  throw new Error(`${__nameOf(ctor)}: asChild takes true or nothing, fixed at construction — got ${shape}`);
 }
 function __projected(children) {
   return children != null && typeof children === "object" && typeof children.read === "function" ? children.value : children;
@@ -29726,6 +29329,12 @@ function __describeProjection(node) {
     return `a fragment of ${node.childNodes.length} nodes`;
   return typeof node === "object" ? "an object that is not a node" : `${typeof node} ${String(node)}`;
 }
+var __MOUNT_REFUSALS = {
+  mounting: "an instance whose mount is already in progress",
+  mounted: "an already-mounted instance — construct a new instance for another target",
+  failed: "a failed instance — its mount rolled back; construct a new instance",
+  unmounted: "an unmounted instance — its effects were disposed on unmount; construct a new instance"
+};
 
 class __Component {
   _bound(name) {
@@ -29826,7 +29435,7 @@ class __Component {
     const child = __projected(this.children);
     if (child != null && child.nodeType === 1)
       return child;
-    throw new Error(`${this.constructor.name || "component"}: asChild renders the projected element as the host, so the body must ` + `be exactly one element — got ${__describeProjection(child)}`);
+    throw new Error(`${__nameOf(this.constructor)}: asChild renders the projected element as the host, so the body must ` + `be exactly one element — got ${__describeProjection(child)}`);
   }
   _rehost() {
     const prev = this._inheritedEl;
@@ -29853,14 +29462,14 @@ class __Component {
         this._setRestProp(name, value);
         return;
       }
-      throw new Error(`${this.constructor.name || "component"}: cannot update unknown prop '${name}' — declared ` + `props are [${declared.join(", ")}]`);
+      throw __unknownProp(this.constructor, "cannot update unknown prop", name);
     }
     const member = this[name];
     if (member && typeof member === "object" && "value" in member) {
       member.value = value;
       return;
     }
-    throw new Error(`${this.constructor.name || "component"}: prop '${name}' is non-reactive — parent updates ` + `cannot reach it (declare it with ':=' to receive updates)`);
+    throw new Error(`${__nameOf(this.constructor)}: prop '${name}' is non-reactive — parent updates ` + `cannot reach it (declare it with ':=' to receive updates)`);
   }
   _setRestProp(key, value) {
     if (key.startsWith("__bind_"))
@@ -29868,7 +29477,7 @@ class __Component {
     if (this._state === "failed" || this._state === "unmounted")
       return;
     if (key === "asChild") {
-      throw new Error(`${this.constructor.name || "component"}: asChild is fixed at construction and takes no update`);
+      throw new Error(`${__nameOf(this.constructor)}: asChild is fixed at construction and takes no update`);
     }
     key = __restKey(key);
     this._rest || (this._rest = {});
@@ -29898,7 +29507,7 @@ class __Component {
       return own;
     if (own == null)
       return rest;
-    const name = this.constructor.name || "component";
+    const name = __nameOf(this.constructor);
     if (typeof own !== "object" || typeof rest !== "object") {
       throw new Error(`${name}: style merges by key, and a string style has none — the host line's style and the caller's must both be objects`);
     }
@@ -29987,17 +29596,7 @@ class __Component {
       this._state = "mounting";
       return;
     }
-    const name = this.constructor.name || "component";
-    if (this._state === "mounting") {
-      throw new Error(`${name}: cannot mount an instance whose mount is already in progress`);
-    }
-    if (this._state === "mounted") {
-      throw new Error(`${name}: cannot mount an already-mounted instance — construct a new instance for another target`);
-    }
-    if (this._state === "failed") {
-      throw new Error(`${name}: cannot mount a failed instance — its mount rolled back; construct a new instance`);
-    }
-    throw new Error(`${name}: cannot mount an unmounted instance — its effects were disposed on unmount; construct a new instance`);
+    throw new Error(`${__nameOf(this.constructor)}: cannot mount ${__MOUNT_REFUSALS[this._state] ?? __MOUNT_REFUSALS.unmounted}`);
   }
   _mountCreate() {
     this._beginMount();
@@ -30008,21 +29607,16 @@ class __Component {
     }
     const prevC = __pushComponent(this);
     const prevO = __pushOwner(this._frame);
-    let failure = null;
-    let failed = false;
     try {
       this._root = this._create();
     } catch (error) {
-      failure = error;
-      failed = true;
-    } finally {
       __popOwner(prevO);
       __popComponent(prevC);
-    }
-    if (failed) {
-      this._failMount(failure);
+      this._failMount(error);
       return false;
     }
+    __popOwner(prevO);
+    __popComponent(prevC);
     return true;
   }
   _mountSetup(failurePlaceholder = null) {
@@ -30030,8 +29624,6 @@ class __Component {
       return this._nodes?.[0] ?? this._root;
     const prevC = __pushComponent(this);
     const prevO = __pushOwner(this._frame);
-    let failure = null;
-    let failed = false;
     try {
       if (failurePlaceholder) {
         const first = this._nodes?.[0] ?? this._root;
@@ -30046,31 +29638,28 @@ class __Component {
         this.mounted();
       this._state = "mounted";
       __detach(failurePlaceholder);
-      this._hmrDrainOrphans((label, error) => console.error(`[Rip] ${label} error:`, error));
+      this._hmrDrainOrphans();
     } catch (error) {
-      failure = error;
-      failed = true;
-    } finally {
       __popOwner(prevO);
       __popComponent(prevC);
-    }
-    if (failed) {
-      this._failMount(failure);
+      this._failMount(error);
       return failurePlaceholder;
     }
+    __popOwner(prevO);
+    __popComponent(prevC);
     return this._nodes?.[0] ?? this._root;
   }
   _failMount(error) {
     this._teardown({ state: "failed", hooks: false, removeDOM: true });
     __handleComponentError(error, this);
   }
-  _dispose(report, unmountChild) {
+  _dispose(unmountChild) {
     if (this._children) {
       for (const child of this._children) {
         try {
           unmountChild(child);
         } catch (e) {
-          report("child teardown", e);
+          __report("child teardown", e);
         }
       }
       this._children = null;
@@ -30078,29 +29667,25 @@ class __Component {
     try {
       this._frame?.dispose();
     } catch (e) {
-      report("owner disposal", e);
+      __report("owner disposal", e);
     }
     if (this._restWriters) {
       for (const writer of Object.values(this._restWriters)) {
         try {
           writer();
         } catch (e) {
-          report("rest writer cleanup", e);
+          __report("rest writer cleanup", e);
         }
       }
-      this._restWriters = null;
     }
-    if (this._restHandlers) {
-      if (this._inheritedEl) {
-        for (const [key, handler] of Object.entries(this._restHandlers)) {
-          try {
-            this._inheritedEl.removeEventListener(key.slice(1).split(".")[0], handler);
-          } catch (e) {
-            report("rest handler cleanup", e);
-          }
+    if (this._restHandlers && this._inheritedEl) {
+      for (const [key, handler] of Object.entries(this._restHandlers)) {
+        try {
+          this._inheritedEl.removeEventListener(key.slice(1).split(".")[0], handler);
+        } catch (e) {
+          __report("rest handler cleanup", e);
         }
       }
-      this._restHandlers = null;
     }
     if (this._refCleanups) {
       const cleanups = this._refCleanups;
@@ -30111,12 +29696,12 @@ class __Component {
             try {
               c();
             } catch (e) {
-              report("ref cleanup", e);
+              __report("ref cleanup", e);
             }
           }
         });
       } catch (e) {
-        report("ref cleanup batch flush", e);
+        __report("ref cleanup batch flush", e);
       }
     }
     this._children = null;
@@ -30124,21 +29709,21 @@ class __Component {
     this._restWriters = null;
     this._restHandlers = null;
   }
-  _detachDOM(report, removeDOM) {
+  _detachDOM(removeDOM) {
     if (removeDOM) {
       if (this._nodes) {
         for (const n of this._nodes) {
           try {
             __detach(n);
           } catch (e) {
-            report("DOM detach", e);
+            __report("DOM detach", e);
           }
         }
       } else {
         try {
           __detach(this._root);
         } catch (e) {
-          report("DOM detach", e);
+          __report("DOM detach", e);
         }
       }
     }
@@ -30157,17 +29742,16 @@ class __Component {
     if (this.constructor.__hmrId)
       __hmrUnregisterInstance(this);
     this._state = state;
-    const report = (label, error) => console.error(`[Rip] ${label} error:`, error);
-    this._hmrDrainOrphans(report);
+    this._hmrDrainOrphans();
     if (hooks) {
       try {
         if (this.beforeUnmount)
           this.beforeUnmount();
       } catch (e) {
-        report("beforeUnmount", e);
+        __report("beforeUnmount", e);
       }
     }
-    this._dispose(report, (child) => {
+    this._dispose((child) => {
       if (hooks)
         child.unmount({ removeDOM });
       else
@@ -30182,54 +29766,48 @@ class __Component {
         if (this.unmounted)
           this.unmounted();
       } catch (e) {
-        report("unmounted", e);
+        __report("unmounted", e);
       }
     }
-    this._detachDOM(report, removeDOM);
+    this._detachDOM(removeDOM);
     this._target = null;
   }
   _hmrRelease(removeDOM = true) {
     __untracked(() => this._hmrReleaseUntracked(removeDOM));
   }
   _hmrReleaseUntracked(removeDOM) {
-    const report = (label, error) => console.error(`[Rip] ${label} error:`, error);
     try {
       if (this.beforeUnmount)
         this.beforeUnmount();
     } catch (e) {
-      report("beforeUnmount", e);
+      __report("beforeUnmount", e);
     }
     this._hmrOrphans = [];
     this._hmrReleasing = true;
     try {
-      this._dispose(report, (child) => child.unmount({ removeDOM: true }));
+      this._dispose((child) => child.unmount({ removeDOM: true }));
     } finally {
       this._hmrReleasing = false;
     }
-    this._detachDOM(report, removeDOM);
+    this._detachDOM(removeDOM);
     this._frame = __ownerFrame({ nested: false });
     this._state = "new";
   }
   _hmrRebind() {
-    const report = (label, error) => console.error(`[Rip] ${label} error:`, error);
     this._hmrReset = [];
-    const prevC = __pushComponent(this);
-    const prevO = __pushOwner(this._frame);
     try {
-      if (typeof this._hmrRefreshComputeds === "function")
-        this._hmrRefreshComputeds();
-      this._hmrApplyResets();
-      if (typeof this._hmrBindEffects === "function")
-        this._hmrBindEffects();
+      __inScope(this, () => {
+        if (typeof this._hmrRefreshComputeds === "function")
+          this._hmrRefreshComputeds();
+        this._hmrApplyResets();
+        if (typeof this._hmrBindEffects === "function")
+          this._hmrBindEffects();
+      });
     } catch (e) {
-      __popOwner(prevO);
-      __popComponent(prevC);
-      report("hmr rebind", e);
+      __report("hmr rebind", e);
       this._failMount(e);
       return false;
     }
-    __popOwner(prevO);
-    __popComponent(prevC);
     return true;
   }
   _hmrApplyResets() {
@@ -30250,7 +29828,7 @@ class __Component {
           continue;
         const value = thunk.call(this);
         if (value != null && typeof value === "object" && typeof value.read === "function") {
-          throw new Error(`${this.constructor.name || "component"}: the initializer of '${name}' yields a reactive container, which cannot replace the living slot`);
+          throw new Error(`${__nameOf(this.constructor)}: the initializer of '${name}' yields a reactive container, which cannot replace the living slot`);
         }
         slot.value = value;
         this._hmrReset.push(name);
@@ -30281,7 +29859,7 @@ class __Component {
       this._asChild = __asChildOf(this.constructor, this._rest);
     }
   }
-  _hmrDrainOrphans(report) {
+  _hmrDrainOrphans() {
     const orphans = this._hmrOrphans;
     if (!orphans)
       return;
@@ -30290,14 +29868,13 @@ class __Component {
       try {
         orphan.unmount({ removeDOM: true });
       } catch (e) {
-        report("orphan teardown", e);
+        __report("orphan teardown", e);
       }
     }
   }
   _hmrRerender() {
-    const name = this.constructor.name || "component";
     if (this._state !== "mounted") {
-      throw new Error(`${name}: _hmrRerender requires a mounted instance`);
+      throw new Error(`${__nameOf(this.constructor)}: _hmrRerender requires a mounted instance`);
     }
     const target = this._target;
     const nodes = this._nodes;
@@ -30310,7 +29887,7 @@ class __Component {
       return this;
     if (typeof this._create !== "function") {
       this._state = "mounted";
-      this._hmrDrainOrphans((label, error) => console.error(`[Rip] ${label} error:`, error));
+      this._hmrDrainOrphans();
       return this;
     }
     if (!this._mountCreate())
@@ -30369,7 +29946,7 @@ class __Component {
       return;
     }
     if (this._state === "mounting") {
-      throw new Error(`${this.constructor.name || "component"}: cannot unmount while mounting`);
+      throw new Error(`${__nameOf(this.constructor)}: cannot unmount while mounting`);
     }
     this._teardown({ state: "unmounted", hooks: this._state === "mounted", removeDOM });
   }
@@ -30385,7 +29962,7 @@ function __hostOf(inst, event) {
     if (cur._inheritedEl)
       return cur._inheritedEl;
   }
-  const name = inst.constructor.name || "component";
+  const name = __nameOf(inst.constructor);
   const cap = event.charAt(0).toUpperCase() + event.slice(1);
   throw new Error(`${name}: @${event}: has no element to listen on — ${name} extends no tag. ` + `A child notifies its parent through a callback prop: declare \`@on${cap}?: () => void\` and call \`on${cap}?()\``);
 }
@@ -34736,7 +34313,7 @@ var embeddedPackages = Object.freeze({
 var RUNTIME_PATHS = new Map(Object.keys(RUNTIME_MODULES).map((name) => [new URL(`${name}.js`, RUNTIME_DIR).pathname, name]));
 var RUNTIME_RE = /(?:^|\/)src\/runtime\/(intrinsics|stdlib|schema|reactive|components)\.js$/;
 var BRIDGE_KEY = "__ripModuleBridge";
-var unquote = (specifier) => specifier.slice(1, -1);
+var unquote2 = (specifier) => specifier.slice(1, -1);
 var joinPath = (from, relative) => {
   const parts = from.split("/").slice(0, -1);
   for (const piece of relative.split("/")) {
@@ -34810,7 +34387,7 @@ function createModuleLoaderImpl({
     return url;
   };
   const resolvePath = (specifier, from) => {
-    const spec = unquote(specifier);
+    const spec = unquote2(specifier);
     const runtime = RUNTIME_PATHS.get(spec) ?? spec.match(RUNTIME_RE)?.[1];
     if (runtime)
       return { bridge: `runtime:${runtime}`, namespace: RUNTIME_MODULES[runtime] };
@@ -34952,7 +34529,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "afe15175f113fd42";
+var compilerBuild = () => "b573e31d97849b1e";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
@@ -35250,9 +34827,10 @@ async function processRipScripts(host = null) {
 return (async () => {
 ${compiled.code}
 })();`;
+    const aliases = compiled.runtimeAliases;
     let fn = null;
     try {
-      fn = h.prepare(program, scopeNames);
+      fn = h.prepare(program, [...scopeNames, ...aliases.map(({ local }) => local)]);
     } catch (error) {
       const csp = new Error("rip: script evaluation is blocked by Content Security Policy — running Rip from script tags requires 'unsafe-eval' " + "(script-src). Serve precompiled JavaScript or relax the policy for this page.");
       csp.cause = error;
@@ -35260,7 +34838,7 @@ ${compiled.code}
     }
     if (fn) {
       try {
-        await fn(...scopeValues);
+        await fn(...scopeValues, ...aliases.map(({ name }) => runtimes[name]));
         executed = true;
       } catch (error) {
         report("<runtime>", error);
