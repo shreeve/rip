@@ -41,8 +41,8 @@ const nodeStubs = {
 };
 
 // The browser ships Rip→JS only. src/emit/face.js is the whole TS face
-// (TsEmitter and everything it imports from src/ts/): its stub exports a
-// null TsEmitter, so the compiler rejects face 'ts' before it parses, and
+// (TsFace and everything it imports from src/ts/): its stub exports a
+// null TsFace, so the compiler rejects face 'ts' before it parses, and
 // none of the face's code reaches the bundle. The src/ts/ stubs cover
 // what the JS face still imports from there: declaration emission
 // (compiler.js's `declarations` getter) and the annotation-text
@@ -57,7 +57,7 @@ const unavailable = (surface) =>
 const SRC_DIR = resolve(root, 'src');
 
 const STUBS = new Map([
-  ['emit/face.js', 'export const TsEmitter = null;'],
+  ['emit/face.js', 'export const TsFace = null;'],
   ['ts/dts.js', [
     `export const emitDeclarations = ${unavailable('declaration emission')};`,
   ].join('\n')],

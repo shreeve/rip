@@ -256,6 +256,15 @@ export function ctorAtFields(bodies) {
 // the head alone discriminates. The declaration pipeline asks too.
 export const isModuleImportNode = (x) => isNode(x) && x[0] === 'import';
 
+// A postfix type operator: ["cast", {}, value, type] or
+// ["satisfies", {}, value, type]. The walks that skip the operator's
+// type slot ask this. A lowering's own (no row) counts.
+export function isPostfixTypeIn(stores, x) {
+  if (!isNode(x) || (x[0] !== 'cast' && x[0] !== 'satisfies') || x.length !== 4) return false;
+  const id = stores.idOf(x);
+  return id === null || stores.node(id)?.semanticKind === x[0];
+}
+
 // An effect, by its NodeStore row.
 const isEffect = (stores, x) => x[0] === 'effect' && semanticKindIn(stores, x) === 'effect';
 

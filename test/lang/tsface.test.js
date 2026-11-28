@@ -30,8 +30,8 @@ import { compile, CompileError } from '../../src/compiler.js';
 import { toMatchable, zip } from '../../src/runtime/stdlib.js';
 import { getContext, hasContext } from '../../src/runtime/components.js';
 import { __setErrorHandler, __handleError } from '../../src/runtime/reactive.js';
-import { stripFace, TsEmitter } from '../../src/emit/face.js';
-import { Emitter } from '../../src/emit/core.js';
+import { stripFace, TsFace } from '../../src/emit/face.js';
+import { JsFace } from '../../src/emit/hooks.js';
 import { routeArgType } from '../../src/ts/components.js';
 import { ripFiles } from '../support/rip-files.js';
 
@@ -2973,11 +2973,27 @@ test('the TS face keeps an operator ternary\'s assignment in its branch and hois
   expect(code).toContain('w = (a ? 1 : 2);');
 });
 
-// Each face's emitter keeps ONE object shape through any program: every
-// field the walk sets is declared by its class's constructor. A field
-// added mid-emission forks the shape per program, and the shared
+// The context and each face keep ONE object shape through any program:
+// every field the walk sets is declared by its class's constructor. A
+// field added mid-emission forks the shape per program, and the shared
 // lowerings' property reads, which both faces run, go megamorphic.
-test('every emitter of a face ends a program with the shape its constructor gave it', () => {
+// tsHead runs once per compile, after setup and before the program.
+const watchCompiles = (run) => {
+  const seen = [];
+  const originals = [JsFace, TsFace].map((F) => [F, Object.getOwnPropertyDescriptor(F.prototype, 'tsHead').value]);
+  for (const [F, original] of originals) {
+    F.prototype.tsHead = function (cx, ...rest) {
+      seen.push({ cx, keys: Object.keys(cx), faceKeys: Object.keys(cx.face) });
+      return original.call(this, cx, ...rest);
+    };
+  }
+  try { run(); } finally {
+    for (const [F, original] of originals) F.prototype.tsHead = original;
+  }
+  return seen;
+};
+
+test('the context and every face end a program with the shape their constructors gave them', () => {
   const programs = [
     'x = 1\n__DATA__\nhi\n',
     'class A\n  def id<T>(x: T): T\n    x\nArray::second: () => number = -> @[1]\n',
@@ -2985,61 +3001,44 @@ test('every emitter of a face ends a program with the shape its constructor gave
     'P = schema :shape\n  name! string\n  greet: (x: number) -> "#{@name}#{x}"\n',
     'Card = component\n  @label: string := "x"\n  open := false\n  el := null\n  render\n    if open\n      span ref: el, "#{@label}"\n    switch @label\n      when "a" then b "A"\n    for item in [1, 2]\n      i item\n',
   ];
-  const seen = [];
-  const original = Emitter.prototype.useAnalysis;
-  Emitter.prototype.useAnalysis = function (facts) {
-    seen.push({ emitter: this, keys: Object.keys(this) });
-    return original.call(this, facts);
-  };
-  try {
-    for (const src of programs) { js(src); ts(src); }
-  } finally {
-    Emitter.prototype.useAnalysis = original;
+  const seen = watchCompiles(() => { for (const src of programs) { js(src); ts(src); } });
+  expect(seen.length).toBe(programs.length * 2);
+  const shapes = { cx: new Set(), js: new Set(), ts: new Set() };
+  for (const { cx, keys, faceKeys } of seen) {
+    expect(Object.keys(cx)).toEqual(keys);
+    expect(Object.keys(cx.face)).toEqual(faceKeys);
+    shapes.cx.add(keys.join(','));
+    shapes[cx.face instanceof TsFace ? 'ts' : 'js'].add(faceKeys.join(','));
   }
-  const shapes = { js: new Set(), ts: new Set() };
-  for (const { emitter, keys } of seen) {
-    expect(Object.keys(emitter)).toEqual(keys);
-    shapes[emitter instanceof TsEmitter ? 'ts' : 'js'].add(keys.join(','));
-  }
+  expect(shapes.cx.size).toBe(1);
   expect(shapes.js.size).toBe(1);
   expect(shapes.ts.size).toBe(1);
 });
 
 // The shared lowerings reach the face through hooks alone: no shared
-// module calls a TsEmitter-only member or reads a field only TsEmitter
-// declares. A JS compile survives such a call only while some hook
-// happens to return null before it, so the seam check at load (which
-// sees overrides, not calls) cannot catch it; this scan of the shared
-// modules' sources does.
+// module imports face.js (emitter.js constructs a face and does nothing
+// else with the module), and none reaches a member or field only TsFace
+// has. A JS compile survives such a reach only while some hook happens to
+// return null before it; this scan of the shared modules' sources
+// catches it.
 test('the shared emit modules reach no face-only member', () => {
   const faceOnly = new Set();
-  for (const k of Object.getOwnPropertyNames(TsEmitter.prototype)) if (!(k in Emitter.prototype)) faceOnly.add(k);
-  for (const k of Object.getOwnPropertyNames(TsEmitter)) if (!(k in Emitter)) faceOnly.add(k);
-  const fields = { js: new Set(), ts: new Set() };
-  const original = Emitter.prototype.program;
-  Emitter.prototype.program = function (sexpr) {
-    const result = original.call(this, sexpr);
-    for (const k of Object.keys(this)) fields[this instanceof TsEmitter ? 'ts' : 'js'].add(k);
-    return result;
-  };
-  try {
-    for (const src of ['x = 1\n', 'P = schema :shape\n  name! string\n', 'C = component\n  @a: string := "x"\n  render\n    div "#{@a}"\n']) { js(src); ts(src); }
-  } finally {
-    Emitter.prototype.program = original;
-  }
-  for (const k of fields.ts) if (!fields.js.has(k)) faceOnly.add(k);
+  for (const k of Object.getOwnPropertyNames(TsFace.prototype)) if (!(k in JsFace.prototype)) faceOnly.add(k);
+  const jsFields = new Set(Object.keys(new JsFace()));
+  for (const k of Object.keys(new TsFace())) if (!jsFields.has(k)) faceOnly.add(k);
   expect(faceOnly.size).toBeGreaterThan(20);
   const dir = join(import.meta.dir, '../../src/emit');
-  // analyze.js, mapping.js and builder.js are other classes: their `this`
-  // is no emitter.
+  // analyze.js, mapping.js and builder.js are other classes: they hold
+  // no context.
   const shared = readdirSync(dir).filter((f) => f.endsWith('.js') && !['face.js', 'analyze.js', 'mapping.js', 'builder.js'].includes(f));
   expect(shared.length).toBeGreaterThan(20);
   const reached = [];
   for (const file of shared) {
     readFileSync(join(dir, file), 'utf8').split('\n').forEach((line, i) => {
       if (/^\s*\/\//.test(line)) return;
-      for (const m of line.matchAll(/\b(?:this|emitter|sub)\.([A-Za-z_$][\w$]*)/g)) {
-        if (faceOnly.has(m[1])) reached.push(`${file}:${i + 1} ${m[1]}`);
+      if (/from '\.\/face\.js'/.test(line) && !(file === 'emitter.js' && /^import \{ TsFace \} from/.test(line))) reached.push(`${file}:${i + 1} imports face.js`);
+      for (const [name] of line.matchAll(/(?<=\b(?:cx|sub|face|this)\.)[A-Za-z_$][\w$]*/g)) {
+        if (faceOnly.has(name)) reached.push(`${file}:${i + 1} ${name}`);
       }
     });
   }
