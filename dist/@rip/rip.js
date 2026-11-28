@@ -2924,7 +2924,6 @@ var SCHEMA_NAMED_COERCER_TYPES = {
 var VARCHAR_TYPES = new Set(["string", "email", "url", "phone", "zip"]);
 var SCHEMA_PRAGMA_KEYS = new Set(["defaultMaxString"]);
 var LITERAL_WORDS = { __proto__: null, true: true, yes: true, false: false, no: false, null: null, undefined: undefined };
-var behaviorName = (name) => `__${name}__behavior`;
 var SCHEMA_SCAN = Symbol("schema scan");
 var SCHEMA_TREES = Symbol("schema code trees");
 function schemaCodeSites(descriptor) {
@@ -4123,23 +4122,6 @@ function descriptorSegments(descriptor, schemaName, fns, adapterCode = null, thi
   return segs;
 }
 var fnText = (fnCode) => typeof fnCode === "string" ? fnCode : fnCode.code;
-function behaviorObjectText(descriptor, name, fns, thisTypes) {
-  const props = [];
-  descriptor.entries.forEach((e, i) => {
-    if (e.tag !== "derived" && e.tag !== "computed" && e.tag !== "method")
-      return;
-    const fnCode = fns.get(i);
-    if (fnCode === undefined)
-      return;
-    const thisType = thisTypes?.get(i) ?? null;
-    let code = fnText(fnCode);
-    for (const [at, text] of tsInserts(fnCode, thisType).reverse()) {
-      code = code.slice(0, at) + text + code.slice(at);
-    }
-    props.push(`${e.name}: ${code}`);
-  });
-  return props.length ? `const ${behaviorName(name)} = {${props.join(", ")}};` : null;
-}
 function tsInserts(fnCode, thisType, annots = true) {
   if (typeof fnCode === "string")
     return [];
@@ -5088,68 +5070,6 @@ var SVG_ATTRS = new Set([
   "min",
   "max"
 ]);
-function attributeNamesFor(tag) {
-  const lower = String(tag).toLowerCase();
-  const names = new Set(GLOBAL_ATTRS);
-  const perTag = PER_TAG_ATTRS[lower];
-  if (perTag)
-    for (const a of perTag)
-      names.add(a);
-  if (SVG_TAGS.has(String(tag)))
-    for (const a of SVG_ATTRS)
-      names.add(a);
-  return [...names];
-}
-function editDistance(a, b) {
-  if (Math.abs(a.length - b.length) > 2)
-    return 3;
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1;i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1;j <= b.length; j++) {
-      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    prev = row;
-  }
-  return prev[b.length];
-}
-function suggestAttribute(tag, name) {
-  const attrs = attributeNamesFor(tag);
-  const lower = String(name).toLowerCase();
-  const fold = attrs.find((a) => a.toLowerCase() === lower);
-  if (fold !== undefined && fold !== name)
-    return fold;
-  if (String(name).length < 3)
-    return null;
-  let best = null;
-  let bestD = 3;
-  let tied = false;
-  for (const a of attrs) {
-    if (a === String(name))
-      continue;
-    const d = editDistance(String(name), a);
-    if (d < bestD) {
-      best = a;
-      bestD = d;
-      tied = false;
-    } else if (d === bestD)
-      tied = true;
-  }
-  return best !== null && !tied ? best : null;
-}
-function knownBareAttribute(tag, name) {
-  const attr = String(name);
-  if (attr.startsWith("data-") || attr.startsWith("aria-"))
-    return true;
-  if (GLOBAL_ATTRS.has(attr))
-    return true;
-  const perTag = PER_TAG_ATTRS[String(tag).toLowerCase()];
-  if (perTag && perTag.has(attr))
-    return true;
-  if (SVG_TAGS.has(tag) && SVG_ATTRS.has(attr))
-    return true;
-  return false;
-}
 
 // src/render.js
 var bracketKinds = (n) => new Set(Object.keys(NESTING).filter((k) => NESTING[k] === n && k !== "INDENT" && k !== "OUTDENT"));
@@ -11223,10 +11143,6 @@ var CTRL_ALL = new Set(["break", "continue", "return"]);
 var CTRL_BREAK = new Set(["break"]);
 var NONE = new Map;
 var EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, importSpecs: NONE, exportedConst: NONE };
-var isHtmlTag2 = (name) => {
-  const tag = String(name).split("#")[0];
-  return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag);
-};
 function moduleSourceText(s) {
   const inner = String(s).slice(1, -1).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   return `'${inner}'`;
@@ -11411,7 +11327,7 @@ function templateClasses(sexpr) {
 }
 function isTagHead(head) {
   const w = wordOf(head);
-  return w !== undefined ? isHtmlTag2(w) : isNode(head) && head[0] === "." && isHtmlTag2(templateClasses(head).tag ?? "");
+  return w !== undefined ? isHtmlTag(w) : isNode(head) && head[0] === "." && isHtmlTag(templateClasses(head).tag ?? "");
 }
 
 // src/emit/names.js
@@ -11498,7 +11414,7 @@ var P_YIELD = 2;
 var P_IT = 4;
 var P_RETURN = 8;
 var P_CTRL = 16;
-var isTagWord = (w) => typeof w === "string" && isHtmlTag2(w);
+var isTagWord = (w) => typeof w === "string" && isHtmlTag(w);
 function renderSink(locals, loops, parent = null) {
   return { locals, loops, parent, bound: { has: (n) => locals.has(n) || loops.includes(n) } };
 }
@@ -13519,7 +13435,7 @@ class Analysis {
     if (componentPathText(callee) !== null)
       return this.renderTagArgs(args, sink);
     if (name !== undefined) {
-      if (isHtmlTag2(name) && !sink.bound.has(name))
+      if (isHtmlTag(name) && !sink.bound.has(name))
         this.renderTagArgs(args, sink);
       return;
     }
@@ -13527,12 +13443,12 @@ class Analysis {
     if (tagExpr !== null) {
       const t = wordOf(tagExpr);
       const tag = t !== undefined ? t.split("#")[0] || "div" : templateClasses(tagExpr).tag;
-      if (tag !== null && isHtmlTag2(tag))
+      if (tag !== null && isHtmlTag(tag))
         this.renderTagArgs(args, sink);
       return;
     }
     const { tag, classes } = templateClasses(callee);
-    if (tag !== null && isHtmlTag2(tag) && !sink.bound.has(tag)) {
+    if (tag !== null && isHtmlTag(tag) && !sink.bound.has(tag)) {
       if (classes.length > 0 && classes[classes.length - 1] === "__clsx")
         return;
       this.renderTagArgs(args, sink);
@@ -15638,6 +15554,20 @@ function declaredNames(stmts) {
 
 // src/emit/core.js
 var LABELED_MEMBER_KINDS = new Set(["state", "computed", "readonly", "gate", "accept"]);
+var SUB_SHARED = [
+  "temps",
+  "runtimeAliases",
+  "schemaCode",
+  "hoists",
+  "fieldPlans",
+  "frames",
+  "predicates",
+  "schemaBound",
+  "declaresInPlace",
+  "inlineOwners",
+  "splitDeclares",
+  "pinWrites"
+];
 
 class Emitter {
   constructor(stores, builder, { script = false, browserModule = false, repl = false, hmr = false, tolerant = false, modulePath = null } = {}) {
@@ -15645,8 +15575,6 @@ class Emitter {
     this.b = builder;
     this.repl = repl;
     this.tolerant = tolerant;
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
     this.replResultName = null;
     this.replImportResolver = null;
     this.dataFn = null;
@@ -15683,7 +15611,6 @@ class Emitter {
     this.runtimeRefs = [];
     this.schemaBodyBound = null;
     this.schemaBodyDeep = null;
-    this.ts = false;
     this.tsDirectiveMap = new Map;
     this.tsNocheck = null;
     this.hoists = new Map;
@@ -15775,9 +15702,6 @@ class Emitter {
   }
   static isReadonlyDeclIn(stores, x) {
     return isNode(x) && x[0] === "readonly" && semanticKindIn(stores, x) === "readonly";
-  }
-  isPostfixType(x) {
-    return Emitter.isPostfixTypeIn(this.stores, x);
   }
   static isPostfixTypeIn(stores, x) {
     if (!isNode(x) || x[0] !== "cast" && x[0] !== "satisfies" || x.length !== 4)
@@ -15916,15 +15840,6 @@ class Emitter {
       return "prop";
     return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
   }
-  unknownAttrMessage(tag, name, { bare, svg }) {
-    const near = suggestAttribute(tag, name);
-    if (near !== null)
-      return `'${name}' is not a known attribute of <${tag}> — did you mean '${near}'?`;
-    if (bare) {
-      return `'${name}' is not a known attribute of <${tag}> — a bare word sets the boolean attribute it ` + `names; render a value with \`= ${name}\`, or spell \`name: value\``;
-    }
-    return `'${name}' is not a known attribute of <${tag}> — ` + (svg ? "SVG attribute names are the spec's own, case-sensitive (`viewBox`)" : "HTML attribute names are the spec's own, lowercase") + "; `data-`/`aria-` names take any suffix";
-  }
   emitLeafAs(x, text) {
     const owner = this.b.currentMark;
     const span = this.tsMappedLeafSpan(x, wordOf(x));
@@ -16025,32 +15940,6 @@ class Emitter {
   endMark(opened) {
     if (opened)
       this.b.endMark();
-  }
-  collectSourceChannels(tokens, trivia) {
-    const OPAQUE = new Set(["STRING", "STRING_START", "STRING_END", "REGEX", "HEREGEX_START", "HEREGEX_END"]);
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
-    for (const t of tokens) {
-      if (typeof t.start !== "number" || typeof t.end !== "number")
-        continue;
-      if (OPAQUE.has(t.kind))
-        this.opaqueSpans.push([t.start, t.end]);
-      else if (t.kind === "TERMINATOR")
-        this.terminatorStarts.push(t.start);
-    }
-    for (const t of trivia)
-      if (t.kind === "comment")
-        this.opaqueSpans.push([t.start, t.end]);
-  }
-  inOpaqueSpan(at) {
-    return this.opaqueSpans.some(([start, end]) => at >= start && at < end);
-  }
-  statementEndAfter(at) {
-    let end = this.b.source.length;
-    for (const t of this.terminatorStarts)
-      if (t >= at && t < end)
-        end = t;
-    return end;
   }
   static TS_DIRECTIVE = /^#[ \t]*@ts-(expect-error|ignore|nocheck)(?=\s|$)/;
   collectTsDirectives(sexpr, trivia, source) {
@@ -16275,18 +16164,8 @@ export const __hmrComponents = { ${[...this.moduleComponentNames.keys()].join(",
     const sub = new Emitter(this.stores, new MappingBuilder(this.stores, null, { record: false }));
     sub.scopes = [...this.scopes];
     sub.rframes = [...this.rframes];
-    sub.temps = this.temps;
-    sub.runtimeAliases = this.runtimeAliases;
-    sub.schemaCode = this.schemaCode;
-    sub.hoists = this.hoists;
-    sub.fieldPlans = this.fieldPlans;
-    sub.frames = this.frames;
-    sub.predicates = this.predicates;
-    sub.schemaBound = this.schemaBound;
-    sub.declaresInPlace = this.declaresInPlace;
-    sub.inlineOwners = this.inlineOwners;
-    sub.splitDeclares = this.splitDeclares;
-    sub.pinWrites = this.pinWrites;
+    for (const k of SUB_SHARED)
+      sub[k] = this[k];
     return sub;
   }
   capturedExprText(fn, { source = null } = {}) {
@@ -16646,7 +16525,7 @@ const ${this.replSlot()} = ${name}${unwrap ? ".value" : ""};`);
         break;
       case "optindex":
         if (n === 4)
-          return this.optIndex(node);
+          return this.chain(node);
         break;
       case "->":
       case "=>":
@@ -17067,6 +16946,131 @@ class FaceHooks {
   tsPropertyRoadKey(fn) {
     fn();
   }
+  tsEmit() {}
+  tsInlineAnnotation() {}
+  tsSeversPin() {
+    return false;
+  }
+  tsNoteMemberName() {}
+  tsPropertySpan() {
+    return null;
+  }
+  tsNoteValueRead() {}
+  tsCheckedArg() {
+    return false;
+  }
+  tsArgument(arg) {
+    this.expr(arg);
+  }
+  tsSealsItself() {
+    return false;
+  }
+  tsOnly() {}
+  tsAnnotation() {}
+  tsOptionalMarker() {}
+  tsTyped() {}
+  tsParamSuffixes() {
+    return null;
+  }
+  tsLoneArrowParam(node, param) {
+    this.emitParam(param);
+  }
+  tsMembershipHelper() {
+    this.b.emit(Emitter.MEMBER_IN + "(");
+  }
+  tsMemberKey(container, key) {
+    key();
+  }
+  tsIndexedReader() {
+    return null;
+  }
+  tsNoteImportDecl() {}
+  tsTypeOnlySpecifier() {}
+  tsDirectiveLines() {}
+  tsHoistName(entries, name, node, role) {
+    this.hoistName(name, node, role, null);
+  }
+  tsCollectSourceChannels() {}
+  tsLeafSpan() {
+    return null;
+  }
+  tsReadName(name) {
+    const m = this.b.currentMark;
+    const src = this.b.source;
+    if (m !== null && src !== null && src.slice(m.sourceStart, m.sourceEnd) === name) {
+      this.b.mark(m.nodeId, m.role, () => this.b.emit(name));
+    } else {
+      this.b.emit(name);
+    }
+    return null;
+  }
+  tsCastBoundMethod(self, name, fn) {
+    fn();
+  }
+  tsNoteMutable() {}
+  tsEnforceType() {}
+  tsSchemaDeclaration() {}
+  tsSchemaWords() {
+    return null;
+  }
+  tsSchemaSegments(descriptor, schemaName, fns) {
+    return descriptorSegments(descriptor, schemaName, fns, fns.get("adapter") ?? null);
+  }
+  tsSchemaSegment() {}
+  tsSchemaValueCast() {}
+  tsGateTwinned() {
+    return false;
+  }
+  tsInitTarget(m) {
+    this.emitMemberName(m.node, m.name);
+  }
+  tsNarrowGuardLine() {}
+  tsEchoType() {}
+  tsFactoryTypes() {
+    return null;
+  }
+  tsIterThunk() {}
+  tsRefTarget() {
+    return null;
+  }
+  tsRefWrite(typed, site, elVar, cell) {
+    cell();
+    this.b.emit(`.value = ${elVar}`);
+  }
+  tsNoteBareAttr() {}
+  tsNoteComponentUse() {}
+  tsNarrowedThunk() {
+    return false;
+  }
+  tsNotePropKey() {}
+  tsShorthandProp() {
+    return false;
+  }
+  tsChildListener() {
+    return null;
+  }
+  tsListenerHead(receiver, keyNode, event, ev) {
+    this.b.emit(`${receiver}.addEventListener('${event}', (${ev}`);
+  }
+  tsRoutedProp() {
+    return null;
+  }
+  tsRouteWrap() {
+    return false;
+  }
+  tsRehomeAttrDirectives() {}
+  tsNoteEventKey() {}
+  tsCastMemberHandler(known, site, fn) {
+    fn();
+  }
+  tsNoteMergedClassKey() {}
+  tsNoteAttrType() {}
+  tsSatisfies() {}
+  tsStyleValueType() {}
+  tsNoteAttrKey() {
+    return false;
+  }
+  tsAttrValueType() {}
 }
 
 // rip-ide-stub:emit/face.js
@@ -17148,7 +17152,7 @@ class ReactiveMethods {
   }
   renderAmbiguity(node, message) {
     const word = wordOf(node);
-    const own = this.ts && word !== undefined && isNode(node) ? this.leafSpan(node, word, null) : null;
+    const own = word !== undefined && isNode(node) ? this.tsLeafSpan(node, word) : null;
     if (own !== null)
       return this.positionedErrorAt(own[0], own[1], message);
     return this.positionedErrorInMark(node, message, this.rstate?.node);
@@ -17170,9 +17174,6 @@ class ReactiveMethods {
         return null;
     }
     return null;
-  }
-  isClassName(name) {
-    return this.frameOwning(name, "classes") !== null;
   }
   noteLoopVarRead(name) {
     const binding = this.frameOwning(name, "loopVars")?.loopBindings?.get(name);
@@ -17336,24 +17337,8 @@ class ReactiveMethods {
       this.thisBoundaries.pop();
     }
   }
-  emitReadName(name, leaf) {
-    if (this.ts) {
-      const span = leaf !== null ? this.emitLeaf(leaf, name) : this.emitWordAt(name, null);
-      if (span !== null && this._narrowedReads?.has(name))
-        this.narrowedDecls.push({ start: span[0], end: span[1] });
-      return span;
-    }
-    const m = this.b.currentMark;
-    const src = this.b.source;
-    if (m !== null && src !== null && src.slice(m.sourceStart, m.sourceEnd) === name) {
-      this.b.mark(m.nodeId, m.role, () => this.b.emit(name));
-    } else {
-      this.b.emit(name);
-    }
-    return null;
-  }
   reactiveRead(name, leaf = null) {
-    this.emitReadName(name, leaf);
+    this.tsReadName(name, leaf);
     this.b.emit(".value");
   }
   boundMethodRead(name, kind) {
@@ -17363,16 +17348,14 @@ class ReactiveMethods {
   }
   emitBoundMethod(name, leaf = null) {
     const self = this.renderSelf ?? "this";
-    if (this.ts)
-      this.b.tsOnly(() => this.b.emit("("));
-    this.b.emit(self + '._bound("');
-    if (leaf !== null)
-      this.emitLeaf(leaf, name);
-    else
-      this.emitWordAt(name, null);
-    this.b.emit('")');
-    if (this.ts)
-      this.b.tsOnly(() => this.b.emit(` as ${self === "this" ? "this" : `(typeof ${self})`}[${JSON.stringify(name)}])`));
+    this.tsCastBoundMethod(self, name, () => {
+      this.b.emit(self + '._bound("');
+      if (leaf !== null)
+        this.emitLeaf(leaf, name);
+      else
+        this.emitWordAt(name, null);
+      this.b.emit('")');
+    });
   }
   asReference(callee, fn) {
     const name = wordOf(callee) ?? thisField(callee);
@@ -17391,7 +17374,7 @@ class ReactiveMethods {
     if (!reactive && this.boundMethodRead(name, this.memberKindOf(name)))
       return this.emitBoundMethod(name, leaf);
     this.b.emit((this.renderSelf ?? "this") + ".");
-    const span = this.emitReadName(name, leaf);
+    const span = this.tsReadName(name, leaf);
     if (reactive && span !== null)
       this.memberDecls.push({ start: span[0], end: span[1] });
     if (reactive)
@@ -17417,28 +17400,22 @@ class ReactiveMethods {
       this.b.emit("const ");
       const nameStart = this.b.offset;
       this.mark(node, "target", () => this.b.emit(target));
-      if (head === "state" && this.ts)
-        this.mutables.push([nameStart, this.b.offset]);
+      if (head === "state")
+        this.tsNoteMutable(nameStart);
       this.tsNoteKind(node, "target", head === "state" ? "state" : "computed");
       this.tsReactiveAnnotation(node, head, value);
       this.b.emit(" ");
       this.mark(node, "operator", () => this.b.emit("="));
       this.b.emit(" ");
-      const enforce = this.ts ? this.annotationText(node) : null;
-      const typeArg = () => {
-        if (enforce === null)
-          return;
-        this.b.tsOnly(() => this.mark(node, "annotation", () => this.emitTypeText(node, "annotation", `<${enforce}>`)));
-      };
       if (head === "state") {
         this.b.emit(this.runtimeName("__state"));
-        typeArg();
+        this.tsEnforceType(node);
         this.b.emit("(");
         this.mark(node, "value", () => this.withExpression(() => this.operandExpr(value)));
         this.b.emit(")");
       } else {
         this.b.emit(this.runtimeName("__computed"));
-        typeArg();
+        this.tsEnforceType(node);
         this.b.emit("(() => ");
         this.mark(node, "value", () => this.withExpression(() => this.computedBody(node, value, ind)));
         this.b.emit(")");
@@ -17480,15 +17457,7 @@ class ReactiveMethods {
       throw this.positionedError(node, `emitter: a readonly declaration takes a plain name — '<target> =! …' cannot declare a ${isPatternNode(targetNode) ? "destructuring pattern" : "member or index target"}`);
     }
     this.mark(node, "voidMarker", () => this.mark(node, "annotation", () => this.mark(node, "$self", () => {
-      this.b.emit("const ");
-      this.mark(node, "target", () => this.b.emit(target));
-      this.tsNoteKind(node, "target", "readonly");
-      if (this.ts && this.annotationText(node) !== null) {
-        this.emitAnnotation(node, "annotation", this.annotationText(node));
-      }
-      this.b.emit(" ");
-      this.mark(node, "operator", () => this.b.emit("="));
-      this.b.emit(" ");
+      this.emitConstHead(node, target, "readonly");
       this.mark(node, "value", () => this.withExpression(() => this.operandExpr(value)));
     })));
     this.b.emit(";");
@@ -17504,15 +17473,7 @@ class ReactiveMethods {
     }
     this.mark(node, "annotation", () => this.mark(node, "$self", () => {
       if (target !== null) {
-        this.b.emit("const ");
-        this.mark(node, "target", () => this.b.emit(target));
-        this.tsNoteKind(node, "target", "effect");
-        if (this.ts && this.annotationText(node) !== null) {
-          this.emitAnnotation(node, "annotation", this.annotationText(node));
-        }
-        this.b.emit(" ");
-        this.mark(node, "operator", () => this.b.emit("="));
-        this.b.emit(" ");
+        this.emitConstHead(node, target, "effect");
         this.effectValue(node, body, ind, false);
       } else {
         this.effectValue(node, body, ind, true);
@@ -17707,9 +17668,6 @@ class ScopeMethods {
     }
     return out;
   }
-  static stripErased(list) {
-    return list.filter((s) => !isErasedStmt(s));
-  }
   liveStmts(list) {
     const live = [];
     for (let i = 0;i < list.length; i++) {
@@ -17894,22 +17852,13 @@ class ScopeMethods {
     return `${name}@${h.toString(36)}`;
   }
   hoistLine(entries, pad = "") {
-    if (entries.length === 1) {
-      for (const d of entries.directives ?? [])
-        this.directiveLine(d, pad);
-    }
+    if (entries.length === 1)
+      this.tsDirectiveLines(entries.directives, pad);
     this.b.emit("let ");
     entries.forEach(([name, node, role], i) => {
       if (i > 0)
         this.b.emit(", ");
-      const owner = this.ts && role === "target" ? entries.annotations?.get(name) ?? null : null;
-      const nameStart = this.b.offset;
-      this.hoistName(name, node, role, owner);
-      if (this.ts && role === "target" && entries.classBindings?.has(name)) {
-        this.classDecls.push([nameStart, this.b.offset]);
-      }
-      if (this.ts && role === "target")
-        this.hoistType(entries, name, node, role, owner);
+      this.tsHoistName(entries, name, node, role);
     });
     this.b.emit(";");
   }
@@ -18055,10 +18004,7 @@ class ModuleMethods {
     let erased = 0;
     list.forEach((s) => {
       const gone = this.typeOnlyImports.has(Emitter.specifierLocal(s));
-      const note = (start, imported) => {
-        if (this.ts && specifier !== null)
-          this.importedRefs.push([start, this.b.offset, imported, specifier, "declaration"]);
-      };
+      const note = (start, imported) => this.tsNoteImportDecl(start, imported, specifier);
       const one = () => {
         const was = this.declaringName;
         this.declaringName = true;
@@ -18079,15 +18025,7 @@ class ModuleMethods {
         }
       };
       if (gone) {
-        if (!this.ts)
-          return;
-        this.b.tsOnly(() => {
-          if (emitted > 0 || kept.length === 0 && erased > 0)
-            this.b.emit(", ");
-          one();
-          if (emitted === 0 && kept.length > 0)
-            this.b.emit(", ");
-        });
+        this.tsTypeOnlySpecifier(one, emitted > 0 || kept.length === 0 && erased > 0, emitted === 0 && kept.length > 0);
         erased++;
         return;
       }
@@ -18115,8 +18053,7 @@ class ModuleMethods {
           this.b.emit("* as ");
           const start = this.b.offset;
           this.b.emit(wordOf(spec[3]));
-          if (this.ts && node !== null)
-            this.importedRefs.push([start, this.b.offset, "*", specifier, "declaration"]);
+          this.tsNoteImportDecl(start, "*", specifier);
         });
       } else
         emitSpec(() => this.b.emit(wordOf(spec)));
@@ -18146,8 +18083,8 @@ class ModuleMethods {
       if (specs.length > 0) {
         if (!allErased)
           this.emitImportClause(specs, node);
-        else if (this.ts)
-          this.b.tsOnly(() => this.emitImportClause(specs, node));
+        else
+          this.tsOnly(() => this.emitImportClause(specs, node));
       }
       this.emitModuleSource(node, source);
       this.emitImportAttributes(attrs);
@@ -18318,29 +18255,8 @@ class ModuleMethods {
     }
     this.b.emit("export ");
     this.mark(spec, "voidMarker", () => this.mark(spec, "annotation", () => this.mark(spec, "$self", () => {
-      this.b.emit("const ");
-      this.mark(spec, "target", () => this.b.emit(name));
-      if (this.ts && this.annotationText(spec) !== null) {
-        this.emitAnnotation(spec, "annotation", this.annotationText(spec));
-      }
-      this.b.emit(" ");
-      this.mark(spec, "operator", () => this.b.emit("="));
-      this.b.emit(" ");
-      const prevSchemaName = this._schemaName;
-      const prevComponentName = this._componentName;
-      const prevComponentTypeParams = this._componentTypeParams;
-      this._componentTypeParams = null;
-      if (isNode(value) && value[0] === "schema")
-        this._schemaName = name;
-      if (this.isComponentDecl(value)) {
-        this._componentName = name;
-        const text = this.annotationText(spec, "typeParams");
-        this._componentTypeParams = text === null ? null : { text, owner: spec };
-      }
-      this.mark(spec, "value", () => this.withExpression(() => this.expr(value)));
-      this._schemaName = prevSchemaName;
-      this._componentName = prevComponentName;
-      this._componentTypeParams = prevComponentTypeParams;
+      this.emitConstHead(spec, name);
+      this.withBindingName(spec, name, value, () => this.mark(spec, "value", () => this.withExpression(() => this.expr(value))));
     })));
     this.b.emit(";");
     this.tsExportTail(value, name, spec);
@@ -18348,19 +18264,6 @@ class ModuleMethods {
 }
 
 // src/emit/schema.js
-function schemaWordIndex(descriptor) {
-  const index = new Map;
-  for (const p of descriptor.wordSpans ?? []) {
-    const list = index.get(p.value);
-    if (list === undefined)
-      index.set(p.value, [p]);
-    else
-      list.push(p);
-  }
-  for (const list of index.values())
-    list.sort((a, b) => a.sourceStart - b.sourceStart);
-  return index;
-}
 function schemaCallEnd(text, open) {
   let depth = 0, i = open;
   const skipQuoted = (q) => {
@@ -18522,29 +18425,18 @@ class SchemaMethods {
     }
     const story = this.schemaStories?.get(node) ?? null;
     const nodeId = this.stores.idOf(node);
-    if (this.ts && schemaName !== null && story === null) {
-      throw this.positionedError(node, `emitter: the schema declaration '${schemaName}' sits in a parameter default, where no scope's type aliases are visible — move it into the body, or to module scope`);
-    }
-    if (this.ts && story?.scope && !this.scopes[this.scopes.length - 1]?.has(schemaName)) {
-      throw this.positionedError(node, `emitter: the schema declaration '${schemaName}' inside this function rebinds the enclosing '${schemaName}' ` + `(a name assigned in an enclosing scope is that scope's binding) — a schema binds once; ` + `declare it under a name of its own, or at the scope that binds '${schemaName}'`);
-    }
-    if (this.ts && story !== null) {
-      this.schemaFns.set(node, fns);
-      if (behaviorObjectText(descriptor, story.decl.name, fns, story.thisTypes) !== null)
-        this.schemaBehaviorPending.set(node, story);
-    }
+    this.tsSchemaDeclaration(node, descriptor, fns, schemaName, story);
     this.schemaPins = this.tsSchemaDeclarationPins(node, descriptor, schemaName, story);
     this.schemaPinNode = nodeId;
     for (const spans of this.schemaPins?.values() ?? [])
       for (const [a, z] of spans)
         this.b.exactSourceSpans.add(`${a}:${z}`);
     const prevWords = this.schemaWords;
-    this.schemaWords = this.ts ? schemaWordIndex(descriptor) : null;
+    this.schemaWords = this.tsSchemaWords(descriptor);
     this.mark(node, "$self", () => {
       this.b.emit("__schema(");
       this.mark(node, "body", () => {
-        const segments = descriptorSegments(descriptor, schemaName, fns, fns.get("adapter") ?? null, story?.thisTypes ?? null, this.ts, story?.defaultTypes ?? null, story?.ensureTypes ?? null);
-        for (const seg of segments) {
+        for (const seg of this.tsSchemaSegments(descriptor, schemaName, fns, story)) {
           if (typeof seg === "string")
             this.emitSchemaText(seg);
           else if (seg.body !== undefined) {
@@ -18552,23 +18444,12 @@ class SchemaMethods {
             this.schemaBodyDeep = seg.deep ?? null;
             this.emitSchemaText(seg.body, true);
             this.schemaBodyBound = this.schemaBodyDeep = null;
-          } else if (seg.span !== null && seg.span !== undefined && nodeId !== null) {
-            this.b.tsOnly(() => this.b.markSpan(nodeId, "literal", seg.span[0], seg.span[1], () => this.b.emit(seg.ts)));
-          } else if (story !== null) {
-            const bind = this.bindingNameSpan(story.decl.node, "target", story.decl.name);
-            this.b.tsOnly(() => this.emitNamedCopies(seg.ts, story.decl.name, bind?.id ?? null, bind?.span ?? null));
           } else
-            this.b.tsOnly(() => this.b.emit(seg.ts));
+            this.tsSchemaSegment(seg, nodeId, story);
         }
       });
       this.b.emit(")");
-      if (story !== null && story.constType !== null) {
-        const bind = this.bindingNameSpan(story.decl.node, "target", story.decl.name);
-        this.b.tsOnly(() => {
-          this.b.emit(" as unknown as ");
-          this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null);
-        });
-      }
+      this.tsSchemaValueCast(story);
     });
     this.schemaWords = prevWords;
     this.schemaPins = null;
@@ -18673,31 +18554,6 @@ class SchemaMethods {
     const sub = this.subEmitter();
     sub.expr(stmts[0]);
     return sub.b.code;
-  }
-  scopeBoundary(n) {
-    if (isList(n))
-      return null;
-    if (!isStruct(n))
-      return "skip";
-    if (n[0] === "def" || isFunc(n))
-      return "skip";
-    if (n[0] === "component" && n.length === 4)
-      return "skip";
-    if (this.isEffectDecl(n))
-      return "effect";
-    if (this.isReactiveDecl(n))
-      return "reactive";
-    if (this.isReadonlyDecl(n))
-      return "readonly";
-    if (n[0] === "class")
-      return "class";
-    if (isSourceLoop(n))
-      return "loop";
-    if (isComprehensionNode(n))
-      return "comprehension";
-    if (n[0] === "try")
-      return "try";
-    return null;
   }
 }
 
@@ -19184,7 +19040,7 @@ var referencesNames = (sexpr, names, stores) => {
       return walk(body);
     return referencesNames(body, new Set(live), stores);
   };
-  const isTagWord = (w) => typeof w === "string" && isHtmlTag2(w);
+  const isTagWord = (w) => typeof w === "string" && isHtmlTag(w);
   const walkRender = (x) => {
     const w = wordOf(x);
     if (w !== undefined)
@@ -19740,47 +19596,7 @@ ${pad ?? ""}`);
     };
   }
   indexedReader(node, vars, iter) {
-    const id = this.ts && this.b.source !== null ? this.stores.idOf(node) : null;
-    const self = id !== null ? this.stores.selfSpan(id) : null;
-    if (self === null)
-      return () => this.expr(iter);
-    const roleSpan = (role) => {
-      const r = this.stores.role(id, role);
-      return r?.sourceStart != null ? [r.sourceStart, r.sourceEnd] : null;
-    };
-    const squash = (s) => s.replace(/\s+/g, " ").trim();
-    const clip = (s, n) => s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s;
-    const plainVars = vars.length === 2 && vars.every((v) => wordOf(v) !== undefined);
-    let head, iterText, names;
-    if (roleSpan("iterable") !== null) {
-      const tail = roleSpan("step") ?? roleSpan("iterable");
-      head = [self[0], tail[1]];
-      const iterSpan = roleSpan("iterable");
-      iterText = clip(squash(this.b.source.slice(iterSpan[0], iterSpan[1])), 40);
-      const varsSpan = roleSpan("vars");
-      names = plainVars && varsSpan !== null ? squash(this.b.source.slice(varsSpan[0], varsSpan[1])) : "key, value";
-    } else {
-      const text = this.b.source.slice(self[0], self[1]);
-      const at = Math.max(0, text.search(/\bfor\b(?![\s\S]*\bfor\b)/));
-      head = [self[0] + at, self[1]];
-      const m = /^for\s+([\s\S]+?)\s+in\s+([\s\S]+?)(?:\s+(?:when|by)\b[\s\S]*)?$/.exec(text.slice(at));
-      iterText = m !== null ? clip(squash(m[2]), 40) : "…";
-      names = plainVars && m !== null ? squash(m[1]) : "key, value";
-    }
-    const construct = clip(squash(this.b.source.slice(head[0], head[1])), 60);
-    const of = `for ${names} of ${iterText}`;
-    let report = true;
-    return () => {
-      this._needsIndexedHelper = true;
-      const wrapStart = this.b.offset;
-      this.b.tsOnly(() => this.b.emit("__ripIndexed("));
-      const start = this.b.offset;
-      this.expr(iter);
-      const value = [start, this.b.offset];
-      this.b.tsOnly(() => this.b.emit(")"));
-      this.indexedLoops.push({ value, wrap: [wrapStart, this.b.offset], head, construct, of, report });
-      report = false;
-    };
+    return this.tsIndexedReader(node, vars, iter) ?? (() => this.expr(iter));
   }
   collectValue(node, ind, keySpec = null) {
     this.inLoop(node, () => {
@@ -20377,8 +20193,8 @@ ${pad}const ${this.replSlot()} = ${target[2]};`);
     if (declares)
       this.b.emit("let ");
     this.intoTarget(into);
-    if (this.ts && declares)
-      this.inlineAnnotation(into.node);
+    if (declares)
+      this.tsInlineAnnotation(into.node);
     this.b.emit(` = ${value}`);
   }
   branchAssignable(x) {
@@ -20420,6 +20236,7 @@ ${pad}const ${this.replSlot()} = ${target[2]};`);
 
 // src/emit/assign.js
 var NO_REF_PLAN = Object.freeze({ recv: null, obj: null, key: null });
+var planTemp = (name, x) => name === null ? x : mkLeaf("name", name);
 
 class AssignMethods {
   refPlan(node) {
@@ -20456,10 +20273,9 @@ class AssignMethods {
     if (plan.recv === null && !this.repeatSafeValue(optLink[2])) {
       throw this.positionedError(node, "emitter: reference plan missing for an optional assignment with an impure receiver — a capture site the planner walk did not reach");
     }
-    const temp = (name, x) => name === null ? x : mkLeaf("name", name);
     const subst = (x) => {
       if (x === optLink)
-        return this.aliasCopy([x[0], x[1], temp(plan.recv, x[2]), x[3]], x);
+        return this.aliasCopy([x[0], x[1], planTemp(plan.recv, x[2]), x[3]], x);
       return isStruct(x) ? this.aliasCopy(x.map(subst), x) : x;
     };
     const target1 = subst(node[2]);
@@ -20483,17 +20299,8 @@ class AssignMethods {
         value();
         return;
       }
-      if (plan.obj !== null) {
-        this.b.emit(`${plan.obj} = `);
-        this.mark(target1, "object", () => this.withDeopt(() => this.expr(target1[2])));
-        this.b.emit(", ");
-      }
-      if (plan.key !== null) {
-        this.b.emit(`${plan.key} = `);
-        this.mark(target1, "key", () => this.withExpression(() => this.expr(target1[3])));
-        this.b.emit(", ");
-      }
-      const ref = SPINE_HEADS.has(target1[0]) ? this.stores.alias([target1[0], target1[1], temp(plan.obj, target1[2]), temp(plan.key, target1[3])], node[2]) : target1;
+      this.emitPlanCaptures(plan, target1, true);
+      const ref = SPINE_HEADS.has(target1[0]) ? this.planTarget(plan, target1, node[2]) : target1;
       this.synthRespell(node, () => this.mark(node, "target", () => this.withTarget(() => this.withDeopt(() => this.expr(ref)))));
     };
     this.mark(node, "$self", () => {
@@ -20545,51 +20352,62 @@ class AssignMethods {
         else
           this.withTarget(() => this.expr(target));
       });
-      if (this.ts && declares)
-        this.inlineAnnotation(node);
+      if (declares)
+        this.tsInlineAnnotation(node);
       this.b.emit(" ");
       this.mark(node, "operator", () => this.b.emit(node[0]));
       this.b.emit(" ");
-      const prevSchemaName = this._schemaName;
-      const prevComponentName = this._componentName;
-      const prevComponentTypeParams = this._componentTypeParams;
-      this._componentTypeParams = null;
-      if (isNode(value) && value[0] === "schema" && name !== undefined) {
-        this._schemaName = name;
-      }
-      if (name !== undefined && this.isComponentDecl(value)) {
-        this._componentName = name;
-        const text = this.annotationText(node, "typeParams");
-        this._componentTypeParams = text === null ? null : { text, owner: node };
-      }
-      const severed = this.ts && this.strict && this.pinnedWrites.has(node);
-      if (severed)
-        this.b.tsOnly(() => this.b.emit("("));
-      this.mark(node, "value", () => this.withExpression(() => this.expr(value)));
-      if (severed)
-        this.b.tsOnly(() => this.b.emit(") satisfies unknown"));
-      this._schemaName = prevSchemaName;
-      this._componentName = prevComponentName;
-      this._componentTypeParams = prevComponentTypeParams;
+      this.withBindingName(node, name, value, () => {
+        const severed = this.tsSeversPin(node);
+        if (severed)
+          this.tsEmit("(");
+        this.mark(node, "value", () => this.withExpression(() => this.expr(value)));
+        if (severed)
+          this.tsEmit(") satisfies unknown");
+      });
       if (wrapParens)
         this.b.emit(")");
     })));
   }
-  inlineAnnotation(node) {
-    const owner = this.inlineOwners.get(node);
-    const text = this.annotationText(node) ?? (owner !== undefined ? this.annotationText(owner) : null);
-    if (text !== null) {
-      this.emitAnnotation(owner ?? node, "annotation", text);
-      return;
+  emitPlanCaptures(plan, t, deopt) {
+    if (plan.obj !== null) {
+      this.b.emit(`${plan.obj} = `);
+      this.mark(t, "object", () => deopt ? this.withDeopt(() => this.expr(t[2])) : this.withExpression(() => this.expr(t[2])));
+      this.b.emit(", ");
     }
-    const story = this.schemaStories?.get(node);
-    if (story && !story.decl.exported && story.constType !== null) {
-      const bind = this.bindingNameSpan(node, "target", story.decl.name);
-      this.b.tsOnly(() => {
-        this.b.emit(": ");
-        this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null);
-      });
+    if (plan.key !== null) {
+      this.b.emit(`${plan.key} = `);
+      this.mark(t, "key", () => this.withExpression(() => this.expr(t[3])));
+      this.b.emit(", ");
     }
+  }
+  planTarget(plan, t, owner) {
+    return this.stores.alias([t[0], t[1], planTemp(plan.obj, t[2]), planTemp(plan.key, t[3])], owner);
+  }
+  withBindingName(owner, name, value, fn) {
+    const prev = [this._schemaName, this._componentName, this._componentTypeParams];
+    this._componentTypeParams = null;
+    if (name !== undefined) {
+      if (isNode(value) && value[0] === "schema")
+        this._schemaName = name;
+      if (this.isComponentDecl(value)) {
+        this._componentName = name;
+        const text = this.annotationText(owner, "typeParams");
+        this._componentTypeParams = text === null ? null : { text, owner };
+      }
+    }
+    fn();
+    [this._schemaName, this._componentName, this._componentTypeParams] = prev;
+  }
+  emitConstHead(node, target, kind = null) {
+    this.b.emit("const ");
+    this.mark(node, "target", () => this.b.emit(target));
+    if (kind !== null)
+      this.tsNoteKind(node, "target", kind);
+    this.tsAnnotation(node);
+    this.b.emit(" ");
+    this.mark(node, "operator", () => this.b.emit("="));
+    this.b.emit(" ");
   }
   protoAugmentation(node) {
     const proto = protoMemberTarget(node);
@@ -20777,16 +20595,8 @@ class ComponentMethods {
     return this.componentKindOf(x, "accept", 4);
   }
   static gateChain(node) {
-    const segments = [];
-    let current = node;
-    for (;isNode(current) && current[0] === "." && current.length === 4 && wordOf(current[3]) !== undefined; current = current[2]) {
-      segments.unshift(wordOf(current[3]));
-    }
-    const root = wordOf(current);
-    if (root === undefined)
-      return null;
-    segments.unshift(root);
-    return segments;
+    const words = chainLeaves(node).map(wordOf);
+    return words[0] === undefined ? null : words;
   }
   static gatePathLeaf(gate) {
     const leaves = chainLeaves(gate.pathNode);
@@ -20910,7 +20720,7 @@ class ComponentMethods {
     if (isNone(parent))
       return { extendsTag: null, extendsComponent: null };
     const p = wordOf(parent) ?? memberPathText(parent);
-    if (p !== null && isHtmlTag2(p) && !p.includes("#"))
+    if (p !== null && isHtmlTag(p) && !p.includes("#"))
       return { extendsTag: p, extendsComponent: null };
     const root = this.boundComponentRoot(p);
     if (root === null) {
@@ -21018,10 +20828,8 @@ class ComponentMethods {
       declare(name, hook ? "hook" : "method", stmt, false);
       (hook ? model.hooks : model.methods).push({ name, func, isVoid, node: owner });
     };
-    const categorize = (stmt, offered) => {
+    const categorize = (stmt) => {
       if (this.isRenderNode(stmt)) {
-        if (offered)
-          rejectOffer(stmt);
         if (model.renderNode !== null) {
           throw this.positionedError(stmt, "emitter: duplicate render block — a component takes exactly one", node);
         }
@@ -21029,8 +20837,6 @@ class ComponentMethods {
         return;
       }
       if (this.isAcceptNode(stmt)) {
-        if (offered)
-          rejectOffer(stmt);
         this.tsNoteHeadKeyword("context-channel", "accept", stmt);
         const name = wordOf(stmt[2]);
         if (isNone(stmt[3])) {
@@ -21050,8 +20856,6 @@ class ComponentMethods {
         return;
       }
       if (this.isGateDecl(stmt)) {
-        if (offered)
-          rejectOffer(stmt);
         const target = memberTarget(stmt[2]);
         if (target === null) {
           gateError(stmt, "target", stmt[2], "emitter: a render gate ('<~') target must be one private component name — patterns and member chains cannot name a gate");
@@ -21105,8 +20909,6 @@ class ComponentMethods {
         return;
       }
       if (this.isEffectDecl(stmt)) {
-        if (offered)
-          rejectOffer(stmt);
         if (!isNone(stmt[2])) {
           throw this.positionedError(stmt, `emitter: a bound effect ('${wordOf(stmt[2]) ?? "…"} ~> …') has no component-body reading — ` + "the handle would bind nothing; use a bare `~> …` effect, or bind the handle inside a method", node);
         }
@@ -21116,18 +20918,12 @@ class ComponentMethods {
         model.effects.push(stmt);
         return;
       }
-      if (isNode(stmt) && stmt[0] === "?" && stmt.length === 3) {
+      const optional = isNode(stmt) && stmt[0] === "?" && stmt.length === 3;
+      if (optional || isTypedWrapper(stmt)) {
         const t = memberTarget(stmt[2]);
         if (t === null || !t.isPublic)
           rejectBody(stmt);
-        declareProp(stmt, t.name, false);
-        return;
-      }
-      if (isTypedWrapper(stmt)) {
-        const t = memberTarget(stmt[2]);
-        if (t === null || !t.isPublic)
-          rejectBody(stmt);
-        declareProp(stmt, t.name, true);
+        declareProp(stmt, t.name, !optional);
         return;
       }
       const field = thisField(stmt);
@@ -21141,8 +20937,6 @@ class ComponentMethods {
           rejectBody(stmt);
         const isVoid = stmt[1].void === true;
         if (COMPONENT_HOOKS.has(t.name)) {
-          if (offered)
-            rejectOffer(stmt);
           if (!isFunc(stmt[3])) {
             throw this.positionedError(stmt, `emitter: the lifecycle hook '${t.name}' takes a function value — \`${t.name} = -> …\``, node);
           }
@@ -21160,8 +20954,6 @@ class ComponentMethods {
         return;
       }
       if (this.isObject(stmt)) {
-        if (offered)
-          rejectOffer(stmt);
         for (let i = 2;i < stmt.length; i++) {
           const pair = stmt[i];
           const name = wordOf(pair[2]);
@@ -21179,11 +20971,11 @@ class ComponentMethods {
         if (!(this.isReactiveDecl(payload) && payload[0] === "state"))
           rejectOffer(stmt);
         this.tsNoteHeadKeyword("context-channel", "offer", stmt);
-        categorize(payload, true);
+        categorize(payload);
         model.offeredVars.push(memberTarget(payload[2]).name);
         continue;
       }
-      categorize(stmt, false);
+      categorize(stmt);
     }
     for (const { name, isPublic } of [...model.stateVars, ...model.readonlyVars, ...model.plainVars]) {
       if (isPublic)
@@ -21332,8 +21124,7 @@ class ComponentMethods {
     gateVars.forEach((gate, index) => {
       if (index > 0)
         this.b.emit(", ");
-      const twinned = this.ts && tsInfo !== null && tsInfo.members.some((m) => m.node === gate.node && this.gateTwinSource(m, tsInfo) !== null);
-      if (!twinned) {
+      if (!this.tsGateTwinned(gate, tsInfo)) {
         this.noteVocabulary("gate-prefix", "stash", gate.pathNode);
         for (const seg of gate.keyParts ?? [])
           this.noteSilence(seg, gate.key);
@@ -21348,11 +21139,9 @@ class ComponentMethods {
           this.b.emit("{ path: ");
           this.emitQuotedWord(Emitter.gatePathLeaf(gate), gate.path);
           this.b.emit(", key: (params");
-          if (this.ts)
-            this.b.tsOnly(() => this.b.emit(": Record<string, string>"));
+          this.tsEmit(": Record<string, string>");
           this.b.emit(", query");
-          if (this.ts)
-            this.b.tsOnly(() => this.b.emit(": Record<string, string>"));
+          this.tsEmit(": Record<string, string>");
           this.b.emit(") => ");
           this.mark(gate.node, "key", () => {
             this.mark(gate.key, "$self", () => {
@@ -21414,20 +21203,7 @@ class ComponentMethods {
       };
       const emitPlainish = (m, readonly) => {
         initLine(m.node, () => {
-          if (readonly && this.ts) {
-            const tm = tsInfo?.members.find((x) => x.node === m.node && x.kind === "readonly");
-            this.b.tsOnly(() => this.b.emit("("));
-            this.b.emit("this");
-            this.b.tsOnly(() => {
-              this.b.emit(" as ");
-              this.emitDeclaredTypeCopies(this.readonlyCastText(tm));
-              this.b.emit(")");
-            });
-            this.b.emit(".");
-            this.mark(m.node, "target", () => this.b.emit(m.name));
-          } else {
-            this.emitMemberName(m.node, m.name);
-          }
+          this.tsInitTarget(m, readonly, tsInfo);
           this.b.emit(" = ");
           if (m.isPublic)
             this.b.emit(`${given}.${m.name} ?? `);
@@ -21461,8 +21237,8 @@ class ComponentMethods {
           this.b.emit(` = ${this.runtimeName("__state")}(`);
           if (m.isPublic && (m.required || m.value === undefined)) {
             this.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name}`);
-            if (m.required && this.ts)
-              this.b.tsOnly(() => this.b.emit("!"));
+            if (m.required)
+              this.tsEmit("!");
           } else {
             if (m.isPublic)
               this.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name} ?? `);
@@ -21493,7 +21269,7 @@ class ComponentMethods {
           this.b.emit(` = ${this.runtimeName("__gateBind")}`);
           const projection = this.tsGateProjectionText(gate);
           if (projection !== null)
-            this.b.tsOnly(() => this.b.emit(`<${projection}>`));
+            this.tsEmit(`<${projection}>`);
           this.b.emit("(");
           this.mark(gate.node, "operator", () => {});
           this.mark(gate.node, "rhs", () => {
@@ -21664,8 +21440,7 @@ class RenderMethods {
     }
     this.closeRenderScope(classRecord);
     this.b.emit(pad);
-    if (this.ts)
-      this.b.tsOnly(() => this.b.emit("private "));
+    this.tsEmit("private ");
     this.b.emit(`_create() {
 `);
     this.mark(renderNode, "$self", () => this.mark(renderNode, "body", () => {
@@ -21683,8 +21458,7 @@ class RenderMethods {
 `);
     if (classRecord.setups.length > 0) {
       this.b.emit(pad);
-      if (this.ts)
-        this.b.tsOnly(() => this.b.emit("private "));
+      this.tsEmit("private ");
       this.b.emit(`_setup() {
 `);
       this.withRecordContext(classRecord, () => this.replaySetups(classRecord, ipad));
@@ -21975,7 +21749,7 @@ class RenderMethods {
       if (isNothing(word))
         return probe ? false : null;
       const base = word.split("#")[0];
-      if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag2(base))) {
+      if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base))) {
         return !probe && this.renderStaticText(null, () => this.b.emit(word));
       }
       const kind = this.renderVarKind(word, sexpr);
@@ -22051,7 +21825,7 @@ class RenderMethods {
       return probe || this.renderChildComponent(sexpr, { text: memberHead, node: callee }, args);
     if (headStr === ".") {
       const { tag, classes, id } = templateClasses(sexpr);
-      if (tag !== null && isHtmlTag2(tag) && this.renderVarKind(tag) === null) {
+      if (tag !== null && isHtmlTag(tag) && this.renderVarKind(tag) === null) {
         this.rejectBoundTagRoot(sexpr, tag);
         return probe || this.renderTag(sexpr, tag, classes, [], id);
       }
@@ -22059,7 +21833,7 @@ class RenderMethods {
     }
     if (headStr === "text")
       return !probe && this.renderTextExpr(sexpr[2], sexpr, true);
-    if (calleeStr !== null && isHtmlTag2(calleeStr.split("#")[0]) && this.renderVarKind(calleeStr) === null) {
+    if (calleeStr !== null && isHtmlTag(calleeStr.split("#")[0]) && this.renderVarKind(calleeStr) === null) {
       const [tagName, id] = calleeStr.split("#");
       return probe || this.renderTag(sexpr, tagName || "div", [], args, id);
     }
@@ -22070,16 +21844,16 @@ class RenderMethods {
         const classExprs = callee.slice(3);
         if (tagWord === undefined) {
           const { tag, classes, id } = templateClasses(tagExpr);
-          if (tag !== null && isHtmlTag2(tag)) {
+          if (tag !== null && isHtmlTag(tag)) {
             return probe || this.renderDynamicTag(sexpr, tag, classExprs, args, classes, id);
           }
-        } else if (isHtmlTag2(tagWord.split("#")[0])) {
+        } else if (isHtmlTag(tagWord.split("#")[0])) {
           const [tagName, id] = tagWord.split("#");
           return probe || this.renderDynamicTag(sexpr, tagName || "div", classExprs, args, [], id);
         }
       }
       const { tag, classes, id } = templateClasses(callee);
-      if (tag !== null && isHtmlTag2(tag) && this.renderVarKind(tag) === null) {
+      if (tag !== null && isHtmlTag(tag) && this.renderVarKind(tag) === null) {
         if (classes.length > 0)
           this.rejectBoundTagRoot(sexpr, tag);
         if (classes.length > 0 && classes[classes.length - 1] === "__clsx") {
@@ -22273,32 +22047,7 @@ class RenderMethods {
       if (R.pendingClassArgs.length === 1) {
         this.renderLine(node, () => this.b.emit(isSvg ? `${el}.setAttribute('class', '${classes.join(" ")}')` : `${el}.className = '${classes.join(" ")}'`));
       } else {
-        const merged = R.pendingClassArgs.slice(1);
-        const mergedKeys = R.pendingClassKeys ?? [];
-        const mergeRecv = this.tsElReceiver(el);
-        this.renderEffect(node, () => {
-          const clsx = this.runtimeName("__clsx");
-          if (isSvg) {
-            mergeRecv.emit();
-            const gen = this.b.offset + 1;
-            this.b.emit(`.setAttribute('class', ${clsx}('${classes.join(" ")}', `);
-            for (const k of mergedKeys)
-              this.intrinsics.push({ start: k[0], end: k[1], kind: "attr", name: "class", gen });
-          } else {
-            mergeRecv.emit();
-            this.b.emit(".");
-            const gen = this.b.offset;
-            this.b.emit(`className = ${clsx}('${classes.join(" ")}', `);
-            for (const k of mergedKeys)
-              this.intrinsics.push({ start: k[0], end: k[1], kind: "classkey", gen });
-          }
-          merged.forEach((fn, i) => {
-            if (i > 0)
-              this.b.emit(", ");
-            fn();
-          });
-          this.b.emit(isSvg ? "));" : ");");
-        });
+        this.emitClassEffect(node, this.tsElReceiver(el).emit, isSvg, R.pendingClassArgs, R.pendingClassKeys ?? []);
       }
       this.closeClassMerge(outer);
     }
@@ -22324,28 +22073,30 @@ class RenderMethods {
       R.pendingClassArgs.push(() => this.emitRestRead("class"));
     const parts = R.pendingClassArgs;
     const keys = R.pendingClassKeys ?? [];
-    if (parts.length > 0) {
-      this.renderEffect(node, () => {
-        const clsx = this.runtimeName("__clsx");
-        this.b.emit(`${el}`);
-        const gen = this.b.offset + 1;
-        this.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
-        for (const k of keys) {
-          this.intrinsics.push(isSvg ? { start: k[0], end: k[1], kind: "attr", name: "class", gen } : { start: k[0], end: k[1], kind: "classkey", gen });
-        }
-        parts.forEach((p, i) => {
-          if (i > 0)
-            this.b.emit(", ");
-          if (typeof p === "string")
-            this.b.emit(p);
-          else
-            p();
-        });
-        this.b.emit(isSvg ? "));" : ");");
-      });
-    }
+    if (parts.length > 0)
+      this.emitClassEffect(node, () => this.b.emit(el), isSvg, parts, keys);
     this.closeClassMerge(outer);
     return el;
+  }
+  emitClassEffect(node, recv, isSvg, parts, keys) {
+    this.renderEffect(node, () => {
+      const clsx = this.runtimeName("__clsx");
+      recv();
+      const gen = this.b.offset + 1;
+      this.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
+      for (const k of keys) {
+        this.intrinsics.push(isSvg ? { start: k[0], end: k[1], kind: "attr", name: "class", gen } : { start: k[0], end: k[1], kind: "classkey", gen });
+      }
+      parts.forEach((p, i) => {
+        if (i > 0)
+          this.b.emit(", ");
+        if (typeof p === "string")
+          this.b.emit(p);
+        else
+          p();
+      });
+      this.b.emit(isSvg ? "));" : ");");
+    });
   }
   renderChildBlock(body) {
     if (!this.isBlock(body))
@@ -22399,7 +22150,7 @@ class RenderMethods {
           this.renderLine(null, () => this.b.emit(`${el}.appendChild(${t})`));
           continue;
         }
-        if (isHtmlTag2(base || "div")) {
+        if (isHtmlTag(base || "div")) {
           const v = this.renderNode(arg);
           this.renderAppend(el, v);
           continue;
@@ -22445,19 +22196,7 @@ class RenderMethods {
       recv.emit();
       const gen = this.b.offset + 1;
       this.b.emit(".setAttribute(");
-      if (at !== null && recv.surfaced) {
-        this.intrinsics.push(Emitter.BOOLEAN_ATTRS.has(name) ? { start: at[0], end: at[1], kind: "attr", name, type: "boolean | undefined" } : { start: at[0], end: at[1], kind: "attr", name, gen });
-      }
-      if (at !== null && !knownBareAttribute(tag, name)) {
-        this.intrinsics.push({
-          start: at[0],
-          end: at[1],
-          kind: "unknown-attr",
-          tag,
-          name,
-          message: this.unknownAttrMessage(tag, name, { bare: true, svg: this.rstate.svgEls.has(el) })
-        });
-      }
+      this.tsNoteBareAttr(recv, at, tag, name, gen, el);
       const leaf = wordOf(siblings[k]) === name ? siblings[k] : null;
       if (ownerId !== null) {
         this.b.markSpan(ownerId, "identifier", at[0], at[1], () => this.emitQuotedWord(leaf, name));
@@ -22470,7 +22209,7 @@ class RenderMethods {
     const word = wordOf(child);
     if (word === undefined || !isIdentifierName(word) || isNothing(word))
       return false;
-    if (isHtmlTag2(word) || isComponentName(word))
+    if (isHtmlTag(word) || isComponentName(word))
       return false;
     if (this.renderVarKind(word, child) !== null)
       return false;
@@ -22539,17 +22278,8 @@ class RenderMethods {
     const root = ref !== null ? componentPathRoot(ref.text) : name;
     const nameLeaf = ref !== null ? null : isCall(node) ? node[2] : node;
     const emitName = () => wordOf(nameLeaf) === name ? this.emitLeaf(nameLeaf, name) : this.emitWordAt(name, null);
-    let useSpan = null;
-    const noteUse = (span) => {
-      if (!this.ts || span === null)
-        return;
-      useSpan = span;
-      const keys = props.map(({ key }) => {
-        const k = unquoteKey(key);
-        return bindTarget(k) ?? k;
-      });
-      this.componentUses.push({ start: span[0], end: span[1], name, keys });
-    };
+    const use = { span: null };
+    const noteUse = (span) => this.tsNoteComponentUse(use, span, name, props);
     let ctorRef;
     if (ref !== null) {
       if (this.renderVarKind(root) === null && this.resolveBareRead(root) === null && !this.inScope(root) && !this.moduleBound.has(root)) {
@@ -22678,7 +22408,7 @@ class RenderMethods {
     };
     const addBareWord = (leaf, word) => {
       declareKey(word, null);
-      props.push({ pair: null, key: word, span: this.ts ? this.leafSpan(leaf, word, null) : null, fn: () => this.b.emit("true") });
+      props.push({ pair: null, key: word, span: this.tsLeafSpan(leaf, word), fn: () => this.b.emit("true") });
     };
     const propDirs = new Map;
     const takePropDirectives = (pair) => {
@@ -22699,7 +22429,7 @@ class RenderMethods {
     let forwardSlot = false;
     const isTextChild = (arg) => {
       const word = wordOf(arg);
-      return word !== undefined && !((isHtmlTag2(word.split(/[#.]/)[0]) || isComponentName(word.split(/[#.]/)[0])) && this.renderVarKind(word) === null && this.resolveBareRead(word) === null);
+      return word !== undefined && !((isHtmlTag(word.split(/[#.]/)[0]) || isComponentName(word.split(/[#.]/)[0])) && this.renderVarKind(word) === null && this.resolveBareRead(word) === null);
     };
     const classifyChild = (arg) => {
       if (arg == null)
@@ -22710,7 +22440,7 @@ class RenderMethods {
       if (isNothing(word))
         return;
       const isBareWord = word !== undefined && isIdentifierName(word) && this.renderVarKind(word) === null && this.resolveBareRead(word) === null;
-      if (isBareWord && (isHtmlTag2(word) || word === "slot") && (this.inScope(word) || this.moduleBound.has(word))) {
+      if (isBareWord && (isHtmlTag(word) || word === "slot") && (this.inScope(word) || this.moduleBound.has(word))) {
         rejectTagWord(markNode ?? this.rstate.node, word);
       }
       if (isBareWord && word === "slot") {
@@ -22818,12 +22548,7 @@ class RenderMethods {
     const paramName = projection !== null ? Emitter.mintName("__host", used) : null;
     line(() => {
       this.b.emit(`[${instVar}, ${elVar}] = ${this.runtimeName("__mountChild")}(${self()}, '${name}', () => `);
-      const narrowed = this.ts && this.tsHasNarrow();
-      if (narrowed) {
-        this.b.tsOnly(() => this.b.emit("{ "));
-        this.tsNarrowGuard();
-        this.b.tsOnly(() => this.b.emit("return "));
-      }
+      const narrowed = this.tsNarrowedThunk();
       this.b.emit("new ");
       ctorRef();
       this.b.emit("(");
@@ -22843,9 +22568,7 @@ ${inner}...${self()}._rest,` : `...${self()}._rest, `);
             this.b.emit(`
 `);
             const dirs = p.pair !== null ? propDirs.get(p.pair) : undefined;
-            if (this.ts && dirs !== undefined)
-              for (const d of dirs)
-                this.directiveLine(d, inner, true);
+            this.tsDirectiveLines(dirs, inner, true);
             this.b.emit(inner);
           } else if (i > 0)
             this.b.emit(", ");
@@ -22853,36 +22576,20 @@ ${inner}...${self()}._rest,` : `...${self()}._rest, `);
             const recordAttr = (fn) => {
               const start = this.b.offset;
               const keySpan = fn();
-              if (this.ts)
-                this.attrNames.push([start, this.b.offset]);
               if ("routeKey" in p)
                 p.routeKey = [start, this.b.offset];
-              if (this.ts && keySpan != null) {
-                const pid = p.pair !== null ? this.rowIdOf(p.pair) : null;
-                const extent = pid !== null ? this.stores.selfSpan(pid) : null;
-                const key = [keySpan[0], keySpan[1]];
-                this.renderPairs.push({ key, pair: extent ?? key, sites: [[start, this.b.offset]] });
-              }
+              this.tsNotePropKey(start, keySpan, p.pair);
             };
-            const mid = this.rowIdOf(markNode);
-            if (this.ts && p.span != null && mid !== null) {
-              recordAttr(() => {
-                this.b.markSpan(mid, "shorthandProp", p.span[0], p.span[1], () => this.b.emit(p.key));
-                return [p.span[0], p.span[1]];
-              });
-              this.b.emit(": ");
-              p.fn();
+            if (this.tsShorthandProp(p, markNode, recordAttr))
               return;
-            }
             const bound = bindTarget(p.key);
             if (bound !== null) {
               recordAttr(() => {
                 const gen = this.b.offset;
                 this.b.emit("__bind_");
                 const span = p.pair !== null ? this.emitLeafAs(p.pair[2], bound) : (this.b.emit(bound), null);
-                if (this.ts && span !== null) {
+                if (span !== null)
                   this.intrinsics.push({ start: span[0], end: span[1], kind: "bind", name: bound, gen });
-                }
                 this.b.emit("__");
                 return span;
               });
@@ -22902,7 +22609,7 @@ ${this.replayPad}}` : " }");
       }
       this.b.emit(")");
       if (narrowed)
-        this.b.tsOnly(() => this.b.emit("; }"));
+        this.tsEmit("; }");
       this.b.emit(tail());
       if (projection === null) {
         this.b.emit(");");
@@ -22910,7 +22617,7 @@ ${this.replayPad}}` : " }");
       }
       this.b.emit(`, (${paramName}) => {`);
       if (narrowed) {
-        this.b.tsOnly(() => this.b.emit(" "));
+        this.tsEmit(" ");
         this.tsNarrowGuard("statement", { trailing: false });
       }
     });
@@ -22958,64 +22665,15 @@ ${this.replayPad}}` : " }");
         rec.setups.push(guard(run));
     }
     for (const { pair, event, value } of eventBindings) {
-      const childName = () => {
-        if (ref === null && useSpan !== null)
-          this.emitWordAt(name, useSpan);
-        else
-          this.b.emit(name);
-      };
-      const hostRecord = () => this.emitHostRecord(childName);
-      const hostEl = () => {
-        hostRecord();
-        this.b.emit("['el']");
-      };
-      const host = () => {
-        this.b.emit("Extract<");
-        hostRecord();
-        this.b.emit(", { el: unknown }>['el']");
-      };
-      const known = this.ts && DOM_EVENTS.has(event) ? () => {
-        this.b.emit(`HTMLElementEventMap['${event}'] & { target: `);
-        host();
-        this.b.emit("; currentTarget: ");
-        host();
-        this.b.emit(" }");
-      } : null;
-      if (this.ts) {
-        const keyNode = isStruct(pair[2]) ? pair[2] : null;
-        const keyId = keyNode !== null ? this.rowIdOf(keyNode) ?? null : null;
-        const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
-        if (keySpan !== null) {
-          this.intrinsics.push({
-            start: keySpan[0],
-            end: keySpan[1],
-            kind: "event",
-            name: event,
-            type: DOM_EVENTS.has(event) ? `HTMLElementEventMap['${event}']` : null,
-            child: name
-          });
-        }
-      }
-      const rec = this.tsPairRelationRecord(pair);
+      const listener = this.tsChildListener(pair, event, name, ref === null ? use : null);
       const ev = Emitter.eventParamName(value);
       this.renderLine(pair, () => {
         const target = `${this.runtimeName("__hostOf")}(${instVar}, '${event}')`;
-        if (!this.ts) {
-          this.b.emit(`if (${instVar}) ${target}.addEventListener('${event}', (${ev}`);
-        } else {
-          this.b.emit(`if (${instVar}) (${target}`);
-          const hostStart = this.b.offset;
-          this.b.emit(" as ");
-          hostEl();
-          if (rec !== null)
-            rec.sites.push([hostStart, this.b.offset]);
-          this.b.emit(").addEventListener(");
-          this.emitQuotedWord(pair[2][3], event);
-          this.b.emit(`, (${ev}`);
-        }
+        this.b.emit(`if (${instVar}) `);
+        this.tsListenerHead(target, pair[2], event, ev, listener?.receiver);
         this.tsScaffoldAny();
         this.b.emit(`) => ${this.runtimeName("__batch")}(() => (`);
-        const evType = this.tsHandlerCastType(value, known);
+        const evType = this.tsHandlerCastType(value, listener?.known ?? null);
         this.tsHandlerCast(() => this.withExpression(() => this.asReference(value, () => this.expr(value))), evType);
         this.b.emit(`)(${ev})))`);
       });
@@ -23027,9 +22685,7 @@ ${this.replayPad}}` : " }");
         this.b.emit(pad);
         const emitLatch = () => {
           this.b.emit(`${elVar} = ${this.runtimeName("__setupChild")}(${instVar}, ${elVar}, '${name}'`);
-          const fragChildren = this.rstate.fragChildren.get(rec.root);
-          const firstNode = fragChildren !== undefined ? fragChildren[0] : rec.root;
-          if (rec.kind !== "class" && firstNode === elVar)
+          if (rec.kind !== "class" && this.blockNodes(rec)[0] === elVar)
             this.b.emit(", this");
           this.b.emit(");");
         };
@@ -23060,23 +22716,8 @@ ${this.replayPad}}` : " }");
       return;
     }
     this.checkCrossScopeLocals(value, pair);
-    const routeWrap = this.ts && this.routesUnion !== null && cleanKey === "href" && this.isRouteLiteralValue(value);
-    if (routeWrap) {
-      this._needsRouteHelper = true;
-      const rec = { pair, key, routeKey: null };
-      rec.fn = () => {
-        this.b.tsOnly(() => this.b.emit("__ripRoute("));
-        const valStart = this.b.offset;
-        this.renderExpr(value);
-        const valEnd = this.b.offset;
-        this.b.tsOnly(() => this.b.emit(")"));
-        if (rec.routeKey !== null)
-          this.routeWrapSpans.push({ key: rec.routeKey, value: [valStart, valEnd] });
-      };
-      props.push(rec);
-    } else {
-      props.push({ pair, key, fn: () => this.renderExpr(value) });
-    }
+    const routed = cleanKey === "href" ? this.tsRoutedProp(pair, key, value) : null;
+    props.push(routed ?? { pair, key, fn: () => this.renderExpr(value) });
     if (!isFunc(value) && this.renderReactive(value))
       updaters.push({ pair, key, value });
   }
@@ -23090,8 +22731,7 @@ ${this.replayPad}}` : " }");
         return this.tsNarrowedContainer(word, () => {
           this.b.emit(`${this.renderSelf ?? "this"}.`);
           const span = this.emitLeaf(value, word);
-          if (this.ts && span !== null)
-            this.memberDecls.push({ start: span[0], end: span[1] });
+          this.tsNoteValueRead(span);
           return span;
         });
       if (r === "reactive")
@@ -23111,16 +22751,6 @@ ${this.replayPad}}` : " }");
     const attached = this.takeTsDirectives(obj);
     this.tsDirectiveMap.set(firstPair, [...attached, ...this.tsDirectiveMap.get(firstPair) ?? []]);
   }
-  pairReplays(el, pair) {
-    const R = this.rstate;
-    const word = wordOf(pair[2]);
-    if (word === undefined)
-      return true;
-    const key = unquoteKey(word);
-    if ((key === "class" || key === "className") && R.pendingClassArgs !== null && R.pendingClassEl === el)
-      return false;
-    return !(key === "ref" && R.sink.kind !== "class");
-  }
   emitScratchConst(value, site, annotate) {
     const scratch = this.loopTempName("__v");
     this.b.emit("{ const ");
@@ -23134,12 +22764,7 @@ ${this.replayPad}}` : " }");
   }
   renderAttributes(el, objExpr) {
     const R = this.rstate;
-    if (this.ts && this.tsDirectiveMap.has(objExpr)) {
-      const firstPair = objExpr[2];
-      if (firstPair !== undefined && firstPair.length === 4 && !R.suppressedPairs.has(firstPair) && this.pairReplays(el, firstPair)) {
-        this.rehomeDirectives(objExpr, firstPair);
-      }
-    }
+    this.tsRehomeAttrDirectives(el, objExpr);
     for (const pair of objExpr.slice(2)) {
       if (isSpread(pair))
         throw this.renderSpreadError(pair);
@@ -23161,44 +22786,18 @@ ${this.replayPad}}` : " }");
         const ev = Emitter.eventParamName(value);
         const recv = this.tsElReceiver(el);
         const known = this.tsEventTypeText([eventName], recv.hostText);
-        if (this.ts) {
-          const keyId = this.rowIdOf(keyNode);
-          const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
-          if (keySpan !== null) {
-            this.intrinsics.push({
-              start: keySpan[0],
-              end: keySpan[1],
-              kind: "event",
-              name: eventName,
-              type: known,
-              tag: this.rstate.tags.get(el) ?? null,
-              svg: this.rstate.svgEls.has(el)
-            });
-          }
-        }
+        this.tsNoteEventKey(keyNode, eventName, known, el);
         this.renderLine(pair, () => {
           const self = this.renderSelf ?? "this";
-          if (!this.ts) {
-            this.b.emit(`${el}.addEventListener('${eventName}', (${ev}`);
-          } else {
-            recv.emit();
-            this.b.emit(".addEventListener(");
-            this.emitQuotedWord(keyNode[3], eventName);
-            this.b.emit(`, (${ev}`);
-          }
+          this.tsListenerHead(el, keyNode, eventName, ev, recv.emit);
           this.tsScaffoldAny();
           this.b.emit(`) => ${this.runtimeName("__batch")}(() => `);
           const handler = wordOf(value);
           if (handler !== undefined && this.renderVarKind(handler) === null && this.cframes[this.cframes.length - 1].members.has(handler)) {
-            if (this.ts)
-              this.b.tsOnly(() => this.b.emit("("));
-            const castStart = this.b.offset;
-            this.b.emit(`${self}.`);
-            this.emitLeaf(value, handler);
-            if (this.ts)
-              this.b.tsOnly(() => this.b.emit(known !== null ? ` as (e: ${known}) => unknown)` : " as any)"));
-            if (this.ts && known !== null)
-              site([castStart, this.b.offset - 1]);
+            this.tsCastMemberHandler(known, site, () => {
+              this.b.emit(`${self}.`);
+              this.emitLeaf(value, handler);
+            });
             this.b.emit(`(${ev})`);
           } else {
             const evType = this.tsHandlerCastType(value, known, known ?? "any");
@@ -23241,7 +22840,7 @@ ${this.replayPad}}` : " }");
             const gen = this.b.offset + 1;
             this.b.emit(".setAttribute('");
             const span = this.emitKeyLeaf(keyNode, "class");
-            if (this.ts && span !== null)
+            if (span !== null)
               this.intrinsics.push({ start: span[0], end: span[1], kind: "attr", name: "class", gen });
           } else {
             this.b.emit(".");
@@ -23250,11 +22849,7 @@ ${this.replayPad}}` : " }");
         };
         if (R.pendingClassArgs !== null && R.pendingClassEl === el) {
           this.checkSetupLocalRefs(value, pair);
-          const pid = this.rowIdOf(pair);
-          const extent = pid !== null ? this.stores.selfSpan(pid) : null;
-          if (this.ts && extent !== null) {
-            (R.pendingClassKeys ??= []).push([extent[0], extent[0] + key.length]);
-          }
+          this.tsNoteMergedClassKey(pair, key);
           R.pendingClassArgs.push(() => site(this.renderExpr(value)));
         } else if (this.renderReactive(value) || this.mergesRestKey(el, "class")) {
           const isSvg = R.svgDepth > 0;
@@ -23329,47 +22924,23 @@ ${this.replayPad}}` : " }");
       }
       if (Emitter.BOOLEAN_ATTRS.has(key)) {
         const recv = this.tsElReceiver(el);
-        const emitBooleanKey = () => {
-          const span = this.emitKeyLeaf(keyNode, key);
-          if (this.ts && recv.surfaced && span !== null) {
-            this.intrinsics.push({ start: span[0], end: span[1], kind: "attr", name: key, type: "boolean | undefined" });
-            const attrTag = this.renderTagOf(el);
-            if (!knownBareAttribute(attrTag, key)) {
-              this.intrinsics.push({
-                start: span[0],
-                end: span[1],
-                kind: "unknown-attr",
-                tag: attrTag,
-                name: key,
-                message: this.unknownAttrMessage(attrTag, key, { bare: false, svg: this.rstate.svgEls.has(el) })
-              });
-            }
-          }
-        };
-        const emitSatisfies = (text) => {
-          const satStart = this.b.offset + 1;
-          if (!this.ts)
-            return;
-          this.b.tsOnly(() => this.b.emit(text));
-          site([satStart, satStart + "satisfies".length]);
-        };
+        const emitBooleanKey = () => this.tsNoteAttrType(recv, this.emitKeyLeaf(keyNode, key), key, "boolean | undefined", el);
         if (this.renderReactive(value)) {
           this.renderEffect(pair, () => {
             recv.emit();
             this.b.emit(".toggleAttribute('");
             emitBooleanKey();
             this.b.emit("', !!");
-            if (this.ts)
-              this.b.tsOnly(() => this.b.emit("("));
+            this.tsEmit("(");
             this.renderExpr(value);
-            emitSatisfies(" satisfies boolean | undefined)");
+            this.tsSatisfies(" satisfies boolean | undefined)", site);
             this.b.emit(");");
           }, value);
         } else {
           this.renderLine(pair, () => {
             this.b.emit("if (");
             this.withExpression(() => this.expr(value));
-            emitSatisfies(" satisfies boolean | undefined");
+            this.tsSatisfies(" satisfies boolean | undefined", site);
             this.b.emit(") ");
             recv.emit();
             this.b.emit(".setAttribute('");
@@ -23383,19 +22954,7 @@ ${this.replayPad}}` : " }");
         const recv = this.tsElReceiver(el);
         const merges = this.mergesRestKey(el, "style");
         const write = () => {
-          const scratch = this.emitScratchConst(value, site, () => {
-            if (!this.ts)
-              return;
-            this.b.tsOnly(() => {
-              if (recv.surfaced) {
-                this.b.emit(`: ${recv.valsName}['`);
-                this.emitKeyLeaf(keyNode, key);
-                this.b.emit("'] | undefined");
-              } else {
-                this.b.emit(": any");
-              }
-            });
-          });
+          const scratch = this.emitScratchConst(value, site, () => this.tsStyleValueType(recv, keyNode, key));
           this.b.emit(`; ${this.runtimeName("__style")}(`);
           recv.emit();
           this.b.emit(merges ? `, ${this.renderSelf ?? "this"}._mergeRestStyle(${scratch})); }` : `, ${scratch}); }`);
@@ -23404,34 +22963,18 @@ ${this.replayPad}}` : " }");
           this.renderEffect(pair, write, value);
         else
           this.renderLine(pair, write, false);
-        if (this.ts && recv.surfaced && rec !== null) {
-          this.intrinsics.push({ start: rec.key[0], end: rec.key[1], kind: "attr", name: key, type: "string | __RipCSSProperties | undefined" });
-        }
+        if (rec !== null)
+          this.tsNoteAttrType(recv, rec.key, key, "string | __RipCSSProperties | undefined");
         continue;
       }
-      const routeWrap = this.ts && this.routesUnion !== null && key === "href" && this.rstate.tags.get(el) === "a" && this.isRouteLiteralValue(value);
-      if (routeWrap)
-        this._needsRouteHelper = true;
+      const routeWrap = key === "href" && this.rstate.tags.get(el) === "a" && this.tsRouteWrap(value);
       const recv = this.tsElReceiver(el);
       const valueWord = wordOf(value);
       const nullable = !(valueWord !== undefined && (!isIdentifierName(valueWord) || valueWord === "true" || valueWord === "false") || isNode(value) && value[0] === "str");
       let attrSpan = null, attrGen = null, attrRecorded = false;
       const recordAttrKey = () => {
-        if (attrRecorded || !this.ts || !recv.surfaced || attrSpan === null || attrGen === null)
-          return;
-        attrRecorded = true;
-        this.intrinsics.push(routeWrap ? { start: attrSpan[0], end: attrSpan[1], kind: "attr", name: key, type: this.routesUnion, route: true } : { start: attrSpan[0], end: attrSpan[1], kind: "attr", name: key, gen: attrGen });
-        const attrTag = this.renderTagOf(el);
-        if (!knownBareAttribute(attrTag, key)) {
-          this.intrinsics.push({
-            start: attrSpan[0],
-            end: attrSpan[1],
-            kind: "unknown-attr",
-            tag: attrTag,
-            name: key,
-            message: this.unknownAttrMessage(attrTag, key, { bare: false, svg: this.rstate.svgEls.has(el) })
-          });
-        }
+        if (!attrRecorded && attrSpan !== null && attrGen !== null)
+          attrRecorded = this.tsNoteAttrKey(recv, attrSpan, attrGen, el, key, routeWrap);
       };
       const emitSetAttribute = () => {
         attrGen = this.b.offset + 1;
@@ -23444,11 +22987,7 @@ ${this.replayPad}}` : " }");
           attrSpan = span;
         recordAttrKey();
       };
-      const nullableAnnotation = () => {
-        if (!this.ts)
-          return;
-        this.b.tsOnly(() => this.b.emit(recv.surfaced ? `: ${recv.valsName}['${key}'] | undefined` : ": any"));
-      };
+      const nullableAnnotation = () => this.tsAttrValueType(recv, key);
       const emitDirectSet = (close) => {
         recv.emit();
         emitSetAttribute();
@@ -23457,16 +22996,14 @@ ${this.replayPad}}` : " }");
         const keyEnd = this.b.offset;
         this.b.emit("', ");
         if (routeWrap)
-          this.b.tsOnly(() => this.b.emit("__ripRoute("));
+          this.tsEmit("__ripRoute(");
         const valStart = this.b.offset;
         site(this.renderExpr(value));
         const valEnd = this.b.offset;
-        if (this.ts) {
-          if (routeWrap)
-            this.b.tsOnly(() => this.b.emit(")"));
-          else if (!recv.surfaced)
-            this.b.tsOnly(() => this.b.emit(" as any"));
-        }
+        if (routeWrap)
+          this.tsEmit(")");
+        else if (!recv.surfaced)
+          this.tsEmit(" as any");
         this.b.emit(close);
         if (routeWrap)
           this.routeWrapSpans.push({ key: [keyStart, keyEnd], value: [valStart, valEnd] });
@@ -23572,41 +23109,45 @@ class RenderDynamicMethods {
     return null;
   }
   closeRenderScope(rec) {
+    if (rec.localDecls.size === 0)
+      return;
+    const reads = new Set;
+    const walk = (x) => {
+      const word = wordOf(x);
+      if (word !== undefined) {
+        reads.add(word);
+        return;
+      }
+      const start = childStart(x);
+      if (start < 0)
+        return;
+      if (isNode(x)) {
+        if (RENDER_BINDING_HEADS.has(x[0]) && x.length === 4 && x[1].void !== true && wordOf(x[2]) !== undefined) {
+          walk(x[3]);
+          return;
+        }
+        if (x[0] === ":" && x.length === 4 && wordOf(x[2]) !== undefined) {
+          walk(x[3]);
+          return;
+        }
+        if ((x[0] === "." || x[0] === "?.") && x.length === 4 && wordOf(x[3]) !== undefined) {
+          walk(x[2]);
+          return;
+        }
+      }
+      for (let i = start;i < x.length; i++)
+        walk(x[i]);
+    };
+    for (const s of rec.stmts)
+      walk(s);
     for (const [name, decl] of rec.localDecls) {
-      let reads = 0;
-      const walk = (x) => {
-        const word = wordOf(x);
-        if (word !== undefined) {
-          if (word === name)
-            reads++;
-          return;
-        }
-        const start = childStart(x);
-        if (start < 0)
-          return;
-        if (isNode(x)) {
-          if (RENDER_BINDING_HEADS.has(x[0]) && x.length === 4 && x[1].void !== true && wordOf(x[2]) === name) {
-            walk(x[3]);
-            return;
-          }
-          if (x[0] === ":" && x.length === 4 && wordOf(x[2]) !== undefined) {
-            walk(x[3]);
-            return;
-          }
-          if ((x[0] === "." || x[0] === "?.") && x.length === 4 && wordOf(x[3]) !== undefined) {
-            walk(x[2]);
-            return;
-          }
-        }
-        for (let i = start;i < x.length; i++)
-          walk(x[i]);
-      };
-      for (const s of rec.stmts)
-        walk(s);
-      if (reads === 0) {
+      if (!reads.has(name)) {
         throw this.positionedError(decl, `emitter: render local '${name}' is never read — a dead local renders NOTHING (if this line meant an ` + `element with expression text, spell it \`${name}\` + indented \`= expr\`: inside render \`${name} = expr\` ` + "declares a local named the tag)", this.rstate.node);
       }
     }
+  }
+  blockNodes(rec) {
+    return this.rstate.fragChildren.get(rec.root) ?? [rec.root];
   }
   static collectLeafNames(x, set) {
     const word = wordOf(x);
@@ -24028,13 +23569,7 @@ class RenderDynamicMethods {
       if (hasRef)
         this.b.emit(`${p3}${this.runtimeName("__batch")}(() => {
 `);
-      if (this.tsHasNarrow())
-        this.b.tsOnly(() => {
-          this.b.emit(p3);
-          this.tsNarrowGuard("statement", { trailing: false });
-          this.b.emit(`
-`);
-        });
+      this.tsNarrowGuardLine(p3);
       this.b.emit(`${p3}const ${show} = !!(`);
       this.mark(markNode, "$self", () => this.mark(markNode, "condition", () => this.renderExpr(node[2])));
       this.b.emit(`);
@@ -24126,11 +23661,9 @@ class RenderDynamicMethods {
           this.loopVarDecls.push({ span: [at, this.b.offset], owner: rec, which: "item" });
         } else
           this.b.emit(itemVar);
-        if (keyItemType !== null)
-          this.b.tsOnly(() => this.b.echo(() => this.b.emit(`: ${keyItemType}`)));
+        this.tsEchoType(keyItemType);
         this.b.emit(`, ${indexVar}`);
-        if (this.ts)
-          this.b.tsOnly(() => this.b.emit(": number"));
+        this.tsEmit(": number");
         this.b.emit(") => ");
         this.rframes.push({
           reactive: new Set,
@@ -24191,8 +23724,7 @@ class RenderDynamicMethods {
     const kidC = rec.kidsVar !== null ? Emitter.mintName("__c", used) : null;
     const kidE = rec.kidsVar !== null ? Emitter.mintName("__e", used) : null;
     const needsP = !rec.isStatic;
-    const ctxType = this.ts ? Emitter.mintName("__Ctx", used) : null;
-    const paramTypes = new Map;
+    const types = this.tsFactoryTypes(rec, used);
     const paramNodes = new Map;
     rec.loopStack.forEach((entry) => {
       if (entry.node !== undefined) {
@@ -24200,16 +23732,6 @@ class RenderDynamicMethods {
         paramNodes.set(entry.indexVar, entry.node);
       }
     });
-    if (this.ts) {
-      for (const entry of rec.loopStack) {
-        const t = this.tsLoopItemTypeText(entry, rec.self);
-        if (t !== null)
-          paramTypes.set(entry.itemVar, t);
-        paramTypes.set(entry.indexVar, "number");
-      }
-      for (const host of rec.hostParams)
-        paramTypes.set(host, "any");
-    }
     const declSpans = new Map;
     for (const entry of rec.loopStack) {
       const id = entry.node ? this.rowIdOf(entry.node) : null;
@@ -24239,11 +23761,8 @@ class RenderDynamicMethods {
               this.loopVarDecls.push({ span: [at, this.b.offset], owner: decl.owner, which: decl.which });
           } else
             this.emitWordAt(n, null);
-          if (!this.ts)
-            return;
-          const t = i === 0 ? selfType : typeOf(n, i);
-          if (t != null)
-            this.b.tsOnly(() => this.b.echo(() => this.b.emit(`: ${t}`)));
+          if (types !== null)
+            this.tsEchoType(i === 0 ? selfType : typeOf(n, i));
         };
         const owner = paramNodes.get(n);
         if (owner !== undefined)
@@ -24252,27 +23771,17 @@ class RenderDynamicMethods {
           emitOne();
       });
     };
-    const ownEntry = rec.kind === "loop" ? rec.loopStack.at(-1) : null;
-    const thunkName = ownEntry !== null ? this.tsIterThunkName(ownEntry) : null;
-    if (thunkName !== null) {
-      const outerNames = rec.paramNames.slice(2, rec.paramNames.length - rec.hostParams.length);
-      let text;
-      this.withRecordContext(rec, () => {
-        text = this.capturedExprText(() => this.expr(ownEntry.iter), { source: this.b.source });
-      });
-      const params = [`${self}: this`, ...outerNames.map((n) => paramTypes.has(n) ? `${n}: ${paramTypes.get(n)}` : n)];
-      this.b.tsOnly(() => this.b.echo(() => this.b.emit(`${pad}${thunkName}(${params.join(", ")}) { return ${text}; }
-`)));
-    }
+    if (rec.kind === "loop")
+      this.tsIterThunk(rec, types, pad);
     this.mark(renderNode, "$self", () => {
       this.withRecordContext(rec, () => {
         this.b.emit(`${pad}${rec.name}(`);
-        emitTypedParams(headerParams, "this", (n) => paramTypes.get(n));
+        emitTypedParams(headerParams, "this", (n) => types.params.get(n));
         this.b.emit(`) {
 `);
-        if (this.ts && needsP)
-          this.b.tsOnly(() => this.b.emit(`${p2}type ${ctxType} = typeof ${self};
-`));
+        if (needsP && types !== null)
+          this.tsEmit(`${p2}type ${types.ctx} = typeof ${self};
+`);
         if (rec.vars.size > 0) {
           this.b.emit(`${p2}let `);
           [...rec.vars].forEach((v, i) => {
@@ -24303,13 +23812,7 @@ class RenderDynamicMethods {
 `);
         this.b.emit(`${p3}c() {
 `);
-        if (this.tsHasNarrow())
-          this.b.tsOnly(() => {
-            this.b.emit(p4);
-            this.tsNarrowGuard("statement", { trailing: false });
-            this.b.emit(`
-`);
-          });
+        this.tsNarrowGuardLine(p4);
         const prevReads = this._narrowedReads;
         this._narrowedReads = this.tsNarrowedReadNames();
         try {
@@ -24317,15 +23820,12 @@ class RenderDynamicMethods {
         } finally {
           this._narrowedReads = prevReads;
         }
-        const fragChildren = this.rstate.fragChildren.get(rec.root);
-        const firstNode = fragChildren !== undefined ? fragChildren[0] : rec.root;
+        const nodes = this.blockNodes(rec);
         this.b.emit(p4);
-        if (this.ts)
-          this.b.tsOnly(() => this.b.emit("("));
+        this.tsEmit("(");
         this.b.emit("this");
-        if (this.ts)
-          this.b.tsOnly(() => this.b.emit(" as any)"));
-        this.b.emit(`._first = ${firstNode};
+        this.tsEmit(" as any)");
+        this.b.emit(`._first = ${nodes[0]};
 `);
         this.b.emit(`${p3}},
 `);
@@ -24335,33 +23835,13 @@ class RenderDynamicMethods {
         this.tsScaffoldAny();
         this.b.emit(`) {
 `);
-        if (fragChildren !== undefined) {
-          for (const child of fragChildren) {
-            this.b.emit(`${p4}if (target) target.insertBefore(${child}, anchor);
+        for (const child of nodes)
+          this.b.emit(`${p4}if (target) target.insertBefore(${child}, anchor);
 `);
-          }
-        } else {
-          this.b.emit(`${p4}if (target) target.insertBefore(${rec.root}, anchor);
-`);
-        }
         for (const r of rec.refs) {
           this.b.emit(p4);
           this.mark(r.node, "$self", () => {
-            const typed = this.ts && typeof r.tag === "string";
-            if (typed)
-              this.b.tsOnly(() => this.b.emit(`${r.svg ? "__ripRefCellSvg" : "__ripRefCell"}('${r.tag}', `));
-            const cellStart = this.b.offset;
-            this.b.emit(`${self}.`);
-            const span = this.emitLeaf(r.leaf, r.name);
-            if (span !== null)
-              this.memberDecls.push({ start: span[0], end: span[1] });
-            if (typed)
-              r.site([cellStart, this.b.offset]);
-            if (typed)
-              this.b.tsOnly(() => this.b.emit(")"));
-            this.b.emit(`.value = ${r.elVar}`);
-            if (typed)
-              this.b.tsOnly(() => this.b.emit(` as ${this.elementTypeText(r.tag, r.svg)} | null`));
+            this.emitRefWrite(self, r.leaf, r.name, r.elVar, r.typed, r.site);
             this.b.emit(";");
           });
           this.b.emit(`
@@ -24371,7 +23851,7 @@ class RenderDynamicMethods {
 `);
         this.b.emit(`${p3}p(`);
         if (needsP)
-          emitTypedParams(pParams, ctxType, (n, i) => `typeof ${rec.paramNames[i - 1]}`);
+          emitTypedParams(pParams, types?.ctx, (n, i) => `typeof ${rec.paramNames[i - 1]}`);
         this.b.emit(`) {
 `);
         if (needsP && rec.paramNames.length > 0) {
@@ -24423,15 +23903,9 @@ class RenderDynamicMethods {
           this.b.emit(`${p4}});
 `);
         }
-        if (fragChildren !== undefined) {
-          for (const child of fragChildren) {
-            this.b.emit(`${p4}if (detaching) ${this.runtimeName("__detach")}(${child});
+        for (const child of nodes)
+          this.b.emit(`${p4}if (detaching) ${this.runtimeName("__detach")}(${child});
 `);
-          }
-        } else {
-          this.b.emit(`${p4}if (detaching) ${this.runtimeName("__detach")}(${rec.root});
-`);
-        }
         this.b.emit(`${p3}}
 `);
         this.b.emit(`${p2}};
@@ -24454,11 +23928,9 @@ class RenderDynamicMethods {
     }
     const name = word.replace(/^["']|["']$/g, "");
     this.renderLine(pair, () => {
-      if (this.ts)
-        this.b.tsOnly(() => this.b.emit("("));
+      this.tsEmit("(");
       this.b.emit("this");
-      if (this.ts)
-        this.b.tsOnly(() => this.b.emit(" as any)"));
+      this.tsEmit(" as any)");
       this.b.emit(`._t = "${name}"`);
     });
   }
@@ -24472,49 +23944,23 @@ class RenderDynamicMethods {
     if (kind !== "state" && kind !== "prop") {
       throw this.positionedError(pair, kind !== undefined ? `emitter: ref: target '${refName}' is not a writable state cell — declare it with ':=' (computed '~=' and ` + "readonly '=!' members can't hold a ref)" : `emitter: ref: target '${refName}' must be a state cell declared with ':=' (e.g. \`${refName} := null\`)`, this.rstate.node);
     }
-    const tag = this.renderTagOf(el);
-    const refTyped = this.ts && /^[a-z][a-z0-9-]*$/.test(tag);
-    const refSvg = this.rstate.svgEls?.has(el) === true;
-    if (refTyped) {
-      this._needsRefCellHelper = true;
-      const word = this.tsWordSpanIn("ref", pair);
-      if (word !== null) {
-        this.intrinsics.push({ start: word[0], end: word[1], kind: "ref", tag, svg: refSvg, name: refName });
-      }
-    }
+    const typed = this.tsRefTarget(el, pair, refName);
     if (this.rstate.sink.kind === "class") {
-      this.renderLine(pair, () => {
-        if (refTyped)
-          this.b.tsOnly(() => this.b.emit(`${refSvg ? "__ripRefCellSvg" : "__ripRefCell"}('${tag}', `));
-        const cellStart = this.b.offset;
-        this.b.emit("this.");
-        const span = this.emitLeaf(value, refName);
-        if (span !== null)
-          this.memberDecls.push({ start: span[0], end: span[1] });
-        if (refTyped)
-          site([cellStart, this.b.offset]);
-        if (refTyped)
-          this.b.tsOnly(() => this.b.emit(")"));
-        this.b.emit(`.value = ${el}`);
-        if (refTyped)
-          this.b.tsOnly(() => this.b.emit(` as ${this.elementTypeText(tag, refSvg)} | null`));
-      });
+      this.renderLine(pair, () => this.emitRefWrite("this", value, refName, el, typed, site));
       this.renderLine(pair, () => {
         this.b.emit(`(this._refCleanups ??= []).push(() => ${this.runtimeName("__detachRef")}(this.`);
         this.emitLeaf(value, refName);
         this.b.emit(`, ${el}))`);
       });
     } else {
-      this.rstate.sink.refs.push({
-        name: refName,
-        leaf: value,
-        elVar: el,
-        node: pair,
-        tag: refTyped ? tag : null,
-        svg: refSvg,
-        site
-      });
+      this.rstate.sink.refs.push({ name: refName, leaf: value, elVar: el, node: pair, typed, site });
     }
+  }
+  emitRefWrite(self, leaf, name, elVar, typed, site) {
+    this.tsRefWrite(typed, site, elVar, () => {
+      this.b.emit(`${self}.`);
+      this.tsNoteValueRead(this.emitLeaf(leaf, name));
+    });
   }
   renderBind(el, pair, prop, value, objExpr, site) {
     this.checkBindTarget(pair, value);
@@ -24553,7 +23999,7 @@ class RenderDynamicMethods {
       const bindRecv = this.tsElReceiver(el);
       const evText = this.tsEventTypeText([event], bindRecv.hostText);
       if (evText !== null)
-        this.b.tsOnly(() => this.b.emit(`: ${evText}`));
+        this.tsEmit(`: ${evText}`);
       else
         this.tsScaffoldAny();
       this.b.emit(") => { ");
@@ -24648,30 +24094,6 @@ class RenderDynamicMethods {
       throw this.positionedError(pair, "emitter: '__bind_…__:' is the compiler's two-way-binding channel — spell the binding `name <=> container` " + "(`__`-prefixed names are the compiler/runtime namespace)", this.rstate.node);
     }
   }
-  static templateHeadTag(x) {
-    if (!isStruct(x) || !isNode(x))
-      return null;
-    if (isCall(x)) {
-      const callee = x[2];
-      const word = wordOf(callee);
-      if (word !== undefined)
-        return word.length > 0 ? word.split("#")[0] || "div" : null;
-      if (!isStruct(callee))
-        return null;
-      const tagExpr = clsxTagExpr(callee);
-      if (tagExpr !== null) {
-        const tagWord = wordOf(tagExpr);
-        if (tagWord !== undefined)
-          return tagWord.split("#")[0] || "div";
-        return templateClasses(tagExpr).tag;
-      }
-      return templateClasses(callee).tag;
-    }
-    const head = x[0];
-    if (head === ".")
-      return templateClasses(x).tag;
-    return head.length > 0 ? head.split("#")[0] || "div" : null;
-  }
 }
 
 // src/emit/chains.js
@@ -24679,10 +24101,6 @@ class ChainMethods {
   static returnGuard(x) {
     const right = guardOperand(x);
     return isNode(right) && right[0] === "return";
-  }
-  static throwGuard(x) {
-    const right = guardOperand(x);
-    return isNode(right) && right[0] === "throw" && right.length === 3;
   }
   static stmtGuard(x) {
     const word = wordOf(guardOperand(x));
@@ -24785,24 +24203,11 @@ class ChainMethods {
           this.emitLeaf(n[3], name);
         else
           this.b.emit(name);
-        if (this.ts && this.appStashSpec !== null && thisField(n[2]) === "stash" && !this.shadowsProvision("stash")) {
-          this.stashMemberSpans.push([nameStart, this.b.offset]);
-        }
-        if (this.ts && ofThis) {
-          const k = this.cframes[this.cframes.length - 1]?.memberKinds?.get(name) ?? null;
-          const row = this.propertyRow(n);
-          if (k !== null && row !== null) {
-            this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label: k.label, name, optional: k.optional });
-          }
-        }
+        this.tsNoteMemberName(n, name, nameStart, ofThis);
       });
     }
     if (ofThis && this.memberIsReactive(name)) {
-      if (this.ts) {
-        const row = this.propertyRow(n);
-        if (row !== null)
-          this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
-      }
+      this.tsNoteValueRead(this.tsPropertySpan(n));
       this.b.emit(".value");
     }
   }
@@ -24813,7 +24218,7 @@ class ChainMethods {
         if (i > 3)
           this.b.emit(", ");
         if (optional)
-          this.argExpr(node[i]);
+          this.tsArgument(node[i]);
         else
           this.callArg(node[i]);
       }
@@ -24921,37 +24326,11 @@ class ChainMethods {
     });
   }
   callArg(arg) {
-    if (this._sourceKeyArgs?.has(arg)) {
-      this._sourceKeyArgs.delete(arg);
-      this.b.tsOnly(() => this.b.emit("__ripSourceKey("));
-      const valStart = this.b.offset;
-      this.expr(arg);
-      this.sourceKeySpans.push([valStart, this.b.offset]);
-      this.b.tsOnly(() => this.b.emit(")"));
+    if (this.tsCheckedArg(arg))
       return;
-    }
-    const wrap = this._routerArgs?.get(arg);
-    if (wrap !== undefined) {
-      this._routerArgs.delete(arg);
-      if (wrap)
-        this.b.tsOnly(() => this.b.emit("__ripRoute("));
-      const valStart = this.b.offset;
-      this.expr(arg);
-      this.routeWrapSpans.push({ key: null, value: [valStart, this.b.offset] });
-      if (wrap)
-        this.b.tsOnly(() => this.b.emit(")"));
-      return;
-    }
     if (isNode(arg) && (arg[0] === ".{}" || arg[0] === "?.{}") && arg.length >= 4)
       return this.pick(arg, true);
-    this.argExpr(arg);
-  }
-  argExpr(arg) {
-    if (!(this.ts && isNode(arg) && arg[0] === "symbol" && arg.length === 3))
-      return this.expr(arg);
-    this.b.tsOnly(() => this.b.emit("("));
-    this.expr(arg);
-    this.b.tsOnly(() => this.b.emit(` as symbol & { readonly ripSymbol?: ${JSON.stringify(arg[2])} })`));
+    this.tsArgument(arg);
   }
   indexTail(node, opt, isWrite) {
     const key = node[3];
@@ -24980,9 +24359,6 @@ class ChainMethods {
     if (node.length === 4 && wordOf(node[3])?.[0] === "/") {
       return this.regexIndex(node, node[2], node[3], null);
     }
-    this.chain(node);
-  }
-  optIndex(node) {
     this.chain(node);
   }
   slice(range) {
@@ -25094,7 +24470,7 @@ class ChainMethods {
           this.member(ctor);
         else
           this.call(ctor);
-      } else if (this.ts && this.isPostfixType(ctor)) {
+      } else if (this.tsSealsItself(ctor)) {
         this.expr(ctor);
       } else if (isStruct(ctor)) {
         this.b.emit("(");
@@ -25324,12 +24700,7 @@ class OperatorMethods {
         this.b.emit(op === "instanceof" ? " instanceof " : " in ");
         this.operand(node, "right", b);
       } else if (isStruct(b)) {
-        if (this.ts) {
-          this.b.emit("((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : ");
-          this.memberKey(() => this.b.emit("c"), () => this.b.emit("k"));
-          this.b.emit(" in c)(");
-        } else
-          this.b.emit(Emitter.MEMBER_IN + "(");
+        this.tsMembershipHelper();
         this.mark(node, "left", () => this.expr(a));
         this.b.emit(", ");
         this.mark(node, "right", () => this.expr(b));
@@ -25352,10 +24723,7 @@ class OperatorMethods {
           if (wrap)
             this.b.emit(")");
         };
-        if (this.ts)
-          this.memberKey(() => this.expr(b), left);
-        else
-          left();
+        this.tsMemberKey(() => this.expr(b), left);
         this.b.emit(" in ");
         this.mark(node, "right", () => this.expr(b));
         this.b.emit(")");
@@ -25363,16 +24731,6 @@ class OperatorMethods {
       if (negated)
         this.b.emit(")");
     });
-  }
-  memberKey(container, key) {
-    this._needsMemberKeyHelper = true;
-    this.b.tsOnly(() => {
-      this.b.emit("__ripMemberKey<typeof ");
-      container();
-      this.b.emit(">()(");
-    });
-    key();
-    this.b.tsOnly(() => this.b.emit(")"));
   }
   ternary(node) {
     const chain = [node];
@@ -25475,19 +24833,9 @@ class OperatorMethods {
       const seq = member && (plan.obj !== null || plan.key !== null);
       if (seq) {
         this.b.emit("(");
-        if (plan.obj !== null) {
-          this.b.emit(`${plan.obj} = `);
-          this.mark(t, "object", () => this.withExpression(() => this.expr(t[2])));
-          this.b.emit(", ");
-        }
-        if (plan.key !== null) {
-          this.b.emit(`${plan.key} = `);
-          this.mark(t, "key", () => this.withExpression(() => this.expr(t[3])));
-          this.b.emit(", ");
-        }
+        this.emitPlanCaptures(plan, t, false);
       }
-      const temp = (name, x) => name === null ? x : mkLeaf("name", name);
-      const ref = member ? this.stores.alias([t[0], t[1], temp(plan.obj, t[2]), temp(plan.key, t[3])], t) : t;
+      const ref = member ? this.planTarget(plan, t, t) : t;
       this.synthRespell(node, () => this.mark(node, "target", () => this.withTarget(() => this.expr(ref))));
       if (seq)
         this.b.emit(")");
@@ -26138,9 +25486,7 @@ class ClassMethods {
         if (isStaticKey(stmt[2]))
           this.b.emit("static ");
         this.mark(stmt, "target", () => this.withDeclaredName(() => this.emitLeaf(memberLeaf(stmt[2]))));
-        this.tsOptionalMarker(stmt);
-        if (this.ts)
-          this.emitAnnotation(stmt, "annotation", this.typedText(stmt));
+        this.tsTyped(stmt);
       }));
       this.b.emit(`;
 `);
@@ -26155,9 +25501,7 @@ class ClassMethods {
           this.b.emit("static ");
         this.mark(stmt, "target", () => this.withDeclaredName(() => this.emitLeaf(memberLeaf(stmt[2]))));
         this.tsOptionalMarker(stmt);
-        const annotation = this.ts ? this.annotationText(stmt) : null;
-        if (annotation !== null)
-          this.emitAnnotation(stmt, "annotation", annotation);
+        this.tsAnnotation(stmt);
         this.b.emit(" ");
         this.mark(stmt, "operator", () => this.b.emit("="));
         this.b.emit(" ");
@@ -26180,11 +25524,6 @@ class ClassMethods {
       throw this.positionedError(stmt, `emitter: a readonly declaration ('${wordOf(stmt[2]) ?? "…"} =! …') cannot be a class member — declare it at module or function scope`);
     }
     throw this.positionedError(stmt, "emitter: unsupported class member — fields take `name = value`, `name: T = value`, `name: T`, or their `@`-static forms; methods take `name: -> …`", body);
-  }
-  tsOptionalMarker(stmt) {
-    if (this.ts && this.roleRow(stmt, "optionalMarker") !== null) {
-      this.b.tsOnly(() => this.mark(stmt, "optionalMarker", () => this.b.emit("?")));
-    }
   }
   classMethod(pair, stmt, origin, ind, pad, { bound, form }) {
     const accessor = form !== null && form.form !== "def" ? form.form : null;
@@ -26366,14 +25705,7 @@ class FunctionMethods {
     if (p[0] === "typed-var") {
       this.mark(p, "$self", () => this.mark(p, "annotation", () => {
         this.mark(p, "target", () => this.emitParam(p[2]));
-        if (this.ts) {
-          if (this.roleRow(p, "optionalMarker") !== null) {
-            this.b.tsOnly(() => this.mark(p, "optionalMarker", () => this.b.emit("?")));
-          }
-          const text = this.typedText(p);
-          if (text !== "")
-            this.emitAnnotation(p, "annotation", text);
-        }
+        this.tsTyped(p);
       }));
       return;
     }
@@ -26412,12 +25744,7 @@ class FunctionMethods {
   }
   emitParams(params, injectedTypes = null, jsArity = true) {
     const list = this.expansionSplit(params).list;
-    const optional = jsArity && this.ts ? this.arityOptional(list) : new Set;
-    const injected = injectedTypes === null ? [] : [].concat(injectedTypes);
-    injected.forEach((type, i) => {
-      if (type != null)
-        optional.delete(i);
-    });
+    const suffixes = this.tsParamSuffixes(list, injectedTypes, jsArity);
     const restAt = list.findIndex((p) => isNode(p) && (p[0] === "rest" || p[0] === "..."));
     if (restAt !== -1 && restAt < list.length - 1) {
       throw this.positionedError(list[restAt], "emitter: a rest parameter must be the last parameter — JavaScript has no middle rest; take `...rest` last and read the tail from it");
@@ -26433,11 +25760,8 @@ class FunctionMethods {
       if (i > 0)
         this.b.emit(", ");
       this.emitParam(p);
-      if (optional.has(i))
-        this.b.tsOnly(() => this.b.emit("?"));
-      if (injected[i] != null && wordOf(p) !== undefined && this.ts) {
-        this.b.tsOnly(() => this.b.emit(`: ${injected[i]}`));
-      }
+      if (suffixes?.[i])
+        this.tsEmit(suffixes[i]);
     });
   }
   func(node) {
@@ -26481,17 +25805,9 @@ class FunctionMethods {
         this.funcBlock(node, block, stmts, ind, hoist, isVoid);
       } else {
         const plain = params.length === 1 && wordOf(Emitter.paramCore(params[0])) !== undefined;
-        const jsArity = this.ts && !inArgs && params.length === 1 && wordOf(params[0]) !== undefined;
-        const tsParens = this.ts && plain && (isTypedWrapper(params[0]) || this.annotationText(node, "returnType") !== null || isVoid || jsArity);
         this.mark(node, "params", () => {
           if (plain) {
-            if (tsParens)
-              this.b.tsOnly(() => this.b.emit("("));
-            this.emitParam(params[0]);
-            if (jsArity)
-              this.b.tsOnly(() => this.b.emit("?"));
-            if (tsParens)
-              this.b.tsOnly(() => this.b.emit(")"));
+            this.tsLoneArrowParam(node, params[0], inArgs, isVoid);
           } else {
             this.b.emit("(");
             this.emitParams(params, null, !inArgs);
@@ -26537,9 +25853,7 @@ class FunctionMethods {
         this.mark(ex.node, "$self", () => this.emitLeaf(bound, name));
       else
         this.withPattern(() => this.expr(bound), true);
-      const annotation = this.ts ? this.annotationText(typed) : null;
-      if (annotation !== null)
-        this.emitAnnotation(typed, "annotation", annotation);
+      this.tsAnnotation(typed);
       this.b.emit(" = ");
       if (defaulted) {
         this.b.emit(`${ex.slot} === undefined ? `);
@@ -26741,7 +26055,7 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   const facts = analyze(parseResult, { source, face, ambientBindings: ambient, repl, stores, dataLine, reserved });
   emitter.useAnalysis(facts);
   emitter.dataPayload = dataPayload;
-  emitter.collectSourceChannels(parseResult.tokens ?? [], parseResult.trivia ?? []);
+  emitter.tsCollectSourceChannels(parseResult.tokens ?? [], parseResult.trivia ?? []);
   emitter.collectTsDirectives(program, parseResult.trivia ?? [], source);
   emitter.typeOnlyImports = facts.typeOnlyImports;
   emitter.appAccessors = facts.appAccessors;
@@ -26847,13 +26161,13 @@ function emitRuntimeUnit(emitter, builder, programId, unit, bound) {
     builder.emit(`const { ${slots.map(({ name, local }) => name === local ? name : `${name}: ${local}`).join(", ")} }`);
     builder.emit(" = ");
     if (types)
-      builder.tsOnly(() => builder.emit("("));
+      emitter.tsEmit("(");
     builder.emit(`(() => {
 ${unit.body}
 return { ${unit.names.join(", ")} };
 })()`);
     if (types)
-      builder.tsOnly(() => builder.emit(` as ${types})`));
+      emitter.tsEmit(` as ${types})`);
     builder.emit(`;
 `);
   }
@@ -35813,7 +35127,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "3ad6a3aa84345bdc";
+var compilerBuild = () => "24d30deb56bc5719";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
