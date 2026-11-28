@@ -1,32 +1,25 @@
 // Schema DSL — the reader: from a schema body's tree to its descriptor.
 //
-// `schema [:kind]` declarations are a small language of their own. The
-// scanner reads a body in the schema alphabet (src/lexer.js, the `schema`
-// mode frame) and cuts it from the tape: SCHEMA + SCHEMA_BODY stay, and
-// SCHEMA_BODY's payload is the body, which the grammar's SchemaBody entry
-// parses (src/grammar/grammar.rip). Embedded Rip — callable, scope and
-// @ensure bodies, field transforms, the `on:` adapter — rides in the
-// payload as SCHEMA_CODE islands that the program's own start symbol
-// parses.
+// The scanner reads a schema body in the schema alphabet (src/lexer.js, the
+// `schema` mode frame) and cuts it from the tape: SCHEMA + SCHEMA_BODY stay,
+// and SCHEMA_BODY's payload is the body, which the grammar's SchemaBody
+// entry parses (src/grammar/grammar.rip). Embedded Rip (callable, scope and
+// @ensure bodies, field transforms, the `on:` adapter) rides in the payload
+// as SCHEMA_CODE islands that the program's own start symbol parses.
 //
-// SCHEMA_BODY's token VALUE is the descriptor. The scanner creates it
-// with its span and primitive occurrences; once the parse accepts,
-// finishSchemas reads each body's tree into it — kind, entries, adapter —
-// applying every rule the grammar cannot: the kind capability matrix,
-// the vocabulary (src/runtime/vocab.js) and its namespaces, literal
-// values, cross-entry rules, the `schema.defaultMaxString` pragma. Its
-// toJSON() returns the KIND string, so the s-expression serializes as
-// `["schema", "input"]`. Every rejection is positioned, read from the
-// tree's NodeStore rows.
+// SCHEMA_BODY's token VALUE is the descriptor. The scanner creates it with
+// its span and primitive occurrences; once the parse accepts, finishSchemas
+// reads each body's tree into it, applying every rule the grammar cannot:
+// the kind capability matrix, the vocabulary (src/runtime/vocab.js) and its
+// namespaces, literal values, cross-entry rules, the
+// `schema.defaultMaxString` pragma. Its toJSON() returns the KIND string, so
+// the s-expression serializes as `["schema", "input"]`. Every rejection is
+// positioned, read from the tree's NodeStore rows.
 //
-// Kinds: :input (default), :shape, :mixin, :enum, :union, :model. The
-// :model kind carries the persistence surface — directives (@times,
-// @softDelete, relations, @unique/@index, @idStart, @tableWas),
-// @scope/@defaultScope, lifecycle hook binding, field attrs ({was:}) and
-// inline @unique, and the `on:` declaration option (a per-schema adapter
-// expression). Every persistence spelling stays :model-only on the other
-// kinds. The runtime (src/runtime/orm.js) re-rejects at the root, since a
-// descriptor is hand-buildable.
+// Kinds: :input (default), :shape, :mixin, :enum, :union, :model. Every
+// persistence spelling (directives, relations, @scope, hooks, `{was:}`,
+// inline @unique, `on:`) is :model-only. The runtime (src/runtime/orm.js)
+// re-rejects at the root, since a descriptor is hand-buildable.
 
 const VALID_KINDS = new Set(['input', 'shape', 'mixin', 'enum', 'union', 'model']);
 const KIND_DEFAULT = 'input';
@@ -400,7 +393,7 @@ function checkScopeName(name, at, fail) {
 
 // ── fields ───────────────────────────────────────────────────────────
 //
-// Field-line grammar (locked):
+// Field-line grammar:
 //   name[!|?]*  [type]  [, range]  [, [default]]  [, /regex/]  [, -> transform]
 // The `{…}` attrs bracket and inline `@unique` are persistence
 // metadata — rejected with the :model surface.
@@ -1124,9 +1117,8 @@ function finishModelBody(entries, ctx) {
   if (hasMixin) return;
   // Column OWNERSHIP (the parse-visible twin of the runtime's
   // normalize guard): two owners for one column is duplicate-column
-  // DDL waiting for the database. `{column:}` is why fields have to
-  // claim through the same gate as everything else — without it,
-  // name → column was injective and fields could not collide.
+  // DDL waiting for the database. `{column:}` makes name → column
+  // non-injective, so fields must claim through the same gate.
   //
   // Each claimant enters in BOTH directions, so the gate refuses a
   // column with two owners AND a property that reads two columns —
@@ -1172,7 +1164,7 @@ function finishModelBody(entries, ctx) {
   // NATURAL key — but only alongside an explicit @primary naming it
   // (standalone, or inline on the field line).
   // A bare `id! integer` is someone saying "I have an id", not "turn
-  // off the sequence", so it stays the collision it always was. Judged
+  // off the sequence", so it stays a collision. Judged
   // BEFORE any column is claimed, so the pk gets the message about the
   // pk instead of the generic two-owners one.
   const pkFieldEntry = entries.find((e) => e.tag === 'field' && e.name === pkName) ?? null;
