@@ -11603,13 +11603,6 @@ function atParamName(p) {
   const x = isNode(p) && p[0] === "typed-var" && p.length === 4 ? p[2] : p;
   return thisField(x);
 }
-function atParamField(p) {
-  const x = isNode(p) && p[0] === "default" && p.length === 4 ? p[2] : p;
-  const name = atParamName(x);
-  if (name === null)
-    return null;
-  return { name, typed: isNode(x) && x[0] === "typed-var" && x.length === 4 ? x : null };
-}
 var isModuleImportNode = (x) => isNode(x) && x[0] === "import";
 function branchStmts(b) {
   return (isBlock(b) ? b.slice(2) : [b[0]]).filter((s) => !isErasedStmt(s));
@@ -11635,6 +11628,35 @@ function ifIsSimple(node) {
       return simple(rest);
     cur = rest;
   }
+}
+function templateClasses(sexpr) {
+  const classes = [];
+  let id;
+  let current = sexpr;
+  for (;isNode(current) && current[0] === "." && current.length === 4; current = current[2]) {
+    const segment = wordOf(current[3]);
+    if (segment === undefined)
+      return { tag: null, classes, id };
+    classes.unshift(segment);
+  }
+  const root = wordOf(current);
+  if (root === undefined)
+    return { tag: null, classes, id };
+  let [tag, tagId] = root.split("#");
+  if (tagId)
+    id = tagId;
+  for (let i = 0;i < classes.length; i++) {
+    const hash = classes[i].indexOf("#");
+    if (hash >= 0) {
+      id = classes[i].slice(hash + 1);
+      classes[i] = classes[i].slice(0, hash);
+    }
+  }
+  return { tag: tag || "div", classes: classes.filter((c) => c !== ""), id };
+}
+function isTagHead(head) {
+  const w = wordOf(head);
+  return w !== undefined ? isHtmlTag2(w) : isNode(head) && head[0] === "." && isHtmlTag2(templateClasses(head).tag ?? "");
 }
 
 // src/emit/names.js
@@ -11982,6 +12004,7 @@ class Analysis {
     this.preempted = 0;
     this.pointErrs = [];
     this.siteTrees = new Map;
+    this.schemaBound = new Map;
     this.renderPos = new Map;
     this.caseBlocks = new Map;
     this.loopSource = null;
@@ -12890,7 +12913,7 @@ class Analysis {
     const hv = x[0];
     const rn = m & RN;
     const c = childMode(m, hv);
-    if (rn === RN_RENDER && hv === "." && this.tagOf(x)) {
+    if (rn === RN_RENDER && hv === "." && isTagHead(x)) {
       this.visit(x[2], c & ~RN, cs, rs);
       this.visit(x[3], c & ~RN | NOIT, cs, rs);
       return;
@@ -13638,7 +13661,7 @@ class Analysis {
   visitCall(x, m, cs, rs) {
     const c = childMode(m, "call");
     const a = x[1];
-    if ((m & RN) !== RN_RENDER || a.opt === true || a.await === true || !this.tagOf(x[2])) {
+    if ((m & RN) !== RN_RENDER || a.opt === true || a.await === true || !isTagHead(x[2])) {
       for (let i = 2;i < x.length; i++)
         this.visit(x[i], c, cs, rs);
       return;
@@ -13650,25 +13673,6 @@ class Analysis {
       else
         this.visit(x[i], c, cs, rs);
     }
-  }
-  tagOf(head) {
-    const w = wordOf(head);
-    if (w !== undefined)
-      return isTagWord(w);
-    if (isNode(head) && head[0] === "." && head.length === 4) {
-      let cur = head;
-      while (isNode(cur) && cur[0] === "." && cur.length === 4) {
-        if (wordOf(cur[3]) === undefined)
-          return false;
-        cur = cur[2];
-      }
-      const t = wordOf(cur);
-      if (t === undefined)
-        return false;
-      const [tag] = t.split("#");
-      return isTagWord(tag || "div");
-    }
-    return false;
   }
   visitDoIife(x, m, cs, rs) {
     const fn = x[2];
@@ -13754,7 +13758,7 @@ class Analysis {
       return;
     if (name !== undefined && isComponentName(name))
       return this.renderTagArgs(args, sink);
-    if (componentPathOf(callee))
+    if (componentPathText(callee) !== null)
       return this.renderTagArgs(args, sink);
     if (name !== undefined) {
       if (isHtmlTag2(name) && !sink.bound.has(name))
@@ -13764,12 +13768,12 @@ class Analysis {
     const tagExpr = clsxTagExpr(callee);
     if (tagExpr !== null) {
       const t = wordOf(tagExpr);
-      const tag = t !== undefined ? t.split("#")[0] || "div" : templateTag(tagExpr).tag;
+      const tag = t !== undefined ? t.split("#")[0] || "div" : templateClasses(tagExpr).tag;
       if (tag !== null && isHtmlTag2(tag))
         this.renderTagArgs(args, sink);
       return;
     }
-    const { tag, classes } = templateTag(callee);
+    const { tag, classes } = templateClasses(callee);
     if (tag !== null && isHtmlTag2(tag) && !sink.bound.has(tag)) {
       if (classes.length > 0 && classes[classes.length - 1] === "__clsx")
         return;
@@ -13859,6 +13863,7 @@ class Analysis {
     }
     if (this.itFence !== null && this.itFence.hit !== null)
       this.itFences.push(this.itFence);
+    this.schemaBound.set(stmts[0], new Set([...names, ...this.tree.names]));
     this.endTree();
   }
   auth(scope, name, kind, node) {
@@ -15435,11 +15440,13 @@ class Analysis {
       bindingNames: [...aliasUsed],
       runtimes,
       bound,
+      moduleBound: this.moduleBound(),
       programHoist: hoistNames.map((n) => [n, this.idOf(hoist.get(n))]),
       typeOnlyImports: this.typeOnlyImports(),
       appAccessors: this.appAccessors(),
       scopes,
       hoists: this.hscopes.map((s) => this.hoistFacts(s)),
+      schemaBound: this.schemaBound,
       fieldPlans: this.fieldScopes.filter((f) => f.plans.length !== 0).map((f) => ({ value: f.value, plans: f.plans })),
       predicateBits: predicateReader(this.preds, this.predsFar)
     });
@@ -15464,8 +15471,7 @@ class Analysis {
       plans: s.plans,
       facts: scanned ? s.captures : null,
       classBindings: scanned ? s.classBindings : EMPTY_ARRAY,
-      pinnable: scanned ? s.pinnable : EMPTY_ARRAY,
-      itAssigned: s.itAssigned
+      pinnable: scanned ? s.pinnable : EMPTY_ARRAY
     });
     if (s.slots !== undefined) {
       for (const slot of s.slots)
@@ -15591,7 +15597,7 @@ class Analysis {
   }
 }
 class HoistFacts {
-  constructor({ owner, list, first = null, key = null, raw = list, entries, matchWrite = false, declareInPlace, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY, itAssigned = false }) {
+  constructor({ owner, list, first = null, key = null, raw = list, entries, matchWrite = false, declareInPlace, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
     this.owner = owner;
     this.list = list;
     this.first = first;
@@ -15607,7 +15613,6 @@ class HoistFacts {
     this.facts = facts;
     this.classBindings = classBindings;
     this.pinnable = pinnable;
-    this.itAssigned = itAssigned;
     this.slots = null;
   }
   get captures() {
@@ -15868,36 +15873,6 @@ function declaredNames(stmts) {
   }
   return names;
 }
-function templateTag(x) {
-  const classes = [];
-  let cur = x;
-  while (isNode(cur) && cur[0] === "." && cur.length === 4) {
-    const w = wordOf(cur[3]);
-    if (w === undefined)
-      return { tag: null, classes };
-    classes.unshift(w);
-    cur = cur[2];
-  }
-  const t = wordOf(cur);
-  if (t === undefined)
-    return { tag: null, classes };
-  const [tag] = t.split("#");
-  return { tag: tag || "div", classes: classes.map((c) => c.includes("#") ? c.slice(0, c.indexOf("#")) : c).filter((c) => c !== "") };
-}
-function componentPathOf(x) {
-  if (!isNode(x) || x[0] !== "." || x.length !== 4)
-    return false;
-  if (!isComponentName(wordOf(x[3])))
-    return false;
-  let cur = x;
-  while (isNode(cur) && cur[0] === "." && cur.length === 4) {
-    if (wordOf(cur[3]) === undefined)
-      return false;
-    cur = cur[2];
-  }
-  const root = wordOf(cur);
-  return typeof root === "string" && root !== "this" && isIdentifierName(root);
-}
 
 // src/emit/core.js
 var LABELED_MEMBER_KINDS = new Set(["state", "computed", "readonly", "gate", "accept"]);
@@ -15951,6 +15926,7 @@ class Emitter {
     this.hoists = new Map;
     this.programHoist = null;
     this.fieldPlans = new Map;
+    this.schemaBound = null;
     this.frames = new Map;
     this.predicates = null;
     this.declaringName = false;
@@ -16006,7 +15982,6 @@ class Emitter {
     this.thisBoundaries = [];
     this._componentName = null;
     this.moduleBound = new Set;
-    this.implicitItScopes = new WeakSet;
     this.parentSource = null;
     this.renderSelf = null;
     this.projectionHost = null;
@@ -16047,34 +16022,6 @@ class Emitter {
       return false;
     const id = stores.idOf(x);
     return id === null || stores.node(id)?.semanticKind === x[0];
-  }
-  rejectCallTarget(p) {
-    if (CALL_KINDS.has(semanticKindIn(this.stores, p))) {
-      throw this.positionedError(p, "emitter: a call cannot be a destructuring target — a pattern element writes a name or a member, and a call's result is neither");
-    }
-  }
-  rejectNonTarget(p, at) {
-    const reject = (what, why = "a pattern element writes a name or a member, and this is neither") => {
-      throw this.positionedError(p, `emitter: ${what} cannot be a destructuring target — ${why}`, at);
-    };
-    const word = wordOf(p);
-    if (word !== undefined) {
-      if (!isIdentifierName(word))
-        reject(`the literal \`${word}\``);
-      return;
-    }
-    if (!isNode(p) || PATTERN_HEADS.has(p[0]))
-      return;
-    if (!SPINE_HEADS.has(p[0]))
-      reject(`a '${p[0]}' expression`);
-    for (let link = p;isNode(link) && SPINE_HEADS.has(link[0]); link = link[2]) {
-      if (link[0] === "?." || link[0] === "optindex")
-        reject("an optional chain", "JavaScript has no write through '?.'");
-    }
-    const key = p[3];
-    if (p[0] === "[]" && (isRange(key) || wordOf(key)?.[0] === "/")) {
-      reject("a range or regex index", "its read lowers to a call, and a call's result is not assignable");
-    }
   }
   isObject(x) {
     return isObjectShape(x);
@@ -16451,7 +16398,6 @@ class Emitter {
       const names = new Set([...entries.map(([n]) => n), ...imported]);
       for (const n of this.pushReactiveFrame(all, names))
         names.add(n);
-      this.moduleBound = Emitter.moduleBoundNames(rest);
       this.moduleClassNames = Emitter.classDeclNames(rest);
       this.rejectDuplicateDefault(rest);
       this.scopes.push(names);
@@ -16567,7 +16513,6 @@ export const __hmrComponents = { ${[...this.moduleComponentNames.keys()].join(",
     const sub = new Emitter(this.stores, new MappingBuilder(this.stores, null, { record: false }));
     sub.scopes = [...this.scopes];
     sub.rframes = [...this.rframes];
-    sub.implicitItScopes = this.implicitItScopes;
     sub.parentSource = this.b.source ?? this.parentSource;
     sub.temps = this.temps;
     sub.runtimeAliases = this.runtimeAliases;
@@ -16576,6 +16521,7 @@ export const __hmrComponents = { ${[...this.moduleComponentNames.keys()].join(",
     sub.fieldPlans = this.fieldPlans;
     sub.frames = this.frames;
     sub.predicates = this.predicates;
+    sub.schemaBound = this.schemaBound;
     sub.declaresInPlace = this.declaresInPlace;
     sub.inlineOwners = this.inlineOwners;
     sub.splitDeclares = this.splitDeclares;
@@ -17202,14 +17148,7 @@ const ${this.replSlot()} = ${name}${unwrap ? ".value" : ""};`);
     return this.lexicallyBound(word);
   }
   lexicallyBound(name) {
-    for (let i = this.rframes.length - 1;i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name) || f.bound.has(name))
-        return true;
-      if (f.members !== undefined && f.members.has(name))
-        return true;
-    }
-    return this.inScope(name) || this.moduleBound.has(name);
+    return this.binderOf(name) !== null || this.inScope(name) || this.moduleBound.has(name);
   }
   singleReadIterable(x, extra = null) {
     if (this.repeatSafeValue(x, extra))
@@ -17418,33 +17357,34 @@ class ReactiveMethods {
     this.rframes.pop();
   }
   resolveBareRead(name) {
-    for (let i = this.rframes.length - 1;i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name))
-        return "reactive";
-      if (f.bound.has(name))
-        return null;
-      if (f.members !== undefined && f.members.has(name)) {
-        return f.memberReactive.has(name) ? "member-reactive" : "member";
-      }
-    }
+    const f = this.binderOf(name);
+    if (f === null)
+      return null;
+    if (f.reactive.has(name))
+      return "reactive";
+    if (f.bound.has(name))
+      return null;
+    return f.memberReactive.has(name) ? "member-reactive" : "member";
+  }
+  binderOf(name) {
+    for (let i = this.rframes.length - 1;i >= 0; i--)
+      if (binds(this.rframes[i], name))
+        return this.rframes[i];
     return null;
   }
   kindOfName(name) {
-    for (let i = this.rframes.length - 1;i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive?.has(name))
-        return f.computed?.has(name) ? "computed" : "state";
-      if (f.readonly?.has(name))
-        return "readonly";
-      if (f.handles?.has(name))
-        return "effect";
-      if (f.bound?.has(name))
-        return null;
-      if (f.members !== undefined && f.members.has(name))
-        return f.memberKinds?.get(name) ?? null;
-    }
-    return null;
+    const f = this.binderOf(name);
+    if (f === null)
+      return null;
+    if (f.reactive.has(name))
+      return f.computed?.has(name) ? "computed" : "state";
+    if (f.readonly?.has(name))
+      return "readonly";
+    if (f.handles?.has(name))
+      return "effect";
+    if (f.bound.has(name))
+      return null;
+    return f.memberKinds?.get(name) ?? null;
   }
   isReactiveName(name) {
     return this.resolveBareRead(name) === "reactive";
@@ -17462,10 +17402,7 @@ class ReactiveMethods {
     }
   }
   bindsName(name) {
-    for (let i = this.rframes.length - 1;i >= 0; i--)
-      if (binds(this.rframes[i], name))
-        return true;
-    return false;
+    return this.binderOf(name) !== null;
   }
   frameOwning(name, own) {
     for (let i = this.rframes.length - 1;i >= 0; i--) {
@@ -17502,56 +17439,19 @@ class ReactiveMethods {
     return this.frameOwning(name, "importSpecs")?.importSpecs.get(name) ?? null;
   }
   isComputedName(name) {
-    for (let i = this.rframes.length - 1;i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name))
-        return f.computed !== undefined && f.computed.has(name);
-      if (f.bound.has(name))
-        return false;
-      if (f.members !== undefined && f.members.has(name))
-        return false;
-    }
-    return false;
+    const f = this.binderOf(name);
+    return f !== null && f.reactive.has(name) && f.computed !== undefined && f.computed.has(name);
   }
   isAmbientReadonly(name) {
-    for (let i = this.rframes.length - 1;i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name))
-        return false;
-      if (f.ambientReadonly !== undefined && f.ambientReadonly.has(name))
-        return true;
-      if (f.readonly !== undefined && f.readonly.has(name))
-        return true;
-      if (f.bound.has(name))
-        return false;
-      if (f.members !== undefined && f.members.has(name))
-        return false;
-    }
-    return false;
+    const f = this.binderOf(name);
+    return f !== null && !f.reactive.has(name) && (f.ambientReadonly?.has(name) || f.readonly?.has(name)) === true;
   }
   isSeededName(name) {
-    for (let i = this.rframes.length - 1;i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.ambientReadonly !== undefined && (f.reactive.has(name) || f.bound.has(name)))
-        return true;
-      if (f.reactive.has(name) || f.bound.has(name))
-        return false;
-      if (f.readonly !== undefined && f.readonly.has(name))
-        return false;
-      if (f.members !== undefined && f.members.has(name))
-        return false;
-    }
-    return false;
+    return this.binderOf(name)?.ambientReadonly !== undefined;
   }
   memberKindOf(name) {
-    for (let i = this.rframes.length - 1;i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name) || f.bound.has(name))
-        return null;
-      if (f.members !== undefined && f.members.has(name))
-        return f.members.get(name);
-    }
-    return null;
+    const f = this.binderOf(name);
+    return f === null || f.reactive.has(name) || f.bound.has(name) ? null : f.members.get(name);
   }
   thisMemberKindOf(name) {
     if (this.thisRebound())
@@ -17612,7 +17512,6 @@ class ReactiveMethods {
     }
     if (!isNode(p) || isNone(p))
       return out;
-    this.rejectCallTarget(p);
     const h = p[0];
     const field = thisField(p);
     if (field !== null)
@@ -17804,7 +17703,6 @@ class ReactiveMethods {
     for (const n of this.pushReactiveFrame(stmts, names))
       names.add(n);
     this.scopes.push(names);
-    this.rejectUnboundIt([], block, { root: owner });
     this.funcBlock(owner, block, stmts, ind, entries, false, effectTail);
     this.scopes.pop();
     this.rframes.pop();
@@ -17814,7 +17712,6 @@ class ReactiveMethods {
       this.blockFunctionBody(node, value, ind, false);
       return;
     }
-    this.rejectUnboundIt([], value, { root: node });
     this.operandExpr(value, true);
   }
   readonlyDecl(node, ind) {
@@ -17933,7 +17830,6 @@ class ReactiveMethods {
     const { entries, names } = this.scopedHoist([body], []);
     this.scopes.push(names);
     this.rframes.push({ reactive: new Set, bound: names });
-    this.rejectUnboundIt([], block ?? body, { root: node });
     this.b.emit("{ ");
     if (entries.length) {
       this.hoistLine(entries);
@@ -18004,40 +17900,28 @@ class ReactiveMethods {
 
 // src/emit/scope.js
 class ScopeMethods {
-  patternNames(p, out = [], binding = false, at = null) {
+  patternNames(p, out = []) {
     const word = wordOf(p);
     if (word !== undefined) {
-      if (PATTERN_LITERALS.has(word)) {
-        throw this.positionedError(at, `emitter: \`${word}\` cannot be a destructuring target — a value word lowers to its literal before scope exists, so the binding would be unreachable`);
-      }
-      if (at !== null)
-        this.rejectNonTarget(p, at);
       out.push(word);
       return out;
     }
     if (!isNode(p) || isNone(p))
       return out;
-    this.rejectCallTarget(p);
-    if (at !== null)
-      this.rejectNonTarget(p, at);
     const [h, a] = p;
     if (h === "array")
       for (let i = 2;i < p.length; i++)
-        this.patternNames(p[i], out, binding, p);
+        this.patternNames(p[i], out);
     else if (h === "object") {
       for (let i = 2;i < p.length; i++) {
         const pair = p[i];
         if (pair[0] === ":" && pair[1].void !== true)
-          this.patternNames(pair[1].shorthand === true ? pair[2] : pair[3], out, binding, p);
+          this.patternNames(pair[1].shorthand === true ? pair[2] : pair[3], out);
         else if (pair[0] === "=" && pair[1].void !== true || pair[0] === "...")
-          this.patternNames(pair[2], out, binding, p);
+          this.patternNames(pair[2], out);
       }
-    } else if (h === "rest") {
-      if (!binding)
-        throw this.positionedError(p, "emitter: Cannot use 'rest' expression as a destructuring target (destructuring rest is spelled '...name')");
-      this.patternNames(p[2], out, binding, p);
-    } else if (h === "..." || h === "default" || h === "=" && a.void !== true || h === "cast" || h === "satisfies" || h === "typed-var")
-      this.patternNames(p[2], out, binding, p);
+    } else if (h === "rest" || h === "..." || h === "default" || h === "=" && a.void !== true || h === "cast" || h === "satisfies" || h === "typed-var")
+      this.patternNames(p[2], out);
     return out;
   }
   static isPattern(x) {
@@ -18100,6 +17984,8 @@ class ScopeMethods {
   }
   useAnalysis(facts) {
     this.predicates = facts.predicateBits;
+    this.schemaBound = facts.schemaBound;
+    this.moduleBound = facts.moduleBound;
     for (const h of facts.hoists) {
       if (h.list === null)
         this.programHoist = h;
@@ -18132,7 +18018,7 @@ class ScopeMethods {
         names.add(n);
     entries = this.applyDeclareInPlace(entries, facts, node);
     this.attachSchemaConsts(entries, this.tsSchemaScopeOf(stmts)?.stories ?? null);
-    return { entries, names, itAssigned: facts?.itAssigned ?? false };
+    return { entries, names };
   }
   hoistOf(stmts) {
     for (const s of stmts) {
@@ -18397,19 +18283,6 @@ class ScopeMethods {
 
 // src/emit/modules.js
 class ModuleMethods {
-  static moduleBoundNames(stmts) {
-    const names = new Set;
-    for (const n of stmts) {
-      const spec = isNode(n) && n[0] === "export" ? n[2] : n;
-      if (!isNode(spec))
-        continue;
-      const binds = ASSIGNS.has(spec[0]) && spec.length === 4 || spec[0] === "class" || spec[0] === "def";
-      const name = binds ? wordOf(spec[2]) : undefined;
-      if (name !== undefined)
-        names.add(name);
-    }
-    return names;
-  }
   static importAttributes(node) {
     return isNone(node[4]) ? null : node[4];
   }
@@ -18717,217 +18590,6 @@ class ModuleMethods {
   }
 }
 
-// src/emit/walks.js
-var referencesNames = (sexpr, names, stores) => {
-  if (names.size === 0)
-    return false;
-  const paramBindings = (params) => {
-    const out = new Set;
-    const bind = (p) => {
-      const w = wordOf(p);
-      if (w !== undefined) {
-        out.add(w);
-        return;
-      }
-      if (!isNode(p))
-        return;
-      const h = p[0];
-      if (h === "object" || h === "array")
-        p.slice(2).forEach(bind);
-      else if (h === ":" && p.length === 4)
-        bind(p[3]);
-      else if ((h === "=" || h === "default" || h === "typed-var") && p.length === 4)
-        bind(p[2]);
-      else if ((h === "rest" || h === "...") && p.length === 3)
-        bind(p[2]);
-    };
-    if (isList(params))
-      params.forEach(bind);
-    return out;
-  };
-  const walkBody = (params, body) => {
-    const shadowed = paramBindings(params);
-    const live = [...names].filter((n) => !shadowed.has(n));
-    if (live.length === names.size)
-      return walk(body);
-    return referencesNames(body, new Set(live), stores);
-  };
-  const isTagWord = (w) => typeof w === "string" && isHtmlTag2(w);
-  const tagOf = (head) => {
-    if (isTagWord(wordOf(head)))
-      return true;
-    if (isNode(head) && head[0] === ".")
-      return isTagWord(Emitter.collectTemplateClasses(head).tag);
-    return false;
-  };
-  const walkRender = (x) => {
-    const w = wordOf(x);
-    if (w !== undefined)
-      return !isTagWord(w) && names.has(w);
-    if (isBlock(x))
-      return x.slice(2).some(walkRender);
-    if (isPlainCall(x) && tagOf(x[2])) {
-      return x.slice(3).some((a) => isNode(a) && a[0] === "children" && a.length === 3 ? walkRender(a[2]) : walk(a));
-    }
-    if (isNode(x) && x[0] === "." && tagOf(x))
-      return false;
-    if (isIf(x))
-      return walk(x[2]) || walkRender(x[3]) || walkRender(x[4]);
-    if (isSourceLoop(x))
-      return x[2].some(walkPattern) || walk(x[3]) || walk(x[4]) || walk(x[5]) || walkRender(x[6]);
-    return walk(x);
-  };
-  const walkParams = (params) => isList(params) && params.some(walkPattern);
-  const walkPattern = (p) => {
-    if (!isNode(p) || wordOf(p) !== undefined)
-      return false;
-    const [h, a] = p;
-    if (h === "object" || h === "array")
-      return p.slice(2).some(walkPattern);
-    if (h === ":" && a.shorthand === true)
-      return false;
-    if (h === ":" && a.void !== true && p.length === 4)
-      return isStruct(p[2]) && walk(p[2]) || walkPattern(p[3]);
-    if ((h === "=" && a.void !== true || h === "default") && p.length === 4)
-      return walkPattern(p[2]) || walk(p[3]);
-    if ((h === "rest" || h === "...") && p.length === 3)
-      return walkPattern(p[2]);
-    if (h === "typed-var" && p.length === 4)
-      return walkPattern(p[2]);
-    return walk(p);
-  };
-  const walk = (x) => {
-    const w = wordOf(x);
-    if (w !== undefined)
-      return names.has(w);
-    if (isList(x))
-      return x.some(walk);
-    if (!isNode(x))
-      return false;
-    const h = x[0];
-    if (h === "schema")
-      return false;
-    if (h === "." || h === "?.")
-      return walk(x[2]);
-    if (h === ":" && x.length === 4)
-      return isStruct(x[2]) && walk(x[2]) || walk(x[3]);
-    if (h === "do-iife" && x.length === 3 && isFunc(x[2]))
-      return [...paramBindings(x[2][2])].some((n) => names.has(n)) || walk(x[2]);
-    if (isFunc(x))
-      return walkParams(x[2]) || walkBody(x[2], x[3]);
-    if (h === "def" && x.length === 5)
-      return walkParams(x[3]) || walkBody(x[3], x[4]);
-    if (h === "render" && x.length === 3 && semanticKindIn(stores, x) === "render")
-      return walkRender(x[2]);
-    if (ASSIGNS.has(h) && x.length === 4)
-      return isStruct(x[2]) && walkPattern(x[2]) || walk(x[3]);
-    if (isSourceLoop(x))
-      return x[2].some(walkPattern) || x.slice(3).some(walk);
-    if (h === "try") {
-      const handler = x[3];
-      return walk(x[2]) || !isNone(handler) && (walkPattern(handler[2]) || walk(handler[3])) || walk(x[4]);
-    }
-    if (h === "class")
-      return walk(x[3]) || walk(x[4]);
-    if (h === "pickitem" && x.length === 5)
-      return walk(x[4]);
-    if (h === "typed-var" && x.length === 4)
-      return isStruct(x[2]) && walk(x[2]);
-    if (Emitter.isPostfixTypeIn(stores, x))
-      return walk(x[2]);
-    if (h === "import" || h === "type-decl")
-      return false;
-    for (let i = 2;i < x.length; i++)
-      if (walk(x[i]))
-        return true;
-    return false;
-  };
-  return walk(sexpr);
-};
-var boundNames = (emitter, tree, atoms) => {
-  const isDecl = (x) => Emitter.isReactiveDeclIn(emitter.stores, x) || Emitter.isEffectDeclIn(emitter.stores, x) || Emitter.isReadonlyDeclIn(emitter.stores, x) || Emitter.isGateDeclIn(emitter.stores, x);
-  const names = new Set;
-  const addPattern = (pattern) => {
-    for (const name of emitter.patternNames(pattern, [], true))
-      names.add(name);
-  };
-  const addWord = (x) => {
-    const w = wordOf(x);
-    if (w !== undefined)
-      names.add(w);
-    return w !== undefined;
-  };
-  const addParams = (params) => {
-    for (const param of params) {
-      const promoted = atParamField(param);
-      if (promoted !== null)
-        names.add(promoted.name);
-      else
-        addPattern(param);
-      walk(param);
-    }
-  };
-  const walk = (x) => {
-    if (isList(x)) {
-      for (const el of x)
-        walk(el);
-      return;
-    }
-    if (!isStruct(x))
-      return;
-    const head = x[0];
-    if (emitter.isModuleImport(x)) {
-      for (const [name] of importBindings(x))
-        names.add(name);
-      return;
-    }
-    if (isFunc(x)) {
-      addParams(x[2]);
-      walk(x[3]);
-      return;
-    }
-    if (head === "def" && x.length === 5) {
-      addWord(x[2]);
-      addParams(x[3]);
-      walk(x[4]);
-      return;
-    }
-    if (head === "class") {
-      addWord(x[2]);
-      walk(x[3]);
-      const body = x[4];
-      for (const st of isBlock(body) ? body.slice(2) : [body]) {
-        if (isNode(st) && st[0] === "def" && st.length === 5) {
-          addParams(st[3]);
-          walk(st[4]);
-        } else {
-          walk(st);
-        }
-      }
-      return;
-    }
-    if (isDecl(x)) {
-      if (!addWord(x[2]) && isStruct(x[2]))
-        addPattern(x[2]);
-      walk(x[3]);
-      return;
-    }
-    if (ASSIGNS.has(head) && x.length === 4 && !addWord(x[2]) && Emitter.isPattern(x[2]))
-      addPattern(x[2]);
-    if (isSourceLoop(x))
-      for (const pattern of x[2])
-        addPattern(pattern);
-    if (head === "try" && !isNone(x[3]) && !isNone(x[3][2]))
-      addPattern(x[3][2]);
-    for (let i = 2;i < x.length; i++)
-      walk(x[i]);
-  };
-  walk(tree);
-  for (const atom of atoms)
-    addPattern(atom);
-  return names;
-};
-
 // src/emit/schema.js
 function schemaWordIndex(descriptor) {
   const index = new Map;
@@ -19142,7 +18804,7 @@ class SchemaMethods {
     const names = params.map((p) => p.name);
     if (stmts.length === 0)
       return { code: "(function() {})", thisAt: "(function(".length, annots: [], bound: new Set(names) };
-    const bound = boundNames(this, mkNode("program", ...stmts), names);
+    const bound = this.schemaBound.get(stmts[0]);
     const bodyNode = stmts.length === 1 ? stmts[0] : mkNode("block", ...stmts);
     const isAsync = this.containsAwait(bodyNode);
     const isGen = this.containsYield(bodyNode);
@@ -19151,7 +18813,6 @@ class SchemaMethods {
     for (const n of sub.pushReactiveFrame(stmts, scoped))
       scoped.add(n);
     sub.scopes.push(scoped);
-    sub.rejectUnboundIt(names, bodyNode, { fallback: span });
     let bodyText;
     if (stmts.length === 1) {
       const stmt = stmts[0];
@@ -19393,7 +19054,6 @@ class ControlMethods {
       for (const n of this.pushReactiveFrame(stmts, names, node))
         names.add(n);
       this.scopes.push(names);
-      this.rejectUnboundIt(params, body);
       this.funcBlock(node, body, stmts, ind, entries, isVoid);
       this.scopes.pop();
       this.rframes.pop();
@@ -19682,6 +19342,127 @@ ${pad}    ${into}.push(undefined);
     }, false);
   }
 }
+
+// src/emit/walks.js
+var referencesNames = (sexpr, names, stores) => {
+  if (names.size === 0)
+    return false;
+  const paramBindings = (params) => {
+    const out = new Set;
+    const bind = (p) => {
+      const w = wordOf(p);
+      if (w !== undefined) {
+        out.add(w);
+        return;
+      }
+      if (!isNode(p))
+        return;
+      const h = p[0];
+      if (h === "object" || h === "array")
+        p.slice(2).forEach(bind);
+      else if (h === ":" && p.length === 4)
+        bind(p[3]);
+      else if ((h === "=" || h === "default" || h === "typed-var") && p.length === 4)
+        bind(p[2]);
+      else if ((h === "rest" || h === "...") && p.length === 3)
+        bind(p[2]);
+    };
+    if (isList(params))
+      params.forEach(bind);
+    return out;
+  };
+  const walkBody = (params, body) => {
+    const shadowed = paramBindings(params);
+    const live = [...names].filter((n) => !shadowed.has(n));
+    if (live.length === names.size)
+      return walk(body);
+    return referencesNames(body, new Set(live), stores);
+  };
+  const isTagWord = (w) => typeof w === "string" && isHtmlTag2(w);
+  const walkRender = (x) => {
+    const w = wordOf(x);
+    if (w !== undefined)
+      return !isTagWord(w) && names.has(w);
+    if (isBlock(x))
+      return x.slice(2).some(walkRender);
+    if (isPlainCall(x) && isTagHead(x[2])) {
+      return x.slice(3).some((a) => isNode(a) && a[0] === "children" && a.length === 3 ? walkRender(a[2]) : walk(a));
+    }
+    if (isNode(x) && x[0] === "." && isTagHead(x))
+      return false;
+    if (isIf(x))
+      return walk(x[2]) || walkRender(x[3]) || walkRender(x[4]);
+    if (isSourceLoop(x))
+      return x[2].some(walkPattern) || walk(x[3]) || walk(x[4]) || walk(x[5]) || walkRender(x[6]);
+    return walk(x);
+  };
+  const walkParams = (params) => isList(params) && params.some(walkPattern);
+  const walkPattern = (p) => {
+    if (!isNode(p) || wordOf(p) !== undefined)
+      return false;
+    const [h, a] = p;
+    if (h === "object" || h === "array")
+      return p.slice(2).some(walkPattern);
+    if (h === ":" && a.shorthand === true)
+      return false;
+    if (h === ":" && a.void !== true && p.length === 4)
+      return isStruct(p[2]) && walk(p[2]) || walkPattern(p[3]);
+    if ((h === "=" && a.void !== true || h === "default") && p.length === 4)
+      return walkPattern(p[2]) || walk(p[3]);
+    if ((h === "rest" || h === "...") && p.length === 3)
+      return walkPattern(p[2]);
+    if (h === "typed-var" && p.length === 4)
+      return walkPattern(p[2]);
+    return walk(p);
+  };
+  const walk = (x) => {
+    const w = wordOf(x);
+    if (w !== undefined)
+      return names.has(w);
+    if (isList(x))
+      return x.some(walk);
+    if (!isNode(x))
+      return false;
+    const h = x[0];
+    if (h === "schema")
+      return false;
+    if (h === "." || h === "?.")
+      return walk(x[2]);
+    if (h === ":" && x.length === 4)
+      return isStruct(x[2]) && walk(x[2]) || walk(x[3]);
+    if (h === "do-iife" && x.length === 3 && isFunc(x[2]))
+      return [...paramBindings(x[2][2])].some((n) => names.has(n)) || walk(x[2]);
+    if (isFunc(x))
+      return walkParams(x[2]) || walkBody(x[2], x[3]);
+    if (h === "def" && x.length === 5)
+      return walkParams(x[3]) || walkBody(x[3], x[4]);
+    if (h === "render" && x.length === 3 && semanticKindIn(stores, x) === "render")
+      return walkRender(x[2]);
+    if (ASSIGNS.has(h) && x.length === 4)
+      return isStruct(x[2]) && walkPattern(x[2]) || walk(x[3]);
+    if (isSourceLoop(x))
+      return x[2].some(walkPattern) || x.slice(3).some(walk);
+    if (h === "try") {
+      const handler = x[3];
+      return walk(x[2]) || !isNone(handler) && (walkPattern(handler[2]) || walk(handler[3])) || walk(x[4]);
+    }
+    if (h === "class")
+      return walk(x[3]) || walk(x[4]);
+    if (h === "pickitem" && x.length === 5)
+      return walk(x[4]);
+    if (h === "typed-var" && x.length === 4)
+      return isStruct(x[2]) && walk(x[2]);
+    if (Emitter.isPostfixTypeIn(stores, x))
+      return walk(x[2]);
+    if (h === "import" || h === "type-decl")
+      return false;
+    for (let i = 2;i < x.length; i++)
+      if (walk(x[i]))
+        return true;
+    return false;
+  };
+  return walk(sexpr);
+};
 
 // src/emit/loops.js
 class LoopMethods {
@@ -22070,8 +21851,7 @@ class RenderMethods {
       transitionSlot: null,
       suppressedPairs: new Set,
       slotSeen: false,
-      scopeDepth: this.scopes.length,
-      factoryOf: new Map
+      scopeDepth: this.scopes.length
     };
     const body = renderNode[2];
     const stmts = this.isBlock(body) ? body.slice(2) : [body];
@@ -22084,7 +21864,6 @@ class RenderMethods {
       this.rframes.pop();
     }
     this.closeRenderScope(classRecord);
-    this.rejectRenderIt(renderNode);
     this.b.emit(pad);
     if (this.ts)
       this.b.tsOnly(() => this.b.emit("private "));
@@ -22116,9 +21895,6 @@ class RenderMethods {
     for (const rec of this.rstate.records)
       this.emitFactory(rec, ind, renderNode);
     this.rstate = prev;
-  }
-  rejectRenderIt(renderNode) {
-    this.rejectUnboundIt([], renderNode[2], { root: renderNode, factories: this.rstate.factoryOf });
   }
   walkRenderRoot(stmts, record) {
     if (stmts.length === 0 || stmts.length === 1 && wordOf(stmts[0]) === "null") {
@@ -22388,8 +22164,6 @@ class RenderMethods {
     return this.positionedError(spread, component !== null ? "emitter: a spread has no reading on a child component — pass each prop as a named pair; to forward the " + `caller's undeclared props onto '${component}', declare the wrapper \`component extends ${component}\` and ` + "construct it in the render" : "emitter: a spread has no render reading — an element takes named attribute pairs, and `= expr` renders ONE value", this.rstate.node);
   }
   renderNode(sexpr, probe = false) {
-    if (isStruct(sexpr) && !probe)
-      this.rstate.factoryOf.set(sexpr, this.rstate.sink);
     if (this.isRenderBinding(sexpr))
       return probe || this.renderBinding(sexpr);
     if (isSpread(sexpr))
@@ -22477,7 +22251,7 @@ class RenderMethods {
     if (memberHead !== null)
       return probe || this.renderChildComponent(sexpr, { text: memberHead, node: callee }, args);
     if (headStr === ".") {
-      const { tag, classes, id } = Emitter.collectTemplateClasses(sexpr);
+      const { tag, classes, id } = templateClasses(sexpr);
       if (tag !== null && isHtmlTag2(tag) && this.renderVarKind(tag) === null) {
         this.rejectBoundTagRoot(sexpr, tag);
         return probe || this.renderTag(sexpr, tag, classes, [], id);
@@ -22496,7 +22270,7 @@ class RenderMethods {
         const tagWord = wordOf(tagExpr);
         const classExprs = callee.slice(3);
         if (tagWord === undefined) {
-          const { tag, classes, id } = Emitter.collectTemplateClasses(tagExpr);
+          const { tag, classes, id } = templateClasses(tagExpr);
           if (tag !== null && isHtmlTag2(tag)) {
             return probe || this.renderDynamicTag(sexpr, tag, classExprs, args, classes, id);
           }
@@ -22505,7 +22279,7 @@ class RenderMethods {
           return probe || this.renderDynamicTag(sexpr, tagName || "div", classExprs, args, [], id);
         }
       }
-      const { tag, classes, id } = Emitter.collectTemplateClasses(callee);
+      const { tag, classes, id } = templateClasses(callee);
       if (tag !== null && isHtmlTag2(tag) && this.renderVarKind(tag) === null) {
         if (classes.length > 0)
           this.rejectBoundTagRoot(sexpr, tag);
@@ -25075,31 +24849,6 @@ class RenderDynamicMethods {
       throw this.positionedError(pair, "emitter: '__bind_…__:' is the compiler's two-way-binding channel — spell the binding `name <=> container` " + "(`__`-prefixed names are the compiler/runtime namespace)", this.rstate.node);
     }
   }
-  static collectTemplateClasses(sexpr) {
-    const classes = [];
-    let id;
-    let current = sexpr;
-    for (;isNode(current) && current[0] === "." && current.length === 4; current = current[2]) {
-      const segment = wordOf(current[3]);
-      if (segment === undefined)
-        return { tag: null, classes, id };
-      classes.unshift(segment);
-    }
-    const root = wordOf(current);
-    if (root === undefined)
-      return { tag: null, classes, id };
-    let [tag, tagId] = root.split("#");
-    if (tagId)
-      id = tagId;
-    for (let i = 0;i < classes.length; i++) {
-      const hash = classes[i].indexOf("#");
-      if (hash >= 0) {
-        id = classes[i].slice(hash + 1);
-        classes[i] = classes[i].slice(0, hash);
-      }
-    }
-    return { tag: tag || "div", classes: classes.filter((c) => c !== ""), id };
-  }
   static templateHeadTag(x) {
     if (!isStruct(x) || !isNode(x))
       return null;
@@ -25115,13 +24864,13 @@ class RenderDynamicMethods {
         const tagWord = wordOf(tagExpr);
         if (tagWord !== undefined)
           return tagWord.split("#")[0] || "div";
-        return Emitter.collectTemplateClasses(tagExpr).tag;
+        return templateClasses(tagExpr).tag;
       }
-      return Emitter.collectTemplateClasses(callee).tag;
+      return templateClasses(callee).tag;
     }
     const head = x[0];
     if (head === ".")
-      return Emitter.collectTemplateClasses(x).tag;
+      return templateClasses(x).tag;
     return head.length > 0 ? head.split("#")[0] || "div" : null;
   }
 }
@@ -26749,7 +26498,6 @@ class ClassMethods {
     for (const n of this.pushReactiveFrame(stmts, names, funcNode))
       names.add(n);
     this.scopes.push(names);
-    this.rejectUnboundIt(funcNode[2], block);
     const outerMethod = this.methodName;
     this.methodName = methodName;
     this.withVoidBody(voidBody, voidReason, () => this.mark(block, "$self", () => {
@@ -26863,43 +26611,6 @@ class FunctionMethods {
       }))
     };
   }
-  static memberInPattern(p) {
-    if (!isNode(p))
-      return null;
-    const h = p[0];
-    if (SPINE_HEADS.has(h))
-      return p;
-    if (h === "rest" || h === "..." || h === "default" || h === "=" && p[1].void !== true || h === "typed-var" || h === "cast" || h === "satisfies") {
-      return Emitter.memberInPattern(p[2]);
-    }
-    if (h === "array") {
-      for (let i = 2;i < p.length; i++) {
-        const hit = Emitter.memberInPattern(p[i]);
-        if (hit !== null)
-          return hit;
-      }
-      return null;
-    }
-    if (h === "object") {
-      for (let i = 2;i < p.length; i++) {
-        const pair = p[i];
-        if (!isNode(pair))
-          continue;
-        const slot = pair[0] === ":" && pair[1].void !== true ? pair[3] : pair[0] === "=" || pair[0] === "..." ? pair[2] : null;
-        const hit = Emitter.memberInPattern(slot);
-        if (hit !== null)
-          return hit;
-      }
-    }
-    return null;
-  }
-  rejectMemberTarget(p, message) {
-    const hit = Emitter.memberInPattern(p);
-    if (hit === null)
-      return;
-    const promoted = hit[0] === "." && hit.length === 4 && wordOf(hit[2]) === "this";
-    throw this.positionedError(hit, promoted && message === MEMBER_IN_PARAMETER ? PROMOTED_IN_PATTERN(wordOf(hit[3])) : message, p);
-  }
   emitParams(params, injectedTypes = null, jsArity = true) {
     const list = this.expansionSplit(params).list;
     const optional = jsArity && this.ts ? this.arityOptional(list) : new Set;
@@ -26912,9 +26623,6 @@ class FunctionMethods {
     if (restAt !== -1 && restAt < list.length - 1) {
       throw this.positionedError(list[restAt], "emitter: a rest parameter must be the last parameter — JavaScript has no middle rest; take `...rest` last and read the tail from it");
     }
-    for (const p of params)
-      if (atParamField(p) === null)
-        this.rejectMemberTarget(p, MEMBER_IN_PARAMETER);
     list.forEach((p, i) => {
       const control = this.firstAwaitIn(p);
       if (control !== null) {
@@ -26942,170 +26650,6 @@ class FunctionMethods {
       this._narrowedReads = prev;
     }
   }
-  rejectUnboundIt(params, block, { fallback = null, root = null, factories = null } = {}) {
-    const inBody = this.declaresIt();
-    let inParams = inBody;
-    if (inBody && !this.paramsNameIt(params))
-      inParams = this.declaresIt(this.rframes.length - 2);
-    if (inBody && inParams)
-      return;
-    let found;
-    const loopBinds = (vars) => isList(vars) && this.paramsNameIt(vars);
-    let enclosing = false;
-    const bind = (bound, binds) => binds ? true : bound;
-    const walk = (n, anchor, bound) => {
-      if (found !== undefined)
-        return;
-      const word = wordOf(n);
-      if (word !== undefined) {
-        if (word === "it" && bound !== true) {
-          found = anchor;
-          enclosing = bound === "enclosing";
-        }
-        return;
-      }
-      if (!Array.isArray(n) || isNone(n) || isSymbol(n))
-        return;
-      if (factories !== null) {
-        const rec = factories.get(n);
-        if (rec !== undefined) {
-          bound = rec.locals.has("it") || rec.bindings.has("it");
-          for (let r = rec.parent;!bound && r; r = r.parent)
-            if (r.locals.has("it"))
-              bound = "enclosing";
-        }
-      }
-      if (this.stores.idOf(n) !== null)
-        anchor = n;
-      if (isList(n)) {
-        for (const el of n)
-          walk(el, anchor, bound);
-        return;
-      }
-      const head = n[0];
-      if (head === "->" || head === "=>" || head === "def")
-        return;
-      if (Emitter.isItBody(n))
-        return;
-      if ((head === "." || head === "?.") && n.length === 4) {
-        walk(n[2], anchor, bound);
-        return;
-      }
-      if (head === "object") {
-        for (let i = 2;i < n.length; i++) {
-          const pair = n[i];
-          if (isNode(pair) && pair[0] === ":" && pair[1].void !== true && pair[1].shorthand !== true) {
-            walk(pair[3], anchor, bound);
-            if (wordOf(pair[2]) === undefined)
-              walk(pair[2], anchor, bound);
-          } else
-            walk(pair, anchor, bound);
-        }
-        return;
-      }
-      if (head === "pickitem" && n.length === 5) {
-        walk(n[4], anchor, bound);
-        return;
-      }
-      if (isTypedWrapper(n)) {
-        if (wordOf(n[2]) === undefined)
-          walk(n[2], anchor, bound);
-        return;
-      }
-      if ((head === "cast" || head === "satisfies") && n.length === 4) {
-        walk(n[2], anchor, bound);
-        return;
-      }
-      if (head === "class") {
-        walk(n[3], anchor, bound);
-        const body = n[4];
-        if (this.isBlock(body)) {
-          const inBody = this.stores.idOf(body) !== null ? body : anchor;
-          for (let i = 2;i < body.length; i++) {
-            const stmt = body[i];
-            if (isNode(stmt) && ASSIGNS.has(stmt[0]) && stmt.length === 4) {
-              walk(stmt[3], this.stores.idOf(stmt) !== null ? stmt : inBody, bound);
-            } else
-              walk(stmt, inBody, bound);
-          }
-        }
-        return;
-      }
-      let inner = bound;
-      if (isSourceLoop(n)) {
-        walk(n[3], anchor, bound);
-        walk(n[4], anchor, bound);
-        inner = bind(bound, loopBinds(n[2]));
-        walk(n[2], anchor, inner);
-        walk(n[5], anchor, inner);
-        walk(n[6], anchor, inner);
-        return;
-      }
-      if (head === "loop" && n[1].over === "times")
-        inner = true;
-      else if (isComprehensionNode(n)) {
-        const clause = n[3];
-        const at = this.stores.idOf(clause) !== null ? clause : anchor;
-        walk(clause[3], at, bound);
-        walk(clause[4], at, bound);
-        inner = bind(bound, loopBinds(clause[2]));
-        walk(n[2], anchor, inner);
-        walk(clause[2], anchor, inner);
-        walk(clause[5], anchor, inner);
-        return;
-      } else if (head === "try") {
-        walk(n[2], anchor, bound);
-        const handler = n[3];
-        if (!isNone(handler)) {
-          const binding = isTypedWrapper(handler[2]) ? handler[2][2] : handler[2];
-          const name = wordOf(binding);
-          if (name !== undefined)
-            walk(handler[3], anchor, bind(bound, name === "it"));
-          else {
-            walk(handler[2], anchor, bound);
-            walk(handler[3], anchor, bound);
-          }
-        }
-        walk(n[4], anchor, bound);
-        return;
-      }
-      for (let i = 2;i < n.length; i++)
-        walk(n[i], anchor, inner);
-    };
-    if (!inParams)
-      for (const p of params)
-        walk(p, params, false);
-    if (!inBody)
-      walk(block, root, false);
-    if (found === undefined)
-      return;
-    const id = found === null ? null : this.stores.idOf(found);
-    const span = (id !== null ? bareItSpan(this.stores, this.b.source ?? this.parentSource, id) : null) ?? fallback;
-    const message = enclosing ? RENDER_LOCAL_HIDDEN("it") : UNBOUND_IT;
-    if (span === null)
-      throw new Error(message);
-    throw this.positionedErrorAt(span[0], span[1], message);
-  }
-  paramsNameIt(params) {
-    try {
-      const names = [];
-      for (const p of params)
-        this.patternNames(p, names, true);
-      return names.includes("it");
-    } catch {
-      return false;
-    }
-  }
-  declaresIt(top = this.rframes.length - 1) {
-    for (let i = top;i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has("it") || f.members !== undefined && f.members.has("it"))
-        return true;
-      if (f.bound.has("it"))
-        return !this.implicitItScopes.has(f.bound);
-    }
-    return this.moduleBound.has("it");
-  }
   emitFunc(node) {
     const [srcKind, , rawParams, block] = node;
     const bareIt = rawParams.length === 0 && this.containsBareIt(block);
@@ -27115,14 +26659,10 @@ class FunctionMethods {
     const isVoid = this.voidFuncs.has(node);
     const body = this.isBlock(block) ? block.slice(2) : [block];
     const stmts = this.liveStmts(body);
-    const { entries: hoist, names, itAssigned } = this.scopedHoist(body, params);
+    const { entries: hoist, names } = this.scopedHoist(body, params);
     for (const n of this.pushReactiveFrame(stmts, names, node))
       names.add(n);
     this.scopes.push(names);
-    if (bareIt && !itAssigned)
-      this.implicitItScopes.add(this.rframes[this.rframes.length - 1].bound);
-    if (rawParams.length !== 0)
-      this.rejectUnboundIt(rawParams, block);
     const isAsync = this.containsAwait(block);
     const isGen = this.containsYield(block);
     if (isGen && kind === "=>") {
@@ -27381,28 +26921,6 @@ function faceEmitter(face) {
     throw new Error(`emitter: the ${face.toUpperCase()} face is unavailable in this build`);
   return FACES[face];
 }
-var AMBIENT_KINDS2 = new Set(["plain", "state", "computed", "effect", "readonly", "import", "class", "def"]);
-var normalizeAmbient2 = (ambientBindings) => {
-  if (ambientBindings == null)
-    return [];
-  if (!Array.isArray(ambientBindings)) {
-    throw new Error(`emitter: ambientBindings must be an array of {name, kind}; got ${typeof ambientBindings}`);
-  }
-  const seen = new Set;
-  for (const b of ambientBindings) {
-    if (b === null || typeof b !== "object" || !isIdentifierName(b.name)) {
-      throw new Error(`emitter: ambientBindings entries are {name, kind} with an identifier name; got ${JSON.stringify(b)}`);
-    }
-    if (!AMBIENT_KINDS2.has(b.kind)) {
-      throw new Error(`emitter: ambientBindings kind '${b.kind}' for '${b.name}' is not a binding kind — expected one of ${[...AMBIENT_KINDS2].join(", ")}`);
-    }
-    if (seen.has(b.name)) {
-      throw new Error(`emitter: ambientBindings names '${b.name}' twice — one binding per name`);
-    }
-    seen.add(b.name);
-  }
-  return ambientBindings;
-};
 function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "none", face = "js", pins = null, strict = false, script = false, browserModule = false, dataPayload = null, dataLine = null, ambientBindings = null, repl = false, hmr = false, tolerant = false, modulePath = null, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
   if (!parseResult.sexpr) {
     throw new Error("emitter: cannot emit a failed parse");
@@ -27414,7 +26932,7 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   if (runtimeDelivery !== "none" && runtimeDelivery !== "import" && runtimeDelivery !== "inline") {
     throw new Error(`emitter: unknown runtimeDelivery '${runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
   }
-  const ambient = normalizeAmbient2(ambientBindings);
+  const ambient = normalizeAmbient(ambientBindings);
   const program = parseResult.sexpr;
   const stores = new Stores(parseResult.stores);
   const programId = stores.idOf(program);
@@ -36496,7 +36014,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "533d564e8ae5e408";
+var compilerBuild = () => "9eaa51324b5bd5b0";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
