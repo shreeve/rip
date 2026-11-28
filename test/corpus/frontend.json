@@ -7361,6 +7361,18 @@
   "tolerant": "2xkrf563az6",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a transition on the first element of a child component's children rejects": {
+  "tokens": "p3nmisyn6u23",
+  "tree": "2iudbij8mw6ul",
+  "tolerant": "3enkx3scwcooa",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a transition after text among a child component's children rejects": {
+  "tokens": "24572vei0nzs4",
+  "tree": "3tm5shf3calkn",
+  "tolerant": "13x8m594vqgi3",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a transition on a static element names the fix": {
   "tokens": "34uacxc1kn3kg",
   "tree": "1eclc4m5ofz82",

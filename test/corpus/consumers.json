@@ -4907,6 +4907,14 @@
   "js": "1j8wgan4sronk",
   "ts": "1j8wgan4sronk"
  },
+ "row components.rip › fail a transition on the first element of a child component's children rejects": {
+  "js": "2fwhy89mmxk3l",
+  "ts": "2fwhy89mmxk3l"
+ },
+ "row components.rip › fail a transition after text among a child component's children rejects": {
+  "js": "tq0fwxutq4l1",
+  "ts": "tq0fwxutq4l1"
+ },
  "row components.rip › fail a transition on a static element names the fix": {
   "js": "1l10wofnhrbg5",
   "ts": "1l10wofnhrbg5"

@@ -1006,6 +1006,37 @@ fail 'a second slot names the fix', 'A = component\n  render\n    div\n      slo
 fail 'a transition on a child component names the fix', 'Kid = component\n  @label := "k"\n  render\n    div\n      = @label\nApp = component\n  vis := true\n  render\n    div\n      if vis\n        Kid ~fade', ":11:14: emitter: a transition directive has no child-component reading — the enter/leave phases animate ELEMENTS; put it on the branch's first element, inside the child's own render"
 fail 'a child bind to a plain member names the fix', 'Kid = component\n  @label := "k"\n  render\n    div\n      = @label\nApp = component\n  note = "p"\n  render\n    Kid label <=> note', ":9:9: emitter: `label <=> …` on a child component shares a reactive CONTAINER, and 'note' is a plain member; declare it with ':=' to share it"
 fail 'a bind to a non-reactive field names the fix', 'A = component\n  p = 1\n  render\n    input value <=> @p', ":4:11: emitter: '<=>' targets '@p', a non-reactive member — writes would never notify; declare it with ':='"
+# A child component's children are its DOM, never the branch's _first:
+# a `~name` among them animates nothing it names, as `Kid ~fade` would not.
+fail 'a transition on the first element of a child component\'s children rejects', '''
+  Card = component
+    render
+      section
+        slot
+  export App = component
+    vis := true
+    render
+      if vis
+        Card
+          div ~fade
+            "a"
+''', ':10:14: emitter: a transition (`~name`) runs where a conditional branch enters or leaves, and this directive sits on a nested position'
+
+fail 'a transition after text among a child component\'s children rejects', '''
+  Card = component
+    render
+      section
+        slot
+  export App = component
+    vis := true
+    render
+      if vis
+        Card
+          "lead"
+          div ~fade
+            "a"
+''', ':11:14: emitter: a transition (`~name`) runs where a conditional branch enters or leaves, and this directive sits on a nested position'
+
 fail 'a transition on a static element names the fix', 'A = component\n  render\n    div ~fade', ':3:10: emitter: a transition (`~name`) runs where a conditional branch enters or leaves, and this directive sits on a static element; put it on the FIRST top-level element of an if/else branch'
 fail 'a render local assigning a loop variable names the fix', 'A = component\n  xs := [1]\n  render\n    ul\n      for x in xs\n        x = 2\n        li x', ":6:9: emitter: 'x' is a loop variable — a render local cannot re-declare or assign it; give the local another name"
 fail 'a render loop binding one name twice names the fix', 'A = component\n  xs := [1]\n  render\n    ul\n      for x, x in xs\n        li x', ":5:7: emitter: a render loop cannot bind 'x' as BOTH item and index — one name cannot hold two row facts; name them apart (`for item, i in items`)"

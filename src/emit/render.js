@@ -2506,8 +2506,14 @@ function renderChildComponent(cx, node, name, args) {
   if (projection !== null) {
     const outerHost = cx.projectionHost;
     const outerParam = cx.projectionParam;
+    // The projected children are the child's DOM, never the block's
+    // _first: the branch's transition slot is suspended while they
+    // build, so a `~name` among them rejects as a nested directive (a
+    // branch inside the projection opens a slot of its own).
+    const outerSlot = R.transitionSlot;
     cx.projectionHost = instVar;
     cx.projectionParam = { rec, name: paramName };
+    R.transitionSlot = null;
     const from = rec.setups.length;
     const firstLine = rec.creates.length;
     let childrenVar;
@@ -2516,6 +2522,7 @@ function renderChildComponent(cx, node, name, args) {
     } finally {
       cx.projectionHost = outerHost;
       cx.projectionParam = outerParam;
+      R.transitionSlot = outerSlot;
     }
     line(() => cx.b.emit(`return ${childrenVar};`));
     for (const c of rec.creates.slice(firstLine)) c.indent = `${c.indent ?? ''}  `;

@@ -1555,6 +1555,12 @@ describe('transitions: loud or working, never inert ', () => {
     expect(code).toContain("__transition(leaving._first, leaving._t, 'leave', () => leaving.d(true));");
   });
 
+  test('a branch inside a child component\'s children opens its own transition slot', () => {
+    const { code } = compile('Card = component\n  render\n    section\n      slot\nT = component\n  vis := true\n  inner := true\n' +
+      '  render\n    if vis\n      Card\n        if inner\n          div ~fade\n            "a"\n');
+    expect(code).toContain('this._t = "fade";');
+  });
+
   test('same-line content after a transition directive separates ', () => {
     const { code } = compile('T = component\n  vis := true\n  render\n    div\n      if vis\n        span ~fade "hi"\n');
     expect(code).toContain('this._t = "fade";');
