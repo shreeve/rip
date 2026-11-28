@@ -589,6 +589,9 @@ const claimKey = label => {
   }
 };
 
+// Compiles every `<script type="text/rip">` (inline, `src`, and `data-src`) as one
+// program and runs it. A failing script is reported and dropped; the rest
+// still run. Duplicate sources and a host with no fetchText throw.
 export async function processRipScripts(host = null) {
   const h = host ?? browserHost();
   await h.ready?.();
@@ -730,6 +733,8 @@ const failurePath = error => {
   return null;
 };
 
+// Replaces any overlay with a card for the failure and emits `reject`.
+// Returns the card, or null when there is no DOM.
 export function showHmrOverlay(kind, error) {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
   const root = document.body || document.documentElement;
@@ -884,6 +889,8 @@ const browserFetchText = async url => {
   return response.text();
 };
 
+// The bundle `{ hash, list }` parsed from `url`. Throws on a missing url, a
+// non-text reply, or invalid JSON.
 export async function fetchBundle(url, { fetchText = browserFetchText } = {}) {
   if (!url) throw new Error('rip: fetchBundle requires a url');
   const result = await fetchText(url);
@@ -934,6 +941,9 @@ const sibling = (url, name) => {
   return `${clean.slice(0, clean.lastIndexOf('/') + 1)}${name}`;
 };
 
+// Boots the App from `opts.bundle` or `opts.url`. Returns the launched App
+// plus `{ workspace, feed, destroy }`; `feed` is non-null only when watching
+// (`opts.watch` or `opts.feed`). A failed first compile disposes and rethrows.
 export async function bootApp(opts = {}) {
   if (!opts.bundle && !opts.url) throw new Error('rip: bootApp requires a bundle or a url');
   const debug = opts.debug === true;

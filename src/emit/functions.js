@@ -136,6 +136,8 @@ export function func(cx, node) {
   try { return emitFunc(cx, node); } finally { cx._narrowedReads = prev; }
 }
 
+// func's emission: `->` → `function`, `=>` → arrow, with the implicit-`it`
+// parameter, the component fat-arrow forcing, and the void-body rules.
 function emitFunc(cx, node) {
   const [srcKind, , rawParams, block] = node;
   // Implicit `it`: a zero-param arrow that references
@@ -292,6 +294,10 @@ export function emitGapExtractions(cx, params, ind) {
   }
 }
 
+// A function body `{ … }` in a fresh control context (no enclosing loop
+// or switch is reachable). Args pass through to funcBlockCore:
+// (node, block, stmts, ind, hoist, voidBody = false, effectTail = false).
+// The last statement takes the implicit return unless `voidBody`.
 export function funcBlock(cx, ...args) {
   return freshCtrl(cx, () => funcBlockCore(cx, ...args));
 }
@@ -360,6 +366,10 @@ export function implicitReturn(cx, stmt, ind, effect = false, into = null) {
   cx.face.tsWithDirectives(cx, stmt, '  '.repeat(ind), () => implicitReturnCore(cx, stmt, ind, effect, into));
 }
 
+// implicitReturn's dispatch: return/throw and the bare statement words
+// emit as statements; an if, try, switch, loop or declaring assignment
+// in tail position takes its tail lowering; anything else is
+// `return <expr>;`.
 export function implicitReturnCore(cx, stmt, ind, effect, into) {
   if (isNode(stmt) && (stmt[0] === 'return' || stmt[0] === 'throw')) return statement(cx, stmt, ind);
   const word = wordOf(stmt);

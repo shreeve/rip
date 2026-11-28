@@ -245,6 +245,10 @@ function schemaWordIndex(descriptor) {
   return index;
 }
 
+// The TS face: every `ts…` hook of JsFace (src/emit/hooks.js) overridden to
+// emit the editor's type-bearing text inside TS-only regions, and to record
+// the channels only the editor reads. Stripping the TS-only regions yields
+// the JS face's bytes exactly (the strip gate).
 export class TsFace extends JsFace {
   constructor({ pins = null, strict = false, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
     super();
@@ -332,6 +336,8 @@ export class TsFace extends JsFace {
 
   // ── program and modules ────────────────────────────────────────────
 
+  // Runs `fn` with every record in SCRATCH_RECORDS swapped for an empty
+  // array and restored after, so a captured emission leaves no records.
   tsScratchRecords(cx, fn) {
     const saved = SCRATCH_RECORDS.map((k) => this[k]);
     for (const k of SCRATCH_RECORDS) this[k] = [];
@@ -1023,6 +1029,8 @@ export class TsFace extends JsFace {
     return isPostfixTypeIn(cx.stores, ctor);
   }
 
+  // `fn`'s emission as `(<fn> as <type>)`, TS-only; a null `type` emits `fn`
+  // bare.
   tsCast(cx, fn, type = 'any') {
     if (type === null) return fn();
     this.tsEmit(cx, '(');
@@ -1030,6 +1038,7 @@ export class TsFace extends JsFace {
     this.tsEmit(cx, ` as ${type})`);
   }
 
+  // A TS-only `!` after the preceding emission.
   tsNonNull(cx) {
     this.tsEmit(cx, '!');
   }
@@ -1202,6 +1211,8 @@ export class TsFace extends JsFace {
     }
   }
 
+  // Records the kind label (and optionality) of a declared name read at
+  // `span`, when kindOfName knows one.
   tsNoteNameKind(cx, value, span) {
     if (!isIdentifierName(value)) return;
     const k = this.kindOfName(cx, value);
@@ -1225,16 +1236,20 @@ export class TsFace extends JsFace {
     cx.vocabulary.push({ kind, start: span[0], end });
   }
 
+  // Emits a name read and returns its source span (null when it has none);
+  // a name the enclosing branch narrowed also lands in narrowedDecls.
   tsReadName(cx, name, leaf) {
     const span = leaf !== null ? emitLeaf(cx, leaf, name) : emitWordAt(cx, name, null);
     if (span !== null && cx._narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
     return span;
   }
 
+  // Records a read's span in memberDecls.
   tsNoteValueRead(cx, span) {
     if (span !== null) this.memberDecls.push({ start: span[0], end: span[1] });
   }
 
+  // Records a property's source row in memberDecls.
   tsNotePropertyValueRead(cx, n) {
     const row = this.propertyRow(cx, n);
     if (row !== null) this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
@@ -1345,6 +1360,8 @@ export class TsFace extends JsFace {
     this.tsEmit(cx, ` as symbol & { readonly ripSymbol?: ${JSON.stringify(arg[2])} })`);
   }
 
+  // `(<fn> as <self>["<name>"])`, TS-only; `self` is `this` or a receiver name
+  // (typed `typeof <self>`).
   tsCastBoundMethod(cx, self, name, fn) {
     this.tsEmit(cx, '(');
     fn();
@@ -1706,6 +1723,8 @@ export class TsFace extends JsFace {
     return kinds;
   }
 
+  // The component hooks below do nothing when `info` is null (a component
+  // with no typed-member record).
   tsComponentDeclares(cx, info, pad) {
     if (info !== null) this.componentMemberDeclares(cx, info, pad);
   }
@@ -2933,6 +2952,7 @@ export class TsFace extends JsFace {
     return out;
   }
 
+  // True when source offset `at` lies in a string, regex or comment span.
   inOpaqueSpan(at) {
     return this.opaqueSpans.some(([start, end]) => at >= start && at < end);
   }
@@ -2984,6 +3004,9 @@ export class TsFace extends JsFace {
     return cx.cframes.length > 0 && cx.cframes[cx.cframes.length - 1].members.has(name);
   }
 
+  // The source span of leaf `x` spelled as `text`, or null. A raw keyword
+  // string resolves through keywordSpan; a node narrows to its tail when its
+  // span carries a sigil or prefix.
   leafSpan(cx, x, text, within) {
     if (typeof x === 'string') return this.keywordSpan(cx, text, within);
     const id = cx.stores.idOf(x);
@@ -3506,6 +3529,7 @@ export class TsFace extends JsFace {
     }));
   }
 
+  // True when activeNarrowed holds any claim.
   hasNarrow(cx) {
     return this.activeNarrowed(cx).length > 0;
   }

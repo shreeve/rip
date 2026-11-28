@@ -553,6 +553,9 @@ function topoOrder(names, depsOf, what) {
   return out;
 }
 
+// declared × deployed → ordered plan steps `{ table, kind, class, … }`,
+// class 'safe' | 'lossy' | 'destructive' | 'blocked' (gatePlan: blocked never passes).
+// Throws on an identifier that cannot be quoted safely.
 export function diffSchemas(declared, deployed) {
   // Identifiers also appear in readable migration comments. Quoting
   // protects executable SQL positions, but a control character could
@@ -2096,6 +2099,8 @@ export function splitStatements(sql) {
 
 // ── public verbs ──────────────────────────────────────────────────────
 
+// The plan against the live database; throws when no :model schema is
+// registered.
 export async function plan() {
   const declared = canonicalDeclared();
   if (!declared.tables.length) {
@@ -2105,6 +2110,8 @@ export async function plan() {
   return diffSchemas(declared, deployed);
 }
 
+// `{ steps, files, applied, pending, mismatched, missing, duplicates, lock }`
+// — read-only. `lock` is the current holder, or null when none or unreadable.
 export async function status(opts = {}) {
   const dir = opts.dir || 'migrations';
   const steps = await plan();
@@ -2180,6 +2187,9 @@ async function writeMigrationFile(verb, verbs, dir, name, steps, now, headerLine
   return { file, version };
 }
 
+// Writes the plan as a migration file without applying it. Returns
+// `{ file, version, steps }`, null for an empty plan, or `file: null` when the
+// plan is all notes. Refuses while any migration is pending.
 export async function make(name, opts = {}) {
   const dir = opts.dir || 'migrations';
   // The plan diffs against the DEPLOYED database, so an unapplied
@@ -2264,6 +2274,8 @@ export async function push(opts = {}) {
   }
 }
 
+// Applies pending files under the migration lock. Returns the apply result
+// plus `tookOver` (the expired lock's owner, else null) and `leaseLost`.
 export async function migrate(opts = {}) {
   // Applying without the ability to introspect afterwards would leave
   // every failure remedy ("verify with `rip schema status`") dead —

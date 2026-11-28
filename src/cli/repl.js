@@ -368,6 +368,8 @@ export function colorizeLastLine(source, theme) {
   return out + source.slice(cursor);
 }
 
+// Removes SGR color sequences (ESC [ … m) only — the one escape family
+// this module paints.
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 export const stripAnsi = (s) => s.replace(ANSI_RE, '');
 
@@ -376,6 +378,8 @@ export const stripAnsi = (s) => s.replace(ANSI_RE, '');
 // names (the compile result's inventory), never from scanning
 // emitted JS.
 
+// A name not in `used`: `base`, else `base` plus trailing underscores.
+// Records the answer in `used`, so successive calls never collide.
 export function mintFresh(base, used) {
   let name = base;
   while (used.has(name)) name = `${name}_`;
@@ -577,6 +581,8 @@ export class Session {
 // ---------------------------------------------------------------------------
 // Display
 
+// util.inspect rendering of a result: colors only when `colorOn`, depth 4,
+// arrays capped at 100 items. `theme` is not read here.
 export function formatValue(value, theme, colorOn) {
   return inspect(value, { colors: colorOn, depth: 4, maxArrayLength: 100 });
 }
@@ -607,6 +613,8 @@ export function describeError(err) {
 // be mistaken for a multi-line one. An exact-match table decodes a
 // recalled line back to its original source (never a substring guess).
 
+// Cap on recalled and persisted entries; encodeEntry/decodeEntry are exact
+// inverses (⏎ → ⏎e, newline → ⏎n).
 export const HISTORY_LIMIT = 1000;
 export const encodeEntry = (s) => s.replaceAll('⏎', '⏎e').replaceAll('\n', '⏎n');
 export const decodeEntry = (s) => s.replace(/⏎([ne])/g, (_, c) => (c === 'n' ? '\n' : '⏎'));
@@ -685,6 +693,9 @@ const DOT_COMMANDS = ['.help', '.clear', '.vars', '.history', '.editor', '.theme
 
 const DB_TOOLKIT = ['sql', 'findAll', 'findOne', 'transaction', 'show'];
 
+// Runs a `repl.rip` in session.cwd, if any, and binds its exports, the
+// registered schemas, and the rip/db toolkit into the session. Returns null
+// with no file, else `{ file, groups: [[label, names]], names }`.
 export async function preloadRepl(session) {
   const file = join(session.cwd, 'repl.rip');
   if (!existsSync(file)) return null;

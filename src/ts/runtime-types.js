@@ -67,6 +67,9 @@ const ORM_SCHEMA_TYPE = '{ '
   + 'plan: () => never; status: () => never; make: () => never; migrate: () => never; introspect: () => never'
   + ' }';
 
+// { <runtime key>: { types, decls?, … } } — see the entry rules above.
+// `types` maps each injected name to a signature string, or to
+// `{ class, decls? }` for a class the runtime exports (faceClassDecls).
 export const RUNTIME_TYPES = {
   intrinsics: {
     types: {
@@ -219,8 +222,10 @@ export const RUNTIME_TYPES = {
 // declared under a face name of its own and the binding typed `typeof`
 // it; a subclass's undeclared member then fails against it.
 const faceClassName = (name) => `__Rip${name.replace(/^_+/, '')}`;
-// A string signature naming one of the unit's classes names its face
-// declaration, since the injected binding is a value.
+// The face type text of one injected name: `typeof <face class>` for a
+// class entry, else the signature with any of the unit's class names it
+// mentions renamed to their face declarations (the injected binding is a
+// value, so a type position cannot name it).
 export const faceRuntimeType = (name, signature, types = {}) => {
   if (typeof signature === 'object') return `typeof ${faceClassName(name)}`;
   let text = signature;
@@ -229,6 +234,8 @@ export const faceRuntimeType = (name, signature, types = {}) => {
   }
   return text;
 };
+// `declare class __Rip<Name> …` text (with the entry's `decls` ahead of it)
+// for every class entry in a runtime's `types`; '' when it has none.
 export const faceClassDecls = (types) => Object.entries(types ?? {})
   .filter(([, signature]) => typeof signature === 'object')
   .map(([name, { class: body, decls }]) => {

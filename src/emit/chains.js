@@ -35,10 +35,19 @@ export function stmtGuard(x) {
   return word === 'continue' || word === 'break' || word === 'debugger';
 }
 
+// True when `x` is a node that continues a spine through its head child
+// (member, index, optional call, or a plain call on a node callee);
+// see core.js chainHeadSlot for the exact kinds.
 export function isChainNodeOf(x) {
   return isNode(x) && chainHeadSlot(x) !== null;
 }
 
+// Emits a whole chain `node` (any chainHeadSlot kind) as one spine
+// walk. Begin phase opens marks outermost → innermost; tail phase
+// emits each link's suffix innermost → outermost (`.name`, `[key]`,
+// `?.(args)`, `(args)`). Only the outermost accessor keeps inTarget.
+// Throws positioned for `super.x` outside a method and an optional
+// call of `.new`.
 export function chain(cx, node) {
   checkEmitRead(cx, node);
   cx.face.tsNoteProvidedRead(cx, node);
@@ -194,6 +203,8 @@ export function argList(cx, node, optional = false) {
   });
 }
 
+// A member read `a.b` / `a?.b`: records the render-read of `@name`
+// outside a write target, then emits through chain().
 export function member(cx, node) {
   if (node[0] === '.' && wordOf(node[2]) === 'this' && !cx.inTarget) {
     notePlainRenderRead(cx, wordOf(node[3]), true);
@@ -516,6 +527,10 @@ function dynamicImport(cx, node) {
   });
 }
 
+// The constructor operand of an `X.new(…)` link (`link[2]`), emitted
+// under the link's `object` role after `new`. Pure spines stand bare;
+// a self-sealing form emits as is; any other struct groups, and a
+// soaking one seals as `(x ?? undefined)`.
 export function rubyNewTarget(cx, link) {
   const ctor = link[2];
   mark(cx, link, 'object', () => {
