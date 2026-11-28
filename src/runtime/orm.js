@@ -225,12 +225,7 @@ const HOOK_NAMES = new Set([
 function snapshot(norm, inst) {
   const snap = Object.create(null);
   snap[norm.primaryKey] = snapshotValue(inst[norm.primaryKey]);
-  for (const [n] of norm.fields) snap[n] = snapshotValue(inst[n]);
-  for (const [, rel] of norm.relations) {
-    if (rel.kind !== 'belongsTo') continue;
-    const fkCamel = fieldFor(norm, rel.foreignKey);
-    snap[fkCamel] = snapshotValue(inst[fkCamel]);
-  }
+  for (const { name } of norm.writes) snap[name] = snapshotValue(inst[name]);
   return snap;
 }
 
@@ -872,12 +867,16 @@ function finishModelNorm(def, norm) {
   // and @unique indexes). Caller-WRITABLE input keys are a narrower
   // set still, owned by the creation paths.
   norm.columns = known;
-  const callerWritableColumns = new Set();
-  for (const [fname] of norm.fields) callerWritableColumns.add(columnOf.get(fname));
+  // Every column an INSERT or UPDATE can write, in write order: the
+  // declared fields, then the belongsTo FKs (camelCase property, no
+  // field descriptor — an FK is a scalar id).
+  const writes = [];
+  for (const [name, field] of norm.fields) writes.push({ name, column: columnOf.get(name), field });
   for (const [, rel] of relations) {
-    if (rel.kind === 'belongsTo') callerWritableColumns.add(rel.foreignKey);
+    if (rel.kind === 'belongsTo') writes.push({ name: fieldFor(norm, rel.foreignKey), column: rel.foreignKey, field: null });
   }
-  norm.callerWritableColumns = callerWritableColumns;
+  norm.writes = writes;
+  norm.callerWritableColumns = new Set(writes.map((w) => w.column));
   const conflictTargets = [[norm.primaryKeyColumn]];
   for (const [fname, f] of norm.fields) {
     if (f.unique === true) conflictTargets.push([columnOf.get(fname)]);
@@ -2267,25 +2266,13 @@ async function save(def, inst) {
     assertPkPosture(def, norm, inst, 'save()');
     const cols = [], placeholders = [], values = [];
     const writtenColumns = [];
-    for (const [n, f] of norm.fields) {
-      const v = inst[n];
+    for (const { name, column, field } of norm.writes) {
+      const v = inst[name];
       if (v == null) continue;
-      cols.push(quoteIdent(norm.columnOf.get(n), norm.callerWritableColumns, 'insert column'));
-      placeholders.push(placeholderFor(f));
-      values.push(serialize(v, f));
-      writtenColumns.push([n, v]);
-    }
-    // belongsTo FKs live as camelCase properties on the instance.
-    for (const [, rel] of norm.relations) {
-      if (rel.kind !== 'belongsTo') continue;
-      const fkCamel = fieldFor(norm, rel.foreignKey);
-      const v = inst[fkCamel];
-      if (v != null) {
-        cols.push(quoteIdent(rel.foreignKey, norm.callerWritableColumns, 'insert column'));
-        placeholders.push('?');
-        values.push(v);
-        writtenColumns.push([fkCamel, v]);
-      }
+      cols.push(quoteIdent(column, norm.callerWritableColumns, 'insert column'));
+      placeholders.push(placeholderFor(field));
+      values.push(serialize(v, field));
+      writtenColumns.push([name, v]);
     }
     // A row with no insertable values (every field optional or
     // defaulted, none supplied) is legal — it takes the table's
@@ -2345,37 +2332,19 @@ async function save(def, inst) {
     const changes = inst.savedChanges;
     const dirtyVersions = new Map();
     let nextSnap = null;
-    for (const [n, f] of norm.fields) {
-      const cur = inst[n];
-      const isDirty = dirty && dirty.has(n);
-      const changed = !snap || !Object.prototype.hasOwnProperty.call(snap, n) || !snapshotEqual(snap[n], cur);
+    for (const { name, column, field } of norm.writes) {
+      const cur = inst[name];
+      const isDirty = dirty && dirty.has(name);
+      const changed = !snap || !Object.prototype.hasOwnProperty.call(snap, name) || !snapshotEqual(snap[name], cur);
       if (!isDirty && !changed) continue;
       if (!nextSnap) nextSnap = Object.assign(Object.create(null), snap || {});
       const written = snapshotValue(cur);
-      sets.push(quoteIdent(norm.columnOf.get(n), norm.callerWritableColumns, 'update column') + ' = ' + placeholderFor(f));
-      values.push(serialize(written, f));
-      nextSnap[n] = written;
-      const old = snap && Object.prototype.hasOwnProperty.call(snap, n) ? snap[n] : null;
-      changes.set(n, [old, written]);
-      if (isDirty) dirtyVersions.set(n, inst._dirtyVersions.get(n));
-    }
-    // belongsTo FK columns: same machinery; the SQL column name is
-    // already snake_case and FKs are scalar IDs (no serialize).
-    for (const [, rel] of norm.relations) {
-      if (rel.kind !== 'belongsTo') continue;
-      const fkCamel = fieldFor(norm, rel.foreignKey);
-      const cur = inst[fkCamel];
-      const isDirty = dirty && dirty.has(fkCamel);
-      const changed = !snap || !Object.prototype.hasOwnProperty.call(snap, fkCamel) || !snapshotEqual(snap[fkCamel], cur);
-      if (!isDirty && !changed) continue;
-      if (!nextSnap) nextSnap = Object.assign(Object.create(null), snap || {});
-      const written = snapshotValue(cur);
-      sets.push(quoteIdent(rel.foreignKey, norm.callerWritableColumns, 'update column') + ' = ?');
-      values.push(written);
-      nextSnap[fkCamel] = written;
-      const old = snap && Object.prototype.hasOwnProperty.call(snap, fkCamel) ? snap[fkCamel] : null;
-      changes.set(fkCamel, [old, written]);
-      if (isDirty) dirtyVersions.set(fkCamel, inst._dirtyVersions.get(fkCamel));
+      sets.push(quoteIdent(column, norm.callerWritableColumns, 'update column') + ' = ' + placeholderFor(field));
+      values.push(serialize(written, field));
+      nextSnap[name] = written;
+      const old = snap && Object.prototype.hasOwnProperty.call(snap, name) ? snap[name] : null;
+      changes.set(name, [old, written]);
+      if (isDirty) dirtyVersions.set(name, inst._dirtyVersions.get(name));
     }
     // @times: bump updated_at iff this UPDATE will actually emit
     // SQL — never on a no-op save. The column is not in _snapshot (it
@@ -2767,15 +2736,9 @@ function canonicalInput(def, data, api) {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return data;
   const norm = def._normalize();
   const writable = new Map();
-  for (const [name] of norm.fields) {
+  for (const { name, column } of norm.writes) {
     writable.set(name, name);
-    writable.set(norm.columnOf.get(name), name);
-  }
-  for (const [, rel] of norm.relations) {
-    if (rel.kind !== 'belongsTo') continue;
-    const name = fieldFor(norm, rel.foreignKey);
-    writable.set(name, name);
-    writable.set(rel.foreignKey, name);
+    writable.set(column, name);
   }
   const managed = new Map();
   const addManaged = (name, column, label) => {
@@ -3024,25 +2987,14 @@ SchemaDef.prototype.upsert = async function (data, opts) {
 
   const cols = [], placeholders = [], values = [];
   const plannedValues = new Map();
-  for (const [n, f] of norm.fields) {
-    const v = inst[n];
+  for (const { name, column, field } of norm.writes) {
+    const v = inst[name];
     if (v == null) continue;
-    const column = norm.columnOf.get(n);
     cols.push(column);
-    placeholders.push(placeholderFor(f));
-    const serialized = serialize(v, f);
+    placeholders.push(placeholderFor(field));
+    const serialized = serialize(v, field);
     values.push(serialized);
     plannedValues.set(column, serialized);
-  }
-  for (const [, rel] of norm.relations) {
-    if (rel.kind !== 'belongsTo') continue;
-    const v = inst[fieldFor(norm, rel.foreignKey)];
-    if (v != null) {
-      cols.push(rel.foreignKey);
-      placeholders.push('?');
-      values.push(v);
-      plannedValues.set(rel.foreignKey, v);
-    }
   }
   if (!cols.length) throw new Error('schema: upsert() requires at least one column');
   const targetValues = targets.map((target) => {
@@ -3192,12 +3144,7 @@ SchemaDef.prototype.insertMany = async function (rows) {
   // insert as NULL / column default).
   const colSet = new Set();
   for (const row of canonicalRows) {
-    for (const [n] of norm.fields) if (row[n] != null) colSet.add(n);
-    for (const [, rel] of norm.relations) {
-      if (rel.kind !== 'belongsTo') continue;
-      const fk = fieldFor(norm, rel.foreignKey);
-      if (row[fk] != null) colSet.add(fk);
-    }
+    for (const { name } of norm.writes) if (row[name] != null) colSet.add(name);
   }
   const colNames = [...colSet];
   if (!colNames.length) throw new Error('schema: insertMany() requires at least one column');
