@@ -111,6 +111,17 @@ describe('default adapter transactions (session lifecycle)', () => {
     expect(fetch.wasDropped()).toBe(true);
   });
 
+  test('a session id that cannot be spelled never escapes the best-effort drop', async () => {
+    const fetch = async (url, init) => {
+      if (url.endsWith('/sql/sessions/new')) return { ok: true, status: 200, json: async () => ({ sessionId: { toString: 1 } }) };
+      return { ok: false, status: 500, statusText: '', json: async () => ({ ok: false, error: 'x', errorCode: 'X' }) };
+    };
+    await withFetch(fetch, async () => {
+      await expect(adapter().begin()).rejects.toThrow(/^x$|db: x|x/);
+      await expect(adapter().begin()).rejects.not.toBeInstanceOf(TypeError);
+    });
+  });
+
   test('a session response missing its id refuses to run a fake transaction', async () => {
     const fetch = fetchDouble({
       '/sql/sessions/new': { json: {} },

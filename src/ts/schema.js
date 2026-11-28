@@ -89,7 +89,7 @@ export class SchemaTypeError extends Error {
 const fkProp = (rel) => camelCase(rel.foreignKey ?? fkName(rel.accessor));
 
 // The primary key, and which of the two postures it is in. Declaring
-// the pk as a field alongside an explicit @primaryKey is what makes it
+// the pk as a field alongside an explicit @primary is what makes it
 // a caller-supplied NATURAL key — the same two-part rule the compiler
 // and the runtime read.
 const primaryKeyName = (descriptor) =>

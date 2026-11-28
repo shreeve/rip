@@ -29,15 +29,12 @@ import { identifierRunAt } from '../ident.js';
 import { startTsgo } from '../../packages/vscode/src/tsgo.js';
 import { buildProbe, parseProbeHover, buildVerify, refusedByVerify } from '../../packages/vscode/src/pins.js';
 import { mapTsDiagnostic, applyRipDirectives, isNoCheckPath, compileErrorInfo } from '../../packages/vscode/src/diagnostics.js';
-import { SUPPRESSED_TS_CODES, IMPLICIT_ANY_CODES, MISSING_TYPES_CODES } from '../../packages/vscode/src/translate.js';
-import { scopeGateOf, typedExportsOf, typedImportsOf } from '../../packages/vscode/src/scopes.js';
-import { generatedMirror, projectWrapper, nearestTsconfig, HOST_FLOOR_NAME, mirrorRelForFsPath, missingModuleRead, linkNestedNodeModules, linkExternalDeclarations, declarationImportsOf, declaredButUninstalled, configEarnsBoundary, appStashSpecFor, appRoutesFor, closureImportsOf, checkoutNodeModules } from '../../packages/vscode/src/mirror.js';
-import { lineStartsOf, offsetToPosition, positionToOffset, generatedSpanToSource } from '../../packages/vscode/src/translate.js';
+import { SUPPRESSED_TS_CODES, IMPLICIT_ANY_CODES, MISSING_TYPES_CODES, lineStartsOf, offsetToPosition, positionToOffset, generatedSpanToSource } from '../../packages/vscode/src/translate.js';
+import { scopeGateOf, typedExportsOf, typedImportsOf, importBindingsOf, namespaceImportsOf } from '../../packages/vscode/src/scopes.js';
+import { generatedMirror, projectWrapper, nearestTsconfig, HOST_FLOOR_NAME, mirrorRelForFsPath, missingModuleRead, linkNestedNodeModules, linkExternalDeclarations, declarationImportsOf, declaredButUninstalled, configEarnsBoundary, appStashSpecFor, appRoutesFor, closureImportsOf, checkoutNodeModules, ripSpecifierTarget, anchorStdlib } from '../../packages/vscode/src/mirror.js';
 import { publicEntriesOf, compileFailureOf } from './public.js';
 import { enclosingStdlib } from '../checkout.js';
 import { createPublicSession, walkPublicEntry, useSitesOf, exportIdsOf } from '../../packages/vscode/src/publicwalk.js';
-import { importBindingsOf, namespaceImportsOf } from '../../packages/vscode/src/scopes.js';
-import { ripSpecifierTarget, anchorStdlib } from '../../packages/vscode/src/mirror.js';
 
 // The two trees whose build identity the editor and this CLI must agree
 // on. Computed once: they were spelled twice, and a hash that disagrees

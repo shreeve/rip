@@ -578,7 +578,7 @@ export class LoopMethods {
     const of = `for ${names} of ${iterText}`;
     let report = true;
     return () => {
-      this._needsIndexedHelper = true;
+      this.needs.add('indexed');
       const wrapStart = this.b.offset;
       this.b.tsOnly(() => this.b.emit('__ripIndexed('));
       const start = this.b.offset;
