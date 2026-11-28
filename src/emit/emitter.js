@@ -42,6 +42,21 @@ export function faceClass(face) {
 // parseResult: the generated parser's {sexpr, stores, diagnostics}.
 // Returns {code, mappings, stores, …} — mappings are plain MappingStore
 // rows (src/stores.js Mappings is the query layer).
+//
+// Options (all optional):
+//   source, mappings   the text the offsets index; false skips MappingStore rows
+//                      (the TS face always records them)
+//   runtimeDelivery    'none' | 'import' | 'inline' — how the delivered
+//                      runtimes reach the output (see runtimes.js)
+//   face               'js' (shipping emission) | 'ts' (editor face)
+//   repl, hmr, script, browserModule, tolerant, modulePath, dataPayload
+//                      the emission modes Context.options documents
+//   dataLine           the __DATA__ marker's line, for analysis
+//   ambientBindings    prior REPL lines' bindings, seeded below the program
+//   pins, strict, appStashSpec, routesUnion, routeParams
+//                      TS-face inputs (see TsFace's constructor)
+// Throws on a failed parse, a non-boolean `mappings`, or an unknown
+// runtimeDelivery or face.
 export function emit(parseResult, { source = '', mappings = true, runtimeDelivery = 'none', face = 'js', pins = null, strict = false, script = false, browserModule = false, dataPayload = null, dataLine = null, ambientBindings = null, repl = false, hmr = false, tolerant = false, modulePath = null, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
   if (!parseResult.sexpr) {
     throw new Error('emitter: cannot emit a failed parse');

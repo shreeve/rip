@@ -43,6 +43,10 @@ export function whileStatement(cx, node, ind) {
   }));
 }
 
+// An `if` in statement position at indent `ind`. A postfix form
+// (consequent is a [statement] list) emits `if (c) stmt;` on one line,
+// braced when the statement may open with a hoisted declaration;
+// every other form goes through ifChain (values.js).
 export function ifStatement(cx, node, ind) {
   // A postfix conditional's consequent is a [statement] list, and it
   // emits braceless on one line: `if (a) b = 1;`.
@@ -87,6 +91,7 @@ export function loopStatement(cx, node, ind) {
   }));
 }
 
+// `throw value;` — the value is node[2]. Statement position only.
 export function throwStatement(cx, node) {
   mark(cx, node, '$self', () => {
     cx.b.emit('throw ');
@@ -136,6 +141,10 @@ export function tryForm(cx, node, ind, block, swallow, patternBody) {
   });
 }
 
+// The catch clause: no binding → `catch`; a pattern → a minted
+// parameter plus a destructure as the handler's first statement; an
+// identifier (optionally annotated) → `catch (name)`. `block(body)`
+// lays out the body; `patternBody(body)` the pattern form's statements.
 function catchClause(cx, handler, ind, block, patternBody) {
   const [, , binding, body] = handler;
   if (isNone(binding)) {
@@ -179,6 +188,10 @@ function catchClause(cx, handler, ind, block, patternBody) {
   }
 }
 
+// `def name(params) body` → a `function` declaration (async/generator
+// by body content). Takes node = [def, attrs, nameNode, params, body];
+// attrs.void suppresses the implicit return. Throws positioned for
+// `def @name` (a static method belongs in a class body).
 export function defStatement(cx, node, ind) {
   const [, attrs, nameNode, params, body] = node;
   // A void def suppresses the implicit return; its voidMarker role
@@ -226,6 +239,9 @@ export function defStatement(cx, node, ind) {
   })));
 }
 
+// `return [value];`. Throws positioned for a return outside any
+// function and for a value returned from a void function. A value
+// that lays out in place (inPlaceValue) delegates to returnInPlace.
 export function returnStatement(cx, node) {
   const value = node[2];
   // Outside any function a `return` has no target — the emitted
@@ -251,6 +267,8 @@ export function returnStatement(cx, node) {
   cx.b.emit(';');
 }
 
+// `{ … }` around a block (or a single statement) at indent `ind`.
+// `hoist` entries print as a declaration line at the top of the body.
 export function braceBlock(cx, blockNode, ind, hoist = []) {
   const stmts = isBlock(blockNode) ? blockNode.slice(2) : [blockNode];
   mark(cx, blockNode, '$self', () => {

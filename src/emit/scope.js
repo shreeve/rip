@@ -27,6 +27,7 @@ export function patternNames(cx, p, out = []) {
   return out;
 }
 
+// True for an object or array destructuring pattern node.
 export function isPattern(x) {
   return isNode(x) && (x[0] === 'object' || x[0] === 'array');
 }
@@ -525,6 +526,9 @@ export function liveReserve(cx, name) {
   cx.liveTemps.push([cx.temps.used, name]);
 }
 
+// Runs `fn` and releases every temp name liveTemp/liveReserve reserved
+// inside it when it returns or throws. `kind` ('construct' or 'body')
+// is recorded on cx.liveKinds while it runs.
 export function liveScope(cx, fn, kind = 'construct') {
   const liveFloor = cx.liveTemps.length;
   cx.liveKinds.push(kind);

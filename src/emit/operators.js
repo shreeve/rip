@@ -240,6 +240,9 @@ export function existence(cx, node) {
   });
 }
 
+// [op, attrs, arg] — a prefix operator (`!`, `-`, `+`, `~`, `typeof`,
+// `void`, `delete`, …). Word operators take a space. `delete` rejects
+// anything but a removable property reference.
 export function unary(cx, node) {
   const [op, , arg] = node;
   if (op === 'delete') rejectDeleteTarget(cx, node, arg);
