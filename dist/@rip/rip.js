@@ -26199,7 +26199,6 @@ function pinnableRecords(emitter, builder, stores) {
 // src/sourcemap.js
 var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 var B64_INDEX = new Map([...B64].map((c, i) => [c, i]));
-var IDENT = /^[$_\p{ID_Start}][$\u200C\u200D_\p{ID_Continue}]*$/u;
 function encodeVLQ(value) {
   let vlq = value < 0 ? -value << 1 | 1 : value << 1;
   let out = "";
@@ -26232,7 +26231,7 @@ function toSourceMap({ code, mappings }, { source, file = "output.js", sourcePat
     prevSrcLine = src.line;
     prevSrcCol = src.col;
     const slice = code.slice(m.generatedStart, m.generatedEnd);
-    if (m.mappingKind === "exact" && IDENT.test(slice)) {
+    if (m.mappingKind === "exact" && isIdentifierName(slice)) {
       let idx = nameIndex.get(slice);
       if (idx === undefined) {
         idx = names.length;
@@ -35127,7 +35126,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "24d30deb56bc5719";
+var compilerBuild = () => "c06d9bb8865deac6";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
