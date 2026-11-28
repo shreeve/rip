@@ -2310,6 +2310,30 @@ describe('the component face (M12-E): TS-only member declares, the props ctor, t
     expect(stripFace(faced.code, faced.tsRegions)).toBe(js(src).code);
   });
 
+  test('a dynamic-class element writes className through the tag\'s typed receiver, as a selector element does', () => {
+    const src = [
+      'C = component',
+      '  lit := true',
+      '  render',
+      "    div.a class: {x: lit}",
+      "    div.('a', lit && 'b') class: {y: lit}",
+      '',
+    ].join('\n');
+    const faced = ts(src);
+    expect(faced.code).toContain("(this._el1 as __RipEl_div).className = __clsx('a', ");
+    expect(faced.code).toContain("(this._el2 as __RipEl_div).className = __clsx(\"a\", ");
+    expect(faced.code).toContain('interface __RipEl_div {');
+    // Each merged pair's classkey record names the key as written and
+    // lands on its own element's typed write.
+    const keys = faced.intrinsics.filter((r) => r.kind === 'classkey');
+    expect(keys.map((r) => r.name)).toEqual(['class', 'class']);
+    for (const r of keys) {
+      expect(faced.code.slice(r.gen, r.gen + 'className'.length)).toBe('className');
+      expect(faced.code.slice(r.gen - ' as __RipEl_div).'.length, r.gen)).toBe(' as __RipEl_div).');
+    }
+    expect(stripFace(faced.code, faced.tsRegions)).toBe(js(src).code);
+  });
+
   test('strip identity holds for the component fixture under both runtime deliveries', () => {
     for (const runtimeDelivery of ['none', 'inline']) {
       const faced = compile(FIXTURE, { runtimeDelivery, face: 'ts' });

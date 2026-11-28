@@ -1017,38 +1017,32 @@ function renderElement(cx, node, { tag, id, args = [], classes = [], classExprs 
   if (road.plainWrite !== null && parts.length === 1) {
     renderLine(cx, node, road.plainWrite);
   } else if (parts.length > 0) {
-    const recv = road.typedReceiver ? cx.face.tsElReceiver(cx, el).emit : () => cx.b.emit(el);
-    emitClassEffect(cx, node, recv, isSvg, parts, R.pendingClassKeys ?? []);
+    // The merged write goes through the tag's own receiver, so it lands
+    // on a typed `className`: the position a merged `class:` key's hover
+    // reads, giving the answer the unmerged spelling gives.
+    emitClassEffect(cx, node, cx.face.tsElReceiver(cx, el).emit, isSvg, parts, R.pendingClassKeys ?? []);
   }
   closeClassMerge(cx, outer);
   return el;
 }
 
 // A selector element's classes are one literal, written plainly unless
-// something merges into it. A merged write goes through the tag's own
-// receiver, so it lands on a typed `className`: the position a merged
-// `class:` key's hover reads, giving the answer the unmerged `class:`
-// spelling gives.
+// something merges into it.
 function selectorClassRoad(cx, el, isSvg, classes) {
   const list = classes.join(' ');
   return {
     parts: [`'${list}'`],
     plainWrite: () => cx.b.emit(isSvg ? `${el}.setAttribute('class', '${list}')` : `${el}.className = '${list}'`),
-    typedReceiver: true,
   };
 }
 
 // A dynamic-class element always writes through `__clsx`, each selector
-// class its own part beside the expressions. It has no unmerged
-// spelling for a typed receiver to agree with, so it writes through the
-// bare receiver, the scaffold's `any`, and a `class:` key merged into
-// it answers no hover.
+// class its own part beside the expressions.
 function dynamicClassRoad(cx, node, classes, classExprs) {
   for (const e of classExprs) checkCrossScopeLocals(cx, e, node);
   return {
     parts: [...classes.map((c) => `'${c}'`), ...classExprs.map((e) => () => renderExpr(cx, e))],
     plainWrite: null,
-    typedReceiver: false,
   };
 }
 
@@ -1061,7 +1055,7 @@ function emitClassEffect(cx, node, recv, isSvg, parts, keys) {
     recv();
     const gen = cx.b.offset + 1;
     cx.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
-    for (const k of keys) cx.face.tsNoteIntrinsic(cx, k, isSvg ? 'attr' : 'classkey', gen, isSvg ? 'class' : null);
+    for (const k of keys) cx.face.tsNoteIntrinsic(cx, k.span, isSvg ? 'attr' : 'classkey', gen, isSvg ? 'class' : k.key);
     parts.forEach((p, i) => {
       if (i > 0) cx.b.emit(', ');
       if (typeof p === 'string') cx.b.emit(p);

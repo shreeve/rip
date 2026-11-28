@@ -5293,15 +5293,15 @@
  },
  "row components.rip › code dynamic classes with .()": {
   "js": "10iuuvzhpavue",
-  "ts": "1dwq7hmf772p6"
+  "ts": "2td3k1dcfguh2"
  },
  "row components.rip › code combined static + dynamic classes: .card.('flex-1')": {
   "js": "1p0ppqnk0ckjc",
-  "ts": "2ie5tdooxufho"
+  "ts": "1nd7c46ntve6r"
  },
  "row components.rip › code multiple static + dynamic: .card.primary.('flex', active && 'on')": {
   "js": "3geiwj8kvo785",
-  "ts": "2f5ilxchy6tu"
+  "ts": "1dyvsu05asv4s"
  },
  "row components.rip › code static class merged with reactive class attr": {
   "js": "11rkoj4pg38qv",
@@ -5409,11 +5409,11 @@
  },
  "row components.rip › code bare .() at line start (implicit div)": {
   "js": "3a7ky6ippg4mw",
-  "ts": "1wighbd4yrbv"
+  "ts": "ozj0dg2qn9kj"
  },
  "row components.rip › code bare .() with children": {
   "js": "33z41kz745zl4",
-  "ts": "d4pg803kcbdk"
+  "ts": "1glsvtv0p5fae"
  },
  "row components.rip › code static class: attribute": {
   "js": "3ukxbpx8lhypj",
