@@ -144,6 +144,12 @@ function __hmrSameNames(a, b) {
   return true;
 }
 
+// A definition's compiler-emitted HMR id, or null for a production class.
+function __hmrIdOf(ctor) {
+  const id = ctor?.__hmrId;
+  return typeof id === 'string' && id ? id : null;
+}
+
 function __hmrLookup(id) {
   return __hmrRegistry.get(id);
 }
@@ -153,8 +159,8 @@ function __hmrEntries() {
 }
 
 function __hmrRegisterDefinition(ctor) {
-  const id = ctor?.__hmrId;
-  if (typeof id !== 'string' || !id) return undefined;
+  const id = __hmrIdOf(ctor);
+  if (id === null) return undefined;
   let entry = __hmrRegistry.get(id);
   if (!entry) {
     entry = { definition: ctor, instances: new Set() };
@@ -166,18 +172,11 @@ function __hmrRegisterDefinition(ctor) {
 }
 
 function __hmrRegisterInstance(instance) {
-  const id = instance?.constructor?.__hmrId;
-  if (typeof id !== 'string' || !id) return;
-  const entry = __hmrRegisterDefinition(instance.constructor);
-  entry.instances.add(instance);
+  __hmrRegisterDefinition(instance?.constructor)?.instances.add(instance);
 }
 
 function __hmrUnregisterInstance(instance) {
-  const id = instance?.constructor?.__hmrId;
-  if (typeof id !== 'string' || !id) return;
-  const entry = __hmrRegistry.get(id);
-  if (!entry) return;
-  entry.instances.delete(instance);
+  __hmrRegistry.get(__hmrIdOf(instance?.constructor))?.instances.delete(instance);
 }
 
 // Signature tiers from compiler-emitted __hmrSig arrays (never from
@@ -377,17 +376,13 @@ function __hmrRestoreUi(snap) {
 // Move a living instance onto a replacement definition: prototype,
 // constructor, and the registry entry it lives under.
 function __hmrSwapDefinition(instance, NewCtor) {
-  const oldId = instance.constructor?.__hmrId;
-  if (typeof oldId === 'string' && oldId) {
-    __hmrRegistry.get(oldId)?.instances.delete(instance);
-  }
+  __hmrUnregisterInstance(instance);
   instance._hmrResetPending = __hmrInitDiff(instance.constructor?.__hmrSig, NewCtor.__hmrSig);
   Object.setPrototypeOf(instance, NewCtor.prototype);
   Object.defineProperty(instance, 'constructor', {
     value: NewCtor, writable: true, configurable: true,
   });
-  __hmrRegisterDefinition(NewCtor);
-  __hmrRegistry.get(NewCtor.__hmrId)?.instances.add(instance);
+  __hmrRegisterDefinition(NewCtor)?.instances.add(instance);
 }
 
 function __hmrPatch(instance, NewCtor) {
@@ -687,25 +682,6 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
     }
   }
 
-  // Phase 0: first render — batch create via DocumentFragment
-  if (oldLen === 0) {
-    if (newLen > 0) {
-      const frag = document.createDocumentFragment();
-      for (let i = 0; i < newLen; i++) {
-        const block = factory(ctx, items[i], i, ...outer);
-        block.c();
-        block.m(frag, null);
-        if (!block._s) block.p(ctx, items[i], i, ...outer);
-        newBlocks[i] = block;
-      }
-      parent.insertBefore(frag, anchor);
-    }
-    state.keys = hasKeyFn ? newKeys : items.slice();
-    state.items = items.slice();
-    state.blocks = newBlocks;
-    return;
-  }
-
   // Phase 1: prefix scan — skip p() ONLY when key AND item identity
   // match. With a custom keyFn, a stable key can be reused across
   // different item references (the user replaced an item object with
@@ -803,25 +779,26 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
   state.blocks = newBlocks;
 }
 
+// Preset: [transitioned properties, enter-from, leave-to (absent: the
+// enter-from rule serves both)].
+const __TRANSITION_PRESETS = {
+  fade: ['opacity', 'opacity:0'],
+  slide: ['opacity,transform', 'opacity:0;transform:translateY(-8px)', 'opacity:0;transform:translateY(8px)'],
+  scale: ['opacity,transform', 'opacity:0;transform:scale(.95)'],
+  blur: ['opacity,filter', 'opacity:0;filter:blur(4px)'],
+  fly: ['opacity,transform', 'opacity:0;transform:translateY(-20px)', 'opacity:0;transform:translateY(20px)'],
+};
 let __cssInjected = false;
 function __transitionCSS() {
   if (__cssInjected) return;
   __cssInjected = true;
+  let css = '';
+  for (const [n, [props, from, to]] of Object.entries(__TRANSITION_PRESETS)) {
+    css += `.${n}-enter-active,.${n}-leave-active{transition:${props.split(',').map((p) => p + ' .2s ease').join(',')}}`;
+    css += to ? `.${n}-enter-from{${from}}.${n}-leave-to{${to}}` : `.${n}-enter-from,.${n}-leave-to{${from}}`;
+  }
   const s = document.createElement('style');
-  s.textContent = [
-    '.fade-enter-active,.fade-leave-active{transition:opacity .2s ease}',
-    '.fade-enter-from,.fade-leave-to{opacity:0}',
-    '.slide-enter-active,.slide-leave-active{transition:opacity .2s ease,transform .2s ease}',
-    '.slide-enter-from{opacity:0;transform:translateY(-8px)}',
-    '.slide-leave-to{opacity:0;transform:translateY(8px)}',
-    '.scale-enter-active,.scale-leave-active{transition:opacity .2s ease,transform .2s ease}',
-    '.scale-enter-from,.scale-leave-to{opacity:0;transform:scale(.95)}',
-    '.blur-enter-active,.blur-leave-active{transition:opacity .2s ease,filter .2s ease}',
-    '.blur-enter-from,.blur-leave-to{opacity:0;filter:blur(4px)}',
-    '.fly-enter-active,.fly-leave-active{transition:opacity .2s ease,transform .2s ease}',
-    '.fly-enter-from{opacity:0;transform:translateY(-20px)}',
-    '.fly-leave-to{opacity:0;transform:translateY(20px)}',
-  ].join('');
+  s.textContent = css;
   document.head.appendChild(s);
 }
 
@@ -899,6 +876,35 @@ function __reportChildFailure(name, error) {
   __childFailureReporter(name, error);
 }
 
+// The report for a failure the runtime contains and continues past: a
+// teardown step, a hook, an orphan's unmount.
+function __report(label, error) {
+  console.error(`[Rip] ${label} error:`, error);
+}
+
+// Runs fn with `component` current on the component stack and its frame
+// current on the owner stack; both pop before a throw leaves. The mount
+// phases spell this out instead: a closure per phase is measurable there.
+function __inScope(component, fn) {
+  const prevC = __pushComponent(component);
+  const prevO = __pushOwner(component._frame);
+  try {
+    return fn();
+  } finally {
+    __popOwner(prevO);
+    __popComponent(prevC);
+  }
+}
+
+// A class's name in the runtime's messages.
+function __nameOf(ctor) {
+  return ctor.name || 'component';
+}
+
+function __unknownProp(ctor, what, name) {
+  return new Error(`${__nameOf(ctor)}: ${what} '${name}' — declared props are [${(ctor.__props ?? []).join(', ')}]`);
+}
+
 // `make` runs while `self` (or, inside a projection, the receiver `host`)
 // is current, so prop expressions evaluate once, under the right parent,
 // inside the containment. `kids` is a render block's array, else
@@ -963,17 +969,12 @@ function __handleComponentError(error, component) {
     // boundary.
     const hook = Object.getPrototypeOf(current)?.onError;
     if (typeof hook === 'function') {
-      const prevC = __pushComponent(current);
-      const prevO = __pushOwner(current._frame);
       try {
-        hook.call(current, failure, component);
+        __inScope(current, () => hook.call(current, failure, component));
         return;
       } catch (_) {
         // A throwing boundary declines this error; continue at its parent
-        // with the original failure after restoring both ownership stacks.
-      } finally {
-        __popOwner(prevO);
-        __popComponent(prevC);
+        // with the original failure, both ownership stacks restored.
       }
     }
     current = current._parent;
@@ -996,21 +997,21 @@ function __checkDeclaredProps(ctor, instance) {
   if (__validatedProps.has(ctor)) return;
   const declared = ctor.__props ?? [];
   if (!Array.isArray(declared)) {
-    throw new Error(`${ctor.name || 'component'}: static __props must be an array of declared prop names`);
+    throw new Error(`${__nameOf(ctor)}: static __props must be an array of declared prop names`);
   }
   for (const name of declared) {
     if (typeof name !== 'string' || name.length === 0) {
-      throw new Error(`${ctor.name || 'component'}: static __props entries must be non-empty strings`);
+      throw new Error(`${__nameOf(ctor)}: static __props entries must be non-empty strings`);
     }
     if (name.startsWith('_')) {
       throw new Error(
-        `${ctor.name || 'component'}: declared prop '${name}' collides with component internals — ` +
+        `${__nameOf(ctor)}: declared prop '${name}' collides with component internals — ` +
         'underscore-prefixed names are reserved for the runtime',
       );
     }
     if (name in instance) {
       throw new Error(
-        `${ctor.name || 'component'}: declared prop '${name}' collides with a component member ` +
+        `${__nameOf(ctor)}: declared prop '${name}' collides with a component member ` +
         `(a method or lifecycle slot already answers '${name}')`,
       );
     }
@@ -1126,20 +1127,14 @@ function __splitProps(ctor, props) {
     if (key.startsWith('__bind_') && key.endsWith('__')) {
       const bound = key.slice(7, -2);
       if (declared.includes(bound)) continue;
-      throw new Error(
-        `${ctor.name || 'component'}: cannot bind unknown prop '${bound}' — declared ` +
-        `props are [${declared.join(', ')}]`,
-      );
+      throw __unknownProp(ctor, 'cannot bind unknown prop', bound);
     }
     if (declared.includes(key)) continue;
     if (extendsTag !== null) {
       (rest ??= {})[__restKey(key)] = props[key];
       continue;
     }
-    throw new Error(
-      `${ctor.name || 'component'}: unknown prop '${key}' — declared props are ` +
-      `[${declared.join(', ')}]`,
-    );
+    throw __unknownProp(ctor, 'unknown prop', key);
   }
   return rest;
 }
@@ -1153,7 +1148,7 @@ function __asChildOf(ctor, rest) {
   if (value == null || value === false) return false;
   if (value === true) return true;
   const shape = typeof value === 'object' && typeof value.read === 'function' ? 'a reactive value' : `${typeof value} ${String(value)}`;
-  throw new Error(`${ctor.name || 'component'}: asChild takes true or nothing, fixed at construction — got ${shape}`);
+  throw new Error(`${__nameOf(ctor)}: asChild takes true or nothing, fixed at construction — got ${shape}`);
 }
 
 // What `children` projects: the container's value when a declared
@@ -1169,6 +1164,14 @@ function __describeProjection(node) {
   if (node.nodeType === 11) return `a fragment of ${node.childNodes.length} nodes`;
   return typeof node === 'object' ? 'an object that is not a node' : `${typeof node} ${String(node)}`;
 }
+
+// Why an instance past 'new' cannot mount, by its state.
+const __MOUNT_REFUSALS = {
+  mounting: 'an instance whose mount is already in progress',
+  mounted: 'an already-mounted instance — construct a new instance for another target',
+  failed: 'a failed instance — its mount rolled back; construct a new instance',
+  unmounted: 'an unmounted instance — its effects were disposed on unmount; construct a new instance',
+};
 
 class __Component {
   // A method read as a value (`names.map(format)`, `onPress: save`) is
@@ -1274,6 +1277,10 @@ class __Component {
   // argument-less base would make every override an invalid
   // override, TS2416).
   _init(props) {}
+  // Torn down for good: a failed mount or an unmount.
+  _ended() {
+    return this._state === 'failed' || this._state === 'unmounted';
+  }
   // Parts constructed inside the projection get this instance as their
   // parent and `owner` as their owner. Each part's own construction opens
   // the projection again, so the end restores what it found.
@@ -1312,7 +1319,7 @@ class __Component {
     const child = __projected(this.children);
     if (child != null && child.nodeType === 1) return child;
     throw new Error(
-      `${this.constructor.name || 'component'}: asChild renders the projected element as the host, so the body must ` +
+      `${__nameOf(this.constructor)}: asChild renders the projected element as the host, so the body must ` +
       `be exactly one element — got ${__describeProjection(child)}`,
     );
   }
@@ -1340,7 +1347,7 @@ class __Component {
   // update can never reach — loud, naming the fix. Rest routing under
   // `extends` extends this seam.
   _updateProp(name, value) {
-    if (this._state === 'failed' || this._state === 'unmounted') return;
+    if (this._ended()) return;
     const declared = this.constructor.__props ?? [];
     if (!declared.includes(name)) {
       // Rest routing under `extends`: an undeclared prop's updates
@@ -1351,10 +1358,7 @@ class __Component {
         this._setRestProp(name, value);
         return;
       }
-      throw new Error(
-        `${this.constructor.name || 'component'}: cannot update unknown prop '${name}' — declared ` +
-        `props are [${declared.join(', ')}]`,
-      );
+      throw __unknownProp(this.constructor, 'cannot update unknown prop', name);
     }
     const member = this[name];
     if (member && typeof member === 'object' && 'value' in member) {
@@ -1362,7 +1366,7 @@ class __Component {
       return;
     }
     throw new Error(
-      `${this.constructor.name || 'component'}: prop '${name}' is non-reactive — parent updates ` +
+      `${__nameOf(this.constructor)}: prop '${name}' is non-reactive — parent updates ` +
       `cannot reach it (declare it with ':=' to receive updates)`,
     );
   }
@@ -1373,9 +1377,9 @@ class __Component {
   // application forks; the container cell is fixed at this root
   _setRestProp(key, value) {
     if (key.startsWith('__bind_')) return;
-    if (this._state === 'failed' || this._state === 'unmounted') return;
+    if (this._ended()) return;
     if (key === 'asChild') {
-      throw new Error(`${this.constructor.name || 'component'}: asChild is fixed at construction and takes no update`);
+      throw new Error(`${__nameOf(this.constructor)}: asChild is fixed at construction and takes no update`);
     }
     key = __restKey(key);
     this._rest || (this._rest = {});
@@ -1394,7 +1398,7 @@ class __Component {
     } finally { __popOwner(tok); }
   }
   _applyRestToInheritedEl() {
-    if (this._state === 'failed' || this._state === 'unmounted') return;
+    if (this._ended()) return;
     if (!this._inheritedEl || !this._rest) return;
     for (const key in this._rest) this._applyInheritedProp(this._inheritedEl, key, this._rest[key]);
   }
@@ -1409,7 +1413,7 @@ class __Component {
     const rest = this.rest.value.style;
     if (rest == null) return own;
     if (own == null) return rest;
-    const name = this.constructor.name || 'component';
+    const name = __nameOf(this.constructor);
     if (typeof own !== 'object' || typeof rest !== 'object') {
       throw new Error(`${name}: style merges by key, and a string style has none — the host line's style and the caller's must both be objects`);
     }
@@ -1425,7 +1429,7 @@ class __Component {
   // props. A key the host's own render line sets is the line's, on
   // either host: rest never writes it, at mount or on an update.
   _applyInheritedProp(host, key, value) {
-    if (this._state === 'failed' || this._state === 'unmounted') return;
+    if (this._ended()) return;
     if (!host || key === 'key' || key === 'ref' || key === 'children' || key === 'asChild' || key.startsWith('__bind_')) return;
     if (this._inheritedOwn?.has(key)) return;
     // Each key holds at most ONE live writer: overwriting or deleting
@@ -1459,7 +1463,7 @@ class __Component {
   }
   _applyPlainInheritedProp(host, key, value) {
     if (typeof host._updateProp === 'function') {
-      if (host._state === 'failed' || host._state === 'unmounted') return;
+      if (host._ended()) return;
       host._updateProp(key, value);
       return;
     }
@@ -1506,19 +1510,7 @@ class __Component {
       this._state = 'mounting';
       return;
     }
-    const name = this.constructor.name || 'component';
-    if (this._state === 'mounting') {
-      throw new Error(`${name}: cannot mount an instance whose mount is already in progress`);
-    }
-    if (this._state === 'mounted') {
-      throw new Error(`${name}: cannot mount an already-mounted instance — construct a new instance for another target`);
-    }
-    if (this._state === 'failed') {
-      throw new Error(`${name}: cannot mount a failed instance — its mount rolled back; construct a new instance`);
-    }
-    throw new Error(
-      `${name}: cannot mount an unmounted instance — its effects were disposed on unmount; construct a new instance`,
-    );
+    throw new Error(`${__nameOf(this.constructor)}: cannot mount ${__MOUNT_REFUSALS[this._state] ?? __MOUNT_REFUSALS.unmounted}`);
   }
   _mountCreate() {
     this._beginMount();
@@ -1528,29 +1520,22 @@ class __Component {
     }
     const prevC = __pushComponent(this);
     const prevO = __pushOwner(this._frame);
-    let failure = null;
-    let failed = false;
     try {
       this._root = this._create();
     } catch (error) {
-      failure = error;
-      failed = true;
-    } finally {
       __popOwner(prevO);
       __popComponent(prevC);
-    }
-    if (failed) {
-      this._failMount(failure);
+      this._failMount(error);
       return false;
     }
+    __popOwner(prevO);
+    __popComponent(prevC);
     return true;
   }
   _mountSetup(failurePlaceholder = null) {
     if (this._state !== 'mounting') return this._nodes?.[0] ?? this._root;
     const prevC = __pushComponent(this);
     const prevO = __pushOwner(this._frame);
-    let failure = null;
-    let failed = false;
     try {
       if (failurePlaceholder) {
         const first = this._nodes?.[0] ?? this._root;
@@ -1563,18 +1548,15 @@ class __Component {
       __detach(failurePlaceholder);
       // Block children constructed by `_setup` adopt from the pool;
       // anything the rebuilt view did not claim goes now.
-      this._hmrDrainOrphans((label, error) => console.error(`[Rip] ${label} error:`, error));
+      this._hmrDrainOrphans();
     } catch (error) {
-      failure = error;
-      failed = true;
-    } finally {
       __popOwner(prevO);
       __popComponent(prevC);
-    }
-    if (failed) {
-      this._failMount(failure);
+      this._failMount(error);
       return failurePlaceholder;
     }
+    __popOwner(prevO);
+    __popComponent(prevC);
     return this._nodes?.[0] ?? this._root;
   }
   _failMount(error) {
@@ -1587,28 +1569,24 @@ class __Component {
   // The differences (state, hooks, HMR unregistration, _target) stay
   // at the call sites; the DOM half is _detachDOM's, because
   // _teardown runs the unmounted hook between the two.
-  _dispose(report, unmountChild) {
+  _dispose(unmountChild) {
     if (this._children) {
       for (const child of this._children) {
-        try { unmountChild(child); } catch (e) { report('child teardown', e); }
+        try { unmountChild(child); } catch (e) { __report('child teardown', e); }
       }
       this._children = null;
     }
-    try { this._frame?.dispose(); } catch (e) { report('owner disposal', e); }
+    try { this._frame?.dispose(); } catch (e) { __report('owner disposal', e); }
     if (this._restWriters) {
       for (const writer of Object.values(this._restWriters)) {
-        try { writer(); } catch (e) { report('rest writer cleanup', e); }
+        try { writer(); } catch (e) { __report('rest writer cleanup', e); }
       }
-      this._restWriters = null;
     }
-    if (this._restHandlers) {
-      if (this._inheritedEl) {
-        for (const [key, handler] of Object.entries(this._restHandlers)) {
-          try { this._inheritedEl.removeEventListener(key.slice(1).split('.')[0], handler); }
-          catch (e) { report('rest handler cleanup', e); }
-        }
+    if (this._restHandlers && this._inheritedEl) {
+      for (const [key, handler] of Object.entries(this._restHandlers)) {
+        try { this._inheritedEl.removeEventListener(key.slice(1).split('.')[0], handler); }
+        catch (e) { __report('rest handler cleanup', e); }
       }
-      this._restHandlers = null;
     }
     if (this._refCleanups) {
       const cleanups = this._refCleanups;
@@ -1616,10 +1594,10 @@ class __Component {
       try {
         __batch(() => {
           for (const c of cleanups) {
-            try { c(); } catch (e) { report('ref cleanup', e); }
+            try { c(); } catch (e) { __report('ref cleanup', e); }
           }
         });
-      } catch (e) { report('ref cleanup batch flush', e); }
+      } catch (e) { __report('ref cleanup batch flush', e); }
     }
     // Unconditional: a slot the branches above never entered (e.g. a
     // component that minted no cleanups) still reads null afterwards.
@@ -1628,14 +1606,14 @@ class __Component {
     this._restWriters = null;
     this._restHandlers = null;
   }
-  _detachDOM(report, removeDOM) {
+  _detachDOM(removeDOM) {
     if (removeDOM) {
       if (this._nodes) {
         for (const n of this._nodes) {
-          try { __detach(n); } catch (e) { report('DOM detach', e); }
+          try { __detach(n); } catch (e) { __report('DOM detach', e); }
         }
       } else {
-        try { __detach(this._root); } catch (e) { report('DOM detach', e); }
+        try { __detach(this._root); } catch (e) { __report('DOM detach', e); }
       }
     }
     this._root = null;
@@ -1647,20 +1625,19 @@ class __Component {
   // Untracked throughout: the hooks and the DOM events a detach fires
   // run while the effect that swapped this view away is still current.
   _teardown({ state, hooks, removeDOM }) {
-    if (this._state === 'failed' || this._state === 'unmounted') return;
+    if (this._ended()) return;
     __untracked(() => this._teardownUntracked({ state, hooks, removeDOM }));
   }
   _teardownUntracked({ state, hooks, removeDOM }) {
     if (this.constructor.__hmrId) __hmrUnregisterInstance(this);
     this._state = state;
-    const report = (label, error) => console.error(`[Rip] ${label} error:`, error);
-    this._hmrDrainOrphans(report);
+    this._hmrDrainOrphans();
     if (hooks) {
       try {
         if (this.beforeUnmount) this.beforeUnmount();
-      } catch (e) { report('beforeUnmount', e); }
+      } catch (e) { __report('beforeUnmount', e); }
     }
-    this._dispose(report, (child) => {
+    this._dispose((child) => {
       if (hooks) child.unmount({ removeDOM });
       else child._teardown({
         state: child._state === 'mounted' ? 'unmounted' : 'failed',
@@ -1671,9 +1648,9 @@ class __Component {
     if (hooks) {
       try {
         if (this.unmounted) this.unmounted();
-      } catch (e) { report('unmounted', e); }
+      } catch (e) { __report('unmounted', e); }
     }
-    this._detachDOM(report, removeDOM);
+    this._detachDOM(removeDOM);
     this._target = null;
   }
   // The release half of an HMR refresh: the view goes, the instance
@@ -1688,18 +1665,17 @@ class __Component {
     __untracked(() => this._hmrReleaseUntracked(removeDOM));
   }
   _hmrReleaseUntracked(removeDOM) {
-    const report = (label, error) => console.error(`[Rip] ${label} error:`, error);
     try {
       if (this.beforeUnmount) this.beforeUnmount();
-    } catch (e) { report('beforeUnmount', e); }
+    } catch (e) { __report('beforeUnmount', e); }
     this._hmrOrphans = [];
     this._hmrReleasing = true;
     try {
-      this._dispose(report, (child) => child.unmount({ removeDOM: true }));
+      this._dispose((child) => child.unmount({ removeDOM: true }));
     } finally {
       this._hmrReleasing = false;
     }
-    this._detachDOM(report, removeDOM);
+    this._detachDOM(removeDOM);
     this._frame = __ownerFrame({ nested: false });
     this._state = 'new';
   }
@@ -1710,23 +1686,18 @@ class __Component {
   // owner frame — the silent-wrong-math / dead-effect defect class.
   // False when the rebind failed and the instance was torn down.
   _hmrRebind() {
-    const report = (label, error) => console.error(`[Rip] ${label} error:`, error);
     this._hmrReset = [];
-    const prevC = __pushComponent(this);
-    const prevO = __pushOwner(this._frame);
     try {
-      if (typeof this._hmrRefreshComputeds === 'function') this._hmrRefreshComputeds();
-      this._hmrApplyResets();
-      if (typeof this._hmrBindEffects === 'function') this._hmrBindEffects();
+      __inScope(this, () => {
+        if (typeof this._hmrRefreshComputeds === 'function') this._hmrRefreshComputeds();
+        this._hmrApplyResets();
+        if (typeof this._hmrBindEffects === 'function') this._hmrBindEffects();
+      });
     } catch (e) {
-      __popOwner(prevO);
-      __popComponent(prevC);
-      report('hmr rebind', e);
+      __report('hmr rebind', e);
       this._failMount(e);
       return false;
     }
-    __popOwner(prevO);
-    __popComponent(prevC);
     return true;
   }
   // A `:=` slot whose compiled initializer changed re-runs it on the
@@ -1753,7 +1724,7 @@ class __Component {
         if (typeof thunk !== 'function' || slot == null || typeof slot !== 'object' || !('value' in slot)) continue;
         const value = thunk.call(this);
         if (value != null && typeof value === 'object' && typeof value.read === 'function') {
-          throw new Error(`${this.constructor.name || 'component'}: the initializer of '${name}' yields a reactive container, which cannot replace the living slot`);
+          throw new Error(`${__nameOf(this.constructor)}: the initializer of '${name}' yields a reactive container, which cannot replace the living slot`);
         }
         slot.value = value;
         this._hmrReset.push(name);
@@ -1785,21 +1756,20 @@ class __Component {
       this._asChild = __asChildOf(this.constructor, this._rest);
     }
   }
-  _hmrDrainOrphans(report) {
+  _hmrDrainOrphans() {
     const orphans = this._hmrOrphans;
     if (!orphans) return;
     this._hmrOrphans = null;
     for (const orphan of orphans) {
-      try { orphan.unmount({ removeDOM: true }); } catch (e) { report('orphan teardown', e); }
+      try { orphan.unmount({ removeDOM: true }); } catch (e) { __report('orphan teardown', e); }
     }
   }
   // Patch refresh: release the view, keep instance identity and
   // `_init` state, then rebuild DOM via `_create`/`_setup` without
   // re-running `_init`.
   _hmrRerender() {
-    const name = this.constructor.name || 'component';
     if (this._state !== 'mounted') {
-      throw new Error(`${name}: _hmrRerender requires a mounted instance`);
+      throw new Error(`${__nameOf(this.constructor)}: _hmrRerender requires a mounted instance`);
     }
     const target = this._target;
     const nodes = this._nodes;
@@ -1817,7 +1787,7 @@ class __Component {
 
     if (typeof this._create !== 'function') {
       this._state = 'mounted';
-      this._hmrDrainOrphans((label, error) => console.error(`[Rip] ${label} error:`, error));
+      this._hmrDrainOrphans();
       return this;
     }
     if (!this._mountCreate()) return this;
@@ -1872,13 +1842,13 @@ class __Component {
     return this;
   }
   unmount({ removeDOM = true } = {}) {
-    if (this._state === 'failed' || this._state === 'unmounted') return;
+    if (this._ended()) return;
     if (this._state === 'mounted' && this._owner?._hmrReleasing) {
       this._owner._hmrOrphans.push(this);
       return;
     }
     if (this._state === 'mounting') {
-      throw new Error(`${this.constructor.name || 'component'}: cannot unmount while mounting`);
+      throw new Error(`${__nameOf(this.constructor)}: cannot unmount while mounting`);
     }
     this._teardown({ state: 'unmounted', hooks: this._state === 'mounted', removeDOM });
   }
@@ -1899,7 +1869,7 @@ function __hostOf(inst, event) {
     while (cur._inheritedInst) cur = cur._inheritedInst;
     if (cur._inheritedEl) return cur._inheritedEl;
   }
-  const name = inst.constructor.name || 'component';
+  const name = __nameOf(inst.constructor);
   const cap = event.charAt(0).toUpperCase() + event.slice(1);
   throw new Error(
     `${name}: @${event}: has no element to listen on — ${name} extends no tag. ` +
