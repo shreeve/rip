@@ -19771,7 +19771,7 @@ ${pad ?? ""}`);
     const of = `for ${names} of ${iterText}`;
     let report = true;
     return () => {
-      this._needsIndexedHelper = true;
+      this.needs.add("indexed");
       const wrapStart = this.b.offset;
       this.b.tsOnly(() => this.b.emit("__ripIndexed("));
       const start = this.b.offset;
@@ -23062,7 +23062,7 @@ ${this.replayPad}}` : " }");
     this.checkCrossScopeLocals(value, pair);
     const routeWrap = this.ts && this.routesUnion !== null && cleanKey === "href" && this.isRouteLiteralValue(value);
     if (routeWrap) {
-      this._needsRouteHelper = true;
+      this.needs.add("route");
       const rec = { pair, key, routeKey: null };
       rec.fn = () => {
         this.b.tsOnly(() => this.b.emit("__ripRoute("));
@@ -23411,7 +23411,7 @@ ${this.replayPad}}` : " }");
       }
       const routeWrap = this.ts && this.routesUnion !== null && key === "href" && this.rstate.tags.get(el) === "a" && this.isRouteLiteralValue(value);
       if (routeWrap)
-        this._needsRouteHelper = true;
+        this.needs.add("route");
       const recv = this.tsElReceiver(el);
       const valueWord = wordOf(value);
       const nullable = !(valueWord !== undefined && (!isIdentifierName(valueWord) || valueWord === "true" || valueWord === "false") || isNode(value) && value[0] === "str");
@@ -24476,7 +24476,7 @@ class RenderDynamicMethods {
     const refTyped = this.ts && /^[a-z][a-z0-9-]*$/.test(tag);
     const refSvg = this.rstate.svgEls?.has(el) === true;
     if (refTyped) {
-      this._needsRefCellHelper = true;
+      this.needs.add("refCell");
       const word = this.tsWordSpanIn("ref", pair);
       if (word !== null) {
         this.intrinsics.push({ start: word[0], end: word[1], kind: "ref", tag, svg: refSvg, name: refName });
@@ -25365,7 +25365,7 @@ class OperatorMethods {
     });
   }
   memberKey(container, key) {
-    this._needsMemberKeyHelper = true;
+    this.needs.add("memberKey");
     this.b.tsOnly(() => {
       this.b.emit("__ripMemberKey<typeof ");
       container();
@@ -26885,7 +26885,6 @@ function pinnableRecords(emitter, builder, stores) {
 // src/sourcemap.js
 var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 var B64_INDEX = new Map([...B64].map((c, i) => [c, i]));
-var IDENT = /^[$_\p{ID_Start}][$\u200C\u200D_\p{ID_Continue}]*$/u;
 function encodeVLQ(value) {
   let vlq = value < 0 ? -value << 1 | 1 : value << 1;
   let out = "";
@@ -26918,7 +26917,7 @@ function toSourceMap({ code, mappings }, { source, file = "output.js", sourcePat
     prevSrcLine = src.line;
     prevSrcCol = src.col;
     const slice = code.slice(m.generatedStart, m.generatedEnd);
-    if (m.mappingKind === "exact" && IDENT.test(slice)) {
+    if (m.mappingKind === "exact" && isIdentifierName(slice)) {
       let idx = nameIndex.get(slice);
       if (idx === undefined) {
         idx = names.length;
@@ -35813,7 +35812,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "3ad6a3aa84345bdc";
+var compilerBuild = () => "1de8e4edca05571d";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
