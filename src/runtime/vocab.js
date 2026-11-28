@@ -99,18 +99,14 @@ function accessorOf(target) { return target[0].toLowerCase() + target.slice(1); 
 // they are refused wherever a name is DERIVED rather than stated.
 //   ok:  name, mrn, firstName, mdmId, line2     bad: ID, mdmID, foo_bar
 function isCanonicalName(name) {
-  if (typeof name !== 'string' || !/^[a-z][a-zA-Z0-9]*$/.test(name)) return false;
-  if (/[A-Z]{2,}/.test(name)) return false;
-  return true;
+  return typeof name === 'string' && /^[a-z][a-zA-Z0-9]*$/.test(name) && !/[A-Z]{2,}/.test(name);
 }
 
 // A model or relation target: the same rule, uppercase-first. The FK
 // column and accessor both derive from it.
 //   ok:  User, MdmUser, Line2                   bad: user, MDMUser
 function isCanonicalTarget(target) {
-  if (typeof target !== 'string' || !/^[A-Z][a-zA-Z0-9]*$/.test(target)) return false;
-  if (/[A-Z]{2,}/.test(target)) return false;
-  return true;
+  return typeof target === 'string' && /^[A-Z][a-zA-Z0-9]*$/.test(target) && !/[A-Z]{2,}/.test(target);
 }
 
 // A column Rip GENERATES and then reads back as a property: the FK in
