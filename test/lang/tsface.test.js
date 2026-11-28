@@ -2325,9 +2325,10 @@ describe('the component face (M12-E): TS-only member declares, the props ctor, t
     expect(faced.code).toContain("(this._el1 as __RipEl_div).className = __clsx('a', ");
     expect(faced.code).toContain("(this._el2 as __RipEl_div).className = __clsx(\"a\", ");
     expect(faced.code).toContain('interface __RipEl_div {');
-    // Each merged pair's classkey row lands on its own element's typed write.
+    // Each merged pair's classkey record names the key as written and
+    // lands on its own element's typed write.
     const keys = faced.intrinsics.filter((r) => r.kind === 'classkey');
-    expect(keys.length).toBe(2);
+    expect(keys.map((r) => r.name)).toEqual(['class', 'class']);
     for (const r of keys) {
       expect(faced.code.slice(r.gen, r.gen + 'className'.length)).toBe('className');
       expect(faced.code.slice(r.gen - ' as __RipEl_div).'.length, r.gen)).toBe(' as __RipEl_div).');

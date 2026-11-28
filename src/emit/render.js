@@ -1070,8 +1070,8 @@ function renderElement(cx, node, { tag, id, args = [], classes = [], classExprs 
     renderLine(cx, node, road.plainWrite);
   } else if (parts.length > 0) {
     // The merged write goes through the tag's own receiver, so it lands
-    // on a typed `className`: the position the key's ruled hover reads,
-    // and the answer the unmerged spelling gives.
+    // on a typed `className`: the position a merged `class:` key's hover
+    // reads, giving the answer the unmerged spelling gives.
     emitClassEffect(cx, node, cx.face.tsElReceiver(cx, el).emit, isSvg, parts, R.pendingClassKeys ?? []);
   }
   closeClassMerge(cx, outer);
@@ -1107,7 +1107,7 @@ function emitClassEffect(cx, node, recv, isSvg, parts, keys) {
     recv();
     const gen = cx.b.offset + 1;
     cx.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
-    for (const k of keys) cx.face.tsNoteIntrinsic(cx, k, isSvg ? 'attr' : 'classkey', gen, isSvg ? 'class' : null);
+    for (const k of keys) cx.face.tsNoteIntrinsic(cx, k.span, isSvg ? 'attr' : 'classkey', gen, isSvg ? 'class' : k.key);
     parts.forEach((p, i) => {
       if (i > 0) cx.b.emit(', ');
       if (typeof p === 'string') cx.b.emit(p);
