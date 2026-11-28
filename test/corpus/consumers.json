@@ -17795,10 +17795,6 @@
   "js": "2o5l29iu4xfd2",
   "ts": "2o5l29iu4xfd2"
  },
- "row schema.rip › code a comma inside an interpolated parameter annotation does not split the list": {
-  "js": "qor0gs2al5qq",
-  "ts": "1tcrzv3gkkhrd"
- },
  "row semicolons.rip › code function declaration": {
   "js": "2ldduga4j5f4o",
   "ts": "ej7rgm7qvv58"
