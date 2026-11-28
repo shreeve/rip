@@ -6139,17 +6139,21 @@
   "js": "3d2y0u1dc7k73",
   "ts": "11jme2402zbiu"
  },
+ "row components.rip › code a parenthesized component name mounts the component at every word site": {
+  "js": "3e880jabvjumj",
+  "ts": "1ajxmxf9m44mj"
+ },
  "row components.rip › code true and false are text at the root and under an element, never a bare attribute": {
-  "js": "2pyc45instl0n",
-  "ts": "1bdprc5nnt8lk"
+  "js": "ztuuxgotpgbm",
+  "ts": "1l1kimyjforiq"
  },
  "row components.rip › code a member named slot under an element keeps its text reading": {
   "js": "12ywe9f34xcdd",
   "ts": "6oemld4itvxu"
  },
  "row components.rip › fail an unbound word as a parenthesized branch value reads nothing": {
-  "js": "3o4zuwao2je1n",
-  "ts": "3o4zuwao2je1n"
+  "js": "cuhhw5yhks7r",
+  "ts": "cuhhw5yhks7r"
  },
  "row components.rip › code a literal word under a child component is boolean-prop shorthand": {
   "js": "1wxxxtrh1dmth",
@@ -6160,20 +6164,20 @@
   "ts": "1n5w7v7reanz2"
  },
  "row components.rip › fail a type-only import names no value at the render root": {
-  "js": "lqc2av9nyj87",
-  "ts": "lqc2av9nyj87"
+  "js": "2s71377jvv4mq",
+  "ts": "2s71377jvv4mq"
  },
  "row components.rip › fail an unbound word at the render root names no element": {
-  "js": "1mjqhfel2sjo9",
-  "ts": "1mjqhfel2sjo9"
+  "js": "xx2rw3evk1we",
+  "ts": "xx2rw3evk1we"
  },
  "row components.rip › fail an unbound word at a branch root names no element": {
-  "js": "uyvnzvqmr2d2",
-  "ts": "uyvnzvqmr2d2"
+  "js": "w7msxsl7de5d",
+  "ts": "w7msxsl7de5d"
  },
  "row components.rip › fail an unbound word at a loop body root names no element": {
-  "js": "21s4jqg00zdzy",
-  "ts": "21s4jqg00zdzy"
+  "js": "2jsmopdyengt0",
+  "ts": "2jsmopdyengt0"
  },
  "row components.rip › code a module binding spelled like a tag renders its value": {
   "js": "27iward1sdnjm",
@@ -6200,16 +6204,16 @@
   "ts": "1idog7oqxvh3g"
  },
  "row components.rip › fail math names no element Rip knows": {
-  "js": "fhei07zi8xhh",
-  "ts": "fhei07zi8xhh"
+  "js": "1pyvo9rh8gpi4",
+  "ts": "1pyvo9rh8gpi4"
  },
  "row components.rip › fail selectedcontent names no element Rip knows": {
-  "js": "2davzfspv0hja",
-  "ts": "2davzfspv0hja"
+  "js": "1rbfmdn0p72c",
+  "ts": "1rbfmdn0p72c"
  },
  "row components.rip › fail param names no element Rip knows": {
-  "js": "2ya6kwapcn69o",
-  "ts": "2ya6kwapcn69o"
+  "js": "1wkkljbsgh5uu",
+  "ts": "1wkkljbsgh5uu"
  },
  "row components.rip › fail a parenthesized postfix conditional whose value reads as render markup has no reading": {
   "js": "qztlvv41iiw7",

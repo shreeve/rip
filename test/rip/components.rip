@@ -7742,6 +7742,50 @@ code 'a parenthesized branch whose value is a bound word is a value', '''
   };
   '''
 
+code 'a parenthesized component name mounts the component at every word site', '''
+  import { Kid } from './kid.rip'
+  export A = component
+    render
+      (Kid)
+      p (Kid)
+      div
+        (Kid)
+      Kid (Kid)
+''', '''
+  import { Kid } from './kid.rip';
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      [this._inst1, this._el2] = __mountChild(this, 'Kid', () => new Kid({}));
+      this._frag0.appendChild(this._el2);
+      this._el3 = document.createElement('p');
+      [this._inst4, this._el5] = __mountChild(this, 'Kid', () => new Kid({}));
+      this._el3.appendChild(this._el5);
+      this._frag0.appendChild(this._el3);
+      this._el6 = document.createElement('div');
+      [this._inst7, this._el8] = __mountChild(this, 'Kid', () => new Kid({}));
+      this._el6.appendChild(this._el8);
+      this._frag0.appendChild(this._el6);
+      [this._inst9, this._el10] = __mountChild(this, 'Kid', () => new Kid({}), null, undefined, null, (__host) => {
+        [this._inst11, this._el12] = __mountChild(this, 'Kid', () => new Kid({}), null, __host);
+        return this._el12;
+      });
+      this._frag0.appendChild(this._el10);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+    _setup() {
+      this._el2 = __setupChild(this._inst1, this._el2, 'Kid');
+      this._el5 = __setupChild(this._inst4, this._el5, 'Kid');
+      this._el8 = __setupChild(this._inst7, this._el8, 'Kid');
+      this._el12 = __setupChild(this._inst11, this._el12, 'Kid');
+      this._el10 = __setupChild(this._inst9, this._el10, 'Kid');
+    }
+  };
+  '''
+
 code 'true and false are text at the root and under an element, never a bare attribute', '''
   export A = component
     render
@@ -7755,14 +7799,14 @@ code 'true and false are text at the root and under an element, never a bare att
     }
     _create() {
       this._frag0 = document.createDocumentFragment();
-      this._t0 = document.createTextNode(true);
+      this._t0 = document.createTextNode('true');
       this._frag0.appendChild(this._t0);
       this._el1 = document.createElement('p');
-      this._t1 = document.createTextNode(true);
+      this._t1 = document.createTextNode('true');
       this._el1.appendChild(this._t1);
       this._frag0.appendChild(this._el1);
       this._el2 = document.createElement('div');
-      this._t2 = document.createTextNode(false);
+      this._t2 = document.createTextNode('false');
       this._el2.appendChild(this._t2);
       this._frag0.appendChild(this._el2);
       this._nodes = [...this._frag0.childNodes];
@@ -7797,7 +7841,7 @@ fail 'an unbound word as a parenthesized branch value reads nothing', '''
     ok := true
     render
       p (if ok then zork else 'no')
-  ''', ":4:19: emitter: 'zork' names no element, component or value in scope"
+  ''', ":4:19: emitter: 'zork' names no element, component or value in scope — Rip knows the HTML and SVG elements its DOM vocabulary lists; write `\"zork\"` for the text, or `globalThis.zork` to read a global"
 
 code 'a literal word under a child component is boolean-prop shorthand', '''
   Kid = component
@@ -7871,7 +7915,7 @@ fail 'an unbound word at the render root names no element', '''
   export A = component
     render
       zork
-  ''', ":3:5: emitter: 'zork' names no element, component or value in scope — Rip knows exactly the elements TypeScript's DOM types know; write `\"zork\"` for the text, or `= zork` to read a global"
+  ''', ":3:5: emitter: 'zork' names no element, component or value in scope — Rip knows the HTML and SVG elements its DOM vocabulary lists; write `\"zork\"` for the text, or `= zork` to read a global"
 
 fail 'an unbound word at a branch root names no element', '''
   export A = component
@@ -8038,19 +8082,19 @@ fail 'math names no element Rip knows', '''
   export A = component
     render
       math
-''', ":3:5: emitter: 'math' names no element, component or value in scope — Rip knows exactly the elements TypeScript's DOM types know"
+''', ":3:5: emitter: 'math' names no element, component or value in scope — Rip knows the HTML and SVG elements its DOM vocabulary lists"
 
 fail 'selectedcontent names no element Rip knows', '''
   export A = component
     render
       selectedcontent
-''', ":3:5: emitter: 'selectedcontent' names no element, component or value in scope — Rip knows exactly the elements TypeScript's DOM types know"
+''', ":3:5: emitter: 'selectedcontent' names no element, component or value in scope — Rip knows the HTML and SVG elements its DOM vocabulary lists"
 
 fail 'param names no element Rip knows', '''
   export A = component
     render
       param
-''', ":3:5: emitter: 'param' names no element, component or value in scope — Rip knows exactly the elements TypeScript's DOM types know"
+''', ":3:5: emitter: 'param' names no element, component or value in scope — Rip knows the HTML and SVG elements its DOM vocabulary lists"
 
 fail 'a parenthesized postfix conditional whose value reads as render markup has no reading', '''
   A = component

@@ -133,6 +133,9 @@ const CLEAN_ROWS = [
     // publishing `void` cannot satisfy. Calling it and dropping the
     // result would pass against either spelling and pin nothing.
  'C = component\n  pump! = ->\n    yield 1\n  drain = (s: number): AsyncGenerator<number> ->\n    yield await s\n  render\n    div "x"\nuse = (c: C) -> c.pump().next()\nconsole.log C, use',
+    // a bare `true`/`false` render word is its spelling as text, which
+    // createTextNode(string) takes
+ 'C = component\n  render\n    div\n      true\n      p false\nconsole.log C',
     // object-literal methods: the return annotation types the CALL,
     // in the standalone literal and in the argument position where a
     // literal is contextually typed (`Object.assign`)

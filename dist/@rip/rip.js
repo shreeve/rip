@@ -19989,6 +19989,8 @@ function renderWord(cx, leaf, word, reading) {
     case "literal":
       if (word === "this")
         throw wordError(cx, leaf, "emitter: `this` is the component, not text — render a member with `= @name`");
+      if (word === "true" || word === "false")
+        return renderStaticText(cx, null, () => emitQuotedWord(cx, leaf, word));
       return renderStaticText(cx, null, () => /^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf));
     case "local":
     case "loop":
@@ -20001,6 +20003,8 @@ function renderWord(cx, leaf, word, reading) {
       return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, leaf)));
     case "value":
       return renderStaticText(cx, null, () => expr(cx, leaf));
+    case "component":
+      return renderChildComponent(cx, leaf, word, []);
     case "slot":
       return renderSlot(cx, leaf, []);
     case "tag": {
@@ -20010,10 +20014,9 @@ function renderWord(cx, leaf, word, reading) {
     case "unbound":
       throw unboundWordError(cx, leaf, word);
   }
-  throw new Error(`emitter: no render word reads as '${reading}'`);
 }
-function unboundWordError(cx, leaf, word) {
-  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows exactly ` + `the elements TypeScript's DOM types know; write \`"${word}"\` for the text, or \`= ${word}\` to read a global`);
+function unboundWordError(cx, leaf, word, inValue = false) {
+  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` + `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` + `\`${inValue ? "globalThis." : "= "}${word}\` to read a global`);
 }
 function wordError(cx, leaf, message) {
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
@@ -20033,7 +20036,7 @@ function renderNode(cx, sexpr, probe = false) {
     const reading = wordReading(cx, word, sexpr);
     if (probe) {
       if (reading === "unbound")
-        throw unboundWordError(cx, sexpr, word);
+        throw unboundWordError(cx, sexpr, word, true);
       return MARKUP_READINGS.has(reading);
     }
     return renderWord(cx, sexpr, word, reading);
@@ -34535,7 +34538,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "b0408d51f8814d52";
+var compilerBuild = () => "52dd4f8d162ee126";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
