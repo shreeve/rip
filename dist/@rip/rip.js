@@ -11463,6 +11463,7 @@ var PROTO_GENERIC_PARAMS = {
 var COMPARISONS = new Set(["<", ">", "<=", ">=", "==", "!="]);
 var CTRL_ALL = new Set(["break", "continue", "return"]);
 var CTRL_BREAK = new Set(["break"]);
+var CTRL_SWITCH_BREAK = new Set(["switch-break"]);
 var NONE = new Map;
 var EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, importSpecs: NONE, exportedConst: NONE };
 var isHtmlTag2 = (name) => {
@@ -14570,6 +14571,11 @@ class Analysis {
         else if (lvl > 0 || this.lazy > rec.lazy)
           f.closure = true;
       }
+      if (write) {
+        if (f.wrote)
+          f.rewritten = true;
+        f.wrote = true;
+      }
       if (write && f.firstWrite === null && writeNode !== null) {
         f.firstWrite = writeNode;
         f.firstWritePath = path;
@@ -14584,7 +14590,7 @@ class Analysis {
     }
   }
   newFacts(rec, name) {
-    const f = { decl: null, block: null, inside: true, closure: false, declared: false, seen: false, nested: false, nestedWrite: false, inDef: false, annotated: rec.forwards?.get(name) ?? null, firstWrite: null, firstWritePath: "", inPlace: false };
+    const f = { decl: null, block: null, inside: true, closure: false, declared: false, seen: false, nested: false, nestedWrite: false, inDef: false, wrote: false, rewritten: false, annotated: rec.forwards?.get(name) ?? null, firstWrite: null, firstWritePath: "", inPlace: false };
     rec.facts.set(name, f);
     return f;
   }
@@ -15895,6 +15901,7 @@ class Emitter {
     this.schemaBodyBound = null;
     this.ts = false;
     this.tsDirectiveMap = new Map;
+    this.directedStmts = new WeakSet;
     this.tsNocheck = null;
     this.hoists = new Map;
     this.programHoist = null;
@@ -15945,6 +15952,8 @@ class Emitter {
     this.refPlans = new WeakMap;
     this.declaresInPlace = new WeakSet;
     this.inlineOwners = new WeakMap;
+    this.splitDeclares = new WeakSet;
+    this.pinWrites = new WeakSet;
     this.ctrlDepth = 0;
     this.loopDepth = 0;
     this.tailReturnOk = false;
@@ -16292,6 +16301,7 @@ class Emitter {
   static TS_DIRECTIVE = /^#[ \t]*@ts-(expect-error|ignore|nocheck)(?=\s|$)/;
   collectTsDirectives(sexpr, trivia, source) {
     this.tsDirectiveMap = new Map;
+    this.directedStmts = new WeakSet;
     this.tsNocheck = null;
     if (trivia.length === 0)
       return;
@@ -16359,6 +16369,9 @@ class Emitter {
       const attached = this.tsDirectiveMap.get(target.el) ?? [];
       attached.push({ t: d, nodeId: target.id });
       this.tsDirectiveMap.set(target.el, attached);
+      this.directedStmts.add(target.el);
+      if (isNode(target.el) && target.el[0] === "if" && isList(target.el[3]))
+        this.directedStmts.add(target.el[3][0]);
     }
     const firstStmt = elements.length > 0 ? elements[0].start : Infinity;
     this.tsNocheck = nochecks.find((t) => t.end <= firstStmt) ?? null;
@@ -16524,6 +16537,8 @@ export const __hmrComponents = { ${[...this.moduleComponentNames.keys()].join(",
     sub.predicates = this.predicates;
     sub.declaresInPlace = this.declaresInPlace;
     sub.inlineOwners = this.inlineOwners;
+    sub.splitDeclares = this.splitDeclares;
+    sub.pinWrites = this.pinWrites;
     return sub;
   }
   capturedExprText(fn, { source = null } = {}) {
@@ -16610,6 +16625,8 @@ export const __hmrComponents = { ${[...this.moduleComponentNames.keys()].join(",
           this.b.emit(";");
           return;
         }
+        if (write && this.assignInPlace(node, ind))
+          return;
       }
     }
     if (this.replCapture(node))
@@ -18135,8 +18152,11 @@ class ScopeMethods {
     const kept = entries.filter(([name, , role]) => {
       if (role !== "target" || !scan.get(name)?.inPlace)
         return true;
-      const decl = node(scan.get(name).decl);
+      const f = scan.get(name);
+      const decl = node(f.decl);
       this.declaresInPlace.add(decl);
+      if (!f.nested && !f.rewritten && f.annotated === null)
+        this.splitDeclares.add(decl);
       const owner = entries.annotations?.get(name);
       if (!Emitter.isPattern(decl[2]) && owner !== undefined && owner !== decl) {
         this.inlineOwners.set(decl, owner);
@@ -18174,6 +18194,7 @@ class ScopeMethods {
       const write = node(first);
       const key = this.pinKey(name, write, path);
       pinnable.set(name, { node: write, key });
+      this.pinWrites.add(write);
       this.pinnables?.push({ name, node: write, path, key });
     }
     return pinnable;
@@ -19209,7 +19230,7 @@ class ControlMethods {
   ifStatement(node, ind) {
     if (isList(node[3])) {
       const stmt = node[3][0];
-      const braced = isNode(stmt) && (stmt[0] === "loop" && stmt[1].over !== "times" || stmt[0] === "while" || stmt[0] === "comprehension");
+      const braced = isNode(stmt) && (stmt[0] === "loop" && stmt[1].over !== "times" || stmt[0] === "while" || stmt[0] === "comprehension" || stmt[0] === "=" && stmt.length === 4 && this.inPlaceAssign(stmt) || stmt[0] === "return" && Emitter.inPlaceValue(stmt[2]) && !this.directedStmts.has(stmt));
       this.mark(node, "$self", () => {
         this.b.emit("if (");
         this.mark(node, "condition", () => this.expr(node[2]));
@@ -19345,6 +19366,8 @@ class ControlMethods {
     if (!isNone(value) && this.sideEffectOnly) {
       throw this.positionedError(node, `emitter: cannot return a value from a void function (${this.voidReason ?? "the trailing '!' on its definition suppresses returns"})`);
     }
+    if (Emitter.inPlaceValue(value) && !this.directedStmts.has(node))
+      return this.returnInPlace(node, this.ind);
     this.mark(node, "$self", () => {
       this.b.emit("return");
       if (!isNone(value)) {
@@ -20133,9 +20156,29 @@ ${pad ?? ""}`);
     this.inLoop(node, () => this.comprehensionBody(node, ind, keySpec));
   }
   comprehensionBody(node, ind, keySpec) {
+    const keyExpr = keySpec?.expr ?? keySpec;
+    const pad = "  ".repeat(ind);
+    this.checkChainedClauses(node);
+    this.rejectYieldInIIFE(node);
+    this.mark(node, "$self", () => {
+      this.b.emit(this.containsAwait(node) ? `await (async () => {
+` : `(() => {
+`);
+      const acc = this.liveTemp("result");
+      this.b.emit(`${pad}  const ${acc} = ${keyExpr === null ? "[]" : "{}"};
+`);
+      this.b.emit(`${pad}  `);
+      this.comprehensionLoop(node, ind + 1, keySpec, acc);
+      this.b.emit(`
+`);
+      this.b.emit(`${pad}  return ${acc};
+`);
+      this.b.emit(`${pad}})()`);
+    });
+  }
+  comprehensionLoop(node, ind, keySpec, acc) {
     const [, , expr, clause] = node;
     const guard = clause[5];
-    this.checkChainedClauses(node);
     const wrapValue = Emitter.needsGrouping(expr, "operand") || isUpdate(expr);
     const emitValue = () => {
       if (wrapValue)
@@ -20146,59 +20189,45 @@ ${pad ?? ""}`);
     };
     const keyExpr = keySpec?.expr ?? keySpec;
     const pad = "  ".repeat(ind);
-    this.rejectYieldInIIFE(node);
-    this.mark(node, "$self", () => {
-      this.b.emit(this.containsAwait(node) ? `await (async () => {
-` : `(() => {
+    const setups = this.clauseHeader(node, clause, pad);
+    this.b.emit(` {
 `);
-      const acc = this.liveTemp("result");
-      this.b.emit(`${pad}  const ${acc} = ${keyExpr === null ? "[]" : "{}"};
+    let inner = `${pad}  `;
+    this.emitSetups(setups, inner);
+    if (!isNone(guard)) {
+      this.b.emit(inner);
+      this.guardOpen(guard);
+      inner += "  ";
+    }
+    if (keyExpr === null) {
+      this.b.emit(`${inner}${acc}.push(`);
+      emitValue();
+      this.b.emit(`);
 `);
-      this.b.emit(`${pad}  `);
-      const setups = this.clauseHeader(node, clause, `${pad}  `);
-      this.b.emit(` {
+    } else {
+      const kt = this.liveTemp("_k");
+      const vt = this.liveTemp("_v");
+      this.b.emit(`${inner}const ${kt} = ${this.runtimeName("__toPropertyKey")}(`);
+      const emitKey = () => this.emitOperand(keyExpr);
+      if (keySpec?.pair !== undefined) {
+        if (keySpec.keyNode !== null) {
+          this.mark(keySpec.pair, "key", () => this.mark(keySpec.keyNode, "$self", () => this.mark(keySpec.keyNode, "key", emitKey)));
+        } else {
+          this.mark(keySpec.pair, "key", emitKey);
+        }
+      } else
+        emitKey();
+      this.b.emit(`), ${vt} = `);
+      emitValue();
+      this.b.emit(`;
 `);
-      let inner = `${pad}    `;
-      this.emitSetups(setups, inner);
-      if (!isNone(guard)) {
-        this.b.emit(inner);
-        this.guardOpen(guard);
-        inner += "  ";
-      }
-      if (keyExpr === null) {
-        this.b.emit(`${inner}${acc}.push(`);
-        emitValue();
-        this.b.emit(`);
+      this.b.emit(`${inner}${this.runtimeName("__defineOwnDataProperty")}(${acc}, ${kt}, ${vt});
 `);
-      } else {
-        const kt = this.liveTemp("_k");
-        const vt = this.liveTemp("_v");
-        this.b.emit(`${inner}const ${kt} = ${this.runtimeName("__toPropertyKey")}(`);
-        const emitKey = () => this.emitOperand(keyExpr);
-        if (keySpec?.pair !== undefined) {
-          if (keySpec.keyNode !== null) {
-            this.mark(keySpec.pair, "key", () => this.mark(keySpec.keyNode, "$self", () => this.mark(keySpec.keyNode, "key", emitKey)));
-          } else {
-            this.mark(keySpec.pair, "key", emitKey);
-          }
-        } else
-          emitKey();
-        this.b.emit(`), ${vt} = `);
-        emitValue();
-        this.b.emit(`;
-`);
-        this.b.emit(`${inner}${this.runtimeName("__defineOwnDataProperty")}(${acc}, ${kt}, ${vt});
-`);
-      }
-      if (!isNone(guard))
-        this.b.emit(`${pad}    }
-`);
+    }
+    if (!isNone(guard))
       this.b.emit(`${pad}  }
 `);
-      this.b.emit(`${pad}  return ${acc};
-`);
-      this.b.emit(`${pad}})()`);
-    });
+    this.b.emit(`${pad}}`);
   }
   checkChainedClauses(node) {
     const [, , expr, clause] = node;
@@ -20301,38 +20330,41 @@ class ValueMethods {
   ternaryArm(node, role, stmt) {
     this.mark(node, role, () => this.emitOperand(stmt));
   }
-  returnBlock(block, ind, effect = false) {
+  returnBlock(block, ind, effect = false, into = null) {
     const stmts = this.branchLive(block);
     this.b.emit(`{
 `);
-    this.returnLines(block, stmts, ind + 1, effect);
+    this.returnLines(block, stmts, ind + 1, effect, into);
     this.b.emit("  ".repeat(ind) + "}");
   }
-  returnLines(block, stmts, ind, effect) {
+  returnLines(block, stmts, ind, effect, into = null) {
     const pad = "  ".repeat(ind);
     this.tsTypeDecls(this.branchRaw(block), pad);
     stmts.forEach((stmt, i) => {
       this.b.emit(pad);
       if (i === stmts.length - 1)
-        this.implicitReturn(stmt, ind, effect);
+        this.implicitReturn(stmt, ind, effect, into);
       else
         this.statement(stmt, ind);
       this.b.emit(`
 `);
     });
   }
-  returnifyIf(node, ind, effect = false) {
+  returnifyIf(node, ind, effect = false, into = null) {
     const [, , cond, then, otherwise] = node;
     this.b.emit("if (");
     this.grouped(node, "condition", cond, Emitter.needsGrouping(cond, "operand"));
     this.b.emit(") ");
-    this.mark(node, "then", () => this.returnBlock(then, ind, effect));
+    this.mark(node, "then", () => this.returnBlock(then, ind, effect, into));
     if (!isNone(otherwise)) {
       this.b.emit(" else ");
       if (isIf(otherwise))
-        this.returnifyIf(otherwise, ind, effect);
+        this.returnifyIf(otherwise, ind, effect, into);
       else
-        this.mark(node, "else", () => this.returnBlock(otherwise, ind, effect));
+        this.mark(node, "else", () => this.returnBlock(otherwise, ind, effect, into));
+    } else if (into?.fill) {
+      this.b.emit(" else ");
+      this.fillBlock(into, ind);
     }
   }
   rejectYieldInIIFE(node) {
@@ -20343,7 +20375,7 @@ class ValueMethods {
   }
   static findCapturedCtrl(stmt, want = CTRL_ALL) {
     let found = null;
-    const walk = (n, loops, switches) => {
+    const walk = (n, loops, switches, inner) => {
       if (found !== null || !Array.isArray(n) || wordOf(n) !== undefined)
         return;
       const head = isList(n) ? null : n[0];
@@ -20354,8 +20386,10 @@ class ValueMethods {
           found = { kind: "return", node: n };
         return;
       }
-      const l = isLoopNode(n) || isComprehensionNode(n) ? loops + 1 : loops;
+      const loop = isLoopNode(n) || isComprehensionNode(n);
+      const l = loop ? loops + 1 : loops;
       const s = head === "switch" ? switches + 1 : switches;
+      const k = loop ? "loop" : head === "switch" ? "switch" : inner;
       const inBlock = head === "block" || head === "program" || head === "try";
       const logical = head === "||" || head === "&&" || head === "??";
       for (let i = head === null ? 0 : 2;i < n.length; i++) {
@@ -20366,14 +20400,18 @@ class ValueMethods {
           found = { kind: "break", node: null };
           return;
         }
+        if (ctrl === "break" && want.has("switch-break") && k === "switch") {
+          found = { kind: "switch-break", node: null };
+          return;
+        }
         if (ctrl === "continue" && want.has("continue") && l === 0) {
           found = { kind: "continue", node: null };
           return;
         }
-        walk(el, l, s);
+        walk(el, l, s, k);
       }
     };
-    walk(stmt, 0, 0);
+    walk(stmt, 0, 0, null);
     return found;
   }
   rejectCapturedCtrl(node) {
@@ -20399,8 +20437,15 @@ class ValueMethods {
     this.tryBranches(node, ind);
     this.b.emit(" })()");
   }
-  tryBranches(node, ind, effect = false) {
-    this.tryForm(node, ind, (body) => this.returnBlock(body, ind, effect), () => this.b.emit(" catch {}"), (body) => this.returnLines(body, this.branchLive(body), ind + 1, effect));
+  tryBranches(node, ind, effect = false, into = null) {
+    const swallow = () => {
+      this.b.emit(" catch ");
+      if (into?.fill)
+        this.fillBlock(into, ind);
+      else
+        this.b.emit("{}");
+    };
+    this.tryForm(node, ind, (body) => this.returnBlock(body, ind, effect, into), swallow, (body) => this.returnLines(body, this.branchLive(body), ind + 1, effect, into));
   }
   valueSwitch(node, effect = false) {
     this.rejectYieldInIIFE(node);
@@ -20408,12 +20453,18 @@ class ValueMethods {
     this.mark(node, "$self", () => this.switchArms(node, this.ind, effect));
     this.b.emit(" })()");
   }
-  switchArms(node, ind, effect) {
+  switchArms(node, ind, effect, into = null) {
     const [, , subject, cases, dflt] = node;
     const pad = "  ".repeat(ind);
+    const arm = (body) => this.returnBlock(body, ind, effect, into);
+    const fill = into?.fill && isNone(dflt);
     if (Emitter.hasMatchArms(cases)) {
       this.checkMatchSwitch(node);
-      this.matchChain(node, ind, (body) => this.returnBlock(body, ind, effect));
+      this.matchChain(node, ind, arm);
+      if (fill) {
+        this.b.emit(" else ");
+        this.fillBlock(into, ind);
+      }
     } else if (!isNone(subject)) {
       this.liveScope(() => {
         this.b.emit("switch (");
@@ -20428,32 +20479,44 @@ class ValueMethods {
             this.b.emit(`:
 `);
           }
-          this.returnCaseBody(body, ind, effect);
+          this.returnCaseBody(body, ind, effect, into);
         }
         if (!isNone(dflt)) {
           this.b.emit(`${pad}  default:
 `);
-          this.returnCaseBody(dflt, ind, effect);
+          this.returnCaseBody(dflt, ind, effect, into);
+        } else if (fill) {
+          this.b.emit(`${pad}  default:
+${pad}    `);
+          this.fillWrite(into);
+          this.b.emit(`
+`);
         }
         this.b.emit(`${pad}}`);
       }, "switch");
     } else {
-      this.whenChain(cases, dflt, (body) => this.returnBlock(body, ind, effect));
+      this.whenChain(cases, dflt, arm);
+      if (fill) {
+        this.b.emit(" else ");
+        this.fillBlock(into, ind);
+      }
     }
   }
-  returnCaseBody(body, ind, effect) {
+  returnCaseBody(body, ind, effect, into = null) {
     this.inCtrl(() => {
       const stmts = this.branchLive(body);
-      this.returnLines(body, stmts, ind + 2, effect);
-      if (!this.tailLeaves(stmts.at(-1), effect))
+      this.returnLines(body, stmts, ind + 2, effect, into);
+      if (!this.tailLeaves(stmts.at(-1), effect, into))
         this.b.emit("  ".repeat(ind + 2) + `break;
 `);
     }, false);
   }
-  tailLeaves(stmt, effect) {
+  tailLeaves(stmt, effect, into = null) {
     if (stmt === undefined)
       return false;
     const word = wordOf(stmt);
+    if (into !== null)
+      return word !== undefined ? word === "break" || word === "continue" : stmt[0] === "return" || stmt[0] === "throw";
     if (word !== undefined)
       return word !== "debugger";
     const h = stmt[0];
@@ -20661,15 +20724,32 @@ ${pad}${into}.push(...${tmp});`);
       this.b.emit(`${pad}}`);
     }));
   }
-  returnifyLoop(node, ind) {
+  returnifyLoop(node, ind, into = null) {
     const shared = this.liveKinds.at(-1) === "switch" ? this.liveTemp("_result") : null;
-    this.inLoop(node, () => this.returnifyLoopBody(node, ind, shared ?? this.liveTemp("_result")));
+    this.inLoop(node, () => this.returnifyLoopBody(node, ind, shared ?? this.liveTemp("_result"), into));
   }
-  returnifyLoopBody(node, ind, acc) {
+  returnifyLoopBody(node, ind, acc, into) {
     const pad = "  ".repeat(ind);
     this.b.emit(`const ${acc} = [];
 `);
     this.b.emit(pad);
+    this.collectLoop(node, ind, acc);
+    this.b.emit(`
+`);
+    this.b.emit(pad);
+    if (into === null)
+      this.b.emit(`return ${acc};`);
+    else {
+      this.intoWrite(into);
+      this.b.emit(`${acc};`);
+    }
+  }
+  collectLoop(node, ind, acc) {
+    if (isComprehensionNode(node)) {
+      this.mark(node, "$self", () => this.comprehensionLoop(node, ind, null, acc));
+      return;
+    }
+    const pad = "  ".repeat(ind);
     this.mark(node, "$self", () => {
       const { body, guard, setups } = this.loopHeader(node);
       this.b.emit(` {
@@ -20687,9 +20767,159 @@ ${pad}${into}.push(...${tmp});`);
       }
       this.b.emit(`${pad}}`);
     });
+  }
+  static inPlaceValue(x) {
+    if (!isNode(x))
+      return false;
+    if (isIf(x))
+      return !ifIsSimple(x);
+    return x[0] === "try" || x[0] === "switch" && x.length === 5 || isLoopNode(x) || isComprehensionNode(x);
+  }
+  returnInPlace(node, ind) {
+    const value = node[2];
+    if (isComprehensionNode(value))
+      this.checkChainedClauses(value);
+    this.rejectYieldInIIFE(value);
+    this.mark(node, "$self", () => {
+      if (isLoopNode(value) || isComprehensionNode(value)) {
+        const acc = this.liveTemp("_result");
+        this.collectInPlace(node, ind, acc);
+        this.b.emit(`
+${"  ".repeat(ind)}return ${acc};`);
+        return;
+      }
+      this.mark(node, "value", () => {
+        if (isIf(value))
+          this.mark(value, "$self", () => this.returnifyIf(value, ind));
+        else if (value[0] === "try")
+          this.tryBranches(value, ind);
+        else
+          this.mark(value, "$self", () => this.switchArms(value, ind, false));
+      });
+    });
+  }
+  inPlaceAssign(node) {
+    const [, attrs, target, value] = node;
+    if (attrs.void === true || !isNode(target) || target[0] !== "name" || !Emitter.inPlaceValue(value))
+      return false;
+    const name = target[2];
+    if (this.directedStmts.has(node) || this.pinWrites.has(node) || this.annotationText(node) !== null || this.bareRewrite(name) !== null || this.isSeededName(name) || !this.lexicallyBound(name))
+      return false;
+    if (isLoopNode(value) || isComprehensionNode(value))
+      return true;
+    const declares = this.declaresInPlace.has(node);
+    return (!declares || this.splitDeclares.has(node)) && !Emitter.mentions(value, name) && this.branchAssignable(value, !declares);
+  }
+  assignInPlace(node, ind) {
+    if (!this.inPlaceAssign(node))
+      return false;
+    const [, , target, value] = node;
+    const name = target[2];
+    const declares = this.declaresInPlace.has(node);
+    const collect = isLoopNode(value) || isComprehensionNode(value);
+    this.checkNameWrite(node, name);
+    this.checkExportedConstWrite(node, target);
+    this.checkImportWrite(node, target);
+    this.checkMemberWrite(node, target);
+    if (isComprehensionNode(value))
+      this.checkChainedClauses(value);
+    this.rejectYieldInIIFE(value);
+    const pad = "  ".repeat(ind);
+    const into = { node, fill: !declares };
+    if (collect) {
+      const acc = this.liveTemp("_result");
+      this.mark(node, "$self", () => {
+        this.collectInPlace(node, ind, acc);
+        this.b.emit(`
+${pad}${declares ? "let " : ""}`);
+        this.intoWrite(into);
+        this.b.emit(`${acc};`);
+      });
+    } else {
+      if (declares) {
+        this.b.emit("let ");
+        this.intoTarget(into);
+        this.b.emit(`;
+${pad}`);
+      }
+      this.mark(node, "$self", () => this.mark(node, "value", () => {
+        if (isIf(value))
+          this.mark(value, "$self", () => this.returnifyIf(value, ind, false, into));
+        else if (value[0] === "try")
+          this.tryBranches(value, ind, false, into);
+        else
+          this.mark(value, "$self", () => this.switchArms(value, ind, false, into));
+      }));
+    }
+    if (this.repl && node === this.lastProgramStmt)
+      this.b.emit(`
+${pad}const ${this.replSlot()} = ${name};`);
+    return true;
+  }
+  collectInPlace(node, ind, acc) {
+    const value = node[node.length - 1];
+    this.b.emit(`const ${acc} = [];
+${"  ".repeat(ind)}`);
+    this.mark(node, "value", () => this.inLoop(value, () => this.collectLoop(value, ind, acc)));
+  }
+  intoTarget(into) {
+    this.mark(into.node, "target", () => this.withTarget(() => this.expr(into.node[2])));
+  }
+  intoWrite(into) {
+    this.intoTarget(into);
+    this.b.emit(" = ");
+  }
+  fillWrite(into) {
+    this.intoWrite(into);
+    this.b.emit("undefined;");
+  }
+  fillBlock(into, ind) {
+    this.b.emit(`{
+${"  ".repeat(ind + 1)}`);
+    this.fillWrite(into);
     this.b.emit(`
-`);
-    this.b.emit(`${pad}return ${acc};`);
+${"  ".repeat(ind)}}`);
+  }
+  branchAssignable(x, fill) {
+    if (fill && Emitter.findCapturedCtrl(x, CTRL_SWITCH_BREAK) !== null)
+      return false;
+    const tail = (b) => {
+      const s = isNode(b) && !isBlock(b) ? b : branchStmts(b).at(-1);
+      return s === undefined || construct(s);
+    };
+    const construct = (s) => {
+      if (isIf(s)) {
+        if (ifIsSimple(s))
+          return true;
+        const rest = s[4];
+        return tail(s[3]) && (isNone(rest) || (isIf(rest) ? construct(rest) : tail(rest)));
+      }
+      if (!isNode(s))
+        return true;
+      if (s[0] === "try") {
+        if (fill && !isNone(s[4]))
+          return false;
+        return tail(s[2]) && (isNone(s[3]) || tail(s[3][3]));
+      }
+      if (s[0] === "switch" && s.length === 5) {
+        return s[3].every((when) => tail(when[3])) && (isNone(s[4]) || tail(s[4]));
+      }
+      return !(isFunc(s) || s[0] === "class" && isNone(s[2]) || this.isComponentDecl(s));
+    };
+    return construct(x);
+  }
+  static mentions(x, name) {
+    const w = wordOf(x);
+    if (w !== undefined)
+      return w === name;
+    if (!Array.isArray(x))
+      return false;
+    if (isNode(x) && x[0] === "schema")
+      return true;
+    for (let i = isNode(x) ? 2 : 0;i < x.length; i++)
+      if (Emitter.mentions(x[i], name))
+        return true;
+    return false;
   }
   ifChain(node, ind) {
     const [, , cond, then, tail] = node;
@@ -27126,15 +27356,25 @@ class FunctionMethods {
     this.b.emit("  ".repeat(ind + 1) + `return;
 `);
   }
-  implicitReturn(stmt, ind, effect = false) {
-    this.tsWithDirectives(stmt, "  ".repeat(ind), () => this.implicitReturnCore(stmt, ind, effect));
+  implicitReturn(stmt, ind, effect = false, into = null) {
+    this.tsWithDirectives(stmt, "  ".repeat(ind), () => this.implicitReturnCore(stmt, ind, effect, into));
   }
-  implicitReturnCore(stmt, ind, effect) {
+  implicitReturnCore(stmt, ind, effect, into) {
     if (isNode(stmt) && (stmt[0] === "return" || stmt[0] === "throw"))
       return this.statement(stmt, ind);
     const word = wordOf(stmt);
-    if (word === "break" || word === "continue" || word === "debugger")
+    if (word === "break" || word === "continue")
       return this.statement(stmt, ind);
+    const bare = () => {
+      this.statement(stmt, ind);
+      if (into?.fill) {
+        this.b.emit(`
+${"  ".repeat(ind)}`);
+        this.fillWrite(into);
+      }
+    };
+    if (word === "debugger")
+      return bare();
     if (effect && this.effectTailWrites(stmt))
       return this.statement(stmt, ind);
     this.ind = ind;
@@ -27145,49 +27385,65 @@ class FunctionMethods {
         if (effect && this.effectBranchWrites(stmt)) {
           this.mark(stmt, "$self", () => this.returnifyIf(stmt, ind, true));
         } else if (ifIsSimple(stmt)) {
-          this.b.emit("return (");
+          if (into === null)
+            this.b.emit("return (");
+          else
+            this.intoWrite(into);
           this.mark(stmt, "$self", () => this.ifTernary(stmt));
-          this.b.emit(");");
+          this.b.emit(into === null ? ");" : ";");
         } else {
-          this.mark(stmt, "$self", () => this.returnifyIf(stmt, ind));
+          this.mark(stmt, "$self", () => this.returnifyIf(stmt, ind, false, into));
         }
         return;
       }
       if (h === "try") {
-        this.tryBranches(stmt, ind, effect);
+        this.tryBranches(stmt, ind, effect, into);
         return;
       }
       if (h === "switch" && stmt.length === 5) {
-        this.mark(stmt, "$self", () => this.switchArms(stmt, ind, effect));
+        this.mark(stmt, "$self", () => this.switchArms(stmt, ind, effect, into));
         return;
       }
       if (h === "while" && stmt.length === 5 || h === "loop" && stmt.length === 7 && stmt[1].over === "forever") {
-        return this.statement(stmt, ind);
+        return bare();
       }
       if (Emitter.returnGuard(stmt) || Emitter.stmtGuard(stmt) || plainWrite && (Emitter.returnGuard(stmt[3]) || Emitter.stmtGuard(stmt[3]))) {
-        return this.statement(stmt, ind);
+        return bare();
       }
       if (plainWrite && Emitter.sliceTarget(stmt[2]) !== null)
-        return this.statement(stmt, ind);
+        return bare();
       if (this.isReactiveDecl(stmt) || this.isReadonlyDecl(stmt))
-        return this.statement(stmt, ind);
+        return bare();
       if (this.isEffectDecl(stmt) && !isNone(stmt[2]))
-        return this.statement(stmt, ind);
+        return bare();
       if (isSourceLoop(stmt))
-        return this.returnifyLoop(stmt, ind);
+        return this.returnifyLoop(stmt, ind, into);
+      if (isComprehensionNode(stmt)) {
+        this.checkChainedClauses(stmt);
+        if (into === null)
+          this.withTailReturn(() => this.rejectYieldInIIFE(stmt));
+        else
+          this.rejectYieldInIIFE(stmt);
+        return this.returnifyLoop(stmt, ind, into);
+      }
       if (h === "def") {
         throw this.positionedError(stmt, "emitter: implicit return of a 'def' body is not supported yet");
       }
     }
-    this.b.emit("return ");
-    this.withTailReturn(() => {
-      const wrap = Emitter.needsGrouping(stmt, "return");
-      if (wrap)
-        this.b.emit("(");
-      this.expr(stmt);
-      if (wrap)
-        this.b.emit(")");
-    });
+    if (into !== null) {
+      this.intoWrite(into);
+      this.withExpression(() => this.expr(stmt));
+    } else {
+      this.b.emit("return ");
+      this.withTailReturn(() => {
+        const wrap = Emitter.needsGrouping(stmt, "return");
+        if (wrap)
+          this.b.emit("(");
+        this.expr(stmt);
+        if (wrap)
+          this.b.emit(")");
+      });
+    }
     this.b.emit(";");
     this.tsReturnTail(stmt);
   }
@@ -31772,22 +32028,27 @@ parseStaleTime = function(value) {
     let parts = value.match(DURATION_RE);
     if (parts) {
       let amount = parseFloat(parts[1]);
-      let ms = (() => {
-        switch (parts[2][0]) {
-          case "s":
-            return amount * 1000;
-          case "m":
-            return amount * 60000;
-          case "h":
-            return amount * 3600000;
-          case "d":
-            return amount * 86400000;
-          case "w":
-            return amount * 604800000;
-          case "y":
-            return amount * 31536000000;
-        }
-      })();
+      let ms;
+      switch (parts[2][0]) {
+        case "s":
+          ms = amount * 1000;
+          break;
+        case "m":
+          ms = amount * 60000;
+          break;
+        case "h":
+          ms = amount * 3600000;
+          break;
+        case "d":
+          ms = amount * 86400000;
+          break;
+        case "w":
+          ms = amount * 604800000;
+          break;
+        case "y":
+          ms = amount * 31536000000;
+          break;
+      }
       if (Number.isFinite(ms))
         return ms;
     }
@@ -32344,31 +32605,27 @@ resetSources = function(value, seen) {
   if (seen.has(raw))
     return;
   seen.add(raw);
-  return (() => {
-    const result = [];
-    for (let key in raw) {
-      if (!Object.hasOwn(raw, key))
-        continue;
-      let nested = raw[key];
-      result.push(resetSources(nested, seen));
-    }
-    return result;
-  })();
+  const _result = [];
+  for (let key in raw) {
+    if (!Object.hasOwn(raw, key))
+      continue;
+    let nested = raw[key];
+    _result.push(resetSources(nested, seen));
+  }
+  return _result;
 };
 snapshotDefaults = function(value) {
   if (!plainObject(value))
     return value;
   let raw = value[RAW] ? value[RAW] : value;
   if (Array.isArray(raw)) {
-    return (() => {
-      const result = [];
-      for (let item of raw) {
-        if (!_isSourceCell(item)) {
-          result.push(snapshotDefaults(item));
-        }
+    const _result = [];
+    for (let item of raw) {
+      if (!_isSourceCell(item)) {
+        _result.push(snapshotDefaults(item));
       }
-      return result;
-    })();
+    }
+    return _result;
   }
   let out = {};
   for (let key in raw) {
@@ -32395,13 +32652,11 @@ function _cloneDeclaration(value) {
     return value;
   let raw = value[RAW] ? value[RAW] : value;
   if (Array.isArray(raw)) {
-    return (() => {
-      const result = [];
-      for (let item of raw) {
-        result.push(_cloneDeclaration(item));
-      }
-      return result;
-    })();
+    const _result = [];
+    for (let item of raw) {
+      _result.push(_cloneDeclaration(item));
+    }
+    return _result;
   }
   let out = {};
   for (let key in raw) {
@@ -32500,16 +32755,14 @@ var stashMethod = function(proxy, raw, prop) {
           writePath(proxy, path, {});
           target = readPath(proxy, path);
         }
-        return (() => {
-          const result = [];
-          for (let k in obj) {
-            if (!Object.hasOwn(obj, k))
-              continue;
-            let v = obj[k];
-            result.push(target[k] = v);
-          }
-          return result;
-        })();
+        const _result = [];
+        for (let k in obj) {
+          if (!Object.hasOwn(obj, k))
+            continue;
+          let v = obj[k];
+          _result.push(target[k] = v);
+        }
+        return _result;
       });
       return;
     };
@@ -33017,13 +33270,11 @@ var parseSegment = function(segment, rel) {
 };
 compile2 = function(rel) {
   let piece;
-  let parsed = (() => {
-    const result = [];
-    for (let segment of rel.slice(0, -4).split("/")) {
-      result.push(parseSegment(segment, rel));
-    }
-    return result;
-  })();
+  const _result = [];
+  for (let segment of rel.slice(0, -4).split("/")) {
+    _result.push(parseSegment(segment, rel));
+  }
+  let parsed = _result;
   if (parsed[parsed.length - 1].kind === "group")
     fail(`route file name cannot be a group segment: '${rel}'`);
   let kept = parsed.filter(function(part) {
@@ -33094,13 +33345,11 @@ compile2 = function(rel) {
   return { pattern, parts: kept, ranks, expansions };
 };
 compileNotFound = function(dirSegments, rel) {
-  let parsed = (() => {
-    const result = [];
-    for (let segment of dirSegments) {
-      result.push(parseSegment(segment, rel));
-    }
-    return result;
-  })();
+  const _result = [];
+  for (let segment of dirSegments) {
+    _result.push(parseSegment(segment, rel));
+  }
+  let parsed = _result;
   let kept = parsed.filter(function(part) {
     return part.kind !== "group";
   });
@@ -34085,29 +34334,27 @@ function createRenderer(opts) {
     let card, stub;
     clearFatalCard();
     let text = failure.error?.stack ?? failure.stack ?? failure.message ?? String(failure);
-    fatalCard = (() => {
-      if (typeof document !== "undefined" && typeof document.createElement === "function") {
-        card = document.createElement("pre");
-        card.style.cssText = "margin:2rem;padding:1rem 1.25rem;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere";
-        card.textContent = text;
-        return card;
-      } else {
-        stub = {
-          nodeName: "PRE",
-          textContent: text,
-          parentNode: null,
-          remove() {
-            let siblings = stub.parentNode?.children;
-            let index = siblings?.indexOf(stub) ?? -1;
-            if (index >= 0)
-              siblings.splice(index, 1);
-            stub.parentNode = null;
-            return;
-          }
-        };
-        return stub;
-      }
-    })();
+    if (typeof document !== "undefined" && typeof document.createElement === "function") {
+      card = document.createElement("pre");
+      card.style.cssText = "margin:2rem;padding:1rem 1.25rem;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere";
+      card.textContent = text;
+      fatalCard = card;
+    } else {
+      stub = {
+        nodeName: "PRE",
+        textContent: text,
+        parentNode: null,
+        remove() {
+          let siblings = stub.parentNode?.children;
+          let index = siblings?.indexOf(stub) ?? -1;
+          if (index >= 0)
+            siblings.splice(index, 1);
+          stub.parentNode = null;
+          return;
+        }
+      };
+      fatalCard = stub;
+    }
     target.appendChild(fatalCard);
     return;
   };
@@ -34418,13 +34665,11 @@ function createRenderer(opts) {
       return;
     let files = layoutsStay ? [route.file] : [...layoutFiles, route.file];
     try {
-      let entries = (() => {
-        const result1 = [];
-        for (let file of files) {
-          result1.push({ file, cls: componentFrom(components, file) });
-        }
-        return result1;
-      })();
+      const _result = [];
+      for (let file of files) {
+        _result.push({ file, cls: componentFrom(components, file) });
+      }
+      let entries = _result;
       jobs = gateJobs(entries, params, query);
     } catch (error) {
       return;
@@ -34484,15 +34729,13 @@ function createRenderer(opts) {
     return _result;
   };
   let tryHmrPatch = function(paths, candidate) {
-    let dirty = (() => {
-      const result1 = [];
-      for (let path of paths) {
-        if (typeof path === "string" && path.endsWith(".rip")) {
-          result1.push(path);
-        }
+    const _result = [];
+    for (let path of paths) {
+      if (typeof path === "string" && path.endsWith(".rip")) {
+        _result.push(path);
       }
-      return result1;
-    })();
+    }
+    let dirty = _result;
     if (!(dirty.length > 0))
       return "unknown";
     let patched = 0;
@@ -35878,33 +36121,27 @@ function createApply(opts) {
     if (!(Array.isArray(paths) && paths.length > 0)) {
       return "ignore";
     }
-    let css = (() => {
-      const result = [];
-      for (let p of paths) {
-        if (typeof p === "string" && p.endsWith(".css")) {
-          result.push(p);
-        }
+    const _result = [];
+    for (let p of paths) {
+      if (typeof p === "string" && p.endsWith(".css")) {
+        _result.push(p);
       }
-      return result;
-    })();
-    let rip = (() => {
-      const result = [];
-      for (let p of paths) {
-        if (typeof p === "string" && p.endsWith(".rip")) {
-          result.push(p);
-        }
+    }
+    let css = _result;
+    const _result1 = [];
+    for (let p of paths) {
+      if (typeof p === "string" && p.endsWith(".rip")) {
+        _result1.push(p);
       }
-      return result;
-    })();
-    let ordinary = (() => {
-      const result = [];
-      for (let p of paths) {
-        if (typeof p === "string" && !p.endsWith(".rip") && !p.endsWith(".css")) {
-          result.push(p);
-        }
+    }
+    let rip = _result1;
+    const _result2 = [];
+    for (let p of paths) {
+      if (typeof p === "string" && !p.endsWith(".rip") && !p.endsWith(".css")) {
+        _result2.push(p);
       }
-      return result;
-    })();
+    }
+    let ordinary = _result2;
     if (rip.length === 0) {
       if (ordinary.length > 0)
         return "reload";
@@ -36321,7 +36558,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "d6620baed3fc9f51";
+var compilerBuild = () => "caf5696db0de4e95";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

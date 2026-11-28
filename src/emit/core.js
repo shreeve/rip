@@ -15,7 +15,7 @@ import { suggestAttribute } from '../dom.js';
 import { wordSafety } from './names.js';
 import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
-import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
+import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, CALL_KINDS, isAssignHead, PATTERN_HEADS, SPINE_HEADS } from './helpers.js';
 import { isBinary, isUnary, isAssign, isRelation, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 
@@ -230,6 +230,7 @@ export class Emitter {
     // it (collectTsDirectives' attachment pre-pass, which runs on both
     // faces), and the file-level `@ts-nocheck` record.
     this.tsDirectiveMap = new Map();
+    this.directedStmts = new WeakSet();
     this.tsNocheck = null;
     // Analysis's scope facts (useAnalysis): each hoisting scope's by its
     // statement list's first node id, the program's, each class field
@@ -410,6 +411,12 @@ export class Emitter {
     // sub-emitters.
     this.declaresInPlace = new WeakSet();
     this.inlineOwners = new WeakMap();
+    // The declare-in-place writes that may declare bare and assign their
+    // value from a construct's branches (applyDeclareInPlace), and the
+    // first writes the TS face probes for a hoist-line pin, whose value
+    // must stay one expression.
+    this.splitDeclares = new WeakSet();
+    this.pinWrites = new WeakSet();
     this.ctrlDepth = 0;
     this.loopDepth = 0;
     this.tailReturnOk = false;
@@ -978,6 +985,7 @@ export class Emitter {
   // modes make that layout decision from the same map.
   collectTsDirectives(sexpr, trivia, source) {
     this.tsDirectiveMap = new Map();
+    this.directedStmts = new WeakSet();
     this.tsNocheck = null;
     if (trivia.length === 0) return;
     const lineStarts = [0];
@@ -1041,6 +1049,10 @@ export class Emitter {
       const attached = this.tsDirectiveMap.get(target.el) ?? [];
       attached.push({ t: d, nodeId: target.id });
       this.tsDirectiveMap.set(target.el, attached);
+      // The statements a directive governs, kept as the map is consumed:
+      // a postfix form's guarded statement shares its line.
+      this.directedStmts.add(target.el);
+      if (isNode(target.el) && target.el[0] === 'if' && isList(target.el[3])) this.directedStmts.add(target.el[3][0]);
     }
     // `@ts-nocheck` is file-level in TypeScript — it counts only when
     // no statement precedes it in the source; the FIRST such comment
@@ -1271,6 +1283,8 @@ export class Emitter {
     sub.predicates = this.predicates;
     sub.declaresInPlace = this.declaresInPlace;
     sub.inlineOwners = this.inlineOwners;
+    sub.splitDeclares = this.splitDeclares;
+    sub.pinWrites = this.pinWrites;
     return sub;
   }
 
@@ -1386,6 +1400,7 @@ export class Emitter {
           this.b.emit(';');
           return;
         }
+        if (write && this.assignInPlace(node, ind)) return;
       }
     }
     // repl capture: everything reaching this point is an expression

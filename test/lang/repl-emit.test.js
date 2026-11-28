@@ -67,6 +67,13 @@ describe('result capture: the final top-level expression statement', () => {
     expect(repl('x = 1\nx++').code).toBe('let x = 1;\nconst __result = x++;');
   });
 
+  test('a final write laid out in place echoes its target after the arms', () => {
+    expect(repl('x = if c\n  log 1\n  2\nelse 3').code)
+      .toBe('let x;\n\nif (c) {\n  log(1);\n  x = 2;\n} else {\n  x = 3;\n}\nconst __result = x;');
+    expect(repl('xs = (v for v in a)').code)
+      .toBe('let xs;\n\nconst _result = [];\nfor (let v of a) {\n  _result.push(v);\n}\nxs = _result;\nconst __result = xs;');
+  });
+
   test('a destructuring assignment echoes the full RHS value', () => {
     expect(repl('[a, b] = [1, 2]').code).toBe('let a, b;\n\nconst __result = [a, b] = [1, 2];');
   });

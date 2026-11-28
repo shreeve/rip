@@ -581,13 +581,11 @@ test 'comprehension range bounds evaluate once each', '''
 code 'comprehension range compiles to a counting loop', '''
   squares = (k * k for k in [1..3])
   ''', '''
-  let squares = (() => {
-    const result = [];
-    for (let k = 1; k <= 3; k++) {
-      result.push((k * k));
-    }
-    return result;
-  })();
+  const _result = [];
+  for (let k = 1; k <= 3; k++) {
+    _result.push((k * k));
+  }
+  let squares = _result;
   '''
 
 code 'postfix range binds an impure bound once', '''

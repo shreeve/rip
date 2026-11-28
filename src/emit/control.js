@@ -53,8 +53,11 @@ export class ControlMethods {
       // A guarded LOOP emits braced: a loop may open with a hoisted
       // temp (`const _ref = …;` ahead of `for (… in _ref)`), and a
       // braceless `if` would guard only that first statement. `loop n`
-      // binds its count inside its own header.
-      const braced = isNode(stmt) && ((stmt[0] === 'loop' && stmt[1].over !== 'times') || stmt[0] === 'while' || stmt[0] === 'comprehension');
+      // binds its count inside its own header. A value construct laid
+      // out in place may open with a declaration too.
+      const braced = isNode(stmt) && ((stmt[0] === 'loop' && stmt[1].over !== 'times') || stmt[0] === 'while' ||
+        stmt[0] === 'comprehension' || (stmt[0] === '=' && stmt.length === 4 && this.inPlaceAssign(stmt)) ||
+        (stmt[0] === 'return' && Emitter.inPlaceValue(stmt[2]) && !this.directedStmts.has(stmt)));
       this.mark(node, '$self', () => {
         this.b.emit('if (');
         this.mark(node, 'condition', () => this.expr(node[2]));
@@ -238,6 +241,7 @@ export class ControlMethods {
     if (!isNone(value) && this.sideEffectOnly) {
       throw this.positionedError(node, `emitter: cannot return a value from a void function (${this.voidReason ?? "the trailing '!' on its definition suppresses returns"})`);
     }
+    if (Emitter.inPlaceValue(value) && !this.directedStmts.has(node)) return this.returnInPlace(node, this.ind);
     this.mark(node, '$self', () => {
       this.b.emit('return');
       if (!isNone(value)) {

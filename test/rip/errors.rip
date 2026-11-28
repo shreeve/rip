@@ -63,7 +63,7 @@ test "cast body keeps its inline finally", '''
   [value.ok, log]
   ''', [true, ['cleanup']]
 
-code "cast stops before an inline finally", "x = try readConfig() as { ok: boolean } finally closeSync(directory)", "let x = (() => { try { return readConfig(); } finally { closeSync(directory); } })();"
+code "cast stops before an inline finally", "x = try readConfig() as { ok: boolean } finally closeSync(directory)", "let x; try { x = readConfig(); } finally { closeSync(directory); }"
 
 # A depth-0 match operator or range dots after a cast are code, never type text.
 test "cast stops before a match operator", "m = 'abc' as string =~ /b/\nm[0]", "b"
@@ -498,13 +498,13 @@ code "tail try with await stays inside the function", '''
   '''
 
 code "value-position try keeps its wrapper", '''
-  x = try parse(s) catch e then null
+  use(try parse(s) catch e then null)
   ''', '''
-  let x = (() => { try {
+  use((() => { try {
     return parse(s);
   } catch (e) {
     return null;
-  } })();
+  } })());
   '''
 
 # ==============================================================================

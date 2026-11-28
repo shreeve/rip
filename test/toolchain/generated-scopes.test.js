@@ -27,10 +27,10 @@ const src = readdirSync(join(srcDir, 'emit')).filter((f) => f.endsWith('.js')).s
 // times it appears. policy: how source control flow is kept legal.
 const INVENTORY = [
   { sig: "? 'await (async () => {\\n' : '(() => {\\n'", count: 2,
-    site: 'comprehension statement body; array/object comprehension',
+    site: 'loop accumulator and array/object comprehension in an expression position (the statement `x = <loop>` and `return <loop>` collect in place: assignInPlace, returnInPlace)',
     policy: 'await rides the async form; yield/return/bare break/continue reject via rejectYieldInIIFE' },
   { sig: "? 'await (async () => { ' : '(() => { '", count: 3,
-    site: 'accumulator loops; comprehension value position; switch expression',
+    site: 'multi-statement if, try and switch in an expression position (the statement `x = <construct>` and `return <construct>` lay out in place: assignInPlace, returnInPlace)',
     policy: 'await rides the async form; yield/return/bare break/continue reject via rejectYieldInIIFE' },
   { sig: "? 'await (async () => { throw ' : '(() => { throw '", count: 1,
     site: 'value-position throw',

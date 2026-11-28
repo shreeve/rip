@@ -102,6 +102,7 @@ export const COMPARISONS = new Set(['<', '>', '<=', '>=', '==', '!=']);
 // What findCapturedCtrl looks for.
 export const CTRL_ALL = new Set(['break', 'continue', 'return']);
 export const CTRL_BREAK = new Set(['break']);
+export const CTRL_SWITCH_BREAK = new Set(['switch-break']);
 // The frame of a scope whose statements are words alone.
 export const NONE = new Map();
 export const EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, importSpecs: NONE, exportedConst: NONE };

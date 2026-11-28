@@ -596,14 +596,28 @@ export class FunctionMethods {
   // `effect`: the tail of an effect body, which returns only a value
   // that may be its cleanup (effectTailWrites) — threaded through the
   // branch arms, never into a nested function or a value operand.
-  implicitReturn(stmt, ind, effect = false) {
-    this.tsWithDirectives(stmt, '  '.repeat(ind), () => this.implicitReturnCore(stmt, ind, effect));
+  // `into`: the target of an assignment laid out in place
+  // (assignInPlace), which each value writes instead of returning; a
+  // tail with no value leaves a reassigned target undefined, as the
+  // value form yields.
+  implicitReturn(stmt, ind, effect = false, into = null) {
+    this.tsWithDirectives(stmt, '  '.repeat(ind), () => this.implicitReturnCore(stmt, ind, effect, into));
   }
 
-  implicitReturnCore(stmt, ind, effect) {
+  implicitReturnCore(stmt, ind, effect, into) {
     if (isNode(stmt) && (stmt[0] === 'return' || stmt[0] === 'throw')) return this.statement(stmt, ind);
     const word = wordOf(stmt);
-    if (word === 'break' || word === 'continue' || word === 'debugger') return this.statement(stmt, ind);
+    if (word === 'break' || word === 'continue') return this.statement(stmt, ind);
+    // A tail with no value: the statement, then a reassigned target's
+    // undefined.
+    const bare = () => {
+      this.statement(stmt, ind);
+      if (into?.fill) {
+        this.b.emit(`\n${'  '.repeat(ind)}`);
+        this.fillWrite(into);
+      }
+    };
+    if (word === 'debugger') return bare();
     if (effect && this.effectTailWrites(stmt)) return this.statement(stmt, ind);
     this.ind = ind;
     if (isStruct(stmt)) {
@@ -613,11 +627,12 @@ export class FunctionMethods {
         if (effect && this.effectBranchWrites(stmt)) {
           this.mark(stmt, '$self', () => this.returnifyIf(stmt, ind, true));
         } else if (ifIsSimple(stmt)) {
-          this.b.emit('return (');
+          if (into === null) this.b.emit('return (');
+          else this.intoWrite(into);
           this.mark(stmt, '$self', () => this.ifTernary(stmt));
-          this.b.emit(');');
+          this.b.emit(into === null ? ');' : ';');
         } else {
-          this.mark(stmt, '$self', () => this.returnifyIf(stmt, ind));
+          this.mark(stmt, '$self', () => this.returnifyIf(stmt, ind, false, into));
         }
         return;
       }
@@ -626,15 +641,15 @@ export class FunctionMethods {
       // so neither arms the tail exemption, which belongs to a value
       // lowering whose IIFE a `return` must tunnel through.
       if (h === 'try') {
-        this.tryBranches(stmt, ind, effect);
+        this.tryBranches(stmt, ind, effect, into);
         return;
       }
       if (h === 'switch' && stmt.length === 5) {
-        this.mark(stmt, '$self', () => this.switchArms(stmt, ind, effect));
+        this.mark(stmt, '$self', () => this.switchArms(stmt, ind, effect, into));
         return;
       }
       if ((h === 'while' && stmt.length === 5) || (h === 'loop' && stmt.length === 7 && stmt[1].over === 'forever')) {
-        return this.statement(stmt, ind);
+        return bare();
       }
       // A tail-position return/continue/break guard stays a statement:
       // its jump fires on the guard path, and the fall-through returns
@@ -643,31 +658,44 @@ export class FunctionMethods {
       // (and must keep rejecting yield inside that IIFE).
       if (Emitter.returnGuard(stmt) || Emitter.stmtGuard(stmt) ||
           (plainWrite && (Emitter.returnGuard(stmt[3]) || Emitter.stmtGuard(stmt[3])))) {
-        return this.statement(stmt, ind);
+        return bare();
       }
       // A slice assignment likewise: it splices in place, and the
       // function returns undefined.
-      if (plainWrite && Emitter.sliceTarget(stmt[2]) !== null) return this.statement(stmt, ind);
+      if (plainWrite && Emitter.sliceTarget(stmt[2]) !== null) return bare();
       // A tail-position reactive declaration stays a statement — its
       // lowering is a `const` declaration, which has no value form: the
       // declaration stands and the function returns undefined. A BOUND
       // effect is the same class, and so is a readonly declaration;
       // a BARE tail effect falls through and RETURNS the disposer — the
       // caller owns disposal.
-      if (this.isReactiveDecl(stmt) || this.isReadonlyDecl(stmt)) return this.statement(stmt, ind);
-      if (this.isEffectDecl(stmt) && !isNone(stmt[2])) return this.statement(stmt, ind);
-      if (isSourceLoop(stmt)) return this.returnifyLoop(stmt, ind);
+      if (this.isReactiveDecl(stmt) || this.isReadonlyDecl(stmt)) return bare();
+      if (this.isEffectDecl(stmt) && !isNone(stmt[2])) return bare();
+      if (isSourceLoop(stmt)) return this.returnifyLoop(stmt, ind, into);
+      // A tail comprehension returns the collection it builds in place,
+      // keeping the rejections of its value form.
+      if (isComprehensionNode(stmt)) {
+        this.checkChainedClauses(stmt);
+        if (into === null) this.withTailReturn(() => this.rejectYieldInIIFE(stmt));
+        else this.rejectYieldInIIFE(stmt);
+        return this.returnifyLoop(stmt, ind, into);
+      }
       if (h === 'def') {
         throw this.positionedError(stmt, "emitter: implicit return of a 'def' body is not supported yet");
       }
     }
-    this.b.emit('return ');
-    this.withTailReturn(() => {
-      const wrap = Emitter.needsGrouping(stmt, 'return');
-      if (wrap) this.b.emit('(');
-      this.expr(stmt);
-      if (wrap) this.b.emit(')');
-    });
+    if (into !== null) {
+      this.intoWrite(into);
+      this.withExpression(() => this.expr(stmt));
+    } else {
+      this.b.emit('return ');
+      this.withTailReturn(() => {
+        const wrap = Emitter.needsGrouping(stmt, 'return');
+        if (wrap) this.b.emit('(');
+        this.expr(stmt);
+        if (wrap) this.b.emit(')');
+      });
+    }
     this.b.emit(';');
     this.tsReturnTail(stmt);
   }

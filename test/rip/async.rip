@@ -603,11 +603,11 @@ test "comprehension with await resolves values", '''
 # Codegen: switch expression with await must emit "await" before async IIFE
 
 code "switch expr await emits await before IIFE", '''
-  x = switch val
+  o.x = switch val
     when 'a' then fetch!
     else 0
   ''', '''
-  let x = await (async () => { switch (val) {
+  o.x = await (async () => { switch (val) {
     case "a":
       return await fetch();
     default:
@@ -618,11 +618,11 @@ code "switch expr await emits await before IIFE", '''
 # Codegen: switch-as-if-chain with await must emit "await (async () => ...)()"
 
 code "switch-as-if expr await emits await before IIFE", '''
-    x = switch
+    o.x = switch
       when a then fetch!
       else 0
   ''', '''
-  let x = await (async () => { if (a) {
+  o.x = await (async () => { if (a) {
     return await fetch();
   } else {
     return 0;
@@ -631,8 +631,8 @@ code "switch-as-if expr await emits await before IIFE", '''
 
 # Codegen: comprehension with await must emit "await" before async IIFE
 
-code "comprehension await emits await before IIFE", "x = (fetch!(v) for v in arr)", '''
-  let x = await (async () => {
+code "comprehension await emits await before IIFE", "o.x = (fetch!(v) for v in arr)", '''
+  o.x = await (async () => {
     const result = [];
     for (let v of arr) {
       result.push(await fetch(v));
@@ -689,11 +689,11 @@ test "try with await in finally resolves", '''
 # Codegen: switch with await in discriminant
 
 code "switch discriminant await emits async IIFE", '''
-  x = switch getAction!()
+  o.x = switch getAction!()
     when 'a' then 1
     else 2
   ''', '''
-  let x = await (async () => { switch (await getAction()) {
+  o.x = await (async () => { switch (await getAction()) {
     case "a":
       return 1;
     default:
@@ -704,11 +704,11 @@ code "switch discriminant await emits async IIFE", '''
 # Codegen: switch-as-if with await in condition
 
 code "switch-as-if condition await emits async IIFE", '''
-    x = switch
+    o.x = switch
       when isReady!() then 'yes'
       else 'no'
   ''', '''
-  let x = await (async () => { if (await isReady()) {
+  o.x = await (async () => { if (await isReady()) {
     return "yes";
   } else {
     return "no";
@@ -718,14 +718,14 @@ code "switch-as-if condition await emits async IIFE", '''
 # Codegen: try with await in finally
 
 code "try finally await emits async IIFE", '''
-  x = try
+  o.x = try
     something()
   catch e
     fallback()
   finally
     cleanup!()
   ''', '''
-  let x = await (async () => { try {
+  o.x = await (async () => { try {
     return something();
   } catch (e) {
     return fallback();
@@ -818,7 +818,7 @@ test "if expr with await in condition resolves", '''
 # Codegen: if-expression multi-statement with await
 
 code "if expr await emits async IIFE", '''
-  x = if cond
+  o.x = if cond
     a = fetch!()
     a + 1
   else
@@ -826,7 +826,7 @@ code "if expr await emits async IIFE", '''
   ''', '''
   let a;
 
-  let x = await (async () => { if (cond) {
+  o.x = await (async () => { if (cond) {
     a = await fetch();
     return (a + 1);
   } else {
@@ -896,10 +896,8 @@ test 'try expr with await resolves value', '''
   fn()
 ''', 43
 
-code 'try expr await emits await before IIFE', 'x = try fetch!', '''
-  let x;
-
-  x = await (async () => { try {
+code 'try expr await emits await before IIFE', 'o.x = try fetch!', '''
+  o.x = await (async () => { try {
     return await fetch();
   } catch {} })();
 '''

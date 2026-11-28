@@ -320,8 +320,14 @@ export class ScopeMethods {
     const ownerToDecl = new Map();
     const kept = entries.filter(([name, , role]) => {
       if (role !== 'target' || !scan.get(name)?.inPlace) return true;
-      const decl = node(scan.get(name).decl);
+      const f = scan.get(name);
+      const decl = node(f.decl);
       this.declaresInPlace.add(decl);
+      // An uninitialized `let` types each read by flow narrowing, which
+      // reaches same-function reads alone, and accepts any later write;
+      // so a write may split its declaration from its value only when
+      // its name has no other write and no reference in a nested scope.
+      if (!f.nested && !f.rewritten && f.annotated === null) this.splitDeclares.add(decl);
       // A bare typed forward's annotation re-homes inline at the write
       // (TS-face presentation only). A pattern takes none: analysis keeps
       // a pattern that binds an annotated name on the hoist line.
@@ -377,6 +383,7 @@ export class ScopeMethods {
       const write = node(first);
       const key = this.pinKey(name, write, path);
       pinnable.set(name, { node: write, key });
+      this.pinWrites.add(write);
       this.pinnables?.push({ name, node: write, path, key });
     }
     return pinnable;

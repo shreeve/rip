@@ -604,7 +604,7 @@ test "a counted loop's it answers", "f = (n) ->\n  t = 0\n  loop n\n    t += it\
 code "a symbol it in a body with parameters is a symbol", "f = (x) -> g :it", "let f = function(x) {\n  return g(Symbol.for(\"it\"));\n};"
 code "a symbol it gives a parameterless function no implicit it", "f = -> g :it", "let f = function() {\n  return g(Symbol.for(\"it\"));\n};"
 code "a symbol it beside a bare it leaves the implicit it to the bare one", "f = -> g :it, it", "let f = function(it) {\n  return g(Symbol.for(\"it\"), it);\n};"
-code "a symbol it in a comprehension is a symbol", "f = (x) -> (g(:it) for y in x)", "let f = function(x) {\n  return (() => {\n    const result = [];\n    for (let y of x) {\n      result.push(g(Symbol.for(\"it\")));\n    }\n    return result;\n  })();\n};"
+code "a symbol it in a comprehension is a symbol", "f = (x) -> (g(:it) for y in x)", "let f = function(x) {\n  const _result = [];\n  for (let y of x) {\n    _result.push(g(Symbol.for(\"it\")));\n  }\n  return _result;\n};"
 code "a symbol it in an interpolation is a symbol", 'f = (x) -> "a#{String :it}"', 'let f = function(x) {\n  return `a${String(Symbol.for("it"))}`;\n};'
 test "a member named it is no bare it", "f = (o) -> o.it\nf {it: 3}", 3
 test "a key named it is no bare it", "f = (x) -> {it: x}\nf(3).it", 3
@@ -758,36 +758,33 @@ code 'a binding named call keeps its declaration in place after earlier calls', 
 # any other token its argument cannot hold, the parser driver closes the
 # innermost one, and as many more as that token needs.
 code 'an implicit call closes before a catch', 'y = try f 1 catch then 2', '''
-  let y = (() => { try {
-    return f(1);
+  let y;
+  try {
+    y = f(1);
   } catch {
-    return 2;
-  } })();
+    y = 2;
+  }
 '''
 code 'an implicit call closes before a ternary colon', 'x = ok ? f b : c', 'let x = ok ? f(b) : c;'
 code 'nested implicit calls close before a ternary colon', 'x = ok ? f g b : c', 'let x = ok ? f(g(b)) : c;'
 code 'an implicit call closes before a step', 'r = (x for x in g b by 3)', '''
-  let r = (() => {
-    const result = [];
-    for (let _ref = g(b), _i = 0; _i < _ref.length; _i += 3) {
-      let x = _ref[_i];
-      result.push(x);
-    }
-    return result;
-  })();
+  const _result = [];
+  for (let _ref = g(b), _i = 0; _i < _ref.length; _i += 3) {
+    let x = _ref[_i];
+    _result.push(x);
+  }
+  let r = _result;
 '''
 code 'an implicit call and object close before a guard', 'x = (v for k, v of h a: 1 when v)', '''
-  let x = (() => {
-    const result = [];
-    const _ref = h({a: 1});
-    for (let k in _ref) {
-      let v = _ref[k];
-      if (v) {
-        result.push(v);
-      }
+  const _result = [];
+  const _ref = h({a: 1});
+  for (let k in _ref) {
+    let v = _ref[k];
+    if (v) {
+      _result.push(v);
     }
-    return result;
-  })();
+  }
+  let x = _result;
 '''
 # A comma promises another argument: the call never closes after one.
 fail 'an implicit call never closes after a dangling comma', 'x = f a, < b', "1:10: Unexpected '<'"

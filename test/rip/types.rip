@@ -686,10 +686,11 @@ code "typed local in a parenthesized if body", '''
   ''', '''
   let r;
 
-  let x = (() => { if (c) {
+  let x;
+  if (c) {
     r = 1;
-    return r;
-  } })();
+    x = r;
+  }
   '''
 
 code "pairs in a braced object's method stay pairs", '''

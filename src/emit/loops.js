@@ -605,9 +605,27 @@ export class LoopMethods {
   }
 
   comprehensionBody(node, ind, keySpec) {
+    const keyExpr = keySpec?.expr ?? keySpec;
+    const pad = '  '.repeat(ind);
+    this.checkChainedClauses(node);
+    this.rejectYieldInIIFE(node);
+    this.mark(node, '$self', () => {
+      this.b.emit(this.containsAwait(node) ? 'await (async () => {\n' : '(() => {\n');
+      const acc = this.liveTemp('result');
+      this.b.emit(`${pad}  const ${acc} = ${keyExpr === null ? '[]' : '{}'};\n`);
+      this.b.emit(`${pad}  `);
+      this.comprehensionLoop(node, ind + 1, keySpec, acc);
+      this.b.emit('\n');
+      this.b.emit(`${pad}  return ${acc};\n`);
+      this.b.emit(`${pad}})()`);
+    });
+  }
+
+  // A comprehension's loop at `ind`, collecting into `acc`: the clause
+  // header where the caller stands, through the loop's closing brace.
+  comprehensionLoop(node, ind, keySpec, acc) {
     const [, , expr, clause] = node;
     const guard = clause[5];
-    this.checkChainedClauses(node);
     // The value is an operand position either way (compounds group),
     // with the grouping outside its mark.
     const wrapValue = Emitter.needsGrouping(expr, 'operand') || isUpdate(expr);
@@ -618,58 +636,49 @@ export class LoopMethods {
     };
     const keyExpr = keySpec?.expr ?? keySpec;
     const pad = '  '.repeat(ind);
-    this.rejectYieldInIIFE(node);
-    this.mark(node, '$self', () => {
-      this.b.emit(this.containsAwait(node) ? 'await (async () => {\n' : '(() => {\n');
-      const acc = this.liveTemp('result');
-      this.b.emit(`${pad}  const ${acc} = ${keyExpr === null ? '[]' : '{}'};\n`);
-      this.b.emit(`${pad}  `);
-      const setups = this.clauseHeader(node, clause, `${pad}  `);
-      this.b.emit(' {\n');
-      let inner = `${pad}    `;
-      this.emitSetups(setups, inner);
-      if (!isNone(guard)) {
-        this.b.emit(inner);
-        this.guardOpen(guard);
-        inner += '  ';
-      }
-      if (keyExpr === null) {
-        this.b.emit(`${inner}${acc}.push(`);
-        emitValue();
-        this.b.emit(');\n');
-      } else {
-        // Every dynamic key materializes as an OWN data property: a
-        // '__proto__' key or inherited setter must never intercept the
-        // write. The intrinsic seam performs ToPropertyKey exactly once
-        // and yields the resulting string or symbol before the value
-        // evaluates, without resolving capturable source bindings.
-        const kt = this.liveTemp('_k');
-        const vt = this.liveTemp('_v');
-        this.b.emit(`${inner}const ${kt} = ${this.runtimeName('__toPropertyKey')}(`);
-        // A string key is an identifier read (it routes through expr,
-        // so a reactive key unwraps — `result[count.value]`;
-        // loop variables are frame-bound and stay bare); a node
-        // key is the dynamicKey's inner expression.
-        const emitKey = () => this.emitOperand(keyExpr);
-        if (keySpec?.pair !== undefined) {
-          if (keySpec.keyNode !== null) {
-            this.mark(keySpec.pair, 'key', () =>
-              this.mark(keySpec.keyNode, '$self', () =>
-                this.mark(keySpec.keyNode, 'key', emitKey)));
-          } else {
-            this.mark(keySpec.pair, 'key', emitKey);
-          }
-        } else emitKey();
-        this.b.emit(`), ${vt} = `);
-        emitValue();
-        this.b.emit(';\n');
-        this.b.emit(`${inner}${this.runtimeName('__defineOwnDataProperty')}(${acc}, ${kt}, ${vt});\n`);
-      }
-      if (!isNone(guard)) this.b.emit(`${pad}    }\n`);
-      this.b.emit(`${pad}  }\n`);
-      this.b.emit(`${pad}  return ${acc};\n`);
-      this.b.emit(`${pad}})()`);
-    });
+    const setups = this.clauseHeader(node, clause, pad);
+    this.b.emit(' {\n');
+    let inner = `${pad}  `;
+    this.emitSetups(setups, inner);
+    if (!isNone(guard)) {
+      this.b.emit(inner);
+      this.guardOpen(guard);
+      inner += '  ';
+    }
+    if (keyExpr === null) {
+      this.b.emit(`${inner}${acc}.push(`);
+      emitValue();
+      this.b.emit(');\n');
+    } else {
+      // Every dynamic key materializes as an OWN data property: a
+      // '__proto__' key or inherited setter must never intercept the
+      // write. The intrinsic seam performs ToPropertyKey exactly once
+      // and yields the resulting string or symbol before the value
+      // evaluates, without resolving capturable source bindings.
+      const kt = this.liveTemp('_k');
+      const vt = this.liveTemp('_v');
+      this.b.emit(`${inner}const ${kt} = ${this.runtimeName('__toPropertyKey')}(`);
+      // A string key is an identifier read (it routes through expr,
+      // so a reactive key unwraps — `result[count.value]`;
+      // loop variables are frame-bound and stay bare); a node
+      // key is the dynamicKey's inner expression.
+      const emitKey = () => this.emitOperand(keyExpr);
+      if (keySpec?.pair !== undefined) {
+        if (keySpec.keyNode !== null) {
+          this.mark(keySpec.pair, 'key', () =>
+            this.mark(keySpec.keyNode, '$self', () =>
+              this.mark(keySpec.keyNode, 'key', emitKey)));
+        } else {
+          this.mark(keySpec.pair, 'key', emitKey);
+        }
+      } else emitKey();
+      this.b.emit(`), ${vt} = `);
+      emitValue();
+      this.b.emit(';\n');
+      this.b.emit(`${inner}${this.runtimeName('__defineOwnDataProperty')}(${acc}, ${kt}, ${vt});\n`);
+    }
+    if (!isNone(guard)) this.b.emit(`${pad}  }\n`);
+    this.b.emit(`${pad}}`);
   }
 
   // Chained clauses nest: `v for a in as for b in bs` parses as

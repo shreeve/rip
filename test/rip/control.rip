@@ -1760,3 +1760,447 @@ test 'a block read before the write reads undefined', "r = []\nif true\n  r.push
 test 'a loop body binding takes each iteration\'s value', 's = 0\nfor i in [1, 2, 3]\n  v = i * 2\n  s += v\ns', 12
 test 'loop closures share one hoisted binding', "fs = []\nfor i in [1, 2, 3]\n  v = i\n  fs.push -> v\nfs.map((f) -> f()).join(',')", '3,3,3'
 test 'a case clause binding reads its write', 'f = (k) ->\n  out = 0\n  switch k\n    when 1\n      v = 10\n      out = v\n  out\nf 1', 10
+
+# ==============================================================================
+# A statement lays its value construct out in place
+# ==============================================================================
+# The statement `x = <construct>` writes x from each arm of a multi-line if,
+# a try or a switch, and takes a loop's or a comprehension's collection built
+# in place; `return <construct>` and a tail comprehension return from the
+# arms. Each other shape keeps the value form's IIFE: a write the move would
+# make observable (a finally after the write, a break past it, a name the
+# construct shadows), a function tail that would take the target's name, a
+# declaration the checker would type worse (a closure reads it, a later write
+# retypes it, an annotation), and every operand position.
+code 'a declaring write of a multi-line if writes from each arm', '''
+  f = (c) ->
+    x = if c
+      log 1
+      2
+    else 3
+    x
+''', '''
+  let f = function(c) {
+    let x;
+    if (c) {
+      log(1);
+      x = 2;
+    } else {
+      x = 3;
+    }
+    return x;
+  };
+'''
+code 'a declaring write of a try writes from the body and the handler', '''
+  f = ->
+    x = try load() catch then null
+    x
+''', '''
+  let f = function() {
+    let x;
+    try {
+      x = load();
+    } catch {
+      x = null;
+    }
+    return x;
+  };
+'''
+code 'a declaring write of a switch writes from each arm and breaks', '''
+  f = (k) ->
+    x = switch k
+      when 1 then 'a'
+      else 'b'
+    x
+''', '''
+  let f = function(k) {
+    let x;
+    switch (k) {
+      case 1:
+        x = "a";
+        break;
+      default:
+        x = "b";
+        break;
+    }
+    return x;
+  };
+'''
+code 'a comprehension write takes a collection built in place', '''
+  f = (a) ->
+    x = (v * 2 for v in a when v)
+    x
+''', '''
+  let f = function(a) {
+    const _result = [];
+    for (let v of a) {
+      if (v) {
+        _result.push((v * 2));
+      }
+    }
+    let x = _result;
+    return x;
+  };
+'''
+code 'a loop write takes the tails it collects in place', '''
+  f = (a) ->
+    x = for v in a
+      log v
+      v + 1
+    x
+''', '''
+  let f = function(a) {
+    const _result = [];
+    for (let v of a) {
+      log(v);
+      _result.push((v + 1));
+    }
+    let x = _result;
+    return x;
+  };
+'''
+code 'a reassigned if without else writes undefined from the missing arm', '''
+  f = (c) ->
+    x = 1
+    x = if c
+      log 1
+      2
+    x
+''', '''
+  let f = function(c) {
+    let x = 1;
+    if (c) {
+      log(1);
+      x = 2;
+    } else {
+      x = undefined;
+    }
+    return x;
+  };
+'''
+code 'a reassigned switch without default writes undefined from a default', '''
+  f = (k) ->
+    x = 1
+    x = switch k
+      when 1
+        log 1
+        2
+    x
+''', '''
+  let f = function(k) {
+    let x = 1;
+    switch (k) {
+      case 1:
+        log(1);
+        x = 2;
+        break;
+      default:
+        x = undefined;
+    }
+    return x;
+  };
+'''
+code 'a reassigned bare try writes undefined from its catch', '''
+  f = ->
+    x = 1
+    x = try load()
+    x
+''', '''
+  let f = function() {
+    let x = 1;
+    try {
+      x = load();
+    } catch {
+      x = undefined;
+    }
+    return x;
+  };
+'''
+code 'a reassigned arm with no value writes undefined after its tail', '''
+  f = (c, n) ->
+    x = 1
+    x = if c
+      log 1
+      while n then n--
+    else 2
+    x
+''', '''
+  let f = function(c, n) {
+    let x = 1;
+    if (c) {
+      log(1);
+      while (n) {
+        (n--);
+      }
+      x = undefined;
+    } else {
+      x = 2;
+    }
+    return x;
+  };
+'''
+code 'return of a multi-line if returns from each arm', '''
+  f = (c) ->
+    log 0
+    return if c
+      log 1
+      2
+    else 3
+''', '''
+  let f = function(c) {
+    log(0);
+    if (c) {
+      log(1);
+      return 2;
+    } else {
+      return 3;
+    }
+  };
+'''
+code 'return of a switch returns from each arm', '''
+  f = (k) ->
+    log 0
+    return switch k
+      when 1 then 'a'
+      else 'b'
+''', '''
+  let f = function(k) {
+    log(0);
+    switch (k) {
+      case 1:
+        return "a";
+      default:
+        return "b";
+    }
+  };
+'''
+code 'return of a comprehension returns the collection built in place', '''
+  f = (a) ->
+    log 0
+    return (v for v in a when v)
+''', '''
+  let f = function(a) {
+    log(0);
+    const _result = [];
+    for (let v of a) {
+      if (v) {
+        _result.push(v);
+      }
+    }
+    return _result;
+  };
+'''
+code 'a tail comprehension returns the collection built in place', '''
+  f = (a) ->
+    log 0
+    (v * 2 for v in a)
+''', '''
+  let f = function(a) {
+    log(0);
+    const _result = [];
+    for (let v of a) {
+      _result.push((v * 2));
+    }
+    return _result;
+  };
+'''
+code 'a guarded in-place write is braced', '''
+  f = (c, a) ->
+    x = 0
+    x = (v for v in a) if c
+    x
+''', '''
+  let f = function(c, a) {
+    let x = 0;
+    if (c) {
+      const _result = [];
+      for (let v of a) {
+        _result.push(v);
+      }
+      x = _result;
+    }
+    return x;
+  };
+'''
+code 'a target the construct names keeps the value form', '''
+  f = ->
+    e = try load() catch e then e.message
+    e
+''', '''
+  let f = function() {
+    let e;
+    e = (() => { try {
+      return load();
+    } catch (e) {
+      return e.message;
+    } })();
+    return e;
+  };
+'''
+code 'a declaring write a closure reads keeps the value form', '''
+  f = (c) ->
+    x = if c
+      log 1
+      2
+    else 3
+    -> x
+''', '''
+  let f = function(c) {
+    let x = (() => { if (c) {
+      log(1);
+      return 2;
+    } else {
+      return 3;
+    } })();
+    return (function() {
+      return x;
+    });
+  };
+'''
+code 'a declaring write written again keeps the value form', '''
+  f = (c) ->
+    x = if c
+      log 1
+      2
+    else 3
+    x = 4
+    x
+''', '''
+  let f = function(c) {
+    let x = (() => { if (c) {
+      log(1);
+      return 2;
+    } else {
+      return 3;
+    } })();
+    x = 4;
+    return x;
+  };
+'''
+code 'an anonymous function tail keeps the value form', '''
+  f = (c) ->
+    g = if c
+      log 1
+      -> 1
+    else 2
+    g
+''', '''
+  let f = function(c) {
+    let g = (() => { if (c) {
+      log(1);
+      return (function() {
+        return 1;
+      });
+    } else {
+      return 2;
+    } })();
+    return g;
+  };
+'''
+code 'a reassigned try with a finally keeps the value form', '''
+  f = ->
+    x = 1
+    x = try load() finally done()
+    x
+''', '''
+  let f = function() {
+    let x = 1;
+    x = (() => { try {
+      return load();
+    } finally {
+      done();
+    } })();
+    return x;
+  };
+'''
+code 'a reassigned switch an arm breaks keeps the value form', '''
+  f = (k) ->
+    x = 1
+    x = switch k
+      when 1
+        break if k
+        2
+    x
+''', '''
+  let f = function(k) {
+    let x = 1;
+    x = (() => { switch (k) {
+      case 1:
+        if (k) break;
+        return 2;
+    } })();
+    return x;
+  };
+'''
+code 'a member target keeps the value form', '''
+  f = (o, c) ->
+    o.p = if c
+      log 1
+      2
+    else 3
+    o
+''', '''
+  let f = function(o, c) {
+    o.p = (() => { if (c) {
+      log(1);
+      return 2;
+    } else {
+      return 3;
+    } })();
+    return o;
+  };
+'''
+code 'an annotated write keeps the value form', '''
+  f = (c) ->
+    x: number = if c
+      log 1
+      2
+    else 3
+    x
+''', '''
+  let f = function(c) {
+    let x = (() => { if (c) {
+      log(1);
+      return 2;
+    } else {
+      return 3;
+    } })();
+    return x;
+  };
+'''
+code 'an operand keeps the value form', '''
+  f = (c) ->
+    g h(), if c
+      log 1
+      2
+    else 3
+''', '''
+  let f = function(c) {
+    return g(h(), (() => { if (c) {
+      log(1);
+      return 2;
+    } else {
+      return 3;
+    } })());
+  };
+'''
+test 'a reassigned if leaves undefined from its missing arm', "x = 1\nx = if false\n  y = 1\n  2\nx", undefined
+test 'a reassigned switch leaves undefined when no arm matches', "x = 1\nx = switch 3\n  when 1\n    y = 1\n    2\nx", undefined
+test 'a reassigned bare try leaves undefined when it throws', "x = 1\nx = try JSON.parse('[')\nx", undefined
+test 'a switch arm that breaks leaves undefined', "x = 1\nk = 1\nx = switch k\n  when 1\n    break if k\n    2\nx", undefined
+test 'a catch binding named like the target reads the error', "e = try\n  y = 1\n  throw Error.new 'boom'\ncatch e then e.message\ne", 'boom'
+test 'a loop variable named like the target is its own binding', "q = (q * 2 for q in [1, 2])\nq", [2, 4]
+test 'a collection target keeps its old value while the loop reads it', "xs = [1]\nxs = (xs.length + i for i in [1, 2])\nxs", [2, 3]
+test 'a reassigned collection stays whole when the loop throws', "xs = [0]\ntry\n  xs = (JSON.parse(s) for s in ['1', '['])\ncatch then null\nxs", [0]
+test 'a reassigned try keeps its old value when its finally throws', "x = 1\ntry\n  x = try\n    2\n  finally\n    throw Error.new 'f'\ncatch then null\nx", 1
+test 'an anonymous function tail stays anonymous', "g = if true\n  y = 1\n  -> 1\nelse 2\ng.name", ''
+test 'a member target evaluates its object before the arms', "log = []\no = {}\nobj = ->\n  log.push 'obj'\n  o\nobj().p = if true\n  log.push 'arm'\n  2\nelse 3\nlog.join(',')", 'obj,arm'
+test 'an operand before the construct evaluates first', "log = []\ng = (a, b) -> b\ng log.push('a'), if true\n  log.push 'arm'\n  2\nelse 3\nlog.join(',')", 'a,arm'
+test 'a guarded in-place write takes its collection', "x = 0\nx = (v for v in [1, 2]) if true\nx", [1, 2]
+test 'a guarded return returns its collection', "f = (a) ->\n  return (v * 2 for v in a) if a\n  0\nf [1, 2]", [2, 4]
+test 'two returned collections in one block each declare their own', "f = (a) ->\n  return (v for v in a)\n  return (v * 2 for v in a)\nf [1]", [1]
+test 'an awaiting arm writes after its await', "f = (c) ->\n  x = if c\n    y = await Promise.resolve(1)\n    y + 1\n  else 0\n  x\nawait f(true)", 2
+fail 'a return inside a written value if rejects', "f = (c) ->\n  x = if c\n    log 1\n    return 1\n  else 2\n  x", "'return' inside an expression-lowered construct"
+fail 'a return inside a returned value if rejects', "f = (c) ->\n  return if c\n    log 1\n    return 1\n  else 2", "'return' inside an expression-lowered construct"
+fail 'a break inside a written value if rejects', "for v in [1]\n  x = if v\n    log 1\n    break\n  else 2", "'break' inside an expression-lowered construct"
+fail 'a yield inside a written value if rejects', "f = ->\n  x = if c\n    log 1\n    yield 1\n  else 2\n  x", 'yield inside an expression-lowered construct'

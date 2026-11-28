@@ -66,10 +66,8 @@ for (let [q = 7] of [[], [2]]) {
   dfor += q;
 }
 let [{sd = 8}] = [{}];
-let comp = (() => {
-  const result = [];
-  for (let [a2, x2] of [[1, 2], [3, 4]]) {
-    result.push(x2);
-  }
-  return result;
-})();
+const _result = [];
+for (let [a2, x2] of [[1, 2], [3, 4]]) {
+  _result.push(x2);
+}
+let comp = _result;

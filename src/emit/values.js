@@ -4,16 +4,17 @@
 // lower: if → ternary (or an inline-style IIFE when any branch holds
 // multiple statements), try/switch → IIFE with returns pushed onto
 // each tail, while/loop/for → accumulator IIFE collecting each
-// iteration's last value. Generated IIFE scaffolding sits OUTSIDE
-// role marks; branch/condition marks stay honest (cover rows over
-// lowered forms — mappingKind by construction).
+// iteration's last value. A statement that returns or writes such a
+// construct lays it out in place instead. Generated IIFE scaffolding
+// sits OUTSIDE role marks; branch/condition marks stay honest (cover
+// rows over lowered forms — mappingKind by construction).
 //
 // A member carrier: src/emit/emitter.js installs its instance and static
 // members onto Emitter, and the class itself is never constructed.
 
 import { isList, isNode, isNone, wordOf } from '../sexpr.js';
-import { CTRL_ALL } from './helpers.js';
-import { branchStmts, ifIsSimple, isComprehensionNode, isFunc, isIf, isLoopNode, statementOnly } from './tree.js';
+import { CTRL_ALL, CTRL_SWITCH_BREAK } from './helpers.js';
+import { branchStmts, ifIsSimple, isBlock, isComprehensionNode, isFunc, isIf, isLoopNode, statementOnly } from './tree.js';
 import { Emitter } from './core.js';
 
 export class ValueMethods {
@@ -81,39 +82,44 @@ export class ValueMethods {
 
   // A brace block whose LAST statement returns its value — the body
   // shape shared by every returns-pushed lowering.
-  returnBlock(block, ind, effect = false) {
+  // `into` turns each return into a write of the target an assignment
+  // lays out in place (assignInPlace).
+  returnBlock(block, ind, effect = false, into = null) {
     const stmts = this.branchLive(block);
     this.b.emit('{\n');
-    this.returnLines(block, stmts, ind + 1, effect);
+    this.returnLines(block, stmts, ind + 1, effect, into);
     this.b.emit('  '.repeat(ind) + '}');
   }
 
   // A branch's lines at `ind`, the last returning its value. `stmts` is
   // the branch's live statements, which the caller took where the
   // erased ones' rows belong.
-  returnLines(block, stmts, ind, effect) {
+  returnLines(block, stmts, ind, effect, into = null) {
     const pad = '  '.repeat(ind);
     this.tsTypeDecls(this.branchRaw(block), pad);
     stmts.forEach((stmt, i) => {
       this.b.emit(pad);
-      if (i === stmts.length - 1) this.implicitReturn(stmt, ind, effect);
+      if (i === stmts.length - 1) this.implicitReturn(stmt, ind, effect, into);
       else this.statement(stmt, ind);
       this.b.emit('\n');
     });
   }
 
-  returnifyIf(node, ind, effect = false) {
+  returnifyIf(node, ind, effect = false, into = null) {
     const [, , cond, then, otherwise] = node;
     // The condition emits in 'value' context —
     // compound conditions arrive double-parenthesized: `if ((v > 0))`.
     this.b.emit('if (');
     this.grouped(node, 'condition', cond, Emitter.needsGrouping(cond, 'operand'));
     this.b.emit(') ');
-    this.mark(node, 'then', () => this.returnBlock(then, ind, effect));
+    this.mark(node, 'then', () => this.returnBlock(then, ind, effect, into));
     if (!isNone(otherwise)) {
       this.b.emit(' else ');
-      if (isIf(otherwise)) this.returnifyIf(otherwise, ind, effect);
-      else this.mark(node, 'else', () => this.returnBlock(otherwise, ind, effect));
+      if (isIf(otherwise)) this.returnifyIf(otherwise, ind, effect, into);
+      else this.mark(node, 'else', () => this.returnBlock(otherwise, ind, effect, into));
+    } else if (into?.fill) {
+      this.b.emit(' else ');
+      this.fillBlock(into, ind);
     }
   }
 
@@ -132,19 +138,24 @@ export class ValueMethods {
   // for break, a switch) INSIDE the construct — bare, they emit
   // engine-invalid JavaScript.
   // `want` narrows the search (the match-arm check asks for break
-  // alone). A statement `break`/`continue` is a bare word directly in
-  // a block, or the one-element node a postfix conditional wraps; the
+  // alone); `switch-break` asks instead for a break that leaves a switch
+  // inside the construct. A statement `break`/`continue` is a bare word
+  // directly in a block, or the one-element node a postfix conditional
+  // wraps; the
   // same word anywhere else is a member or key name (`obj.break()`,
   // `{break: 1}`) and never counts.
   static findCapturedCtrl(stmt, want = CTRL_ALL) {
     let found = null;
-    const walk = (n, loops, switches) => {
+    // `inner`: the innermost loop or switch a break would leave.
+    const walk = (n, loops, switches, inner) => {
       if (found !== null || !Array.isArray(n) || wordOf(n) !== undefined) return;
       const head = isList(n) ? null : n[0];
       if (isFunc(n) || head === 'def' || head === 'class') return;
       if (head === 'return') { if (want.has('return')) found = { kind: 'return', node: n }; return; }
-      const l = isLoopNode(n) || isComprehensionNode(n) ? loops + 1 : loops;
+      const loop = isLoopNode(n) || isComprehensionNode(n);
+      const l = loop ? loops + 1 : loops;
       const s = head === 'switch' ? switches + 1 : switches;
+      const k = loop ? 'loop' : head === 'switch' ? 'switch' : inner;
       const inBlock = head === 'block' || head === 'program' || head === 'try';
       const logical = head === '||' || head === '&&' || head === '??';
       // A list (a switch's cases, a postfix body) holds children only;
@@ -155,11 +166,12 @@ export class ValueMethods {
         const ctrl = word !== undefined ? (inBlock || (logical && i === 3) ? word : null)
           : isList(el) && el.length === 1 ? wordOf(el[0]) : null;
         if (ctrl === 'break' && want.has('break') && l + s === 0) { found = { kind: 'break', node: null }; return; }
+        if (ctrl === 'break' && want.has('switch-break') && k === 'switch') { found = { kind: 'switch-break', node: null }; return; }
         if (ctrl === 'continue' && want.has('continue') && l === 0) { found = { kind: 'continue', node: null }; return; }
-        walk(el, l, s);
+        walk(el, l, s, k);
       }
     };
-    walk(stmt, 0, 0);
+    walk(stmt, 0, 0, null);
     return found;
   }
 
@@ -200,9 +212,14 @@ export class ValueMethods {
   // returns from the enclosing function in place. A handler-less try
   // gains `catch {}`, so the value is the body's result or undefined on
   // throw.
-  tryBranches(node, ind, effect = false) {
-    this.tryForm(node, ind, (body) => this.returnBlock(body, ind, effect), () => this.b.emit(' catch {}'),
-      (body) => this.returnLines(body, this.branchLive(body), ind + 1, effect));
+  tryBranches(node, ind, effect = false, into = null) {
+    const swallow = () => {
+      this.b.emit(' catch ');
+      if (into?.fill) this.fillBlock(into, ind);
+      else this.b.emit('{}');
+    };
+    this.tryForm(node, ind, (body) => this.returnBlock(body, ind, effect, into), swallow,
+      (body) => this.returnLines(body, this.branchLive(body), ind + 1, effect, into));
   }
 
   valueSwitch(node, effect = false) {
@@ -214,12 +231,15 @@ export class ValueMethods {
 
   // A switch whose every arm returns its value: the body of a value
   // switch's IIFE, or a function's tail statement.
-  switchArms(node, ind, effect) {
+  switchArms(node, ind, effect, into = null) {
     const [, , subject, cases, dflt] = node;
     const pad = '  '.repeat(ind);
+    const arm = (body) => this.returnBlock(body, ind, effect, into);
+    const fill = into?.fill && isNone(dflt);
     if (Emitter.hasMatchArms(cases)) {
       this.checkMatchSwitch(node);
-      this.matchChain(node, ind, (body) => this.returnBlock(body, ind, effect));
+      this.matchChain(node, ind, arm);
+      if (fill) { this.b.emit(' else '); this.fillBlock(into, ind); }
     } else if (!isNone(subject)) {
       this.liveScope(() => {
         this.b.emit('switch (');
@@ -232,26 +252,31 @@ export class ValueMethods {
             this.expr(c);
             this.b.emit(':\n');
           }
-          this.returnCaseBody(body, ind, effect);
+          this.returnCaseBody(body, ind, effect, into);
         }
         if (!isNone(dflt)) {
           this.b.emit(`${pad}  default:\n`);
-          this.returnCaseBody(dflt, ind, effect);
+          this.returnCaseBody(dflt, ind, effect, into);
+        } else if (fill) {
+          this.b.emit(`${pad}  default:\n${pad}    `);
+          this.fillWrite(into);
+          this.b.emit('\n');
         }
         this.b.emit(`${pad}}`);
       }, 'switch');
     } else {
-      this.whenChain(cases, dflt, (body) => this.returnBlock(body, ind, effect));
+      this.whenChain(cases, dflt, arm);
+      if (fill) { this.b.emit(' else '); this.fillBlock(into, ind); }
     }
   }
 
   // A case clause whose tail returns its value; a tail that can finish
   // breaks the clause itself.
-  returnCaseBody(body, ind, effect) {
+  returnCaseBody(body, ind, effect, into = null) {
     this.inCtrl(() => {
       const stmts = this.branchLive(body);
-      this.returnLines(body, stmts, ind + 2, effect);
-      if (!this.tailLeaves(stmts.at(-1), effect)) this.b.emit('  '.repeat(ind + 2) + 'break;\n');
+      this.returnLines(body, stmts, ind + 2, effect, into);
+      if (!this.tailLeaves(stmts.at(-1), effect, into)) this.b.emit('  '.repeat(ind + 2) + 'break;\n');
     }, false);
   }
 
@@ -260,10 +285,12 @@ export class ValueMethods {
   // loop, a guard, a declaration, a write with no value form, an effect
   // write — can finish, and its arm then breaks itself rather than fall
   // into the next case. Unsure answers false: a `break` after a return is
-  // unreachable, a missing one runs the next arm.
-  tailLeaves(stmt, effect) {
+  // unreachable, a missing one runs the next arm. Under `into` a value
+  // tail is a write, which finishes.
+  tailLeaves(stmt, effect, into = null) {
     if (stmt === undefined) return false;
     const word = wordOf(stmt);
+    if (into !== null) return word !== undefined ? word === 'break' || word === 'continue' : stmt[0] === 'return' || stmt[0] === 'throw';
     if (word !== undefined) return word !== 'debugger';
     const h = stmt[0];
     if (h === 'return' || h === 'throw') return true;
@@ -488,15 +515,33 @@ export class ValueMethods {
   // and the loop's `return` ends that block — except in a case clause,
   // whose block is the whole switch: there the name stays reserved
   // until the switch closes, so a later clause's tail loop mints its own.
-  returnifyLoop(node, ind) {
+  returnifyLoop(node, ind, into = null) {
     const shared = this.liveKinds.at(-1) === 'switch' ? this.liveTemp('_result') : null;
-    this.inLoop(node, () => this.returnifyLoopBody(node, ind, shared ?? this.liveTemp('_result')));
+    this.inLoop(node, () => this.returnifyLoopBody(node, ind, shared ?? this.liveTemp('_result'), into));
   }
 
-  returnifyLoopBody(node, ind, acc) {
+  returnifyLoopBody(node, ind, acc, into) {
     const pad = '  '.repeat(ind);
     this.b.emit(`const ${acc} = [];\n`);
     this.b.emit(pad);
+    this.collectLoop(node, ind, acc);
+    this.b.emit('\n');
+    this.b.emit(pad);
+    if (into === null) this.b.emit(`return ${acc};`);
+    else {
+      this.intoWrite(into);
+      this.b.emit(`${acc};`);
+    }
+  }
+
+  // A loop or comprehension at `ind` collecting into `acc`: a loop
+  // collects each iteration's tail.
+  collectLoop(node, ind, acc) {
+    if (isComprehensionNode(node)) {
+      this.mark(node, '$self', () => this.comprehensionLoop(node, ind, null, acc));
+      return;
+    }
+    const pad = '  '.repeat(ind);
     this.mark(node, '$self', () => {
       const { body, guard, setups } = this.loopHeader(node);
       this.b.emit(' {\n');
@@ -512,8 +557,184 @@ export class ValueMethods {
       }
       this.b.emit(`${pad}}`);
     });
-    this.b.emit('\n');
-    this.b.emit(`${pad}return ${acc};`);
+  }
+
+  // ---- Value constructs laid out in place ---------------------------
+  //
+  // A construct that needs a value IIFE in an expression position lays
+  // out as statements where its value has one consumer the statements
+  // can name: `return <construct>` returns from each branch, and the
+  // statement `x = <construct>` writes x from each branch; a loop builds
+  // its collection in place for the return or the write. The rejections
+  // stay the value form's, so a construct means the same in every
+  // position.
+
+  // A construct expression position lowers to a value IIFE: an if whose
+  // arms are not ternary-simple, a try, a switch, a loop, an array
+  // comprehension.
+  static inPlaceValue(x) {
+    if (!isNode(x)) return false;
+    if (isIf(x)) return !ifIsSimple(x);
+    return x[0] === 'try' || (x[0] === 'switch' && x.length === 5) || isLoopNode(x) || isComprehensionNode(x);
+  }
+
+  // `return <construct>`.
+  returnInPlace(node, ind) {
+    const value = node[2];
+    if (isComprehensionNode(value)) this.checkChainedClauses(value);
+    this.rejectYieldInIIFE(value);
+    this.mark(node, '$self', () => {
+      if (isLoopNode(value) || isComprehensionNode(value)) {
+        const acc = this.liveTemp('_result');
+        this.collectInPlace(node, ind, acc);
+        this.b.emit(`\n${'  '.repeat(ind)}return ${acc};`);
+        return;
+      }
+      this.mark(node, 'value', () => {
+        if (isIf(value)) this.mark(value, '$self', () => this.returnifyIf(value, ind));
+        else if (value[0] === 'try') this.tryBranches(value, ind);
+        else this.mark(value, '$self', () => this.switchArms(value, ind, false));
+      });
+    });
+  }
+
+  // Whether the statement `x = <construct>` lays out in place. Its target
+  // is a plain local binding. A TS-face pin probe needs the write's value
+  // as one expression, and a TS directive governs the head line, where
+  // the value form reports the write's error. A loop collects into a temp
+  // the target then takes. Branches write the target itself, so the
+  // construct must never name it (a catch binding would shadow it), and a
+  // write that declares x declares it bare ahead of the branches, which
+  // analysis allows (splitDeclares).
+  inPlaceAssign(node) {
+    const [, attrs, target, value] = node;
+    if (attrs.void === true || !isNode(target) || target[0] !== 'name' || !Emitter.inPlaceValue(value)) return false;
+    const name = target[2];
+    if (this.directedStmts.has(node) || this.pinWrites.has(node) || this.annotationText(node) !== null || this.bareRewrite(name) !== null ||
+        this.isSeededName(name) || !this.lexicallyBound(name)) return false;
+    if (isLoopNode(value) || isComprehensionNode(value)) return true;
+    const declares = this.declaresInPlace.has(node);
+    return (!declares || this.splitDeclares.has(node)) && !Emitter.mentions(value, name) && this.branchAssignable(value, !declares);
+  }
+
+  // The statement `x = <construct>` in place; false leaves it to the
+  // value form.
+  assignInPlace(node, ind) {
+    if (!this.inPlaceAssign(node)) return false;
+    const [, , target, value] = node;
+    const name = target[2];
+    const declares = this.declaresInPlace.has(node);
+    const collect = isLoopNode(value) || isComprehensionNode(value);
+    this.checkNameWrite(node, name);
+    this.checkExportedConstWrite(node, target);
+    this.checkImportWrite(node, target);
+    this.checkMemberWrite(node, target);
+    if (isComprehensionNode(value)) this.checkChainedClauses(value);
+    this.rejectYieldInIIFE(value);
+    const pad = '  '.repeat(ind);
+    const into = { node, fill: !declares };
+    if (collect) {
+      // The target takes the finished collection: a partial one is never
+      // visible to a read after a throw or across an await, and the
+      // checker types the target from the collection's evolved type (an
+      // array declared empty types `any[]` where it is declared).
+      const acc = this.liveTemp('_result');
+      this.mark(node, '$self', () => {
+        this.collectInPlace(node, ind, acc);
+        this.b.emit(`\n${pad}${declares ? 'let ' : ''}`);
+        this.intoWrite(into);
+        this.b.emit(`${acc};`);
+      });
+    } else {
+      if (declares) {
+        this.b.emit('let ');
+        this.intoTarget(into);
+        this.b.emit(`;\n${pad}`);
+      }
+      this.mark(node, '$self', () => this.mark(node, 'value', () => {
+        if (isIf(value)) this.mark(value, '$self', () => this.returnifyIf(value, ind, false, into));
+        else if (value[0] === 'try') this.tryBranches(value, ind, false, into);
+        else this.mark(value, '$self', () => this.switchArms(value, ind, false, into));
+      }));
+    }
+    if (this.repl && node === this.lastProgramStmt) this.b.emit(`\n${pad}const ${this.replSlot()} = ${name};`);
+    return true;
+  }
+
+  // The loop or comprehension a statement returns or writes, at `ind`,
+  // collecting into a fresh `acc`. The declaration of `acc` belongs to
+  // the statement, the loop to its value.
+  collectInPlace(node, ind, acc) {
+    const value = node[node.length - 1];
+    this.b.emit(`const ${acc} = [];\n${'  '.repeat(ind)}`);
+    this.mark(node, 'value', () => this.inLoop(value, () => this.collectLoop(value, ind, acc)));
+  }
+
+  // The target an in-place assignment writes, one more manifestation of
+  // its target role.
+  intoTarget(into) {
+    this.mark(into.node, 'target', () => this.withTarget(() => this.expr(into.node[2])));
+  }
+
+  intoWrite(into) {
+    this.intoTarget(into);
+    this.b.emit(' = ');
+  }
+
+  // A reassigned target's write for an arm the source leaves out, which
+  // the value form yields as undefined.
+  fillWrite(into) {
+    this.intoWrite(into);
+    this.b.emit('undefined;');
+  }
+
+  fillBlock(into, ind) {
+    this.b.emit(`{\n${'  '.repeat(ind + 1)}`);
+    this.fillWrite(into);
+    this.b.emit(`\n${'  '.repeat(ind)}}`);
+  }
+
+  // Whether every tail of an if/try/switch can write the target and keep
+  // the value form's meaning. An anonymous function or class written
+  // straight to a name takes that name, so such a tail keeps the IIFE.
+  // Reassigning (`fill`) a binding other code can read needs the write
+  // to be the construct's last act: a finally runs after its try's
+  // tail, and a break that leaves a switch skips its arm's tail.
+  branchAssignable(x, fill) {
+    if (fill && Emitter.findCapturedCtrl(x, CTRL_SWITCH_BREAK) !== null) return false;
+    const tail = (b) => {
+      const s = isNode(b) && !isBlock(b) ? b : branchStmts(b).at(-1);
+      return s === undefined || construct(s);
+    };
+    const construct = (s) => {
+      if (isIf(s)) {
+        if (ifIsSimple(s)) return true;
+        const rest = s[4];
+        return tail(s[3]) && (isNone(rest) || (isIf(rest) ? construct(rest) : tail(rest)));
+      }
+      if (!isNode(s)) return true;
+      if (s[0] === 'try') {
+        if (fill && !isNone(s[4])) return false;
+        return tail(s[2]) && (isNone(s[3]) || tail(s[3][3]));
+      }
+      if (s[0] === 'switch' && s.length === 5) {
+        return s[3].every((when) => tail(when[3])) && (isNone(s[4]) || tail(s[4]));
+      }
+      return !(isFunc(s) || (s[0] === 'class' && isNone(s[2])) || this.isComponentDecl(s));
+    };
+    return construct(x);
+  }
+
+  // Whether a word anywhere in `x` spells `name`: an identifier in any
+  // position, binding positions included. A schema's code is its own
+  // program, so a schema answers yes.
+  static mentions(x, name) {
+    const w = wordOf(x);
+    if (w !== undefined) return w === name;
+    if (!Array.isArray(x)) return false;
+    if (isNode(x) && x[0] === 'schema') return true;
+    for (let i = isNode(x) ? 2 : 0; i < x.length; i++) if (Emitter.mentions(x[i], name)) return true;
+    return false;
   }
 
   ifChain(node, ind) {

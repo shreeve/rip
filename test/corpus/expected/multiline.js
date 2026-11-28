@@ -50,11 +50,9 @@ class SubBox extends Box {
     return (super[m](k) + 1);
   }
 }
-let doubled = (() => {
-  const result = [];
-  for (let n of [10, 20]) {
-    result.push((n * 2));
-  }
-  return result;
-})();
+const _result = [];
+for (let n of [10, 20]) {
+  _result.push((n * 2));
+}
+let doubled = _result;
 let results = [config.port, list.length, sum, mixed.length, trail.b, grid[1][0], recs[0].a, data.list[1], data.fn, holey[1], flat.b, tight[1], sum2, made.b, two[1].b, chain, count, total, avg, join(2, 3), prod(4, 5), build().a, new SubBox({k: 9}).get("k"), doubled[1]];
