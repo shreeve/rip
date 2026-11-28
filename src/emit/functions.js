@@ -4,10 +4,8 @@
 // A member carrier: src/emit/emitter.js installs its instance and static
 // members onto Emitter, and the class itself is never constructed.
 
-import { MEMBER_IN_PARAMETER, PROMOTED_IN_PATTERN, RENDER_LOCAL_HIDDEN, UNBOUND_IT, bareItSpan } from './names.js';
-import { isNode, isNone, isList, isStruct, wordOf, mkNode, mkLeaf } from '../sexpr.js';
-import { ASSIGNS, SPINE_HEADS } from './helpers.js';
-import { atParamName, atParamField, ifIsSimple, isComprehensionNode, isFunc, isLoopNode, isSourceLoop, isSymbol, isTypedWrapper, statementOnly } from './tree.js';
+import { isNode, isNone, isStruct, wordOf, mkNode, mkLeaf } from '../sexpr.js';
+import { atParamName, ifIsSimple, isComprehensionNode, isFunc, isLoopNode, statementOnly } from './tree.js';
 import { Emitter } from './core.js';
 
 export class FunctionMethods {
@@ -26,18 +24,7 @@ export class FunctionMethods {
       this.mark(p, '$self', () =>
         this.mark(p, 'annotation', () => {
           this.mark(p, 'target', () => this.emitParam(p[2]));
-          if (this.ts) {
-            // Optional parameter: the side-band optionalMarker
-            // role (grammar-dropped OPT_MARKER) emits as a TS-only `?`
-            // — type-level only, the JS twin is the bare name.
-            if (this.roleRow(p, 'optionalMarker') !== null) {
-              this.b.tsOnly(() => this.mark(p, 'optionalMarker', () => this.b.emit('?')));
-            }
-            // A bare optional (`title?`) carries an empty annotation —
-            // the `?` alone emits; TS infers the rest.
-            const text = this.typedText(p);
-            if (text !== '') this.emitAnnotation(p, 'annotation', text);
-          }
+          this.tsTyped(p);
         }));
       return;
     }
@@ -97,42 +84,6 @@ export class FunctionMethods {
     };
   }
 
-  // The first member or index target a binding's positions hold (the
-  // binding itself, a rest's operand, a pattern's elements, a default's,
-  // annotation's or cast's target), or null. A default's value and a
-  // computed key are expressions and read members freely.
-  static memberInPattern(p) {
-    if (!isNode(p)) return null;
-    const h = p[0];
-    if (SPINE_HEADS.has(h)) return p;
-    if (h === 'rest' || h === '...' || h === 'default' || (h === '=' && p[1].void !== true) || h === 'typed-var' || h === 'cast' || h === 'satisfies') {
-      return Emitter.memberInPattern(p[2]);
-    }
-    if (h === 'array') {
-      for (let i = 2; i < p.length; i++) { const hit = Emitter.memberInPattern(p[i]); if (hit !== null) return hit; }
-      return null;
-    }
-    if (h === 'object') {
-      for (let i = 2; i < p.length; i++) {
-        const pair = p[i];
-        if (!isNode(pair)) continue;
-        const slot = pair[0] === ':' && pair[1].void !== true ? pair[3] : pair[0] === '=' || pair[0] === '...' ? pair[2] : null;
-        const hit = Emitter.memberInPattern(slot);
-        if (hit !== null) return hit;
-      }
-    }
-    return null;
-  }
-
-  // A member a binding holds rejects at the member: a promoted `@name`
-  // in a parameter in its own vocabulary, any other in `message`'s.
-  rejectMemberTarget(p, message) {
-    const hit = Emitter.memberInPattern(p);
-    if (hit === null) return;
-    const promoted = hit[0] === '.' && hit.length === 4 && wordOf(hit[2]) === 'this';
-    throw this.positionedError(hit, promoted && message === MEMBER_IN_PARAMETER ? PROMOTED_IN_PATTERN(wordOf(hit[3])) : message, p);
-  }
-
   // `injectedTypes` is the event-handler injection seam (the named
   // `@event: @method` binding): an annotation per position, TS-only,
   // applied only where that param is a bare name — an annotated,
@@ -140,13 +91,7 @@ export class FunctionMethods {
   // never overridden.
   emitParams(params, injectedTypes = null, jsArity = true) {
     const list = this.expansionSplit(params).list;
-    // Arity softens only the TS face (`?` markers); the JS face never
-    // reads the set, so skip the walk unless type syntax will emit.
-    const optional = jsArity && this.ts ? this.arityOptional(list) : new Set();
-    // An injected annotation types its param by position, so JS arity
-    // leaves that param alone — it is annotated.
-    const injected = injectedTypes === null ? [] : [].concat(injectedTypes);
-    injected.forEach((type, i) => { if (type != null) optional.delete(i); });
+    const suffixes = this.tsParamSuffixes(list, injectedTypes, jsArity);
     // JavaScript takes a rest parameter last; a named rest before
     // another parameter has no formal-parameter form.
     const restAt = list.findIndex((p) => isNode(p) && (p[0] === 'rest' || p[0] === '...'));
@@ -154,7 +99,6 @@ export class FunctionMethods {
       throw this.positionedError(list[restAt],
         'emitter: a rest parameter must be the last parameter — JavaScript has no middle rest; take `...rest` last and read the tail from it');
     }
-    for (const p of params) if (atParamField(p) === null) this.rejectMemberTarget(p, MEMBER_IN_PARAMETER);
     list.forEach((p, i) => {
       // JavaScript refuses `await` and `yield` anywhere in formal
       // parameters — a default, a pattern's default, a computed key —
@@ -175,22 +119,7 @@ export class FunctionMethods {
       }
       if (i > 0) this.b.emit(', ');
       this.emitParam(p);
-      // JS ARITY (TS-only). A bare parameter the author never annotated is
-      // optional, because in rip — as in JavaScript — calling with fewer
-      // arguments is legal and yields `undefined`, and `arguments.length`
-      // branching on it is idiomatic. Declaring it REQUIRED made the face
-      // enforce an arity rip never promised: `resolveUrl = (url, env) ->`
-      // drew TS2554 at every one-argument call it was written to accept.
-      //
-      // Nothing is lost under `rip.strict`, which is why this needs no mode:
-      // an unannotated parameter is already TS7006 there, so the omission is
-      // reported once, at the parameter, rather than again at every call.
-      // The moment the author annotates, the parameter is required and the
-      // arity check is back.
-      if (optional.has(i)) this.b.tsOnly(() => this.b.emit('?'));
-      if (injected[i] != null && wordOf(p) !== undefined && this.ts) {
-        this.b.tsOnly(() => this.b.emit(`: ${injected[i]}`));
-      }
+      if (suffixes?.[i]) this.tsEmit(suffixes[i]);
     });
   }
 
@@ -204,164 +133,6 @@ export class FunctionMethods {
     const prev = this._narrowedReads;
     this._narrowedReads = null;
     try { return this.emitFunc(node); } finally { this._narrowedReads = prev; }
-  }
-
-  // Only a parameterless function value binds an implicit `it`: in a
-  // def, a method, a schema callable, an effect, a computed, a render
-  // body or a function that takes parameters, a bare `it` in the
-  // parameters or the body reads a binding some scope declares, or
-  // rejects at the first one that has none. Called with the body's own
-  // scope pushed. A parameter default runs before the body, so the
-  // body's own declarations answer only the body; a parameter named `it`
-  // answers both. The walk is containsBareIt's, with the bindings a
-  // loop, a comprehension, a counted loop and a catch handler make
-  // inside the body. A render passes `inline`, the children blocks it
-  // inlines (the walk enters them), and `factories`, each render child's
-  // factory record: a local or loop variable named `it` there answers the
-  // reads below that child. `root` is the node a body with no node of
-  // its own above an `it` anchors at (an effect's or computed's
-  // declaration); `fallback` the span an `it` with no node above it
-  // rejects at (a schema callable's site).
-  rejectUnboundIt(params, block, { fallback = null, root = null, factories = null } = {}) {
-    const inBody = this.declaresIt();
-    let inParams = inBody;
-    if (inBody && !this.paramsNameIt(params)) inParams = this.declaresIt(this.rframes.length - 2);
-    if (inBody && inParams) return;
-    // The anchor of the first unbound `it`: undefined while none is
-    // found, null when no node with a NodeStore row stands above it.
-    let found;
-    const loopBinds = (vars) => isList(vars) && this.paramsNameIt(vars);
-    // `bound`: true where a binding inside the body answers `it`, false
-    // where none does, 'enclosing' where only a render local of an
-    // enclosing factory is named `it` (which no factory below it sees).
-    let enclosing = false;
-    const bind = (bound, binds) => (binds ? true : bound);
-    const walk = (n, anchor, bound) => {
-      if (found !== undefined) return;
-      const word = wordOf(n);
-      if (word !== undefined) {
-        if (word === 'it' && bound !== true) { found = anchor; enclosing = bound === 'enclosing'; }
-        return;
-      }
-      if (!Array.isArray(n) || isNone(n) || isSymbol(n)) return;
-      // A render child's factory decides for the reads below it. The
-      // factories are keyed in render.js's tree.
-      if (factories !== null) {
-        const rec = factories.get(n);
-        if (rec !== undefined) {
-          bound = rec.locals.has('it') || rec.bindings.has('it');
-          for (let r = rec.parent; !bound && r; r = r.parent) if (r.locals.has('it')) bound = 'enclosing';
-        }
-      }
-      if (this.stores.idOf(n) !== null) anchor = n;
-      if (isList(n)) { for (const el of n) walk(el, anchor, bound); return; }
-      const head = n[0];
-      if (head === '->' || head === '=>' || head === 'def') return;
-      if (Emitter.isItBody(n)) return;
-      // A member's property is a name, never a reference.
-      if ((head === '.' || head === '?.') && n.length === 4) { walk(n[2], anchor, bound); return; }
-      if (head === 'object') {
-        for (let i = 2; i < n.length; i++) {
-          const pair = n[i];
-          if (isNode(pair) && pair[0] === ':' && pair[1].void !== true && pair[1].shorthand !== true) {
-            walk(pair[3], anchor, bound);
-            if (wordOf(pair[2]) === undefined) walk(pair[2], anchor, bound);
-          } else walk(pair, anchor, bound);
-        }
-        return;
-      }
-      if (head === 'pickitem' && n.length === 5) { walk(n[4], anchor, bound); return; }
-      // An annotation's or cast's type is no reference, and a typed name
-      // declares (a class's typed field names a member).
-      if (isTypedWrapper(n)) { if (wordOf(n[2]) === undefined) walk(n[2], anchor, bound); return; }
-      if ((head === 'cast' || head === 'satisfies') && n.length === 4) { walk(n[2], anchor, bound); return; }
-      // A class's field names are members; its parent and field values
-      // are expressions here (the redeclaration check's class rule).
-      if (head === 'class') {
-        walk(n[3], anchor, bound);
-        const body = n[4];
-        if (this.isBlock(body)) {
-          const inBody = this.stores.idOf(body) !== null ? body : anchor;
-          for (let i = 2; i < body.length; i++) {
-            const stmt = body[i];
-            if (isNode(stmt) && ASSIGNS.has(stmt[0]) && stmt.length === 4) {
-              walk(stmt[3], this.stores.idOf(stmt) !== null ? stmt : inBody, bound);
-            } else walk(stmt, inBody, bound);
-          }
-        }
-        return;
-      }
-      let inner = bound;
-      // A loop's source and step belong to the scope around the loop: no
-      // loop variable answers a bare `it` there.
-      if (isSourceLoop(n)) {
-        walk(n[3], anchor, bound);
-        walk(n[4], anchor, bound);
-        inner = bind(bound, loopBinds(n[2]));
-        walk(n[2], anchor, inner);
-        walk(n[5], anchor, inner);
-        walk(n[6], anchor, inner);
-        return;
-      }
-      if (head === 'loop' && n[1].over === 'times') inner = true;
-      else if (isComprehensionNode(n)) {
-        const clause = n[3];
-        const at = this.stores.idOf(clause) !== null ? clause : anchor;
-        walk(clause[3], at, bound);
-        walk(clause[4], at, bound);
-        inner = bind(bound, loopBinds(clause[2]));
-        walk(n[2], anchor, inner);
-        walk(clause[2], anchor, inner);
-        walk(clause[5], anchor, inner);
-        return;
-      } else if (head === 'try') {
-        walk(n[2], anchor, bound);
-        const handler = n[3];
-        if (!isNone(handler)) {
-          const binding = isTypedWrapper(handler[2]) ? handler[2][2] : handler[2];
-          const name = wordOf(binding);
-          // A plain catch name binds the handler; a pattern's names hoist
-          // into the function, and its defaults read here.
-          if (name !== undefined) walk(handler[3], anchor, bind(bound, name === 'it'));
-          else { walk(handler[2], anchor, bound); walk(handler[3], anchor, bound); }
-        }
-        walk(n[4], anchor, bound);
-        return;
-      }
-      for (let i = 2; i < n.length; i++) walk(n[i], anchor, inner);
-    };
-    if (!inParams) for (const p of params) walk(p, params, false);
-    if (!inBody) walk(block, root, false);
-    if (found === undefined) return;
-    const id = found === null ? null : this.stores.idOf(found);
-    const span = (id !== null ? bareItSpan(this.stores, this.b.source ?? this.parentSource, id) : null) ?? fallback;
-    const message = enclosing ? RENDER_LOCAL_HIDDEN('it') : UNBOUND_IT;
-    if (span === null) throw new Error(message);
-    throw this.positionedErrorAt(span[0], span[1], message);
-  }
-
-  // Does a parameter (or a loop variable) name `it`? (A pattern the
-  // parameter walk rejects names nothing here.)
-  paramsNameIt(params) {
-    try {
-      const names = [];
-      for (const p of params) this.patternNames(p, names, true);
-      return names.includes('it');
-    } catch {
-      return false;
-    }
-  }
-
-  // Does the nearest scope at or around frame `top` that binds `it`
-  // declare it? A parameterless function's implicit `it` is no
-  // declaration, and it shadows every `it` outside it.
-  declaresIt(top = this.rframes.length - 1) {
-    for (let i = top; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has('it') || (f.members !== undefined && f.members.has('it'))) return true;
-      if (f.bound.has('it')) return !this.implicitItScopes.has(f.bound);
-    }
-    return this.moduleBound.has('it');
   }
 
   emitFunc(node) {
@@ -380,15 +151,9 @@ export class FunctionMethods {
     const isVoid = this.voidFuncs.has(node);
     const body = this.isBlock(block) ? block.slice(2) : [block];
     const stmts = this.liveStmts(body);
-    const { entries: hoist, names, itAssigned } = this.scopedHoist(body, params);
+    const { entries: hoist, names } = this.scopedHoist(body, params);
     for (const n of this.pushReactiveFrame(stmts, names, node)) names.add(n);
     this.scopes.push(names);
-    // An implicit `it` the body never assigns answers no other function's
-    // bare `it`; one the body assigns (a plain write or a pattern target)
-    // is the function's own declared binding. Any declaring form of `it`
-    // beside the implicit parameter is a redeclaration and rejects.
-    if (bareIt && !itAssigned) this.implicitItScopes.add(this.rframes[this.rframes.length - 1].bound);
-    if (rawParams.length !== 0) this.rejectUnboundIt(rawParams, block);
     const isAsync = this.containsAwait(block);
     const isGen = this.containsYield(block);
     // Fat arrows cannot be generators: JS has no generator-arrow
@@ -415,26 +180,13 @@ export class FunctionMethods {
         this.b.emit(' ');
         this.funcBlock(node, block, stmts, ind, hoist, isVoid);
       } else {
-        // TS requires parens around an ANNOTATED single param and
-        // before a return annotation (`x: T => …` does not parse);
-        // the TS face adds them as TS-only bytes, so stripping
-        // restores the bare-name JS spelling.
-        // A lone BARE param takes the JS-arity `?` like any other (see
-        // emitParams), which needs the parens too — `x? => …` does not
-        // parse. Both are TS-only, so stripping restores `x => …`.
         const plain = params.length === 1 && wordOf(Emitter.paramCore(params[0])) !== undefined;
-        const jsArity = this.ts && !inArgs && params.length === 1 && wordOf(params[0]) !== undefined;
-        const tsParens = this.ts && plain &&
-          (isTypedWrapper(params[0]) || this.annotationText(node, 'returnType') !== null || isVoid || jsArity);
         this.mark(node, 'params', () => {
           // Only a single PLAIN name drops its parens — patterns,
           // rests, and defaults keep them (JS requires it). A typed
           // single name erases to a plain one and drops them too.
           if (plain) {
-            if (tsParens) this.b.tsOnly(() => this.b.emit('('));
-            this.emitParam(params[0]);
-            if (jsArity) this.b.tsOnly(() => this.b.emit('?'));
-            if (tsParens) this.b.tsOnly(() => this.b.emit(')'));
+            this.tsLoneArrowParam(node, params[0], inArgs, isVoid);
           } else {
             this.b.emit('(');
             this.emitParams(params, null, !inArgs);
@@ -515,8 +267,7 @@ export class FunctionMethods {
       // stays bare: the author states no type for it. The optional marker
       // does NOT ride along — `const x?: T` is not a declaration TS admits,
       // and the slot's own absence is what the default below expresses.
-      const annotation = this.ts ? this.annotationText(typed) : null;
-      if (annotation !== null) this.emitAnnotation(typed, 'annotation', annotation);
+      this.tsAnnotation(typed);
       this.b.emit(' = ');
       if (defaulted) {
         // JS parameter-default semantics, verbatim: the default fires when

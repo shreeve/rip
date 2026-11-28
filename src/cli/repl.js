@@ -1079,10 +1079,14 @@ export class Repl {
     this.noteRecall(source);
   }
 
+  readHistory() {
+    if (!existsSync(this.historyFile)) return [];
+    return readFileSync(this.historyFile, 'utf8').split('\n').filter((l) => l.trim() !== '');
+  }
+
   loadHistory() {
     try {
-      if (!existsSync(this.historyFile)) return;
-      const lines = readFileSync(this.historyFile, 'utf8').split('\n').filter((l) => l.trim() !== '');
+      const lines = this.readHistory();
       for (const encoded of lines) {
         const decoded = decodeEntry(encoded);
         if (decoded !== encoded) this.decodeTable.set(encoded, decoded);
@@ -1094,17 +1098,8 @@ export class Repl {
   saveHistory() {
     try {
       const encoded = this.entries.map(encodeEntry);
-      const prior = existsSync(this.historyFile)
-        ? readFileSync(this.historyFile, 'utf8').split('\n').filter((l) => l.trim() !== '')
-        : [];
-      const merged = [...prior, ...encoded];
-      const deduped = [];
-      const seen = new Set();
-      for (let i = merged.length - 1; i >= 0; i--) {
-        if (seen.has(merged[i])) continue;
-        seen.add(merged[i]);
-        deduped.unshift(merged[i]);
-      }
+      // A repeated entry keeps its LAST position.
+      const deduped = [...new Set([...this.readHistory(), ...encoded].reverse())].reverse();
       // Histories carry secrets: 0600 at creation, and an existing
       // looser file TIGHTENS (writeFileSync's mode applies only at
       // creation, so the chmod is load-bearing).
@@ -1235,12 +1230,6 @@ Notes
   }
 }
 
-export function startRepl(options = {}) {
-  const repl = new Repl(options);
-  repl.queue = repl.queue.then(() => repl.start());
-  return repl;
-}
-
 // ---------------------------------------------------------------------------
 // Entry — `bin/rip` spawns this module under the loader preload.
 // `--eval <code>` evaluates one entry and exits (the -e flag).
@@ -1285,5 +1274,6 @@ if (import.meta.main) {
       process.exit(1);
     }
   }
-  startRepl();
+  const repl = new Repl({});
+  repl.queue = repl.queue.then(() => repl.start());
 }

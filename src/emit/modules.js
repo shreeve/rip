@@ -6,31 +6,10 @@
 
 import { bareSpecifier } from './runtimes.js';
 import { isList, isNode, isNone, wordOf } from '../sexpr.js';
-import { ASSIGNS, moduleSourceText } from './helpers.js';
+import { moduleSourceText } from './helpers.js';
 import { Emitter } from './core.js';
 
 export class ModuleMethods {
-  // Module bindings that never ride the hoist line — exported value
-  // declarations (`export const`), classes, defs — which the
-  // child-component resolution consults beside the scope chain.
-  // DESTRUCTURED export targets (`export [A, B] = pair`) are not
-  // collected: a component class bound that way draws the resolution's
-  // rejection, which is loud and names the working spellings (a plain
-  // binding or import). A re-export specifier list (`export {A} from
-  // './m.js'`) binds nothing locally, and a local `export {A}` list
-  // re-exports a binding the scope chain already answers.
-  static moduleBoundNames(stmts) {
-    const names = new Set();
-    for (const n of stmts) {
-      const spec = isNode(n) && n[0] === 'export' ? n[2] : n;
-      if (!isNode(spec)) continue;
-      const binds = (ASSIGNS.has(spec[0]) && spec.length === 4) || spec[0] === 'class' || spec[0] === 'def';
-      const name = binds ? wordOf(spec[2]) : undefined;
-      if (name !== undefined) names.add(name);
-    }
-    return names;
-  }
-
   // An import's attributes clause (`with { type: 'json' }`), the
   // ["with", {}, object] node before the source — or null.
   static importAttributes(node) {
@@ -68,9 +47,7 @@ export class ModuleMethods {
       const gone = this.typeOnlyImports.has(Emitter.specifierLocal(s));
       // The declaration joins the imported-reference channel, marked as one:
       // the editor colors an import line uniformly, and a read by kind.
-      const note = (start, imported) => {
-        if (this.ts && specifier !== null) this.importedRefs.push([start, this.b.offset, imported, specifier, 'declaration']);
-      };
+      const note = (start, imported) => this.tsNoteImportDecl(start, imported, specifier);
       // The names are declarations, never reads: an import statement
       // emitted after other statements would otherwise record its local as
       // a reference to itself.
@@ -92,18 +69,12 @@ export class ModuleMethods {
         } finally { this.declaringName = was; }
       };
       if (gone) {
-        if (!this.ts) return;                  // the shipping emission: gone
-        // The face keeps it, inside a region so stripping reproduces the
-        // JS byte for byte. The separator rides along — lead with it when
-        // something survives ahead, otherwise trail it — or a strip would
-        // leave a dangling comma. When NOTHING survives, the clause is
-        // all regions and no name trails a separator, so every name
-        // past the first leads with one instead — else the names fuse.
-        this.b.tsOnly(() => {
-          if (emitted > 0 || (kept.length === 0 && erased > 0)) this.b.emit(', ');
-          one();
-          if (emitted === 0 && kept.length > 0) this.b.emit(', ');
-        });
+        // The separator rides along — lead with it when something
+        // survives ahead, otherwise trail it — or a strip would leave a
+        // dangling comma. When NOTHING survives, the clause is all
+        // regions and no name trails a separator, so every name past
+        // the first leads with one instead — else the names fuse.
+        this.tsTypeOnlySpecifier(one, emitted > 0 || (kept.length === 0 && erased > 0), emitted === 0 && kept.length > 0);
         erased++;
         return;
       }
@@ -138,7 +109,7 @@ export class ModuleMethods {
           this.b.emit('* as ');
           const start = this.b.offset;
           this.b.emit(wordOf(spec[3]));
-          if (this.ts && node !== null) this.importedRefs.push([start, this.b.offset, '*', specifier, 'declaration']);
+          this.tsNoteImportDecl(start, '*', specifier);
         });
       } else emitSpec(() => this.b.emit(wordOf(spec)));
     });
@@ -191,7 +162,7 @@ export class ModuleMethods {
       const allErased = specs.length > 0 && specs.every((spec) => (isList(spec) ? spec.length > 0 && spec.every(erased) : erased(spec)));
       if (specs.length > 0) {
         if (!allErased) this.emitImportClause(specs, node);
-        else if (this.ts) this.b.tsOnly(() => this.emitImportClause(specs, node));
+        else this.tsErasedImportClause(specs, node);
       }
       this.emitModuleSource(node, source);
       this.emitImportAttributes(attrs);
@@ -405,31 +376,8 @@ export class ModuleMethods {
     }
     this.b.emit('export ');
     this.mark(spec, 'voidMarker', () => this.mark(spec, 'annotation', () => this.mark(spec, '$self', () => {
-      this.b.emit('const ');
-      this.mark(spec, 'target', () => this.b.emit(name));
-      if (this.ts && this.annotationText(spec) !== null) {
-        this.emitAnnotation(spec, 'annotation', this.annotationText(spec));
-      }
-      this.b.emit(' ');
-      this.mark(spec, 'operator', () => this.b.emit('='));
-      this.b.emit(' ');
-      const prevSchemaName = this._schemaName;
-      const prevComponentName = this._componentName;
-      const prevComponentTypeParams = this._componentTypeParams;
-      this._componentTypeParams = null;
-      if (isNode(value) && value[0] === 'schema') this._schemaName = name;
-      if (this.isComponentDecl(value)) {
-        this._componentName = name;
-        // Exported generic component: the ExportAssign's TYPE_PARAMS
-        // role rides to the lowered class, same channel as the Assign
-        // path.
-        const text = this.annotationText(spec, 'typeParams');
-        this._componentTypeParams = text === null ? null : { text, owner: spec };
-      }
-      this.mark(spec, 'value', () => this.withExpression(() => this.expr(value)));
-      this._schemaName = prevSchemaName;
-      this._componentName = prevComponentName;
-      this._componentTypeParams = prevComponentTypeParams;
+      this.emitConstHead(spec, name);
+      this.withBindingName(spec, name, value, () => this.mark(spec, 'value', () => this.withExpression(() => this.expr(value))));
     })));
     this.b.emit(';');
     this.tsExportTail(value, name, spec);

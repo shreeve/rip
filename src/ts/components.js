@@ -37,9 +37,9 @@
 // consumers, no drift.
 
 import { isIdentifierName } from '../ident.js';
-import { tidyType, normalizeTypeText, renderParams, optionalReader } from './types.js';
+import { tidyType, roleTypeText, splitTopLevel, renderParams, optionalReader } from './types.js';
 import { attributeNamesFor, BOOLEAN_ATTRS, SVG_ONLY_TAGS } from '../dom.js';
-import { isComponentName, componentPathText, restReadKeys } from '../render.js';
+import { componentPathText, restReadKeys } from '../render.js';
 import { isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { isBlock, isFunc, thisField, memberTarget, containsAwait, containsYield } from '../emit/tree.js';
 import { CAMEL, CLASS_TYPE, STYLE_TYPE, CSS_PROPERTIES_TEXT, hostText } from './dom-types.js';
@@ -192,14 +192,7 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
     const id = stores.idOf(n);
     return id !== null ? stores.node(id)?.semanticKind : null;
   };
-  const roleText = (n, role) => {
-    if (source == null) return null;
-    const id = isStruct(n) ? stores.idOf(n) : null;
-    if (id === null) return null;
-    const row = stores.role(id, role);
-    if (!row || row.sourceStart == null) return null;
-    return normalizeTypeText(source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
-  };
+  const roleText = (n, role) => (source == null || !isStruct(n) ? null : roleTypeText(stores, source, stores.idOf(n), role));
   const hasRole = (n, role) => {
     const id = isStruct(n) ? stores.idOf(n) : null;
     return id !== null && stores.role(id, role) !== null;
@@ -413,29 +406,7 @@ export const TAKEN = '; touch?(): void';
 // was meant to fix.
 export const typeParamNames = (typeParams) => {
   if (!typeParams) return [];
-  const body = typeParams.slice(1, -1);
-  const names = [];
-  let depth = 0, start = 0;
-  for (let i = 0; i < body.length; i++) {
-    const c = body[i];
-    // A quoted constraint carries whatever bytes it likes, commas and
-    // brackets included — skip to its close before counting anything.
-    if (c === '"' || c === "'" || c === '`') {
-      for (i++; i < body.length; i++) {
-        if (body[i] === '\\') { i++; continue; }
-        if (body[i] === c) break;
-      }
-      continue;
-    }
-    if (c === '<' || c === '(' || c === '[' || c === '{') depth++;
-    // The `>` of an ARROW closes nothing: a function-type constraint
-    // (`F extends () => void`) would otherwise drive depth negative and
-    // swallow the comma that ends the parameter.
-    else if (c === '>' && body[i - 1] === '=') continue;
-    else if (c === '>' || c === ')' || c === ']' || c === '}') depth--;
-    else if (c === ',' && depth === 0) { names.push(body.slice(start, i)); start = i + 1; }
-  }
-  names.push(body.slice(start));
+  const names = splitTopLevel(typeParams.slice(1, -1), ',');
   // A variance or const modifier precedes the name it governs.
   const MODIFIERS = new Set(['const', 'in', 'out']);
   return names.map((n) => {
@@ -1138,12 +1109,17 @@ export const ambientClassDeclares = (info) => {
     // TS-only like every line here; the runtime's injection remains the
     // only real assignment.
     if (name === 'stash') lines.push(`stash = __ripAmbientStash(0 as any as ${stashAmbienceType(info.appStashSpec)});`);
-    else if (name === 'router') lines.push(`declare router: ${routerAmbienceType(info)};`);
-    else if (name === 'params') lines.push(`declare params: ${info.routeParams ?? 'Record<string, string>'};`);
-    else lines.push(`declare ${name}: Record<string, string>;`);
+    else lines.push(`declare ${name}: ${ambientFieldType(info, name)};`);
   }
   return lines;
 };
+
+// The type of an ambient field once a stash is discovered. `stash` has
+// its own spelling on each road.
+const ambientFieldType = (info, name) =>
+  name === 'router' ? routerAmbienceType(info)
+    : name === 'params' ? (info.routeParams ?? 'Record<string, string>')
+      : 'Record<string, string>';
 
 // The parameter type of a route-checked slot, over the `const` type
 // parameter `tv` that binds the argument's own literal type — ONE
@@ -1333,22 +1309,8 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
     // discovery that found the stash is what guarantees `rip/app` rides
     // the closure.
     if (info.appStashSpec) {
-      if (name === 'stash') {
-        lines.push({ segs: [{ text: `stash?: ${stashAmbienceType(info.appStashSpec)};` }] });
-        continue;
-      }
-      if (name === 'router') {
-        lines.push({ segs: [{ text: `router?: ${routerAmbienceType(info)};` }] });
-        continue;
-      }
-      if (name === 'params') {
-        lines.push({ segs: [{ text: `params?: ${info.routeParams ?? 'Record<string, string>'};` }] });
-        continue;
-      }
-      if (name === 'query') {
-        lines.push({ segs: [{ text: `query?: Record<string, string>;` }] });
-        continue;
-      }
+      lines.push({ segs: [{ text: `${name}?: ${name === 'stash' ? stashAmbienceType(info.appStashSpec) : ambientFieldType(info, name)};` }] });
+      continue;
     }
     lines.push({ segs: [{ text: `${name}?: any;` }] });
   }

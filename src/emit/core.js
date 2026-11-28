@@ -11,16 +11,21 @@
 
 import { MappingBuilder } from './mapping.js';
 import { isIdentifierName } from '../ident.js';
-import { suggestAttribute } from '../dom.js';
 import { wordSafety } from './names.js';
 import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { BINOPS, CALL_KINDS, isAssignHead, PATTERN_HEADS, SPINE_HEADS } from './helpers.js';
+import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
 import { isBinary, isUnary, isAssign, isRelation, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 
-// The member kinds whose own name is their minted word (memberLabel).
-const LABELED_MEMBER_KINDS = new Set(['state', 'computed', 'readonly', 'gate', 'accept']);
+// What a sub-emitter (a schema callable body) shares with its parent: the
+// one temp allocator per module (both emit into the same output module,
+// so chain temps draw from one name pool); the minted runtime aliases,
+// which a callable body must spell rather than the public helper names a
+// parameter or local may shadow; and the side tables and analysis facts
+// a nested schema inside the body reads.
+const SUB_SHARED = ['temps', 'runtimeAliases', 'schemaCode', 'hoists', 'fieldPlans', 'frames', 'predicates', 'schemaBound',
+  'declaresInPlace', 'inlineOwners', 'splitDeclares', 'pinWrites'];
 
 export class Emitter {
   constructor(stores, builder, { script = false, browserModule = false, repl = false, hmr = false, tolerant = false, modulePath = null } = {}) {
@@ -36,11 +41,6 @@ export class Emitter {
     // (an unclosed literal that swallowed the next statement) must
     // still emit, so the dead-code rejections stand down here.
     this.tolerant = tolerant;
-    // The lexer's channels an identifier search over the SOURCE consults
-    // (collectSourceChannels): string, regex, and comment spans no hit
-    // may land in, and the statement ends a search starts after.
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
     this.replResultName = null;
     this.replImportResolver = null;
     this.dataFn = null;
@@ -111,6 +111,7 @@ export class Emitter {
     // Per module-scope component, the props a construction must pass —
     // what a missing-prop diagnostic names (packages/vscode/src/diagnostics.js).
     this.componentProps = {};
+    this.stashKeys = null;
     // Exported object literals whose every pair's value is a bare name
     // (`export Controls = { Panel, Row: Panel }`), as [name, values].
     // Filtered against componentNames once the module is emitted — a
@@ -223,9 +224,7 @@ export class Emitter {
     // that callable binds (its parameters, its locals): a word among
     // them is the callable's own, whatever the enclosing scopes say.
     this.schemaBodyBound = null;
-    // Which face this emitter is, owned by the class: false here, true
-    // on TsEmitter (src/emit/face.js), whose constructor sets it.
-    this.ts = false;
+    this.schemaBodyDeep = null;
     // TS directive comments: statement node → the directives governing
     // it (collectTsDirectives' attachment pre-pass, which runs on both
     // faces), and the file-level `@ts-nocheck` record.
@@ -238,6 +237,7 @@ export class Emitter {
     this.hoists = new Map();
     this.programHoist = null;
     this.fieldPlans = new Map();
+    this.schemaBound = null;
     this.frames = new Map();
     this.predicates = null;
     // Inside an emission that WRITES A NAME BEING DECLARED (a parameter,
@@ -440,13 +440,6 @@ export class Emitter {
     // Module bindings outside the hoist line (exports, classes, defs)
     // — the child-component name resolution's second channel.
     this.moduleBound = new Set();
-    // The frame name sets of parameterless functions that bound an
-    // implicit `it` they never assign: theirs answers no other
-    // function's bare `it`.
-    this.implicitItScopes = new WeakSet();
-    // A sub-emitter's parent source: its own builder has none, and the
-    // body's nodes index the parent's.
-    this.parentSource = null;
     // The render-factory self prefix: null everywhere except
     // inside a block factory's deferred emission, where component
     // members and `this`/`@` chains read through the factory's `ctx`
@@ -501,48 +494,10 @@ export class Emitter {
   // A postfix type operator: ["cast", {}, value, type] or
   // ["satisfies", {}, value, type]. The walks that skip the operator's
   // type slot ask this. A lowering's own (no row) counts.
-  isPostfixType(x) {
-    return Emitter.isPostfixTypeIn(this.stores, x);
-  }
-
   static isPostfixTypeIn(stores, x) {
     if (!isNode(x) || (x[0] !== 'cast' && x[0] !== 'satisfies') || x.length !== 4) return false;
     const id = stores.idOf(x);
     return id === null || stores.node(id)?.semanticKind === x[0];
-  }
-
-  // A call standing where a destructuring pattern needs a write target.
-  // The pattern is an Array/Object literal reinterpreted as a target, so
-  // the grammar parses any element there. A call's result is never
-  // assignable.
-  rejectCallTarget(p) {
-    if (CALL_KINDS.has(semanticKindIn(this.stores, p))) {
-      throw this.positionedError(p, "emitter: a call cannot be a destructuring target — a pattern element writes a name or a member, and a call's result is neither");
-    }
-  }
-
-  // A pattern element writes a name or a member; anything else the
-  // grammar parses there would ship as invalid JavaScript (`[a + b] = x`,
-  // `[a?.b] = x`), and a literal would reach the hoist line as `let 1`.
-  // `at` is the enclosing pattern, which positions a leaf.
-  rejectNonTarget(p, at) {
-    const reject = (what, why = 'a pattern element writes a name or a member, and this is neither') => {
-      throw this.positionedError(p, `emitter: ${what} cannot be a destructuring target — ${why}`, at);
-    };
-    const word = wordOf(p);
-    if (word !== undefined) {
-      if (!isIdentifierName(word)) reject(`the literal \`${word}\``);
-      return;
-    }
-    if (!isNode(p) || PATTERN_HEADS.has(p[0])) return;
-    if (!SPINE_HEADS.has(p[0])) reject(`a '${p[0]}' expression`);
-    for (let link = p; isNode(link) && SPINE_HEADS.has(link[0]); link = link[2]) {
-      if (link[0] === '?.' || link[0] === 'optindex') reject('an optional chain', "JavaScript has no write through '?.'");
-    }
-    const key = p[3];
-    if (p[0] === '[]' && (isRange(key) || wordOf(key)?.[0] === '/')) {
-      reject('a range or regex index', "its read lowers to a call, and a call's result is not assignable");
-    }
   }
 
   // An object literal.
@@ -690,11 +645,7 @@ export class Emitter {
     // The KIND rides the span alone — an open mark is what a mapping ROW
     // needs, not what naming the construct needs, and a read emitted
     // outside one answers about the same declaration.
-    if (span !== null && isIdentifierName(value)) {
-      const k = this.kindOfName(value);
-      const kind = typeof k === 'string' ? { label: k, optional: false } : k;
-      if (kind !== null) this.kinds.push({ start: span[0], end: span[1], label: kind.label, name: value, optional: kind.optional });
-    }
+    if (span !== null) this.tsNoteNameKind(value, span);
     if (owner !== null && span !== null) {
       const role = isIdentifierName(value) ? 'identifier' : 'literal';
       this.b.markSpan(owner.nodeId, role, span[0], span[1], () => this.tsNoteNameSpan(value));
@@ -741,39 +692,6 @@ export class Emitter {
   noteSilence(word, container) {
     const hit = this.tsWordSpanIn(word, container);
     if (hit !== null) this.silences.push([hit[0], hit[1]]);
-  }
-
-  // A member's minted word. The PROP test is the `@` sigil, not the operator:
-  // `@shades?: T := []` is a prop carrying a default, and reading its `:=`
-  // would call it a state. Only the two kinds a parent can supply answer
-  // `prop` — a public computed is still derived, so it stays a computed.
-  // A `plain` member is a plain property and mints nothing.
-  static memberLabel(m) {
-    if (m.isPublic && (m.kind === 'prop' || m.kind === 'state')) return 'prop';
-    return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
-  }
-
-  // The reading a rejected attribute NAME gets. tsgo's own report is
-  // the generic-argument mismatch, whose parameter type is the tag's
-  // WHOLE name union — sixty names, elided, with the one the author
-  // meant among the hidden ones. Both roads record this instead: the
-  // nearest spelling when the tables hold one (a DOM property's
-  // camelCase name folds to its attribute, and that fold is certain),
-  // and otherwise the road's own admission.
-  unknownAttrMessage(tag, name, { bare, svg }) {
-    const near = suggestAttribute(tag, name);
-    if (near !== null) return `'${name}' is not a known attribute of <${tag}> — did you mean '${near}'?`;
-    if (bare) {
-      return `'${name}' is not a known attribute of <${tag}> — a bare word sets the boolean attribute it ` +
-        `names; render a value with \`= ${name}\`, or spell \`name: value\``;
-    }
-    // Each namespace spells its own vocabulary: HTML lowercases, SVG
-    // is verbatim and case-SENSITIVE. Naming the wrong rule would send
-    // an author to the wrong fix.
-    return `'${name}' is not a known attribute of <${tag}> — ` + (svg
-      ? 'SVG attribute names are the spec\'s own, case-sensitive (`viewBox`)'
-      : "HTML attribute names are the spec's own, lowercase") +
-      '; `data-`/`aria-` names take any suffix';
   }
 
   // A leaf the lowering respells (the `__bind_x__` key emits as `x`): its
@@ -930,35 +848,6 @@ export class Emitter {
     if (opened) this.b.endMark();
   }
 
-  // A whole-word search over the source finds a USE only outside the
-  // bytes the lexer read as a literal or skipped as trivia: a string
-  // chunk (an interpolation's code between chunks stays a use), a
-  // regex, a comment. Both channels are the parse's own record; the
-  // emitter never re-lexes the source to tell a word from a literal.
-  collectSourceChannels(tokens, trivia) {
-    const OPAQUE = new Set(['STRING', 'STRING_START', 'STRING_END', 'REGEX', 'HEREGEX_START', 'HEREGEX_END']);
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
-    for (const t of tokens) {
-      if (typeof t.start !== 'number' || typeof t.end !== 'number') continue;
-      if (OPAQUE.has(t.kind)) this.opaqueSpans.push([t.start, t.end]);
-      else if (t.kind === 'TERMINATOR') this.terminatorStarts.push(t.start);
-    }
-    for (const t of trivia) if (t.kind === 'comment') this.opaqueSpans.push([t.start, t.end]);
-  }
-
-  inOpaqueSpan(at) {
-    return this.opaqueSpans.some(([start, end]) => at >= start && at < end);
-  }
-
-  // The end of the statement whose last clause closes at `at`: the first
-  // terminator at or past it, or the end of the source when none follows.
-  statementEndAfter(at) {
-    let end = this.b.source.length;
-    for (const t of this.terminatorStarts) if (t >= at && t < end) end = t;
-    return end;
-  }
-
   // TS directive comments (src/emit/face.js places them) come from the
   // lexer's trivia channel — never from generated text. A directive
   // must sit on the line DIRECTLY above its statement (TypeScript's own
@@ -1061,21 +950,6 @@ export class Emitter {
     return attached;
   }
 
-  // Attach a scope's schema stories' declared types to that scope's
-  // hoist entries: the module's stories at the program hoist line
-  // (only non-exported bindings hoist; exported ones emit `export
-  // const` and infer from the cast), a function scope's at its own
-  // (scopedHoist). A scope's entries see its own stories alone, so a
-  // same-named binding elsewhere never annotates.
-  attachSchemaConsts(entries, stories) {
-    if (!stories) return;
-    const consts = new Map();
-    for (const s of stories) {
-      if (!s.decl.exported && s.constType !== null) consts.set(s.decl.name, s.constType);
-    }
-    if (consts.size) entries.schemaConsts = consts;
-  }
-
   program(sexpr) {
     // Erased statements filter here — BEFORE the leading-import scan
     // and the last-statement determination, both of which must see
@@ -1096,10 +970,9 @@ export class Emitter {
       // provider. The emission split is layout.
       const imported = [...importedNames(all.filter((n) => this.isModuleImport(n))), ...this.moduleSeeds()];
       let entries = this.hoistEntries(this.programHoist);
-      this.attachSchemaConsts(entries, this.schemaModuleStories);
+      this.tsAttachSchemaConsts(entries);
       const names = new Set([...entries.map(([n]) => n), ...imported]);
       for (const n of this.pushReactiveFrame(all, names)) names.add(n);
-      this.moduleBound = Emitter.moduleBoundNames(rest);
       this.moduleClassNames = Emitter.classDeclNames(rest);
       this.rejectDuplicateDefault(rest);
       this.scopes.push(names);
@@ -1255,29 +1128,7 @@ export class Emitter {
     const sub = new Emitter(this.stores, new MappingBuilder(this.stores, null, { record: false }));
     sub.scopes = [...this.scopes];
     sub.rframes = [...this.rframes];
-    // The frames' implicit-`it` marks, and the source the body's spans
-    // index (the sub's own builder has none), for the bare-`it` check.
-    sub.implicitItScopes = this.implicitItScopes;
-    sub.parentSource = this.b.source ?? this.parentSource;
-    // One temp allocator per module: chain temps in a callable body
-    // draw from the same name pool as the parent's (both emit into
-    // the same output module).
-    sub.temps = this.temps;
-    // Generated runtime helpers are delivered and aliased at module
-    // scope. Callable bodies must spell the parent's minted aliases,
-    // never the public helper names a parameter/local may shadow.
-    sub.runtimeAliases = this.runtimeAliases;
-    // A nested schema inside a callable body reads its code from the
-    // same side table, and its scopes' facts from the same analysis.
-    sub.schemaCode = this.schemaCode;
-    sub.hoists = this.hoists;
-    sub.fieldPlans = this.fieldPlans;
-    sub.frames = this.frames;
-    sub.predicates = this.predicates;
-    sub.declaresInPlace = this.declaresInPlace;
-    sub.inlineOwners = this.inlineOwners;
-    sub.splitDeclares = this.splitDeclares;
-    sub.pinWrites = this.pinWrites;
+    for (const k of SUB_SHARED) sub[k] = this[k];
     return sub;
   }
 
@@ -1508,8 +1359,7 @@ export class Emitter {
   // references the bare identifier `it` binds it as the single
   // parameter (`xs.map -> it * 2` → `function(it) { return it * 2 }`).
   // Nested functions decide for themselves (each zero-param arrow owns
-  // its own `it`), and an effect, computed or render body checks its own
-  // (rejectUnboundIt); member names and object keys are not references.
+  // its own `it`); member names and object keys are not references.
   containsBareIt(x) {
     return (this.predicateBits(x) & P_IT) !== 0;
   }
@@ -1560,13 +1410,6 @@ export class Emitter {
   static isIntegerLiteral(x) {
     // The first-char test keeps the common `a.b` receiver off the regex.
     return typeof x === 'string' && x.charCodeAt(0) >= 48 && x.charCodeAt(0) <= 57 && /^[0-9][0-9_]*$/.test(x);
-  }
-
-  // An effect, a computed or a render: a body that checks its own bare
-  // `it` reads.
-  static isItBody(n) {
-    const head = n[0];
-    return ((head === 'effect' || head === 'computed') && n.length === 4) || (head === 'render' && n.length === 3);
   }
 
   // The bare names a non-empty object literal holds, one per pair —
@@ -1796,7 +1639,7 @@ export class Emitter {
       case '.': case '?.': if (n === 4) return this.member(node); break;
       case '.{}': case '?.{}': if (n >= 4) return this.pick(node); break;
       case '[]': if (n === 4) return this.index(node); break;
-      case 'optindex': if (n === 4) return this.optIndex(node); break;
+      case 'optindex': if (n === 4) return this.chain(node); break;
       case '->': case '=>': if (n === 4) return this.func(node); break;
       case '++': case '--': if (n === 3) return this.update(node); break;
       case '?:': if (n === 5) return this.ternary(node); break;
@@ -2013,12 +1856,7 @@ export class Emitter {
   // a reactive frame's reactive/bound/member name, a scope-chain
   // hoist/param/import, or a module-level class/def/export binding?
   lexicallyBound(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name) || f.bound.has(name)) return true;
-      if (f.members !== undefined && f.members.has(name)) return true;
-    }
-    return this.inScope(name) || this.moduleBound.has(name);
+    return this.binderOf(name) !== null || this.inScope(name) || this.moduleBound.has(name);
   }
 
   // An iterable a loop header re-reads must be repeat-safe, or a

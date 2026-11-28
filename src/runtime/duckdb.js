@@ -28,10 +28,12 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 // cancel that does not land is collected by harbor's own deadline anyway.
 const CANCEL_TIMEOUT_MS = 2_000;
 
+const processEnv = () => (typeof process !== 'undefined' && process.env) || {};
+
 // Explicit url wins, then RIP_DB_URL, then the default. Trailing slashes
 // trimmed so `${url}/sql` never doubles.
 function resolveUrl(url, env) {
-  if (arguments.length < 2) env = (typeof process !== 'undefined' && process.env) || {};
+  if (arguments.length < 2) env = processEnv();
   return String(url || (env || {}).RIP_DB_URL || DEFAULT_URL).replace(/\/+$/, '');
 }
 
@@ -123,13 +125,15 @@ function expandTilde(p, env) {
   return p.startsWith('~/') || p === '~' ? `${env.HOME || ''}${p.slice(1)}` : p;
 }
 
+const encoder = new TextEncoder();
+
 // FNV-1a over the canonical path's UTF-8 bytes, truncated to u32 —
 // byte-for-byte the hash in harbor's socket_for, hand-rolled there for
 // the same reason it is here: the socket name must be STABLE across
 // releases and runtimes.
 function fnv1a32(str) {
   let h = 0xcbf29ce484222325n;
-  for (const b of new TextEncoder().encode(str)) {
+  for (const b of encoder.encode(str)) {
     h = ((h ^ BigInt(b)) * 0x100000001b3n) & 0xffffffffffffffffn;
   }
   return (h & 0xffffffffn).toString(16).padStart(8, '0');
@@ -153,7 +157,6 @@ function socketFor(fs, runtime, db) {
   const canon = canonicalDb(fs, db);
   const hash = fnv1a32(canon);
   const base = canon.slice(canon.lastIndexOf('/') + 1) || 'db';
-  const encoder = new TextEncoder();
   const budget = 103 - (encoder.encode(runtime).length + 1 + 1 + 8 + 5); // '/', '-', hash8, ".sock"
   if (budget <= 0) {
     throw new ConnectionError(
@@ -211,7 +214,7 @@ function resolveHarborName(name, env) {
 // The one resolver every dialer uses. For plain http(s) URLs this is
 // exactly resolveUrl + displayUrl, so TCP callers see no change.
 function resolveTarget(url, env) {
-  if (arguments.length < 2) env = (typeof process !== 'undefined' && process.env) || {};
+  if (arguments.length < 2) env = processEnv();
   const raw = String(url || (env || {}).RIP_DB_URL || DEFAULT_URL).trim();
   const harbor = raw.match(/^harbor:(?:\/\/)?([\w.-]+)$/);
   if (harbor) return resolveHarborName(harbor[1], env);
@@ -352,10 +355,6 @@ function cellKind(column) {
   return type === 'JSON' || column?.encoding === 'json' ? 'json' : temporalKind(type);
 }
 
-function decodeCell(value, kind, column, row) {
-  return kind === 'json' ? decodeJson(value, column, row) : decodeTemporal(value, kind);
-}
-
 // Whole-result decode in one pass, so a cell that cannot decode fails
 // the query that read it; `row` on that error is the row's index in
 // the result. Fast path: when no column decodes the rows are returned
@@ -363,7 +362,7 @@ function decodeCell(value, kind, column, row) {
 function decodeRows(columns, rows) {
   const kinds = (columns ?? []).map(cellKind);
   if (!kinds.some((k) => k)) return rows;
-  return rows.map((row, r) => row.map((v, i) => (kinds[i] ? decodeCell(v, kinds[i], columns[i], r) : v)));
+  return rows.map((row, r) => row.map((v, i) => (!kinds[i] ? v : kinds[i] === 'json' ? decodeJson(v, columns[i], r) : decodeTemporal(v, kinds[i]))));
 }
 
 /** @returns {v is Record<string, unknown>} */
@@ -611,27 +610,29 @@ function harborAdapter(opts = {}) {
     { 'Content-Type': 'application/json', 'Accept': 'application/x-ndjson' }
   );
 
-  // Best effort, and deliberately not awaited by the caller's error
-  // path: the caller is owed its failure now. Cancelling a statement
-  // that already finished is `{"cancelled":false}`, not an error, so a
-  // late cancel costs nothing. Never rejects.
-  const stopStatement = async (queryId) => {
-    if (queryId == null) return;
+  // A DELETE that never rejects: a failure only delays harbor's own
+  // collection (its deadline, its idle TTL), never leaks anything.
+  // `ms` is the deadline; a hung harbor must not wedge a caller's
+  // finally block. 0 means no clock.
+  const bestEffortDelete = async (pathOf, ms) => {
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), CANCEL_TIMEOUT_MS);
+      const timer = ms > 0 ? setTimeout(() => ctrl.abort(), ms) : null;
       try {
-        await abortable(ctrl.signal, fetchFn(`${base}/sql/queries/${encodeURIComponent(queryId)}`, {
-          method: 'DELETE',
-          headers: headers(),
-          signal: ctrl.signal,
-        }));
+        await abortable(ctrl.signal, fetchFn(`${base}${pathOf()}`, { method: 'DELETE', headers: headers(), signal: ctrl.signal }));
       } finally {
-        clearTimeout(timer);
+        if (timer != null) clearTimeout(timer);
       }
     } catch {
-      // nothing to do: the deadline on harbor's side collects it
+      // nothing to do: harbor collects it
     }
+  };
+
+  // Not awaited by the caller's error path: the caller is owed its
+  // failure now. Cancelling a statement that already finished is
+  // `{"cancelled":false}`, not an error, so a late cancel costs nothing.
+  const stopStatement = async (queryId) => {
+    if (queryId != null) await bestEffortDelete(() => `/sql/queries/${encodeURIComponent(queryId)}`, CANCEL_TIMEOUT_MS);
   };
 
   const request = async (method, path, body, sql = null, signal = null, timeoutOverride) => {
@@ -821,27 +822,8 @@ function harborAdapter(opts = {}) {
       'POST', '/sql',
       params?.length ? { sql, params: encodeParams(params), sessionId } : { sql, sessionId },
       sql, opts?.signal, opts?.timeoutMs), sql);
-    const drop = async () => {
-      // Best-effort: harbor's idle TTL reaps an abandoned session, so a
-      // failed DELETE only delays cleanup, never leaks a transaction.
-      // The same deadline applies — a hung harbor must not wedge the
-      // finally block of a COMMIT that already timed out.
-      try {
-        const ctrl = new AbortController();
-        const timer = timeoutMs > 0 ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
-        try {
-          await abortable(ctrl.signal, fetchFn(`${base}/sql/sessions/${sessionId}`, {
-            method: 'DELETE',
-            headers: headers(),
-            signal: ctrl.signal,
-          }));
-        } finally {
-          if (timer != null) clearTimeout(timer);
-        }
-      } catch {
-        // the idle TTL collects it
-      }
-    };
+    // The same deadline applies as to any statement of the session.
+    const drop = () => bestEffortDelete(() => `/sql/sessions/${sessionId}`, timeoutMs);
     // A failed BEGIN would otherwise orphan the freshly-created session
     // with no handle for the caller to clean up — drop it here.
     try {

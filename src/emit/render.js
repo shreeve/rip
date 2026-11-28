@@ -23,11 +23,11 @@
 
 import { isIdentifierName, isCustomElementName } from '../ident.js';
 import { isComponentName, componentPathText, componentPathRoot } from '../render.js';
-import { SVG_ONLY_TAGS, DOM_EVENTS, knownBareAttribute } from '../dom.js';
+import { SVG_ONLY_TAGS } from '../dom.js';
 import { RENDER_FUNC_CHILD, RENDER_LOCAL_HIDDEN } from './names.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { isAssignHead, RENDER_BINDING_HEADS, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
-import { isComprehensionNode, isFunc, isIf, isSpread, isChildren, thisField, clsxTagExpr } from './tree.js';
+import { isComprehensionNode, isFunc, isIf, isSpread, isChildren, thisField, clsxTagExpr, templateClasses } from './tree.js';
 import { Emitter } from './core.js';
 import { referencesNames } from './walks.js';
 
@@ -36,9 +36,9 @@ import { referencesNames } from './walks.js';
 // A bare `null` or `undefined` child renders nothing: an empty branch,
 // or no node at all.
 const isNothing = (word) => word === 'null' || word === 'undefined';
-const unquoteKey = (key) => key.startsWith('"') && key.endsWith('"') ? key.slice(1, -1) : key;
+export const unquoteKey = (key) => key.startsWith('"') && key.endsWith('"') ? key.slice(1, -1) : key;
 // The prop a minted `__bind_x__` key (the `<=>` rewrite) binds, or null.
-const bindTarget = (key) => key.startsWith('__bind_') && key.endsWith('__') ? key.slice(7, -2) : null;
+export const bindTarget = (key) => key.startsWith('__bind_') && key.endsWith('__') ? key.slice(7, -2) : null;
 // The ways a child component can receive `children`, as a duplicate names them.
 const CHILDREN_SPELLINGS = {
   prop: 'an explicit `children:` prop', body: 'element body content', slot: 'a nested `slot`',
@@ -69,8 +69,6 @@ export class RenderMethods {
       records: [], sink: classRecord, classRecord,
       transitionSlot: null, suppressedPairs: new Set(),
       slotSeen: false, scopeDepth: this.scopes.length,
-      // Each render child's factory record (rejectRenderIt).
-      factoryOf: new Map(),
     };
     // ── Phase 1: the walk (collection only — no emission) ──
     const body = renderNode[2];
@@ -84,10 +82,9 @@ export class RenderMethods {
       this.rframes.pop();
     }
     this.closeRenderScope(classRecord);
-    this.rejectRenderIt(renderNode);
     // ── Phase 2: replay through the builder ──
     this.b.emit(pad);
-    if (this.ts) this.b.tsOnly(() => this.b.emit('private '));
+    this.tsPrivate();
     this.b.emit('_create() {\n');
     this.mark(renderNode, '$self', () => this.mark(renderNode, 'body', () => {
       this.withRecordContext(classRecord, () => {
@@ -101,22 +98,13 @@ export class RenderMethods {
     this.b.emit(`${pad}}\n`);
     if (classRecord.setups.length > 0) {
       this.b.emit(pad);
-      if (this.ts) this.b.tsOnly(() => this.b.emit('private '));
+      this.tsPrivate();
       this.b.emit('_setup() {\n');
       this.withRecordContext(classRecord, () => this.replaySetups(classRecord, ipad));
       this.b.emit(`${pad}}\n`);
     }
     for (const rec of this.rstate.records) this.emitFactory(rec, ind, renderNode);
     this.rstate = prev;
-  }
-
-  // A render body binds no implicit `it`: a bare `it` in it reads a
-  // binding the component's scopes declare, or a render local or loop
-  // variable named `it` of its own factory. Checked after the walk, which
-  // settles every factory's locals and loop variables and which function
-  // arguments are inlined children blocks.
-  rejectRenderIt(renderNode) {
-    this.rejectUnboundIt([], renderNode[2], { root: renderNode, factories: this.rstate.factoryOf });
   }
 
   // The render-root walk: the renderable counting — binding
@@ -317,7 +305,7 @@ export class RenderMethods {
 
   newBlockName() {
     // Block factories are class methods — a member spelling the next
-    // name, or the face's `_iter` thunk beside it (tsIterThunkName),
+    // name, or the face's `_iter` thunk beside it (iterThunkName),
     // would collide, so numbering skips it.
     let name;
     do {
@@ -474,7 +462,6 @@ export class RenderMethods {
   // `probe` asks the same dispatch without emitting: true when the node
   // would render as markup, false when as text; a rejection still throws.
   renderNode(sexpr, probe = false) {
-    if (isStruct(sexpr) && !probe) this.rstate.factoryOf.set(sexpr, this.rstate.sink);
     // Render-scope locals: `x = expr` declares, compound forms mutate.
     if (this.isRenderBinding(sexpr)) return probe || this.renderBinding(sexpr);
     if (isSpread(sexpr)) throw this.renderSpreadError(sexpr);
@@ -594,7 +581,7 @@ export class RenderMethods {
     // loop variable, member or binding shadows the tag reading
     // (`summary.total` after `summary := {…}` reads the member).
     if (headStr === '.') {
-      const { tag, classes, id } = Emitter.collectTemplateClasses(sexpr);
+      const { tag, classes, id } = templateClasses(sexpr);
       if (tag !== null && isHtmlTag(tag) && this.renderVarKind(tag) === null) {
         this.rejectBoundTagRoot(sexpr, tag);
         return probe || this.renderTag(sexpr, tag, classes, [], id);
@@ -621,7 +608,7 @@ export class RenderMethods {
         const tagWord = wordOf(tagExpr);
         const classExprs = callee.slice(3);
         if (tagWord === undefined) {
-          const { tag, classes, id } = Emitter.collectTemplateClasses(tagExpr);
+          const { tag, classes, id } = templateClasses(tagExpr);
           if (tag !== null && isHtmlTag(tag)) {
             return probe || this.renderDynamicTag(sexpr, tag, classExprs, args, classes, id);
           }
@@ -630,7 +617,7 @@ export class RenderMethods {
           return probe || this.renderDynamicTag(sexpr, tagName || 'div', classExprs, args, [], id);
         }
       }
-      const { tag, classes, id } = Emitter.collectTemplateClasses(callee);
+      const { tag, classes, id } = templateClasses(callee);
       if (tag !== null && isHtmlTag(tag) && this.renderVarKind(tag) === null) {
         if (classes.length > 0) this.rejectBoundTagRoot(sexpr, tag);
         if (classes.length > 0 && classes[classes.length - 1] === '__clsx') {
@@ -881,32 +868,10 @@ export class RenderMethods {
           ? `${el}.setAttribute('class', '${classes.join(' ')}')`
           : `${el}.className = '${classes.join(' ')}'`));
       } else {
-        const merged = R.pendingClassArgs.slice(1);
-        const mergedKeys = R.pendingClassKeys ?? [];
-        const mergeRecv = this.tsElReceiver(el);
-        this.renderEffect(node, () => {
-          const clsx = this.runtimeName('__clsx');
-          if (isSvg) {
-            mergeRecv.emit();
-            const gen = this.b.offset + 1;
-            this.b.emit(`.setAttribute('class', ${clsx}('${classes.join(' ')}', `);
-            for (const k of mergedKeys) this.intrinsics.push({ start: k[0], end: k[1], kind: 'attr', name: 'class', gen });
-          } else {
-            // Through the tag's own receiver, so the merged write lands on a
-            // typed `className` — the position the key's ruled hover reads,
-            // and the same answer the unmerged spelling already gives.
-            mergeRecv.emit();
-            this.b.emit('.');
-            const gen = this.b.offset;
-            this.b.emit(`className = ${clsx}('${classes.join(' ')}', `);
-            for (const k of mergedKeys) this.intrinsics.push({ start: k[0], end: k[1], kind: 'classkey', gen });
-          }
-          merged.forEach((fn, i) => {
-            if (i > 0) this.b.emit(', ');
-            fn();
-          });
-          this.b.emit(isSvg ? '));' : ');');
-        });
+        // Through the tag's own receiver, so the merged write lands on a
+        // typed `className` — the position the key's ruled hover reads,
+        // and the same answer the unmerged spelling already gives.
+        this.emitClassEffect(node, this.tsElReceiver(el).emit, isSvg, R.pendingClassArgs, R.pendingClassKeys ?? []);
       }
       this.closeClassMerge(outer);
     }
@@ -936,27 +901,28 @@ export class RenderMethods {
     // same), or a pair under a dynamic-class element leaks its keys
     // into the next enclosing merge.
     const keys = R.pendingClassKeys ?? [];
-    if (parts.length > 0) {
-      this.renderEffect(node, () => {
-        const clsx = this.runtimeName('__clsx');
-        this.b.emit(`${el}`);
-        const gen = this.b.offset + 1;
-        this.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
-        for (const k of keys) {
-          this.intrinsics.push(isSvg
-            ? { start: k[0], end: k[1], kind: 'attr', name: 'class', gen }
-            : { start: k[0], end: k[1], kind: 'classkey', gen });
-        }
-        parts.forEach((p, i) => {
-          if (i > 0) this.b.emit(', ');
-          if (typeof p === 'string') this.b.emit(p);
-          else p();
-        });
-        this.b.emit(isSvg ? '));' : ');');
-      });
-    }
+    if (parts.length > 0) this.emitClassEffect(node, () => this.b.emit(el), isSvg, parts, keys);
     this.closeClassMerge(outer);
     return el;
+  }
+
+  // One `__clsx` class write through `recv`: `.className = __clsx(…)`, or
+  // SVG's setAttribute. A part is a quoted class string or an emitter;
+  // each merged `class:` key's span records against the write.
+  emitClassEffect(node, recv, isSvg, parts, keys) {
+    this.renderEffect(node, () => {
+      const clsx = this.runtimeName('__clsx');
+      recv();
+      const gen = this.b.offset + 1;
+      this.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
+      for (const k of keys) this.tsNoteIntrinsic(k, isSvg ? 'attr' : 'classkey', gen, isSvg ? 'class' : null);
+      parts.forEach((p, i) => {
+        if (i > 0) this.b.emit(', ');
+        if (typeof p === 'string') this.b.emit(p);
+        else p();
+      });
+      this.b.emit(isSvg ? '));' : ');');
+    });
   }
 
   // A block of template children (a conditional branch, a loop body).
@@ -1091,7 +1057,8 @@ export class RenderMethods {
   renderBareAttribute(el, name, siblings, k, owner) {
     const tag = this.renderTagOf(el);
     const recv = this.tsElReceiver(el);
-    const at = this.tsBareChildSpan(siblings, k);
+    const word = wordOf(siblings[k]);
+    const at = word !== undefined && isNode(siblings[k]) ? this.tsMappedLeafSpan(siblings[k], word) : null;
     const ownerId = at === null ? null : this.rowIdOf(owner);
     // The empty string is the boolean-attribute serialization (the
     // docs spell it) — `true` would write name="true", the same DOM
@@ -1104,20 +1071,7 @@ export class RenderMethods {
       // the dot the call opens with.
       const gen = this.b.offset + 1;
       this.b.emit('.setAttribute(');
-      if (at !== null && recv.surfaced) {
-        // The word answers the type its road admits: presence, spelled
-        // outright, for a boolean name; for any other, the value the
-        // instantiated call takes.
-        this.intrinsics.push(Emitter.BOOLEAN_ATTRS.has(name)
-          ? { start: at[0], end: at[1], kind: 'attr', name, type: 'boolean | undefined' }
-          : { start: at[0], end: at[1], kind: 'attr', name, gen });
-      }
-      if (at !== null && !knownBareAttribute(tag, name)) {
-        this.intrinsics.push({
-          start: at[0], end: at[1], kind: 'unknown-attr', tag, name,
-          message: this.unknownAttrMessage(tag, name, { bare: true, svg: this.rstate.svgEls.has(el) }),
-        });
-      }
+      this.tsNoteAttr('bare', recv, at, el, name, gen);
       // The name is a bare WORD in source and a string literal in the
       // emission: a caller-supplied span is the only way the word's
       // position reaches the bytes the lowering wrote.
@@ -1185,7 +1139,7 @@ export class RenderMethods {
 
   emitChildrenRead(slotSpan) {
     this.b.emit(`${this.renderSelf ?? 'this'}.`);
-    if (slotSpan !== null) this.intrinsics.push({ start: slotSpan[0], end: slotSpan[1], kind: 'slot', gen: this.b.offset });
+    this.tsNoteIntrinsic(slotSpan, 'slot', this.b.offset);
     this.b.emit('children');
     if (this.memberIsReactive('children')) this.b.emit('.value');
   }
@@ -1253,19 +1207,9 @@ export class RenderMethods {
     // The name's own leaf: the bare word, or a call's callee.
     const nameLeaf = ref !== null ? null : isCall(node) ? node[2] : node;
     const emitName = () => (wordOf(nameLeaf) === name ? this.emitLeaf(nameLeaf, name) : this.emitWordAt(name, null));
-    // The row carries the keys the site passes, a bind's minted key
-    // under the prop's own name, so a missing required prop is named
-    // from the record rather than from the checker's elided sentence.
-    let useSpan = null;
-    const noteUse = (span) => {
-      if (!this.ts || span === null) return;
-      useSpan = span;
-      const keys = props.map(({ key }) => {
-        const k = unquoteKey(key);
-        return bindTarget(k) ?? k;
-      });
-      this.componentUses.push({ start: span[0], end: span[1], name, keys });
-    };
+    // The constructor reference's source span, once it emits on the face.
+    const use = { span: null };
+    const noteUse = (span) => this.tsNoteComponentUse(use, span, name, props);
     // ── The constructor reference ──
     // Loop variables and render locals shadow the module reading (row
     // data can hold a class); members resolve through the instance;
@@ -1471,7 +1415,7 @@ export class RenderMethods {
       // through to the children build as text. The word's face row is
       // its own token.
       declareKey(word, null);
-      props.push({ pair: null, key: word, span: this.ts ? this.leafSpan(leaf, word, null) : null, fn: () => this.b.emit('true') });
+      props.push({ pair: null, key: word, span: this.tsMappedLeafSpan(leaf, word), fn: () => this.b.emit('true') });
     };
 
     // A directive INSIDE the element body (above a bind/prop line)
@@ -1661,12 +1605,7 @@ export class RenderMethods {
       this.b.emit(`[${instVar}, ${elVar}] = ${this.runtimeName('__mountChild')}(${self()}, '${name}', () => `);
       // A function body sees none of the narrowing its block's c() opens
       // with, so on the face the thunk opens with the same assertions.
-      const narrowed = this.ts && this.tsHasNarrow();
-      if (narrowed) {
-        this.b.tsOnly(() => this.b.emit('{ '));
-        this.tsNarrowGuard();
-        this.b.tsOnly(() => this.b.emit('return '));
-      }
+      const narrowed = this.tsNarrowGuard('thunk');
       this.b.emit('new ');
       ctorRef();
       this.b.emit('(');
@@ -1686,58 +1625,27 @@ export class RenderMethods {
             if (i > 0) this.b.emit(',');
             this.b.emit('\n');
             const dirs = p.pair !== null ? propDirs.get(p.pair) : undefined;
-            if (this.ts && dirs !== undefined) for (const d of dirs) this.directiveLine(d, inner, true);
+            this.tsDirectiveLines(dirs, inner, true);
             this.b.emit(inner);
           } else if (i > 0) this.b.emit(', ');
           const emitPair = () => {
-            // Every spelling of the KEY records its generated span into
-            // the attrNames channel (TS face only): the token-suppression
-            // correction is keyed by these spans, so a prop key loses its
-            // `property` token while an object literal inside the VALUE
-            // (emitted by p.fn below) keeps every one of its own.
+            // `fn` emits the key and returns its source span.
             const recordAttr = (fn) => {
               const start = this.b.offset;
               const keySpan = fn();
-              if (this.ts) this.attrNames.push([start, this.b.offset]);
               // A route-wrapped href prop pairs its key span with the
               // value span its fn records (see addChildProp).
               if ('routeKey' in p) p.routeKey = [start, this.b.offset];
-              // The property NAME is the props-object road's relation
-              // site — TS2322 and TS2353 both stand on it (WHERE A PAIR'S
-              // DIAGNOSTIC LANDS, in the intrinsic pair loop); `fn`
-              // returns the key's source span, the anchor.
-              if (this.ts && keySpan != null) {
-                const pid = p.pair !== null ? this.rowIdOf(p.pair) : null;
-                const extent = pid !== null ? this.stores.selfSpan(pid) : null;
-                const key = [keySpan[0], keySpan[1]];
-                this.renderPairs.push({ key, pair: extent ?? key, sites: [[start, this.b.offset]] });
-              }
+              this.tsNotePropKey(start, keySpan, p.pair);
             };
-            // A boolean-shorthand key's derived span records a face
-            // row (the builder's verbatim comparison makes it EXACT —
-            // same bytes), so completions and diagnostics at the
-            // word's own position map into the ctor object. Face-only:
-            // JS-mode rows would revise the corpus map artifacts for
-            // an editor-consumer concern.
-            const mid = this.rowIdOf(markNode);
-            if (this.ts && p.span != null && mid !== null) {
-              recordAttr(() => {
-                this.b.markSpan(mid, 'shorthandProp', p.span[0], p.span[1], () => this.b.emit(p.key));
-                return [p.span[0], p.span[1]];
-              });
-              this.b.emit(': ');
-              p.fn();
-              return;
-            }
+            if (this.tsShorthandProp(p, markNode, recordAttr)) return;
             const bound = bindTarget(p.key);
             if (bound !== null) {
               recordAttr(() => {
                 const gen = this.b.offset;
                 this.b.emit('__bind_');
                 const span = p.pair !== null ? this.emitLeafAs(p.pair[2], bound) : (this.b.emit(bound), null);
-                if (this.ts && span !== null) {
-                  this.intrinsics.push({ start: span[0], end: span[1], kind: 'bind', name: bound, gen });
-                }
+                this.tsNoteIntrinsic(span, 'bind', gen, bound);
                 this.b.emit('__');
                 return span;
               });
@@ -1753,17 +1661,14 @@ export class RenderMethods {
         this.b.emit(multi ? `\n${this.replayPad}}` : ' }');
       }
       this.b.emit(')');
-      if (narrowed) this.b.tsOnly(() => this.b.emit('; }'));
+      this.tsNarrowGuardClose(narrowed, 'thunk');
       this.b.emit(tail());
       if (projection === null) {
         this.b.emit(');');
         return;
       }
       this.b.emit(`, (${paramName}) => {`);
-      if (narrowed) {
-        this.b.tsOnly(() => this.b.emit(' '));
-        this.tsNarrowGuard('statement', { trailing: false });
-      }
+      if (narrowed) this.tsNarrowGuard('inline');
     });
     if (projection !== null) {
       const outerHost = this.projectionHost;
@@ -1818,66 +1723,19 @@ export class RenderMethods {
     // parent through a callback prop. The listener param mints against
     // the handler's reads.
     for (const { pair, event, value } of eventBindings) {
-      // The host is the child's declared `__host`. The `__hostOf` call
-      // asserts it by the direct index, which misses on a hostless
-      // child's `{}` whatever shape the handler takes; the handler's
-      // `target` and `currentTarget` are claimed through an Extract
-      // that resolves to never on that miss, so the site draws the one
-      // report. The event word's record serves the map entry
-      // (RULINGS.md, the event-word row).
-      // Every copy of the child's name in the casts maps to the
-      // constructor reference's span, so a rename of the child edits them
-      // with it; a member path spells as text.
-      const childName = () => {
-        if (ref === null && useSpan !== null) this.emitWordAt(name, useSpan);
-        else this.b.emit(name);
-      };
-      const hostRecord = () => this.emitHostRecord(childName);
-      const hostEl = () => { hostRecord(); this.b.emit("['el']"); };
-      const host = () => { this.b.emit('Extract<'); hostRecord(); this.b.emit(", { el: unknown }>['el']"); };
-      const known = this.ts && DOM_EVENTS.has(event)
-        ? () => {
-          this.b.emit(`HTMLElementEventMap['${event}'] & { target: `); host();
-          this.b.emit('; currentTarget: '); host(); this.b.emit(' }');
-        }
-        : null;
-      if (this.ts) {
-        const keyNode = isStruct(pair[2]) ? pair[2] : null;
-        const keyId = keyNode !== null ? (this.rowIdOf(keyNode) ?? null) : null;
-        const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
-        if (keySpan !== null) {
-          this.intrinsics.push({
-            start: keySpan[0], end: keySpan[1], kind: 'event', name: event,
-            type: DOM_EVENTS.has(event) ? `HTMLElementEventMap['${event}']` : null,
-            child: name,
-          });
-        }
-      }
-      // The pair's relation site is the listener's host cast: a hostless
-      // child's `{}` misses inside it, and the diagnostics road re-anchors
-      // that miss on the key (packages/vscode/src/diagnostics.js).
-      const rec = this.tsPairRelationRecord(pair);
+      const listener = this.tsChildListener(pair, event, name, ref === null ? use : null);
       const ev = Emitter.eventParamName(value);
       this.renderLine(pair, () => {
         // The wrapper's own param is lowering plumbing — explicit
         // `any` (the handler EXPRESSION is where typing lands).
         const target = `${this.runtimeName('__hostOf')}(${instVar}, '${event}')`;
-        if (!this.ts) {
-          this.b.emit(`if (${instVar}) ${target}.addEventListener('${event}', (${ev}`);
-        } else {
-          this.b.emit(`if (${instVar}) (${target}`);
-          const hostStart = this.b.offset;
-          this.b.emit(' as '); hostEl();
-          if (rec !== null) rec.sites.push([hostStart, this.b.offset]);
-          this.b.emit(').addEventListener(');
-          this.emitQuotedWord(pair[2][3], event);
-          this.b.emit(`, (${ev}`);
-        }
-        this.tsScaffoldAny();
+        this.b.emit(`if (${instVar}) `);
+        this.tsListenerHead(target, pair[2], event, ev, listener?.receiver);
+        this.tsScaffoldType();
         this.b.emit(`) => ${this.runtimeName('__batch')}(() => (`);
         // The same handler shapes a native site casts to the event's
         // function type take the typed cast here (tsHandlerCast).
-        const evType = this.tsHandlerCastType(value, known);
+        const evType = this.tsHandlerCastType(value, listener?.known ?? null);
         this.tsHandlerCast(() => this.withExpression(() => this.asReference(value, () => this.expr(value))), evType);
         this.b.emit(`)(${ev})))`);
       });
@@ -1900,9 +1758,7 @@ export class RenderMethods {
           // hijack _first: the reconciler uses _first as an
           // insertBefore reference against the block's PARENT, and an
           // interior node is no child of it.
-          const fragChildren = this.rstate.fragChildren.get(rec.root);
-          const firstNode = fragChildren !== undefined ? fragChildren[0] : rec.root;
-          if (rec.kind !== 'class' && firstNode === elVar) this.b.emit(', this');
+          if (rec.kind !== 'class' && this.blockNodes(rec)[0] === elVar) this.b.emit(', this');
           this.b.emit(');');
         };
         if (markNode !== null) this.mark(markNode, '$self', emitLatch);
@@ -1949,25 +1805,8 @@ export class RenderMethods {
     // the ctor-object emission wraps; the `_updateProp` re-emission
     // stays unwrapped — the construction site already reported the
     // literal, once.
-    const routeWrap = this.ts && this.routesUnion !== null && cleanKey === 'href' && this.isRouteLiteralValue(value);
-    if (routeWrap) {
-      this._needsRouteHelper = true;
-      // `routeKey` is filled by the ctor-object emission when it emits
-      // this prop's key (emitPair's recordAttr), BEFORE fn runs — the
-      // two spans pair up into one routeWrapSpans entry here.
-      const rec = { pair, key, routeKey: null };
-      rec.fn = () => {
-        this.b.tsOnly(() => this.b.emit('__ripRoute('));
-        const valStart = this.b.offset;
-        this.renderExpr(value);
-        const valEnd = this.b.offset;
-        this.b.tsOnly(() => this.b.emit(')'));
-        if (rec.routeKey !== null) this.routeWrapSpans.push({ key: rec.routeKey, value: [valStart, valEnd] });
-      };
-      props.push(rec);
-    } else {
-      props.push({ pair, key, fn: () => this.renderExpr(value) });
-    }
+    const routed = cleanKey === 'href' ? this.tsRoutedProp(pair, key, value) : null;
+    props.push(routed ?? { pair, key, fn: () => this.renderExpr(value) });
     if (!isFunc(value) && this.renderReactive(value)) updaters.push({ pair, key, value });
   }
 
@@ -1987,7 +1826,7 @@ export class RenderMethods {
         // read of an instance, so the name joins the value-first channel and
         // answers the type they bound (RULINGS.md, the name in a bind).
         const span = this.emitLeaf(value, word);
-        if (this.ts && span !== null) this.memberDecls.push({ start: span[0], end: span[1] });
+        this.tsNoteValueRead(span);
         return span;
       });
       if (r === 'reactive') return this.tsNarrowedContainer(word, () => this.emitLeaf(value, word));
@@ -2008,18 +1847,6 @@ export class RenderMethods {
   rehomeDirectives(obj, firstPair) {
     const attached = this.takeTsDirectives(obj);
     this.tsDirectiveMap.set(firstPair, [...attached, ...(this.tsDirectiveMap.get(firstPair) ?? [])]);
-  }
-
-  // Does an element's attribute pair emit a replay line of its own? A
-  // `class:` merging into the element's clsx call and a factory-side
-  // `ref:` riding m() do not; an `@event:` pair's listener line does.
-  pairReplays(el, pair) {
-    const R = this.rstate;
-    const word = wordOf(pair[2]);
-    if (word === undefined) return true;
-    const key = unquoteKey(word);
-    if ((key === 'class' || key === 'className') && R.pendingClassArgs !== null && R.pendingClassEl === el) return false;
-    return !(key === 'ref' && R.sink.kind !== 'class');
   }
 
   // `{ const __v<annotation> = <value>` — the scratch const a nullable
@@ -2054,13 +1881,7 @@ export class RenderMethods {
     // `ref:` riding m() — DECLINES (place-or-decline: the comment
     // stays an ordinary Rip comment) rather than govern a sibling
     // line the author never wrote it above.
-    if (this.ts && this.tsDirectiveMap.has(objExpr)) {
-      const firstPair = objExpr[2];
-      if (firstPair !== undefined && firstPair.length === 4 && !R.suppressedPairs.has(firstPair) &&
-          this.pairReplays(el, firstPair)) {
-        this.rehomeDirectives(objExpr, firstPair);
-      }
-    }
+    this.tsRehomeAttrDirectives(el, objExpr);
     for (const pair of objExpr.slice(2)) {
       if (isSpread(pair)) throw this.renderSpreadError(pair);
       if (!isNode(pair) || pair.length !== 4) {
@@ -2109,34 +1930,14 @@ export class RenderMethods {
         // typing rides the casts below, host element included.
         const recv = this.tsElReceiver(el);
         const known = this.tsEventTypeText([eventName], recv.hostText);
-        // The event WORD answers from the compiler's record (RULINGS.md,
-        // the event-word row): the key's face position is the listener
-        // call's string literal — no symbol for tsgo — so the handler
-        // signature the casts below enforce is served from here.
-        if (this.ts) {
-          const keyId = this.rowIdOf(keyNode);
-          const keySpan = keyId !== null ? this.stores.selfSpan(keyId) : null;
-          if (keySpan !== null) {
-            this.intrinsics.push({
-              start: keySpan[0], end: keySpan[1], kind: 'event', name: eventName,
-              type: known, tag: this.rstate.tags.get(el) ?? null, svg: this.rstate.svgEls.has(el),
-            });
-          }
-        }
+        this.tsNoteEventKey(keyNode, eventName, known, el);
         this.renderLine(pair, () => {
           const self = this.renderSelf ?? 'this';
           // The wrapper's own param is lowering plumbing — explicit
           // `any`; the typed cast on the handler expression is where
           // the event type lands.
-          if (!this.ts) {
-            this.b.emit(`${el}.addEventListener('${eventName}', (${ev}`);
-          } else {
-            recv.emit();
-            this.b.emit('.addEventListener(');
-            this.emitQuotedWord(keyNode[3], eventName);
-            this.b.emit(`, (${ev}`);
-          }
-          this.tsScaffoldAny();
+          this.tsListenerHead(el, keyNode, eventName, ev, recv.emit);
+          this.tsScaffoldType();
           this.b.emit(`) => ${this.runtimeName('__batch')}(() => `);
           const handler = wordOf(value);
           if (handler !== undefined && this.renderVarKind(handler) === null &&
@@ -2147,14 +1948,10 @@ export class RenderMethods {
             // take this event draws the cast diagnostic on the
             // handler's own bytes (a custom event keeps `any`: no
             // claim to check against).
-            if (this.ts) this.b.tsOnly(() => this.b.emit('('));
-            const castStart = this.b.offset;
-            this.b.emit(`${self}.`);
-            this.emitLeaf(value, handler);
-            if (this.ts) this.b.tsOnly(() => this.b.emit(known !== null ? ` as (e: ${known}) => unknown)` : ' as any)'));
-            // The `as` expression (its closing paren excluded) is the
-            // pair's relation site — TS2352 stands on it.
-            if (this.ts && known !== null) site([castStart, this.b.offset - 1]);
+            this.tsCastMemberHandler(known, site, () => {
+              this.b.emit(`${self}.`);
+              this.emitLeaf(value, handler);
+            });
             this.b.emit(`(${ev})`);
           } else {
             // The typed cast lands where contextual typing reaches an
@@ -2238,7 +2035,7 @@ export class RenderMethods {
             const gen = this.b.offset + 1;
             this.b.emit(".setAttribute('");
             const span = this.emitKeyLeaf(keyNode, 'class');
-            if (this.ts && span !== null) this.intrinsics.push({ start: span[0], end: span[1], kind: 'attr', name: 'class', gen });
+            this.tsNoteIntrinsic(span, 'attr', gen, 'class');
           } else {
             this.b.emit('.');
             this.tsPropertyRoadKey(() => this.emitKeyLeaf(keyNode, 'className'));
@@ -2246,14 +2043,7 @@ export class RenderMethods {
         };
         if (R.pendingClassArgs !== null && R.pendingClassEl === el) {
           this.checkSetupLocalRefs(value, pair);
-          // The merge dissolves this pair into one `__clsx` argument, so the
-          // key emits nothing of its own to claim a span from. The pair's
-          // extent starts at the key, which is the span the reader points at.
-          const pid = this.rowIdOf(pair);
-          const extent = pid !== null ? this.stores.selfSpan(pid) : null;
-          if (this.ts && extent !== null) {
-            (R.pendingClassKeys ??= []).push([extent[0], extent[0] + key.length]);
-          }
+          this.tsNoteMergedClassKey(pair, key);
           // A `__clsx` argument is the pair's relation site — and the
           // value's own expression, so a whole-span complaint of the
           // value's own stands there too; the diagnostics road tells
@@ -2350,27 +2140,7 @@ export class RenderMethods {
         // CLAIM, so a value repeating the key (`disabled: @rest.disabled`)
         // still lands on the key. A boolean name the tag does not take
         // keeps the re-wording row behind it, as every other road does.
-        const emitBooleanKey = () => {
-          const span = this.emitKeyLeaf(keyNode, key);
-          if (this.ts && recv.surfaced && span !== null) {
-            this.intrinsics.push({ start: span[0], end: span[1], kind: 'attr', name: key, type: 'boolean | undefined' });
-            const attrTag = this.renderTagOf(el);
-            if (!knownBareAttribute(attrTag, key)) {
-              this.intrinsics.push({
-                start: span[0], end: span[1], kind: 'unknown-attr', tag: attrTag, name: key,
-                message: this.unknownAttrMessage(attrTag, key, { bare: false, svg: this.rstate.svgEls.has(el) }),
-              });
-            }
-          }
-        };
-        // The `satisfies` keyword is the pair's relation site — TS1360
-        // stands on the keyword, never on the expression.
-        const emitSatisfies = (text) => {
-          const satStart = this.b.offset + 1;
-          if (!this.ts) return;
-          this.b.tsOnly(() => this.b.emit(text));
-          site([satStart, satStart + 'satisfies'.length]);
-        };
+        const emitBooleanKey = () => this.tsNoteAttr('boolean', recv, this.emitKeyLeaf(keyNode, key), el, key);
         if (this.renderReactive(value)) {
           this.renderEffect(pair, () => {
             recv.emit();
@@ -2379,20 +2149,16 @@ export class RenderMethods {
             this.b.emit("', !!");
             // A boolean attribute admits a BOOLEAN, not any truthy value:
             // `!!` would take anything, so the author's expression states
-            // its own type here. TS-only, and parenthesized because
-            // `satisfies` binds looser than `!!` — without the parens the
-            // negation's own result is what gets checked.
-            if (this.ts) this.b.tsOnly(() => this.b.emit('('));
-            this.renderExpr(value);
-            emitSatisfies(' satisfies boolean | undefined)');
+            // its own type here, grouped because `satisfies` binds looser
+            // than `!!`.
+            this.tsCheckBoolean(site, true, () => this.renderExpr(value));
             this.b.emit(');');
           }, value);
         } else {
           this.renderLine(pair, () => {
             this.b.emit('if (');
             // The guard's own parens already group the expression.
-            this.withExpression(() => this.expr(value));
-            emitSatisfies(' satisfies boolean | undefined');
+            this.tsCheckBoolean(site, false, () => this.withExpression(() => this.expr(value)));
             this.b.emit(') ');
             recv.emit();
             this.b.emit(".setAttribute('");
@@ -2417,18 +2183,7 @@ export class RenderMethods {
         const recv = this.tsElReceiver(el);
         const merges = this.mergesRestKey(el, 'style');
         const write = () => {
-          const scratch = this.emitScratchConst(value, site, () => {
-            if (!this.ts) return;
-            this.b.tsOnly(() => {
-              if (recv.surfaced) {
-                this.b.emit(`: ${recv.valsName}['`);
-                this.emitKeyLeaf(keyNode, key);
-                this.b.emit("'] | undefined");
-              } else {
-                this.b.emit(': any');
-              }
-            });
-          });
+          const scratch = this.emitScratchConst(value, site, () => this.tsScratchType(recv, key, keyNode));
           this.b.emit(`; ${this.runtimeName('__style')}(`);
           recv.emit();
           // The merge reads the rest view's `style` inside the effect and
@@ -2437,9 +2192,7 @@ export class RenderMethods {
         };
         if (merges || this.renderReactive(value)) this.renderEffect(pair, write, value);
         else this.renderLine(pair, write, false);
-        if (this.ts && recv.surfaced && rec !== null) {
-          this.intrinsics.push({ start: rec.key[0], end: rec.key[1], kind: 'attr', name: key, type: 'string | __RipCSSProperties | undefined' });
-        }
+        if (rec !== null) this.tsNoteAttr('style', recv, rec.key, el, key);
         continue;
       }
       // An anchor's `href:` given as a syntactic route literal wraps in
@@ -2447,9 +2200,7 @@ export class RenderMethods {
       // untouched value — and checks against the project's route union.
       // Armed only when the caller discovered routes; the wrap replaces
       // nothing at runtime.
-      const routeWrap = this.ts && this.routesUnion !== null && key === 'href' &&
-        this.rstate.tags.get(el) === 'a' && this.isRouteLiteralValue(value);
-      if (routeWrap) this._needsRouteHelper = true;
+      const routeWrap = key === 'href' && this.rstate.tags.get(el) === 'a' && this.tsArmRoute(value);
       // The receiver surface types the KEY (its exact row is already
       // recorded below) and, through the generic setAttribute, the
       // VALUE — the widened `propertyType | string` road. Only where
@@ -2490,24 +2241,7 @@ export class RenderMethods {
       // goes in once, when both are known.
       let attrSpan = null, attrGen = null, attrRecorded = false;
       const recordAttrKey = () => {
-        if (attrRecorded || !this.ts || !recv.surfaced || attrSpan === null || attrGen === null) return;
-        attrRecorded = true;
-        // A route-checked href answers the type this position actually
-        // admits — the project's route union the wrap checks against —
-        // rather than the road's generic string. No absence arm: the
-        // value is a leading-`/` literal by construction, never nullish.
-        this.intrinsics.push(routeWrap
-          ? { start: attrSpan[0], end: attrSpan[1], kind: 'attr', name: key, type: this.routesUnion, route: true }
-          : { start: attrSpan[0], end: attrSpan[1], kind: 'attr', name: key, gen: attrGen });
-        // The name the surface will reject — recorded so the mapper can
-        // say which spelling works, the same row the bare road keeps.
-        const attrTag = this.renderTagOf(el);
-        if (!knownBareAttribute(attrTag, key)) {
-          this.intrinsics.push({
-            start: attrSpan[0], end: attrSpan[1], kind: 'unknown-attr', tag: attrTag, name: key,
-            message: this.unknownAttrMessage(attrTag, key, { bare: false, svg: this.rstate.svgEls.has(el) }),
-          });
-        }
+        if (!attrRecorded && attrSpan !== null && attrGen !== null) attrRecorded = this.tsNoteAttr(routeWrap ? 'route' : 'attr', recv, attrSpan, el, key, attrGen);
       };
       // The method the record points at stands one byte past the dot the
       // call opens with.
@@ -2524,10 +2258,7 @@ export class RenderMethods {
         if (attrSpan === null) attrSpan = span;
         recordAttrKey();
       };
-      const nullableAnnotation = () => {
-        if (!this.ts) return;
-        this.b.tsOnly(() => this.b.emit(recv.surfaced ? `: ${recv.valsName}['${key}'] | undefined` : ': any'));
-      };
+      const nullableAnnotation = () => this.tsScratchType(recv, key);
       // The direct call, for a value that cannot be nullish. The receiver
       // cast is what makes completions INSIDE the literal work: the
       // scaffold var is `any` (quiet-TS-only doctrine), and inside an
@@ -2540,28 +2271,10 @@ export class RenderMethods {
         emitAttrKey();
         const keyEnd = this.b.offset;
         this.b.emit("', ");
-        if (routeWrap) this.b.tsOnly(() => this.b.emit('__ripRoute('));
-        const valStart = this.b.offset;
         // The call's argument is the pair's relation site (TS2345); a
         // literal or a template draws nothing of its own there.
-        site(this.renderExpr(value));
-        const valEnd = this.b.offset;
-        // The value checks against the surface's widened
-        // `propertyType | string` road (Rip DOM attributes are coercive by
-        // design — numbers and booleans stringify, so the road admits
-        // `| string` while a number into a string-typed attribute still
-        // errors). The __ripRoute wrap CLOSES WITHOUT a cast: it returns a
-        // string-literal type setAttribute already accepts, and an `as any`
-        // here collapses tsgo's string-literal completions inside the value
-        // to the current literal alone. An UNSURFACED receiver keeps the
-        // quieting cast (the lib's string-only setAttribute view is
-        // scaffold noise there).
-        if (this.ts) {
-          if (routeWrap) this.b.tsOnly(() => this.b.emit(')'));
-          else if (!recv.surfaced) this.b.tsOnly(() => this.b.emit(' as any'));
-        }
+        this.tsAttrValue(recv, routeWrap, [keyStart, keyEnd], () => site(this.renderExpr(value)));
         this.b.emit(close);
-        if (routeWrap) this.routeWrapSpans.push({ key: [keyStart, keyEnd], value: [valStart, valEnd] });
       };
       if (this.renderReactive(value)) {
         if (nullable) {

@@ -93,34 +93,17 @@ export class ReactiveMethods {
   // shadow members; members shadow module names — within one frame
   // the reactive set wins (the declaration IS the binding).
   resolveBareRead(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name)) return 'reactive';
-      if (f.bound.has(name)) return null;
-      if (f.members !== undefined && f.members.has(name)) {
-        return f.memberReactive.has(name) ? 'member-reactive' : 'member';
-      }
-    }
-    return null;
+    const f = this.binderOf(name);
+    if (f === null) return null;
+    if (f.reactive.has(name)) return 'reactive';
+    if (f.bound.has(name)) return null;
+    return f.memberReactive.has(name) ? 'member-reactive' : 'member';
   }
 
-  // Does `name` read (or write) as a reactive container here?
-  // The kind a name's own DECLARATION minted, asked at any occurrence — so a
-  // read answers the way its declaration does. `let count` at a read is the
-  // same leak as at the declaration: the binding is a const cell, and the
-  // author declared a state. The walk is resolveBareRead's: a local or
-  // param shadows a member, and a component's own members are the
-  // authority for their names — a member with no kind of its own
-  // answers null, never a module binding that shares the spelling.
-  kindOfName(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive?.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
-      if (f.readonly?.has(name)) return 'readonly';
-      if (f.handles?.has(name)) return 'effect';
-      if (f.bound?.has(name)) return null;   // shadowed by a plain binding
-      if (f.members !== undefined && f.members.has(name)) return f.memberKinds?.get(name) ?? null;
-    }
+  // The innermost reactive frame that binds `name`, or null: every
+  // resolution below reads the answering frame's own sets.
+  binderOf(name) {
+    for (let i = this.rframes.length - 1; i >= 0; i--) if (binds(this.rframes[i], name)) return this.rframes[i];
     return null;
   }
 
@@ -132,7 +115,7 @@ export class ReactiveMethods {
   // face, else the open mark.
   renderAmbiguity(node, message) {
     const word = wordOf(node);
-    const own = this.ts && word !== undefined && isNode(node) ? this.leafSpan(node, word, null) : null;
+    const own = word !== undefined && isNode(node) ? this.tsMappedLeafSpan(node, word) : null;
     if (own !== null) return this.positionedErrorAt(own[0], own[1], message);
     return this.positionedErrorInMark(node, message, this.rstate?.node);
   }
@@ -150,8 +133,7 @@ export class ReactiveMethods {
   }
 
   bindsName(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) if (binds(this.rframes[i], name)) return true;
-    return false;
+    return this.binderOf(name) !== null;
   }
 
   // The innermost frame whose `own` set (`classes`, `loopVars`,
@@ -167,11 +149,6 @@ export class ReactiveMethods {
       if (binds(f, name)) return null;
     }
     return null;
-  }
-
-  // Is `name` a class-expression binding here?
-  isClassName(name) {
-    return this.frameOwning(name, 'classes') !== null;
   }
 
   // Marks the loop variable a read of `name` resolves to as read, on its
@@ -207,13 +184,8 @@ export class ReactiveMethods {
   // The computed (`~=`) subset of the innermost frame that binds
   // `name`: a computed derives — it has no legal write.
   isComputedName(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name)) return f.computed !== undefined && f.computed.has(name);
-      if (f.bound.has(name)) return false;
-      if (f.members !== undefined && f.members.has(name)) return false;
-    }
-    return false;
+    const f = this.binderOf(name);
+    return f !== null && f.reactive.has(name) && f.computed !== undefined && f.computed.has(name);
   }
 
   // A readonly (`=!`) name, in-file or seeded, at the innermost frame
@@ -222,30 +194,14 @@ export class ReactiveMethods {
   // naming a SEEDED readonly: that keeps the runtime backstop
   // (checkPatternNameWrites; pinned in the ambient-bindings tests).
   isAmbientReadonly(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name)) return false;
-      if (f.ambientReadonly !== undefined && f.ambientReadonly.has(name)) return true;
-      // A frame's own `=!` declarations sit in `bound` too, so they
-      // must answer before the bound check does.
-      if (f.readonly !== undefined && f.readonly.has(name)) return true;
-      if (f.bound.has(name)) return false;
-      if (f.members !== undefined && f.members.has(name)) return false;
-    }
-    return false;
+    const f = this.binderOf(name);
+    return f !== null && !f.reactive.has(name) && (f.ambientReadonly?.has(name) || f.readonly?.has(name)) === true;
   }
 
   // Does `name` resolve to the REPL's ambient seed — no frame of the
   // program binds it before the seed frame does?
   isSeededName(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.ambientReadonly !== undefined && (f.reactive.has(name) || f.bound.has(name))) return true;
-      if (f.reactive.has(name) || f.bound.has(name)) return false;
-      if (f.readonly !== undefined && f.readonly.has(name)) return false;
-      if (f.members !== undefined && f.members.has(name)) return false;
-    }
-    return false;
+    return this.binderOf(name)?.ambientReadonly !== undefined;
   }
 
   // The component-member KIND a bare name resolves to here (state /
@@ -253,12 +209,8 @@ export class ReactiveMethods {
   // a local, param, or reactive declaration shadows it, or when no
   // enclosing component declares it. The walk mirrors resolveBareRead.
   memberKindOf(name) {
-    for (let i = this.rframes.length - 1; i >= 0; i--) {
-      const f = this.rframes[i];
-      if (f.reactive.has(name) || f.bound.has(name)) return null;
-      if (f.members !== undefined && f.members.has(name)) return f.members.get(name);
-    }
-    return null;
+    const f = this.binderOf(name);
+    return f === null || f.reactive.has(name) || f.bound.has(name) ? null : f.members.get(name);
   }
 
   // The kind of `this.<name>` against the INNERMOST component — a
@@ -340,7 +292,6 @@ export class ReactiveMethods {
       return out;
     }
     if (!isNode(p) || isNone(p)) return out;
-    this.rejectCallTarget(p);
     const h = p[0];
     const field = thisField(p);
     if (field !== null) out.push([field, this.thisMemberKindOf(field)]);
@@ -423,37 +374,9 @@ export class ReactiveMethods {
     try { return fn(); } finally { this.thisBoundaries.pop(); }
   }
 
-  // The name a rewritten read spells, ahead of the `.value` (or after the
-  // `this.`) the lowering adds. When the innermost open mark's SOURCE
-  // SPAN is exactly this identifier (the operand/value/target role of
-  // the read site), the bare identifier re-marks that same (nodeId,
-  // role) — an EXACT row on the read site nested inside the role's
-  // cover row over the whole lowered read (one-to-many; serialization
-  // prefers the exact row, so a breakpoint on the read lands on the
-  // identifier). Any other enclosing span (a spread args role, a
-  // lowered construct's $self) gains no inner row — re-marking it
-  // around the identifier would serialize a name row whose source text
-  // is not the identifier. The face maps the name to its leaf instead
-  // and returns the leaf's source span (null in JS mode).
-  emitReadName(name, leaf) {
-    if (this.ts) {
-      const span = leaf !== null ? this.emitLeaf(leaf, name) : this.emitWordAt(name, null);
-      if (span !== null && this._narrowedReads?.has(name)) this.narrowedDecls.push({ start: span[0], end: span[1] });
-      return span;
-    }
-    const m = this.b.currentMark;
-    const src = this.b.source;
-    if (m !== null && src !== null && src.slice(m.sourceStart, m.sourceEnd) === name) {
-      this.b.mark(m.nodeId, m.role, () => this.b.emit(name));
-    } else {
-      this.b.emit(name);
-    }
-    return null;
-  }
-
   // An unwrapped reactive read: `count` → `count.value`.
   reactiveRead(name, leaf = null) {
-    this.emitReadName(name, leaf);
+    this.tsReadName(name, leaf);
     this.b.emit('.value');
   }
 
@@ -466,16 +389,14 @@ export class ReactiveMethods {
     return kind === 'method' && callee !== name && !this.inTarget;
   }
 
-  // The TS face reads the bound function back as the method's own type
-  // (TS-only bytes, so the face stays the JS bytes plus regions).
   emitBoundMethod(name, leaf = null) {
     const self = this.renderSelf ?? 'this';
-    if (this.ts) this.b.tsOnly(() => this.b.emit('('));
-    this.b.emit(self + '._bound("');
-    if (leaf !== null) this.emitLeaf(leaf, name);
-    else this.emitWordAt(name, null);
-    this.b.emit('")');
-    if (this.ts) this.b.tsOnly(() => this.b.emit(` as ${self === 'this' ? 'this' : `(typeof ${self})`}[${JSON.stringify(name)}])`));
+    this.tsCastBoundMethod(self, name, () => {
+      this.b.emit(self + '._bound("');
+      if (leaf !== null) this.emitLeaf(leaf, name);
+      else this.emitWordAt(name, null);
+      this.b.emit('")');
+    });
   }
 
   // Emit a reference position — a call's callee, a member access's
@@ -498,14 +419,14 @@ export class ReactiveMethods {
     }
     if (!reactive && this.boundMethodRead(name, this.memberKindOf(name))) return this.emitBoundMethod(name, leaf);
     this.b.emit((this.renderSelf ?? 'this') + '.');
-    const span = this.emitReadName(name, leaf);
+    const span = this.tsReadName(name, leaf);
     // A reactive read's SOURCE span joins the value-first channel
     // (memberDecls): the author wrote a bare read and the lowering
     // appended `.value`, so a hover here answers the VALUE type, the
     // same presentation the declaration serves — RULINGS.md's
     // member-read row. A consumer holding an instance never passes
     // through this rewrite, so consumer positions keep the container.
-    if (reactive && span !== null) this.memberDecls.push({ start: span[0], end: span[1] });
+    if (reactive) this.tsNoteValueRead(span);
     if (reactive) this.b.emit('.value');
   }
 
@@ -558,52 +479,15 @@ export class ReactiveMethods {
       // here too, so exports record identically.
       const nameStart = this.b.offset;
       this.mark(node, 'target', () => this.b.emit(target));
-      if (head === 'state' && this.ts) this.mutables.push([nameStart, this.b.offset]);
+      if (head === 'state') this.tsNoteMutable(nameStart);
       this.tsNoteKind(node, 'target', head === 'state' ? 'state' : 'computed');
       this.tsReactiveAnnotation(node, head, value);
       this.b.emit(' ');
       this.mark(node, 'operator', () => this.b.emit('='));
       this.b.emit(' ');
-      // Annotation ENFORCEMENT: the container annotation above types
-      // the CELL, not the value, so the initializer would flow into
-      // __state()/__computed() unchecked unless something constrains
-      // it. A TS-only EXPLICIT TYPE ARGUMENT does: `__state<T>(v)`
-      // pins the primitive's own generic, which checks the value at
-      // the argument AND makes the call's return type exactly the
-      // annotated container — so the declaration itself has nothing
-      // left to complain about, and one wrong line publishes ONE
-      // diagnostic instead of two. `<T>` strips to the identical JS.
-      // Marked under the annotation role, so the fired error maps to
-      // the author's `: T`.
-      //
-      // Each alternative publishes worse. `satisfies T` on the value
-      // leaves T inferred FROM the value, so the container annotation
-      // fails too and a second diagnostic lands on the name in
-      // cell-wrapper prose; both mechanisms together fail the value
-      // twice; an overload spelling the parameter without its cell
-      // branch draws TS2769 against the last overload, losing the
-      // tuple spelling's element anchor.
-      //
-      // ACCEPTED LIMIT: because __state admits an existing cell in
-      // its argument (the prop delivery seam — see RUNTIME_TABLE),
-      // a SCALAR state rejection names that union. It still leads
-      // with the value types and lands on the value; the array/tuple
-      // spellings and every `~=` collapse to the bare type.
-      //
-      // The SPAN is TypeScript's own, not a rip invention: 12-reactive's
-      // twin spells these as a call with a pinned parameter and an arrow
-      // with a pinned return, and tsgo puts its diagnostic exactly where
-      // the lowering puts ours — so the audit derives both lines rather
-      // than pinning them.
-      const enforce = this.ts ? this.annotationText(node) : null;
-      const typeArg = () => {
-        if (enforce === null) return;
-        this.b.tsOnly(() => this.mark(node, 'annotation', () =>
-          this.emitTypeText(node, 'annotation', `<${enforce}>`)));
-      };
       if (head === 'state') {
         this.b.emit(this.runtimeName('__state'));
-        typeArg();
+        this.tsEnforceType(node);
         this.b.emit('(');
         // The initializer is an operand position (value context:
         // compounds group — `__state((1 + 2))`).
@@ -611,7 +495,7 @@ export class ReactiveMethods {
         this.b.emit(')');
       } else {
         this.b.emit(this.runtimeName('__computed'));
-        typeArg();
+        this.tsEnforceType(node);
         this.b.emit('(() => ');
         this.mark(node, 'value', () => this.withExpression(() => this.computedBody(node, value, ind)));
         this.b.emit(')');
@@ -639,7 +523,6 @@ export class ReactiveMethods {
     const { entries, names } = this.scopedHoist(block.slice(2), []);
     for (const n of this.pushReactiveFrame(stmts, names)) names.add(n);
     this.scopes.push(names);
-    this.rejectUnboundIt([], block, { root: owner });
     this.funcBlock(owner, block, stmts, ind, entries, false, effectTail);
     this.scopes.pop();
     this.rframes.pop();
@@ -654,7 +537,6 @@ export class ReactiveMethods {
       this.blockFunctionBody(node, value, ind, false);
       return;
     }
-    this.rejectUnboundIt([], value, { root: node });
     this.operandExpr(value, true);
   }
 
@@ -686,15 +568,7 @@ export class ReactiveMethods {
       throw this.positionedError(node, `emitter: a readonly declaration takes a plain name — '<target> =! …' cannot declare a ${isPatternNode(targetNode) ? 'destructuring pattern' : 'member or index target'}`);
     }
     this.mark(node, 'voidMarker', () => this.mark(node, 'annotation', () => this.mark(node, '$self', () => {
-      this.b.emit('const ');
-      this.mark(node, 'target', () => this.b.emit(target));
-      this.tsNoteKind(node, 'target', 'readonly');
-      if (this.ts && this.annotationText(node) !== null) {
-        this.emitAnnotation(node, 'annotation', this.annotationText(node));
-      }
-      this.b.emit(' ');
-      this.mark(node, 'operator', () => this.b.emit('='));
-      this.b.emit(' ');
+      this.emitConstHead(node, target, 'readonly');
       this.mark(node, 'value', () => this.withExpression(() => this.operandExpr(value)));
     })));
     this.b.emit(';');
@@ -735,15 +609,7 @@ export class ReactiveMethods {
     }
     this.mark(node, 'annotation', () => this.mark(node, '$self', () => {
       if (target !== null) {
-        this.b.emit('const ');
-        this.mark(node, 'target', () => this.b.emit(target));
-        this.tsNoteKind(node, 'target', 'effect');
-        if (this.ts && this.annotationText(node) !== null) {
-          this.emitAnnotation(node, 'annotation', this.annotationText(node));
-        }
-        this.b.emit(' ');
-        this.mark(node, 'operator', () => this.b.emit('='));
-        this.b.emit(' ');
+        this.emitConstHead(node, target, 'effect');
         this.effectValue(node, body, ind, false);
       } else {
         this.effectValue(node, body, ind, true);
@@ -846,20 +712,17 @@ export class ReactiveMethods {
   // caller opened, returning the expression as the cleanup unless it is
   // a statement. Still its own function scope: a new name it assigns
   // hoists INSIDE the wrapper.
-  // A component body effect passes the block it unwraps (`block`): the
-  // unbound-`it` check reads the written form, and no schema scope is
-  // placed.
-  effectExpressionBody(node, body, ind, block = null) {
+  // A component body effect places no schema scope (`placeScope` false).
+  effectExpressionBody(node, body, ind, placeScope = true) {
     const { entries, names } = this.scopedHoist([body], []);
     this.scopes.push(names);
     this.rframes.push({ reactive: new Set(), bound: names });
-    this.rejectUnboundIt([], block ?? body, { root: node });
     this.b.emit('{ ');
     if (entries.length) {
       this.hoistLine(entries);
       this.b.emit(' ');
     }
-    if (block === null) this.tsPlaceSchemaScope([body], '');
+    if (placeScope) this.tsPlaceSchemaScope([body], '');
     if (this.effectBranchWrites(body)) {
       this.mark(node, 'value', () => this.withExpression(() => this.implicitReturn(body, ind, true)));
       this.b.emit(' }');

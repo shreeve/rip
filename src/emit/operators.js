@@ -5,7 +5,7 @@
 // A member carrier: src/emit/emitter.js installs its instance and static
 // members onto Emitter, and the class itself is never constructed.
 
-import { isAwaitedCall, isNode, isNone, isStruct, wordOf, mkLeaf } from '../sexpr.js';
+import { isAwaitedCall, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { JS_OP } from './helpers.js';
 import { isBinary, isRubyNew, isChainLink, isRange, isFunc, isUpdate, isPostfixTernary, optionalGuard } from './tree.js';
 import { Emitter } from './core.js';
@@ -336,11 +336,7 @@ export class OperatorMethods {
         // list) may carry side effects or getters — the inline
         // dispatch would evaluate it more than once, so the helper
         // call evaluates each operand exactly once.
-        if (this.ts) {
-          this.b.emit("((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : ");
-          this.memberKey(() => this.b.emit('c'), () => this.b.emit('k'));
-          this.b.emit(' in c)(');
-        } else this.b.emit(Emitter.MEMBER_IN + '(');
+        this.tsMembershipHelper();
         this.mark(node, 'left', () => this.expr(a));
         this.b.emit(', ');
         this.mark(node, 'right', () => this.expr(b));
@@ -363,25 +359,13 @@ export class OperatorMethods {
           this.expr(a);
           if (wrap) this.b.emit(')');
         };
-        if (this.ts) this.memberKey(() => this.expr(b), left);
-        else left();
+        this.tsMemberKey(() => this.expr(b), left);
         this.b.emit(' in ');
         this.mark(node, 'right', () => this.expr(b));
         this.b.emit(')');
       }
       if (negated) this.b.emit(')');
     });
-  }
-
-  // The key operand of a membership lowering's `in` branch, on the face.
-  // A list or string container takes the `includes` branch, so its `in`
-  // never runs and any value may be sought; any other container's `in`
-  // is a key test, which still takes only a property key.
-  memberKey(container, key) {
-    this._needsMemberKeyHelper = true;
-    this.b.tsOnly(() => { this.b.emit('__ripMemberKey<typeof '); container(); this.b.emit('>()('); });
-    key();
-    this.b.tsOnly(() => this.b.emit(')'));
   }
 
   // ['?:', {}, condition, then, else] — the condition emits bare (like an if
@@ -535,19 +519,9 @@ export class OperatorMethods {
       const seq = member && (plan.obj !== null || plan.key !== null);
       if (seq) {
         this.b.emit('(');
-        if (plan.obj !== null) {
-          this.b.emit(`${plan.obj} = `);
-          this.mark(t, 'object', () => this.withExpression(() => this.expr(t[2])));
-          this.b.emit(', ');
-        }
-        if (plan.key !== null) {
-          this.b.emit(`${plan.key} = `);
-          this.mark(t, 'key', () => this.withExpression(() => this.expr(t[3])));
-          this.b.emit(', ');
-        }
+        this.emitPlanCaptures(plan, t, false);
       }
-      const temp = (name, x) => (name === null ? x : mkLeaf('name', name));
-      const ref = member ? this.stores.alias([t[0], t[1], temp(plan.obj, t[2]), temp(plan.key, t[3])], t) : t;
+      const ref = member ? this.planTarget(plan, t, t) : t;
       this.synthRespell(node, () => this.mark(node, 'target', () => this.withTarget(() => this.expr(ref))));
       if (seq) this.b.emit(')');
     });

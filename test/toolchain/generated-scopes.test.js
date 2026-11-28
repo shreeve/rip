@@ -51,7 +51,7 @@ const INVENTORY = [
     site: 'component computed member (_init and hmr `_hmrRefreshComputeds`)',
     policy: 'computedBody applies the same yield/await rejections as the top-level computed lowering; the hmr twin refreshes bodies on patch without re-running _init' },
   { sig: "key: (params", count: 1,
-    site: 'render-gate static descriptor key functions (head; params/query take TS-only face `any` — minted scaffold, the tsScaffoldAny doctrine)',
+    site: 'render-gate static descriptor key functions (head; params/query take TS-only face `any` — minted scaffold, the tsScaffoldType doctrine)',
     policy: 'pure gate analysis admits only literals or params/query member paths; the renderer evaluates each key exactly once' },
   { sig: "this.runtimeName('__effect')}(() => { ", count: 1,
     site: 'render updater effect',
@@ -74,8 +74,8 @@ const INVENTORY = [
   { sig: "() => ${this.runtimeName('__detachRef')}", count: 1,
     site: 'render ref cleanup registration',
     policy: 'emitter-owned statement only — no user expression embeds' },
-  { sig: "if (${instVar}) ${target}.addEventListener('${event}', (${ev}", count: 1,
-    site: 'child-component event prop listener (head; the wrapper param takes a TS-only `: any` before the arrow tail)',
+  { sig: "${target}.addEventListener('${event}', (${ev}", count: 1,
+    site: 'element and child-component event listener head (tsListenerHead\'s JS answer; the wrapper param takes a TS-only `: any` before the arrow tail)',
     policy: 'handler expressions are covered by renderSyncGuard; function handlers pass through with their own context' },
   { sig: ") => ${this.runtimeName('__batch')}(() => (`);", count: 1,
     site: 'child-component event prop listener (arrow tail)',
@@ -86,9 +86,6 @@ const INVENTORY = [
   { sig: "this.b.emit(`, (${paramName}) => {`);", count: 1,
     site: 'child-component body projection (the runtime calls it once, under the new instance, which it passes as the minted parameter)',
     policy: 'the body is render DSL: its embedded expressions are covered by renderSyncGuard, and render statements carry no control transfer' },
-  { sig: "${el}.addEventListener('${eventName}', (${ev}", count: 1,
-    site: 'element event listener (head; the wrapper param takes a TS-only `: any` before the arrow tail)',
-    policy: 'handler expressions are covered by renderSyncGuard; function handlers pass through with their own context' },
   { sig: ") => ${this.runtimeName('__batch')}(() => `);", count: 1,
     site: 'element event listener (arrow tail)',
     policy: 'handler expressions are covered by renderSyncGuard; function handlers pass through with their own context' },
@@ -222,7 +219,7 @@ function scopeLiterals(source, { outputOnly = true } = {}) {
     const lineStart = source.lastIndexOf('\n', start - 1) + 1;
     const lineEnd = source.indexOf('\n', start);
     const line = source.slice(lineStart, lineEnd === -1 ? source.length : lineEnd);
-    return /\.emit\s*\(/.test(line) ||
+    return /\.(?:emit|tsEmit)\s*\(/.test(line) ||
       /\bstatic\s+(?:MODULO|MEMBER_IN)\s*=/.test(line) ||
       /[?:]\s*['"]\(\(s,\s*e\)\s*=>/.test(line);
   };
@@ -344,18 +341,18 @@ describe('generated-scope inventory', () => {
       }
     }
     expect(unknown).toEqual([]);
-    // semantic 20: ctorAtFields' arrow-boundary propagation compares a
+    // semantic 19: ctorAtFields' arrow-boundary propagation compares a
     // node head against '=>' — whose `this` an assignment describes,
     // not an emission of one; classMethodForm spells '->' as the kind
     // of the method pair a class-body `def` reads as; analyze.js's
     // FUNC_HEADS names the two function heads its walk tests for; the
     // function predicate and exprCore's dispatch name the function heads,
-    // and the predicate walks stop at a function's head, as rejectUnboundIt's walk does.
+    // and the predicate walks stop at a function's head.
     // diagnostic 44 counts analyze.js's three block-nesting rejections,
     // the emitter's render-child rejection, and the bare-`it` message
-    // names.js keeps for the emitter and analysis.
+    // names.js keeps for analysis.
     // type 0: the runtime names' face signatures live in
     // src/ts/runtime-types.js, outside the emitter's sources.
-    expect(categories).toEqual({ diagnostic: 44, semantic: 20, type: 0 });
+    expect(categories).toEqual({ diagnostic: 44, semantic: 19, type: 0 });
   });
 });

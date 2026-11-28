@@ -367,42 +367,27 @@ function foldSpec(spec) {
 }
 
 function validateSchemaIdentifiers(schema, side) {
+  const check = (name, what) => quoteIdent(name, null, side + ' ' + what);
   for (const table of schema.tables || []) {
-    quoteIdent(table.name, null, side + ' table');
-    if (table.primaryKey != null) {
-      quoteIdent(table.primaryKey, null, side + ' primary key');
-    }
-    if (table.tableWas != null) {
-      quoteIdent(table.tableWas, null, side + ' previous table');
-    }
-    if (table.sequence?.name != null) {
-      quoteIdent(table.sequence.name, null, side + ' sequence');
-    }
+    check(table.name, 'table');
+    if (table.primaryKey != null) check(table.primaryKey, 'primary key');
+    if (table.tableWas != null) check(table.tableWas, 'previous table');
+    if (table.sequence?.name != null) check(table.sequence.name, 'sequence');
     for (const column of table.columns || []) {
-      quoteIdent(column.name, null, side + ' column');
-      if (column.was != null) {
-        quoteIdent(column.was, null, side + ' previous column');
-      }
+      check(column.name, 'column');
+      if (column.was != null) check(column.was, 'previous column');
     }
     for (const index of table.indexes || []) {
-      quoteIdent(index.name, null, side + ' index');
-      for (const column of index.columns || []) {
-        quoteIdent(column, null, side + ' index column');
-      }
+      check(index.name, 'index');
+      for (const column of index.columns || []) check(column, 'index column');
     }
     for (const constraint of table.compositeUniques || []) {
-      for (const column of constraint) {
-        quoteIdent(column, null, side + ' unique-constraint column');
-      }
+      for (const column of constraint) check(column, 'unique-constraint column');
     }
     for (const fk of table.foreignKeys || []) {
-      quoteIdent(fk.column, null, side + ' foreign-key column');
-      if (fk.refTable != null) {
-        quoteIdent(fk.refTable, null, side + ' foreign-key table');
-      }
-      if (fk.refColumn != null) {
-        quoteIdent(fk.refColumn, null, side + ' foreign-key target column');
-      }
+      check(fk.column, 'foreign-key column');
+      if (fk.refTable != null) check(fk.refTable, 'foreign-key table');
+      if (fk.refColumn != null) check(fk.refColumn, 'foreign-key target column');
     }
   }
 }
@@ -685,11 +670,7 @@ export function diffSchemas(declared, deployed) {
     const seq = d.sequence;
     if (!seq?.shared || pSeqNames.has(seq.name) || madeSequences.has(seq.name)) continue;
     madeSequences.set(seq.name, seq);
-    steps.push({
-      table: seq.name, kind: 'create-sequence', class: 'safe',
-      sql: ['CREATE SEQUENCE ' + quoteIdent(seq.name, null, 'sequence') + ' START ' + seq.start + ';'],
-      notes: [],
-    });
+    step(steps, seq.name, 'create-sequence', 'safe', ['CREATE SEQUENCE ' + quoteIdent(seq.name, null, 'sequence') + ' START ' + seq.start + ';']);
   }
 
   // Matched tables next: column / index / FK diffs. Alters run BEFORE
@@ -727,11 +708,7 @@ export function diffSchemas(declared, deployed) {
       .filter((ref) => ref !== n && created.has(ref)), 'create-table');
   for (const name of orderedNew) {
     const d = dTables.get(name);
-    steps.push({
-      table: name, kind: 'create-table', class: 'safe',
-      sql: renderCreate(dRaw.get(name)),
-      notes: [],
-    });
+    step(steps, name, 'create-table', 'safe', renderCreate(dRaw.get(name)));
     if (d.ownAdapter) steps.push(adapterNote(name, d.ownAdapter));
   }
 
@@ -756,22 +733,24 @@ export function diffSchemas(declared, deployed) {
     if (p.sequence && !p.sequence.shared) {
       sql.push('DROP SEQUENCE ' + quoteIdent(p.sequence.name, null, 'sequence') + ';');
     }
-    steps.push({ table: name, kind: 'drop-table', class: 'destructive', sql, notes: [] });
+    step(steps, name, 'drop-table', 'destructive', sql);
   }
 
   return applyIndexBlocks(applyFkBlocks(steps, deployed), deployed);
 }
 
+const alterColumn = (t, name, action) =>
+  'ALTER TABLE ' + quoteIdent(t, null, 'table') + ' ALTER COLUMN ' + quoteIdent(name, null, 'column') + ' ' + action + ';';
+const planStep = (table, kind, cls, sql, notes = []) => ({ table, kind, class: cls, sql, notes });
+const step = (steps, ...args) => steps.push(planStep(...args));
+
 // The step that names whose database a table's DDL would hit: a model
 // with its own on: adapter plans here against the DEFAULT adapter's
 // database (introspection reads only that one). Emitted beside the
 // table's create step and beside any matched-table diff steps.
-const adapterNote = (table, ownAdapter) => ({
-  table, kind: 'note-adapter', class: 'safe',
-  sql: ['-- NOTE: ' + ownAdapter + ' declares its own on: adapter; this plan reads and writes the ' +
-        'DEFAULT adapter\'s database only — apply this table\'s DDL against its own database yourself'],
-  notes: [],
-});
+const adapterNote = (table, ownAdapter) => planStep(table, 'note-adapter', 'safe',
+  ['-- NOTE: ' + ownAdapter + ' declares its own on: adapter; this plan reads and writes the ' +
+    'DEFAULT adapter\'s database only — apply this table\'s DDL against its own database yourself']);
 
 // Uniqueness on an EXISTING table is a table REBUILD, not an index.
 //
@@ -840,14 +819,10 @@ function diffTable(d, p, steps, deps) {
   // and this gate lets it through.
   if (d.primaryKey && p.primaryKey && d.primaryKey !== p.primaryKey &&
       dCols.get(d.primaryKey)?.was !== p.primaryKey) {
-    steps.push({
-      table: t, kind: 'note-primary-key', class: 'blocked',
-      sql: ['-- BLOCKED: ' + t + ' primary key ' + p.primaryKey + ' -> ' + d.primaryKey],
-      notes: ['the deployed primary key is ' + p.primaryKey + ' and the model declares ' +
+    step(steps, t, 'note-primary-key', 'blocked', ['-- BLOCKED: ' + t + ' primary key ' + p.primaryKey + ' -> ' + d.primaryKey], ['the deployed primary key is ' + p.primaryKey + ' and the model declares ' +
         d.primaryKey + '. Moving a primary key is not an ALTER: the values must be copied, ' +
         'the constraint moved, and every referencing foreign key updated in step. Do it as a ' +
-        'hand-written migration, or keep the deployed column name.'],
-    });
+        'hand-written migration, or keep the deployed column name.']);
     return;
   }
 
@@ -888,13 +863,9 @@ function diffTable(d, p, steps, deps) {
     if (pCols.has(name) || !col.was) continue;
     const old = pCols.get(col.was);
     if (old) {
-      steps.push({
-        table: t, kind: 'rename-column', class: 'safe',
-        sql: ['ALTER TABLE ' + quoteIdent(t, null, 'table') +
+      step(steps, t, 'rename-column', 'safe', ['ALTER TABLE ' + quoteIdent(t, null, 'table') +
           ' RENAME COLUMN ' + quoteIdent(col.was, null, 'rename source column') +
-          ' TO ' + quoteIdent(name, null, 'rename target column') + ';'],
-        notes: ['{was: "' + col.was + '"} on ' + name + ' can be removed once this migration lands'],
-      });
+          ' TO ' + quoteIdent(name, null, 'rename target column') + ';'], ['{was: "' + col.was + '"} on ' + name + ' can be removed once this migration lands']);
       renamedFrom.set(name, col.was);
       pCols.delete(col.was);
       pCols.set(name, { ...old, name });
@@ -923,14 +894,10 @@ function diffTable(d, p, steps, deps) {
     // data-destroying rewrite besides.
     const cased = [...pCols.keys()].find((n2) => n2.toLowerCase() === name.toLowerCase());
     if (cased && !dCols.has(cased)) {
-      steps.push({
-        table: t, kind: 'note-column-case', class: 'blocked',
-        sql: ['-- BLOCKED: ' + t + '.' + cased + ' -> ' + name + ' changes only letter case'],
-        notes: ['the declared column ' + name + ' and the deployed column ' + cased + ' differ only by ' +
+      step(steps, t, 'note-column-case', 'blocked', ['-- BLOCKED: ' + t + '.' + cased + ' -> ' + name + ' changes only letter case'], ['the declared column ' + name + ' and the deployed column ' + cased + ' differ only by ' +
           'letter case, which DuckDB cannot express: identifiers match case-insensitively, so the ADD ' +
           'collides with the existing column and no RENAME applies. Declare {column: "' + cased + '"} to ' +
-          'keep the deployed spelling, or rebuild the table.'],
-      });
+          'keep the deployed spelling, or rebuild the table.']);
       pCols.delete(cased);
       continue;
     }
@@ -971,8 +938,7 @@ function diffTable(d, p, steps, deps) {
         notes.push('the SET NOT NULL is withheld — DuckDB refuses it ("Dependency Error") while ' +
           holds.join(' and ') + ' depend(s) on ' + t + '; the next plan emits it as its own step');
       } else {
-        sql.push('ALTER TABLE ' + quoteIdent(t, null, 'table') +
-          ' ALTER COLUMN ' + quoteIdent(name, null, 'column') + ' SET NOT NULL;');
+        sql.push(alterColumn(t, name, 'SET NOT NULL'));
       }
     }
     if (col.unique) {
@@ -988,18 +954,14 @@ function diffTable(d, p, steps, deps) {
       notes.push('the UNIQUE is withheld — ADD COLUMN cannot carry a constraint, and adding one to a ' +
         'live table means rebuilding it; the next plan emits add-unique as its own step');
     }
-    steps.push({ table: t, kind: 'add-column', class: cls, sql, notes });
+    step(steps, t, 'add-column', cls, sql, notes);
   }
 
   // Dropped columns.
   for (const [name] of pCols) {
     if (dCols.has(name)) continue;
-    steps.push({
-      table: t, kind: 'drop-column', class: 'destructive',
-      sql: ['ALTER TABLE ' + quoteIdent(t, null, 'table') +
-        ' DROP COLUMN ' + quoteIdent(name, null, 'column') + ';'],
-      notes: [],
-    });
+    step(steps, t, 'drop-column', 'destructive', ['ALTER TABLE ' + quoteIdent(t, null, 'table') +
+        ' DROP COLUMN ' + quoteIdent(name, null, 'column') + ';']);
   }
 
   // Altered columns.
@@ -1039,14 +1001,9 @@ function diffTable(d, p, steps, deps) {
         const dSeqName = d.sequence?.shared ? seqOf(dc) : null;
         const pSeqName = seqOf(pc);
         if (dSeqName != null && dSeqName !== pSeqName) {
-          steps.push({
-            table: t, kind: 'alter-default', class: 'safe',
-            sql: ['ALTER TABLE ' + quoteIdent(t, null, 'table') +
-              ' ALTER COLUMN ' + quoteIdent(name, null, 'column') + ' SET DEFAULT ' + dc.default + ';'],
-            notes: ['new rows draw from ' + dSeqName + ' instead of ' + pSeqName +
+          step(steps, t, 'alter-default', 'safe', [alterColumn(t, name, 'SET DEFAULT ' + dc.default)], ['new rows draw from ' + dSeqName + ' instead of ' + pSeqName +
               '; ids ALREADY assigned keep the values the old sequence gave them, so a shared ' +
-              'sequence makes ids unique from here forward, not retroactively'],
-          });
+              'sequence makes ids unique from here forward, not retroactively']);
         }
         continue;
       }
@@ -1055,52 +1012,25 @@ function diffTable(d, p, steps, deps) {
           ? 'a surrogate primary key (' + c.type + ' + ' + c.default + ')'
           : (isPk ? 'a ' + c.type + ' primary key' : 'a non-primary ' + c.type + ' column') +
             (c.default != null ? ' with DEFAULT ' + c.default : ' with no default');
-        steps.push({
-          table: t, kind: 'note-primary-key', class: 'blocked',
-          sql: ['-- BLOCKED: ' + t + '.' + name + ' primary-key shape differs from the model'],
-          notes: ['the model declares ' + t + '.' + name + ' as ' + pkShape(dc, dSur, dPk) +
+        step(steps, t, 'note-primary-key', 'blocked', ['-- BLOCKED: ' + t + '.' + name + ' primary-key shape differs from the model'], ['the model declares ' + t + '.' + name + ' as ' + pkShape(dc, dSur, dPk) +
             ' but the database holds ' + pkShape(pc, pSur, pPk) + '. No ALTER changes a primary key in ' +
             'place: fix it as a hand-written migration (copy the values, move the constraint, update every ' +
-            'referencing foreign key in step), or align the model with the deployed shape.'],
-        });
+            'referencing foreign key in step), or align the model with the deployed shape.']);
         continue;
       }
     }
     if (typeKey(dc.type) !== typeKey(pc.type)) {
-      steps.push({
-        table: t, kind: 'alter-type', class: 'lossy',
-        sql: ['ALTER TABLE ' + quoteIdent(t, null, 'table') +
-          ' ALTER COLUMN ' + quoteIdent(name, null, 'column') + ' TYPE ' + dc.type + ';'],
-        notes: [pc.type + ' -> ' + dc.type + ' casts existing values; rows that cannot cast will fail the migration'],
-      });
+      step(steps, t, 'alter-type', 'lossy', [alterColumn(t, name, 'TYPE ' + dc.type)], [pc.type + ' -> ' + dc.type + ' casts existing values; rows that cannot cast will fail the migration']);
     }
     if (dc.notNull !== pc.notNull) {
       if (dc.notNull) {
-        steps.push({
-          table: t, kind: 'set-not-null', class: 'lossy',
-          sql: ['ALTER TABLE ' + quoteIdent(t, null, 'table') +
-            ' ALTER COLUMN ' + quoteIdent(name, null, 'column') + ' SET NOT NULL;'],
-          notes: ['fails if existing rows hold NULLs — backfill first'],
-        });
+        step(steps, t, 'set-not-null', 'lossy', [alterColumn(t, name, 'SET NOT NULL')], ['fails if existing rows hold NULLs — backfill first']);
       } else {
-        steps.push({
-          table: t, kind: 'drop-not-null', class: 'safe',
-          sql: ['ALTER TABLE ' + quoteIdent(t, null, 'table') +
-            ' ALTER COLUMN ' + quoteIdent(name, null, 'column') + ' DROP NOT NULL;'],
-          notes: [],
-        });
+        step(steps, t, 'drop-not-null', 'safe', [alterColumn(t, name, 'DROP NOT NULL')]);
       }
     }
     if (defaultKey(dc.default) !== defaultKey(pc.default)) {
-      steps.push({
-        table: t, kind: 'alter-default', class: 'safe',
-        sql: [dc.default != null
-          ? 'ALTER TABLE ' + quoteIdent(t, null, 'table') +
-            ' ALTER COLUMN ' + quoteIdent(name, null, 'column') + ' SET DEFAULT ' + dc.default + ';'
-          : 'ALTER TABLE ' + quoteIdent(t, null, 'table') +
-            ' ALTER COLUMN ' + quoteIdent(name, null, 'column') + ' DROP DEFAULT;'],
-        notes: [],
-      });
+      step(steps, t, 'alter-default', 'safe', [alterColumn(t, name, dc.default != null ? 'SET DEFAULT ' + dc.default : 'DROP DEFAULT')]);
     }
     if (dc.unique !== pc.unique) uniqueChanges.push({ name, adding: !!dc.unique });
   }
@@ -1116,19 +1046,11 @@ function diffTable(d, p, steps, deps) {
     const sql = [];
     if (ex) sql.push('DROP INDEX ' + quoteIdent(name, null, 'index') + ';');
     sql.push(renderIndex(d, ix));
-    steps.push({
-      table: t, kind: 'create-index', class: ix.unique ? 'lossy' : 'safe',
-      sql,
-      notes: ix.unique ? ['unique index creation fails if existing rows hold duplicates'] : [],
-    });
+    step(steps, t, 'create-index', ix.unique ? 'lossy' : 'safe', sql, ix.unique ? ['unique index creation fails if existing rows hold duplicates'] : []);
   }
   for (const [name] of pIdx) {
     if (dIdx.has(name)) continue;
-    steps.push({
-      table: t, kind: 'drop-index', class: 'safe',
-      sql: ['DROP INDEX ' + quoteIdent(name, null, 'index') + ';'],
-      notes: [],
-    });
+    step(steps, t, 'drop-index', 'safe', ['DROP INDEX ' + quoteIdent(name, null, 'index') + ';']);
   }
 
   // Composite UNIQUE constraints (hand-written `UNIQUE (a, b)` DDL)
@@ -1172,7 +1094,7 @@ function diffTable(d, p, steps, deps) {
             'already-constrained column set, and the constraint guarantees no duplicates exist — after ' +
             'which the index is visible to diffing and the plans converge');
     }
-    steps.push({ table: t, kind: 'note-unique', class: 'safe', sql: [text], notes: [] });
+    step(steps, t, 'note-unique', 'safe', [text]);
   }
 
   // Declared-vs-deployed FK differences are NOT diffed. @belongsTo is
@@ -1190,22 +1112,14 @@ function diffTable(d, p, steps, deps) {
   const pSeq = p.sequence || null;
   const made = dSeq && deps.madeSequences?.has(dSeq.name);
   if (dSeq && !pSeq && !made) {
-    steps.push({
-      table: t, kind: 'note-sequence', class: 'safe',
-      sql: ['-- NOTE: ' + t + ' has no ' + dSeq.name + ' sequence in the database (the model expects one, START ' +
-            dSeq.start + '); id assignment via nextval will fail — recreate the sequence manually'],
-      notes: [],
-    });
+    step(steps, t, 'note-sequence', 'safe', ['-- NOTE: ' + t + ' has no ' + dSeq.name + ' sequence in the database (the model expects one, START ' +
+            dSeq.start + '); id assignment via nextval will fail — recreate the sequence manually']);
   } else if (dSeq && pSeq && dSeq.name === pSeq.name && dSeq.start !== pSeq.start) {
     const seed = dSeq.shared
       ? "schema.sequence('" + dSeq.name + "', { start: " + dSeq.start + ' })'
       : '@idStart';
-    steps.push({
-      table: t, kind: 'note-sequence', class: 'safe',
-      sql: ['-- NOTE: ' + pSeq.name + ' starts at ' + pSeq.start + ' in the database but the model declares ' +
-            dSeq.start + ' (' + seed + '); DuckDB has no ALTER SEQUENCE RESTART — recreate the sequence manually if the start matters'],
-      notes: [],
-    });
+    step(steps, t, 'note-sequence', 'safe', ['-- NOTE: ' + pSeq.name + ' starts at ' + pSeq.start + ' in the database but the model declares ' +
+            dSeq.start + ' (' + seed + '); DuckDB has no ALTER SEQUENCE RESTART — recreate the sequence manually if the start matters']);
   }
 
   // The uniqueness rebuild, spliced AHEAD of everything else planned
@@ -2052,60 +1966,11 @@ export function sqlSkeleton(sql) {
   let i = 0;
   while (i < src.length) {
     const ch = src[i];
-    // `--` to end of line: gone, and the newline with it.
-    if (ch === '-' && src[i + 1] === '-') {
-      while (i < src.length && src[i] !== '\n') i++;
-      continue;
-    }
-    // `/* … */`, NESTED — the PostgreSQL-family lexing DuckDB follows,
-    // matching splitStatements above.
-    if (ch === '/' && src[i + 1] === '*') {
-      let depth = 1;
-      i += 2;
-      while (i < src.length && depth > 0) {
-        if (src[i] === '/' && src[i + 1] === '*') { depth++; i += 2; continue; }
-        if (src[i] === '*' && src[i + 1] === '/') { depth--; i += 2; continue; }
-        i++;
-      }
-      continue;
-    }
-    // A single-quoted string, '' escaping included.
-    if (ch === "'") {
-      i++;
-      while (i < src.length) {
-        if (src[i] === "'") {
-          if (src[i + 1] === "'") { i += 2; continue; }
-          i++;
-          break;
-        }
-        i++;
-      }
-      out += '?';
-      continue;
-    }
-    // `$$…$$` and `$tag$…$tag$`, closed only by their own tag.
-    if (ch === '$') {
-      const m = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(src.slice(i));
-      if (m) {
-        const end = src.indexOf(m[0], i + m[0].length);
-        i = end < 0 ? src.length : end + m[0].length;
-        out += '?';
-        continue;
-      }
-    }
-    // A quoted identifier is schema, not data — kept whole.
-    if (ch === '"') {
-      out += ch;
-      i++;
-      while (i < src.length) {
-        out += src[i];
-        if (src[i] === '"') {
-          if (src[i + 1] === '"') { out += '"'; i += 2; continue; }
-          i++;
-          break;
-        }
-        i++;
-      }
+    const end = sqlRun(src, i, ch, true);
+    if (end >= 0) {
+      if (ch === '"') out += src.slice(i, end);
+      else if (ch !== '-' && ch !== '/') out += '?';
+      i = end;
       continue;
     }
     // A numeric literal — but only where a number can START, so the
@@ -2140,6 +2005,62 @@ export function engineComplaint(e) {
   return line.length > ENGINE_COMPLAINT_MAX ? line.slice(0, ENGINE_COMPLAINT_MAX) + '…' : line;
 }
 
+// The end offset of the comment, quoted run or dollar-quoted body that
+// starts at `i` with character `ch`, or -1 when `i` starts none. The one
+// lexer both readers share, with the DuckDB/PostgreSQL rules: `--` to end
+// of line (the newline stays outside), `/* … */` nested, `''` and `""`
+// escaping, `$$…$$` and `$tag$…$tag$` closed only by their own tag. An
+// unterminated run ends at the end of the text. `sqlRun` is the cheap
+// first-character filter that lets the JIT inline it into the per-character
+// loops; `scanRun` does the lexing. `escapes` is the redactor's: it must
+// not end a literal early, so it reads E-strings as DuckDB does.
+const DOLLAR_TAG = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/y;
+const SQL_IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
+
+function sqlRun(src, i, ch, escapes = false) {
+  return ch === "'" || ch === '"' || ch === '$' || ch === '-' || ch === '/' ? scanRun(src, i, ch, escapes) : -1;
+}
+
+function scanRun(src, i, ch, escapes) {
+  if (ch === '-' && src[i + 1] === '-') {
+    const nl = src.indexOf('\n', i);
+    return nl < 0 ? src.length : nl;
+  }
+  if (ch === '/' && src[i + 1] === '*') {
+    let depth = 1;
+    let j = i + 2;
+    while (j < src.length && depth > 0) {
+      if (src[j] === '/' && src[j + 1] === '*') { depth++; j += 2; }
+      else if (src[j] === '*' && src[j + 1] === '/') { depth--; j += 2; }
+      else j++;
+    }
+    return j;
+  }
+  if (ch === "'" || ch === '"') {
+    const q = src.charCodeAt(i);
+    // With `escapes`, `E'…'` (any case, not the tail of a longer name)
+    // takes backslash escapes: `\'` does not end the string.
+    const backslash = escapes && ch === "'" && (src[i - 1] === 'E' || src[i - 1] === 'e') && !SQL_IDENT_CHAR.test(src[i - 2] ?? ' ');
+    let j = i + 1;
+    while (j < src.length) {
+      if (backslash && src.charCodeAt(j) === 92) j += 2;
+      else if (src.charCodeAt(j) !== q) j++;
+      else if (src.charCodeAt(j + 1) === q) j += 2;
+      else return j + 1;
+    }
+    return src.length;
+  }
+  if (ch === '$') {
+    DOLLAR_TAG.lastIndex = i;
+    const m = DOLLAR_TAG.exec(src);
+    if (m) {
+      const end = src.indexOf(m[0], i + m[0].length);
+      return end < 0 ? src.length : end + m[0].length;
+    }
+  }
+  return -1;
+}
+
 export function splitStatements(sql) {
   const out = [];
   let cur = '';
@@ -2153,74 +2074,20 @@ export function splitStatements(sql) {
     cur = '';
     hasExec = false;
   };
-  let inLine = false;
-  let blockDepth = 0;
-  let inString = false;
-  let inIdent = false;
-  let dollarTag = null;
   let i = 0;
   while (i < sql.length) {
     const ch = sql[i];
-    if (inLine) {
-      cur += ch;
-      if (ch === '\n') inLine = false;
-      i++;
+    const end = sqlRun(sql, i, ch);
+    if (end >= 0) {
+      cur += sql.slice(i, end);
+      if (ch !== '-' && ch !== '/') hasExec = true;
+      i = end;
       continue;
     }
-    if (blockDepth > 0) {
-      if (ch === '*' && sql[i + 1] === '/') { cur += '*/'; i += 2; blockDepth--; continue; }
-      if (ch === '/' && sql[i + 1] === '*') { cur += '/*'; i += 2; blockDepth++; continue; }
-      cur += ch;
-      i++;
-      continue;
-    }
-    if (inString) {
-      cur += ch;
-      i++;
-      if (ch === "'") {
-        if (sql[i] === "'") { cur += "'"; i++; }
-        else inString = false;
-      }
-      continue;
-    }
-    if (inIdent) {
-      cur += ch;
-      i++;
-      if (ch === '"') {
-        if (sql[i] === '"') { cur += '"'; i++; }
-        else inIdent = false;
-      }
-      continue;
-    }
-    if (dollarTag !== null) {
-      if (ch === '$' && sql.startsWith(dollarTag, i)) {
-        cur += dollarTag;
-        i += dollarTag.length;
-        dollarTag = null;
-        continue;
-      }
-      cur += ch;
-      i++;
-      continue;
-    }
-    if (ch === "'") { inString = true; hasExec = true; cur += ch; i++; continue; }
-    if (ch === '"') { inIdent = true; hasExec = true; cur += ch; i++; continue; }
-    if (ch === '-' && sql[i + 1] === '-') { inLine = true; cur += '--'; i += 2; continue; }
-    if (ch === '/' && sql[i + 1] === '*') { blockDepth = 1; cur += '/*'; i += 2; continue; }
-    if (ch === '$') {
-      const m = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
-      if (m) {
-        dollarTag = m[0];
-        hasExec = true;
-        cur += m[0];
-        i += m[0].length;
-        continue;
-      }
-    }
-    if (ch === ';') { push(); i++; continue; }
+    i++;
+    if (ch === ';') { push(); continue; }
     if (!/\s/.test(ch)) hasExec = true;
     cur += ch;
-    i++;
   }
   push();
   return out;

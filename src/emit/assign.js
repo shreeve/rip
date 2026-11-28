@@ -11,6 +11,8 @@ import { Emitter } from './core.js';
 
 // The reference plan of a target whose every part is repeat-safe.
 const NO_REF_PLAN = Object.freeze({ recv: null, obj: null, key: null });
+// A plan slot's captured temp in place of its part, or the part itself.
+const planTemp = (name, x) => (name === null ? x : mkLeaf('name', name));
 
 export class AssignMethods {
   // The hoisted temps a re-reading write binds its target's parts to
@@ -86,9 +88,8 @@ export class AssignMethods {
     // Clones alias to their originals' ids, so every re-manifested
     // segment keeps its source mapping (the clone IS a second
     // generated manifestation of the same construct).
-    const temp = (name, x) => (name === null ? x : mkLeaf('name', name));
     const subst = (x) => {
-      if (x === optLink) return this.aliasCopy([x[0], x[1], temp(plan.recv, x[2]), x[3]], x);
+      if (x === optLink) return this.aliasCopy([x[0], x[1], planTemp(plan.recv, x[2]), x[3]], x);
       return isStruct(x) ? this.aliasCopy(x.map(subst), x) : x;
     };
     const target1 = subst(node[2]);
@@ -120,19 +121,8 @@ export class AssignMethods {
       }
       // Synthesized compound: the target manifests twice (read +
       // write), so its object/key spell through the captured temps.
-      if (plan.obj !== null) {
-        this.b.emit(`${plan.obj} = `);
-        this.mark(target1, 'object', () => this.withDeopt(() => this.expr(target1[2])));
-        this.b.emit(', ');
-      }
-      if (plan.key !== null) {
-        this.b.emit(`${plan.key} = `);
-        this.mark(target1, 'key', () => this.withExpression(() => this.expr(target1[3])));
-        this.b.emit(', ');
-      }
-      const ref = SPINE_HEADS.has(target1[0])
-        ? this.stores.alias([target1[0], target1[1], temp(plan.obj, target1[2]), temp(plan.key, target1[3])], node[2])
-        : target1;
+      this.emitPlanCaptures(plan, target1, true);
+      const ref = SPINE_HEADS.has(target1[0]) ? this.planTarget(plan, target1, node[2]) : target1;
       this.synthRespell(node, () => this.mark(node, 'target', () => this.withTarget(() => this.withDeopt(() => this.expr(ref)))));
     };
     this.mark(node, '$self', () => {
@@ -215,59 +205,67 @@ export class AssignMethods {
         if (patternTarget) this.withPattern(() => this.expr(target));
         else this.withTarget(() => this.expr(target));
       });
-      if (this.ts && declares) this.inlineAnnotation(node);
+      if (declares) this.tsInlineAnnotation(node);
       this.b.emit(' ');
       this.mark(node, 'operator', () => this.b.emit(node[0]));
       this.b.emit(' ');
-      // A schema value takes its binding's name (identity for
-      // SchemaError, the registry, and debug output); a component
-      // value likewise (the data-part attribute).
-      const prevSchemaName = this._schemaName;
-      const prevComponentName = this._componentName;
-      const prevComponentTypeParams = this._componentTypeParams;
-      this._componentTypeParams = null;
-      if (isNode(value) && value[0] === 'schema' && name !== undefined) {
-        this._schemaName = name;
-      }
-      if (name !== undefined && this.isComponentDecl(value)) {
-        this._componentName = name;
-        // Generic component: the assign's TYPE_PARAMS role rides to
-        // the lowered class (componentExpr) through the same channel
-        // as the name.
-        const text = this.annotationText(node, 'typeParams');
-        this._componentTypeParams = text === null ? null : { text, owner: node };
-      }
-      // A pinned first write under rip.strict checks without the pin as
-      // its contextual type (pinnedWrites); the assignment still checks
-      // against the pin. TS-only grouping parens: an arrow value would
-      // otherwise swallow the clause into its body.
-      const severed = this.ts && this.strict && this.pinnedWrites.has(node);
-      if (severed) this.b.tsOnly(() => this.b.emit('('));
-      this.mark(node, 'value', () => this.withExpression(() => this.expr(value)));
-      if (severed) this.b.tsOnly(() => this.b.emit(') satisfies unknown'));
-      this._schemaName = prevSchemaName;
-      this._componentName = prevComponentName;
-      this._componentTypeParams = prevComponentTypeParams;
+      this.withBindingName(node, name, value, () =>
+        this.tsSeverPin(node, () => this.mark(node, 'value', () => this.withExpression(() => this.expr(value)))));
       if (wrapParens) this.b.emit(')');
     })));
   }
 
-  // A declare-in-place statement carries its type INLINE (`let x: T =
-  // v`): the author's annotation when present, else the derived schema
-  // story type. Both are TS-only regions, so the stripped face stays
-  // byte-equal to the JS emission.
-  inlineAnnotation(node) {
-    const owner = this.inlineOwners.get(node);
-    const text = this.annotationText(node) ?? (owner !== undefined ? this.annotationText(owner) : null);
-    if (text !== null) {
-      this.emitAnnotation(owner ?? node, 'annotation', text);
-      return;
+  // A reference plan's leading captures, `obj = <object>, key = <key>, `
+  // (the object under withDeopt when `deopt`).
+  emitPlanCaptures(plan, t, deopt) {
+    if (plan.obj !== null) {
+      this.b.emit(`${plan.obj} = `);
+      this.mark(t, 'object', () => (deopt ? this.withDeopt(() => this.expr(t[2])) : this.withExpression(() => this.expr(t[2]))));
+      this.b.emit(', ');
     }
-    const story = this.schemaStories?.get(node);
-    if (story && !story.decl.exported && story.constType !== null) {
-      const bind = this.bindingNameSpan(node, 'target', story.decl.name);
-      this.b.tsOnly(() => { this.b.emit(': '); this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
+    if (plan.key !== null) {
+      this.b.emit(`${plan.key} = `);
+      this.mark(t, 'key', () => this.withExpression(() => this.expr(t[3])));
+      this.b.emit(', ');
     }
+  }
+
+  // A member target respelled through its plan's captured temps, an alias
+  // of `owner` so both manifestations map to it.
+  planTarget(plan, t, owner) {
+    return this.stores.alias([t[0], t[1], planTemp(plan.obj, t[2]), planTemp(plan.key, t[3])], owner);
+  }
+
+  // A schema value takes its binding's name (identity for SchemaError,
+  // the registry, and debug output) while `fn` emits it; a component
+  // value likewise (the data-part attribute), and a generic component's
+  // TYPE_PARAMS role rides from `owner` to the lowered class
+  // (componentExpr) through the same channel.
+  withBindingName(owner, name, value, fn) {
+    const prev = [this._schemaName, this._componentName, this._componentTypeParams];
+    this._componentTypeParams = null;
+    if (name !== undefined) {
+      if (isNode(value) && value[0] === 'schema') this._schemaName = name;
+      if (this.isComponentDecl(value)) {
+        this._componentName = name;
+        const text = this.annotationText(owner, 'typeParams');
+        this._componentTypeParams = text === null ? null : { text, owner };
+      }
+    }
+    fn();
+    [this._schemaName, this._componentName, this._componentTypeParams] = prev;
+  }
+
+  // `const <target>[: T] = `, its target and operator under their roles
+  // (`kind`, when given, the declaration's minted kind).
+  emitConstHead(node, target, kind = null) {
+    this.b.emit('const ');
+    this.mark(node, 'target', () => this.b.emit(target));
+    if (kind !== null) this.tsNoteKind(node, 'target', kind);
+    this.tsAnnotation(node);
+    this.b.emit(' ');
+    this.mark(node, 'operator', () => this.b.emit('='));
+    this.b.emit(' ');
   }
 
   // A typed prototype member (`X::m: T = v`, target

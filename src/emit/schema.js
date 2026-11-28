@@ -12,13 +12,12 @@
 // A member carrier: src/emit/emitter.js installs its instance and static
 // members onto Emitter, and the class itself is never constructed.
 
-import { descriptorSegments, behaviorObjectText, paramsOf, relationOf, schemaCodeSites, SCHEMA_TREES } from '../schema.js';
+import { paramsOf, relationOf, schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName, IDENT_START, IDENT_PART } from '../ident.js';
 import { islandSpan } from './names.js';
-import { isList, isNode, isNone, isStruct, mkNode } from '../sexpr.js';
-import { isComprehensionNode, isFunc, isLoopNode, isSourceLoop } from './tree.js';
+import { isNode, isNone, mkNode } from '../sexpr.js';
+import { isComprehensionNode, isLoopNode } from './tree.js';
 import { Emitter } from './core.js';
-import { boundNames } from './walks.js';
 
 // A schema body reaches the face only as descriptor string literals,
 // which carry no symbol — so nothing in it is a typed position of its
@@ -42,17 +41,31 @@ export function schemaBodyReference(e) {
   return { name: word, start: e.argTokens[0].start, accessor: rel.accessor };
 }
 
-// A descriptor's recorded word occurrences by spelling, each list in
-// source order.
-function schemaWordIndex(descriptor) {
-  const index = new Map();
-  for (const p of descriptor.wordSpans ?? []) {
-    const list = index.get(p.value);
-    if (list === undefined) index.set(p.value, [p]);
-    else list.push(p);
+// The offset past the `)` closing the call whose `(` sits at `open`:
+// brackets inside strings and template holes never count.
+function schemaCallEnd(text, open) {
+  let depth = 0, i = open;
+  const skipQuoted = (q) => {
+    for (i++; i < text.length && text[i] !== q; i++) {
+      if (text[i] === '\\') i++;
+      else if (q === '`' && text[i] === '$' && text[i + 1] === '{') { i++; skipHole(); }
+    }
+  };
+  const skipHole = () => {
+    for (let d = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === '"' || c === "'" || c === '`') skipQuoted(c);
+      else if (c === '{') d++;
+      else if (c === '}' && --d === 0) return;
+    }
+  };
+  for (; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') skipQuoted(c);
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return i + 1;
   }
-  for (const list of index.values()) list.sort((a, b) => a.sourceStart - b.sourceStart);
-  return index;
+  return text.length;
 }
 
 export class SchemaMethods {
@@ -104,7 +117,18 @@ export class SchemaMethods {
         // vocabulary. Expression/member identifiers and shorthand values are
         // source-carried occurrences.
         if (text[k] === ':' && !body) { this.b.emit(word); lastKey = word; }
-        else this.emitSchemaWord(word);
+        else if (body && word === '__schema' && text[j] === '(' && this.schemaBodyDeep !== null) {
+          // A nested schema's callables bind names the enclosing text does
+          // not: its words resolve against the whole nested site.
+          const end = schemaCallEnd(text, j);
+          const bound = this.schemaBodyBound;
+          this.emitSchemaWord(word);
+          this.schemaBodyBound = this.schemaBodyDeep;
+          this.emitSchemaText(text.slice(j, end), true);
+          this.schemaBodyBound = bound;
+          i = end;
+          continue;
+        } else this.emitSchemaWord(word);
         i = j;
         continue;
       }
@@ -193,38 +217,9 @@ export class SchemaMethods {
     // and the binding's value gains a TS-only cast to its
     // declared type — inference-independent, so the face types the
     // binding identically under every runtimeDelivery.
-    const story = this.schemaStories?.get(node) ?? null;
+    const story = this.tsSchemaStoryOf(node);
     const nodeId = this.stores.idOf(node);
-    // A NAMED declaration always has a story: the story walk reaches
-    // every function scope, and a name arrives only through the
-    // assignment forms it records. The one position it leaves out is a
-    // parameter default, where no scope's aliases are visible; any other
-    // story-less name is a walk the emitter's scope rules outgrew.
-    // Either rejects here, never a bare untyped call by position.
-    if (this.ts && schemaName !== null && story === null) {
-      throw this.positionedError(node,
-        `emitter: the schema declaration '${schemaName}' sits in a parameter default, where no scope's type aliases are visible — move it into the body, or to module scope`);
-    }
-    // Rip assigns outward: a name bound by an enclosing scope is that
-    // scope's binding, and a declaration of it inside this function
-    // REBINDS it rather than declaring a local. The enclosing scope's
-    // story cannot describe two shapes under one name (the same reason
-    // a scope rejects a second declaration), and this scope's aliases
-    // would describe a binding that is not its own.
-    if (this.ts && story?.scope && !this.scopes[this.scopes.length - 1]?.has(schemaName)) {
-      throw this.positionedError(node,
-        `emitter: the schema declaration '${schemaName}' inside this function rebinds the enclosing '${schemaName}' ` +
-        `(a name assigned in an enclosing scope is that scope's binding) — a schema binds once; ` +
-        `declare it under a name of its own, or at the scope that binds '${schemaName}'`);
-    }
-    // The compiled bodies, kept for the behavior object the binding
-    // statement emits after this expression (same bodies, one place
-    // they are compiled). The object is owed from here until that
-    // statement places it (schemaBehaviorPending).
-    if (this.ts && story !== null) {
-      this.schemaFns.set(node, fns);
-      if (behaviorObjectText(descriptor, story.decl.name, fns, story.thisTypes) !== null) this.schemaBehaviorPending.set(node, story);
-    }
+    this.tsSchemaDeclaration(node, descriptor, fns, schemaName, story);
     this.schemaPins = this.tsSchemaDeclarationPins(node, descriptor, schemaName, story);
     this.schemaPinNode = nodeId;
     // A pinned occurrence is spoken for before the literal emits: a
@@ -232,39 +227,24 @@ export class SchemaMethods {
     // predicate precedes its `field:`) must not claim it for a read.
     for (const spans of this.schemaPins?.values() ?? []) for (const [a, z] of spans) this.b.exactSourceSpans.add(`${a}:${z}`);
     const prevWords = this.schemaWords;
-    this.schemaWords = this.ts ? schemaWordIndex(descriptor) : null;
+    this.schemaWords = this.tsSchemaWords(descriptor);
     this.mark(node, '$self', () => {
       this.b.emit('__schema(');
       this.mark(node, 'body', () => {
-        const segments = descriptorSegments(
-          descriptor, schemaName, fns, fns.get('adapter') ?? null, story?.thisTypes ?? null, this.ts,
-          story?.defaultTypes ?? null, story?.ensureTypes ?? null);
-        for (const seg of segments) {
+        for (const seg of this.tsSchemaSegments(descriptor, schemaName, fns, story)) {
           if (typeof seg === 'string') this.emitSchemaText(seg);
           // Compiled body text: the author's words, keys included.
           else if (seg.body !== undefined) {
             this.schemaBodyBound = seg.bound ?? null;
+            this.schemaBodyDeep = seg.deep ?? null;
             this.emitSchemaText(seg.body, true);
-            this.schemaBodyBound = null;
+            this.schemaBodyBound = this.schemaBodyDeep = null;
           }
-          // A face segment carrying a source span marks there — a
-          // wrong-typed default's diagnostic anchors on the literal the
-          // author wrote, not on the entry list that encloses it.
-          else if (seg.span !== null && seg.span !== undefined && nodeId !== null) {
-            this.b.tsOnly(() => this.b.markSpan(nodeId, 'literal', seg.span[0], seg.span[1], () => this.b.emit(seg.ts)));
-          } else if (story !== null) {
-            // A TS-only insert repeating the schema's NAME (`this: Parcel`
-            // on a callable) marks the declaration, like every other copy.
-            const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name);
-            this.b.tsOnly(() => this.emitNamedCopies(seg.ts, story.decl.name, bind?.id ?? null, bind?.span ?? null));
-          } else this.b.tsOnly(() => this.b.emit(seg.ts));
+          else this.tsSchemaSegment(seg, nodeId, story);
         }
       });
       this.b.emit(')');
-      if (story !== null && story.constType !== null) {
-        const bind = this.bindingNameSpan(story.decl.node, 'target', story.decl.name);
-        this.b.tsOnly(() => { this.b.emit(' as unknown as '); this.emitNamedCopies(story.constType, story.decl.name, bind?.id ?? null, bind?.span ?? null); });
-      }
+      this.tsSchemaValueCast(story);
     });
     this.schemaWords = prevWords;
     this.schemaPins = null;
@@ -327,8 +307,13 @@ export class SchemaMethods {
   // scopes, which know none of them. `span` is the site's source span.
   schemaFnCode(params, stmts, span = null) {
     const names = params.map((p) => p.name);
-    if (stmts.length === 0) return { code: '(function() {})', thisAt: '(function('.length, annots: [], bound: new Set(names) };
-    const bound = boundNames(this, mkNode('program', ...stmts), names);
+    if (stmts.length === 0) {
+      const bound = new Set(names);
+      return { code: '(function() {})', thisAt: '(function('.length, annots: [], bound, deep: bound };
+    }
+    const site = this.schemaBound.get(stmts[0]);
+    if (site === undefined) throw new Error('emitter: a schema code site opens that analysis never met');
+    const { own: bound, deep } = site;
     const bodyNode = stmts.length === 1 ? stmts[0] : mkNode('block', ...stmts);
     const isAsync = this.containsAwait(bodyNode);
     const isGen = this.containsYield(bodyNode);
@@ -340,7 +325,6 @@ export class SchemaMethods {
     const { entries, names: scoped } = sub.scopedHoist(stmts, names);
     for (const n of sub.pushReactiveFrame(stmts, scoped)) scoped.add(n);
     sub.scopes.push(scoped);
-    sub.rejectUnboundIt(names, bodyNode, { fallback: span });
     let bodyText;
     if (stmts.length === 1) {
       const stmt = stmts[0];
@@ -379,7 +363,7 @@ export class SchemaMethods {
       else if (p.optional) annots.push([at, '?']);
       if (i < params.length - 1) at += ', '.length;
     });
-    return { code: `${head}${names.join(', ')}) ${bodyText})`, thisAt: head.length, annots, bound };
+    return { code: `${head}${names.join(', ')}) ${bodyText})`, thisAt: head.length, annots, bound, deep };
   }
 
   // Compile a VALUE-expression code site (the `on:` adapter) — one
@@ -392,42 +376,5 @@ export class SchemaMethods {
     const sub = this.subEmitter();
     sub.expr(stmts[0]);
     return sub.b.code;
-  }
-
-  // The scope-boundary classification the TS face's schema story
-  // places each schema's type declarations by (buildSchemaTypeStory's
-  // `boundary` hook): which scope owns a construct's names.
-  //
-  //   'skip'           nothing inside reaches this scope (a nested
-  //                    function, def, or component body)
-  //   'effect'         the body is its own function scope; only the
-  //                    handle name binds here
-  //   'reactive'       a reactive declaration — the value emits inline
-  //                    here UNLESS it is a multi-statement computed
-  //                    block (its own scope); the walker checks
-  //                    `n[0] === 'computed' && this.isBlock(n[3]) &&
-  //                    n[3].length > 3` for that split
-  //   'readonly'       the name const-binds; the value walks here
-  //   'class'          fields are members, not scope names; the head
-  //                    and field VALUES walk here
-  //   'loop'           for-in/of/as — vars declare in the for-head;
-  //                    the other slots walk here
-  //   'comprehension'  clause vars bind per-construct; value, clause
-  //                    sources, and guards walk here
-  //   'try'            catch patterns bind per-handler; parts walk
-  //   null             an ordinary node or a list — generic descent
-  scopeBoundary(n) {
-    if (isList(n)) return null;
-    if (!isStruct(n)) return 'skip';
-    if (n[0] === 'def' || isFunc(n)) return 'skip';
-    if (n[0] === 'component' && n.length === 4) return 'skip';
-    if (this.isEffectDecl(n)) return 'effect';
-    if (this.isReactiveDecl(n)) return 'reactive';
-    if (this.isReadonlyDecl(n)) return 'readonly';
-    if (n[0] === 'class') return 'class';
-    if (isSourceLoop(n)) return 'loop';
-    if (isComprehensionNode(n)) return 'comprehension';
-    if (n[0] === 'try') return 'try';
-    return null;
   }
 }

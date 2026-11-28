@@ -14,7 +14,7 @@
 
 import { isIdentifierName } from '../ident.js';
 import { isCall, isSuperCall, isDynamicImport, isDammit, isMaybeDammit, isPlainCall, isOptCall, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { guardOperand, isRubyNew, isRange, optionalGuard, thisField } from './tree.js';
+import { guardOperand, isRubyNew, isRange, optionalGuard } from './tree.js';
 import { Emitter } from './core.js';
 
 export class ChainMethods {
@@ -24,15 +24,6 @@ export class ChainMethods {
   static returnGuard(x) {
     const right = guardOperand(x);
     return isNode(right) && right[0] === 'return';
-  }
-
-  // A throw GUARD in statement position takes the same rewrite —
-  // `if (!(y = x)) throw e;` — cleaner bytes than the value form's
-  // IIFE. Value positions KEEP the IIFE (a throw propagates out of
-  // any scope, so both are correct there).
-  static throwGuard(x) {
-    const right = guardOperand(x);
-    return isNode(right) && right[0] === 'throw' && right.length === 3;
   }
 
   // STATEMENT guards: `x or continue` / `x and break` / `x ?? debugger`.
@@ -170,21 +161,7 @@ export class ChainMethods {
         const nameStart = this.b.offset;
         if (this.stores.idOf(n) === null) this.emitLeaf(n[3], name);
         else this.b.emit(name);
-        if (this.ts && this.appStashSpec !== null && thisField(n[2]) === 'stash' && !this.shadowsProvision('stash')) {
-          this.stashMemberSpans.push([nameStart, this.b.offset]);
-        }
-        // A `@member` read carries the kind its declaration minted. The
-        // name is emitted raw here, so it passes no word channel and the
-        // kinds channel would never otherwise see it — and this site
-        // covers every member kind, where the `.value` branch below sees
-        // only the reactive ones.
-        if (this.ts && ofThis) {
-          const k = this.cframes[this.cframes.length - 1]?.memberKinds?.get(name) ?? null;
-          const row = this.propertyRow(n);
-          if (k !== null && row !== null) {
-            this.kinds.push({ start: row.sourceStart, end: row.sourceEnd, label: k.label, name, optional: k.optional });
-          }
-        }
+        this.tsNoteMemberName(n, name, nameStart, ofThis);
       });
     }
     // Component scope: `@member` (this.member) reads and writes
@@ -196,10 +173,7 @@ export class ChainMethods {
       // so a hover here answers the VALUE type — the same contract
       // memberRead records for the bare spelling (RULINGS.md's
       // member-read row).
-      if (this.ts) {
-        const row = this.propertyRow(n);
-        if (row !== null) this.memberDecls.push({ start: row.sourceStart, end: row.sourceEnd });
-      }
+      this.tsNotePropertyValueRead(n);
       this.b.emit('.value');
     }
   }
@@ -212,7 +186,7 @@ export class ChainMethods {
       this.b.emit('(');
       for (let i = 3; i < node.length; i++) {
         if (i > 3) this.b.emit(', ');
-        if (optional) this.argExpr(node[i]);
+        if (optional) this.tsArgument(node[i]);
         else this.callArg(node[i]);
       }
       this.b.emit(')');
@@ -353,58 +327,13 @@ export class ChainMethods {
     });
   }
 
-  // One call argument: a checked ask's literal (registered by
-  // tsRegisterCheckedArgs) takes its TS-only wrap, a pick emits bare, and
-  // everything else is a plain argument.
-  //
-  // A literal key argument of `@stash.source(...)` wraps in the TS-only
-  // `__ripSourceKey`, which checks it against the stash's key union —
-  // the strict overload pair the ambience must not inline (an anonymous
-  // type literal echoes its import() splices in every `@stash` hover)
-  // and the package cannot spell (Rip's structured types carry no
-  // template-literal types). A module-scope declare renders in no hover,
-  // so this is where the template lives. Dynamic keys are never
-  // registered and pass by construction.
-  //
-  // A router argument's generated span records with NO key: the
-  // mismatch stays on the literal. On the ambient `@router` the argument
-  // emits UNCHANGED — the ambience's const conditional does the
-  // checking; on an accessor call the package's `Router` types
-  // `push`/`replace` on plain `string`, so the literal wraps in the
-  // TS-only `__ripRoute` like an href.
+  // One call argument: a checked ask's literal takes its TS-only wrap
+  // (tsCheckedArg), a pick emits bare, and everything else is a plain
+  // argument.
   callArg(arg) {
-    if (this._sourceKeyArgs?.has(arg)) {
-      this._sourceKeyArgs.delete(arg);
-      this.b.tsOnly(() => this.b.emit('__ripSourceKey('));
-      const valStart = this.b.offset;
-      this.expr(arg);
-      this.sourceKeySpans.push([valStart, this.b.offset]);
-      this.b.tsOnly(() => this.b.emit(')'));
-      return;
-    }
-    const wrap = this._routerArgs?.get(arg);
-    if (wrap !== undefined) {
-      this._routerArgs.delete(arg);
-      if (wrap) this.b.tsOnly(() => this.b.emit('__ripRoute('));
-      const valStart = this.b.offset;
-      this.expr(arg);
-      this.routeWrapSpans.push({ key: null, value: [valStart, this.b.offset] });
-      if (wrap) this.b.tsOnly(() => this.b.emit(')'));
-      return;
-    }
+    if (this.tsCheckedArg(arg)) return;
     if (isNode(arg) && (arg[0] === '.{}' || arg[0] === '?.{}') && arg.length >= 4) return this.pick(arg, true);
-    this.argExpr(arg);
-  }
-
-  // A `:name` passed straight to a call carries its name on the face, as
-  // a quoted literal keeps its literal type there: a parameter that reads
-  // names (`ValidatorName` in rip/validate) infers from it. A symbol bound
-  // first is plain `symbol`, so a later `x = :other` still assigns.
-  argExpr(arg) {
-    if (!(this.ts && isNode(arg) && arg[0] === 'symbol' && arg.length === 3)) return this.expr(arg);
-    this.b.tsOnly(() => this.b.emit('('));
-    this.expr(arg);
-    this.b.tsOnly(() => this.b.emit(` as symbol & { readonly ripSymbol?: ${JSON.stringify(arg[2])} })`));
+    this.tsArgument(arg);
   }
 
   // The key half of index/optindex emission (the chain tail). `opt`
@@ -443,11 +372,6 @@ export class ChainMethods {
     if (node.length === 4 && wordOf(node[3])?.[0] === '/') {
       return this.regexIndex(node, node[2], node[3], null);
     }
-    this.chain(node);
-  }
-
-  // ["optindex", {}, object, key] — optional index (`a?.[k]`, `a?.at(-n)`).
-  optIndex(node) {
     this.chain(node);
   }
 
@@ -594,9 +518,7 @@ export class ChainMethods {
       if (isStruct(ctor) && this.pureSpine(ctor) && !optionalGuard(ctor)) {
         if (ctor[0] === '.' || ctor[0] === '?.') this.member(ctor);
         else this.call(ctor);
-      } else if (this.ts && this.isPostfixType(ctor)) {
-        // On the TS face a cast or `satisfies` prints its own group,
-        // which is the seal.
+      } else if (this.tsSealsItself(ctor)) {
         this.expr(ctor);
       } else if (isStruct(ctor)) {
         this.b.emit('(');

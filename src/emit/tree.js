@@ -4,7 +4,7 @@
 // both emissions answer from one predicate.
 
 import { isCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { BINOPS, ASSIGNS, COMPARISONS, SPINE_HEADS } from './helpers.js';
+import { BINOPS, ASSIGNS, COMPARISONS, isHtmlTag } from './helpers.js';
 
 const UNARY_HEADS = new Set(['-', '+', '!', '~', 'typeof', 'delete']);
 const RELATION_HEADS = new Set(['in', 'of', 'instanceof', '!in', '!of', '!instanceof']);
@@ -43,7 +43,6 @@ export const isSourceLoop = (x) => isNode(x) && x[0] === 'loop' && x.length === 
   (x[1].over === 'in' || x[1].over === 'of' || x[1].over === 'as');
 export const isLoopNode = (x) => isNode(x) && ((x[0] === 'loop' && x.length === 7) || (x[0] === 'while' && x.length === 5));
 export const isComprehensionNode = (x) => isNode(x) && x[0] === 'comprehension' && x.length === 4 && isSourceLoop(x[3]);
-export const isSpine = (x) => isNode(x) && SPINE_HEADS.has(x[0]) && x.length === 4;
 // `X.new` as a callee is the construction sugar, never a property read.
 export const isRubyNew = (x) => isNode(x) && x[0] === '.' && x.length === 4 && wordOf(x[3]) === 'new';
 // A comparison whose left operand is a comparison the source did not
@@ -324,4 +323,37 @@ export function ifIsSimple(node) {
     if (!isIf(rest)) return simple(rest);
     cur = rest;
   }
+}
+
+// Tag + static classes + id from a dot-chain (`div.card.active`,
+// `.card`). A `#id` merged into a CLASS segment splits back out
+// (leaving it inside the class string would be broken markup).
+export function templateClasses(sexpr) {
+  const classes = [];
+  let id;
+  let current = sexpr;
+  for (; isNode(current) && current[0] === '.' && current.length === 4; current = current[2]) {
+    const segment = wordOf(current[3]);
+    if (segment === undefined) return { tag: null, classes, id };
+    classes.unshift(segment);
+  }
+  const root = wordOf(current);
+  if (root === undefined) return { tag: null, classes, id };
+  let [tag, tagId] = root.split('#');
+  if (tagId) id = tagId;
+  for (let i = 0; i < classes.length; i++) {
+    const hash = classes[i].indexOf('#');
+    if (hash >= 0) {
+      id = classes[i].slice(hash + 1);
+      classes[i] = classes[i].slice(0, hash);
+    }
+  }
+  return { tag: tag || 'div', classes: classes.filter((c) => c !== ''), id };
+}
+
+// Does a call head name an HTML element: a tag word (`div`, `input#one`)
+// or a dot chain rooted at one (`div.card`)?
+export function isTagHead(head) {
+  const w = wordOf(head);
+  return w !== undefined ? isHtmlTag(w) : isNode(head) && head[0] === '.' && isHtmlTag(templateClasses(head).tag ?? '');
 }
