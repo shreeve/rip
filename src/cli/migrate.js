@@ -367,42 +367,27 @@ function foldSpec(spec) {
 }
 
 function validateSchemaIdentifiers(schema, side) {
+  const check = (name, what) => quoteIdent(name, null, side + ' ' + what);
   for (const table of schema.tables || []) {
-    quoteIdent(table.name, null, side + ' table');
-    if (table.primaryKey != null) {
-      quoteIdent(table.primaryKey, null, side + ' primary key');
-    }
-    if (table.tableWas != null) {
-      quoteIdent(table.tableWas, null, side + ' previous table');
-    }
-    if (table.sequence?.name != null) {
-      quoteIdent(table.sequence.name, null, side + ' sequence');
-    }
+    check(table.name, 'table');
+    if (table.primaryKey != null) check(table.primaryKey, 'primary key');
+    if (table.tableWas != null) check(table.tableWas, 'previous table');
+    if (table.sequence?.name != null) check(table.sequence.name, 'sequence');
     for (const column of table.columns || []) {
-      quoteIdent(column.name, null, side + ' column');
-      if (column.was != null) {
-        quoteIdent(column.was, null, side + ' previous column');
-      }
+      check(column.name, 'column');
+      if (column.was != null) check(column.was, 'previous column');
     }
     for (const index of table.indexes || []) {
-      quoteIdent(index.name, null, side + ' index');
-      for (const column of index.columns || []) {
-        quoteIdent(column, null, side + ' index column');
-      }
+      check(index.name, 'index');
+      for (const column of index.columns || []) check(column, 'index column');
     }
     for (const constraint of table.compositeUniques || []) {
-      for (const column of constraint) {
-        quoteIdent(column, null, side + ' unique-constraint column');
-      }
+      for (const column of constraint) check(column, 'unique-constraint column');
     }
     for (const fk of table.foreignKeys || []) {
-      quoteIdent(fk.column, null, side + ' foreign-key column');
-      if (fk.refTable != null) {
-        quoteIdent(fk.refTable, null, side + ' foreign-key table');
-      }
-      if (fk.refColumn != null) {
-        quoteIdent(fk.refColumn, null, side + ' foreign-key target column');
-      }
+      check(fk.column, 'foreign-key column');
+      if (fk.refTable != null) check(fk.refTable, 'foreign-key table');
+      if (fk.refColumn != null) check(fk.refColumn, 'foreign-key target column');
     }
   }
 }
