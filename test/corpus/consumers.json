@@ -6128,20 +6128,32 @@
   "ts": "6oemld4itvxu"
  },
  "row components.rip › fail an unbound word as a parenthesized branch value reads nothing": {
-  "js": "1nn9jwbpx70cv",
-  "ts": "1nn9jwbpx70cv"
+  "js": "1dq1es58frst9",
+  "ts": "1dq1es58frst9"
+ },
+ "row components.rip › code a literal word under a child component is boolean-prop shorthand": {
+  "js": "1wxxxtrh1dmth",
+  "ts": "3gq2hvvldplse"
+ },
+ "row components.rip › code a type-only import names no value: under an element it is a bare attribute": {
+  "js": "3bjy163dzibo5",
+  "ts": "1n5w7v7reanz2"
+ },
+ "row components.rip › fail a type-only import names no value at the render root": {
+  "js": "u90vp7vnniv7",
+  "ts": "u90vp7vnniv7"
  },
  "row components.rip › fail an unbound word at the render root names no element": {
-  "js": "1dvz8sy4f4pr3",
-  "ts": "1dvz8sy4f4pr3"
+  "js": "1v9379u7l9uh4",
+  "ts": "1v9379u7l9uh4"
  },
  "row components.rip › fail an unbound word at a branch root names no element": {
-  "js": "19dy1xnmfitou",
-  "ts": "19dy1xnmfitou"
+  "js": "2k2mhmrjo76j1",
+  "ts": "2k2mhmrjo76j1"
  },
  "row components.rip › fail an unbound word at a loop body root names no element": {
-  "js": "w8cyt0iqriwu",
-  "ts": "w8cyt0iqriwu"
+  "js": "2gr44sbg0cxpz",
+  "ts": "2gr44sbg0cxpz"
  },
  "row components.rip › fail a parenthesized postfix conditional whose value reads as render markup has no reading": {
   "js": "qztlvv41iiw7",

@@ -7774,13 +7774,81 @@ fail 'an unbound word as a parenthesized branch value reads nothing', '''
     ok := true
     render
       p (if ok then zork else 'no')
-  ''', ":4:19: emitter: 'zork' names no element, component or binding here"
+  ''', ":4:19: emitter: 'zork' names no element the render DSL builds, no component and no value in scope"
+
+code 'a literal word under a child component is boolean-prop shorthand', '''
+  Kid = component
+    render
+      div 'k'
+  export A = component
+    render
+      Kid true
+      Kid
+        false
+        this
+  ''', '''
+  let Kid = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'Kid');
+      this._t0 = document.createTextNode("k");
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      [this._inst1, this._el2] = __mountChild(this, 'Kid', () => new Kid({ true: true }));
+      this._frag0.appendChild(this._el2);
+      [this._inst3, this._el4] = __mountChild(this, 'Kid', () => new Kid({ false: true, this: true }));
+      this._frag0.appendChild(this._el4);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+    _setup() {
+      this._el2 = __setupChild(this._inst1, this._el2, 'Kid');
+      this._el4 = __setupChild(this._inst3, this._el4, 'Kid');
+    }
+  };
+  '''
+
+code 'a type-only import names no value: under an element it is a bare attribute', '''
+  import type { thing } from './t.rip'
+  export A = component
+    render
+      div thing
+        thing
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._el0.setAttribute('thing', '');
+      this._el0.setAttribute('thing', '');
+      return this._el0;
+    }
+  };
+  '''
+
+fail 'a type-only import names no value at the render root', '''
+  import type { thing } from './t.rip'
+  export A = component
+    render
+      thing
+  ''', ":4:5: emitter: 'thing' names no element the render DSL builds, no component and no value in scope"
 
 fail 'an unbound word at the render root names no element', '''
   export A = component
     render
       zork
-  ''', ":3:5: emitter: 'zork' names no element, component or binding here — it is not an HTML or SVG tag, a custom element (which needs a hyphen) or a name in scope, so this line has no render reading; correct the tag, write `\"zork\"` for the text, or declare the name"
+  ''', ":3:5: emitter: 'zork' names no element the render DSL builds, no component and no value in scope — write `\"zork\"` for the text, or `= zork` to read a global"
 
 fail 'an unbound word at a branch root names no element', '''
   export A = component
@@ -7788,7 +7856,7 @@ fail 'an unbound word at a branch root names no element', '''
     render
       if ok
         zork
-  ''', ":5:7: emitter: 'zork' names no element, component or binding here"
+  ''', ":5:7: emitter: 'zork' names no element the render DSL builds, no component and no value in scope"
 
 fail 'an unbound word at a loop body root names no element', '''
   export A = component
@@ -7796,7 +7864,7 @@ fail 'an unbound word at a loop body root names no element', '''
       ul
         for item in ['a']
           zork
-  ''', ":5:9: emitter: 'zork' names no element, component or binding here"
+  ''', ":5:9: emitter: 'zork' names no element the render DSL builds, no component and no value in scope"
 
 fail 'a parenthesized postfix conditional whose value reads as render markup has no reading', '''
   A = component

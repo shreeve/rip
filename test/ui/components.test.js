@@ -1032,7 +1032,7 @@ describe('the static render DSL: emission pins', () => {
   });
 
   test('unknown lowercase words: a BARE line names no element and rejects; with args it is a CALL rendered as text', () => {
-    emitFails('P = component\n  render\n    widget\n', /'widget' names no element, component or binding here/);
+    emitFails('P = component\n  render\n    widget\n', /'widget' names no element the render DSL builds, no component and no value in scope/);
     expect(compile('P = component\n  render\n    widget "x"\n').code)
       .toContain('document.createTextNode(String(widget("x")))');
   });

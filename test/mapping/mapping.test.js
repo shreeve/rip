@@ -112,6 +112,8 @@ describe('TS face: an own-line render word owns the row its inline spelling owns
       const row = mappings.find((m) => m.mappingKind === 'exact' && m.sourceStart === at && m.sourceEnd === at + name.length);
       expect(row, `no exact row for ${name} at ${at}`).toBeDefined();
       expect(code.slice(row.generatedStart, row.generatedEnd)).toBe(name);
+      // A read, never a tag name's string literal.
+      expect(code[row.generatedStart - 1], `${name} at ${at} emits quoted`).not.toBe("'");
     }
   });
 

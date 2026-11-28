@@ -23,8 +23,8 @@ import { isCall, isList, isNode, isNone, isPlainCall, isStruct, mkNode, wordOf }
 import { isAssignHead, RENDER_BINDING_HEADS, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
 import { isComprehensionNode, isFunc, isIf, isSpread, isChildren, thisField, clsxTagExpr, templateClasses, isBlock, isObjectShape, isValuePair, optionalGuard } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
-import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression } from './core.js';
-import { asReference, bareRewrite, bindsName, firstAwaitIn, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead } from './reactive.js';
+import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression } from './core.js';
+import { asReference, bareRewrite, bindsName, firstAwaitIn, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead } from './reactive.js';
 import { inScope, loopTempName, runtimeName } from './scope.js';
 import { checkMatchSwitch, hasMatchArms, matchArmSexpr } from './match.js';
 import { SVG_NS } from './components.js';
@@ -543,8 +543,8 @@ function renderSpreadError(cx, spread, component = null) {
 //                so only a parenthesized branch's value meets it here)
 //   'slot'       `slot`: the received children
 //   'tag'        an HTML or SVG tag or a custom element (`tag#id` too)
-//   'value'      any other binding: text
-//   'unbound'    an identifier naming nothing in scope
+//   'value'      any other value binding: text
+//   'unbound'    an identifier naming no value in scope
 // With `leaf`, a render local of an enclosing scope rejects there.
 function wordReading(cx, word, leaf) {
   if (isNothing(word)) return 'nothing';
@@ -558,22 +558,25 @@ function wordReading(cx, word, leaf) {
   if (isComponentName(word)) return 'component';
   if (word === 'slot') return 'slot';
   if (isHtmlTag(base)) return 'tag';
-  return wordBound(cx, word) ? 'value' : 'unbound';
+  return valueBound(cx, word) ? 'value' : 'unbound';
 }
 
-// Does `name` resolve to a binding anywhere in scope?
-function wordBound(cx, name) {
-  return bindsName(cx, name) || inScope(cx, name) || cx.moduleBound.has(name);
+// Does `name` bind a value here? A name an `import type` binds is a
+// type: the import is erased, so a read of it would throw.
+function valueBound(cx, name) {
+  return lexicallyBound(cx, name) && importSpecOf(cx, name)?.typeOnly !== true;
 }
 
 // The readings that build markup rather than text.
 const MARKUP_READINGS = new Set(['slot', 'component', 'tag']);
 
-// The node a word child renders as, by its reading. An unbound word
-// reaches here only where no element owns the line (a render root, a
-// block's root): it names nothing an element could be built from.
+// The node a word child renders as, by its reading; null for nothing.
+// An unbound word reaches here only where no element owns the line (a
+// render root, a block's root), so no attribute can take it.
 function renderWord(cx, leaf, word, reading) {
   switch (reading) {
+    case 'nothing':
+      return null;
     case 'literal':
       return renderStaticText(cx, null, () => (/^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf)));
     case 'local': case 'loop':
@@ -588,22 +591,22 @@ function renderWord(cx, leaf, word, reading) {
       return renderStaticText(cx, null, () => expr(cx, leaf));
     case 'slot':
       return renderSlot(cx, leaf, []);
-    case 'component':
-      return renderChildComponent(cx, leaf, word, []);
     case 'tag': {
       const [tag, id] = word.split('#');
-      return renderElement(cx, leaf, { tag: tag || 'div', id });
+      return renderElement(cx, leaf, { tag, id });
     }
+    case 'unbound':
+      throw unboundWordError(cx, leaf, word);
   }
-  throw unboundWordError(cx, leaf, word);
+  // 'component': a render line spells a component name as a call.
+  throw new Error(`emitter: no render word reads as '${reading}'`);
 }
 
 // An unbound word reads nothing, as markup or as a value: positioned at
 // the word's own NodeStore span, on either face.
 function unboundWordError(cx, leaf, word) {
-  const message = `emitter: '${word}' names no element, component or binding here — it is not an HTML or SVG tag, a ` +
-    `custom element (which needs a hyphen) or a name in scope, so this line has no render reading; correct the tag, ` +
-    `write \`"${word}"\` for the text, or declare the name`;
+  const message = `emitter: '${word}' names no element the render DSL builds, no component and no value in scope — ` +
+    `write \`"${word}"\` for the text, or \`= ${word}\` to read a global`;
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
   const span = id === null ? null : cx.stores.selfSpan(id);
   return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
@@ -626,9 +629,11 @@ function renderNode(cx, sexpr, probe = false) {
   const word = wordOf(sexpr);
   if (word !== undefined) {
     const reading = wordReading(cx, word, sexpr);
-    if (probe && reading === 'unbound') throw unboundWordError(cx, sexpr, word);
-    if (probe) return MARKUP_READINGS.has(reading);
-    return reading === 'nothing' ? null : renderWord(cx, sexpr, word, reading);
+    if (probe) {
+      if (reading === 'unbound') throw unboundWordError(cx, sexpr, word);
+      return MARKUP_READINGS.has(reading);
+    }
+    return renderWord(cx, sexpr, word, reading);
   }
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, 'emitter: unsupported render child');
@@ -2331,8 +2336,7 @@ function renderChildComponent(cx, node, name, args) {
     const word = wordOf(arg);
     const reading = word === undefined ? null : wordReading(cx, word);
     if (reading === 'nothing') return;
-    const bound = MARKUP_READINGS.has(reading) && wordBound(cx, word);
-    if (bound && reading !== 'component') rejectTagWord(markNode ?? cx.rstate.node, word);
+    if ((reading === 'tag' || reading === 'slot') && valueBound(cx, word)) rejectTagWord(markNode ?? cx.rstate.node, word);
     // A nested `slot` is the received children, forwarded — never
     // a boolean-shorthand prop named `slot`. Alone, it passes the
     // member itself (the children build below); beside body
@@ -2344,7 +2348,9 @@ function renderChildComponent(cx, node, name, args) {
       domItems.push(arg);
       return;
     }
-    if (isIdentifierName(word) && (reading === 'unbound' || (MARKUP_READINGS.has(reading) && !bound))) {
+    // Any other identifier naming nothing — an unbound tag word, or
+    // `true`/`false`/`this` — is boolean-prop shorthand.
+    if (isIdentifierName(word) && (reading === 'unbound' || reading === 'tag' || reading === 'literal')) {
       addBareWord(arg, word);
       return;
     }

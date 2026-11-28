@@ -9197,6 +9197,24 @@
   "tolerant": "2g0zmylqwuzds",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code a literal word under a child component is boolean-prop shorthand": {
+  "tokens": "3kseavs31li7e",
+  "tree": "1ssu8ai2rl0m5",
+  "tolerant": "3cv4m7rgr4aqz",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a type-only import names no value: under an element it is a bare attribute": {
+  "tokens": "100dkkenuaf5z",
+  "tree": "1padd3fu6a8qj",
+  "tolerant": "v8m46z6dx9pd",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a type-only import names no value at the render root": {
+  "tokens": "2g3xwf4f91ifr",
+  "tree": "di5asguaae2d",
+  "tolerant": "3lbetr7ow0yid",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail an unbound word at the render root names no element": {
   "tokens": "1kgyzf8a1coai",
   "tree": "1k6pcoydb42pu",
