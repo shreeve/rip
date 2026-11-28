@@ -165,11 +165,12 @@ fail "a satisfies that claims no type rejects", "x = y satisfies -z",
 code "a clause keyword ends the cast's type run", '''
   cast = try JSON.parse('broken') as { live: boolean } catch e then { live: false }
 ''', '''
-  let cast = (() => { try {
-    return JSON.parse("broken");
+  let cast;
+  try {
+    cast = JSON.parse("broken");
   } catch (e) {
-    return {live: false};
-  } })();
+    cast = {live: false};
+  }
 '''
 
 # ==============================================================================

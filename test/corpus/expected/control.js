@@ -25,26 +25,20 @@ for (let x of arr) {
     total += x;
   }
 }
-let squares = (() => {
-  const result = [];
-  for (let x of arr) {
-    result.push((x * x));
+const _result = [];
+for (let x of arr) {
+  _result.push((x * x));
+}
+let squares = _result;
+const _result1 = [];
+for (let x of arr) {
+  if (((x % 2) === 0)) {
+    _result1.push(x);
   }
-  return result;
-})();
-let evens = (() => {
-  const result = [];
-  for (let x of arr) {
-    if (((x % 2) === 0)) {
-      result.push(x);
-    }
-  }
-  return result;
-})();
-let names = (() => {
-  const result = [];
-  for (let k in obj) {
-    result.push(k);
-  }
-  return result;
-})();
+}
+let evens = _result1;
+const _result2 = [];
+for (let k in obj) {
+  _result2.push(k);
+}
+let names = _result2;

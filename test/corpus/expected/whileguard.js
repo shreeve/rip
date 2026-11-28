@@ -15,14 +15,13 @@ while (!((j -= 1) <= 4)) {
   }
 }
 let k = 0;
-let vals = (() => {
-  const result = [];
-  while ((k += 1) < 5) {
-    if (!(k !== 2)) continue;
-    result.push((k * 3));
+const _result = [];
+while ((k += 1) < 5) {
+  if ((k !== 2)) {
+    _result.push((k * 3));
   }
-  return result;
-})();
+}
+let vals = _result;
 let m = 0;
 while ((m += 1) < 6) {
   if (m > 3) {

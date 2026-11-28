@@ -124,7 +124,7 @@ export class LiteralMethods {
       const keySpec = { expr: keyNode !== null ? keyNode[2] : comp[2], pair: comp, keyNode };
       return this.mark(node, '$self', () => this.mark(node, 'pairs', () =>
         this.mark(comp, '$self', () => this.mark(comp, 'value', () =>
-          this.comprehension(comp[3], this.ind, keySpec)))));
+          this.collectValue(comp[3], this.ind, keySpec)))));
     }
     const pairs = node.slice(2);
     if (this.inPattern) {

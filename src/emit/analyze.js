@@ -2959,6 +2959,10 @@ class Analysis {
         if (p === null) f.inside = false;
         else if (lvl > 0 || this.lazy > rec.lazy) f.closure = true;
       }
+      if (write) {
+        if (f.wrote) f.rewritten = true;
+        f.wrote = true;
+      }
       if (write && f.firstWrite === null && writeNode !== null) {
         f.firstWrite = writeNode;
         f.firstWritePath = path;
@@ -2972,7 +2976,7 @@ class Analysis {
   }
 
   newFacts(rec, name) {
-    const f = { decl: null, block: null, inside: true, closure: false, declared: false, typeFrames: null, schemaFrames: null, schemaEarly: false, seen: false, nested: false, nestedWrite: false, inDef: false, annotated: rec.forwards?.get(name) ?? null, firstWrite: null, firstWritePath: '', inPlace: false };
+    const f = { decl: null, block: null, inside: true, closure: false, declared: false, typeFrames: null, schemaFrames: null, schemaEarly: false, seen: false, nested: false, nestedWrite: false, inDef: false, wrote: false, rewritten: false, annotated: rec.forwards?.get(name) ?? null, firstWrite: null, firstWritePath: '', inPlace: false };
     rec.facts.set(name, f);
     return f;
   }
@@ -3864,7 +3868,8 @@ class Analysis {
 //                    and reference plans { node, recv, obj, key }
 //   facts            for a scope whose scan ran, each entry's scan facts
 //                    in entry order ({ decl, nested, nestedWrite, inDef,
-//                    annotated, firstWrite, firstWritePath, inPlace }),
+//                    rewritten, annotated, firstWrite, firstWritePath,
+//                    inPlace }),
 //                    null where the scan met no occurrence
 //   classBindings    the kept targets whose first write is a class or
 //                    component, and pinnable: [name, first write, path]
