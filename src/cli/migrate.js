@@ -1966,7 +1966,7 @@ export function sqlSkeleton(sql) {
   let i = 0;
   while (i < src.length) {
     const ch = src[i];
-    const end = sqlRun(src, i, ch);
+    const end = sqlRun(src, i, ch, true);
     if (end >= 0) {
       if (ch === '"') out += src.slice(i, end);
       else if (ch !== '-' && ch !== '/') out += '?';
@@ -2012,14 +2012,16 @@ export function engineComplaint(e) {
 // escaping, `$$…$$` and `$tag$…$tag$` closed only by their own tag. An
 // unterminated run ends at the end of the text. `sqlRun` is the cheap
 // first-character filter that lets the JIT inline it into the per-character
-// loops; `scanRun` does the lexing.
+// loops; `scanRun` does the lexing. `escapes` is the redactor's: it must
+// not end a literal early, so it reads E-strings as DuckDB does.
 const DOLLAR_TAG = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/y;
+const SQL_IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
 
-function sqlRun(src, i, ch) {
-  return ch === "'" || ch === '"' || ch === '$' || ch === '-' || ch === '/' ? scanRun(src, i, ch) : -1;
+function sqlRun(src, i, ch, escapes = false) {
+  return ch === "'" || ch === '"' || ch === '$' || ch === '-' || ch === '/' ? scanRun(src, i, ch, escapes) : -1;
 }
 
-function scanRun(src, i, ch) {
+function scanRun(src, i, ch, escapes) {
   if (ch === '-' && src[i + 1] === '-') {
     const nl = src.indexOf('\n', i);
     return nl < 0 ? src.length : nl;
@@ -2036,13 +2038,17 @@ function scanRun(src, i, ch) {
   }
   if (ch === "'" || ch === '"') {
     const q = src.charCodeAt(i);
+    // With `escapes`, `E'…'` (any case, not the tail of a longer name)
+    // takes backslash escapes: `\'` does not end the string.
+    const backslash = escapes && ch === "'" && (src[i - 1] === 'E' || src[i - 1] === 'e') && !SQL_IDENT_CHAR.test(src[i - 2] ?? ' ');
     let j = i + 1;
     while (j < src.length) {
-      if (src.charCodeAt(j) !== q) j++;
+      if (backslash && src.charCodeAt(j) === 92) j += 2;
+      else if (src.charCodeAt(j) !== q) j++;
       else if (src.charCodeAt(j + 1) === q) j += 2;
       else return j + 1;
     }
-    return j;
+    return src.length;
   }
   if (ch === '$') {
     DOLLAR_TAG.lastIndex = i;
