@@ -1731,7 +1731,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       f.lines++;
     }
     const tight = !pendingSpaced;
-    const one = (kind, value = ch) => eat(kind, value, value.length);
+    const one = (kind, value = ch) => {
+      push(kind, value, pos, pos + value.length);
+      pos += value.length;
+      return true;
+    };
     if (IDENT_START.test(ch)) {
       const start = pos;
       while (pos < text.length && IDENT_PART.test(text[pos])) pos++;
