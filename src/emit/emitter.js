@@ -16,7 +16,7 @@ import { analyze, normalizeAmbient } from './analyze.js';
 import { runtimeRequires } from './runtimes.js';
 import { Context, collectTsDirectives, program } from './core.js';
 import { useAnalysis } from './scope.js';
-import { mintName } from './render-dynamic.js';
+import { mintName } from './names.js';
 import { RUNTIME_TABLE, runtimeText } from './delivery.js';
 import { JsFace } from './hooks.js';
 import { TsFace } from './face.js';

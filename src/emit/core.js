@@ -11,7 +11,7 @@
 import { MappingBuilder } from './mapping.js';
 import { JsFace } from './hooks.js';
 import { isIdentifierName } from '../ident.js';
-import { wordSafety } from './names.js';
+import { mintName, wordSafety } from './names.js';
 import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
@@ -27,7 +27,6 @@ import { collectValue, forLoop } from './loops.js';
 import { assignInPlace, collectInto, plainLoopComprehension, rejectEscapes, valueIf, valueSwitch, valueTry } from './values.js';
 import { assign, middleRestAssign, middleRestPattern, optionalAssign, sliceAssignError, sliceAssignStatement, sliceTarget } from './assign.js';
 import { componentExpr, isAcceptNode, isComponentDecl, isOfferNode, isRenderNode } from './components.js';
-import { mintName } from './render-dynamic.js';
 import { call, chain, index, member, pick } from './chains.js';
 import { awaitExpr, binary, doIife, existence, floorDiv, matchOp, modulo, regexIndex, relation, synthCompound, ternary, unary, update, yieldExpr } from './operators.js';
 import { array, heregex, mapLiteral, negativeLiteralKey, object, range, spread, strTemplate, taggedTemplate } from './literals.js';

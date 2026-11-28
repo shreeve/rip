@@ -21,7 +21,6 @@ const files = [
   'src/emit/assign.js',
   'src/emit/components.js',
   'src/emit/render.js',
-  'src/emit/render-dynamic.js',
   'src/emit/chains.js',
   'src/emit/operators.js',
   'src/emit/literals.js',

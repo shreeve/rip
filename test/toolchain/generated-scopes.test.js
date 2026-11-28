@@ -95,7 +95,7 @@ const INVENTORY = [
   { sig: "cx.b.emit(') => { ');", count: 1,
     site: 'two-way binding write-back listener (arrow tail)',
     policy: 'binding targets are covered by renderSyncGuard' },
-  { sig: '() => cx.b.emit(itemVar));', count: 1,
+  { sig: 'emitLoopVarDecl(cx, decl, itemVar, { asLoopVar: true });', count: 1,
     site: 'keyed render reconciliation callback (head; item/index params take TS-only face types; the item parameter marks the loop head\'s declaration)',
     policy: 'the key expression is covered by render-wide renderSyncGuard as the synchronous callback emits' },
   { sig: "cx.b.emit(') => ');", count: 2,

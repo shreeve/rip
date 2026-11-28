@@ -1,9 +1,10 @@
 // Whole-tree walks the lowerings share: which names a subtree references
-// and which it binds.
+// and which words it spells.
 
+import { isIdentifierName } from '../ident.js';
 import { isPlainCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { ASSIGNS, isHtmlTag } from './helpers.js';
-import { isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop, isPostfixTypeIn } from './tree.js';
+import { ASSIGNS, RENDER_BINDING_HEADS, isHtmlTag } from './helpers.js';
+import { childStart, isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop, isPostfixTypeIn } from './tree.js';
 
 // Does the tree REFERENCE any of `names` as a free identifier?
 // Identifier references are words in VALUE position; the walk skips
@@ -123,3 +124,42 @@ export const referencesNames = (sexpr, names, stores) => {
   };
   return walk(sexpr);
 };
+
+// Every identifier word a subtree spells, into `set`. The walk is
+// lexical, not scoped: a word counts wherever it appears, shadowed or
+// not, so each mode errs toward a hit and its callers must be ones a
+// false hit cannot miscompile. The modes name what they skip:
+//
+// - 'skip-keys' (the default) skips the pure NAME positions that never
+//   reference: plain pair KEYS and member PROPERTY slots, always behind
+//   a dot. It serves the reserved-name mechanism: emitted SCAFFOLD names
+//   (`ctx`, `__fr`, `__o`, the p() re-bind params, the swap's consts, a
+//   listener's event param) must never capture a name the user's code
+//   references. A false hit moves a minted name to its next candidate or
+//   declines a thunk; skipping keys keeps the scaffold bytes stable when
+//   an attribute or property spells `show`/`anchor`.
+// - 'skip-keys-and-targets' also skips a render binding's own target,
+//   which declares rather than reads. It decides dead-local liveness,
+//   where a false hit counts the local as read and HIDES its rejection,
+//   so this mode skips every position that can never read a local.
+// - 'every-word' skips nothing. It picks a loop's automatic index name,
+//   where a tag word must count too (loop variables shadow tags); a
+//   false hit moves the index to its next candidate.
+export function collectLeafNames(x, set, mode = 'skip-keys') {
+  const word = wordOf(x);
+  if (word !== undefined) {
+    if (isIdentifierName(word)) set.add(word);
+    return;
+  }
+  const start = childStart(x);
+  if (start < 0) return;
+  if (mode !== 'every-word' && isNode(x) && x.length === 4) {
+    const h = x[0];
+    if (h === ':' && wordOf(x[2]) !== undefined) return collectLeafNames(x[3], set, mode);
+    if ((h === '.' || h === '?.') && wordOf(x[3]) !== undefined) return collectLeafNames(x[2], set, mode);
+    if (mode === 'skip-keys-and-targets' && RENDER_BINDING_HEADS.has(h) && x[1].void !== true && wordOf(x[2]) !== undefined) {
+      return collectLeafNames(x[3], set, mode);
+    }
+  }
+  for (let i = start; i < x.length; i++) collectLeafNames(x[i], set, mode);
+}
