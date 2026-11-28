@@ -83,7 +83,7 @@ export function renderBody(cx, renderNode, ind, frame) {
   cx.rframes.push({ reactive: new Set(), bound: classRecord.bindings });
   let rootVar;
   try {
-    rootVar = walkRenderRoot(cx, stmts, classRecord);
+    rootVar = walkRenderRoot(cx, stmts);
   } finally {
     cx.rframes.pop();
   }
@@ -117,7 +117,7 @@ export function renderBody(cx, renderNode, ind, frame) {
 // statements (render locals) emit as JS lines and contribute no DOM
 // child, so a lone element beside bindings still returns itself and
 // an all-bindings body returns a comment placeholder.
-function walkRenderRoot(cx, stmts, record) {
+function walkRenderRoot(cx, stmts) {
   if (stmts.length === 0 || (stmts.length === 1 && wordOf(stmts[0]) === 'null')) {
     // `render null` — a component with no DOM of its own.
     return 'null';
@@ -126,7 +126,7 @@ function walkRenderRoot(cx, stmts, record) {
   // A multi-root fragment empties on insertion — capture the real
   // top-level nodes now so unmount can detach them (the runtime's
   // _nodes contract).
-  if (record.kind === 'class' && cx.rstate.fragChildren.has(rootVar)) {
+  if (cx.rstate.fragChildren.has(rootVar)) {
     renderLine(cx, null, () => cx.b.emit(`this._nodes = [...${rootVar}.childNodes]`));
   }
   return rootVar;
@@ -172,8 +172,7 @@ function replayCreates(cx, rec, pad) {
       cx.replayPad = linePad;
       cx.face.tsRenderDirectives(cx, node, linePad);
       cx.b.emit(linePad);
-      if (node != null) mark(cx, node, '$self', fn);
-      else fn();
+      mark(cx, node, '$self', fn);
       cx.b.emit(semi ? ';\n' : '\n');
     }
   } finally {
@@ -186,19 +185,17 @@ function replaySetups(cx, rec, pad) {
     if (s.kind === 'effect') {
       cx.face.tsRenderDirectives(cx, s.node, pad);
       cx.b.emit(pad);
-      const emitIt = () => {
+      mark(cx, s.node, '$self', () => {
         cx.b.emit(`${runtimeName(cx, '__effect')}(() => { `);
         withNarrowedReads(cx, () => {
           cx.face.tsNarrowGuard(cx);
           s.fn();
         });
         cx.b.emit(' })');
-      };
-      if (s.node != null) mark(cx, s.node, '$self', emitIt);
-      else emitIt();
+      });
       cx.b.emit(';\n');
     } else {
-      if (s.node != null) cx.face.tsRenderDirectives(cx, s.node, pad);
+      cx.face.tsRenderDirectives(cx, s.node, pad);
       s.fn(pad);
     }
   }
@@ -334,11 +331,11 @@ function noteRowClosure(cx, value) {
 function checkCrossScopeLocals(cx, expr, node) {
   const R = cx.rstate;
   if (!R) return;
-  const loopVars = loopVarNames(cx);
-  const visible = (n) => R.sink.locals.has(n) || loopVars.has(n);
+  let loopVars = null;
   for (let r = R.sink.parent; r !== null; r = r.parent) {
     if (r.locals.size === 0) continue;
-    const hidden = new Set([...r.locals].filter((n) => !visible(n)));
+    loopVars ??= loopVarNames(cx);
+    const hidden = new Set([...r.locals].filter((n) => !R.sink.locals.has(n) && !loopVars.has(n)));
     if (hidden.size > 0 && referencesNames(expr, hidden, cx.stores)) {
       throw positionedError(cx, node,
         'emitter: this expression reads a render local of an ENCLOSING render scope — each dynamic block (a ' +
@@ -525,7 +522,6 @@ function renderSpreadError(cx, spread, component = null) {
 // `probe` asks the same dispatch without emitting: true when the node
 // would render as markup, false when as text; a rejection still throws.
 function renderNode(cx, sexpr, probe = false) {
-  // Render-scope locals: `x = expr` declares, compound forms mutate.
   if (isRenderBinding(sexpr)) return probe || renderBinding(cx, sexpr);
   if (isSpread(sexpr)) throw renderSpreadError(cx, sexpr);
   // Any OTHER assignment shape at a child position has no render
@@ -555,15 +551,9 @@ function renderNode(cx, sexpr, probe = false) {
     }
     const r = resolveBareRead(cx, word);
     if (probe) return r !== 'reactive' && r !== 'member-reactive' && r !== 'member';
-    // A reactive read → live text binding.
     if (r === 'reactive' || r === 'member-reactive') return renderLiveText(cx, null, () => expr(cx, sexpr));
-    if (word === 'slot') {
-      return renderSlot(cx, sexpr, []);
-    }
-    if (isComponentName(word)) {
-      return renderChildComponent(cx, sexpr, word, []);
-    }
-    // A non-reactive member → one-time text.
+    if (word === 'slot') return renderSlot(cx, sexpr, []);
+    if (isComponentName(word)) return renderChildComponent(cx, sexpr, word, []);
     if (r === 'member') return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, sexpr)));
     // Anything else is a TAG (custom elements included);
     // `tag#id` splits.
@@ -591,16 +581,10 @@ function renderNode(cx, sexpr, probe = false) {
     throw positionedError(cx, branch, 'emitter: a parenthesized branch is a value, and this branch reads as render ' +
       'markup — drop the parentheses and write the branch as a block to render it', sexpr);
   }
-  if (isIf(sexpr) && !sexpr.parenthesized) {
-    return probe || renderCond(cx, sexpr);
-  }
-  if (headStr === 'switch' && sexpr.length === 5 && !sexpr.parenthesized) {
-    return probe || renderSwitch(cx, sexpr);
-  }
+  if (isIf(sexpr) && !sexpr.parenthesized) return probe || renderCond(cx, sexpr);
+  if (headStr === 'switch' && sexpr.length === 5 && !sexpr.parenthesized) return probe || renderSwitch(cx, sexpr);
   const over = headStr === 'loop' && sexpr.length === 7 ? sexpr[1].over : null;
-  if (over === 'in') {
-    return probe || renderLoop(cx, sexpr);
-  }
+  if (over === 'in') return probe || renderLoop(cx, sexpr);
   if (over === 'of') {
     throw positionedError(cx, sexpr,
       'emitter: `for … of` (object iteration) has no reconcile reading inside render — ' +
@@ -621,12 +605,8 @@ function renderNode(cx, sexpr, probe = false) {
     throw positionedError(cx, sexpr,
       'emitter: declarations and effects have no render-body reading — declare members in the component body, above render');
   }
-  if (calleeStr === 'slot') {
-    return probe || renderSlot(cx, sexpr, args);
-  }
-  if (calleeStr !== null && isComponentName(calleeStr)) {
-    return probe || renderChildComponent(cx, sexpr, calleeStr, args);
-  }
+  if (calleeStr === 'slot') return probe || renderSlot(cx, sexpr, args);
+  if (calleeStr !== null && isComponentName(calleeStr)) return probe || renderChildComponent(cx, sexpr, calleeStr, args);
 
   // Bare `@prop` as a child: never implicit text.
   const field = thisField(sexpr);
@@ -649,7 +629,6 @@ function renderNode(cx, sexpr, probe = false) {
       rejectBoundTagRoot(cx, sexpr, tag);
       return probe || renderElement(cx, sexpr, tag, [], id, classes);
     }
-    // General member chain → text (static or live).
     return !probe && renderTextExpr(cx, sexpr);
   }
 
@@ -672,9 +651,7 @@ function renderNode(cx, sexpr, probe = false) {
       const classExprs = callee.slice(3);
       if (tagWord === undefined) {
         const { tag, classes, id } = templateClasses(tagExpr);
-        if (tag !== null && isHtmlTag(tag)) {
-          return probe || renderElement(cx, sexpr, tag, args, id, classes, classExprs);
-        }
+        if (tag !== null && isHtmlTag(tag)) return probe || renderElement(cx, sexpr, tag, args, id, classes, classExprs);
       } else if (isHtmlTag(tagWord.split('#')[0])) {
         const [tagName, id] = tagWord.split('#');
         return probe || renderElement(cx, sexpr, tagName || 'div', args, id, [], classExprs);
@@ -690,7 +667,6 @@ function renderNode(cx, sexpr, probe = false) {
     }
   }
   if (isFunc(sexpr)) throw positionedError(cx, sexpr, RENDER_FUNC_CHILD, cx.rstate.node);
-  // General expression → text (static or live).
   return !probe && renderTextExpr(cx, sexpr);
 }
 
@@ -2469,8 +2445,7 @@ function renderChildComponent(cx, node, name, args) {
           cx.b.emit(': ');
           p.fn();
         };
-        if (p.pair !== null && rowIdOf(cx, p.pair) !== null) mark(cx, p.pair, '$self', emitPair);
-        else emitPair();
+        mark(cx, p.pair, '$self', emitPair);
       });
       cx.b.emit(multi ? `\n${cx.replayPad}}` : ' }');
     }
@@ -2564,7 +2539,7 @@ function renderChildComponent(cx, node, name, args) {
     latch: true,
     fn: (pad) => {
       cx.b.emit(pad);
-      const emitLatch = () => {
+      mark(cx, markNode, '$self', () => {
         cx.b.emit(`${elVar} = ${runtimeName(cx, '__setupChild')}(${instVar}, ${elVar}, '${name}'`);
         // _first tracks the setup-returned node ONLY when the child
         // IS the block's first top-level node (c() latched the same
@@ -2574,9 +2549,7 @@ function renderChildComponent(cx, node, name, args) {
         // interior node is no child of it.
         if (rec.kind !== 'class' && blockNodes(cx, rec)[0] === elVar) cx.b.emit(', this');
         cx.b.emit(');');
-      };
-      if (markNode !== null) mark(cx, markNode, '$self', emitLatch);
-      else emitLatch();
+      });
       cx.b.emit('\n');
     },
   });
@@ -3050,6 +3023,14 @@ function emitLoopVarDecl(cx, decl, name, asLoopVar) {
   if (decl.owner !== undefined) cx.loopVarDecls.push({ span: [at, cx.b.offset], owner: decl.owner, which: decl.which });
 }
 
+// A scaffold binding's declaration line, explicitly typed on the face
+// (tsScaffoldType's `kind`): scaffold state, not user code.
+function emitScaffoldDecl(cx, head, init, kind) {
+  cx.b.emit(head);
+  cx.face.tsScaffoldType(cx, kind);
+  cx.b.emit(init === undefined ? ';\n' : ` = ${init};\n`);
+}
+
 // The threaded outer loop variables a nested block's factory and p()
 // receive, as an echo: the names restate the enclosing factory's own
 // params, so a rename of the loop variable drops their edits rather
@@ -3091,15 +3072,11 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
     cx.b.emit(');\n');
     cx.b.emit(`${p3}  if (${cur}._t) ${transition}(${cur}._first, ${cur}._t, 'enter', undefined);\n`);
   };
-  const emitBody = () => {
+  mark(cx, markNode, '$self', () => {
     cx.b.emit(`${pad}{\n`);
     cx.b.emit(`${p2}const ${anchor} = ${anchorVar};\n`);
-    cx.b.emit(`${p2}let ${cur}`);
-    cx.face.tsScaffoldType(cx);
-    cx.b.emit(' = null;\n');
-    cx.b.emit(`${p2}let ${showing}`);
-    cx.face.tsScaffoldType(cx);
-    cx.b.emit(' = null;\n');
+    emitScaffoldDecl(cx, `${p2}let ${cur}`, 'null');
+    emitScaffoldDecl(cx, `${p2}let ${showing}`, 'null');
     cx.b.emit(`${p2}${runtimeName(cx, '__effect')}(() => {\n`);
     // A dynamic ref inside a branch writes its cell in m(): batch
     // the whole swap so observers see only the final cell value.
@@ -3134,8 +3111,7 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
     cx.b.emit(`${p2}});\n`);
     cx.b.emit(`${p2}${runtimeName(cx, '__ownerFrame')}().add(() => { if (${cur}) { ${cur}.d(true); ${cur} = null; } });\n`);
     cx.b.emit(`${pad}}\n`);
-  };
-  mark(cx, markNode, '$self', emitBody);
+  });
 }
 
 // The loop reconcile block. `__s` holds the row state __reconcile
@@ -3155,9 +3131,7 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
   const each = mintName('__b', used);
   mark(cx, node, '$self', () => {
     cx.b.emit(`${pad}{\n`);
-    cx.b.emit(`${p2}const ${state}`);
-    cx.face.tsScaffoldType(cx);
-    cx.b.emit(' = { blocks: [], keys: [] };\n');
+    emitScaffoldDecl(cx, `${p2}const ${state}`, '{ blocks: [], keys: [] }');
     cx.b.emit(`${p2}${runtimeName(cx, '__effect')}(() => {\n`);
     cx.b.emit(p3);
     if (hasRef) cx.b.emit(`${runtimeName(cx, '__batch')}(() => `);
@@ -3286,9 +3260,7 @@ function emitFactory(cx, rec, ind, renderNode) {
         else emitWordAt(cx, n, null);
         if (typeOf !== undefined) cx.face.tsEchoType(cx, typeOf(n, i));
       };
-      const owner = paramNodes.get(n);
-      if (owner !== undefined) mark(cx, owner, '$self', emitOne);
-      else emitOne();
+      mark(cx, paramNodes.get(n), '$self', emitOne);
     });
   };
   if (rec.kind === 'loop') cx.face.tsIterThunk(cx, rec, types, pad);
@@ -3307,16 +3279,8 @@ function emitFactory(cx, rec, ind, renderNode) {
         });
         cx.b.emit(';\n');
       }
-      if (rec.kidsVar !== null) {
-        cx.b.emit(`${p2}let ${rec.kidsVar}`);
-        cx.face.tsScaffoldType(cx, 'list');
-        cx.b.emit(' = [];\n');
-      }
-      if (hasFrame) {
-        cx.b.emit(`${p2}let ${frameVar}`);
-        cx.face.tsScaffoldType(cx);
-        cx.b.emit(';\n');
-      }
+      if (rec.kidsVar !== null) emitScaffoldDecl(cx, `${p2}let ${rec.kidsVar}`, '[]', 'list');
+      if (hasFrame) emitScaffoldDecl(cx, `${p2}let ${frameVar}`);
       cx.b.emit(`${p2}return {\n`);
       if (rec.isStatic) cx.b.emit(`${p3}_s: true,\n`);
       // c(): build the block's nodes, detached.
