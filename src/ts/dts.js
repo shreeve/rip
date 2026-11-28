@@ -36,7 +36,7 @@
 
 import { IDENT_PART } from '../ident.js';
 import {
-  TypeTextError, tidyType, normalizeTypeText, renderTypeDecl,
+  TypeTextError, tidyType, roleTypeText, renderTypeDecl,
   renderParams, paramTyped, optionalReader,
 } from './types.js';
 import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
@@ -151,13 +151,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
 
   // The recorded span for (node, role), stripped of its annotation
   // sigil (the leading ':' of a TYPE run) and layout-normalized.
-  const roleType = (node, role) => {
-    const id = stores.idOf(node);
-    if (id === null) return null;
-    const row = stores.role(id, role);
-    if (!row || row.sourceStart == null) return null;
-    return normalizeTypeText(source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
-  };
+  const roleType = (node, role) => roleTypeText(stores, source, stores.idOf(node), role);
 
   // Whether a class member carries the `private` modifier (the
   // visibility side-band role). It declares as TypeScript's own emit

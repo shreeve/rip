@@ -122,6 +122,15 @@ const isNamePosition = (raw, start, end, outBefore) => {
 };
 
 // ── type-text normalization ──────────────────────────────────────────
+// The type text a node's annotation-style role spans: the source slice
+// minus its leading ':' sigil, layout-normalized. Null when the node
+// carries no such span.
+export const roleTypeText = (stores, source, id, role) => {
+  const row = id === null ? null : stores.role(id, role);
+  if (!row || row.sourceStart == null) return null;
+  return normalizeTypeText(source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
+};
+
 // Annotation roles carry SPANS; the type text is the source slice with
 // its layout collapsed: comments dropped, whitespace runs (wrapped
 // generics, block-structural fields) folded to single spaces, and a
