@@ -1,23 +1,15 @@
-// Shared type-text machinery for the two type-rendering consumers:
-// declaration emission (src/ts/dts.js, the canonical pipeline) and the
-// TS-face emission (src/emit/face.js, the editor face). Both render
-// from the SAME recorded data — annotation spans in the side tables and
-// the lexer's opaque TYPE_DECL/def-sig values — through these
-// functions, so the surfaces cannot drift in DECLARATION STRUCTURE
-// (alias/interface bodies, signature shapes, rejection classes).
-// Type-TEXT spelling is a narrower guarantee, by design: positions
-// whose emitted bytes should map EXACTLY (the face's implementation-
-// param and hoist-line annotations) render the SOURCE spelling
-// (annotationText's normalized slice), while lexer-value positions
-// (dts params, overload rows) render the token value through
-// tidyType — so `number|string` may print with different spacing
-// across the two paths. Structure is shared; verbatim spelling is
-// the mapping contract's, deliberately.
+// Shared type-text machinery for declaration emission (src/ts/dts.js) and
+// the TS face (src/emit/face.js). Both render from the same recorded data
+// (side-table annotation spans and the lexer's opaque TYPE_DECL/def-sig
+// values), so they cannot drift in declaration STRUCTURE (alias/interface
+// bodies, signature shapes, rejection classes). Spelling is a narrower
+// guarantee: positions that must map EXACTLY render the source spelling,
+// lexer-value positions go through tidyType, so `number|string` may space
+// differently across the two paths.
 //
-// Everything here is pure text/tree work: no stores, no builder, no I/O.
-// Rejections throw TypeTextError with the core message (no consumer
-// prefix); dts wraps them as DtsError ("declaration emission: …") and
-// the TS face as a positioned emitter diagnostic ("emitter: …").
+// Pure text/tree work: no stores, builder or I/O. Rejections throw
+// TypeTextError with the core message; dts wraps them as DtsError and the
+// face as a positioned emitter diagnostic.
 
 import { identifierRunAt, IDENT_SOURCE } from '../ident.js';
 import { isNode, isNone, wordOf } from '../sexpr.js';
@@ -30,10 +22,9 @@ export class TypeTextError extends Error {
   }
 }
 
-// Walk type text outside string literals: `visit(c, i)` sees every
-// other character, and the first non-undefined answer ends the walk.
-// A bracket inside a string-literal type is TEXT; every depth walk
-// below goes through here so none counts it.
+// Walk type text outside string literals: `visit(c, i)` sees every other
+// character, and the first non-undefined answer ends the walk. A bracket
+// inside a string-literal type is TEXT, so every depth walk goes through here.
 const scanCode = (t, visit) => {
   let inStr = null;
   for (let i = 0; i < t.length; i++) {
@@ -49,8 +40,8 @@ const scanCode = (t, visit) => {
   }
 };
 
-// Split type text on a DEPTH-0 delimiter character, string-aware
-// (a '|' inside quotes, brackets, or generic angles never splits).
+// Split type text on a DEPTH-0 delimiter; a '|' inside quotes, brackets or
+// generic angles never splits.
 export const splitTopLevel = (t, delim) => {
   const parts = [];
   let depth = 0;
@@ -67,44 +58,33 @@ export const splitTopLevel = (t, delim) => {
   return parts.map((p) => p.trim());
 };
 
-// Lexer-normalized type strings (typed-var wrappers, def-sig return
-// types) compact `]` against its neighbors, eating the space before a
-// top-level union bar (`number[]| string[]`); rejoin the arms. Span-
-// sliced annotation text never routes through here — it keeps the
-// user's spelling.
+// Lexer-normalized type strings (typed-var wrappers, def-sig return types)
+// compact `]` against its neighbors, eating the space before a top-level
+// union bar (`number[]| string[]`). Span-sliced annotation text never routes
+// through here; it keeps the user's spelling.
 export const tidyType = (t) => splitTopLevel(t, '|').join(' | ');
 
-// Is this (normalized) type text an ARRAY-shaped type — the shapes a
-// rest parameter's declared type may take? A top-level UNION is
-// array-shaped only when EVERY arm is; a single arm is `T[]` (any
-// depth), a tuple literal, or an Array/ReadonlyArray head.
+// The shapes a rest parameter's declared type may take. A top-level UNION
+// is array-shaped only when EVERY arm is.
 export const isArrayShapedType = (t) => {
   const arms = splitTopLevel(t, '|');
   if (arms.length > 1) return arms.every(isArrayShapedType);
   return t.endsWith('[]') || t.startsWith('[') || /^(Array|ReadonlyArray)\s*</.test(t);
 };
 
-// The rip boolean spellings a TYPE position lowers to TS's (the
-// lexer's BOOL aliases, src/lexer.js ALIASES). Null-prototype: the
-// table is indexed by USER identifier text, so an inherited
-// Object.prototype member (`constructor`, `toString`, `hasOwnProperty`,
-// …) must never satisfy the lookup — a member NAMED `constructor` is
-// a legal TS member and keeps its spelling.
+// The boolean spellings a TYPE position lowers (the lexer's BOOL aliases).
+// Null-prototype: the table is indexed by USER identifier text, and an
+// inherited member (`constructor`, `toString`) must never satisfy the lookup.
 const BOOLEAN_WORDS = { __proto__: null, yes: 'true', no: 'false' };
 
-// Is the identifier run at [start, end) of `raw` a NAME rather than a
-// type — a position the boolean lowering must leave alone? Mirrors
-// the lexer's key rule (a word directly keyed by `:` is a property
-// before it is anything else; a word after `.` is a member), applied
-// to the type-text grammar: an object member key (`{ on: T }`,
-// `{ on?: T }`, `readonly on: T`), a parameter or index-signature
-// name (`(on: T) => U`, `[on: K]: T`), a mapped-type or predicate
-// name (`[on in K]`, `on is T`), an `infer` binding, and a qualified
-// segment (`Colors.on`) all keep their spelling. The conditional
-// type's true branch (`T extends U ? on : off`) is the one colon-
-// headed TYPE position — the lexer's TERNARY guard — and lowers.
-// `outBefore` is the normalized text emitted so far (its tail is the
-// preceding significant character).
+// Whether the identifier run at [start, end) of `raw` is a NAME rather than
+// a type, a position the boolean lowering must leave alone. Mirrors the
+// lexer's key rule (a word keyed by `:` is a property; a word after `.` is a
+// member): object member keys, parameter/index-signature names, mapped-type
+// and predicate names, `infer` bindings and qualified segments keep their
+// spelling. A conditional's true branch (`T extends U ? on : off`) is the
+// one colon-headed TYPE position, and lowers. `outBefore` is the normalized
+// text emitted so far.
 const isNamePosition = (raw, start, end, outBefore) => {
   const before = outBefore.trimEnd();
   const prev = before[before.length - 1];
@@ -122,21 +102,17 @@ const isNamePosition = (raw, start, end, outBefore) => {
 };
 
 // ── type-text normalization ──────────────────────────────────────────
-// The type text a node's annotation-style role spans: the source slice
-// minus its leading ':' sigil, layout-normalized. Null when the node
-// carries no such span.
+// The source slice of a role's span minus its ':' sigil, normalized; null
+// when the node has no such span.
 export const roleTypeText = (stores, source, id, role) => {
   const row = id === null ? null : stores.role(id, role);
   if (!row || row.sourceStart == null) return null;
   return normalizeTypeText(source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
 };
 
-// Annotation roles carry SPANS; the type text is the source slice with
-// its layout collapsed: comments dropped, whitespace runs (wrapped
-// generics, block-structural fields) folded to single spaces, and a
-// newline field separator inside braces rendered as '; ' (the same
-// seam collectTypeRun emits for the token value). String literals in
-// type position pass through untouched.
+// Collapses a type's source layout: comments dropped, whitespace runs
+// folded, and a newline field separator inside braces rendered as '; '
+// (the seam collectTypeRun emits for the token value).
 export const normalizeTypeText = (raw) => {
   let out = '';
   let brace = 0;
@@ -146,12 +122,9 @@ export const normalizeTypeText = (raw) => {
     if (ch === '"' || ch === "'") {
       let j = i + 1;
       while (j < raw.length && raw[j] !== ch) j += raw[j] === '\\' ? 2 : 1;
-      // String-literal TYPES display double-quoted across the TS
-      // ecosystem (tsc/tsgo/editors — and the hovers): normalize the
-      // rip author's single quotes here so the face, dts, and tsgo's
-      // declaration-echoing hovers (TS7 echoes syntax verbatim) all
-      // speak the convention. Content re-escapes: `"` gains a
-      // backslash, `\'` loses one.
+      // String-literal TYPES display double-quoted across TS tooling, and
+      // tsgo's hovers echo syntax verbatim, so single quotes normalize here.
+      // Content re-escapes: `"` gains a backslash, `\'` loses one.
       if (ch === "'") {
         const body = raw.slice(i + 1, j).replace(/\\'/g, "'").replace(/"/g, '\\"');
         out += `"${body}"`;
@@ -162,13 +135,10 @@ export const normalizeTypeText = (raw) => {
       continue;
     }
     if (ch === '#') {
-      // A comment and the whitespace that introduced it are ONE run of
-      // trivia: dropping the comment alone would leave that space
-      // standing as the preceding character, and the field-separator
-      // rule below reads the character before a newline to decide
-      // whether the seam needs a ';' — against a space it always does,
-      // so a braced type wrapped with commented lines would collect a
-      // stray separator per comment ('{ ; a: T ; ; b: U }').
+      // A comment and the whitespace before it are ONE run of trivia: the
+      // field-separator rule below reads the character before a newline,
+      // and against a stray space it always adds a ';', so a commented
+      // braced type would collect one per comment ('{ ; a: T ; ; b: U }').
       out = out.trimEnd();
       while (i < raw.length && raw[i] !== '\n') i++;
       continue;
@@ -204,30 +174,22 @@ export const normalizeTypeText = (raw) => {
 };
 
 // ── the block-body member grammar ────────────────────────────────────
-// The OBJECT-MEMBER grammar for a block alias body — the member
-// shapes the braced restructuring recognizes, checked on the
+// The OBJECT-MEMBER shapes a block alias body recognizes, checked on the
 // normalized member text:
 //   keyed property  — [readonly] KEY[?]: T
-//                     KEY = identifier | "string" | 'string' | number
-//   index signature — [readonly] [k: K]: T    (the member colon after
-//                     the key's BALANCED close distinguishes it from
-//                     a wrapped TUPLE type — `[A, B]` alone is a
-//                     type, not a member; the key's own brackets may
-//                     nest, `[k: A[B]]: number`)
+//   index signature — [readonly] [k: K]: T    (the colon after the key's
+//                     BALANCED close distinguishes it from a wrapped
+//                     TUPLE type; the key's brackets may nest)
 //   call signature  — [<T>](…): T             (its return colon
-//                     distinguishes it from a parenthesized TYPE —
-//                     `(A | B)` is a wrapped type, not a member)
-// Everything else — union bars, intersection lines, bare type text —
-// is NOT an object member; a body mixing member and non-member lines
-// rejects rather than joining them into unvetted text. Method
-// shorthand and `new` construct signatures never reach here: the
-// type-token vocabulary rejects both in ALIAS bodies at the lexer
-// (methods are interface-only; `new` is code-shaped).
+//                     distinguishes it from a parenthesized TYPE)
+// Anything else (union bars, intersection lines, bare type text) is not a
+// member, and a body mixing the two rejects rather than joining unvetted
+// text. Method shorthand and `new` signatures never reach an ALIAS body:
+// the lexer rejects both there.
 const MEMBER_KEY = String.raw`(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d[\w.]*|${IDENT_SOURCE})`;
 const MEMBER_PROPERTY = new RegExp(String.raw`^(?:readonly\s+)?${MEMBER_KEY}\??\s*:`);
 const MEMBER_SIGNATURE = /^(?:<.*>\s*)?\(.*\)\s*:/;
-// Method shorthand member (`addItem(item: CartItem): void` — the
-// interface/block-alias form).
+// Method shorthand (`addItem(item: CartItem): void`).
 const MEMBER_METHOD = new RegExp(String.raw`^${MEMBER_KEY}\??\s*(?:<.*>\s*)?\(.*\)\s*:`);
 const isIndexSignature = (m) => {
   const s = m.replace(/^readonly\s+/, '');
@@ -241,14 +203,11 @@ const isIndexSignature = (m) => {
 const isObjectMember = (m) =>
   MEMBER_PROPERTY.test(m) || isIndexSignature(m) || MEMBER_SIGNATURE.test(m) || MEMBER_METHOD.test(m);
 
-// Does a lone body line carry a top-level MEMBER colon — a depth-0
-// ':' that no conditional-type '?' opened? (An optional marker's '?'
-// glues directly to ':' and leaves the colon a member's.) This is
-// the SINGLE-branch boundary: a lone line WITH a member colon is an
-// ATTEMPTED member — if the grammar above did not recognize it, it
-// rejects rather than shipping unbraced as a "type"; a lone line
-// without one is a wrapped type (whose only depth-0 colons are
-// conditional-type else-branches).
+// Whether a line carries a top-level MEMBER colon: a depth-0 ':' that no
+// conditional-type '?' opened (an optional marker's '?' glues to ':' and
+// leaves the colon a member's). A lone line WITH one is an ATTEMPTED member
+// that rejects if the grammar did not recognize it; without one it is a
+// wrapped type.
 const hasMemberColon = (m) => {
   let depth = 0;
   let ternary = 0;
@@ -263,21 +222,17 @@ const hasMemberColon = (m) => {
   }) ?? false;
 };
 
-// The KEY of a member colon at `at` — the run back to whatever opened
-// or separated the member. Reported as-is; the caller owns the fix.
+// The key before a member colon at `at`, reported as-is.
 const memberKeyBefore = (t, at) => {
   let start = 0;
   for (let i = 0; i < at; i++) if ('{;,'.includes(t[i])) start = i + 1;
   return t.slice(start, at).trim();
 };
 
-// A member colon with NOTHING after it — the normalized text puts the
-// field separator, the closing brace, or the end of the type straight
-// against the ':'. Inside brackets an indented run beneath such a
-// colon is LAYOUT and not structure (the type run collapses
-// INDENT/OUTDENT there, and the annotation and member paths render
-// those lines as siblings), so the colon takes no block and simply
-// carries no type. Returns the offending key, or null.
+// A member colon with NOTHING after it. Inside brackets an indented run
+// beneath it is LAYOUT, not structure (the type run collapses
+// INDENT/OUTDENT there), so the colon takes no block and carries no type.
+// Returns the offending key, or null.
 const untypedMemberColon = (t) => {
   let depth = 0;
   return scanCode(t, (c, i) => {
@@ -292,14 +247,11 @@ const untypedMemberColon = (t) => {
 };
 
 // ── type/interface declaration rendering ─────────────────────────────
-// The TYPE_DECL text is the raw source of the whole statement
-// (the opaque collapse), structured here: header, generic
-// parameters, extends clause, and body members — Rip's indented
-// bodies become TS braces. Members joining respects bracket/angle
-// balance so a generic wrapped across body lines stays one member.
+// The TYPE_DECL text is the raw source of the whole statement; Rip's
+// indented bodies become TS braces. Joining respects bracket/angle balance
+// so a generic wrapped across body lines stays one member.
 
-// Net bracket/angle depth of a normalized text run — the balance
-// memberLines and the nesting fold both join continuation lines by.
+// Net bracket/angle depth; both joins use it to merge continuation lines.
 const netDepth = (text) => {
   let depth = 0;
   scanCode(text, (c, i) => {
@@ -310,25 +262,15 @@ const netDepth = (text) => {
 };
 
 // ── layout nesting: bare-colon heads ─────────────────────────────────
-// A body line whose NORMALIZED text ends at a depth-0 ':' takes its
-// type from the indented block beneath it — the same bare-colon
-// nesting object literals use at the value level, for every key shape
-// the member grammar knows (property, index-signature, method/call
-// heads alike). The sub-block classifies like a block alias body,
-// recursively:
-//   member children  → an inline object type
-//                      (`inner?:` + `x?: number` → `inner?: { x?: number }`)
-//   `|` variants     → a union annotation
-//   one other child  → the annotation wrapped onto its own line
-// Anything else rejects — never a silent flatten into the parent.
-// Each line normalizes FIRST (a trailing `#` comment is trivia here as
-// everywhere) and then joins bracket continuations BEFORE any head
-// reading, so a wrapped `handler: (` consumes its interior lines and
-// never donates them as heads. A bare ':' with nothing beneath it
-// carries no type and rejects. The ':' itself is the one block
-// opener: an annotation spelled as the bare word `type` above a
-// deeper line rejects with the fix rather than reading as a type
-// named 'type'.
+// A body line whose normalized text ends at a depth-0 ':' takes its type
+// from the indented block beneath it, as object literals nest at the value
+// level. The sub-block classifies like a block alias body, recursively:
+// member children become an inline object type, `|` variants a union, one
+// other child the wrapped annotation. Anything else rejects, never a silent
+// flatten into the parent. Lines normalize FIRST and join bracket
+// continuations BEFORE any head reading, so a wrapped `handler: (` never
+// donates its interior lines as heads. The bare ':' is the one block opener;
+// a bare word `type` above a deeper line rejects with the fix.
 const noTypeError = (key) => new TypeTextError(
   `member '${key}' carries no type — write one after ':', or nest an indented block of members beneath it`,
 );
@@ -355,11 +297,9 @@ const foldNestedBlocks = (body) => {
       }
     }
     if (!norm.endsWith(':')) {
-      // A member that already carries a type takes no block. Left alone the
-      // block's members fold into the PARENT as siblings and the line emits
-      // with whatever operator it trailed off on — a face that does not
-      // parse, blamed on the alias head rather than on this line. The
-      // nesting form opens from the bare ':' and nowhere else.
+      // Left alone, the block's members would fold into the PARENT as
+      // siblings and the face would not parse, blamed on the alias head
+      // rather than this line.
       let k = j;
       while (k < lines.length && normalizeTypeText(lines[k]) === '') k++;
       if (k < lines.length && indentOf(lines[k]) > ind) {
@@ -397,17 +337,13 @@ const foldNestedBlocks = (body) => {
   return out.join('\n');
 };
 
-// The block-body classification — one judgment for a member list at
-// every nesting depth, so a body cannot read differently at top level
-// than one indent deeper. Exactly one of:
-//   UNION  — every member after the first starts with `|`; the first
-//            is `|`-prefixed too, or a plain leading variant.
-//   OBJECT — every member is a recognized OBJECT MEMBER (the grammar
-//            above).
-//   SINGLE — exactly one member that is no object member AND carries
-//            no member colon: a type wrapped across lines. A lone
-//            member-shaped line that failed the grammar rejects —
-//            SINGLE is for types, never for failed members.
+// The block-body classification, one judgment at every nesting depth. Exactly
+// one of:
+//   UNION  — every member after the first starts with `|`; the first is
+//            `|`-prefixed too, or a plain leading variant.
+//   OBJECT — every member is a recognized OBJECT MEMBER.
+//   SINGLE — one member that is no object member AND has no member colon:
+//            a type wrapped across lines, never a failed member.
 //   reject — everything else, blaming the first line that breaks the
 //            dominant reading.
 const classifyMembers = (members) => {
@@ -426,33 +362,25 @@ const classifyMembers = (members) => {
 };
 
 const memberLines = (body) => {
-  // Fold output arrives normalized and bracket-joined — one member per
-  // non-empty line.
   const members = foldNestedBlocks(body).split('\n').filter((l) => l !== '');
-  // A member that still ends at its ':' has no type at all — a shape
-  // that evaded the fold must reject here rather than ship an empty
-  // annotation TypeScript error-recovers to `any`.
+  // A member that evaded the fold must reject here rather than ship an
+  // empty annotation TypeScript recovers to `any`.
   for (const m of members) {
     if (m.endsWith(':')) throw noTypeError(m.slice(0, -1).trim());
   }
   return members;
 };
 
-// A declaration header with its trailing comment dropped. The header
-// is one line, so a '#' outside a string literal opens trivia that
-// runs to its end. Stripped HERE, at the one place the header is
-// read, so no branch can emit it: the header text lands verbatim in
-// the interface line and in a block alias's head, and '#' is not
-// TypeScript.
+// Drops a header's trailing comment at the one place the header is read:
+// the text lands verbatim in the interface line and a block alias's head,
+// and '#' is not TypeScript.
 const stripHeaderComment = (text) =>
   scanCode(text, (c, i) => (c === '#' ? text.slice(0, i).trimEnd() : undefined)) ?? text;
 
-// The first depth-0 '=' of an alias header line (a generic
-// parameter default's '=' sits inside its angles). String-aware, like
-// every other depth walk here: a bracket inside a string-literal type
-// is TEXT, and counting it leaves the depth standing where the real
-// '=' reads as nested — `type X<K extends "a(b"> = T` would report no
-// '=' at all, and the caller slices the declaration against -1.
+// The first depth-0 '=' of an alias header (a generic default's '=' sits
+// inside its angles). String-aware: counting a bracket inside `type X<K
+// extends "a(b"> = T` would report no '=' and the caller would slice
+// against -1.
 const aliasEq = (text) => {
   let depth = 0;
   return scanCode(text, (c, i) => {
@@ -462,9 +390,8 @@ const aliasEq = (text) => {
   }) ?? -1;
 };
 
-// A TYPE_DECL statement's raw text → the rendered TS declaration lines
-// (no trailing newline; the caller owns layout). Throws TypeTextError
-// on any body that does not classify.
+// A TYPE_DECL statement's raw text → rendered TS declaration lines (the
+// caller owns layout). Throws TypeTextError on any body that does not classify.
 export const renderTypeDecl = (rawText) => {
   const lines = [];
   let text = rawText;
@@ -484,28 +411,19 @@ export const renderTypeDecl = (rawText) => {
     return lines;
   }
 
-  // The alias '=' is the ONE block opener — the top-level reading of a
-  // member's bare ':'. A header carrying type text PAST the '=' has
-  // already begun the type: what follows is that one expression
-  // WRAPPED across lines — an open bracket holding the run together
-  // (`= A & {` … `}`), or a trailing operator continuing it (`= A &`
-  // … ) — and rejoins as a single-line alias. Only a header that ends
-  // AT the '=' opens a block whose lines are members. Reading the
-  // wrapped forms as members instead would classify them by their
-  // CONTENT, so one shape rendered three ways: `= A &` over `| B`
-  // joined as a union, over `b: B` silently braced into an object,
-  // over `B &` rejected outright.
+  // The alias '=' is the ONE block opener. A header with type text PAST the
+  // '=' has begun the type, and what follows is that expression WRAPPED
+  // across lines (an open bracket, or a trailing operator), rejoined as a
+  // single-line alias. Reading the wrapped forms as members would classify
+  // them by CONTENT, rendering one shape three ways.
   const eq = aliasEq(header);
-  // Every alias the lexer claims carries its '='; slicing against -1
-  // would silently emit a truncated, doubled declaration instead.
+  // Slicing against -1 would silently emit a truncated, doubled declaration.
   if (eq === -1) throw new TypeTextError(`a type alias needs '=' — '${header}' declares no type`);
   const headRhs = normalizeTypeText(header.slice(eq + 1));
   if (body === null || headRhs !== '') {
     const wrapped = body === null ? headRhs : normalizeTypeText(text.slice(eq + 1));
-    // A member left without a type never reaches TypeScript as one.
-    // The block-body remedy does NOT apply inside a wrap — that is the
-    // whole point of the message — so it names the rule the wrap obeys
-    // instead of pointing at a block that opens nothing.
+    // The block-body remedy does not apply inside a wrap, so the message
+    // names the rule the wrap obeys.
     const untyped = untypedMemberColon(wrapped);
     if (untyped !== null) {
       throw new TypeTextError(
@@ -513,12 +431,9 @@ export const renderTypeDecl = (rawText) => {
         'beneath it opens a type only in a brace-free block body',
       );
     }
-    // A type EXPRESSION carries no depth-0 member colon: a property's
-    // sits inside braces, a parameter's inside parens, and the one
-    // bare colon type syntax has — a conditional's else — is spoken
-    // for by its '?'. A colon left at depth 0 means the lines were
-    // written as block members under a head that already carries a
-    // type, and joining them would ship a face that does not parse.
+    // A type EXPRESSION has no depth-0 member colon (a conditional's else is
+    // spoken for by its '?'); one left means block members were written under
+    // a head that already carries a type, and joining them would not parse.
     if (hasMemberColon(wrapped)) {
       throw new TypeTextError(body === null
         ? `a type alias takes a type after '=', and '${wrapped}' is a member — brace it as ` +
@@ -531,12 +446,8 @@ export const renderTypeDecl = (rawText) => {
   }
 
   const members = memberLines(body);
-  const head = header; // ends AT the alias '=' — the block opener
+  const head = header; // ends AT the alias '='
 
-  // The body reads through the shared classifyMembers judgment: a
-  // union joins its variants onto one line, an object braces one
-  // member per line, a single wrapped type rejoins; anything else
-  // rejects (never a space-join of unclassified lines).
   const c = classifyMembers(members);
   if (c.kind === 'union') {
     lines.push(`${exp}${head} ${c.arms.join(' | ')};`);
@@ -560,13 +471,10 @@ export const renderTypeDecl = (rawText) => {
 };
 
 // ── parameter rendering (signatures) ─────────────────────────────────
-// Renders a params array as fully-typed signature text — declaration
-// files (every def/assign the dts declares) and TS-face overload
-// signatures (def-sig statements). Binding patterns re-render from the
-// tree with defaults DROPPED (a parameter initializer is illegal in
-// ambient declarations, TS1039, and carries no meaning in an overload
-// signature); optionality moves to the declared type instead.
-// A typed wrapper's annotation text: '' for a bare optional (`title?`).
+// Binding patterns re-render from the tree with defaults DROPPED (illegal in
+// ambient declarations, TS1039, and meaningless in an overload signature);
+// optionality moves to the declared type instead.
+// A typed wrapper's annotation text; '' for a bare optional (`title?`).
 const typeTextOf = (x) => (isNone(x[3]) ? '' : x[3][2]);
 
 export const renderPattern = (p) => {
@@ -590,9 +498,8 @@ export const renderPattern = (p) => {
   throw new TypeTextError(`unsupported pattern element '${p[0]}'`);
 };
 
-// The structural type an UNTYPED pattern declares: every leaf is an
-// explicit `any`; a rest property widens to a string index of
-// unknown (its keys are whatever the pattern did not name).
+// The structural type an UNTYPED pattern declares: every leaf `any`; a rest
+// property is a string index of unknown (its keys are unnamed).
 export const patternType = (p) => {
   if (!isNode(p)) return 'any';
   if (p[0] === 'object') {
@@ -614,18 +521,11 @@ const renderTarget = (target, type, optional) => {
   return `${name}${optional ? '?' : ''}: ${tidyType(type)}`;
 };
 
-// Is this parameter optional? The `?` is the side-band optionalMarker
-// role (the grammar drops the token), so answering takes the stores —
-// and BOTH signature emitters must answer it the same way.
-//
-// This is the single definition, and `renderParam` REQUIRES it. It used
-// to be an optional argument defaulting to "not optional", which made
-// correctness opt-in: `dts.js` once forgot to pass it and every optional
-// param lost its `?` in the declarations; later the TS face's overload
-// rows (`tsOverloadSigs`) forgot it too, and emitted `b: string` where
-// the `.d.ts` said `b?: string`. Both outputs type-check in isolation,
-// so tsc can never catch that class — only the two disagreeing can.
-// A forgetful caller now throws instead of silently dropping the marker.
+// The `?` is the side-band optionalMarker role (the grammar drops the
+// token), so both signature emitters must read it through the stores the same
+// way. `renderParam` REQUIRES this reader: a default of "not optional" would
+// let a forgetful caller ship `b: string` where the other emitter says
+// `b?: string`, and both type-check alone.
 export const optionalReader = (stores) => (p) => {
   const id = stores.idOf(p);
   return id !== null && !!stores.role(id, 'optionalMarker');
@@ -642,8 +542,8 @@ export const renderParam = (p, isOptional) => {
   const word = wordOf(p);
   if (word !== undefined) return `${word}${opt ? '?' : ''}: any`;
   if (isTypedWrapper(p)) {
-    // A bare optional param (`title?`) is a typed-var with no type —
-    // default it to `any` (a declaration cannot carry an implicit any).
+    // A bare optional param (`title?`) has no type; a declaration cannot
+    // carry an implicit any.
     return renderTarget(p[2], typeTextOf(p) || 'any', opt);
   }
   if (p[0] === 'default') {
@@ -657,13 +557,9 @@ export const renderParam = (p, isOptional) => {
     const inner = p[2];
     if (isTypedWrapper(inner)) {
       const type = typeTextOf(inner);
-      // A rest parameter's annotation is the WHOLE rest type —
-      // `...args: number[]` types `args`, not its elements (the
-      // TypeScript reading; there is no element-type spelling). A
-      // non-array annotation therefore has no valid declaration
-      // (TS2370) and rejects with the accepted shapes named rather
-      // than shipping an invalid artifact or silently rewrapping
-      // the user's type.
+      // A rest annotation is the WHOLE rest type (`...args: number[]` types
+      // `args`), so a non-array one has no valid declaration (TS2370) and
+      // rejects rather than being silently rewrapped.
       if (!isArrayShapedType(type)) {
         throw new TypeTextError(
           `a rest parameter's annotation types the whole rest ` +
@@ -682,24 +578,15 @@ export const renderParam = (p, isOptional) => {
   return renderTarget(p, patternType(p), opt);
 };
 
-// The indices JS ARITY makes optional: the TRAILING run of bare,
-// unannotated names. In rip — as in JavaScript — calling with fewer
-// arguments is legal and yields `undefined`, and `arguments.length`
-// branching on it is idiomatic, so a parameter the author never annotated
-// was never promised to be required.
+// The indices JS ARITY makes optional: the TRAILING run of bare, unannotated
+// names, since calling with fewer arguments is legal and yields `undefined`.
+// Trailing because TypeScript rejects a required parameter after an optional
+// one. Scanning back passes OVER a default or rest (already call-site
+// optional; stopping would leave `(a, opts = {})` demanding `a`). An
+// ANNOTATED parameter stops the scan: `x?` is the author's to write.
 //
-// Trailing because TypeScript rejects a required parameter after an
-// optional one, so the run has to reach the end. Scanning back, a default
-// or a rest is passed OVER — both are already call-site optional, and
-// stopping at one would leave `(a, opts = {})` demanding its first
-// argument. An ANNOTATED parameter stops the scan: the author said
-// something about it, and `x?` is theirs to write.
-//
-// One definition, both signature emitters — the face reads it through
-// `emitParams`, the `.d.ts` through `renderParams` below. It is
-// POSITIONAL, so it cannot ride `optionalReader`'s per-param shape, and
-// letting each emitter work it out separately is precisely how the `?`
-// marker has drifted before, in both directions.
+// Shared by both signature emitters (`emitParams`, `renderParams`); it is
+// POSITIONAL, so it cannot ride `optionalReader`'s per-param shape.
 export const jsArityOptional = (params) => {
   const out = new Set();
   for (let i = params.length - 1; i >= 0; i--) {
@@ -713,10 +600,8 @@ export const jsArityOptional = (params) => {
 
 export const renderParams = (params, isOptional, injected = null) => {
   const arity = jsArityOptional(params);
-  // An injected type (a hook's params, the event seam) applies by
-  // position and only to a bare untyped name — an annotated, defaulted,
-  // rest or pattern param is the author's own shape and is never
-  // overridden.
+  // An injected type applies by position and only to a bare untyped name;
+  // any other param is the author's own shape.
   const types = injected === null ? [] : [].concat(injected);
   return `(${params.map((p, i) => {
     const name = wordOf(p);

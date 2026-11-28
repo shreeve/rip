@@ -21,7 +21,7 @@ export class SourceFile {
     return this.lineStarts.length;
   }
 
-  // offset → {line, col}, both 0-based. Offsets are clamped to [0, text.length].
+  // Both 0-based; offsets clamp to [0, text.length].
   lineColAt(offset) {
     if (offset < 0) offset = 0;
     if (offset > this.text.length) offset = this.text.length;
@@ -42,7 +42,7 @@ export class SourceFile {
     return Object.assign(new Error(`${this.path}:${line + 1}:${col + 1}: ${message}`), { reason: message, start: at, end });
   }
 
-  // {line, col} (0-based) → offset. Out-of-range lines/cols are clamped.
+  // Inverse of lineColAt; out-of-range lines and cols clamp.
   offsetAt(line, col) {
     if (line < 0) return 0;
     if (line >= this.lineStarts.length) return this.text.length;
@@ -56,7 +56,6 @@ export class SourceFile {
     return offset > end ? end : offset;
   }
 
-  // Text of a span — convenience for diagnostics and tests.
   slice(start, end) {
     return this.text.slice(start, end);
   }
