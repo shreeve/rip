@@ -214,7 +214,7 @@ describe('invalid async/generator forms reject loudly', () => {
 
   test('yield cannot cross an IIFE lowering boundary', () => {
     const src = 'g = ->\n  ys = (yield i for i in [1, 2])\n  ys';
-    expect(() => emit(parser.parse(src), { source: src })).toThrow(/cannot cross the IIFE boundary/);
+    expect(() => emit(parser.parse(src), { source: src })).toThrow(/a construct used as a value/);
   });
 
   test('yield as an operand keeps its grouping', () => {

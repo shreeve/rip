@@ -97,7 +97,7 @@ describe('illegal generated-scope compositions reject before JavaScript executio
       source: 'build = ->\n  out = (yield x for x in [1, 2])\n  out\n',
       line: 2,
       col: 10,
-      message: /yield inside an expression-lowered construct cannot cross the IIFE boundary/,
+      message: /yield cannot suspend a construct used as a value/,
     },
     {
       name: 'await-computed.rip',

@@ -192,30 +192,56 @@ describe('representative fixtures through the independent consumer', () => {
       .toEqual({ source: 'input.rip', line: 2, column: 6, name: null });
   });
 
-  test('accumulator IIFE: comprehension body positions resolve through synthetic scaffolding', () => {
+  test('in-place comprehension: body positions resolve through the collecting loop', () => {
     const src = 'doubled = (n * 2 for n in items)';
     const { tracer, map } = compile(src);
-    // Generated (Tier 1 declare-in-place):
-    //   1: let doubled = (() => {
+    // Generated (the write takes a collection built in place):
+    //   1: const _result = [];
+    //   2: for (let n of items) {
+    //   3:   _result.push((n * 2));
+    //   5: let doubled = _result;
+    expect(map.names).toEqual(['n', 'doubled']);
+    expect(originalPositionFor(tracer, { line: 1, column: 0 }))
+      .toEqual({ source: 'input.rip', line: 1, column: 0, name: null }); // statement cover anchor
+    // The loop anchors to the comprehension's own extent.
+    expect(originalPositionFor(tracer, { line: 2, column: 0 }))
+      .toEqual({ source: 'input.rip', line: 1, column: 11, name: null });
+    // Body operands inside the loop: `n`, `2`.
+    expect(originalPositionFor(tracer, { line: 3, column: 16 }))
+      .toEqual({ source: 'input.rip', line: 1, column: 11, name: 'n' });
+    expect(originalPositionFor(tracer, { line: 3, column: 20 }))
+      .toEqual({ source: 'input.rip', line: 1, column: 15, name: null });
+    expect(originalPositionFor(tracer, { line: 5, column: 4 }))
+      .toEqual({ source: 'input.rip', line: 1, column: 0, name: 'doubled' });
+    // A breakpoint on the source body expression slides INTO the loop body.
+    const bp = generatedPositionFor(tracer, {
+      source: 'input.rip', line: 1, column: 11, bias: LEAST_UPPER_BOUND,
+    });
+    expect({ line: bp.line, column: bp.column }).toEqual({ line: 3, column: 16 });
+  });
+
+  test('accumulator IIFE: comprehension body positions resolve through synthetic scaffolding', () => {
+    const src = 'use (n * 2 for n in items)';
+    const { tracer, map } = compile(src);
+    // Generated (an argument keeps the value form):
+    //   1: use((() => {
     //   4:     result.push((n * 2));
     // The scaffolding lines (const result, for-of, return) carry no
     // segments; the body expression anchors into the source line.
-    expect(map.names).toEqual(['doubled', 'n']);
-    expect(originalPositionFor(tracer, { line: 1, column: 0 }))
-      .toEqual({ source: 'input.rip', line: 1, column: 0, name: null }); // statement cover anchor at `let`
-    expect(originalPositionFor(tracer, { line: 1, column: 4 }))
-      .toEqual({ source: 'input.rip', line: 1, column: 0, name: 'doubled' });
-    // The IIFE the emitter opens anchors to the comprehension's own extent.
-    expect(originalPositionFor(tracer, { line: 1, column: 14 }))
-      .toEqual({ source: 'input.rip', line: 1, column: 11, name: null });
+    expect(map.names).toEqual(['use', 'n']);
+    // The IIFE scaffolding sits outside the comprehension's marks; its
+    // loop anchors to the comprehension's own extent.
+    expect(originalPositionFor(tracer, { line: 2, column: 2 }).line).toBeNull();
+    expect(originalPositionFor(tracer, { line: 3, column: 2 }))
+      .toEqual({ source: 'input.rip', line: 1, column: 5, name: null });
     // Body operands inside the accumulator: `n`, `2`.
     expect(originalPositionFor(tracer, { line: 4, column: 17 }))
-      .toEqual({ source: 'input.rip', line: 1, column: 11, name: 'n' });
+      .toEqual({ source: 'input.rip', line: 1, column: 5, name: 'n' });
     expect(originalPositionFor(tracer, { line: 4, column: 21 }))
-      .toEqual({ source: 'input.rip', line: 1, column: 15, name: null });
+      .toEqual({ source: 'input.rip', line: 1, column: 9, name: null });
     // A breakpoint on the source body expression slides INTO the IIFE body.
     const bp = generatedPositionFor(tracer, {
-      source: 'input.rip', line: 1, column: 11, bias: LEAST_UPPER_BOUND,
+      source: 'input.rip', line: 1, column: 5, bias: LEAST_UPPER_BOUND,
     });
     expect({ line: bp.line, column: bp.column }).toEqual({ line: 4, column: 17 });
   });

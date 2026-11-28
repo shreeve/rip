@@ -52,14 +52,12 @@ let doubled = (() => {
   }
   return result;
 })();
-let vals = (() => {
-  const result = [];
-  for (let k in src) {
-    let v = src[k];
-    result.push(v);
-  }
-  return result;
-})();
+const _result = [];
+for (let k in src) {
+  let v = src[k];
+  _result.push(v);
+}
+let vals = _result;
 let hex = 0xff;
 let big = 1_000_000;
 let sci = 2.5e-3;

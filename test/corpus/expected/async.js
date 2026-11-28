@@ -19,21 +19,20 @@ let grabStatus = async function() {
   return r;
 };
 let collect = async function() {
-  let vals = await (async () => {
-    const result = [];
-    for (let i of [1, 2, 3]) {
-      result.push(await Promise.resolve(i));
-    }
-    return result;
-  })();
+  const _result = [];
+  for (let i of [1, 2, 3]) {
+    _result.push(await Promise.resolve(i));
+  }
+  let vals = _result;
   return vals;
 };
 let tryValue = async function() {
-  let v = await (async () => { try {
-    return await fetchOne();
+  let v;
+  try {
+    v = await fetchOne();
   } catch (e) {
-    return 0;
-  } })();
+    v = 0;
+  }
   return v;
 };
 class Fetcher {
