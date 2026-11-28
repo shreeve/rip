@@ -55,7 +55,7 @@ const LITERAL_START = /^["'\d]/;
 
 // ── Records and replay ────────────────────────────────────────────────
 
-export function renderBody(cx, renderNode, ind, frame) {
+export function renderBody(cx, renderStmt, ind, frame) {
   const pad = '  '.repeat(ind + 1);
   const ipad = pad + '  ';
   const prev = cx.rstate;
@@ -64,20 +64,20 @@ export function renderBody(cx, renderNode, ind, frame) {
     creates: [], setups: [], vars: null,
     locals: new Set(), localDecls: new Map(), bindings: new Set(),
     refs: [], loopStack: [], stmts: [],
-    forceNonStatic: false, root: null, originNode: renderNode,
+    forceNonStatic: false, root: null, originNode: renderStmt,
     renameHazardNames: new Set(),
   };
   cx.rstate = {
     elCount: 0, textCount: 0, blockCount: 0, svgDepth: 0,
     fragChildren: new Map(), tags: new Map(), svgEls: new Set(),
     pendingClassArgs: null, pendingClassEl: null, pendingClassKeys: null,
-    pad: ipad, frame, node: renderNode,
+    pad: ipad, frame, node: renderStmt,
     records: [], sink: classRecord, classRecord,
     transitionSlot: null, suppressedPairs: new Set(),
     slotSeen: false, scopeDepth: cx.scopes.length,
   };
   // ── Phase 1: the walk (collection only — no emission) ──
-  const body = renderNode[2];
+  const body = renderStmt[2];
   const stmts = isBlock(body) ? body.slice(2) : [body];
   classRecord.stmts = stmts;
   cx.rframes.push({ reactive: new Set(), bound: classRecord.bindings });
@@ -92,7 +92,7 @@ export function renderBody(cx, renderNode, ind, frame) {
   cx.b.emit(pad);
   cx.face.tsPrivate(cx);
   cx.b.emit('_create() {\n');
-  mark(cx, renderNode, '$self', () => mark(cx, renderNode, 'body', () => {
+  mark(cx, renderStmt, '$self', () => mark(cx, renderStmt, 'body', () => {
     withRecordContext(cx, classRecord, () => {
       if (classRecord.locals.size > 0) {
         cx.b.emit(`${ipad}let ${[...classRecord.locals].join(', ')};\n`);
@@ -109,7 +109,7 @@ export function renderBody(cx, renderNode, ind, frame) {
     withRecordContext(cx, classRecord, () => replaySetups(cx, classRecord, ipad));
     cx.b.emit(`${pad}}\n`);
   }
-  for (const rec of cx.rstate.records) emitFactory(cx, rec, ind, renderNode);
+  for (const rec of cx.rstate.records) emitFactory(cx, rec, ind, renderStmt);
   cx.rstate = prev;
 }
 
@@ -328,7 +328,7 @@ function noteRowClosure(cx, value) {
 // function (a compiled read would be a ReferenceError, or would
 // re-read the name as markup). Names the current scope re-binds
 // are its own and pass.
-function checkCrossScopeLocals(cx, expr, node) {
+function checkCrossScopeLocals(cx, value, node) {
   const R = cx.rstate;
   if (!R) return;
   let loopVars = null;
@@ -336,7 +336,7 @@ function checkCrossScopeLocals(cx, expr, node) {
     if (r.locals.size === 0) continue;
     loopVars ??= loopVarNames(cx);
     const hidden = new Set([...r.locals].filter((n) => !R.sink.locals.has(n) && !loopVars.has(n)));
-    if (hidden.size > 0 && referencesNames(expr, hidden, cx.stores)) {
+    if (hidden.size > 0 && referencesNames(value, hidden, cx.stores)) {
       throw positionedError(cx, node,
         'emitter: this expression reads a render local of an ENCLOSING render scope — each dynamic block (a ' +
         'conditional branch, a loop body) is its own factory function, and render locals never cross that boundary; ' +
@@ -349,22 +349,22 @@ function checkCrossScopeLocals(cx, expr, node) {
 // conditional's condition, a loop's collection, a keyFn) cannot
 // read a render local — locals are `let`s inside _create's function
 // scope.
-function checkSetupLocalRefs(cx, expr, node) {
+function checkSetupLocalRefs(cx, value, node) {
   const rec = cx.rstate.sink;
   if (rec.kind !== 'class' || rec.locals.size === 0) return;
-  if (referencesNames(expr, rec.locals, cx.stores)) {
-    throw positionedError(cx, node ?? expr,
+  if (referencesNames(value, rec.locals, cx.stores)) {
+    throw positionedError(cx, node ?? value,
       'emitter: a render local cannot appear in a LIVE binding or a dynamic block head at the render top level — ' +
       'locals live in _create() and reactive machinery lives in _setup() (a compiled read here would be a ' +
-      'mount-time ReferenceError); bind the value to a member instead', isStruct(expr) ? expr : cx.rstate.node);
+      'mount-time ReferenceError); bind the value to a member instead', isStruct(value) ? value : cx.rstate.node);
   }
 }
 
 // A dynamic block's head (a condition, a collection, a key) emits in the
 // enclosing scope's setup phase, after its own factory exists.
-function checkBlockHead(cx, expr, node) {
-  checkSetupLocalRefs(cx, expr, node);
-  checkCrossScopeLocals(cx, expr, node);
+function checkBlockHead(cx, value, node) {
+  checkSetupLocalRefs(cx, value, node);
+  checkCrossScopeLocals(cx, value, node);
 }
 
 // A render local: `name = expr` declares, compound forms mutate.
@@ -3201,7 +3201,7 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
 // p() re-binds the factory params so create-phase closures track the
 // current row. Refs write in m() after insertion and compare-and-clear
 // in d(detaching) — batched, so parent subscribers see one flush.
-function emitFactory(cx, rec, ind, renderNode) {
+function emitFactory(cx, rec, ind, renderStmt) {
   const pad = '  '.repeat(ind + 1);
   const p2 = pad + '  ';
   const p3 = p2 + '  ';
@@ -3264,7 +3264,7 @@ function emitFactory(cx, rec, ind, renderNode) {
     });
   };
   if (rec.kind === 'loop') cx.face.tsIterThunk(cx, rec, types, pad);
-  mark(cx, renderNode, '$self', () => {
+  mark(cx, renderStmt, '$self', () => {
     withRecordContext(cx, rec, () => {
       cx.b.emit(`${pad}${rec.name}(`);
       emitTypedParams(headerParams, types?.header);
