@@ -227,9 +227,6 @@ export class Emitter {
     // them is the callable's own, whatever the enclosing scopes say.
     this.schemaBodyBound = null;
     this.schemaBodyDeep = null;
-    // Which face this emitter is, owned by the class: false here, true
-    // on TsEmitter (src/emit/face.js), whose constructor sets it.
-    this.ts = false;
     // TS directive comments: statement node → the directives governing
     // it (collectTsDirectives' attachment pre-pass, which runs on both
     // faces), and the file-level `@ts-nocheck` record.

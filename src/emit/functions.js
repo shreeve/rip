@@ -5,7 +5,7 @@
 // members onto Emitter, and the class itself is never constructed.
 
 import { isNode, isNone, isStruct, wordOf, mkNode, mkLeaf } from '../sexpr.js';
-import { atParamName, ifIsSimple, isComprehensionNode, isFunc, isLoopNode, isTypedWrapper, statementOnly } from './tree.js';
+import { atParamName, ifIsSimple, isComprehensionNode, isFunc, isLoopNode, statementOnly } from './tree.js';
 import { Emitter } from './core.js';
 
 export class FunctionMethods {

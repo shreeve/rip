@@ -1,22 +1,17 @@
 // The face seam, JS side. A lowering both faces share reaches TS-only
-// behavior in one of two ways, by one rule:
-//
-//   - A whole step, one the JS face skips or answers with a fixed value
-//     (nothing, null, false, an empty list, the plain emission), is a
-//     HOOK: the shared module calls it unconditionally, the member below
-//     is the JS face's answer, and TsEmitter (src/emit/face.js)
-//     overrides it. Every hook is named `ts…`, and no other emitter
-//     member is.
-//   - TS bytes or records interleaved with shared bytes inside one
-//     emission (a `(` … ` as T)` around a shared value, a span pushed
-//     between two shared emits) stay inline under a `this.ts` test,
-//     where a hook would split one emission across two files. Such a
-//     block may call TsEmitter's own members.
+// behavior through a HOOK: the shared module calls it unconditionally,
+// the member below is the JS face's answer (nothing, null, false, an
+// empty list, the plain emission), and TsEmitter (src/emit/face.js)
+// overrides it. TS bytes interleaved with shared bytes (a `(` … ` as T)`
+// around a shared value, a span pushed between two shared emits) take a
+// hook at each TS point: tsEmit for plain TS-only text, or a hook that
+// wraps the shared emission it is handed (`fn`). Every hook is named
+// `ts…`, and no other emitter member is.
 //
 // TsEmitter overrides these members and no others (src/emit/emitter.js
-// checks at load). The shared modules still carry the inline sites: the
-// JS face includes their code and never runs it. The browser build
-// leaves face.js and everything it imports from src/ts/ out.
+// checks at load). No shared module tests the face, so none carries
+// TS-only code, and the browser build, which leaves face.js and
+// everything it imports from src/ts/ out, ships none.
 //
 // A member carrier: src/emit/emitter.js lends its members to Emitter;
 // its instance holds no state.

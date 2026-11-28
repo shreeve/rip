@@ -12,11 +12,11 @@
 // A member carrier: src/emit/emitter.js installs its instance and static
 // members onto Emitter, and the class itself is never constructed.
 
-import { descriptorSegments, behaviorObjectText, paramsOf, relationOf, schemaCodeSites, SCHEMA_TREES } from '../schema.js';
+import { paramsOf, relationOf, schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName, IDENT_START, IDENT_PART } from '../ident.js';
 import { islandSpan } from './names.js';
-import { isList, isNode, isNone, isStruct, mkNode } from '../sexpr.js';
-import { isComprehensionNode, isFunc, isLoopNode, isSourceLoop } from './tree.js';
+import { isNode, isNone, mkNode } from '../sexpr.js';
+import { isComprehensionNode, isLoopNode } from './tree.js';
 import { Emitter } from './core.js';
 
 // A schema body reaches the face only as descriptor string literals,

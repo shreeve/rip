@@ -6,8 +6,8 @@
 // members onto Emitter, and the class itself is never constructed.
 
 import { isIdentifierName } from '../ident.js';
-import { isCall, isList, isNode, isNone, isStruct, mkNode, wordOf } from '../sexpr.js';
-import { isChildren, thisField, isValuePair, childStart, clsxTagExpr, optionalGuard, templateClasses } from './tree.js';
+import { isList, isNode, isNone, isStruct, mkNode, wordOf } from '../sexpr.js';
+import { isChildren, thisField, isValuePair, childStart, optionalGuard } from './tree.js';
 import { RENDER_BINDING_HEADS } from './helpers.js';
 import { Emitter } from './core.js';
 import { referencesNames } from './walks.js';

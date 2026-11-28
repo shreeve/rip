@@ -4,7 +4,7 @@
 // both emissions answer from one predicate.
 
 import { isCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { BINOPS, ASSIGNS, COMPARISONS, SPINE_HEADS, isHtmlTag } from './helpers.js';
+import { BINOPS, ASSIGNS, COMPARISONS, isHtmlTag } from './helpers.js';
 
 const UNARY_HEADS = new Set(['-', '+', '!', '~', 'typeof', 'delete']);
 const RELATION_HEADS = new Set(['in', 'of', 'instanceof', '!in', '!of', '!instanceof']);

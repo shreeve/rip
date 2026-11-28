@@ -9,11 +9,10 @@
 // side-band roles) or the lexer's opaque TYPE_DECL/typed-var values —
 // never re-derived, never invented.
 //
-// The shared lowerings reach this file through the face seam: the hooks
-// (src/emit/hooks.js, whose members TsEmitter overrides), and the
-// TsEmitter members an inline `this.ts` block calls. The browser build,
-// which emits JS alone, replaces this module with one whose TsEmitter
-// is null.
+// The shared lowerings reach this file through the face seam alone: the
+// hooks (src/emit/hooks.js), whose members TsEmitter overrides. The
+// browser build, which emits JS alone, replaces this module with one
+// whose TsEmitter is null.
 
 import { behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
@@ -230,7 +229,6 @@ export class TsEmitter extends Emitter {
   constructor(stores, builder, options = {}) {
     super(stores, builder, options);
     const { pins = null, strict = false, appStashSpec = null, routesUnion = null, routeParams = null } = options;
-    this.ts = true;
     // The lexer's channels an identifier search over the SOURCE consults
     // (tsCollectSourceChannels): string, regex, and comment spans no hit
     // may land in, and the statement ends a search starts after.

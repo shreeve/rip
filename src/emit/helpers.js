@@ -2,8 +2,7 @@
 // module-edge text helpers the declaration pipeline also reads. The tree
 // readers are src/emit/tree.js.
 
-import { identifierRunAt, isCustomElementName } from '../ident.js';
-import { TEMPLATE_TAGS } from '../dom.js';
+import { identifierRunAt } from '../ident.js';
 
 // Component member vocabulary. The hooks (src/emit/names.js) are the
 // type story's too. The runtime fields are the instance slots

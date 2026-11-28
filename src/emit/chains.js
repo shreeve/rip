@@ -14,7 +14,7 @@
 
 import { isIdentifierName } from '../ident.js';
 import { isCall, isSuperCall, isDynamicImport, isDammit, isMaybeDammit, isPlainCall, isOptCall, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { guardOperand, isRubyNew, isRange, optionalGuard, thisField } from './tree.js';
+import { guardOperand, isRubyNew, isRange, optionalGuard } from './tree.js';
 import { Emitter } from './core.js';
 
 export class ChainMethods {
