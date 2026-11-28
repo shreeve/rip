@@ -1,23 +1,19 @@
 function sum(list) {
   let total = 0;
-  let parts = (() => {
-    const result = [];
-    for (let n of list) {
-      result.push(n);
-    }
-    return result;
-  })();
+  const _result = [];
+  for (let n of list) {
+    _result.push(n);
+  }
+  let parts = _result;
   total = parts.length;
   return total;
 }
 let s = sum([1, 2, 3]);
-let v = (() => {
-  const result = [];
-  for (let n = 1; n <= 3; n++) {
-    result.push((n * 2));
-  }
-  return result;
-})();
+const _result = [];
+for (let n = 1; n <= 3; n++) {
+  _result.push((n * 2));
+}
+let v = _result;
 let w = v[0];
 let label = "";
 switch (s) {

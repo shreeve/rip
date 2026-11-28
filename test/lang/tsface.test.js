@@ -430,7 +430,7 @@ describe('indexed loops: the iterable wraps on the face, the record carries the 
     expect(faced.code).toContain('for (let _i = 0; _i < __ripIndexed(rec).length; _i += 2) {\nlet x = __ripIndexed(rec)[_i];');
     expect(faced.code).toContain('for (let _i = __ripIndexed(rec).length - 1; _i >= 0; _i--) {\nlet x = __ripIndexed(rec)[_i];');
     expect(faced.code).toContain('for (let _step = n, i = _step > 0 ? 0 : __ripIndexed(rec).length - 1; _step > 0 ? i < __ripIndexed(rec).length : _step < 0 && i >= 0; i += _step) {\nlet x = __ripIndexed(rec)[i];');
-    expect(faced.code).toContain('for (let v = 0; v < __ripIndexed(rec).length; v++) {\n    let k = __ripIndexed(rec)[v];\n    if ((v > 1)) {');
+    expect(faced.code).toContain('for (let v = 0; v < __ripIndexed(rec).length; v++) {\n  let k = __ripIndexed(rec)[v];\n  if ((v > 1)) {');
     expect(faced.code).toContain('for (let _ref = __ripIndexed(rec.keys()), i = 0; i < _ref.length; i++) {\n  let y = _ref[i];');
     expect(faced.code.match(/__ripIndexed\(/g)).toHaveLength(12);
     // One record per read, the loop's head on each, the report on the
@@ -1561,10 +1561,16 @@ describe('TS directive comments', () => {
   });
 
   test('multi-line lowered values PLACE — the directive governs the statement head line, never silently dropped', () => {
-    // Comprehension value: the directive rides above the IIFE head.
+    // Comprehension value: the directive rides above the IIFE head, and
+    // above a collection built in place (the broker governs the
+    // statement's Rip line either way).
+    pin(
+ 'items = [1, 2]\n# @ts-expect-error\ndoubled = (x * 2 for x in items).slice()\ndoubled = []\n',
+ 'let items = [1, 2];\n// @ts-expect-error\nlet doubled = (() => {\n  const result = [];\n  for (let x of items) {\n    result.push((x * 2));\n  }\n  return result;\n})().slice();\ndoubled = [];',
+    );
     pin(
  'items = [1, 2]\n# @ts-expect-error\ndoubled = (x * 2 for x in items)\ndoubled = []\n',
- 'let items = [1, 2];\n// @ts-expect-error\nlet doubled = (() => {\n  const result = [];\n  for (let x of items) {\n    result.push((x * 2));\n  }\n  return result;\n})();\ndoubled = [];',
+ 'let items = [1, 2];\n// @ts-expect-error\nconst _result = [];\nfor (let x of items) {\n  _result.push((x * 2));\n}\nlet doubled = _result;\ndoubled = [];',
     );
     // Switch-as-value: placed the same way, under @ts-ignore too.
     const sw = ts('k = 1\n# @ts-ignore\nv = switch k\n  when 1 then "a"\n  else "b"\nv = "c"\n');
@@ -2523,7 +2529,7 @@ describe('types-gaps wave: type declarations in lowered value bodies reach the f
 
   test('comprehension/accumulator loop body renders the alias inside the loop', () => {
     const faced = stripIsTwin('r = for i in [1, 2]\n  type T = number\n  i as T\n');
-    expect(faced.code).toContain('for (let i of [1, 2]) {\n    type T = number;');
+    expect(faced.code).toContain('for (let i of [1, 2]) {\n  type T = number;');
   });
 
   test('catch-pattern handler renders the alias after the destructure line', () => {

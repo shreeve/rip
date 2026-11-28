@@ -449,15 +449,15 @@ describe('cli: stack frames carry true .rip positions, not generated ones', () =
   // a throw inside one crosses synthetic scaffolding lines — the
   // frames must still land on exact .rip positions.
   test('throw inside an accumulator-IIFE comprehension: function frame and IIFE-interior call frame', () => {
-    // Generated (Tier 1 declare-in-place): boom's throw on line 2, the
-    // accumulator body's call at 7:17 (`result.push(boom(n))`). Source:
-    // `Error` at 2:9, the `boom(n)` call at 4:8.
-    write('shiftcomp.rip', 'boom = (x) ->\n  throw Error.new "bad #{x}"\n\nout = (boom(n) for n in [1, 2])\n');
+    // Generated (an argument keeps the value form): boom's throw on line
+    // 2, the accumulator body's call at 7:17 (`result.push(boom(n))`).
+    // Source: `Error` at 2:9, the `boom(n)` call at 4:14.
+    write('shiftcomp.rip', 'boom = (x) ->\n  throw Error.new "bad #{x}"\n\nconsole.log (boom(n) for n in [1, 2])\n');
     const r = rip(['shiftcomp.rip']);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('bad 1');
     expect(r.stderr).toMatch(/at boom \(.*shiftcomp\.rip:2:9\)/);
-    expect(r.stderr).toMatch(/at <anonymous> \(.*shiftcomp\.rip:4:8\)/);
+    expect(r.stderr).toMatch(/at <anonymous> \(.*shiftcomp\.rip:4:14\)/);
     // The push line's GENERATED position (7:17) must not leak — any
     // frame on generated line 7 carries segments and must remap.
     expect(r.stderr).not.toMatch(/shiftcomp\.rip:7/);
@@ -466,26 +466,58 @@ describe('cli: stack frames carry true .rip positions, not generated ones', () =
     expect(r.stderr).toMatch(/at .*shiftcomp\.rip:9:10/);
   });
 
+  test('throw inside an in-place comprehension remaps its call frame', () => {
+    // Generated: the collecting loop's call at 6:17
+    // (`_result.push(boom(n))`). Source: the `boom(n)` call at 4:8.
+    write('shiftcompin.rip', 'boom = (x) ->\n  throw Error.new "bad #{x}"\n\nout = (boom(n) for n in [1, 2])\n');
+    const r = rip(['shiftcompin.rip']);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/at boom \(.*shiftcompin\.rip:2:9\)/);
+    expect(r.stderr).toMatch(/at .*shiftcompin\.rip:4:8/);
+    expect(r.stderr).not.toMatch(/shiftcompin\.rip:6/);
+  });
+
   test('throw inside a value-lowered try IIFE remaps', () => {
-    // Generated: the catch's throw at 7:13 (the try IIFE opens on the
-    // assignment line). Source: its `Error` at 5:9.
-    write('shifttryv.rip', 'pad = 1\nv = try\n  throw Error.new "inside try"\ncatch e\n  throw Error.new "from catch: #{e.message}"\nconsole.log v\n');
+    // Generated: the catch's throw at 5:9 (an argument keeps the value
+    // form; the face indents by two). Source: its `Error` at 5:11.
+    write('shifttryv.rip', 'pad = 1\nconsole.log try\n    throw Error.new "inside try"\ncatch e\n    throw Error.new "from catch: #{e.message}"\n');
     const r = rip(['shifttryv.rip']);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('from catch: inside try');
-    expect(r.stderr).toMatch(/at <anonymous> \(.*shifttryv\.rip:5:9\)/);
-    expect(r.stderr).not.toMatch(/shifttryv\.rip:7:13/);
+    expect(r.stderr).toMatch(/at <anonymous> \(.*shifttryv\.rip:5:11\)/);
+    expect(r.stderr).not.toMatch(/shifttryv\.rip:5:9/);
+  });
+
+  test('throw inside an in-place try remaps', () => {
+    // Generated: the catch's throw at 6:9, below the written target's
+    // declaration. Source: its `Error` at 5:9.
+    write('shifttryin.rip', 'pad = 1\nv = try\n  throw Error.new "inside try"\ncatch e\n  throw Error.new "from catch: #{e.message}"\nconsole.log v\n');
+    const r = rip(['shifttryin.rip']);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('from catch: inside try');
+    expect(r.stderr).toMatch(/at .*shifttryin\.rip:5:9/);
+    expect(r.stderr).not.toMatch(/shifttryin\.rip:6:9/);
   });
 
   test('throw inside a value-lowered switch IIFE remaps', () => {
-    // Generated: the case's throw at 6:15. Source: its `Error` at
+    // Generated: the case's throw at 4:11. Source: its `Error` at
     // 3:21 (the one-line `when … then throw` spelling).
-    write('shiftswitchv.rip', 'k = 1\nv = switch k\n  when 1 then throw Error.new "one"\n  else 2\nconsole.log v\n');
+    write('shiftswitchv.rip', 'k = 1\nconsole.log switch k\n  when 1 then throw Error.new "one"\n  else 2\n');
     const r = rip(['shiftswitchv.rip']);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('one');
     expect(r.stderr).toMatch(/at <anonymous> \(.*shiftswitchv\.rip:3:21\)/);
-    expect(r.stderr).not.toMatch(/shiftswitchv\.rip:6:15/);
+    expect(r.stderr).not.toMatch(/shiftswitchv\.rip:4:11/);
+  });
+
+  test('throw inside an in-place switch remaps', () => {
+    // Generated: the case's throw at 5:11. Source: its `Error` at 3:21.
+    write('shiftswitchin.rip', 'k = 1\nv = switch k\n  when 1 then throw Error.new "one"\n  else 2\nconsole.log v\n');
+    const r = rip(['shiftswitchin.rip']);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('one');
+    expect(r.stderr).toMatch(/at .*shiftswitchin\.rip:3:21/);
+    expect(r.stderr).not.toMatch(/shiftswitchin\.rip:5:11/);
   });
 
   test('a path containing spaces remaps end-to-end', () => {

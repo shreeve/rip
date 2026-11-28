@@ -36,13 +36,11 @@ let total = 0;
 for (let it of items.value) {
   total += it;
 }
-let doubled = (() => {
-  const result = [];
-  for (let x of items.value) {
-    result.push((x * 2));
-  }
-  return result;
-})();
+const _result = [];
+for (let x of items.value) {
+  _result.push((x * 2));
+}
+let doubled = _result;
 function bump() {
   return (count.value += 1);
 }
