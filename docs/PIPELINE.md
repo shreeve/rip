@@ -127,19 +127,18 @@ two faces, and `emit()` constructs the face's class:
   them reproduces the JavaScript face byte for byte, so the checked
   program is exactly the program that runs. Its class, `TsEmitter`
   ([src/emit/face.js](../src/emit/face.js)), extends `Emitter`, and the
-  class alone decides the face: `Emitter` sets `ts` false, `TsEmitter`
-  sets it true.
+  class alone decides the face.
 
-A lowering both faces share reaches TS-only behavior by one rule. A
-whole step that the JS face skips or answers with a fixed value is a
-face hook ([src/emit/hooks.js](../src/emit/hooks.js)): the shared module
-calls it unconditionally, the hook's own body is the JS face's answer,
-and `TsEmitter` overrides it. Every hook is named `ts…`, no other emitter
-member is, and `TsEmitter` overrides nothing else (checked at load). TS
-bytes or records interleaved with shared bytes inside one emission stay
-inline under a `this.ts` test, and such a block may call `TsEmitter`'s
-own members. The shared modules therefore still carry those inline
-sites, which the JS face includes and never runs.
+A lowering both faces share reaches TS-only behavior through a face hook
+([src/emit/hooks.js](../src/emit/hooks.js)): the shared module calls it
+unconditionally, the hook's own body is the JS face's answer, and
+`TsEmitter` overrides it. TS bytes interleaved with shared bytes take a
+hook named for what they mean there, which a shared emission it
+surrounds is handed to. Every hook is named `ts…`, no other emitter
+member is, and `TsEmitter` overrides nothing else (checked at load). No
+shared module tests the face, reaches a face-only member, or spells type
+text: a tsface test scans for the second, and the bundle test pins the
+third, so the browser bundle carries no TS-only code.
 
 `emit()` and `compile()` take the face's class from `faceEmitter(face)`,
 which `compile()` calls before it parses. The browser bundle, which

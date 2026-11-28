@@ -101,7 +101,7 @@ const isAssignKind = (kind) => kind !== undefined && /ASSIGN$|^=$/.test(kind);
 const endsPhysicalLine = (t) => t.kind === 'INDENT' || t.kind === 'OUTDENT' || t.kind === 'RENDER' ||
   (t.kind === 'TERMINATOR' && t.value !== ';');
 
-const isHtmlTag = (name) => { const tag = String(name).split('#')[0]; return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag); };
+export const isHtmlTag = (name) => { const tag = String(name).split('#')[0]; return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag); };
 export const isComponentName = (name) => typeof name === 'string' && COMPONENT_RE.test(name);
 const isTemplateTag = (name) => isHtmlTag(name) || isComponentName(name);
 

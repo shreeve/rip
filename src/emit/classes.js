@@ -301,8 +301,7 @@ export class ClassMethods {
         this.tsPrivate(stmt);
         if (isStaticKey(stmt[2])) this.b.emit('static ');
         this.mark(stmt, 'target', () => this.withDeclaredName(() => this.emitLeaf(memberLeaf(stmt[2]))));
-        this.tsOptionalMarker(stmt);
-        if (this.ts) this.emitAnnotation(stmt, 'annotation', this.typedText(stmt));
+        this.tsTyped(stmt);
       }));
       this.b.emit(';\n');
       return;
@@ -319,8 +318,7 @@ export class ClassMethods {
         if (isStaticKey(stmt[2])) this.b.emit('static ');
         this.mark(stmt, 'target', () => this.withDeclaredName(() => this.emitLeaf(memberLeaf(stmt[2]))));
         this.tsOptionalMarker(stmt);
-        const annotation = this.ts ? this.annotationText(stmt) : null;
-        if (annotation !== null) this.emitAnnotation(stmt, 'annotation', annotation);
+        this.tsAnnotation(stmt);
         this.b.emit(' ');
         this.mark(stmt, 'operator', () => this.b.emit('='));
         this.b.emit(' ');
@@ -345,14 +343,6 @@ export class ClassMethods {
       throw this.positionedError(stmt, `emitter: a readonly declaration ('${wordOf(stmt[2]) ?? '…'} =! …') cannot be a class member — declare it at module or function scope`);
     }
     throw this.positionedError(stmt, "emitter: unsupported class member — fields take `name = value`, `name: T = value`, `name: T`, or their `@`-static forms; methods take `name: -> …`", body);
-  }
-
-  // A field's `?` is the side-band optionalMarker role: TS-only, so the
-  // JS face emits the bare name.
-  tsOptionalMarker(stmt) {
-    if (this.ts && this.roleRow(stmt, 'optionalMarker') !== null) {
-      this.b.tsOnly(() => this.mark(stmt, 'optionalMarker', () => this.b.emit('?')));
-    }
   }
 
   // One method row of a class body: `stmt` is the object holding the
