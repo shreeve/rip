@@ -247,7 +247,7 @@ fail "return inside a value-position if rejects", '''
   f = (ok) ->
     x = if ok then return 1 else 2
     x
-''', "cannot cross the IIFE boundary"
+''', "a construct used as a value"
 
 fail "return in the first when of a value-position switch rejects", '''
   f = (a) ->
@@ -255,7 +255,7 @@ fail "return in the first when of a value-position switch rejects", '''
       when 1 then return 2
       else 3
     x + 100
-''', "cannot cross the IIFE boundary"
+''', "a construct used as a value"
 
 # `break` in a `when` exits the switch, in value position as in
 # statement position, so it keeps its target inside the lowering.
@@ -277,7 +277,7 @@ fail "continue in the first when of a value-position switch rejects", '''
         when 1 then continue
         else 3
       x
-''', "cannot cross the IIFE boundary"
+''', "a construct used as a value"
 
 test "return in a function-TAIL switch tunnels through the lowering", '''
   fn = (x) ->
@@ -362,7 +362,7 @@ test 'throw in || expression', '''
 fail 'value-position throw cannot capture yield', '''
   f = ->
     x = true or throw (yield 1)
-  ''', 'cannot cross the IIFE boundary'
+  ''', 'a construct used as a value'
 
 test 'value-position throw preserves await', '''
   f = ->

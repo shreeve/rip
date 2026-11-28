@@ -275,9 +275,9 @@ code "tail switch returns from its arms", '''
   };
 '''
 test "tail switch arm in a generator yields", "g = ->\n  switch 1\n    when 1 then yield 2\n[...g()]", [2]
-fail "a return inside a value if within a tail switch arm rejects", "f = (x) ->\n  switch x\n    when 1\n      y = (if x > 0 then return 'early' else 3)\n      y\n    else 'other'", "cannot cross the IIFE boundary"
-fail "a return inside a tail switch's subject rejects", "g = (x) ->\n  switch (if x > 5 then return 'big' else x)\n    when 1 then 'one'\n    else 'other'", "cannot cross the IIFE boundary"
-fail "a return inside a value if within a tail try rejects", "f = (x) ->\n  try\n    y = (if x > 0 then return 'early' else 3)\n    y\n  catch e\n    'caught'", "cannot cross the IIFE boundary"
+fail "a return inside a value if within a tail switch arm rejects", "f = (x) ->\n  switch x\n    when 1\n      y = (if x > 0 then return 'early' else 3)\n      y\n    else 'other'", "a construct used as a value"
+fail "a return inside a tail switch's subject rejects", "g = (x) ->\n  switch (if x > 5 then return 'big' else x)\n    when 1 then 'one'\n    else 'other'", "a construct used as a value"
+fail "a return inside a value if within a tail try rejects", "f = (x) ->\n  try\n    y = (if x > 0 then return 'early' else 3)\n    y\n  catch e\n    'caught'", "a construct used as a value"
 fail "continue in a statement switch arm rejects", "f = (x) ->\n  switch x\n    when 1 then continue\n    else console.log 'two'\n  'done'", "'continue' outside a loop"
 fail "continue in a closure inside a loop rejects", "for x in [1, 2]\n  f = -> continue\n  f()", "'continue' outside a loop"
 fail "break in a closure inside a loop rejects", "for x in [1, 2]\n  f = -> break\n  f()", "'break' outside a loop or switch"
@@ -410,7 +410,7 @@ test "bare or return with no value returns undefined", "f = (x) ->\n  x or retur
 
 fail "a return guard rejects in value position", "f = (x) ->\n  g(x or return 1)", "a return guard is a statement"
 fail "a return guard rejects at the top level", "x or return 1", "'return' outside a function"
-fail "a return guard rejects inside a comprehension", "f = (xs) ->\n  ys = for x in xs\n    x or return 'bad'\n  ys", "cannot cross the IIFE boundary"
+fail "a return guard rejects inside a comprehension", "f = (xs) ->\n  ys = for x in xs\n    x or return 'bad'\n  ys", "a construct used as a value"
 
 code "and throw assignment rewrites as an if-guard", "  error = validate() and throw error", '''
   let error;
@@ -2281,10 +2281,10 @@ test 'a guarded in-place write takes its collection', "x = 0\nx = (v for v in [1
 test 'a guarded return returns its collection', "f = (a) ->\n  return (v * 2 for v in a) if a\n  0\nf [1, 2]", [2, 4]
 test 'two returned collections in one block each declare their own', "f = (a) ->\n  return (v for v in a)\n  return (v * 2 for v in a)\nf [1]", [1]
 test 'an awaiting arm writes after its await', "f = (c) ->\n  x = if c\n    y = await Promise.resolve(1)\n    y + 1\n  else 0\n  x\nawait f(true)", 2
-fail 'a return inside a written value if rejects', "f = (c) ->\n  x = if c\n    log 1\n    return 1\n  else 2\n  x", "'return' inside an expression-lowered construct"
-fail 'a return inside a returned value if rejects', "f = (c) ->\n  return if c\n    log 1\n    return 1\n  else 2", "'return' inside an expression-lowered construct"
-fail 'a break inside a written value if rejects', "for v in [1]\n  x = if v\n    log 1\n    break\n  else 2", "'break' inside an expression-lowered construct"
-fail 'a yield inside a written value if rejects', "f = ->\n  x = if c\n    log 1\n    yield 1\n  else 2\n  x", 'yield inside an expression-lowered construct'
+fail 'a return inside a written value if rejects', "f = (c) ->\n  x = if c\n    log 1\n    return 1\n  else 2\n  x", "'return' cannot leave a construct used as a value"
+fail 'a return inside a returned value if rejects', "f = (c) ->\n  return if c\n    log 1\n    return 1\n  else 2", "'return' cannot leave a construct used as a value"
+fail 'a break inside a written value if rejects', "for v in [1]\n  x = if v\n    log 1\n    break\n  else 2", "'break' cannot leave a construct used as a value"
+fail 'a yield inside a written value if rejects', "f = ->\n  x = if c\n    log 1\n    yield 1\n  else 2\n  x", 'yield cannot suspend a construct used as a value'
 code 'a type query outside the block keeps the hoist (TS face)', 'f = (c) ->\n  if c\n    v = 1\n    log v\n  t: typeof v = 2\n  t', '''
   let f = function(c?) {
     let v;

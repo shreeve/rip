@@ -123,11 +123,12 @@ export class ValueMethods {
     }
   }
 
-  // A yield cannot cross a lowering IIFE's boundary: the arrow is not
-  // a generator, so the emitted JS would be invalid.
+  // A construct used as a value is an expression: control never leaves
+  // it, whether its position lays it out in place or lowers it to a
+  // function, so a construct means the same everywhere.
   rejectYieldInIIFE(node) {
     if (this.containsYield(node)) {
-      throw this.positionedError(node, 'emitter: yield inside an expression-lowered construct cannot cross the IIFE boundary; restructure as statements');
+      throw this.positionedError(node, 'emitter: yield cannot suspend a construct used as a value — restructure it as statements');
     }
     this.rejectCapturedCtrl(node);
   }
@@ -187,8 +188,7 @@ export class ValueMethods {
     const hit = this.containsCtrl(node) ? Emitter.findCapturedCtrl(node) : null;
     if (hit !== null && !(tailOk && hit.kind === 'return')) {
       throw this.positionedError(hit.node ?? node,
-        `emitter: '${hit.kind}' inside an expression-lowered construct cannot cross the IIFE boundary — ` +
-        'restructure with statement position (or assign from the branches)', node);
+        `emitter: '${hit.kind}' cannot leave a construct used as a value — restructure it as statements`, node);
     }
   }
 
