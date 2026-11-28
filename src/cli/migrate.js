@@ -2006,12 +2006,13 @@ export function engineComplaint(e) {
 }
 
 // The end offset of the comment, quoted run or dollar-quoted body that
-// starts at `i` with character `ch` (which tells its kind), or -1 for any
-// other character. The one lexer
-// both readers share — the DuckDB/PostgreSQL rules: `--` to end of line
-// (the newline stays outside), `/* … */` nested, `''` and `""` escaping,
-// `$$…$$` and `$tag$…$tag$` closed only by their own tag. An unterminated
-// run ends at the end of the text.
+// starts at `i` with character `ch`, or -1 when `i` starts none. The one
+// lexer both readers share, with the DuckDB/PostgreSQL rules: `--` to end
+// of line (the newline stays outside), `/* … */` nested, `''` and `""`
+// escaping, `$$…$$` and `$tag$…$tag$` closed only by their own tag. An
+// unterminated run ends at the end of the text. `sqlRun` is the cheap
+// first-character filter that lets the JIT inline it into the per-character
+// loops; `scanRun` does the lexing.
 const DOLLAR_TAG = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/y;
 
 function sqlRun(src, i, ch) {

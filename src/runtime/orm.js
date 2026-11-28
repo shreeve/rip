@@ -215,6 +215,11 @@ const HOOK_NAMES = new Set([
 // shape — is a silently wrong schema, never a no-op: both reject
 // loudly (#103).
 
+// A model's writable columns per normalization, held beside it: the
+// normalization is an own property of the model, and this table must not
+// widen what a model prints or serializes.
+const WRITES = new WeakMap();
+
 // ── per-instance persistence state ────────────────────────────────────
 
 // Snapshot the current values of every persisted column — the primary
@@ -225,7 +230,7 @@ const HOOK_NAMES = new Set([
 function snapshot(norm, inst) {
   const snap = Object.create(null);
   snap[norm.primaryKey] = snapshotValue(inst[norm.primaryKey]);
-  for (const { name } of norm.writes) snap[name] = snapshotValue(inst[name]);
+  for (const { name } of WRITES.get(norm)) snap[name] = snapshotValue(inst[name]);
   return snap;
 }
 
@@ -875,7 +880,7 @@ function finishModelNorm(def, norm) {
   for (const [, rel] of relations) {
     if (rel.kind === 'belongsTo') writes.push({ name: fieldFor(norm, rel.foreignKey), column: rel.foreignKey, field: null });
   }
-  norm.writes = writes;
+  WRITES.set(norm, writes);
   norm.callerWritableColumns = new Set(writes.map((w) => w.column));
   const conflictTargets = [[norm.primaryKeyColumn]];
   for (const [fname, f] of norm.fields) {
@@ -2266,7 +2271,7 @@ async function save(def, inst) {
     assertPkPosture(def, norm, inst, 'save()');
     const cols = [], placeholders = [], values = [];
     const writtenColumns = [];
-    for (const { name, column, field } of norm.writes) {
+    for (const { name, column, field } of WRITES.get(norm)) {
       const v = inst[name];
       if (v == null) continue;
       cols.push(quoteIdent(column, norm.callerWritableColumns, 'insert column'));
@@ -2332,7 +2337,7 @@ async function save(def, inst) {
     const changes = inst.savedChanges;
     const dirtyVersions = new Map();
     let nextSnap = null;
-    for (const { name, column, field } of norm.writes) {
+    for (const { name, column, field } of WRITES.get(norm)) {
       const cur = inst[name];
       const isDirty = dirty && dirty.has(name);
       const changed = !snap || !Object.prototype.hasOwnProperty.call(snap, name) || !snapshotEqual(snap[name], cur);
@@ -2736,7 +2741,7 @@ function canonicalInput(def, data, api) {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return data;
   const norm = def._normalize();
   const writable = new Map();
-  for (const { name, column } of norm.writes) {
+  for (const { name, column } of WRITES.get(norm)) {
     writable.set(name, name);
     writable.set(column, name);
   }
@@ -2987,7 +2992,7 @@ SchemaDef.prototype.upsert = async function (data, opts) {
 
   const cols = [], placeholders = [], values = [];
   const plannedValues = new Map();
-  for (const { name, column, field } of norm.writes) {
+  for (const { name, column, field } of WRITES.get(norm)) {
     const v = inst[name];
     if (v == null) continue;
     cols.push(column);
@@ -3144,7 +3149,7 @@ SchemaDef.prototype.insertMany = async function (rows) {
   // insert as NULL / column default).
   const colSet = new Set();
   for (const row of canonicalRows) {
-    for (const { name } of norm.writes) if (row[name] != null) colSet.add(name);
+    for (const { name } of WRITES.get(norm)) if (row[name] != null) colSet.add(name);
   }
   const colNames = [...colSet];
   if (!colNames.length) throw new Error('schema: insertMany() requires at least one column');
@@ -3324,11 +3329,7 @@ SchemaDef.prototype._getClass = function () {
   // declared. Returns the normalized field name, or null.
   const writableField = (nm, key) => {
     const n = fieldFor(nm, key);
-    if (nm.fields.has(n)) return n;
-    for (const [, rel] of nm.relations) {
-      if (rel.kind === 'belongsTo' && fieldFor(nm, rel.foreignKey) === n) return n;
-    }
-    return null;
+    return WRITES.get(nm).some((w) => w.name === n) ? n : null;
   };
   // set(attrs) — assign-and-save in one call (Ruby's update). Every
   // key must name a declared field or belongsTo FK (either spelling);
