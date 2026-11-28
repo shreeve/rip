@@ -20273,8 +20273,7 @@ function renderElement(cx, node, { tag, id, args = [], classes = [], classExprs 
   if (road.plainWrite !== null && parts.length === 1) {
     renderLine(cx, node, road.plainWrite);
   } else if (parts.length > 0) {
-    const recv = road.typedReceiver ? cx.face.tsElReceiver(cx, el).emit : () => cx.b.emit(el);
-    emitClassEffect(cx, node, recv, isSvg, parts, R.pendingClassKeys ?? []);
+    emitClassEffect(cx, node, cx.face.tsElReceiver(cx, el).emit, isSvg, parts, R.pendingClassKeys ?? []);
   }
   closeClassMerge(cx, outer);
   return el;
@@ -20283,8 +20282,7 @@ function selectorClassRoad(cx, el, isSvg, classes) {
   const list = classes.join(" ");
   return {
     parts: [`'${list}'`],
-    plainWrite: () => cx.b.emit(isSvg ? `${el}.setAttribute('class', '${list}')` : `${el}.className = '${list}'`),
-    typedReceiver: true
+    plainWrite: () => cx.b.emit(isSvg ? `${el}.setAttribute('class', '${list}')` : `${el}.className = '${list}'`)
   };
 }
 function dynamicClassRoad(cx, node, classes, classExprs) {
@@ -20292,8 +20290,7 @@ function dynamicClassRoad(cx, node, classes, classExprs) {
     checkCrossScopeLocals(cx, e, node);
   return {
     parts: [...classes.map((c) => `'${c}'`), ...classExprs.map((e) => () => renderExpr(cx, e))],
-    plainWrite: null,
-    typedReceiver: false
+    plainWrite: null
   };
 }
 function emitClassEffect(cx, node, recv, isSvg, parts, keys) {
@@ -20303,7 +20300,7 @@ function emitClassEffect(cx, node, recv, isSvg, parts, keys) {
     const gen = cx.b.offset + 1;
     cx.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
     for (const k of keys)
-      cx.face.tsNoteIntrinsic(cx, k, isSvg ? "attr" : "classkey", gen, isSvg ? "class" : null);
+      cx.face.tsNoteIntrinsic(cx, k.span, isSvg ? "attr" : "classkey", gen, isSvg ? "class" : k.key);
     parts.forEach((p, i) => {
       if (i > 0)
         cx.b.emit(", ");
@@ -34458,7 +34455,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "8c5b930d918bbc99";
+var compilerBuild = () => "73b94dd31928d4b0";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

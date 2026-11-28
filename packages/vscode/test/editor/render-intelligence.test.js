@@ -256,6 +256,27 @@ describe.skipIf(!tsgoAvailable)('intrinsic-element intelligence', () => {
     });
   });
 
+  test('hover: a `class:` merged into a selector or dynamic-class element answers as the unmerged key does', async () => {
+    // The merged pair dissolves into one `__clsx` argument, so the key
+    // answers from its intrinsics record: the typed `className` the merge
+    // writes, under the key's own name, on both class roads.
+    await inWorkspace({ 'package.json': STRICT_PKG }, async (api) => {
+      const src = [
+        'C = component',                 // 0
+        "  x := 'on'",                    // 1
+        '  render',                      // 2
+        '    div.base class: x',         // 3
+        '    div.("base") class: x',     // 4
+        '',
+      ].join('\n');
+      await api.open('merged.rip', src);
+      expect((await api.hover('merged.rip', 3, 14))?.contents?.value)
+        .toContain('(attribute) class: ClassValue | ClassValue[]');
+      expect((await api.hover('merged.rip', 4, 18))?.contents?.value)
+        .toContain('(attribute) class: ClassValue | ClassValue[]');
+    });
+  });
+
   test('hover: a `<=>` target answers the channel, on both receivers', async () => {
     // The target word is a channel word the census spends, so it answers from
     // the compiler's record. One form for both receivers: an intrinsic bind

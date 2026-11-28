@@ -2041,11 +2041,12 @@ export class TsFace extends JsFace {
 
   // The merge dissolves this pair into one `__clsx` argument, so the key
   // emits nothing of its own to claim a span from. The pair's extent
-  // starts at the key, which is the span the reader points at.
+  // starts at the key, which is the span the reader points at; the key
+  // as written rides along, since the record names it.
   tsNoteMergedClassKey(cx, pair, key) {
     const pid = rowIdOf(cx, pair);
     const extent = pid !== null ? cx.stores.selfSpan(pid) : null;
-    if (extent !== null) (cx.rstate.pendingClassKeys ??= []).push([extent[0], extent[0] + key.length]);
+    if (extent !== null) (cx.rstate.pendingClassKeys ??= []).push({ span: [extent[0], extent[0] + key.length], key });
   }
 
   tsNoteIntrinsic(cx, span, kind, gen, name = null) {
