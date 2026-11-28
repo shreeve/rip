@@ -186,10 +186,6 @@ export class FunctionMethods {
     const { entries: hoist, names } = this.scopedHoist(body, params);
     for (const n of this.pushReactiveFrame(stmts, names, node)) names.add(n);
     this.scopes.push(names);
-    // An implicit `it` the body never assigns answers no other function's
-    // bare `it`; one the body assigns (a plain write or a pattern target)
-    // is the function's own declared binding. Any declaring form of `it`
-    // beside the implicit parameter is a redeclaration and rejects.
     const isAsync = this.containsAwait(block);
     const isGen = this.containsYield(block);
     // Fat arrows cannot be generators: JS has no generator-arrow

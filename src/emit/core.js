@@ -223,6 +223,7 @@ export class Emitter {
     // that callable binds (its parameters, its locals): a word among
     // them is the callable's own, whatever the enclosing scopes say.
     this.schemaBodyBound = null;
+    this.schemaBodyDeep = null;
     // Which face this emitter is, owned by the class: false here, true
     // on TsEmitter (src/emit/face.js), whose constructor sets it.
     this.ts = false;
@@ -441,9 +442,6 @@ export class Emitter {
     // Module bindings outside the hoist line (exports, classes, defs)
     // — the child-component name resolution's second channel.
     this.moduleBound = new Set();
-    // A sub-emitter's parent source: its own builder has none, and the
-    // body's nodes index the parent's.
-    this.parentSource = null;
     // The render-factory self prefix: null everywhere except
     // inside a block factory's deferred emission, where component
     // members and `this`/`@` chains read through the factory's `ctx`
@@ -1217,9 +1215,6 @@ export class Emitter {
     const sub = new Emitter(this.stores, new MappingBuilder(this.stores, null, { record: false }));
     sub.scopes = [...this.scopes];
     sub.rframes = [...this.rframes];
-    // The frames' implicit-`it` marks, and the source the body's spans
-    // index (the sub's own builder has none), for the bare-`it` check.
-    sub.parentSource = this.b.source ?? this.parentSource;
     // One temp allocator per module: chain temps in a callable body
     // draw from the same name pool as the parent's (both emit into
     // the same output module).
@@ -1470,8 +1465,7 @@ export class Emitter {
   // references the bare identifier `it` binds it as the single
   // parameter (`xs.map -> it * 2` → `function(it) { return it * 2 }`).
   // Nested functions decide for themselves (each zero-param arrow owns
-  // its own `it`), and an effect, computed or render body checks its own
-  // (rejectUnboundIt); member names and object keys are not references.
+  // its own `it`); member names and object keys are not references.
   containsBareIt(x) {
     return (this.predicateBits(x) & P_IT) !== 0;
   }
@@ -1522,13 +1516,6 @@ export class Emitter {
   static isIntegerLiteral(x) {
     // The first-char test keeps the common `a.b` receiver off the regex.
     return typeof x === 'string' && x.charCodeAt(0) >= 48 && x.charCodeAt(0) <= 57 && /^[0-9][0-9_]*$/.test(x);
-  }
-
-  // An effect, a computed or a render: a body that checks its own bare
-  // `it` reads.
-  static isItBody(n) {
-    const head = n[0];
-    return ((head === 'effect' || head === 'computed') && n.length === 4) || (head === 'render' && n.length === 3);
   }
 
   // The bare names a non-empty object literal holds, one per pair —

@@ -353,7 +353,7 @@ describe('generated-scope inventory', () => {
     // and the predicate walks stop at a function's head.
     // diagnostic 44 counts analyze.js's three block-nesting rejections,
     // the emitter's render-child rejection, and the bare-`it` message
-    // names.js keeps for the emitter and analysis.
+    // names.js keeps for analysis.
     // type 0: the runtime names' face signatures live in
     // src/ts/runtime-types.js, outside the emitter's sources.
     expect(categories).toEqual({ diagnostic: 44, semantic: 19, type: 0 });

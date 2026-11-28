@@ -170,7 +170,7 @@ export class ScopeMethods {
     const node = this.factNodes(stmts, facts?.first);
     let entries = this.hoistEntries(facts, node);
     const names = new Set(entries.map(([n]) => n));
-    for (const p of params) for (const n of this.patternNames(p, [], true)) names.add(n);
+    for (const p of params) for (const n of this.patternNames(p)) names.add(n);
     entries = this.applyDeclareInPlace(entries, facts, node);
     this.attachSchemaConsts(entries, this.tsSchemaScopeOf(stmts)?.stories ?? null);
     return { entries, names };

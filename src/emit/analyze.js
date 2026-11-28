@@ -155,10 +155,8 @@ const COMPONENT_LINE_HEADS = new Set(['offer', 'accept', 'gate', 'state', 'compu
 // The first member or index target a binding's positions hold (the
 // binding itself, a rest's operand, a pattern's elements, a default's,
 // annotation's or cast's target), or null. A default's value and a
-// computed key are expressions. Unlike Emitter.memberInPattern, a void
-// `=` and a void pair hold a target here too: `{k!: a.b}` as a parameter
-// or loop variable rejects in this pass, before emission runs its own
-// check.
+// computed key are expressions. A void `=` and a void pair hold a target
+// too: `{k!: a.b}` as a parameter or loop variable rejects here.
 function memberInPattern(p) {
   if (!isNode(p)) return null;
   const h = p[0];
@@ -438,7 +436,7 @@ class Analysis {
     this.preempted = 0;        // inside a component line the emitter rejects first
     this.pointErrs = [];       // rejections between two scopes' checks
     this.siteTrees = new Map();
-    this.schemaBound = new Map();  // a schema code site's first statement → every name its body binds
+    this.schemaBound = new Map();  // a schema code site's first statement → { own: every name its body binds, deep: own plus every nested schema site's }
     this.renderPos = new Map();
     this.caseBlocks = new Map();  // a switch case body block → the switch's block unit
     this.loopSource = null;       // the binding frame of the loop whose source the walk is in
@@ -565,6 +563,9 @@ class Analysis {
     for (let link = p; isNode(link) && SPINE_HEADS.has(link[0]); link = link[2]) {
       if (link[0] === '?.' || link[0] === 'optindex') reject('an optional chain', "JavaScript has no write through '?.'");
     }
+    if (h === '.' && (p[2] === 'import' || p[2] === 'new')) {
+      reject(`\`${p[2]}.${wordOf(p[3])}\``, 'a meta property is a value, never a write target');
+    }
     const key = p[3];
     if (h === '[]' && ((isNode(key) && (key[0] === '..' || key[0] === '...') && key.length === 4) || wordOf(key)?.[0] === '/')) {
       reject('a range or regex index', "its read lowers to a call, and a call's result is not assignable");
@@ -616,7 +617,7 @@ class Analysis {
   }
 
   beginTree(atoms) {
-    const tree = { names: new Set(), atoms, outer: this.tree, shadow: this.shadow, itScope: this.itScope, itFence: this.itFence };
+    const tree = { names: new Set(), nested: new Set(), atoms, outer: this.tree, shadow: this.shadow, itScope: this.itScope, itFence: this.itFence };
     this.trees.push(tree);
     this.tree = tree;
     this.shadow = new Map();
@@ -2282,7 +2283,10 @@ class Analysis {
       this.endScope(scope);
     }
     if (this.itFence !== null && this.itFence.hit !== null) this.itFences.push(this.itFence);
-    this.schemaBound.set(stmts[0], new Set([...names, ...this.tree.names]));
+    const own = new Set([...names, ...this.tree.names]);
+    const deep = new Set([...own, ...this.tree.nested]);
+    this.schemaBound.set(stmts[0], { own, deep });
+    for (const n of deep) this.tree.outer.nested.add(n);
     this.endTree();
   }
 

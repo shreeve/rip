@@ -262,6 +262,8 @@ fail 'destructure: literal as catch pattern', 'try 1 catch [1] then 2', 'the lit
 fail 'destructure: literal as implicit call argument pattern', 'g {b: 1} = true', 'the literal `1` cannot be a destructuring target'
 fail 'destructure: optional member as target', '[a?.b] = src', 'an optional chain cannot be a destructuring target'
 fail 'destructure: optional link inside a member target', '[a?.b.c] = src', 'an optional chain cannot be a destructuring target'
+fail 'destructure: import.meta as target', '[import.meta] = src', '`import.meta` cannot be a destructuring target'
+fail 'destructure: new.target as target', 'f = -> {a: new.target} = src', '`new.target` cannot be a destructuring target'
 fail 'destructure: optional index as target', '[a?[0]] = src', 'an optional chain cannot be a destructuring target'
 fail 'destructure: slice as target', '[a[1..2]] = src', 'a range or regex index cannot be a destructuring target'
 fail 'destructure: regex index as target', '[a[/r/]] = src', 'a range or regex index cannot be a destructuring target'

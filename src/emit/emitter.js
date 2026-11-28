@@ -90,7 +90,6 @@ export function faceEmitter(face) {
   return FACES[face];
 }
 
-
 // parseResult: the generated parser's {sexpr, stores, diagnostics}.
 // Returns {code, mappings, stores, …} — mappings are plain MappingStore
 // rows (src/stores.js Mappings is the query layer).

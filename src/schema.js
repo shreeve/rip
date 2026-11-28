@@ -1475,7 +1475,7 @@ export function descriptorSegments(descriptor, schemaName, fns, adapterCode = nu
   // is an object key or a ternary arm, never the descriptor's vocabulary.
   // A callable's segments carry the names it binds (`bound`); the
   // adapter expression evaluates in the enclosing scope and binds none.
-  const emitBody = (s, bound = null) => segs.push({ body: s, bound });
+  const emitBody = (s, bound = null, deep = null) => segs.push({ body: s, bound, deep });
   emit(`{kind: ${JSON.stringify(descriptor.kind)}`);
   if (schemaName) emit(`, name: ${JSON.stringify(schemaName)}`);
   emit(`, entries: [`);
@@ -1543,18 +1543,19 @@ function tsInserts(fnCode, thisType, annots = true) {
 function fnSegments(fnCode, thisType, emitBody, emitTs, tsFace = false) {
   const inserts = tsInserts(fnCode, thisType, tsFace);
   const bound = typeof fnCode === 'string' ? null : fnCode.bound ?? null;
+  const deep = typeof fnCode === 'string' ? null : fnCode.deep ?? null;
   if (inserts.length === 0) {
-    emitBody(fnText(fnCode), bound);
+    emitBody(fnText(fnCode), bound, deep);
     return;
   }
   const { code } = fnCode;
   let prev = 0;
   for (const [at, text] of inserts) {
-    emitBody(code.slice(prev, at), bound);
+    emitBody(code.slice(prev, at), bound, deep);
     emitTs(text);
     prev = at;
   }
-  emitBody(code.slice(prev), bound);
+  emitBody(code.slice(prev), bound, deep);
 }
 
 function entrySegments(e, fnCode, thisType, emit, emitTs, tsFace = false, defaultType = null, ensureType = null, emitBody = emit) {

@@ -1020,7 +1020,7 @@ export class ComponentMethods {
           this.mark(eff, 'value', () => this.withExpression(() => this.blockFunctionBody(eff, bodyNode, ind + 2, true)));
         } else {
           const single = this.isBlock(bodyNode) ? bodyNode[2] : bodyNode;
-          this.effectExpressionBody(eff, single, ind + 2, bodyNode);
+          this.effectExpressionBody(eff, single, ind + 2, false);
         }
         this.b.emit(')');
       });

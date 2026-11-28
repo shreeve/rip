@@ -818,10 +818,8 @@ export class ReactiveMethods {
   // caller opened, returning the expression as the cleanup unless it is
   // a statement. Still its own function scope: a new name it assigns
   // hoists INSIDE the wrapper.
-  // A component body effect passes the block it unwraps (`block`): the
-  // unbound-`it` check reads the written form, and no schema scope is
-  // placed.
-  effectExpressionBody(node, body, ind, block = null) {
+  // A component body effect places no schema scope (`placeScope` false).
+  effectExpressionBody(node, body, ind, placeScope = true) {
     const { entries, names } = this.scopedHoist([body], []);
     this.scopes.push(names);
     this.rframes.push({ reactive: new Set(), bound: names });
@@ -830,7 +828,7 @@ export class ReactiveMethods {
       this.hoistLine(entries);
       this.b.emit(' ');
     }
-    if (block === null) this.tsPlaceSchemaScope([body], '');
+    if (placeScope) this.tsPlaceSchemaScope([body], '');
     if (this.effectBranchWrites(body)) {
       this.mark(node, 'value', () => this.withExpression(() => this.implicitReturn(body, ind, true)));
       this.b.emit(' }');

@@ -1349,7 +1349,7 @@ export class RenderDynamicMethods {
   }
 
   // The tag a render node's HEAD names, or null — every head spelling
-  // the render walk dispatches on, resolved through collectTemplateClasses
+  // the render walk dispatches on, resolved through templateClasses
   // so the two never disagree: a bare string (`input`, `input#one`), a
   // dot chain (`input.field`, `.cls`), a call whose head is either, and
   // the dynamic-class call (`tag.(…)` — `__clsx` as the chain's last
