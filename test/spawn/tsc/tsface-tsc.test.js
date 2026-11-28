@@ -415,7 +415,7 @@ describeTscExtended('tier 2: self-contained typed faces check CLEAN — annotati
   test('a key test has teeth: `in` over an object still takes only a property key', () => {
     for (const body of ['a = x in o', 'a = x in (-> o)()']) {
       const faced = compile(`f = (x: unknown, o: Record<string, number>) ->\n  ${body}\n  a\nconsole.log f\n`, { runtimeDelivery: 'none', face: 'ts' });
-      const { status, output } = tscRun({ 'mod.ts': `${faced.code}\nexport {};\n` });
+      const { status, output } = tscRun({ 'ambient.d.ts': AMBIENT, 'mod.ts': `${faced.code}\nexport {};\n` });
       expect(status, body).not.toBe(0);
       expect(output, body).toContain('TS2345');
     }
