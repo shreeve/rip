@@ -11939,28 +11939,10 @@
   "tolerant": "28302t88xdeh8",
   "complete": "6j7t1thlgyju"
  },
- "row control.rip › code a reassigned if without else writes undefined from the missing arm": {
+ "row control.rip › code a reassigning write keeps the value form": {
   "tokens": "26kfmsdkojtov",
   "tree": "1x9c4tlsnwwxa",
   "tolerant": "27xmran7c06xr",
-  "complete": "6j7t1thlgyju"
- },
- "row control.rip › code a reassigned switch without default writes undefined from a default": {
-  "tokens": "2qwzj83a7zd68",
-  "tree": "dncauxcfxf2o",
-  "tolerant": "emd9jasx3wu8",
-  "complete": "6j7t1thlgyju"
- },
- "row control.rip › code a reassigned bare try writes undefined from its catch": {
-  "tokens": "14629juowugg",
-  "tree": "rqhc3jj5ha8o",
-  "tolerant": "12ps1zcl2ytyc",
-  "complete": "6j7t1thlgyju"
- },
- "row control.rip › code a reassigned arm with no value writes undefined after its tail": {
-  "tokens": "3g18grckk68db",
-  "tree": "28k0s8rjkrwix",
-  "tolerant": "1y47est7k3olg",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › code return of a multi-line if returns from each arm": {

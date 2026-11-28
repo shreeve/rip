@@ -411,10 +411,8 @@ export class Emitter {
     // sub-emitters.
     this.declaresInPlace = new WeakSet();
     this.inlineOwners = new WeakMap();
-    // The declare-in-place writes that may declare bare and assign their
-    // value from a construct's branches (applyDeclareInPlace), and the
-    // first writes the TS face probes for a hoist-line pin, whose value
-    // must stay one expression.
+    // The declare-in-place writes that may declare bare ahead of a
+    // construct's arms, and the first writes the TS face probes for a pin.
     this.splitDeclares = new WeakSet();
     this.pinWrites = new WeakSet();
     this.ctrlDepth = 0;

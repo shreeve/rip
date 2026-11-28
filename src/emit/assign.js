@@ -35,6 +35,17 @@ export class AssignMethods {
     }
   }
 
+  // The bindings a write may not reach. Pattern elements reject too — a
+  // destructured write declares nothing, so `[flag] = […]` writes the
+  // export just as `flag = …` does. Inside an enclosing pattern this `=`
+  // is a DEFAULT, and the pattern's own check already covered the name.
+  checkWrite(node, target) {
+    this.checkNameWrite(node, wordOf(target));
+    if (!this.inPattern) this.checkExportedConstWrite(node, target);
+    this.checkImportWrite(node, target);
+    this.checkMemberWrite(node, target);
+  }
+
   // A destructured write lands on each name it assigns as surely as
   // `c = …` does, so each runs the same check. A name the REPL's ambient
   // seed binds keeps the runtime backstop instead: the evaluation
@@ -158,7 +169,6 @@ export class AssignMethods {
     if (name !== undefined && name[0] === '"') {
       throw this.positionedError(node, 'emitter: a string is not an assignment target — a string-NAMED member (`"data-src" = v`) lives in a class body');
     }
-    this.checkNameWrite(node, name);
     if (!this.inPattern && Emitter.isPattern(target)) this.checkPatternNameWrites(node, target);
     // A middle-rest pattern has no JS destructuring form and no
     // expression lowering — only the statement path binds the source
@@ -172,13 +182,7 @@ export class AssignMethods {
         + 'it binds its source once and reads by index, which has no expression form; '
         + 'move the assignment to its own line');
     }
-    // Pattern elements reject too — a destructured write declares
-    // nothing, so `[flag] = […]` writes the export just as `flag = …`
-    // does. Inside an enclosing pattern this `=` is a DEFAULT, and the
-    // pattern's own check already covered the name.
-    if (!this.inPattern) this.checkExportedConstWrite(node, target);
-    this.checkImportWrite(node, target);
-    this.checkMemberWrite(node, target);
+    this.checkWrite(node, target);
     // A void definition (`save! = ->`, the `void` flag) validates its
     // function value and emits as a plain '='; the value's body owns
     // the void shape. The voidMarker role (side-band) covers the

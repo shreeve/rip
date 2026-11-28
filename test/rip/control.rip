@@ -1832,14 +1832,14 @@ test 'a case clause binding reads its write', 'f = (k) ->\n  out = 0\n  switch k
 # ==============================================================================
 # A statement lays its value construct out in place
 # ==============================================================================
-# The statement `x = <construct>` writes x from each arm of a multi-line if,
-# a try or a switch, and takes a loop's or a comprehension's collection built
-# in place; `return <construct>` and a tail comprehension return from the
-# arms. Each other shape keeps the value form's IIFE: a write the move would
-# make observable (a finally after the write, a break past it, a name the
-# construct shadows), a function tail that would take the target's name, a
-# declaration the checker would type worse (a closure reads it, a later write
-# retypes it, an annotation), and every operand position.
+# The statement `x = <construct>` that declares x writes it from each arm of
+# a multi-line if, a try or a switch; any write takes a loop's or a
+# comprehension's collection built in place; `return <construct>` and a tail
+# comprehension return from the arms. Each other shape keeps the value form's
+# IIFE: a reassignment's arms (a finally or a switch break would run after
+# the write), a function tail that would take the target's name, a
+# declaration the checker would type worse (a closure, a type query or a
+# later write reads it, or an annotation), and every operand position.
 code 'a declaring write of a multi-line if writes from each arm', '''
   f = (c) ->
     x = if c
@@ -1927,7 +1927,7 @@ code 'a loop write takes the tails it collects in place', '''
     return x;
   };
 '''
-code 'a reassigned if without else writes undefined from the missing arm', '''
+code 'a reassigning write keeps the value form', '''
   f = (c) ->
     x = 1
     x = if c
@@ -1937,73 +1937,10 @@ code 'a reassigned if without else writes undefined from the missing arm', '''
 ''', '''
   let f = function(c) {
     let x = 1;
-    if (c) {
+    x = (() => { if (c) {
       log(1);
-      x = 2;
-    } else {
-      x = undefined;
-    }
-    return x;
-  };
-'''
-code 'a reassigned switch without default writes undefined from a default', '''
-  f = (k) ->
-    x = 1
-    x = switch k
-      when 1
-        log 1
-        2
-    x
-''', '''
-  let f = function(k) {
-    let x = 1;
-    switch (k) {
-      case 1:
-        log(1);
-        x = 2;
-        break;
-      default:
-        x = undefined;
-    }
-    return x;
-  };
-'''
-code 'a reassigned bare try writes undefined from its catch', '''
-  f = ->
-    x = 1
-    x = try load()
-    x
-''', '''
-  let f = function() {
-    let x = 1;
-    try {
-      x = load();
-    } catch {
-      x = undefined;
-    }
-    return x;
-  };
-'''
-code 'a reassigned arm with no value writes undefined after its tail', '''
-  f = (c, n) ->
-    x = 1
-    x = if c
-      log 1
-      while n then n--
-    else 2
-    x
-''', '''
-  let f = function(c, n) {
-    let x = 1;
-    if (c) {
-      log(1);
-      while (n) {
-        (n--);
-      }
-      x = undefined;
-    } else {
-      x = 2;
-    }
+      return 2;
+    } })();
     return x;
   };
 '''

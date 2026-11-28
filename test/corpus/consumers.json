@@ -76,8 +76,8 @@
   "ts": "3282bo28rc5vi"
  },
  "pkg packages/app/renderer.rip": {
-  "js": "3gu83z4zt98uw",
-  "ts": "1fa1pzxpw0nf0"
+  "js": "354vcd24ed7vc",
+  "ts": "3jaq0wmgj8aky"
  },
  "pkg packages/app/router.rip": {
   "js": "3qmj0zvc6y3qo",
@@ -124,8 +124,8 @@
   "ts": "mg1wgw5sckjn"
  },
  "pkg packages/barcodes/dom.rip": {
-  "js": "2dccdnevf383f",
-  "ts": "34fijqvt8h2ng"
+  "js": "1qm3l5eatjw5z",
+  "ts": "1ops4epbb20tu"
  },
  "pkg packages/barcodes/eci.rip": {
   "js": "172x6xxl9k5sl",
@@ -296,8 +296,8 @@
   "ts": "3dba4lsngctyl"
  },
  "pkg packages/highlight/test.rip": {
-  "js": "2kxdn219ic4i1",
-  "ts": "fwvmo6cqhbjx"
+  "js": "1kg1jqi614n2x",
+  "ts": "1f0edsau2l9d1"
  },
  "pkg packages/http/http.rip": {
   "js": "31mfofvzbxf0b",
@@ -540,8 +540,8 @@
   "ts": "kt604s7zvhl5"
  },
  "pkg packages/sites/manager.rip": {
-  "js": "6c4ep3hlsyk8",
-  "ts": "1f97rftcq5163"
+  "js": "3248o1e1rt8ez",
+  "ts": "iclojzo5rlzh"
  },
  "pkg packages/sites/middleware.rip": {
   "js": "2lwbkv669a8cy",
@@ -740,8 +740,8 @@
   "ts": "8xy1deygs3zn"
  },
  "pkg packages/stamp/stamp.rip": {
-  "js": "2iy6asm30fkai",
-  "ts": "3uz8unl4qpoih"
+  "js": "1ewb1q0zd2pbl",
+  "ts": "1kv0gdlkk101p"
  },
  "pkg packages/stamp/test.rip": {
   "js": "12g9ppf9p493r",
@@ -912,8 +912,8 @@
   "ts": "15o17scgrd7ln"
  },
  "pkg packages/tui/demo/files.rip": {
-  "js": "255g57dav48vk",
-  "ts": "1bcuq5e63mgzb"
+  "js": "2a1be3fyt1ba",
+  "ts": "2qhmxrc6cbuiw"
  },
  "pkg packages/tui/demo/hn/api.rip": {
   "js": "6ukxvcbahvis",
@@ -7044,16 +7044,16 @@
   "ts": "2cgzr230ko8a2"
  },
  "row control.rip › fail a return inside a value if within a tail switch arm rejects": {
-  "js": "3n4o2i8mfd1x2",
-  "ts": "3n4o2i8mfd1x2"
+  "js": "25mq5ieekzw8h",
+  "ts": "25mq5ieekzw8h"
  },
  "row control.rip › fail a return inside a tail switch's subject rejects": {
-  "js": "mq5kek0el8ex",
-  "ts": "mq5kek0el8ex"
+  "js": "2k0btrpd8xbl8",
+  "ts": "2k0btrpd8xbl8"
  },
  "row control.rip › fail a return inside a value if within a tail try rejects": {
-  "js": "1p0cgskep6xnw",
-  "ts": "1p0cgskep6xnw"
+  "js": "llo12f3w2iwu",
+  "ts": "llo12f3w2iwu"
  },
  "row control.rip › fail continue in a statement switch arm rejects": {
   "js": "1396c5taw3dte",
@@ -7188,8 +7188,8 @@
   "ts": "3lye9l0msd4nv"
  },
  "row control.rip › fail a return guard rejects inside a comprehension": {
-  "js": "28gzifp6x2c63",
-  "ts": "28gzifp6x2c63"
+  "js": "70wjxvn7yu29",
+  "ts": "70wjxvn7yu29"
  },
  "row control.rip › code and throw assignment rewrites as an if-guard": {
   "js": "3pwpao7mj8ete",
@@ -7959,21 +7959,9 @@
   "js": "2k8fg1295vyuc",
   "ts": "39aznqogtn9n6"
  },
- "row control.rip › code a reassigned if without else writes undefined from the missing arm": {
-  "js": "20lywiufmi6he",
-  "ts": "x4gqsd934sk7"
- },
- "row control.rip › code a reassigned switch without default writes undefined from a default": {
-  "js": "9d31smfcogyj",
-  "ts": "1ywnruwjajt24"
- },
- "row control.rip › code a reassigned bare try writes undefined from its catch": {
-  "js": "3sub9wu6dhq2w",
-  "ts": "2rsgb1jpb7xqq"
- },
- "row control.rip › code a reassigned arm with no value writes undefined after its tail": {
-  "js": "1we988k9qptvh",
-  "ts": "1q3wmj93e8bw0"
+ "row control.rip › code a reassigning write keeps the value form": {
+  "js": "2tpvm8qhl76q",
+  "ts": "1jotp2u5z8ibc"
  },
  "row control.rip › code return of a multi-line if returns from each arm": {
   "js": "2h3il4mq6mwgc",
@@ -8036,16 +8024,16 @@
   "ts": "2y2ar0trtuum9"
  },
  "row control.rip › test a reassigned if leaves undefined from its missing arm": {
-  "js": "110owo6cyu9yi",
-  "ts": "3g2k5vc4eahu4"
+  "js": "20t97d6ile36t",
+  "ts": "3s1lw80rn467c"
  },
  "row control.rip › test a reassigned switch leaves undefined when no arm matches": {
-  "js": "1zi2flshky5ac",
-  "ts": "2u6twtnd2m3v2"
+  "js": "1cvxigwojno57",
+  "ts": "lkcyvf5uc2eh"
  },
  "row control.rip › test a reassigned bare try leaves undefined when it throws": {
-  "js": "2yn86v9xltptm",
-  "ts": "2jbvvds677o43"
+  "js": "3dsoxl40m9oto",
+  "ts": "5jpll8rfqq9k"
  },
  "row control.rip › test a switch arm that breaks leaves undefined": {
   "js": "2uqt34t5dlc40",
@@ -8100,20 +8088,20 @@
   "ts": "1vryomki5mbya"
  },
  "row control.rip › fail a return inside a written value if rejects": {
-  "js": "2dxyt9rnauyqc",
-  "ts": "2dxyt9rnauyqc"
+  "js": "g9mospog3w16",
+  "ts": "g9mospog3w16"
  },
  "row control.rip › fail a return inside a returned value if rejects": {
-  "js": "2dxyt9rnauyqc",
-  "ts": "2dxyt9rnauyqc"
+  "js": "g9mospog3w16",
+  "ts": "g9mospog3w16"
  },
  "row control.rip › fail a break inside a written value if rejects": {
-  "js": "3ql8zn2yp5ign",
-  "ts": "3ql8zn2yp5ign"
+  "js": "ecl9xm1925wk",
+  "ts": "ecl9xm1925wk"
  },
  "row control.rip › fail a yield inside a written value if rejects": {
-  "js": "17yagjedlegw4",
-  "ts": "17yagjedlegw4"
+  "js": "rt0rhixqifgz",
+  "ts": "rt0rhixqifgz"
  },
  "row control.rip › code a type query outside the block keeps the hoist (TS face)": {
   "js": "gg99tij8vrwx",
@@ -8564,20 +8552,20 @@
   "ts": "2qa9sosnu2r8j"
  },
  "row errors.rip › fail return inside a value-position if rejects": {
-  "js": "2jmodobwadfba",
-  "ts": "2jmodobwadfba"
+  "js": "2pyoe2knv2dmv",
+  "ts": "2pyoe2knv2dmv"
  },
  "row errors.rip › fail return in the first when of a value-position switch rejects": {
-  "js": "20kvp6lenezvk",
-  "ts": "20kvp6lenezvk"
+  "js": "1v6vynhhpmgr9",
+  "ts": "1v6vynhhpmgr9"
  },
  "row errors.rip › test break in any when of a value-position switch exits the switch": {
   "js": "1bdmwixxy51h7",
   "ts": "2ppoxowzuazti"
  },
  "row errors.rip › fail continue in the first when of a value-position switch rejects": {
-  "js": "3hu8kobykllnv",
-  "ts": "3hu8kobykllnv"
+  "js": "3ufwgbjkcow7m",
+  "ts": "3ufwgbjkcow7m"
  },
  "row errors.rip › test return in a function-TAIL switch tunnels through the lowering": {
   "js": "nvik9u9khoz1",
@@ -8656,8 +8644,8 @@
   "ts": "23jvp1hn5pkxl"
  },
  "row errors.rip › fail value-position throw cannot capture yield": {
-  "js": "xxh6qaqn7tl4",
-  "ts": "xxh6qaqn7tl4"
+  "js": "2d8ulfwuk79hq",
+  "ts": "2d8ulfwuk79hq"
  },
  "row errors.rip › test value-position throw preserves await": {
   "js": "3ecrrrgz6fldl",
