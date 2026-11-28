@@ -118,6 +118,13 @@ const smokeCompile = (path) => {
     "  try { run(); } catch (e) { message = e.message; }",
     "  if (message !== '<anonymous>: emitter: the TS face is unavailable in this build') throw new Error('face ts did not reject before the parse: ' + message);",
     "}",
+    // It parses strictly: the repair module is stubbed, so a tolerant
+    // compile rejects before the parse begins.
+    "for (const src of ['x = 1', 'x = (']) {",
+    "  let message = null;",
+    "  try { mod.compile(src, { tolerant: true }); } catch (e) { message = e.message; }",
+    "  if (!/^parse: tolerant parsing is unavailable in this build/.test(message)) throw new Error('tolerant did not reject: ' + message);",
+    "}",
     "console.log('ok');",
   ].join('\n')], { cwd: root, encoding: 'utf8' });
   expect(probe.stderr).toBe('');
@@ -248,6 +255,10 @@ describe('browser bundle artifact', () => {
     expect(code).toContain('rip: declaration emission is unavailable in the browser');
     expect(code).toContain('the ${face.toUpperCase()} face is unavailable in this build');
     expect(code).not.toContain('class TsEmitter');
+    // The tolerant parser's repair module is stubbed out too.
+    expect(code.includes('repairTable')).toBeFalse();
+    expect(min.includes('repairTable')).toBeFalse();
+    expect(code).toContain('tolerant parsing is unavailable in this build');
     // JS-face helpers that remain after the IDE split.
     expect(code).toContain('__${name}__behavior');
     expect(code).toContain('beforeMount');
