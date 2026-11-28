@@ -46,14 +46,14 @@ const ACCESSOR_HEAD = new RegExp(`^[ \\t]+(get|set)[ \\t]+(?=${IDENT_START.sourc
 // here.
 import {
   implicitBlocks, implicitObjects, implicitCalls,
-  NESTING, TernaryClaims, IMPLICIT_FUNC,
+  NESTING, TernaryClaims, IMPLICIT_FUNC, closerOf, syntheticToken,
 } from './implicit.js';
 // The type-annotation collapse pass, plus the four type-shape
 // predicates the SCANNER consults: a trailing `<` continues a line only
 // if it opened a type generic rather than a comparison, and only type
 // shape can say which.
 import {
-  rewriteTypes,
+  rewriteTypes, RUN_OPENERS, RUN_CLOSERS,
   typeAliasEq, atStatementBoundary, beforeAngleGroupBack, closesTypeGeneric,
 } from './types.js';
 
@@ -107,11 +107,9 @@ function tagParamsAt(tokens, i) {
         if (counter.on) counter.n++;
         const t = tokens[j];
         const k = t.kind;
-        if (k === ')' || k === ']' || k === '}' || k === 'PICK_END' || k === 'CALL_END' || k === 'PARAM_END' || k === 'INDEX_END' ||
-            (k === 'COMPARE' && t.value === '>')) {
+        if (RUN_CLOSERS.has(k) || (k === 'COMPARE' && t.value === '>')) {
           depth++;
-        } else if (k === '(' || k === '[' || k === '{' || k === 'PICK_START' || k === 'OPTPICK_START' || k === 'CALL_START' || k === 'PARAM_START' || k === 'INDEX_START' ||
-                   (k === 'COMPARE' && t.value === '<')) {
+        } else if (RUN_OPENERS.has(k) || (k === 'COMPARE' && t.value === '<')) {
           depth--;
         } else if (k === 'SHIFT' && t.value === '>>') depth += 2;
         else if (k === 'SHIFT' && t.value === '>>>') depth += 3;
@@ -178,17 +176,10 @@ function tagParamsAt(tokens, i) {
 // quadratic only for pathologically nested index chains, linear for
 // normal programs (the tagPostfixConditionals bound).
 function tagDynamicKeyAt(tokens, i) {
-  let depth = 1;
-  let j = i;
-  while (++j < tokens.length && depth > 0) {
-    if (counter.on) counter.n++;
-    if (NESTING[tokens[j].kind] === 1) depth++;
-    else if (NESTING[tokens[j].kind] === -1) depth--;
-  }
-  // j sits one past the close when depth reached 0.
-  if (depth === 0 && tokens[j]?.kind === ':') {
+  const close = closerOf(tokens, i);
+  if (tokens[close + 1]?.kind === ':') {
     tokens[i].kind = '[';
-    tokens[j - 1].kind = ']';
+    tokens[close].kind = ']';
   }
 }
 
@@ -315,16 +306,11 @@ const RESERVED_WORDS = new Set([
 // operator; the span covers the word.
 export const ALIASES = {
   __proto__: null,
-  and: ['&&', '&&'],
-  or: ['||', '||'],
+  and: ['&&', '&&'], or: ['||', '||'],
   not: ['UNARY', '!'], // word-not is UNARY; symbol ! is UNARY_MATH
-  typeof: ['UNARY', 'typeof'],
-  delete: ['UNARY', 'delete'],
-  instanceof: ['RELATION', 'instanceof'],
-  is: ['COMPARE', '=='],
-  isnt: ['COMPARE', '!='],
-  yes: ['BOOL', 'true'],
-  no: ['BOOL', 'false'],
+  typeof: ['UNARY', 'typeof'], delete: ['UNARY', 'delete'], instanceof: ['RELATION', 'instanceof'],
+  is: ['COMPARE', '=='], isnt: ['COMPARE', '!='],
+  yes: ['BOOL', 'true'], no: ['BOOL', 'false'],
 };
 
 // Value-ending token kinds that can HEAD a tagged template: a string
@@ -341,9 +327,7 @@ const TAGGABLE = new Set(['IDENTIFIER', 'PROPERTY', ')', 'CALL_END', ']', 'INDEX
 const OPS4 = { '>>>=': 'COMPOUND_ASSIGN' };
 const OPS3 = {
   '**=': 'COMPOUND_ASSIGN', '&&=': 'COMPOUND_ASSIGN', '||=': 'COMPOUND_ASSIGN', '??=': 'COMPOUND_ASSIGN',
-
-  '<<=': 'COMPOUND_ASSIGN', '>>=': 'COMPOUND_ASSIGN',
-  '//=': 'COMPOUND_ASSIGN', '%%=': 'COMPOUND_ASSIGN',
+  '<<=': 'COMPOUND_ASSIGN', '>>=': 'COMPOUND_ASSIGN', '//=': 'COMPOUND_ASSIGN', '%%=': 'COMPOUND_ASSIGN',
   '>>>': 'SHIFT', '...': '...',
   // Two-way binding: `value <=> name` is one token, claimed
   // before OPS2's `<=' + `>` reading (which no legal program carries —
@@ -355,9 +339,8 @@ const OPS3 = {
 const OPS2 = {
   '==': 'COMPARE', '!=': 'COMPARE', '<=': 'COMPARE', '>=': 'COMPARE',
   '**': '**', '&&': '&&', '||': '||', '??': '??', '..': '..',
-  '+=': 'COMPOUND_ASSIGN', '-=': 'COMPOUND_ASSIGN', '*=': 'COMPOUND_ASSIGN',
-  '/=': 'COMPOUND_ASSIGN', '%=': 'COMPOUND_ASSIGN',
-  '&=': 'COMPOUND_ASSIGN', '^=': 'COMPOUND_ASSIGN', '|=': 'COMPOUND_ASSIGN',
+  '+=': 'COMPOUND_ASSIGN', '-=': 'COMPOUND_ASSIGN', '*=': 'COMPOUND_ASSIGN', '/=': 'COMPOUND_ASSIGN',
+  '%=': 'COMPOUND_ASSIGN', '&=': 'COMPOUND_ASSIGN', '^=': 'COMPOUND_ASSIGN', '|=': 'COMPOUND_ASSIGN',
   // Reactive declaration heads: `:=` (state) and `~=` (computed)
   // are single tokens, claimed before the bare ':' and '~' scanners.
   // Neither character pair has any other
@@ -392,11 +375,6 @@ const OPS2 = {
   // deliberately non-chaining (the emitter rejects a bare chain).
   '=~': 'MATCH',
   '->': '->', '=>': '=>', '++': '++', '--': '--', '?.': '?.',
-  // Map literals: ADJACENT `*{` marks the brace as a MAP (`*{a: 1}` →
-  // new Map([["a", 1]])). The star claims; the `{` itself follows as
-  // a normal brace so every brace pass (implicit structure, matching)
-  // is untouched. A spaced `* {` keeps multiplication.
-  '*{': 'MAP_START',
 };
 
 // Token kinds that leave the line UNFINISHED at a newline: the next line
@@ -655,8 +633,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     for (let k = modes.length - 1; k >= 0; k--) if (modes[k].kind === kind) return modes[k];
     return null;
   };
-  const openMode = (kind) => {
-    const frame = { kind, depth: indents.length, parens: parens.length };
+  const openMode = (kind, fields) => {
+    const frame = { kind, depth: indents.length, parens: parens.length, ...fields };
     modes.push(frame);
     openModes[kind]++;
     return frame;
@@ -699,12 +677,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // message itself is pre-formatted so direct tokenize() callers see a
   // positioned error too.
   const fail = (message, at, end = at) => {
-    const { line, col } = source.lineColAt(at);
-    const err = new Error(`${path}:${line + 1}:${col + 1}: ${message}`);
-    err.reason = message;
-    err.start = at;
-    err.end = end;
-    throw err;
+    throw source.error(message, at, end);
   };
 
   // The end-state variant: the input ENDED while a delimiter was
@@ -782,11 +755,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // Zero-width synthesized token; origin is patched to the ID of the
   // next real token when it is emitted (null when input ends first).
   const synth = (kind, at) => {
-    const token = {
-      id: nextId++,
-      kind, value: kind, start: at, end: at,
-      spaced: false, newLine: false, generated: true, origin: null,
-    };
+    const token = syntheticToken(nextId++, kind, kind, at, at, null);
     pendingOrigin.push(token);
     tokens.push(token);
     ternary.step(kind);
@@ -1028,6 +997,20 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     return closerIndent.length <= minIndent.length ? closerIndent : minIndent;
   };
 
+  // Strip a heredoc's chunk values (one chunk unless it interpolates)
+  // against its baseline: the baseline after every newline, the leading
+  // newline from the first chunk, the trailing newline-plus-whitespace
+  // from the last. `closerLine` is the source line before the closer.
+  const stripHeredoc = (values, closerLine) => {
+    const closerIndent = /^[^\S\n]*$/.test(closerLine) ? closerLine : null;
+    const baseline = heredocBaseline(heredocMinIndent(values.join('')), closerIndent);
+    return values.map((v, i) => {
+      if (baseline) v = v.split(`\n${baseline}`).join('\n');
+      if (i === 0) v = v.replace(/^\n/, '');
+      return i === values.length - 1 ? v.replace(/\n[^\S\n]*$/, '') : v;
+    });
+  };
+
   // Heredoc value processing: strip the baseline indentation after
   // every newline, drop a leading newline (content starting on the line
   // after the opener) and the trailing newline-plus-whitespace before
@@ -1039,12 +1022,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     if (delim.length === 1) return content;
     content = content.replace(/\r\n?/g, '\n');
     if (!content.includes('\n')) return content;
-    const closerLine = content.slice(content.lastIndexOf('\n') + 1);
-    const closerIndent = /^[^\S\n]*$/.test(closerLine) ? closerLine : null;
-    const baseline = heredocBaseline(heredocMinIndent(content), closerIndent);
-    let s = baseline ? content.split(`\n${baseline}`).join('\n') : content;
-    s = s.replace(/^\n/, '');
-    return s.replace(/\n[^\S\n]*$/, '');
+    return stripHeredoc([content], content.slice(content.lastIndexOf('\n') + 1))[0];
   };
 
   // Scan one double-quoted chunk from pos: ends at the closing delimiter
@@ -1122,17 +1100,9 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     const lineFrom = closer.start - 1;
     const lineBreak = lineFrom < 0 ? -1
       : Math.max(text.lastIndexOf('\n', lineFrom), text.lastIndexOf('\r', lineFrom));
-    const closerLine = text.slice(lineBreak + 1, closer.start);
-    const closerIndent = /^[^\S\n]*$/.test(closerLine) ? closerLine : null;
     const values = ctx.chunkIdx.map((idx) => tokens[idx].value.slice(1, -1).replace(/\r\n?/g, '\n'));
-    const baseline = heredocBaseline(heredocMinIndent(values.join('')), closerIndent);
-    ctx.chunkIdx.forEach((idx, i) => {
-      let v = values[i];
-      if (baseline) v = v.split(`\n${baseline}`).join('\n');
-      if (i === 0) v = v.replace(/^\n/, '');
-      if (i === ctx.chunkIdx.length - 1) v = v.replace(/\n[^\S\n]*$/, '');
-      tokens[idx].value = `"${v}"`;
-    });
+    const stripped = stripHeredoc(values, text.slice(lineBreak + 1, closer.start));
+    ctx.chunkIdx.forEach((idx, i) => { tokens[idx].value = `"${stripped[i]}"`; });
   };
 
   // ── Heregex scanning ───────────────────────────────────────────────
@@ -1464,13 +1434,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
 
   const openIsland = (exit, at = pos) => {
     const s = dslTop();
-    const f = openMode('island');
-    f.exit = exit;
-    f.tapeAt = tokens.length;
-    f.schema = s;
-    f.at = at;
-    f.entryStart = s.lineStart ?? at;
-    return f;
+    return openMode('island', { exit, tapeAt: tokens.length, schema: s, at, entryStart: s.lineStart ?? at });
   };
   const closeIsland = (f) => {
     const raw = tokens.splice(f.tapeAt);
@@ -1528,21 +1492,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
 
   const openSchema = (start, end) => {
     push('SCHEMA', 'schema', start, end);
-    const f = openMode('schema');
-    f.tapeAt = tokens.length;
-    f.start = start;
-    f.bodyDepth = null;
-    f.inline = false;
-    f.markerAt = -1;
-    f.lineStart = null;
-    f.lineHead = null;
-    f.lines = 0;
-    f.kindText = null;
-    f.enumByFirstLine = false;
-    f.droppedWords = [];
-    f.islands = new Map();
-    f.params = new Map();
-    f.defaultMaxString = schemaState.defaultMaxString;
+    openMode('schema', {
+      tapeAt: tokens.length, start, bodyDepth: null, inline: false, markerAt: -1, lineStart: null, lineHead: null,
+      lines: 0, kindText: null, enumByFirstLine: false, droppedWords: [], islands: new Map(), params: new Map(),
+      defaultMaxString: schemaState.defaultMaxString,
+    });
   };
   const closeSchema = (f) => {
     const payload = tokens.splice(f.tapeAt);
@@ -1754,8 +1708,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         ? `inline schema bodies do not support '->' (methods/hooks/scopes/transforms) — use the indented form`
         : `inline schema bodies do not support '${glyph}' (${glyph === '~>' ? 'computed getters' : 'eager-derived fields'}) — use the indented form`, pos);
     }
-    push(kind, glyph, pos, pos + 2);
-    pos += 2;
+    eat(kind, glyph, 2);
     const exit = kind !== '->' ? 'line'
       : parens.length > f.parens ? 'element'
       : f.lineHead === 'field' || f.lineHead === 'ensure' ? 'part'
@@ -2476,8 +2429,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (/^0[BOX]/.test(number)) fail(`radix prefix in '${number}' must be lowercase`, pos + 1);
       if (/^0\d*[89]/.test(number)) fail(`decimal literal '${number}' must not be prefixed with '0'`, pos);
       if (/^0\d+/.test(number)) fail(`octal literal '${number}' must be prefixed with '0o'`, pos);
-      push('NUMBER', number, pos, pos + number.length);
-      pos += number.length;
+      eat('NUMBER', number, number.length);
       continue;
     }
 
@@ -2654,9 +2606,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       eat('COMPOUND_ASSIGN', '??=', 2);
       continue;
     }
-    // `*{` claims only the STAR (span one char) — the `{` scans next
-    // as a normal brace, so brace matching and the implicit passes
-    // never see a special opener.
+    // Map literals: ADJACENT `*{` marks the brace as a MAP (`*{a: 1}` →
+    // new Map([["a", 1]])). The `*{` claims only the STAR (span one char) —
+    // the `{` scans next as a normal brace, so brace matching and the
+    // implicit passes never see a special opener. A spaced `* {` keeps
+    // multiplication.
     if (two === '*{') {
       eat('MAP_START', '*');
       continue;
@@ -2853,8 +2807,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (open?.kind === 'interp') {
         // Close of an interpolated expression: resume chunk scanning
         // in the enclosing literal (string or heregex).
-        push('INTERPOLATION_END', ')', pos, pos + 1);
-        pos++;
+        eat('INTERPOLATION_END', ')');
         if (open.heregex) scanHeregexPart(open.ctx);
         else scanDoubleChunk(open.ctx);
         continue;
@@ -3021,11 +2974,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         (frame.kind === 'call' && tail === 'CALL_START') ||
         (frame.kind === 'index' && tail === 'INDEX_START');
       if (tail === ',' || emptySlot) {
-        const hole = {
-          id: nextId++,
-          kind: 'IDENTIFIER', value: '', start: cursorEnd, end: cursorEnd,
-          spaced: false, newLine: false, generated: true, origin: null,
-        };
+        const hole = syntheticToken(nextId++, 'IDENTIFIER', '', cursorEnd, cursorEnd, null);
         pendingOrigin.push(hole);
         tokens.splice(at, 0, hole);
       }
@@ -3259,13 +3208,7 @@ export function finishLayout(tokens, fail) {
       commas.push(i);
     }
     if (k === 'DO' && doTail === null && tokens[i + 1]?.kind === '(') {
-      let depth = 0, j = i + 1;
-      for (; j < tokens.length; j++) {
-        if (counter.on) counter.n++;
-        if (NESTING[tokens[j].kind] === 1) depth++;
-        else if (NESTING[tokens[j].kind] === -1 && --depth === 0) break;
-      }
-      const tail = tokens[j + 1];
+      const tail = tokens[closerOf(tokens, i + 1) + 1];
       if (tail && DO_TAILS.has(tail.kind)) doTail = tail;
     }
     const n = NESTING[k];
@@ -3433,12 +3376,8 @@ export function makeParserLexer(path = '<anonymous>', { tolerant = false } = {})
       for (let j = end - 1; j >= 0 && last === null; j--) if (!tape[j].generated) last = tape[j];
       const closers = openers.map((opener) => {
         const call = opener.kind === 'CALL_START';
-        const closer = {
-          id: this.nextId++,
-          kind: call ? 'CALL_END' : '}', value: call ? ')' : '}',
-          start: last ? last.end : 0, end: last ? last.end : 0,
-          spaced: false, newLine: false, generated: true, origin: last ? last.id : null,
-        };
+        const at = last ? last.end : 0;
+        const closer = syntheticToken(this.nextId++, call ? 'CALL_END' : '}', call ? ')' : '}', at, at, last ? last.id : null);
         this.early.closed.add(opener);
         this.early.skip.add(opener).add(closer);
         return closer;
@@ -3474,7 +3413,7 @@ export function makeParserLexer(path = '<anonymous>', { tolerant = false } = {})
     },
     // The parse accepted: each schema's descriptor is read from its tree.
     finish(result) {
-      finishSchemas(result, this.source, path, tolerant);
+      finishSchemas(result, this.source, tolerant);
     },
     dataSection() {
       return data;

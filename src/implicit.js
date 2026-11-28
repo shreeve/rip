@@ -215,11 +215,7 @@ function collectBlocks(tokens, mintId) {
     return tokens.length;
   };
 
-  const makeBlockToken = (kind, at, origin) => ({
-    id: mintId(),
-    kind, value: kind, start: at, end: at,
-    spaced: false, newLine: false, generated: true, origin,
-  });
+  const makeBlockToken = (kind, at, origin) => syntheticToken(mintId(), kind, kind, at, at, origin);
 
   // Measure the body starting at `start`; return its OUTDENT frame for
   // the pending stack. The anchors and origins read the ORIGINAL tape —
@@ -267,7 +263,14 @@ function collectBlocks(tokens, mintId) {
     if (counter.on) counter.n++;
     closePendingAt(i);
     const t = tokens[i];
-    if ((t.kind === '->' || t.kind === '=>') && tokens[i + 1] && tokens[i + 1].kind !== 'INDENT') {
+    const bodyNext = tokens[i + 1] && tokens[i + 1].kind !== 'INDENT';
+    // An arrow's single-line body, or the inline else-body of a closed
+    // block: only an ELSE that follows a closed block is one (the OUTDENT
+    // guard). A postfix conditional's ELSE (`b if c else d`) follows a
+    // plain expression and stays unwrapped — it belongs to the
+    // postfix-ternary grammar rule.
+    if (bodyNext && (t.kind === '->' || t.kind === '=>' ||
+        (t.kind === 'ELSE' && tokens[i + 1].kind !== 'IF' && (lastClosedAt === i || tokens[i - 1]?.kind === 'OUTDENT')))) {
       const body = measureBody(i + 1);
       insertions.push({ at: i + 1, token: makeBlockToken('INDENT', body.openAt, body.firstReal ? body.firstReal.id : null) });
       pending.push(body);
@@ -280,15 +283,6 @@ function collectBlocks(tokens, mintId) {
       t.generated = true;
       t.start = t.end = body.firstReal ? body.firstReal.start : t.end;
       t.origin = body.firstReal ? body.firstReal.id : null;
-      pending.push(body);
-    } else if (t.kind === 'ELSE' && tokens[i + 1] && tokens[i + 1].kind !== 'INDENT' && tokens[i + 1].kind !== 'IF' &&
-               (lastClosedAt === i || tokens[i - 1]?.kind === 'OUTDENT')) {
-      // Only an ELSE that follows a closed block is an inline else-body
-      // (the OUTDENT guard). A postfix conditional's ELSE (`b if c
-      // else d`) follows a plain expression and stays unwrapped — it
-      // belongs to the postfix-ternary grammar rule.
-      const body = measureBody(i + 1);
-      insertions.push({ at: i + 1, token: makeBlockToken('INDENT', body.openAt, body.firstReal ? body.firstReal.id : null) });
       pending.push(body);
     }
   }
@@ -368,6 +362,25 @@ export const NESTING = {
   STRING_END: -1, INTERPOLATION_END: -1, HEREGEX_END: -1, OUTDENT: -1,
 };
 
+// The index of the closer matching the opener at tokens[i], or
+// tokens.length when none does.
+export const closerOf = (tokens, i) => {
+  let depth = 1;
+  while (++i < tokens.length) {
+    if (counter.on) counter.n++;
+    const n = NESTING[tokens[i].kind];
+    if (n === 1) depth++;
+    else if (n === -1 && --depth === 0) break;
+  }
+  return i;
+};
+
+// A generated token (never a source byte): anchored at [start, end) and
+// tied to the real token it was minted beside. The one literal, so every
+// pass mints the same key order.
+export const syntheticToken = (id, kind, value, start, end, origin, spaced = false, newLine = false) =>
+  ({ id, kind, value, start, end, spaced, newLine, generated: true, origin });
+
 // The ONE judgment of whether a `:` is a ternary's ELSE, shared by the
 // scanner and every pass that tells a ternary colon from a key colon.
 // Each `?` claims the next `:` at ITS bracket depth — nested and
@@ -433,17 +446,7 @@ const looksObjectishAt = (tokens, j) => {
     (tokens[a]?.kind === 'DAMMIT' || tokens[a]?.kind === 'VOID_MARKER') && tokens[a + 1]?.kind === ':';
   if (tokens[j].kind === '@' && (tokens[j + 2]?.kind === ':' || bangColon(j + 2))) return true;
   if (tokens[j + 1]?.kind === ':' || bangColon(j + 1)) return true;
-  if (NESTING[tokens[j].kind] === 1) {
-    let d = 1;
-    let k = j;
-    while (++k < tokens.length && d > 0) {
-      if (counter.on) counter.n++;
-      if (NESTING[tokens[k].kind] === 1) d++;
-      else if (NESTING[tokens[k].kind] === -1) d--;
-    }
-    if (d === 0 && tokens[k]?.kind === ':') return true;
-  }
-  return false;
+  return NESTING[tokens[j].kind] === 1 && tokens[closerOf(tokens, j) + 1]?.kind === ':';
 };
 const BLOCK_ARG_CARRIERS = new Set(['->', '=>', '[', '(', ',', '{', 'ELSE', 'LOOSE_ELSE', '=']);
 const LINE_BREAK_KINDS = new Set(['INDENT', 'OUTDENT', 'TERMINATOR']);
@@ -548,12 +551,18 @@ function collectObjects(tokens, mintId, opened) {
 
   const top = () => stack[stack.length - 1];
 
-  const makeBrace = (kind, at, origin, flags = {}) => ({
-    id: mintId(),
-    kind, value: kind, start: at, end: at,
-    spaced: flags.spaced ?? false, newLine: flags.newLine ?? false,
-    generated: true, origin,
-  });
+  const makeBrace = (kind, at, origin, flags = {}) =>
+    syntheticToken(mintId(), kind, kind, at, at, origin, flags.spaced, flags.newLine);
+
+  // A line break: the objects still open at the top of the stack are no
+  // longer same-line.
+  const leaveLine = () => {
+    for (let d = stack.length - 1; d >= 0; d--) {
+      const fr = stack[d];
+      if (fr.kind !== 'object' && fr.kind !== 'CONTROL') break;
+      if (fr.kind === 'object') fr.sameLine = false;
+    }
+  };
 
   const closeObject = (at) => {
     stack.pop();
@@ -709,11 +718,7 @@ function collectObjects(tokens, mintId, opened) {
       // A dedent is a line break: objects still open below the popped
       // block are no longer same-line.
       if (k === 'OUTDENT') {
-        for (let d = stack.length - 1; d >= 0; d--) {
-          const fr = stack[d];
-          if (fr.kind !== 'object' && fr.kind !== 'CONTROL') break;
-          if (fr.kind === 'object') fr.sameLine = false;
-        }
+        leaveLine();
       }
       continue;
     }
@@ -804,11 +809,7 @@ function collectObjects(tokens, mintId, opened) {
         // A statement boundary clears unconsumed ternary claims at
         // this depth and un-samelines every open implicit frame.
         ternary.step(k);
-        for (let d = stack.length - 1; d >= 0; d--) {
-          const fr = stack[d];
-          if (fr.kind !== 'object' && fr.kind !== 'CONTROL') break;
-          if (fr.kind === 'object') fr.sameLine = false;
-        }
+        leaveLine();
       }
       while (top()?.kind === 'object' ||
              (k === 'TERMINATOR' && top()?.kind === 'CONTROL')) {
@@ -885,12 +886,8 @@ function collectCalls(tokens, mintId, opened) {
   // handler must not close it.
   let callIndentAt = -1;
 
-  const makeCallToken = (kind, at, origin) => ({
-    id: mintId(),
-    kind, value: kind === 'CALL_START' ? '(' : ')',
-    start: at, end: at,
-    spaced: false, newLine: false, generated: true, origin,
-  });
+  const makeCallToken = (kind, at, origin) =>
+    syntheticToken(mintId(), kind, kind === 'CALL_START' ? '(' : ')', at, at, origin);
 
   // The most recent non-generated token before the walk position — the
   // CALL_END anchor (a close's argument extent ends at the last REAL

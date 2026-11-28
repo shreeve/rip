@@ -23,6 +23,7 @@
 
 import { counter } from './counter.js';
 import { isIdentifierName } from './ident.js';
+import { syntheticToken } from './implicit.js';
 
 // ── Type-annotation collapse pass ───────────────────────────────────
 // Rip types are erased annotations: a single-colon
@@ -100,7 +101,7 @@ const opensMemberRow = (tokens, j) => {
   return isReadonlyWord(t) && t.newLine === true && (after?.kind === 'PROPERTY' || after?.kind === 'IDENTIFIER');
 };
 
-const RUN_OPENERS = new Set(['(', 'CALL_START', 'PARAM_START', '[', 'INDEX_START', '{', 'PICK_START', 'OPTPICK_START']);
+export const RUN_OPENERS = new Set(['(', 'CALL_START', 'PARAM_START', '[', 'INDEX_START', '{', 'PICK_START', 'OPTPICK_START']);
 export const RUN_CLOSERS = new Set([')', 'CALL_END', 'PARAM_END', ']', 'INDEX_END', '}', 'PICK_END']);
 
 // Depth-0 enders of every type run. `=` ends a typed declaration's or
@@ -1816,11 +1817,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
             const crlf = gap[nl - 1] === '\r';
             const at = cast.end + nl - (crlf ? 1 : 0);
             const len = crlf ? 2 : 1;
-            out.push({
-              id: mintId(), kind: 'TERMINATOR', value: text.slice(at, at + len),
-              start: at, end: at + len, spaced: false, newLine: false,
-              generated: true, origin: null,
-            });
+            out.push(syntheticToken(mintId(), 'TERMINATOR', text.slice(at, at + len), at, at + len, null));
           }
         }
         continue;

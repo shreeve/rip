@@ -48,7 +48,7 @@ import { counter } from './counter.js';
 import { isIdentifierName, isCustomElementName } from './ident.js';
 import { isNode, isStruct, wordOf } from './sexpr.js';
 import { ARROW_COMMA_AFTER, LINE_BOUNDS, headsTemplateLine, isHyphen } from './lexer.js';
-import { NESTING } from './implicit.js';
+import { NESTING, syntheticToken } from './implicit.js';
 
 // Bracket kinds only: the layout INDENT/OUTDENT pair is not a bracket.
 const bracketKinds = (n) => new Set(Object.keys(NESTING).filter((k) => NESTING[k] === n && k !== 'INDENT' && k !== 'OUTDENT'));
@@ -139,13 +139,7 @@ export function rewriteRender(tokens, mintId, fail) {
   const gen = (kind, value, origin, extra = {}) => {
     const { at, ...rest } = extra;
     const pos = at ?? origin.end;
-    return {
-      id: mintId(),
-      kind, value,
-      start: pos, end: pos,
-      spaced: false, newLine: false, generated: true, origin: origin.id,
-      ...rest,
-    };
+    return { ...syntheticToken(mintId(), kind, value, pos, pos, origin.id), ...rest };
   };
 
   let inRender = false;
@@ -599,18 +593,6 @@ export function rewriteRender(tokens, mintId, fail) {
     return after !== undefined && kinds.has(after.kind);
   };
 
-  const moduleValues = new Set();
-  for (let j = 0, depth = 0; j < tokens.length; j++) {
-    if (counter.on) counter.n++;
-    const k = tokens[j].kind;
-    if (k === 'INDENT') depth++;
-    else if (k === 'OUTDENT') depth--;
-    else if (depth === 0 && k === 'IDENTIFIER' && (startsLine(j) || tokens[j - 1].kind === 'EXPORT') &&
-             declares(j, REACTIVE_DECLS)) {
-      moduleValues.add(tokens[j].value);
-    }
-  }
-
   // The members of the component whose body opens after tokens[from].
   const memberNames = (from) => {
     const names = new Set();
@@ -637,15 +619,21 @@ export function rewriteRender(tokens, mintId, fail) {
     moduleValues.has(name);
 
   // Module-level names a template line head may read as a value: plain
-  // and reactive declarations and import bindings (readsAsValue keeps its
-  // own, narrower set for block attachment).
-  const moduleBindings = new Set(moduleValues);
+  // and reactive declarations and import bindings (readsAsValue keeps the
+  // reactive ones alone, `moduleValues`, for block attachment).
+  const moduleValues = new Set();
+  const moduleBindings = new Set();
   for (let j = 0, depth = 0, importLine = false; j < tokens.length; j++) {
+    if (counter.on) counter.n++;
     const k = tokens[j].kind;
     if (k === 'INDENT') depth++;
     else if (k === 'OUTDENT') depth--;
     if (LINE_BREAKS.has(k)) { importLine = false; continue; }
     if (depth !== 0) continue;
+    if (k === 'IDENTIFIER' && (startsLine(j) || tokens[j - 1].kind === 'EXPORT') && declares(j, REACTIVE_DECLS)) {
+      moduleValues.add(tokens[j].value);
+      moduleBindings.add(tokens[j].value);
+    }
     if (k === 'IMPORT' && startsLine(j)) importLine = true;
     else if (importLine && k === 'IDENTIFIER') moduleBindings.add(tokens[j].value);
     else if ((k === 'DEF' || k === 'CLASS') && tokens[j + 1]?.kind === 'IDENTIFIER') moduleBindings.add(tokens[j + 1].value);
