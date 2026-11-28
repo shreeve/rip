@@ -26,18 +26,14 @@ export class FaceHooks {
 
   // An inline runtime unit's alias declarations, emitted; returns the
   // type its injected destructure asserts, or null for none.
-  tsRuntimeUnitTypes() {
-    return null;
-  }
+  tsRuntimeUnitTypes() { return null; }
 
   // The schema type story's module block, after runtime injection.
   tsSchemaStory() {}
 
   // Everything declared after the program; returns the names of the
   // globals it declares.
-  tsTail() {
-    return [];
-  }
+  tsTail() { return []; }
 
   // A binding statement's companions after it: component interface,
   // schema behavior object.
@@ -77,14 +73,10 @@ export class FaceHooks {
   tsMemberInitSite() {}
 
   // A type-only import: erased; the override keeps it as `import type`.
-  tsTypeOnlyImport(node) {
-    this.eraseTypeOnly(node);
-  }
+  tsTypeOnlyImport(node) { this.eraseTypeOnly(node); }
 
   // A type-only re-export: erased; the override keeps it as `export type`.
-  tsTypeOnlyExport(node) {
-    this.eraseTypeOnly(node);
-  }
+  tsTypeOnlyExport(node) { this.eraseTypeOnly(node); }
 
   // A statement list's type and interface declarations, emitted as lines.
   tsTypeDecls() {}
@@ -93,17 +85,13 @@ export class FaceHooks {
   tsFlushTypeDecls() {}
 
   // The schema scope a statement list belongs to, or null.
-  tsSchemaScopeOf() {
-    return null;
-  }
+  tsSchemaScopeOf() { return null; }
 
   // A statement list's schema scope, placed ahead of its statements.
   tsPlaceSchemaScope() {}
 
   // The statement's attached directive lines, then the statement (`fn`).
-  tsWithDirectives(node, pad, fn) {
-    fn();
-  }
+  tsWithDirectives(node, pad, fn) { fn(); }
 
   // A def's overload signatures, emitted above its implementation.
   tsOverloadSigs() {}
@@ -123,27 +111,19 @@ export class FaceHooks {
   }
 
   // The source span a leaf's word maps to, or null.
-  tsMappedLeafSpan() {
-    return null;
-  }
+  tsMappedLeafSpan() { return null; }
 
   // A name, emitted; the override also records its correction channels.
-  tsNoteNameSpan(value) {
-    this.b.emit(value);
-  }
+  tsNoteNameSpan(value) { this.b.emit(value); }
 
   // A node's head keyword, recorded as consumed vocabulary.
   tsNoteHeadKeyword() {}
 
   // The source spans of the leaves under a node spelling a word, sorted.
-  tsLeafSpansIn() {
-    return [];
-  }
+  tsLeafSpansIn() { return []; }
 
   // The one leaf span under a node spelling a word, or null.
-  tsWordSpanIn() {
-    return null;
-  }
+  tsWordSpanIn() { return null; }
 
   // A declaration's minted kind, recorded at its role's source span.
   tsNoteKind() {}
@@ -161,14 +141,10 @@ export class FaceHooks {
   tsDeclareAssignedFields() {}
 
   // Does a function value take its parameter types from its context?
-  tsContextuallyTyped() {
-    return false;
-  }
+  tsContextuallyTyped() { return false; }
 
   // A schema declaration's pinned field types, or null.
-  tsSchemaDeclarationPins() {
-    return null;
-  }
+  tsSchemaDeclarationPins() { return null; }
 
   // A provided name's read (`@stash`, `@router`), recorded with its kind.
   tsNoteProvidedRead() {}
@@ -177,43 +153,29 @@ export class FaceHooks {
   tsRegisterCheckedArgs() {}
 
   // A component head's host span and node, recorded; returns them.
-  tsComponentHeadSpans() {
-    return null;
-  }
+  tsComponentHeadSpans() { return null; }
 
   // A component's type story, walked and kept; returns it, or null.
-  tsComponentTypeInfo() {
-    return null;
-  }
+  tsComponentTypeInfo() { return null; }
 
   // A component gate's stash projection type, or null.
-  tsGateProjectionText() {
-    return null;
-  }
+  tsGateProjectionText() { return null; }
 
   // A lookup from a component method's name to its first parameter's
   // type, or null for none.
-  tsCallableParamTypes() {
-    return null;
-  }
+  tsCallableParamTypes() { return null; }
 
   // A render statement's attached directive lines, emitted.
   tsRenderDirectives() {}
 
   // The container's emission, wrapped where a branch narrowed it.
-  tsNarrowedContainer(name, emitRef) {
-    return emitRef;
-  }
+  tsNarrowedContainer(name, emitRef) { return emitRef; }
 
   // A render pair's diagnostics record, or null.
-  tsPairRelationRecord() {
-    return null;
-  }
+  tsPairRelationRecord() { return null; }
 
   // The type a listener's handler is cast to, or null.
-  tsHandlerCastType() {
-    return null;
-  }
+  tsHandlerCastType() { return null; }
 
   // The handler (`fn`), cast; returns the cast's generated span, or null.
   tsHandlerCast(fn) {
@@ -222,14 +184,10 @@ export class FaceHooks {
   }
 
   // The event parameter type for a set of events on a host, or null.
-  tsEventTypeText() {
-    return null;
-  }
+  tsEventTypeText() { return null; }
 
   // An element receiver: its bytes, and whether a typed surface backs it.
-  tsElReceiver(el) {
-    return { surfaced: false, emit: () => this.b.emit(el), valsName: null, hostText: null };
-  }
+  tsElReceiver(el) { return { surfaced: false, emit: () => this.b.emit(el), valsName: null, hostText: null }; }
 
   // A served value (`fn`), emitted; returns its record, or null.
   tsServedValue(name, fn) {
@@ -238,46 +196,32 @@ export class FaceHooks {
   }
 
   // A render loop's item type text, or null.
-  tsLoopItemTypeText() {
-    return null;
-  }
+  tsLoopItemTypeText() { return null; }
 
   // A render loop's iterable thunk name, or null.
-  tsIterThunkName() {
-    return null;
-  }
+  tsIterThunkName() { return null; }
 
   // Does the current render record carry narrowing claims?
-  tsHasNarrow() {
-    return false;
-  }
+  tsHasNarrow() { return false; }
 
   // The bare member names the active narrowing claims cover, or null.
-  tsNarrowedReadNames() {
-    return null;
-  }
+  tsNarrowedReadNames() { return null; }
 
   // The narrowing assertions a block's function body opens with;
   // returns whether it emitted any.
-  tsNarrowGuard() {
-    return false;
-  }
+  tsNarrowGuard() { return false; }
 
   // The closing parens of an expression-form narrowing guard.
   tsNarrowGuardClose() {}
 
   // The source span of a bare identifier child, or null.
-  tsBareChildSpan() {
-    return null;
-  }
+  tsBareChildSpan() { return null; }
 
   // A render element's tag word, recorded in the intrinsics channel.
   tsNoteIntrinsicTag() {}
 
   // A property-road key (`fn`), emitted; the override records its span.
-  tsPropertyRoadKey(fn) {
-    fn();
-  }
+  tsPropertyRoadKey(fn) { fn(); }
 
   // TS-only text, emitted.
   tsEmit() {}
@@ -287,17 +231,13 @@ export class FaceHooks {
 
   // Does this write's value check apart from its pin, grouped as
   // `(value) satisfies unknown`?
-  tsSeversPin() {
-    return false;
-  }
+  tsSeversPin() { return false; }
 
   // A member name's channel records (`nameStart` its generated start).
   tsNoteMemberName() {}
 
   // A member's property source span, or null.
-  tsPropertySpan() {
-    return null;
-  }
+  tsPropertySpan() { return null; }
 
   // A read that answers its value type (a `.value` unwrap's name, a
   // bind's container), recorded at its source span.
@@ -305,19 +245,13 @@ export class FaceHooks {
 
   // A call argument a checked ask registered, emitted with its wrap;
   // returns whether it was one.
-  tsCheckedArg() {
-    return false;
-  }
+  tsCheckedArg() { return false; }
 
   // A call argument, emitted; the override types a bare `:name` by its name.
-  tsArgument(arg) {
-    this.expr(arg);
-  }
+  tsArgument(arg) { this.expr(arg); }
 
   // Does a constructor expression print its own group?
-  tsSealsItself() {
-    return false;
-  }
+  tsSealsItself() { return false; }
 
   // TS-only output (`fn`), emitted.
   tsOnly() {}
@@ -332,31 +266,21 @@ export class FaceHooks {
   tsTyped() {}
 
   // A parameter list's per-position TS suffixes (`?`, `: T`), or null.
-  tsParamSuffixes() {
-    return null;
-  }
+  tsParamSuffixes() { return null; }
 
   // A lone plain arrow parameter, emitted; the override adds its parens
   // and arity `?`.
-  tsLoneArrowParam(node, param) {
-    this.emitParam(param);
-  }
+  tsLoneArrowParam(node, param) { this.emitParam(param); }
 
   // A constructed container's membership helper, opened.
-  tsMembershipHelper() {
-    this.b.emit(Emitter.MEMBER_IN + '(');
-  }
+  tsMembershipHelper() { this.b.emit(Emitter.MEMBER_IN + '('); }
 
   // A membership `in` test's key (`key`), emitted; the override checks it
   // against the container's (`container`) key type.
-  tsMemberKey(container, key) {
-    key();
-  }
+  tsMemberKey(container, key) { key(); }
 
   // The emitter for one read of an indexing header's iterable, or null.
-  tsIndexedReader() {
-    return null;
-  }
+  tsIndexedReader() { return null; }
 
   // An import specifier's declared name, recorded as an imported reference.
   tsNoteImportDecl() {}
@@ -368,18 +292,14 @@ export class FaceHooks {
   tsDirectiveLines() {}
 
   // A hoisted name, emitted; the override also marks and types it.
-  tsHoistName(entries, name, node, role) {
-    this.hoistName(name, node, role, null);
-  }
+  tsHoistName(entries, name, node, role) { this.hoistName(name, node, role, null); }
 
   // The parse's literal and terminator channels, collected for source
   // searches.
   tsCollectSourceChannels() {}
 
   // A node leaf's source span for `text`, or null.
-  tsLeafSpan() {
-    return null;
-  }
+  tsLeafSpan() { return null; }
 
   // A rewritten read's name, emitted ahead of the `.value` (or after the
   // `this.`) its lowering adds; returns the leaf's source span, or null.
@@ -398,9 +318,7 @@ export class FaceHooks {
 
   // A bound method read (`fn`), emitted; the override casts it to the
   // method's own type.
-  tsCastBoundMethod(self, name, fn) {
-    fn();
-  }
+  tsCastBoundMethod(self, name, fn) { fn(); }
 
   // A state name's generated span (from `start`), recorded as writable.
   tsNoteMutable() {}
@@ -414,14 +332,10 @@ export class FaceHooks {
   tsSchemaDeclaration() {}
 
   // A schema descriptor's recorded word occurrences by spelling, or null.
-  tsSchemaWords() {
-    return null;
-  }
+  tsSchemaWords() { return null; }
 
   // A schema literal's segments; the override adds the face's.
-  tsSchemaSegments(descriptor, schemaName, fns) {
-    return descriptorSegments(descriptor, schemaName, fns, fns.get('adapter') ?? null);
-  }
+  tsSchemaSegments(descriptor, schemaName, fns) { return descriptorSegments(descriptor, schemaName, fns, fns.get('adapter') ?? null); }
 
   // A schema literal's face segment, emitted.
   tsSchemaSegment() {}
@@ -430,15 +344,11 @@ export class FaceHooks {
   tsSchemaValueCast() {}
 
   // Does a component gate have a face twin to answer its segments?
-  tsGateTwinned() {
-    return false;
-  }
+  tsGateTwinned() { return false; }
 
   // A plainish member's `_init` write target, emitted; the override
   // casts a readonly member's `this`.
-  tsInitTarget(m) {
-    this.emitMemberName(m.node, m.name);
-  }
+  tsInitTarget(m) { this.emitMemberName(m.node, m.name); }
 
   // A narrowed block's guard assertions, emitted as their own line.
   tsNarrowGuardLine() {}
@@ -447,17 +357,13 @@ export class FaceHooks {
   tsEchoType() {}
 
   // A block factory's minted context alias and param types, or null.
-  tsFactoryTypes() {
-    return null;
-  }
+  tsFactoryTypes() { return null; }
 
   // A loop block's iterable thunk, emitted.
   tsIterThunk() {}
 
   // A ref's typed write channel (`{ tag, svg }`), armed; or null.
-  tsRefTarget() {
-    return null;
-  }
+  tsRefTarget() { return null; }
 
   // A ref's cell write: the cell (`cell`), then its `.value = el`.
   tsRefWrite(typed, site, elVar, cell) {
@@ -473,39 +379,27 @@ export class FaceHooks {
   tsNoteComponentUse() {}
 
   // A child thunk's narrowing assertions, opened; returns whether any.
-  tsNarrowedThunk() {
-    return false;
-  }
+  tsNarrowedThunk() { return false; }
 
   // A child prop key's records (`start` its generated start).
   tsNotePropKey() {}
 
   // A boolean-shorthand prop with a face span, emitted; returns whether
   // it was one.
-  tsShorthandProp() {
-    return false;
-  }
+  tsShorthandProp() { return false; }
 
   // A child listener's typed pieces (`known` event type, `receiver`), or
   // null.
-  tsChildListener() {
-    return null;
-  }
+  tsChildListener() { return null; }
 
   // A listener's head through its parameter, `<receiver>.addEventListener('<event>', (<ev>`.
-  tsListenerHead(receiver, keyNode, event, ev) {
-    this.b.emit(`${receiver}.addEventListener('${event}', (${ev}`);
-  }
+  tsListenerHead(receiver, keyNode, event, ev) { this.b.emit(`${receiver}.addEventListener('${event}', (${ev}`); }
 
   // A child prop whose href route-checks, as its props entry; or null.
-  tsRoutedProp() {
-    return null;
-  }
+  tsRoutedProp() { return null; }
 
   // Does an href value route-check? Arms the helper when it does.
-  tsRouteWrap() {
-    return false;
-  }
+  tsRouteWrap() { return false; }
 
   // An attribute object's directives, moved onto its first pair's line.
   tsRehomeAttrDirectives() {}
@@ -515,9 +409,7 @@ export class FaceHooks {
 
   // A member-name handler (`fn`), emitted; the override casts it to the
   // event's function type.
-  tsCastMemberHandler(known, site, fn) {
-    fn();
-  }
+  tsCastMemberHandler(known, site, fn) { fn(); }
 
   // A merged `class:` key's span, kept for the element's clsx records.
   tsNoteMergedClassKey() {}
@@ -533,9 +425,7 @@ export class FaceHooks {
   tsStyleValueType() {}
 
   // An attribute key's ruled hover record; returns whether it was made.
-  tsNoteAttrKey() {
-    return false;
-  }
+  tsNoteAttrKey() { return false; }
 
   // A nullable attribute's scratch annotation, emitted.
   tsAttrValueType() {}
