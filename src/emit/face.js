@@ -28,17 +28,17 @@ import { restAliasName, restOfComponentText, restViewOfComponentText, memberDecl
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { PATTERN_LITERALS, typeIdentifierTokens } from './helpers.js';
 import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isPostfixTypeIn, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField, isBlock, isObjectShape } from './tree.js';
-import { referencesNames } from './walks.js';
+import { collectLeafNames, referencesNames } from './walks.js';
 import { bareSpecifier } from './runtimes.js';
 import { SCHEMA_BODY_KINDS, schemaBodyReference } from './schema.js';
-import { bindTarget, unquoteKey, renderTagOf, rehomeDirectives, renderExpr, withRecordContext } from './render.js';
+import { bindTarget, unquote, renderTagOf, rehomeDirectives, renderExpr, withRecordContext } from './render.js';
 import { annotationText, capturedExprText, chainHeadSlot, containsAwait, containsYield, emitKeyLeaf, emitLeaf, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, jsTier, mark, positionedError, roleRow, rowIdOf, takeTsDirectives } from './core.js';
 import { JsFace } from './hooks.js';
 import { binderOf, computedBody, frameOwning, importSpecOf, isComputedName, isReactiveName, isRenderLoopName, noteLoopVarRead } from './reactive.js';
 import { hoistName, inScope } from './scope.js';
+import { mintName } from './names.js';
 import { emitImportAttributes, emitImportClause, emitModuleSource, emitSpecifiers, importSpecs, specifierLocal } from './modules.js';
 import { emitMemberValue, gateChain, gateSource, isComponentDecl } from './components.js';
-import { collectLeafNames, mintName } from './render-dynamic.js';
 import { isPrivateMember } from './classes.js';
 import { emitParam } from './functions.js';
 
@@ -2182,7 +2182,7 @@ export class TsFace extends JsFace {
     if (span === null) return;
     use.span = span;
     const keys = props.map(({ key }) => {
-      const k = unquoteKey(key);
+      const k = unquote(key);
       return bindTarget(k) ?? k;
     });
     this.componentUses.push({ start: span[0], end: span[1], name, keys });
@@ -3621,7 +3621,7 @@ export class TsFace extends JsFace {
     const R = cx.rstate;
     const word = wordOf(pair[2]);
     if (word === undefined) return true;
-    const key = unquoteKey(word);
+    const key = unquote(word);
     if ((key === 'class' || key === 'className') && R.pendingClassArgs !== null && R.pendingClassEl === el) return false;
     return !(key === 'ref' && R.sink.kind !== 'class');
   }

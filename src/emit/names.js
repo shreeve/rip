@@ -9,6 +9,15 @@ import { isIdentifierName } from '../ident.js';
 // (undefined/NaN/Infinity are non-configurable globals in ES.)
 export const LITERAL_WORDS = new Set(['true', 'false', 'null', 'undefined', 'NaN', 'Infinity']);
 
+// Mint a scaffold name that collides with nothing in `used`; the
+// pick joins `used` so sibling scaffold names stay distinct.
+export function mintName(base, used) {
+  let name = base;
+  while (used.has(name)) name = `${name}_`;
+  used.add(name);
+  return name;
+}
+
 // A component's lifecycle hooks: methods the runtime calls, never
 // members.
 export const COMPONENT_HOOKS = new Set(['beforeMount', 'mounted', 'beforeUnmount', 'unmounted', 'onError', 'load']);
