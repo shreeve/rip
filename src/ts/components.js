@@ -1109,12 +1109,17 @@ export const ambientClassDeclares = (info) => {
     // TS-only like every line here; the runtime's injection remains the
     // only real assignment.
     if (name === 'stash') lines.push(`stash = __ripAmbientStash(0 as any as ${stashAmbienceType(info.appStashSpec)});`);
-    else if (name === 'router') lines.push(`declare router: ${routerAmbienceType(info)};`);
-    else if (name === 'params') lines.push(`declare params: ${info.routeParams ?? 'Record<string, string>'};`);
-    else lines.push(`declare ${name}: Record<string, string>;`);
+    else lines.push(`declare ${name}: ${ambientFieldType(info, name)};`);
   }
   return lines;
 };
+
+// The type of an ambient field once a stash is discovered. `stash` has
+// its own spelling on each road.
+const ambientFieldType = (info, name) =>
+  name === 'router' ? routerAmbienceType(info)
+    : name === 'params' ? (info.routeParams ?? 'Record<string, string>')
+      : 'Record<string, string>';
 
 // The parameter type of a route-checked slot, over the `const` type
 // parameter `tv` that binds the argument's own literal type — ONE
@@ -1304,22 +1309,8 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
     // discovery that found the stash is what guarantees `rip/app` rides
     // the closure.
     if (info.appStashSpec) {
-      if (name === 'stash') {
-        lines.push({ segs: [{ text: `stash?: ${stashAmbienceType(info.appStashSpec)};` }] });
-        continue;
-      }
-      if (name === 'router') {
-        lines.push({ segs: [{ text: `router?: ${routerAmbienceType(info)};` }] });
-        continue;
-      }
-      if (name === 'params') {
-        lines.push({ segs: [{ text: `params?: ${info.routeParams ?? 'Record<string, string>'};` }] });
-        continue;
-      }
-      if (name === 'query') {
-        lines.push({ segs: [{ text: `query?: Record<string, string>;` }] });
-        continue;
-      }
+      lines.push({ segs: [{ text: `${name}?: ${name === 'stash' ? stashAmbienceType(info.appStashSpec) : ambientFieldType(info, name)};` }] });
+      continue;
     }
     lines.push({ segs: [{ text: `${name}?: any;` }] });
   }
