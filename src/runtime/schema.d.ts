@@ -122,7 +122,13 @@ export declare class SchemaDef {
   _validateFieldsAsync(working: unknown, failed: unknown, opts: unknown): Promise<unknown[]>;
   _runExistingSync(data: unknown, opts: unknown): unknown;
   _runExistingAsync(data: unknown, opts: unknown): Promise<unknown>;
-  _finishExistingValue(original: unknown, working: unknown, opts: unknown): unknown;
+  _reject(field: string, error: string, message: string): never;
+  _prepare(raw: unknown): {
+    working: Record<string, unknown>;
+    failed: Set<string>;
+    early: unknown[];
+  };
+  _finish(working: unknown, original: unknown, opts: unknown): unknown;
 }
 
 export declare const installPersistence: (impl: __RipPersistence) => void;

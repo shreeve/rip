@@ -2001,6 +2001,14 @@ test "unknown typename throws from the async path", '''
   r
   ''', ["SchemaError", "addr"]
 
+test "a field that fails its type check reports no constraint issue, sync or async", '''
+  S = schema :shape
+    name! string, 3..10
+  a = S.safe({name: 1}).errors.map((i) -> i.error)
+  b = (S.safeAsync!({name: 1})).errors.map((i) -> i.error)
+  [a, b]
+  ''', [["type"], ["type"]]
+
 test "forward reference to a later schema resolves", '''
   User = schema :shape
     address! Address
