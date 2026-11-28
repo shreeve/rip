@@ -30383,11 +30383,11 @@
   "tolerant": "38eiqqp7svqk4",
   "complete": "lcjbrc1g3rqe"
  },
- "row types.rip › fail an optional class field typed by a bare literal rejects": {
-  "tokens": "nar6duhmgol5",
-  "tree": "1dgejadckawi2",
-  "tolerant": "2g0g7h8idtejl",
-  "complete": "3tg0o3lgi1x2o"
+ "row types.rip › code an optional class field typed by a bare literal is a type": {
+  "tokens": "1xg2wu9gc1i16",
+  "tree": "2uylt08jgvurj",
+  "tolerant": "3qbwajjxq41jj",
+  "complete": "6j7t1thlgyju"
  },
  "row types.rip › fail a class field typed by a spaced negative number shows it tight": {
   "tokens": "nar6duhmgol5",
@@ -30407,11 +30407,11 @@
   "tolerant": "1a0pzif1hzir2",
   "complete": "2sey8poxp60xe"
  },
- "row types.rip › fail an optional component prop typed by a bare string rejects": {
-  "tokens": "nar6duhmgol5",
-  "tree": "2v7bgddrwj48b",
-  "tolerant": "2n22q5bk6asnl",
-  "complete": "3fqcu53k1mtjf"
+ "row types.rip › test an optional component prop typed by a bare string is a prop": {
+  "tokens": "34s57hxsohft7",
+  "tree": "17dihfe2340ni",
+  "tolerant": "2gacnkxi6vkqc",
+  "complete": "6j7t1thlgyju"
  },
  "row types.rip › fail a component prop typed by a negative number rejects": {
   "tokens": "nar6duhmgol5",
