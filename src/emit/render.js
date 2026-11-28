@@ -33,12 +33,14 @@ import { isChainNodeOf } from './chains.js';
 // A bare `null` or `undefined` child renders nothing: an empty branch,
 // or no node at all.
 const isNothing = (word) => word === 'null' || word === 'undefined';
-// An attribute key's bare spelling: a hyphenated key is one string leaf
-// whose word keeps its quotes.
-export const unquoteKey = (key) => key.startsWith('"') && key.endsWith('"') ? key.slice(1, -1) : key;
-const stripQuotes = (word) => word.replace(/^["']|["']$/g, '');
+// A word's bare spelling: the lexer writes every plain string literal
+// as `"…"`, and a hyphenated attribute key is one such leaf.
+export const unquote = (word) => word.startsWith('"') && word.endsWith('"') ? word.slice(1, -1) : word;
 // The prop a minted `__bind_x__` key (the `<=>` rewrite) binds, or null.
 export const bindTarget = (key) => key.startsWith('__bind_') && key.endsWith('__') ? key.slice(7, -2) : null;
+// A render binding spelled in the compiler's own namespace.
+const reservedRenderName = (what, name) => `emitter: ${what} '${name}' — double-underscore names are the ` +
+  'compiler/runtime namespace inside render (factory scaffolding and injected helpers live there)';
 // The ways a child component can receive `children`, as a duplicate names them.
 const CHILDREN_SPELLINGS = {
   prop: 'an explicit `children:` prop', body: 'element body content', slot: 'a nested `slot`',
@@ -141,7 +143,7 @@ export function withRecordContext(cx, rec, fn) {
   const prevRecord = cx.renderRecord;
   cx.renderSelf = rec.self;
   cx.renderRecord = rec;
-  pushRecordFrame(cx, rec, true);
+  pushReplayFrame(cx, rec);
   try {
     fn();
   } finally {
@@ -154,11 +156,22 @@ export function withRecordContext(cx, rec, fn) {
 // A record's binding frame. Its `bindings` (the loop variables, own and
 // threaded, and the render locals) feed two roles: `bound` shadows outer
 // names, `loopVars` marks the emissions the token correction records
-// (tsNoteNameSpan). `block` makes them declarations to inScope while a
-// replay emits into the function whose `let`s and parameters they are,
-// so a handler that assigns one writes it and declares no local.
-function pushRecordFrame(cx, rec, block) {
-  cx.rframes.push({ reactive: new Set(), bound: rec.bindings, block, loopVars: rec.bindings, loopBindings: loopBindingsOf(rec) });
+// (tsNoteNameSpan).
+function recordFrame(rec) {
+  return { reactive: new Set(), bound: rec.bindings, loopVars: rec.bindings, loopBindings: loopBindingsOf(rec) };
+}
+
+// While the walk records a block, its bindings only shadow: the
+// function that declares them is not emitted yet.
+function pushWalkFrame(cx, rec) {
+  cx.rframes.push({ ...recordFrame(rec), block: false });
+}
+
+// A replay emits INTO the function whose `let`s and parameters the
+// bindings are, so they are declarations to inScope there: a handler
+// that assigns one writes it and declares no local.
+function pushReplayFrame(cx, rec) {
+  cx.rframes.push({ ...recordFrame(rec), block: true });
 }
 
 function replayCreates(cx, rec, pad) {
@@ -384,9 +397,7 @@ function renderBinding(cx, stmt) {
   const control = firstAwaitIn(cx, value);
   if (control !== null) throw renderSyncError(cx, control);
   if (name.startsWith('__')) {
-    throw positionedError(cx, stmt,
-      `emitter: render local '${name}' — double-underscore names are the compiler/runtime namespace inside render ` +
-      '(factory scaffolding and injected helpers live there)');
+    throw positionedError(cx, stmt, reservedRenderName('render local', name));
   }
   if (loopEntryOf(cx, name) !== null) {
     throw positionedError(cx, stmt,
@@ -420,7 +431,7 @@ function renderBinding(cx, stmt) {
 function closeRenderScope(cx, rec) {
   if (rec.localDecls.size === 0) return;
   const reads = new Set();
-  collectLeafNames(rec.stmts, reads, 'reads');
+  collectLeafNames(rec.stmts, reads, 'skip-keys-and-targets');
   for (const [name, decl] of rec.localDecls) {
     if (!reads.has(name)) {
       throw positionedError(cx, decl,
@@ -558,7 +569,7 @@ function renderNode(cx, sexpr, probe = false) {
     // Anything else is a TAG (custom elements included);
     // `tag#id` splits.
     const [tagStr, idStr] = word.split('#');
-    return renderElement(cx, sexpr, tagStr || 'div', [], idStr);
+    return renderElement(cx, sexpr, { tag: tagStr || 'div', id: idStr });
   }
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, 'emitter: unsupported render child');
@@ -627,7 +638,7 @@ function renderNode(cx, sexpr, probe = false) {
     const { tag, classes, id } = templateClasses(sexpr);
     if (tag !== null && isHtmlTag(tag) && renderVarKind(cx, tag) === null) {
       rejectBoundTagRoot(cx, sexpr, tag);
-      return probe || renderElement(cx, sexpr, tag, [], id, classes);
+      return probe || renderElement(cx, sexpr, { tag, id, classes });
     }
     return !probe && renderTextExpr(cx, sexpr);
   }
@@ -641,7 +652,7 @@ function renderNode(cx, sexpr, probe = false) {
   if (calleeStr !== null && isHtmlTag(calleeStr.split('#')[0]) &&
       renderVarKind(cx, calleeStr) === null) {
     const [tagName, id] = calleeStr.split('#');
-    return probe || renderElement(cx, sexpr, tagName || 'div', args, id);
+    return probe || renderElement(cx, sexpr, { tag: tagName || 'div', id, args });
   }
   if (isStruct(callee)) {
     // `tag.__clsx(...)` call with children: dynamic classes.
@@ -651,19 +662,19 @@ function renderNode(cx, sexpr, probe = false) {
       const classExprs = callee.slice(3);
       if (tagWord === undefined) {
         const { tag, classes, id } = templateClasses(tagExpr);
-        if (tag !== null && isHtmlTag(tag)) return probe || renderElement(cx, sexpr, tag, args, id, classes, classExprs);
+        if (tag !== null && isHtmlTag(tag)) return probe || renderElement(cx, sexpr, { tag, id, args, classes, classExprs });
       } else if (isHtmlTag(tagWord.split('#')[0])) {
         const [tagName, id] = tagWord.split('#');
-        return probe || renderElement(cx, sexpr, tagName || 'div', args, id, [], classExprs);
+        return probe || renderElement(cx, sexpr, { tag: tagName || 'div', id, args, classExprs });
       }
     }
     const { tag, classes, id } = templateClasses(callee);
     if (tag !== null && isHtmlTag(tag) && renderVarKind(cx, tag) === null) {
       if (classes.length > 0) rejectBoundTagRoot(cx, sexpr, tag);
       if (classes.length > 0 && classes[classes.length - 1] === '__clsx') {
-        return probe || renderElement(cx, sexpr, tag, [], id, classes.slice(0, -1), args);
+        return probe || renderElement(cx, sexpr, { tag, id, classes: classes.slice(0, -1), classExprs: args });
       }
-      return probe || renderElement(cx, sexpr, tag, args, id, classes);
+      return probe || renderElement(cx, sexpr, { tag, id, args, classes });
     }
   }
   if (isFunc(sexpr)) throw positionedError(cx, sexpr, RENDER_FUNC_CHILD, cx.rstate.node);
@@ -684,15 +695,9 @@ function markupBranch(cx, x) {
 
 // A statement list at a root position (the render body, a factory
 // body, a child component's projection): 0 renderables → comment
-// placeholder; 1 → itself; n → a DocumentFragment. Each renderable is
-// `build`'s. The transition slot (a branch's first-element claim)
-// closes after the FIRST renderable when `closesSlot` — only the
-// block's _first can carry a working directive.
-function walkChildStmts(cx, stmts, build = (stmt) => renderNode(cx, stmt), closesSlot = true) {
-  const R = cx.rstate;
-  const closeSlot = () => {
-    if (closesSlot && R.transitionSlot !== null && R.transitionSlot.record === R.sink) R.transitionSlot = null;
-  };
+// placeholder; 1 → itself; n → a DocumentFragment. `build` renders one
+// statement and answers its node's var, or null when it renders none.
+function walkRootStmts(cx, stmts, build) {
   const renderables = stmts.reduce((n, s) => n + (isRenderBinding(s) || isNothing(wordOf(s)) ? 0 : 1), 0);
   if (renderables === 0) {
     for (const stmt of stmts) build(stmt);
@@ -702,10 +707,7 @@ function walkChildStmts(cx, stmts, build = (stmt) => renderNode(cx, stmt), close
     let only = null;
     for (const stmt of stmts) {
       const v = build(stmt);
-      if (v != null) {
-        only = v;
-        closeSlot();
-      }
+      if (v != null) only = v;
     }
     return only;
   }
@@ -715,7 +717,6 @@ function walkChildStmts(cx, stmts, build = (stmt) => renderNode(cx, stmt), close
   for (const stmt of stmts) {
     const childVar = build(stmt);
     if (childVar == null) continue;
-    closeSlot();
     renderLine(cx, null, () => cx.b.emit(`${frag}.appendChild(${childVar})`));
     children.push(childVar);
   }
@@ -723,11 +724,24 @@ function walkChildStmts(cx, stmts, build = (stmt) => renderNode(cx, stmt), close
   return frag;
 }
 
+// A block's own statements. The transition slot (a branch's
+// first-element claim) closes after the block's FIRST renderable: only
+// the block's _first can carry a working directive.
+function walkChildStmts(cx, stmts) {
+  const R = cx.rstate;
+  return walkRootStmts(cx, stmts, (stmt) => {
+    const v = renderNode(cx, stmt);
+    if (v != null && R.transitionSlot !== null && R.transitionSlot.record === R.sink) R.transitionSlot = null;
+    return v;
+  });
+}
+
 // A block of template children (a conditional branch, a loop body).
 // Non-blocks render as one child; a postfix conditional's plain
 // [statement] wrapper unwraps.
 function renderChildBlock(cx, body) {
-  return isBlock(body) ? walkChildStmts(cx, body.slice(2)) : renderNode(cx, body) ?? renderPlaceholder(cx);
+  if (isBlock(body)) return walkChildStmts(cx, body.slice(2));
+  return renderNode(cx, body) ?? renderPlaceholder(cx);
 }
 
 // A text node written once: `t = document.createTextNode(<value>)`.
@@ -787,10 +801,6 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
 // Under `extends <tag>`, the FIRST class-scope element of the
 // extended tag is the rest-forwarding target (class scope only, first
 // match wins; factories never bind it).
-// A key the element's own line sets is the line's: rest never
-// writes it, at mount or on a later update, as under a component
-// host. Listeners are not keys here — the line's and the caller's
-// both run. `class` and `style` merge instead (mergesRestKey).
 function isInheritedTarget(cx, tag) {
   const R = cx.rstate;
   return R.frame.extendsTag === tag && R.sink.kind === 'class' && R.frame.inheritedBound !== true;
@@ -846,6 +856,11 @@ function emitHostMerge(cx, merge, value) {
   }
 }
 
+// On the inherited element, a key the element's own line sets (`own`)
+// is the line's: rest never writes it, at mount or on a later update,
+// as under a component host. Listeners are not keys here — the line's
+// and the caller's both run. `class` and `style` merge instead
+// (mergesRestKey).
 function bindInheritedTarget(cx, node, tag, el, own) {
   const R = cx.rstate;
   if (!isInheritedTarget(cx, tag)) return;
@@ -880,7 +895,7 @@ function elementOwnKeys(hasClass, args, id) {
   for (const obj of attrObjects(args)) {
     for (const pair of obj.slice(2)) {
       const key = pair.length === 4 ? wordOf(pair[2]) : undefined;
-      if (key !== undefined) keys.add(unquoteKey(key));
+      if (key !== undefined) keys.add(unquote(key));
     }
   }
   for (const k of ['ref', 'key']) keys.delete(k);
@@ -975,41 +990,66 @@ function closeClassMerge(cx, outer) {
 }
 
 // An element: prologue and basics, children and attributes, then its
-// classes. Selector classes alone are one plain write; `class:` pairs,
-// the rest view, or the expressions of a `.( … )` dynamic-class element
-// (`classExprs`) merge into one `__clsx` effect.
-function renderElement(cx, node, tag, args, id, classes = [], classExprs = null) {
+// classes. `classes` are the selector's (`div.a.b`); `classExprs`, on a
+// dynamic-class element (`div.( … )`) only, are its class expressions.
+function renderElement(cx, node, { tag, id, args = [], classes = [], classExprs = null }) {
   noteShorthandClasses(cx, classes, node);
   const R = cx.rstate;
-  const dynamic = classExprs !== null;
   const { el, isSvg } = renderElementPrologue(cx, node, tag);
-  renderElementBasics(cx, node, tag, el, id, elementOwnKeys(dynamic || classes.length > 0, args, id));
-  let outer = null;
-  if (dynamic) {
-    for (const e of classExprs) checkCrossScopeLocals(cx, e, node);
-    outer = openClassMerge(cx, el, [...classes.map((c) => `'${c}'`), ...classExprs.map((e) => () => renderExpr(cx, e))]);
-  } else if (classes.length > 0) {
-    outer = openClassMerge(cx, el, [`'${classes.join(' ')}'`]);
+  const hasClasses = classExprs !== null || classes.length > 0;
+  renderElementBasics(cx, node, tag, el, id, elementOwnKeys(hasClasses, args, id));
+  const renderChildren = () => {
+    if (isSvg) R.svgDepth++;
+    renderChildrenOf(cx, el, args, node);
+    if (isSvg) R.svgDepth--;
+  };
+  if (!hasClasses) {
+    renderChildren();
+    return el;
   }
-  if (isSvg) R.svgDepth++;
-  renderChildrenOf(cx, el, args, node);
-  if (isSvg) R.svgDepth--;
-  if (outer === null) return el;
+  const road = classExprs === null ? selectorClassRoad(cx, el, isSvg, classes) : dynamicClassRoad(cx, node, classes, classExprs);
+  // `class:` pairs and the rest view join the road's parts while the
+  // children walk.
+  const outer = openClassMerge(cx, el, road.parts);
+  renderChildren();
   if (mergesRestKey(cx, el, 'class')) R.pendingClassArgs.push(() => emitRestRead(cx, 'class'));
   const parts = R.pendingClassArgs;
-  if (!dynamic && parts.length === 1) {
-    renderLine(cx, node, () => cx.b.emit(isSvg
-      ? `${el}.setAttribute('class', '${classes.join(' ')}')`
-      : `${el}.className = '${classes.join(' ')}'`));
+  if (road.plainWrite !== null && parts.length === 1) {
+    renderLine(cx, node, road.plainWrite);
   } else if (parts.length > 0) {
-    // A selector element writes through the tag's own receiver, so the
-    // merged write lands on a typed `className`: the position the key's
-    // ruled hover reads, and the answer the unmerged spelling gives.
-    const recv = dynamic ? () => cx.b.emit(el) : cx.face.tsElReceiver(cx, el).emit;
+    const recv = road.typedReceiver ? cx.face.tsElReceiver(cx, el).emit : () => cx.b.emit(el);
     emitClassEffect(cx, node, recv, isSvg, parts, R.pendingClassKeys ?? []);
   }
   closeClassMerge(cx, outer);
   return el;
+}
+
+// A selector element's classes are one literal, written plainly unless
+// something merges into it. A merged write goes through the tag's own
+// receiver, so it lands on a typed `className`: the position a merged
+// `class:` key's hover reads, giving the answer the unmerged `class:`
+// spelling gives.
+function selectorClassRoad(cx, el, isSvg, classes) {
+  const list = classes.join(' ');
+  return {
+    parts: [`'${list}'`],
+    plainWrite: () => cx.b.emit(isSvg ? `${el}.setAttribute('class', '${list}')` : `${el}.className = '${list}'`),
+    typedReceiver: true,
+  };
+}
+
+// A dynamic-class element always writes through `__clsx`, each selector
+// class its own part beside the expressions. It has no unmerged
+// spelling for a typed receiver to agree with, so it writes through the
+// bare receiver, the scaffold's `any`, and a `class:` key merged into
+// it answers no hover.
+function dynamicClassRoad(cx, node, classes, classExprs) {
+  for (const e of classExprs) checkCrossScopeLocals(cx, e, node);
+  return {
+    parts: [...classes.map((c) => `'${c}'`), ...classExprs.map((e) => () => renderExpr(cx, e))],
+    plainWrite: null,
+    typedReceiver: false,
+  };
 }
 
 // One `__clsx` class write through `recv`: `.className = __clsx(…)`, or
@@ -1332,7 +1372,7 @@ function renderAttributes(cx, el, objExpr) {
     // A hyphenated key (`aria-busy`, `data-kind`) is ONE string leaf
     // whose value keeps the quotes; the roads emit the bare spelling,
     // mapped to the key's own token (emitKeyLeaf).
-    key = unquoteKey(key);
+    key = unquote(key);
 
     // Only the CHANNEL words the lowering spends whole join the
     // render-channel census (`__transition__`, the `ref` key word, a
@@ -1687,7 +1727,7 @@ function renderTransition(cx, el, pair, value) {
     throw positionedError(cx, pair,
       'emitter: a transition takes a literal name (`~fade`) — computed transition names have no reading', cx.rstate.node);
   }
-  const name = stripQuotes(word);
+  const name = unquote(word);
   renderLine(cx, pair, () => {
     // The handle's contextual type has no `_t` slot, so the face casts `this` (as for `_first`).
     cx.face.tsCast(cx, () => cx.b.emit('this'));
@@ -1757,7 +1797,7 @@ function renderBind(cx, el, pair, prop, value, objExpr, site) {
   for (const p of objExpr.slice(2)) {
     const key = p.length === 4 ? wordOf(p[2]) : undefined;
     if ((key === 'type' || key === '"type"') && wordOf(p[3]) !== undefined) {
-      inputType = stripQuotes(wordOf(p[3]));
+      inputType = unquote(wordOf(p[3]));
     }
   }
   let event, accessor;
@@ -2128,7 +2168,7 @@ function renderChildComponent(cx, node, name, args) {
     if (key === undefined) {
       throw positionedError(cx, pair, 'emitter: computed prop keys are not supported on a child component', markNode ?? cx.rstate.node);
     }
-    const cleanKey = unquoteKey(key);
+    const cleanKey = unquote(key);
     if (cleanKey === '__transition__') {
       throw positionedError(cx, pair,
         'emitter: a transition directive has no child-component reading — the enter/leave phases animate ELEMENTS; ' +
@@ -2348,7 +2388,7 @@ function renderChildComponent(cx, node, name, args) {
     props.push({ pair: null, key: 'children', fn: () => emitChildrenRead(cx, slotSpan) });
   } else if (renderables.length > 0) {
     declareKey('children', null, 'body');
-    projection = () => walkChildStmts(cx, domItems, buildChild, false);
+    projection = () => walkRootStmts(cx, domItems, buildChild);
   } else {
     for (const arg of domItems) buildChild(arg);
   }
@@ -2555,7 +2595,7 @@ function renderChildComponent(cx, node, name, args) {
   });
   for (const { pair, key, value, merge = null } of updaters) {
     renderEffect(cx, pair, () => {
-      cx.b.emit(`if (${instVar}) ${instVar}._updateProp('${unquoteKey(key)}', `);
+      cx.b.emit(`if (${instVar}) ${instVar}._updateProp('${unquote(key)}', `);
       if (merge !== null) emitHostMerge(cx, merge, value);
       else renderExpr(cx, value);
       cx.b.emit(');');
@@ -2719,6 +2759,10 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null) {
     refs: [], loopStack, stmts,
     forceNonStatic: false, root: null, isStatic: false, originNode,
     hasKids: false, kidsVar: null, renameHazardNames,
+    // Every name the factory binds or spells, plus each scaffold name
+    // minted against it — filled after the walk; emitFactory's own
+    // mints join it.
+    takenNames: null,
     // Which of this loop's own variables ('item', 'index') an emitted
     // read resolved to (noteLoopVarRead).
     readVars: new Set(),
@@ -2732,7 +2776,7 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null) {
   const prevSlot = R.transitionSlot;
   R.transitionSlot = kind === 'branch' ? { record: rec, el: null } : null;
   R.sink = rec;
-  pushRecordFrame(cx, rec, false);
+  pushWalkFrame(cx, rec);
   try {
     rec.root = walkChildStmts(cx, stmts) ?? renderPlaceholder(cx);
   } finally {
@@ -2748,14 +2792,13 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null) {
   // frame, or the owner token (a collision is invalid JS or a
   // first-patch TypeError). The set keeps every pick, so emitFactory's
   // own scaffold mints dodge these too.
-  const used = new Set([...rec.bindings, ...rec.locals, ...rec.vars, ...spelled]);
+  const used = rec.takenNames = new Set([...rec.bindings, ...rec.locals, ...rec.vars, ...spelled]);
   rec.self = mintName('ctx', used);
   rec.frameVar = mintName('__fr', used);
   rec.ownerVar = mintName('__o', used);
   // Child-component instances the block constructs: the array is block
   // state; d() unmounts them.
   if (rec.hasKids) rec.kidsVar = mintName('_factoryChildren', used);
-  rec.used = used;
   return rec;
 }
 
@@ -2858,7 +2901,7 @@ function renderCond(cx, node, markNode = node) {
     elseRec.hostParams.sort((a, b) => thenRec.hostParams.indexOf(a) - thenRec.hostParams.indexOf(b));
     elseRec.paramNames.splice(elseRec.paramNames.length - elseRec.hostParams.length, elseRec.hostParams.length, ...elseRec.hostParams);
   }
-  const outer = [...sink.loopStack.flatMap((v) => [v.itemVar, v.indexVar]), ...thenRec.hostParams];
+  const outer = threadedArgs(sink, thenRec);
   sink.setups.push({
     kind: 'raw',
     // A directive above the render conditional rides its setup line —
@@ -2918,9 +2961,7 @@ function renderLoop(cx, node) {
   }
   for (const v of vars) {
     if (v.startsWith('__')) {
-      throw positionedError(cx, node,
-        `emitter: render loop variable '${v}' — double-underscore names are the compiler/runtime namespace inside ` +
-        'render (factory scaffolding and injected helpers live there)');
+      throw positionedError(cx, node, reservedRenderName('render loop variable', v));
     }
   }
   checkBlockHead(cx, iter, node);
@@ -2934,7 +2975,7 @@ function renderLoop(cx, node) {
     // an auto-picked `i` would silently swallow an `<i>` element line.
     const used = new Set(loopVarNames(cx));
     used.add(itemVar);
-    collectLeafNames(body, used, 'all');
+    collectLeafNames(body, used, 'every-word');
     indexVar = ['i', 'j', 'k', 'l', 'm', 'n'].find((c) => !used.has(c)) ?? `__rip_idx${cx.rstate.sink.loopStack.length}`;
   }
   const anchorVar = newRenderVar(cx, 'anchor');
@@ -2968,7 +3009,7 @@ function renderLoop(cx, node) {
   }
   const hasRef = rec.refs.length > 0;
   const sink = cx.rstate.sink;
-  const outer = [...sink.loopStack.flatMap((v) => [v.itemVar, v.indexVar]), ...rec.hostParams];
+  const outer = threadedArgs(sink, rec);
   sink.setups.push({
     kind: 'raw',
     node, // a directive above the render loop rides its setup line
@@ -3011,12 +3052,19 @@ function loopVarDecl(cx, loopNode, name, owner, which) {
   return hit === undefined ? null : { id, start: hit[0], end: hit[1], owner, which };
 }
 
+// What a nested block's factory and p() receive after their own
+// variables: the enclosing loop variables visible at the call site,
+// then the block's projection receivers.
+function threadedArgs(sink, rec) {
+  return [...sink.loopStack.flatMap((v) => [v.itemVar, v.indexVar]), ...rec.hostParams];
+}
+
 // A loop variable's declaring parameter: marked, and RECORDED, since the
 // marked path bypasses emitWordAt, where the record is otherwise made.
 // With `asLoopVar` the span joins `loopVars`, which the editor reads to
 // retype the occurrence: the author declared a loop variable, not a
 // parameter.
-function emitLoopVarDecl(cx, decl, name, asLoopVar) {
+function emitLoopVarDecl(cx, decl, name, { asLoopVar }) {
   const at = cx.b.offset;
   cx.b.markSpan(decl.id, 'identifier', decl.start, decl.end, () => cx.b.emit(name));
   if (asLoopVar) cx.loopVars.push([at, cx.b.offset]);
@@ -3148,7 +3196,7 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
       // The key function's parameter is the loop variable.
       const decl = loopVarDecl(cx, node, itemVar, rec, 'item');
       cx.b.emit('(');
-      if (decl !== null) emitLoopVarDecl(cx, decl, itemVar, true);
+      if (decl !== null) emitLoopVarDecl(cx, decl, itemVar, { asLoopVar: true });
       else cx.b.emit(itemVar);
       cx.face.tsEchoType(cx, keyItemType);
       cx.b.emit(`, ${indexVar}`);
@@ -3212,7 +3260,7 @@ function emitFactory(cx, rec, ind, renderStmt) {
   // The p() re-bind params mint against everything the factory
   // binds or spells, the minted scaffold included — a body
   // referencing `__item` (a module binding) must not be captured.
-  const used = rec.used;
+  const used = rec.takenNames;
   const pParams = [self, ...rec.paramNames.map((n) => mintName(`__${n}`, used))];
   // The d() kids-unmount loop's binders.
   const kidC = rec.kidsVar !== null ? mintName('__c', used) : null;
@@ -3256,7 +3304,7 @@ function emitFactory(cx, rec, ind, renderStmt) {
       if (i > 0) cx.b.emit(', ');
       const emitOne = () => {
         const decl = declSpans.get(n);
-        if (decl !== undefined) emitLoopVarDecl(cx, decl, n, isRenderLoopName(cx, n));
+        if (decl !== undefined) emitLoopVarDecl(cx, decl, n, { asLoopVar: isRenderLoopName(cx, n) });
         else emitWordAt(cx, n, null);
         if (typeOf !== undefined) cx.face.tsEchoType(cx, typeOf(n, i));
       };
