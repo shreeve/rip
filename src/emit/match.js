@@ -128,8 +128,14 @@ function whenTests(cx, conditions) {
   cx.b.emit(')');
 }
 
+// A switch statement, by shape:
+//   a match arm (regex / range `when`) → matchChain (if/else over the subject)
+//   no subject                         → whenChain  (if/else over each test)
+//   otherwise                          → a JS `switch`, `break` closing each
+//                                        clause (caseBody), declaring clauses braced
 // `into` names an accumulator: the switch is the tail of a collecting
-// loop's body, and each arm pushes its own tail value.
+// loop's body, and each arm pushes its own tail value; a switch with no
+// default then pushes `undefined` for the missing arm.
 export function switchStatement(cx, node, ind, into = null) {
   const [, , subject, cases, dflt] = node;
   const pad = '  '.repeat(ind);

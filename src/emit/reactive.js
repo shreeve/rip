@@ -106,6 +106,7 @@ export function binderOf(cx, name) {
   return null;
 }
 
+// Is a bare `name` a `:=`/`~=` binding here (a read unwraps to `.value`)?
 export function isReactiveName(cx, name) {
   return resolveBareRead(cx, name) === 'reactive';
 }
@@ -131,6 +132,7 @@ export function rejectBoundTagRoot(cx, node, tag) {
   }
 }
 
+// Does any reactive frame bind `name` (reactive, plain, or member)?
 export function bindsName(cx, name) {
   return binderOf(cx, name) !== null;
 }
@@ -302,6 +304,9 @@ function patternMemberTargets(cx, p, out = []) {
   return out;
 }
 
+// A write to a component member by kind: computed and readonly reject;
+// a plain member's first write is recorded (innermost component frame's
+// `plainWrites`) for the member-kind inference; null kind is no member.
 function checkMemberKindWrite(cx, node, name, kind) {
   if (kind === null) return;
   if (kind === 'computed') rejectComputedMemberWrite(cx, node, name);
@@ -352,6 +357,7 @@ export function memberIsReactive(cx, name) {
   return f !== undefined && f.memberReactive.has(name);
 }
 
+// Is emission inside a component body (a component frame is open)?
 export function inComponent(cx) {
   return cx.cframes.length > 0;
 }
@@ -368,6 +374,8 @@ function thisRebound(cx) {
   return n > 0 && cx.thisBoundaries[n - 1] === cx.cframes.length && cx.cframes.length > 0;
 }
 
+// Run `fn` with `this` rebound to an object literal or class body, so
+// `@x` inside reads the receiver and no component member (see thisRebound).
 export function withThisBoundary(cx, fn) {
   cx.thisBoundaries.push(cx.cframes.length);
   try { return fn(); } finally { cx.thisBoundaries.pop(); }
@@ -388,6 +396,8 @@ export function boundMethodRead(cx, name, kind) {
   return kind === 'method' && callee !== name && !cx.inTarget;
 }
 
+// Emit the instance's bound function: `this._bound("name")`, or the
+// render factory's ctx spelling of `this`.
 export function emitBoundMethod(cx, name, leaf = null) {
   const self = cx.renderSelf ?? 'this';
   cx.face.tsCastBoundMethod(cx, self, name, () => {
@@ -632,6 +642,8 @@ export function renderSyncGuard(cx, node) {
   if (R && cx.scopes.length === R.scopeDepth) throw renderSyncError(cx, node);
 }
 
+// The positioned error renderSyncGuard throws, in a form callers can
+// also raise themselves.
 export function renderSyncError(cx, node) {
   return positionedError(cx, node,
     "emitter: a render body evaluates synchronously — 'await'/'yield' cannot appear in a render expression " +
@@ -787,6 +799,8 @@ export function effectBranchWrites(cx, stmt) {
   return false;
 }
 
+// Does an effect's body yield? `body` is a function node or a bare
+// expression; a function's own body is the one searched.
 export function effectBodyYields(cx, body) {
   return isFunc(body) ? containsYield(cx, body[3]) : containsYield(cx, body);
 }

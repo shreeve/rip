@@ -23,6 +23,7 @@ import { renderBody } from './render.js';
 import { methodBlock } from './classes.js';
 import { emitParams } from './functions.js';
 
+// The namespace an `svg` subtree's elements are created in.
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // The kind checks: a plumbing list can begin with the names `render`,
@@ -54,6 +55,9 @@ function gatePathLeaf(gate) {
 
 // Pure analysis of the source-only gate descriptor. Nothing here
 // consults generated text: path and key policy are facts of the tree.
+// Returns { path, pathNode, key, keyCode, keyParts } (the `@stash.` path
+// without its prefix; keyCode is a literal or a `params.`/`query.` path),
+// or { error: 'arity'|'path'|'key', node } naming the node to blame.
 export function gateSource(node) {
   const pathNode = node[3];
   const keys = node.slice(4);

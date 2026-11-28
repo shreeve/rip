@@ -66,6 +66,9 @@ export class MappingBuilder extends Builder {
     return f.length === 0 ? null : f[f.length - 1];
   }
 
+  // Span source per role: '$self' reads the NodeStore span; a role with
+  // a `literal` RoleStore entry opens a zero-width synthetic frame at the
+  // node's start; any other role takes its RoleStore span.
   beginMark(nodeId, role) {
     if (role === '$self') {
       const n = this.stores.node(nodeId);
@@ -87,6 +90,7 @@ export class MappingBuilder extends Builder {
     this.endMark();
   }
 
+  // Open a frame over a caller-supplied span (role checked by spanRole).
   beginSpan(nodeId, role, sourceStart, sourceEnd) {
     spanRole(role);
     this.openFrame(nodeId, role, sourceStart, sourceEnd, null);
@@ -97,6 +101,9 @@ export class MappingBuilder extends Builder {
     this.frames.push({ nodeId, role, sourceStart, sourceEnd, kind, generatedStart: this.length, chunkStart: this.chunks.length });
   }
 
+  // Close the innermost frame into one row (when recording): kind from
+  // the frame, else exact/cover by matches(); a covering normalized role
+  // may add per-segment exact twin rows (layoutTwin).
   endMark() {
     const f = this.frames.pop();
     if (!this.record) return;

@@ -15,6 +15,7 @@ export const COMPONENT_RUNTIME_FIELDS = new Set([
   '_boundCache',
 ]);
 
+// Binary operator heads, as the tree spells them.
 export const BINOPS = new Set(['+', '-', '*', '/', '%', '**', '<', '>', '<=', '>=', '==', '!=', '&&', '||', '??', '<<', '>>', '>>>', '&', '^', '|']);
 // The void definition (`save! = ->`) is an '=' with the `void` flag:
 // assignment shape throughout (hoisting, grouping tier, class-body
@@ -28,6 +29,7 @@ export const isAssignHead = (h) => ASSIGNS.has(h) || h === '//=' || h === '%%=';
 // child position: `=` declares, the compound forms mutate. Other
 // assignment heads have no render reading and reject.
 export const RENDER_BINDING_HEADS = new Set(['=', '+=', '-=', '*=', '/=', '%=', '**=', '&&=', '||=', '??=']);
+// Tree operators whose JavaScript spelling differs.
 export const JS_OP = { '==': '===', '!=': '!==' };
 
 // The keyword literals as the tree spells them. The scanner's table
@@ -101,14 +103,13 @@ export const COMPARISONS = new Set(['<', '>', '<=', '>=', '==', '!=']);
 // What findCapturedCtrl looks for.
 export const CTRL_ALL = new Set(['break', 'continue', 'return']);
 export const CTRL_BREAK = new Set(['break']);
-// The frame of a scope whose statements are words alone.
+// The empty table; EMPTY_FRAME is the frame of a scope whose statements
+// are words alone (no declarations of any kind).
 export const NONE = new Map();
 export const EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, importSpecs: NONE, exportedConst: NONE };
 
-// Render-DSL name classes: template tags come from the
-// spec-derived vocabulary; PascalCase names (an interior lowercase
-// letter distinguishes `Counter` from ALLCAPS constants) are
-// component references.
+// Render-DSL tag class: template tags come from the spec-derived
+// vocabulary (src/render.js).
 export { isHtmlTag } from '../render.js';
 // Module source strings emit single-quoted; the token value carries
 // normalized double quotes, so embedded single quotes (and

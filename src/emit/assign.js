@@ -66,6 +66,9 @@ function checkPatternNameWrites(cx, node, target) {
 // is a second generated manifestation of the optional link's
 // `object` role, so leaf guards map exactly.
 //
+// `context` is 'statement' or a value position. Throws when the
+// planner left an impure receiver without a plan.
+//
 // Single evaluation: every target part that is not repeat-safe
 // binds to a hoisted temp from the node's reference plan — the
 // receiver INSIDE the guard's own parens (`(_ref = recv()) != null`,
@@ -151,6 +154,11 @@ export function sliceAssignError(cx, node) {
   return positionedError(cx, node, `emitter: a slice takes plain assignment only (\`a[i..j] = v\`) — '${node[0]}' has no in-place reading`);
 }
 
+// An `=` node `['=', attrs, target, value]`: rejects the writes no
+// binding allows (checkWrite), then emits `[let ]target = value` with
+// the role marks voidMarker > annotation > $self around the whole
+// assignment. Pattern targets, a declared-in-place `let`, and an
+// object-pattern paren wrap follow the cx state noted inline.
 export function assign(cx, node) {
   const [, attrs, target, value] = node;
   const name = wordOf(target);
@@ -331,7 +339,8 @@ export function middleRestPattern(x) {
 
 // The middle-rest lowering: the source binds ONCE (pure sources
 // spell directly), heads read by index, the rest slices between,
-// and the tail reads from the end:
+// and the tail reads from the end (`ind` is the caller's indentation
+// depth, for the statement separators):
 //   [a, ...mid, b, c] = src
 //   → a = _ref[0]; mid = _ref.slice(1, -2); b = _ref[_ref.length - 2]; …
 export function middleRestAssign(cx, node, ind) {
