@@ -47,17 +47,17 @@ import { TEMPLATE_TAGS } from './dom.js';
 import { counter } from './counter.js';
 import { isIdentifierName, isCustomElementName } from './ident.js';
 import { isNode, isStruct, wordOf } from './sexpr.js';
-import { ARROW_COMMA_AFTER } from './lexer.js';
+import { ARROW_COMMA_AFTER, LINE_BOUNDS, headsTemplateLine, isHyphen } from './lexer.js';
+import { NESTING } from './implicit.js';
 
-const OPENERS = new Set(['(', '[', '{', 'CALL_START', 'INDEX_START', 'PARAM_START',
-  'PICK_START', 'OPTPICK_START', 'STRING_START', 'INTERPOLATION_START', 'HEREGEX_START']);
-const CLOSERS = new Set([')', ']', '}', 'CALL_END', 'INDEX_END', 'PARAM_END',
-  'PICK_END', 'STRING_END', 'INTERPOLATION_END', 'HEREGEX_END']);
+// Bracket kinds only: the layout INDENT/OUTDENT pair is not a bracket.
+const bracketKinds = (n) => new Set(Object.keys(NESTING).filter((k) => NESTING[k] === n && k !== 'INDENT' && k !== 'OUTDENT'));
+const OPENERS = bracketKinds(1);
+const CLOSERS = bracketKinds(-1);
 // The opener each bracket closer pairs with, for skipping a whole group.
 const GROUP_OPENER = { __proto__: null, ')': '(', 'CALL_END': 'CALL_START', ']': '[', 'INDEX_END': 'INDEX_START', '}': '{' };
 const LINE_BREAKS = new Set(['INDENT', 'OUTDENT', 'TERMINATOR']);
 // What bounds a template line looking back: a line break or the render keyword.
-const LINE_BOUNDS = new Set(['INDENT', 'OUTDENT', 'TERMINATOR', 'RENDER']);
 // What a template line head follows: a line bound, or the `then`/`else`
 // of an inline branch.
 const HEAD_BOUNDS = new Set(['INDENT', 'TERMINATOR', 'RENDER', 'THEN', 'ELSE']);
@@ -95,7 +95,6 @@ const CONTROL_FLOW_TAILS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'WHEN', 'F
 // Kinds that can end a nested element's head on a line a tag starts.
 const ELEMENT_TAILS = new Set(['PROPERTY', 'STRING', 'STRING_END', 'NUMBER', 'BOOL', 'CALL_END', ')', ']', 'INDEX_END', '}', 'MAYBE_DAMMIT']);
 
-const isHyphen = (t) => t?.kind === '-' || (t?.kind === 'MATH' && t.value === '-');
 const isArrow = (t) => t.kind === '->' || t.kind === '=>';
 const isAssignKind = (kind) => kind !== undefined && /ASSIGN$|^=$/.test(kind);
 // Does token t end a physical line? A `;` separates statements on one.
@@ -302,18 +301,6 @@ export function rewriteRender(tokens, mintId, fail) {
     return 0;
   };
 
-  // Does out[j] start a template line — after a line break, or after the
-  // `then`/`else` of a line an inline branch heads?
-  const atTemplateLineStart = (j) => {
-    const p = out[j - 1];
-    if (!p || LINE_BOUNDS.has(p.kind)) return true;
-    if (p.kind !== 'THEN' && p.kind !== 'ELSE') return false;
-    let k = j - 1;
-    while (k > 0 && !LINE_BOUNDS.has(out[k - 1].kind)) k--;
-    const head = out[k].kind;
-    return head === 'IF' || head === 'UNLESS' || head === 'ELSE' || head === 'WHEN';
-  };
-
   // Is the CALL_START at out[k] an element's own argument list
   // (`p(...)`, `div.card(...)`)? A line-start call of any other word
   // (`basename(@dir) + '/'`) is a text expression.
@@ -321,7 +308,7 @@ export function rewriteRender(tokens, mintId, fail) {
     const j = chainStart(k - 1);
     const head = out[j];
     return head?.kind === 'IDENTIFIER' && !head.generated && isTemplateTag(head.value) &&
-      !readsAsValue(head.value) && atTemplateLineStart(j);
+      !readsAsValue(head.value) && headsTemplateLine(out, j);
   };
 
   // Where the word or member chain that ends at out[j] starts.
@@ -333,7 +320,7 @@ export function rewriteRender(tokens, mintId, fail) {
   // out[j] ends no head.
   const headStart = (j) => {
     j = chainStart(j);
-    return out[j].kind === 'IDENTIFIER' && atTemplateLineStart(j) ? j : -1;
+    return out[j].kind === 'IDENTIFIER' && headsTemplateLine(out, j) ? j : -1;
   };
   // Where the head that starts at out[j] ends: its word, or the leaf of its
   // selector or member chain.
@@ -833,7 +820,7 @@ export function rewriteRender(tokens, mintId, fail) {
     // element, joins the rest (`p-4`, `col-span-2`, `w-2xl`) and rejects a
     // class the shorthand cannot hold, pointing at `class: '…'`. A bound
     // name heading a line is a value, and its chain stays code.
-    if (atTemplateLineStart(out.length) && !inCode()) {
+    if (headsTemplateLine(out, out.length) && !inCode()) {
       const head = String(t.value ?? '').split('#')[0];
       if (t.kind === 'IDENTIFIER' && !t.generated && isHtmlTag(head) && !boundHere(head)) joinSelectorClasses(i + 1);
       else if (t.kind === '.' && tokens[i + 1]?.kind === 'PROPERTY' && !tokens[i + 1].spaced) joinSelectorClasses(i);
@@ -852,7 +839,7 @@ export function rewriteRender(tokens, mintId, fail) {
     // name, as at a line start. In a value it stays subtraction.
     if (t.kind === 'IDENTIFIER' && (out[out.length - 1]?.kind === 'THEN' || out[out.length - 1]?.kind === 'ELSE') &&
         isHyphen(tokens[i + 1]) && !tokens[i + 1].spaced && tokens[i + 2]?.kind === 'IDENTIFIER' && !tokens[i + 2].spaced &&
-        atTemplateLineStart(out.length) && !inCode()) {
+        headsTemplateLine(out, out.length) && !inCode()) {
       const { name, end: j } = hyphenRun(i + 1, String(t.value));
       if (tokens[j]?.kind !== ':') {
         tokens.splice(i, j - i, { ...t, value: name, end: tokens[j - 1].end });

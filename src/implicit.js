@@ -72,16 +72,14 @@ function applyInsertions(tokens, collect, mintId, opened) {
 // (or when/catch/while/for/class) head. Anywhere else it is the loose
 // `and` operator and must reach the parser as THEN.
 const BODY_THEN_HEADS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'WHEN', 'CATCH', 'FOR', 'LOOP', 'CLASS']);
-const BODY_THEN_OPENERS = new Set(['(', '[', '{', 'PICK_START', 'OPTPICK_START', 'CALL_START', 'INDEX_START', 'PARAM_START', 'STRING_START', 'INTERPOLATION_START', 'HEREGEX_START']);
-const BODY_THEN_CLOSERS = new Set([')', ']', '}', 'PICK_END', 'CALL_END', 'INDEX_END', 'PARAM_END', 'STRING_END', 'INTERPOLATION_END', 'HEREGEX_END']);
 
 function thenIntroducesBody(tokens, i) {
   let depth = 0, pastElse = false;
   for (let j = i - 1; j >= 0; j--) {
     if (counter.on) counter.n++;
     const k = tokens[j].kind;
-    if (BODY_THEN_CLOSERS.has(k) || k === 'OUTDENT') { depth++; continue; }
-    if (BODY_THEN_OPENERS.has(k) || k === 'INDENT') {
+    if (NESTING[k] === -1) { depth++; continue; }
+    if (NESTING[k] === 1) {
       if (depth === 0) return false;
       depth--;
       continue;
@@ -101,8 +99,6 @@ function thenIntroducesBody(tokens, i) {
 }
 
 function collectBlocks(tokens, mintId) {
-  const OPENERS = new Set(['(', '[', '{', 'PICK_START', 'OPTPICK_START', 'CALL_START', 'INDEX_START', 'PARAM_START', 'STRING_START', 'INTERPOLATION_START', 'HEREGEX_START']);
-  const CLOSERS = new Set([')', ']', '}', 'PICK_END', 'CALL_END', 'INDEX_END', 'PARAM_END', 'STRING_END', 'INTERPOLATION_END', 'HEREGEX_END']);
   const insertions = []; // {at, token} against original indices
   const pending = []; // open generated blocks: {end, closeAt, afterId}
 
@@ -120,8 +116,8 @@ function collectBlocks(tokens, mintId) {
     for (let j = i - 1; j >= start; j--) {
       if (counter.on) counter.n++;
       const k = tokens[j].kind;
-      if (CLOSERS.has(k) || k === 'OUTDENT') { levels++; continue; }
-      if (OPENERS.has(k) || k === 'INDENT') {
+      if (NESTING[k] === -1) { levels++; continue; }
+      if (NESTING[k] === 1) {
         // A block whose OUTDENT sat at the body's own level is a control
         // block (`if f x` + block): calls in its head closed at its
         // INDENT and own no comma after it. An INDENT nested in brackets
@@ -142,8 +138,8 @@ function collectBlocks(tokens, mintId) {
     for (let j = i - 1; j >= start; j--) {
       if (counter.on) counter.n++;
       const k = tokens[j].kind;
-      if (CLOSERS.has(k) || k === 'OUTDENT') { levels++; continue; }
-      if (OPENERS.has(k) || k === 'INDENT') {
+      if (NESTING[k] === -1) { levels++; continue; }
+      if (NESTING[k] === 1) {
         levels--;
         if (levels < 0) return false;
         continue;
@@ -193,9 +189,9 @@ function collectBlocks(tokens, mintId) {
           pendingBlocks--;
         }
         depth++;
-      } else if (OPENERS.has(k)) {
+      } else if (NESTING[k] === 1) {
         depth++;
-      } else if (CLOSERS.has(k) || k === 'OUTDENT') {
+      } else if (NESTING[k] === -1) {
         if (depth === 0) return j;
         depth--;
       } else if (depth === 0 && (k === 'IF' || k === 'UNLESS')) {
