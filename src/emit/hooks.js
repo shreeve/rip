@@ -437,4 +437,33 @@ export class FaceHooks {
 
   // A nullable attribute's scratch annotation, emitted.
   tsAttrValueType() {}
+
+  // A hoist line's schema story types, attached to its entries (the
+  // module's, or the scope `stmts` opens).
+  tsAttachSchemaConsts() {}
+
+  // A word's minted kind, recorded at its source span.
+  tsNoteNameKind() {}
+
+  // A schema declaration's type story, or null.
+  tsSchemaStoryOf() { return null; }
+
+  // The member kinds a component's body reads answer with.
+  tsMemberKinds() { return new Map(); }
+
+  // A component class's member declarations, emitted.
+  tsComponentDeclares() {}
+
+  // A module component's required props, recorded.
+  tsNoteComponentProps() {}
+
+  // A component class's constructor declaration, emitted.
+  tsComponentCtor() {}
+
+  // A component `_init`'s props parameter type, emitted.
+  tsInitPropsType() {}
+
+  // A member's value, captured a second time for the face's behavior
+  // object.
+  tsCaptureBehavior() {}
 }

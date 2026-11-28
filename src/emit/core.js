@@ -18,9 +18,6 @@ import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, 
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
 import { isBinary, isUnary, isAssign, isRelation, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 
-// The member kinds whose own name is their minted word (memberLabel).
-const LABELED_MEMBER_KINDS = new Set(['state', 'computed', 'readonly', 'gate', 'accept']);
-
 // What a sub-emitter (a schema callable body) shares with its parent: the
 // one temp allocator per module (both emit into the same output module,
 // so chain temps draw from one name pool); the minted runtime aliases,
@@ -114,6 +111,7 @@ export class Emitter {
     // Per module-scope component, the props a construction must pass —
     // what a missing-prop diagnostic names (packages/vscode/src/diagnostics.js).
     this.componentProps = {};
+    this.stashKeys = null;
     // Exported object literals whose every pair's value is a bare name
     // (`export Controls = { Panel, Row: Panel }`), as [name, values].
     // Filtered against componentNames once the module is emitted — a
@@ -647,11 +645,7 @@ export class Emitter {
     // The KIND rides the span alone — an open mark is what a mapping ROW
     // needs, not what naming the construct needs, and a read emitted
     // outside one answers about the same declaration.
-    if (span !== null && isIdentifierName(value)) {
-      const k = this.kindOfName(value);
-      const kind = typeof k === 'string' ? { label: k, optional: false } : k;
-      if (kind !== null) this.kinds.push({ start: span[0], end: span[1], label: kind.label, name: value, optional: kind.optional });
-    }
+    if (span !== null) this.tsNoteNameKind(value, span);
     if (owner !== null && span !== null) {
       const role = isIdentifierName(value) ? 'identifier' : 'literal';
       this.b.markSpan(owner.nodeId, role, span[0], span[1], () => this.tsNoteNameSpan(value));
@@ -698,16 +692,6 @@ export class Emitter {
   noteSilence(word, container) {
     const hit = this.tsWordSpanIn(word, container);
     if (hit !== null) this.silences.push([hit[0], hit[1]]);
-  }
-
-  // A member's minted word. The PROP test is the `@` sigil, not the operator:
-  // `@shades?: T := []` is a prop carrying a default, and reading its `:=`
-  // would call it a state. Only the two kinds a parent can supply answer
-  // `prop` — a public computed is still derived, so it stays a computed.
-  // A `plain` member is a plain property and mints nothing.
-  static memberLabel(m) {
-    if (m.isPublic && (m.kind === 'prop' || m.kind === 'state')) return 'prop';
-    return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
   }
 
   // A leaf the lowering respells (the `__bind_x__` key emits as `x`): its
@@ -966,21 +950,6 @@ export class Emitter {
     return attached;
   }
 
-  // Attach a scope's schema stories' declared types to that scope's
-  // hoist entries: the module's stories at the program hoist line
-  // (only non-exported bindings hoist; exported ones emit `export
-  // const` and infer from the cast), a function scope's at its own
-  // (scopedHoist). A scope's entries see its own stories alone, so a
-  // same-named binding elsewhere never annotates.
-  attachSchemaConsts(entries, stories) {
-    if (!stories) return;
-    const consts = new Map();
-    for (const s of stories) {
-      if (!s.decl.exported && s.constType !== null) consts.set(s.decl.name, s.constType);
-    }
-    if (consts.size) entries.schemaConsts = consts;
-  }
-
   program(sexpr) {
     // Erased statements filter here — BEFORE the leading-import scan
     // and the last-statement determination, both of which must see
@@ -1001,7 +970,7 @@ export class Emitter {
       // provider. The emission split is layout.
       const imported = [...importedNames(all.filter((n) => this.isModuleImport(n))), ...this.moduleSeeds()];
       let entries = this.hoistEntries(this.programHoist);
-      this.attachSchemaConsts(entries, this.schemaModuleStories);
+      this.tsAttachSchemaConsts(entries);
       const names = new Set([...entries.map(([n]) => n), ...imported]);
       for (const n of this.pushReactiveFrame(all, names)) names.add(n);
       this.moduleClassNames = Emitter.classDeclNames(rest);

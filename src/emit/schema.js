@@ -217,7 +217,7 @@ export class SchemaMethods {
     // and the binding's value gains a TS-only cast to its
     // declared type — inference-independent, so the face types the
     // binding identically under every runtimeDelivery.
-    const story = this.schemaStories?.get(node) ?? null;
+    const story = this.tsSchemaStoryOf(node);
     const nodeId = this.stores.idOf(node);
     this.tsSchemaDeclaration(node, descriptor, fns, schemaName, story);
     this.schemaPins = this.tsSchemaDeclarationPins(node, descriptor, schemaName, story);

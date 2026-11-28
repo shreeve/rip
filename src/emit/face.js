@@ -39,6 +39,9 @@ const isQuotedLiteral = (x) => {
 
 const NO_HOST = { hostSpan: null, hostNodeId: null };
 
+// The member kinds whose own name is their minted word (memberLabel).
+const LABELED_MEMBER_KINDS = new Set(['state', 'computed', 'readonly', 'gate', 'accept']);
+
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // The start of the last whole-word occurrence of `name` in `src` that
@@ -304,7 +307,6 @@ export class TsEmitter extends Emitter {
     this.schemaStories = undefined;
     this.schemaModuleStories = undefined;
     this.schemaScopeRecords = undefined;
-    this.stashKeys = undefined;
     this._sourceKeyArgs = undefined;
     this._routerArgs = undefined;
     this._typeDeclSpans = undefined;
@@ -1291,7 +1293,7 @@ export class TsEmitter extends Emitter {
     // its marker: the face declares the instance member required (its
     // cell is always assigned), so the `?` the author wrote survives only
     // here, and the head says `name?:` the way TypeScript's own does.
-    const label = Emitter.memberLabel(m);
+    const label = TsEmitter.memberLabel(m);
     if (label !== null) {
       // An accept's row names its provider, so a miss reported on the name
       // can say which component was asked (mapTsDiagnostic).
@@ -3492,6 +3494,113 @@ export class TsEmitter extends Emitter {
 
   tsAttrValueType(recv, key) {
     this.tsEmit(recv.surfaced ? `: ${recv.valsName}['${key}'] | undefined` : ': any');
+  }
+
+  // Attach a scope's schema stories' declared types to that scope's
+  // hoist entries: the module's stories at the program hoist line
+  // (only non-exported bindings hoist; exported ones emit `export
+  // const` and infer from the cast), a function scope's at its own
+  // (scopedHoist). A scope's entries see its own stories alone, so a
+  // same-named binding elsewhere never annotates.
+  tsAttachSchemaConsts(entries, stmts = null) {
+    const stories = stmts === null ? this.schemaModuleStories : this.tsSchemaScopeOf(stmts)?.stories;
+    if (!stories) return;
+    const consts = new Map();
+    for (const s of stories) {
+      if (!s.decl.exported && s.constType !== null) consts.set(s.decl.name, s.constType);
+    }
+    if (consts.size) entries.schemaConsts = consts;
+  }
+
+  // A member's minted word. The PROP test is the `@` sigil, not the operator:
+  // `@shades?: T := []` is a prop carrying a default, and reading its `:=`
+  // would call it a state. Only the two kinds a parent can supply answer
+  // `prop` — a public computed is still derived, so it stays a computed.
+  // A `plain` member is a plain property and mints nothing.
+  static memberLabel(m) {
+    if (m.isPublic && (m.kind === 'prop' || m.kind === 'state')) return 'prop';
+    return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
+  }
+
+  // The kind a name's own DECLARATION minted, asked at any occurrence — so a
+  // read answers the way its declaration does. `let count` at a read is the
+  // same leak as at the declaration: the binding is a const cell, and the
+  // author declared a state. The walk is resolveBareRead's: a local or
+  // param shadows a member, and a component's own members are the
+  // authority for their names — a member with no kind of its own
+  // answers null, never a module binding that shares the spelling.
+  kindOfName(name) {
+    const f = this.binderOf(name);
+    if (f === null) return null;
+    if (f.reactive.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
+    if (f.readonly?.has(name)) return 'readonly';
+    if (f.handles?.has(name)) return 'effect';
+    if (f.bound.has(name)) return null;   // shadowed by a plain binding
+    return f.memberKinds?.get(name) ?? null;
+  }
+
+  tsNoteNameKind(value, span) {
+    if (!isIdentifierName(value)) return;
+    const k = this.kindOfName(value);
+    const kind = typeof k === 'string' ? { label: k, optional: false } : k;
+    if (kind !== null) this.kinds.push({ start: span[0], end: span[1], label: kind.label, name: value, optional: kind.optional });
+  }
+
+  tsSchemaStoryOf(node) {
+    return this.schemaStories?.get(node) ?? null;
+  }
+
+  // The member KINDS a component declares, so a read inside its body
+  // answers the way the declaration does — scoped to the innermost
+  // component, so a consumer holding an instance is never touched. The
+  // provided `rest` view is no declared member, but its reads mint a kind
+  // of their own: `(rest)`, the view of the undeclared caller props.
+  tsMemberKinds(info, extendsHost) {
+    const kinds = new Map();
+    for (const m of info?.members ?? []) {
+      const label = TsEmitter.memberLabel(m);
+      if (label !== null) kinds.set(m.name, { label, optional: m.optional === true });
+    }
+    if (extendsHost) kinds.set('rest', { label: 'rest', optional: false });
+    return kinds;
+  }
+
+  tsComponentDeclares(info, pad) {
+    if (info !== null) this.componentMemberDeclares(info, pad);
+  }
+
+  tsNoteComponentProps(info) {
+    if (info !== null) this.componentProps[this._componentName] = { required: this.requiredProps(info) };
+  }
+
+  tsComponentCtor(info, pad) {
+    if (info !== null) this.componentCtorDecl(info, pad);
+  }
+
+  tsInitPropsType(info) {
+    if (info !== null) this.initPropsType(info);
+  }
+
+  // The face's behavior object takes a second copy of a member's value,
+  // in declaration order, through capturedExprText: emitted from where the
+  // component's frames are live, so the copy lowers member reads exactly
+  // as the real one does. The capture's rollback is load-bearing, not
+  // hygiene — a body is arbitrary code, so the copy can mint loop temps
+  // and walk the declare-in-place scan, and everything it consumes or
+  // records must be returned before the real emission continues. A plain
+  // or state member takes a thunk only where the form table cannot spell
+  // it, under the predicate the class field that calls the thunk shares,
+  // so the field always finds it; an ANNOTATED computed is skipped, its
+  // declaration being the author's, not the body's.
+  tsCaptureBehavior(info, m, kind) {
+    if (info === null || info.behavior == null) return;
+    const computed = kind === 'computed';
+    const tm = info.members.find((x) => x.node === m.node && (!computed || x.kind === 'computed'));
+    if (tm === undefined || (computed ? tm.annotation != null : !this.behaviorValued(tm, kind))) return;
+    const code = computed
+      ? this.capturedExprText(() => this.computedBody(m.node, m.value, 0))
+      : this.capturedExprText(() => this.emitMemberValue(m.node, m.value));
+    (info.computedBodies ??= []).push({ name: m.name, code, block: computed && this.isBlock(m.value) && m.value.length > 3 });
   }
 }
 

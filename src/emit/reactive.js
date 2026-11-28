@@ -107,24 +107,6 @@ export class ReactiveMethods {
     return null;
   }
 
-  // Does `name` read (or write) as a reactive container here?
-  // The kind a name's own DECLARATION minted, asked at any occurrence — so a
-  // read answers the way its declaration does. `let count` at a read is the
-  // same leak as at the declaration: the binding is a const cell, and the
-  // author declared a state. The walk is resolveBareRead's: a local or
-  // param shadows a member, and a component's own members are the
-  // authority for their names — a member with no kind of its own
-  // answers null, never a module binding that shares the spelling.
-  kindOfName(name) {
-    const f = this.binderOf(name);
-    if (f === null) return null;
-    if (f.reactive.has(name)) return f.computed?.has(name) ? 'computed' : 'state';
-    if (f.readonly?.has(name)) return 'readonly';
-    if (f.handles?.has(name)) return 'effect';
-    if (f.bound.has(name)) return null;   // shadowed by a plain binding
-    return f.memberKinds?.get(name) ?? null;
-  }
-
   isReactiveName(name) {
     return this.resolveBareRead(name) === 'reactive';
   }

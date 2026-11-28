@@ -569,17 +569,7 @@ export class ComponentMethods {
     // The type story: walked ONCE here, after every rejection class
     // above has had its chance.
     const tsInfo = this.tsComponentTypeInfo(node, moduleNamed, host);
-    // The member KINDS this component declares, so a read inside its body
-    // answers the way the declaration does — scoped to the innermost
-    // component, so a consumer holding an instance is never touched.
-    const memberKinds = new Map();
-    for (const m of tsInfo?.members ?? []) {
-      const label = Emitter.memberLabel(m);
-      if (label !== null) memberKinds.set(m.name, { label, optional: m.optional === true });
-    }
-    // The provided `rest` view is no declared member, but its reads mint a
-    // kind of their own: `(rest)`, the view of the undeclared caller props.
-    if (extendsHost !== null) memberKinds.set('rest', { label: 'rest', optional: false });
+    const memberKinds = this.tsMemberKinds(tsInfo, extendsHost !== null);
     // The keys the body reads back through `@rest`: a read of `class`
     // or `style` takes that key out of the host line's automatic merge.
     const restReads = extendsHost !== null ? restReadKeys(stmts) : new Set();
@@ -615,7 +605,7 @@ export class ComponentMethods {
       // (`class<TOption extends TOptionShape> extends __Component`).
       this.tsComponentTypeParams();
       this.b.emit(` extends ${this.runtimeName('__Component')} {\n`);
-      if (tsInfo !== null) this.componentMemberDeclares(tsInfo, pad);
+      this.tsComponentDeclares(tsInfo, pad);
       if (model.gateVars.length > 0) this.emitComponentGates(model.gateVars, tsInfo, pad);
       if (model.declaredProps.length > 0) {
         this.b.emit(`${pad}static __props = [${model.declaredProps.map((n) => `'${n}'`).join(', ')}];\n`);
@@ -633,15 +623,13 @@ export class ComponentMethods {
       }
       if (moduleNamed) {
         this.componentNames.push(this._componentName);
-        if (tsInfo !== null) {
-          this.componentProps[this._componentName] = { required: this.requiredProps(tsInfo) };
-        }
+        this.tsNoteComponentProps(tsInfo);
       }
       // HMR identity/signature — module-scope named components only.
       // Gated on `hmr`: off keeps production bytes unchanged.
       const hmrMeta = this.hmr && this.modulePath && moduleNamed;
       if (hmrMeta) this.emitComponentHmrMeta(pad, model, extendsHost, initNames);
-      if (tsInfo !== null) this.componentCtorDecl(tsInfo, pad);
+      this.tsComponentCtor(tsInfo, pad);
       this.emitComponentInit(model, stmts, ind, tsInfo, { names: initNames, entries: initHoist });
 
       // Under hmr, effects live in `_hmrBindEffects` so `_hmrRerender`
@@ -789,7 +777,6 @@ export class ComponentMethods {
   emitComponentInit(model, stmts, ind, tsInfo, init) {
     const pad = '  '.repeat(ind + 1);
     const ipad = pad + '  ';
-    const behavior = tsInfo?.behavior ?? null;
     // `_init` overrides the base's public member, so it carries no
     // modifier; the editor's runtime-private list keeps it from consumers.
     // The props parameter is minted: a member initializer may read a
@@ -797,7 +784,7 @@ export class ComponentMethods {
     const given = this.loopTempName('__given');
     this.b.emit(pad);
     this.b.emit(`_init(${given}`);
-    if (tsInfo !== null) this.initPropsType(tsInfo);
+    this.tsInitPropsType(tsInfo);
     this.b.emit(') {\n');
     this.inInitScope(init.names, () => {
       if (init.entries.length) {
@@ -814,22 +801,6 @@ export class ComponentMethods {
         this.mark(stmt, '$self', fn);
         this.b.emit(';\n');
       };
-      // Captured computed bodies, in declaration order — the face's
-      // behavior object, emitted with the companion interface it names.
-      const computedBodies = [];
-      if (tsInfo !== null) tsInfo.computedBodies = computedBodies;
-      // The face's behavior thunk for a member the form table cannot
-      // spell, under the predicate the class field that calls the thunk
-      // shares, so the field always finds it. The copy lowers member
-      // reads exactly as the real emission does; the rollback returns
-      // everything it consumed.
-      const captureBehavior = (m, kind) => {
-        if (behavior === null || tsInfo === null) return;
-        const tm = tsInfo.members.find((x) => x.node === m.node);
-        if (tm === undefined || !this.behaviorValued(tm, kind)) return;
-        const code = this.capturedExprText(() => this.emitMemberValue(m.node, m.value));
-        computedBodies.push({ name: m.name, code, block: false });
-      };
       const emitPlainish = (m, readonly) => {
         initLine(m.node, () => {
           this.tsInitTarget(m, readonly, tsInfo);
@@ -843,7 +814,7 @@ export class ComponentMethods {
           this.emitMemberValue(m.node, m.value);
           this._componentName = prevCN;
         });
-        captureBehavior(m, 'plain');
+        this.tsCaptureBehavior(tsInfo, m, 'plain');
       };
       const emitAccept = (name) => {
         const stmt = model.seen.get(name);
@@ -882,7 +853,7 @@ export class ComponentMethods {
           }
           this.b.emit(')');
         });
-        captureBehavior(m, 'state');
+        this.tsCaptureBehavior(tsInfo, m, 'state');
       };
       const emitComputed = (m) => {
         initLine(m.node, () => {
@@ -891,21 +862,9 @@ export class ComponentMethods {
           this.mark(m.node, 'value', () => this.withExpression(() => this.computedBody(m.node, m.value, ind + 2)));
           this.b.emit(')');
         });
-        // The same body a second time, through capturedExprText, for
-        // the face's behavior object: emitted from HERE because the
-        // component's frames are live only here, so the copy lowers
-        // member reads exactly as the real one does. The capture's
-        // rollback is load-bearing, not hygiene — a body is arbitrary
-        // code, so the copy can mint loop temps and walk the
-        // declare-in-place scan, and everything it consumes or records
-        // must be returned before the real emission continues. An
-        // ANNOTATED computed is skipped: its declaration is the
-        // author's, not the body's.
-        if (behavior === null || tsInfo === null) return;
-        const tm = tsInfo.members.find((x) => x.node === m.node && x.kind === 'computed');
-        if (tm === undefined || tm.annotation != null) return;
-        const code = this.capturedExprText(() => this.computedBody(m.node, m.value, 0));
-        computedBodies.push({ name: m.name, code, block: this.isBlock(m.value) && m.value.length > 3 });
+        // The face's behavior object captures the body from HERE, where
+        // the component's frames are live.
+        this.tsCaptureBehavior(tsInfo, m, 'computed');
       };
       // Under a discovered stash the face names the gate's cell type, the
       // stash projection, so the member's type — an annotation included —

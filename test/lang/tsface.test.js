@@ -24,7 +24,7 @@
 // The face's TypeScript VALIDITY is gated separately in
 // test/lang/tsface-tsc.test.js (against the repo's pinned TypeScript).
 import { describe, test, expect } from 'bun:test';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { compile, CompileError } from '../../src/compiler.js';
 import { toMatchable, zip } from '../../src/runtime/stdlib.js';
@@ -2994,4 +2994,45 @@ test('every emitter of a face ends a program with the shape its constructor gave
   }
   expect(shapes.js.size).toBe(1);
   expect(shapes.ts.size).toBe(1);
+});
+
+// The shared lowerings reach the face through hooks alone: no shared
+// module calls a TsEmitter-only member or reads a field only TsEmitter
+// declares. A JS compile survives such a call only while some hook
+// happens to return null before it, so the seam check at load (which
+// sees overrides, not calls) cannot catch it; this scan of the shared
+// modules' sources does.
+test('the shared emit modules reach no face-only member', () => {
+  const faceOnly = new Set();
+  for (const k of Object.getOwnPropertyNames(TsEmitter.prototype)) if (!(k in Emitter.prototype)) faceOnly.add(k);
+  for (const k of Object.getOwnPropertyNames(TsEmitter)) if (!(k in Emitter)) faceOnly.add(k);
+  const fields = { js: new Set(), ts: new Set() };
+  const original = Emitter.prototype.program;
+  Emitter.prototype.program = function (sexpr) {
+    const result = original.call(this, sexpr);
+    for (const k of Object.keys(this)) fields[this instanceof TsEmitter ? 'ts' : 'js'].add(k);
+    return result;
+  };
+  try {
+    for (const src of ['x = 1\n', 'P = schema :shape\n  name! string\n', 'C = component\n  @a: string := "x"\n  render\n    div "#{@a}"\n']) { js(src); ts(src); }
+  } finally {
+    Emitter.prototype.program = original;
+  }
+  for (const k of fields.ts) if (!fields.js.has(k)) faceOnly.add(k);
+  expect(faceOnly.size).toBeGreaterThan(20);
+  const dir = join(import.meta.dir, '../../src/emit');
+  // analyze.js, mapping.js and builder.js are other classes: their `this`
+  // is no emitter.
+  const shared = readdirSync(dir).filter((f) => f.endsWith('.js') && !['face.js', 'analyze.js', 'mapping.js', 'builder.js'].includes(f));
+  expect(shared.length).toBeGreaterThan(20);
+  const reached = [];
+  for (const file of shared) {
+    readFileSync(join(dir, file), 'utf8').split('\n').forEach((line, i) => {
+      if (/^\s*\/\//.test(line)) return;
+      for (const m of line.matchAll(/\b(?:this|emitter|sub)\.([A-Za-z_$][\w$]*)/g)) {
+        if (faceOnly.has(m[1])) reached.push(`${file}:${i + 1} ${m[1]}`);
+      }
+    });
+  }
+  expect(reached).toEqual([]);
 });
