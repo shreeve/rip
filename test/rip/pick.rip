@@ -7,8 +7,9 @@
 # - Missing keys → `undefined` (source.key read)
 # - Default fires on **nullish** (undefined OR null), NOT destructure-faithful
 #   undefined-only. This is chosen to match DB NULL reality in app code.
-# - Source evaluated ONCE for complex expressions (arrow IIFE) or inline for
-#   simple identifiers / `this`.
+# - Source evaluated ONCE for complex expressions (a hoisted temp, or an
+#   arrow's parameter in a parameter default) or inline for simple
+#   identifiers / `this`.
 # - Optional-chain `?.{ }` returns `undefined` when source is null/undefined,
 #   preserving the distinction from a present-but-empty result.
 
@@ -149,6 +150,26 @@ test "optpick complex source: evaluated once when null" , """
   [r, calls]
 """, [undefined, 1]
 
+test "nested complex sources each bind their own temp" , """
+  r = ({a: {b: 1}, c: null}).{a, c = ({d: 2}).{d}}
+  [r.a.b, r.c.d]
+""", [1, 2]
+
+test "a recursive call in a default keeps each invocation's source" , """
+  f = (n) -> ({x: n, y: null}).{x, y = (if n > 0 then f(n - 1).x else -1)}
+  r = f(2)
+  [r.x, r.y]
+""", [2, 1]
+
+test "a parameter default's complex source: evaluated once" , """
+  calls = 0
+  src = ->
+    calls += 1
+    {a: 1, b: 2}
+  f = (r = src().{a, b}) -> r
+  [f(), calls]
+""", [{a: 1, b: 2}, 1]
+
 # ==============================================================================
 # Runtime — chaining and composition
 # ==============================================================================
@@ -191,9 +212,16 @@ code "simple src inlines"     , "result = whom.{a, b}"           , """
   result = ({a: whom.a, b: whom.b});
 """, opts
 
-code "complex src uses IIFE"  , "result = foo().{a, b}"          , """
+code "complex src binds a temp", "result = foo().{a, b}"          , """
   let result;
-  result = ((_) => ({a: _.a, b: _.b}))(foo());
+  result = (_ref = foo(), {a: _ref.a, b: _ref.b});
+""", opts
+
+code "a parameter default's complex src binds an arrow parameter", "f = (r = foo().{a}) -> r", """
+  let f;
+  f = function(r = ((_) => ({a: _.a}))(foo())) {
+    return r;
+  };
 """, opts
 
 code "rename inverts"         , "result = o.{a: b}"              , """
@@ -213,7 +241,7 @@ code "optpick simple"         , "result = whom?.{a, b}"          , """
 
 code "optpick complex src"    , "result = foo()?.{a, b}"         , """
   let result;
-  result = ((_) => _ == null ? undefined : ({a: _.a, b: _.b}))(foo());
+  result = (_ref = foo(), _ref == null ? undefined : {a: _ref.a, b: _ref.b});
 """, opts
 
 code "this source inlines"    , "x = @.{a, b}"                   , """
@@ -221,9 +249,9 @@ code "this source inlines"    , "x = @.{a, b}"                   , """
   x = ({a: this.a, b: this.b});
 """, opts
 
-code "this.x uses IIFE"       , "x = @foo.{a, b}"                , """
+code "this.x binds a temp"    , "x = @foo.{a, b}"                , """
   let x;
-  x = ((_) => ({a: _.a, b: _.b}))(this.foo);
+  x = (_ref = this.foo, {a: _ref.a, b: _ref.b});
 """, opts
 
 # ==============================================================================

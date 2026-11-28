@@ -16,10 +16,10 @@ import { ripFiles } from '../support/rip-files.js';
 
 parser.lexer = makeParserLexer();
 
-const compile = (src) => {
+const compile = (src, options = {}) => {
   const r = parser.parse(src);
   expect(r.diagnostics).toEqual([]);
-  const { code, mappings } = emit(r, { source: src });
+  const { code, mappings } = emit(r, { source: src, ...options });
   return { code, rows: mappings, mappings: new Mappings(mappings), stores: new Stores(r.stores) };
 };
 
@@ -838,7 +838,7 @@ describe('construct by construct: spans, grouping, and lowerings', () => {
       ['r = (2 in [5, 6, 7]).toString()', 'false'],
     ];
     for (const [src, expected] of rows) {
-      const { code } = compile(src);
+      const { code } = compile(src, { runtimeDelivery: 'inline' });
       new Function(code);
       expect(new Function(`${code}\nreturn r;`)()).toEqual(expected);
     }

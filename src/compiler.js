@@ -316,6 +316,12 @@ export function emitSource(parsed, { path = '<anonymous>', mappings = true, runt
     // tested it (the editor drops the nullish arms there). TS face only.
     narrowedDecls: emitted.narrowedDecls ?? [],
     runtimes: emitted.runtimes,
+    // The runtime names generated code spells under a minted alias,
+    // [{name, local}], because a source binding claims the public name.
+    // Delivery binds them itself; a caller that supplies runtimes
+    // (runtimeDelivery 'none') binds each `local` to the runtime's
+    // `name`, or the program reads an unbound alias.
+    runtimeAliases: emitted.runtimeAliases,
     // The program's top-level binding inventory: [{name, kind}] with
     // kind plain / state / computed / effect / readonly / import /
     // class / def — the REPL's `.vars` data and the ambient

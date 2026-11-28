@@ -2,7 +2,7 @@
 // and implicit returns.
 
 import { isNode, isNone, isStruct, wordOf, mkNode, mkLeaf } from '../sexpr.js';
-import { atParamName, ifIsSimple, isComprehensionNode, isFunc, isLoopNode, statementOnly, isBlock, isObjectShape } from './tree.js';
+import { atParamName, ifIsSimple, inPlaceValue, isComprehensionNode, isFunc, isLoopNode, laysOutTail, statementOnly, isBlock, isObjectShape } from './tree.js';
 import { containsAwait, containsBareIt, containsYield, emitLeaf, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, statement, withDeclaredName, withExpression, withPattern } from './core.js';
 import { effectBranchWrites, effectTailWrites, firstAwaitIn, inComponent, pushReactiveFrame } from './reactive.js';
 import { bodyHoistLine, freshCtrl, liveStmts, loopTempName, scopedHoist } from './scope.js';
@@ -204,11 +204,17 @@ function emitFunc(cx, node) {
       // expression form, and the inline path would emit it as a
       // bare atom (`=> throw(e)`, `=> debugger` — invalid JS both).
       // A gap's tail parameters bind as statements, which an inline
-      // body has no room for.
+      // body has no room for. A lone construct the body's tail lays
+      // out in place takes the braced form too, keeping the
+      // rejections its value form makes.
       const gap = params.some((p) => isNode(p) && p[0] === 'expansion');
-      const inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 &&
+      let inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 &&
         !statementOnly(stmts[0]) &&
         !(isNode(stmts[0]) && (['def', 'return', 'if', 'while'].includes(stmts[0][0]) || isBlock(stmts[0])));
+      if (inline && laysOutTail(stmts[0])) {
+        rejectEscapes(cx, stmts[0]);
+        inline = false;
+      }
       if (inline) {
         mark(cx, node, 'body', () => {
           // An inline body that IS an object literal must group:
@@ -366,12 +372,13 @@ export function implicitReturnCore(cx, stmt, ind, effect, into) {
     if (h === 'if' && stmt.length === 5) {
       if (effect && effectBranchWrites(cx, stmt)) {
         mark(cx, stmt, '$self', () => returnifyIf(cx, stmt, ind, true));
-      } else if (ifIsSimple(stmt)) {
+      } else if (inPlaceValue(stmt) === null) {
         if (into === null) cx.b.emit('return (');
         else intoWrite(cx, into);
         mark(cx, stmt, '$self', () => ifTernary(cx, stmt));
         cx.b.emit(into === null ? ');' : ';');
       } else {
+        if (ifIsSimple(stmt)) rejectEscapes(cx, stmt);
         mark(cx, stmt, '$self', () => returnifyIf(cx, stmt, ind, false, into));
       }
       return;

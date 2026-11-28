@@ -9,11 +9,11 @@
 // parens and the begin/tail phases reproduce the recursive bytes,
 // mark order, and inTarget/deopt state transitions exactly.
 
-import { isIdentifierName } from '../ident.js';
 import { isCall, isSuperCall, isDynamicImport, isDammit, isMaybeDammit, isPlainCall, isOptCall, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { guardOperand, isRubyNew, isRange, optionalGuard } from './tree.js';
+import { guardOperand, isRubyNew, optionalGuard, rereadsPickSource, slicesRange } from './tree.js';
 import { beginMark, chainHeadSlot, containsAwait, containsYield, emitLeaf, endMark, expr, grouped, head, isIntegerLiteral, mark, needsGrouping, operand, positionedError, positionedErrorInMark, pureSpine, replResolver, withExpression } from './core.js';
 import { asReference, boundMethodRead, emitBoundMethod, memberIsReactive, notePlainRenderRead, renderSyncGuard, thisMemberKindOf } from './reactive.js';
+import { refPlan } from './assign.js';
 import { inScope, liveReserve, liveScope, liveTemp } from './scope.js';
 import { dammit, maybeDammit, ownKeyText, regexIndex } from './operators.js';
 import { negativeLiteralKey } from './literals.js';
@@ -241,35 +241,33 @@ function checkEmitRead(cx, node) {
 // always-parenthesized object literal reading the source per key —
 // `({a: o.a, c: o.b, d: (o.d ?? e)})`. Defaults fire on NULLISH
 // (`??` — deliberately broader than JS destructuring's
-// undefined-only) and group as operands. A SIMPLE source (a bare
-// name or `this`) reads inline per key; every other source
-// evaluates ONCE through a `(_) =>` IIFE (getters and reactive
+// undefined-only) and group as operands. A bare name or `this` reads
+// inline per key; every other source evaluates ONCE into its reference
+// plan's temp, `(_ref = h(), {a: _ref.a})` (getters and reactive
 // tracking observe each read). The optional head short-circuits a
-// nullish source to `undefined`. The target/pattern and
-// IIFE-crossing forms reject.
+// nullish source to `undefined`. The target/pattern forms reject.
 // `bare` strips the self-parenthesization in CALL-ARGUMENT position
-// (`f(o.{a})` → `f({a: o.a})` — the byte batteries pin the shape);
-// the single-evaluation IIFE has no strippable outer parens.
+// (`f(o.{a})` → `f({a: o.a})` — the byte batteries pin the shape); a
+// captured source's comma sequence keeps its parens.
 export function pick(cx, node, bare = false) {
   const [form, , source, ...items] = node;
   if (cx.inPattern || cx.inTarget) {
     throw positionedError(cx, node, 'emitter: a pick expression is not an assignment target — it lowers to a fresh object literal (`({…}) = value` would be invalid JS)');
   }
   const optional = form === '?.{}';
-  const word = wordOf(source);
-  const simple = word !== undefined && (word === 'this' || isIdentifierName(word));
-  // A complex source binds `_` in a plain arrow — awaits and yields
-  // in defaults cannot cross it (inside the arrow they are invalid
-  // JS both ways).
+  const simple = rereadsPickSource(source);
+  // The arrow a captured source falls back to cannot carry an await or a
+  // yield, and a pick means the same wherever it stands, so a captured
+  // source's defaults never await or yield.
   if (!simple) {
     for (const item of items) {
       const def = item[4];
       if (isNone(def)) continue;
       if (containsAwait(cx, def)) {
-        throw positionedError(cx, item, "emitter: a pick default cannot await when the source needs single evaluation — the lowering's '(_) =>' arrow is not async; bind the source first", node);
+        throw positionedError(cx, item, 'emitter: a pick default cannot await when the source needs single evaluation — bind the source first', node);
       }
       if (containsYield(cx, def)) {
-        throw positionedError(cx, item, "emitter: a pick default cannot yield when the source needs single evaluation — yield cannot cross the lowering's '(_) =>' arrow; bind the source first", node);
+        throw positionedError(cx, item, 'emitter: a pick default cannot yield when the source needs single evaluation — bind the source first', node);
       }
     }
   }
@@ -297,35 +295,45 @@ export function pick(cx, node, bare = false) {
     });
   });
   mark(cx, node, '$self', () => {
-    if (simple) {
-      if (optional) {
-        if (!bare) cx.b.emit('(');
-        mark(cx, node, 'source', () => expr(cx, source));
-        cx.b.emit(' == null ? undefined : {');
-      } else cx.b.emit(bare ? '{' : '({');
-      // Each per-key re-read of the source emits under the SOURCE role,
-      // like the guard's read: the copies then map to the one occurrence
-      // the author wrote, and a rename of it reaches every copy.
-      body(() => mark(cx, node, 'source', () => expr(cx, source)));
-      cx.b.emit(bare ? '}' : '})');
-      return;
-    }
-    // The parameter is live while the per-key defaults emit. A bound
-    // `_` — the last-match binding a scope declares for `=~`, which no
-    // source atom reserves — must stay reachable from a default's
-    // match write, so the parameter dodges it.
-    liveScope(cx, () => {
-      if (inScope(cx, '_')) liveReserve(cx, '_');
-      const p = liveTemp(cx, '_');
-      cx.b.emit(optional ? `((${p}) => ${p} == null ? undefined : ({` : `((${p}) => ({`);
-      body(() => cx.b.emit(p));
-    });
-    cx.b.emit('}))(');
-    // The IIFE argument is an operand position: compound sources
-    // group (`((a || b))`).
-    withExpression(cx, () => grouped(cx, node, 'source', source, needsGrouping(source, 'operand')));
-    cx.b.emit(')');
+    if (!simple) return capturedPick(cx, node, optional, body);
+    if (optional) {
+      if (!bare) cx.b.emit('(');
+      mark(cx, node, 'source', () => expr(cx, source));
+      cx.b.emit(' == null ? undefined : {');
+    } else cx.b.emit(bare ? '{' : '({');
+    // Each per-key re-read of the source emits under the SOURCE role,
+    // like the guard's read: the copies then map to the one occurrence
+    // the author wrote, and a rename of it reaches every copy.
+    body(() => mark(cx, node, 'source', () => expr(cx, source)));
+    cx.b.emit(bare ? '}' : '})');
   });
+}
+
+// A pick whose source binds once: to its reference plan's hoisted
+// temp, or, where the planner hoists none (a parameter default, a
+// render template's read), to an arrow's parameter.
+function capturedPick(cx, node, optional, body) {
+  const source = node[2];
+  const temp = refPlan(cx, node).recv;
+  if (temp !== null) {
+    cx.b.emit(`(${temp} = `);
+    mark(cx, node, 'source', () => withExpression(cx, () => expr(cx, source)));
+    cx.b.emit(optional ? `, ${temp} == null ? undefined : {` : ', {');
+    body(() => cx.b.emit(temp));
+    cx.b.emit('})');
+    return;
+  }
+  // The parameter is live while the per-key defaults emit, and dodges a
+  // bound `_` (the last match), which a default's match write reaches.
+  liveScope(cx, () => {
+    if (inScope(cx, '_')) liveReserve(cx, '_');
+    const p = liveTemp(cx, '_');
+    cx.b.emit(optional ? `((${p}) => ${p} == null ? undefined : ({` : `((${p}) => ({`);
+    body(() => cx.b.emit(p));
+  });
+  cx.b.emit('}))(');
+  withExpression(cx, () => grouped(cx, node, 'source', source, needsGrouping(source, 'operand')));
+  cx.b.emit(')');
 }
 
 // One call argument: a checked ask's literal takes its TS-only wrap
@@ -344,7 +352,7 @@ export function callArg(cx, arg) {
 // assignment target). A range key lowers to .slice().
 function indexTail(cx, node, opt, isWrite) {
   const key = node[3];
-  if (!opt && isRange(key)) {
+  if (!opt && slicesRange(node)) {
     mark(cx, node, 'key', () => slice(cx, key));
   } else if (negativeLiteralKey(key)) {
     // `.at(-n)` is a CALL — it has no assignment-target form.

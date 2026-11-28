@@ -118,7 +118,7 @@ code "nested comprehension plain loops", '''
   ''', "for (let x of [1, 2]) {\n  for (let y of [1, 2, 3]) {\n    process(y);\n  }\n}"
 
 # Code generation
-code "comprehension", "(x * 2 for x in arr)", "(() => {\n  const result = [];\n  for (let x of arr) {\n    result.push((x * 2));\n  }\n  return result;\n})()"
+code "comprehension", "(x * 2 for x in arr)", "const _result = [];\nfor (let x of arr) {\n  _result.push((x * 2));\n}\n_result;"
 
 # ==============================================================================
 # Object Comprehensions: "object-comprehension"
@@ -591,13 +591,11 @@ code 'postfix range binds an impure bound once', '''
   total += k for k in [1..n]
   ''', '''
   let total = 0;
-  (() => {
-    const result = [];
-    for (let k = 1, _ref = n; k <= _ref; k++) {
-      result.push((total += k));
-    }
-    return result;
-  })();
+  const _result = [];
+  for (let k = 1, _ref = n; k <= _ref; k++) {
+    _result.push((total += k));
+  }
+  _result;
   '''
 
 # ==============================================================================

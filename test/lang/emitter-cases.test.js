@@ -185,22 +185,26 @@ describe('stepped-loop temporaries dodge user identifiers', () => {
   });
 });
 
-describe('object-comprehension intrinsic delivery', () => {
+describe('intrinsic delivery', () => {
   test('inline delivery does not capture module bindings named for host globals', () => {
-    const src = 'Reflect = null\nObject = null\nglobalThis = null\nout = {k: v for k, v of {a: 9}}';
+    const src = 'Reflect = null\nObject = null\nglobalThis = null\nArray = null\nMath = null\nout = {k: v for k, v of {a: 9}}\nmore = [1 in [1], [1..3], [3...0], -7 %% 3]';
     const code = compileDelivered(src, 'inline');
-    expect(code).toContain('const { __toPropertyKey, __defineOwnDataProperty } = (() => {');
+    expect(code).toContain('const { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range } = (() => {');
     expect(code).not.toContain('Reflect.ownKeys');
     expect(code).not.toContain('Object.defineProperty');
-    expect(new Function(`${code}\nreturn out.a;`)()).toBe(9);
+    expect(new Function(`${code}\nreturn [out.a, more];`)()).toEqual([9, [true, [1, 2, 3], [3, 2, 1], 2]]);
   });
 
   test('import delivery requests only the compiler intrinsic seam', () => {
     const code = compileDelivered('out = {k: v for k, v of src}', 'import');
     expect(code).toStartWith(
-      'import { __toPropertyKey, __defineOwnDataProperty } from '
+      'import { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range } from '
     );
     expect(code).toContain('/src/runtime/intrinsics.js";');
+  });
+
+  test('a loop bound, a slice, or a match arm range carries no intrinsic runtime', () => {
+    expect(compileDelivered('for i in [1..3] then i\nys = xs[1..2]\nswitch n\n  when [1..3] then 1', 'inline')).not.toContain('__range');
   });
 
   test('a program without an object comprehension carries no intrinsic runtime', () => {

@@ -680,9 +680,12 @@ export async function processRipScripts(host = null) {
   let executed = false;
   if (compiled) {
     const program = `'use strict';\nreturn (async () => {\n${compiled.code}\n})();`;
+    // A runtime name a page binding claims reaches the generated code
+    // under the alias the compile minted.
+    const aliases = compiled.runtimeAliases;
     let fn = null;
     try {
-      fn = h.prepare(program, scopeNames);
+      fn = h.prepare(program, [...scopeNames, ...aliases.map(({ local }) => local)]);
     } catch (error) {
       const csp = new Error(
         "rip: script evaluation is blocked by Content Security Policy — running Rip from script tags requires 'unsafe-eval' " +
@@ -693,7 +696,7 @@ export async function processRipScripts(host = null) {
     }
     if (fn) {
       try {
-        await fn(...scopeValues);
+        await fn(...scopeValues, ...aliases.map(({ name }) => runtimes[name]));
         executed = true;
       } catch (error) {
         // The page's own code threw: report it as the page's error —
@@ -1167,7 +1170,8 @@ export function createModuleLoader(options = {}) {
 }
 
 // The compiler call browser loaders make: JavaScript out, runtimes by
-// scope, original-position diagnostics carried on the thrown error.
+// scope (the loader binds `runtimes` and each reported runtimeAliases
+// entry), original-position diagnostics carried on the thrown error.
 // Browser compilation delivers runtimes by scope, never by emission,
 // so another delivery mode rejects by name.
 export function compileToJS(source, options = {}) {

@@ -3,7 +3,7 @@
 
 import { isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { ASSIGNS } from './helpers.js';
-import { isComprehensionNode, isFunc, isRange, isSourceLoop, isUpdate, isBlock } from './tree.js';
+import { countsRange, isComprehensionNode, isFunc, isSourceLoop, isUpdate, isBlock } from './tree.js';
 import { referencesNames } from './walks.js';
 import { containsAwait, emitLeaf, emitOperand, expr, grouped, mark, needsGrouping, positionedError, positionedErrorAt, singleReadIterable, statement, withPattern } from './core.js';
 import { renderSyncGuard, withBindings } from './reactive.js';
@@ -68,7 +68,7 @@ function checkLoopSource(cx, loop, names) {
   if (names.length === 0) return;
   const [, { over, own }, vars, source] = loop;
   const namesOf = (v) => patternNames(cx, v);
-  const ranged = over === 'in' && isRange(source);
+  const ranged = countsRange(loop);
   const step = over === 'in' && !isNone(loop[4]) ? loop[4] : null;
   let header, body = [];
   if (over === 'of') {
@@ -367,10 +367,10 @@ function asHeader(cx, node, clause) {
 function inHeader(cx, node, clause) {
   const [, , vars, iter] = clause;
   const step = isNone(clause[4]) ? null : clause[4];
-  if (isStruct(vars[0]) && (isRange(iter) || step !== null)) {
+  if (isStruct(vars[0]) && (countsRange(clause) || step !== null)) {
     throw positionedError(cx, node, 'emitter: pattern loop variables with ranges or BY steps are not supported yet');
   }
-  if (isRange(iter)) {
+  if (countsRange(clause)) {
     rangedHeader(cx, node, (v) => markLoopVar(cx, node, v), vars, iter, step);
     return [];
   }

@@ -836,14 +836,14 @@ code "spread a call index with an indented key", '''
   '''
 
 code "spread an awaited call", '{...f!}', '({...await f()});'
-code "spread a pick of a call", '{...f().{a}}', '({...((_) => ({a: _.a}))(f())});'
-code "spread an optional pick of a call", '{...f()?.{a}}', '({...((_) => _ == null ? undefined : ({a: _.a}))(f())});'
+code "spread a pick of a call", '{...f().{a}}', '({...(_ref = f(), {a: _ref.a})});'
+code "spread an optional pick of a call", '{...f()?.{a}}', '({...(_ref = f(), _ref == null ? undefined : {a: _ref.a})});'
 code "spread an indented pick of a call", '''
   {...f().{
     a
   }}
   ''', '''
-  ({...((_) => ({a: _.a}))(f())});
+  ({...(_ref = f(), {a: _ref.a})});
   '''
 
 code "spread an indented optional pick of a call", '''
@@ -851,7 +851,7 @@ code "spread an indented optional pick of a call", '''
     a
   }}
   ''', '''
-  ({...((_) => _ == null ? undefined : ({a: _.a}))(f())});
+  ({...(_ref = f(), _ref == null ? undefined : {a: _ref.a})});
   '''
 
 
@@ -1300,30 +1300,26 @@ code "for as! with a guard", '''
 code "comprehension with guard then step", '''
   (x for x in a when x by 2)
   ''', '''
-  (() => {
-    const result = [];
-    for (let _ref = a, _i = 0; _i < _ref.length; _i += 2) {
-      let x = _ref[_i];
-      if (x) {
-        result.push(x);
-      }
+  const _result = [];
+  for (let _ref = a, _i = 0; _i < _ref.length; _i += 2) {
+    let x = _ref[_i];
+    if (x) {
+      _result.push(x);
     }
-    return result;
-  })();
+  }
+  _result;
   '''
 
 code "iterator comprehension with a guard", '''
   (x for x as it when x)
   ''', '''
-  (() => {
-    const result = [];
-    for (let x of it) {
-      if (x) {
-        result.push(x);
-      }
+  const _result = [];
+  for (let x of it) {
+    if (x) {
+      _result.push(x);
     }
-    return result;
-  })();
+  }
+  _result;
   '''
 
 code "for-await comprehension", '''

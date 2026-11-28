@@ -24,12 +24,12 @@
   "ts": "1v3jr5k15l3hj"
  },
  "pkg packages/ai/lib/store.rip": {
-  "js": "1eqmwc6tgyga0",
-  "ts": "3pbyhxyrdmsl9"
+  "js": "1fxiy7paw4uje",
+  "ts": "2dbutzat0m67v"
  },
  "pkg packages/ai/lib/tools.rip": {
-  "js": "23e5usodb8vsc",
-  "ts": "hdllr5rtbuva"
+  "js": "1g4qxckmri6tk",
+  "ts": "1vgduqbnmz9mk"
  },
  "pkg packages/ai/test.rip": {
   "js": "27frtl6wduz6e",
@@ -44,8 +44,8 @@
   "ts": "14o7bubby5xww"
  },
  "pkg packages/app/components.rip": {
-  "js": "2qxh2h37qgcwh",
-  "ts": "233bcqbys8os2"
+  "js": "1txxd56usc3m3",
+  "ts": "3lh75xn39rowr"
  },
  "pkg packages/app/feed.rip": {
   "js": "1mqfoyclwyly",
@@ -76,8 +76,8 @@
   "ts": "3282bo28rc5vi"
  },
  "pkg packages/app/renderer.rip": {
-  "js": "354vcd24ed7vc",
-  "ts": "3jaq0wmgj8aky"
+  "js": "1rpyvx6d2kz25",
+  "ts": "34h8criddt2fp"
  },
  "pkg packages/app/router.rip": {
   "js": "3qmj0zvc6y3qo",
@@ -140,16 +140,16 @@
   "ts": "ecve4dvu5f0t"
  },
  "pkg packages/barcodes/pdf417.rip": {
-  "js": "fy5xlaar7x7m",
-  "ts": "16k0734f2hgt3"
+  "js": "2z1rt5nen00mn",
+  "ts": "2xel5a5fj2ulp"
  },
  "pkg packages/barcodes/qr.rip": {
   "js": "igusvqscnexk",
   "ts": "3sn6ibvyju8at"
  },
  "pkg packages/barcodes/test.rip": {
-  "js": "13mrzq0go5zck",
-  "ts": "169bpnbjoz55r"
+  "js": "2j7krev5fpokl",
+  "ts": "2r456s0wua1hn"
  },
  "pkg packages/barcodes/test/bench.rip": {
   "js": "3qjo019dytvb7",
@@ -160,8 +160,8 @@
   "ts": "1bxl4x1hew2db"
  },
  "pkg packages/barcodes/test/corpus.rip": {
-  "js": "127xb58ik60yt",
-  "ts": "1vgragtfoold5"
+  "js": "1gt229lqamqou",
+  "ts": "g8pp1udqz91o"
  },
  "pkg packages/barcodes/test/probe-encode.rip": {
   "js": "2uizzkx8zur3z",
@@ -184,16 +184,16 @@
   "ts": "2ozllpt6utbp0"
  },
  "pkg packages/csv/csv.rip": {
-  "js": "e2gig67iaylj",
-  "ts": "e9865mqq8beh"
+  "js": "1ia2bml756u1u",
+  "ts": "19fmtob1ogh4q"
  },
  "pkg packages/csv/test.rip": {
   "js": "25b1n84chhso9",
   "ts": "30kz5292owqve"
  },
  "pkg packages/db/db.rip": {
-  "js": "2i0sknedhhj34",
-  "ts": "3ns15b1ffnsyq"
+  "js": "22fljyxagtt78",
+  "ts": "3x15ot7zeysk"
  },
  "pkg packages/db/example.rip": {
   "js": "28rj7k7pk9zb3",
@@ -212,8 +212,8 @@
   "ts": "135zoowo2v21b"
  },
  "pkg packages/email/cli.rip": {
-  "js": "2k2qb8rtor434",
-  "ts": "2z1sxeek0clmv"
+  "js": "2rtx4rkszaegu",
+  "ts": "2nyluzqjyo2aw"
  },
  "pkg packages/email/dom.rip": {
   "js": "l86vai9wika3",
@@ -276,8 +276,8 @@
   "ts": "4y1mqtwg8kmd"
  },
  "pkg packages/emdb/test.rip": {
-  "js": "1kxjulep9h1o7",
-  "ts": "2nmz5xa0gwz1o"
+  "js": "22q14onyiaed0",
+  "ts": "24unwojb5rn05"
  },
  "pkg packages/fake/fake.rip": {
   "js": "17mr743f06k4q",
@@ -288,8 +288,8 @@
   "ts": "1ltfulcjs02bu"
  },
  "pkg packages/googlesheets/googlesheets.rip": {
-  "js": "26f5vkdvrkfmp",
-  "ts": "3hulvxz717z2x"
+  "js": "1xabltxherxgk",
+  "ts": "3hbfcskbxj7sy"
  },
  "pkg packages/googlesheets/test.rip": {
   "js": "3dba4lsngctyl",
@@ -312,12 +312,12 @@
   "ts": "2b9eunm06c1y7"
  },
  "pkg packages/pdf/pdf.rip": {
-  "js": "132xpja91ghrd",
-  "ts": "2iq10zkkt2em6"
+  "js": "c84ktpsky3vp",
+  "ts": "2188pge1svhkq"
  },
  "pkg packages/pdf/test.rip": {
-  "js": "12fzg5rzyxwm2",
-  "ts": "qh7tdnm7ksll"
+  "js": "hall2ce6g4g9",
+  "ts": "2g28hddrzrcwv"
  },
  "pkg packages/print/print.rip": {
   "js": "1elcazndx9adr",
@@ -352,12 +352,12 @@
   "ts": "21xtzmyk4z3hm"
  },
  "pkg packages/script/test.rip": {
-  "js": "jkfsw3lcorrf",
-  "ts": "2kbl1mxan1npv"
+  "js": "33e6xiilc1dx7",
+  "ts": "1ty1yz4hvh2hv"
  },
  "pkg packages/sites/agent.rip": {
-  "js": "347wjdm4bm140",
-  "ts": "3mpixaw88c4av"
+  "js": "3recyoeafb0j7",
+  "ts": "gdcp777xjs6r"
  },
  "pkg packages/sites/appliance.rip": {
   "js": "2h45uvvqnen97",
@@ -368,16 +368,16 @@
   "ts": "ja5i7o5nmx2c"
  },
  "pkg packages/sites/bundle.rip": {
-  "js": "xq6x8ysyu4bt",
-  "ts": "39g43oruc2hg5"
+  "js": "vxadlh9l5pe7",
+  "ts": "1gup07pnxe780"
  },
  "pkg packages/sites/catalog.rip": {
-  "js": "1b2wv4g7nq1ow",
-  "ts": "f3oora4q34yw"
+  "js": "3e1mdynm2o8mr",
+  "ts": "3h2zi796qq46x"
  },
  "pkg packages/sites/control.rip": {
-  "js": "28e8f1r1ey2qq",
-  "ts": "1rx5tetblf5op"
+  "js": "szj4ciu593nn",
+  "ts": "1rdnpzv899x60"
  },
  "pkg packages/sites/demos/cart/api/db.rip": {
   "js": "2qirehmniqml2",
@@ -528,8 +528,8 @@
   "ts": "106dud1jy5jk6"
  },
  "pkg packages/sites/edge.rip": {
-  "js": "1ngrz2nlo97hb",
-  "ts": "mj2nhsiavvf1"
+  "js": "eh3i5mr9npit",
+  "ts": "2xsdvfl3h2xe2"
  },
  "pkg packages/sites/generate.rip": {
   "js": "15mugesptk92r",
@@ -540,28 +540,28 @@
   "ts": "kt604s7zvhl5"
  },
  "pkg packages/sites/manager.rip": {
-  "js": "3248o1e1rt8ez",
-  "ts": "iclojzo5rlzh"
+  "js": "3a44ua6b1mab0",
+  "ts": "3ecks4rvxm2f8"
  },
  "pkg packages/sites/middleware.rip": {
-  "js": "2lwbkv669a8cy",
-  "ts": "3h4gg80js7bqz"
+  "js": "13lk8odrj4567",
+  "ts": "bmlncca94stl"
  },
  "pkg packages/sites/monitor.rip": {
-  "js": "gsrami449fat",
-  "ts": "3u3ponyk7lbj9"
+  "js": "1awax56z8mnq1",
+  "ts": "1mvba8iw01837"
  },
  "pkg packages/sites/serve-hosts.rip": {
   "js": "3exobb6l986ur",
   "ts": "3exobb6l986ur"
  },
  "pkg packages/sites/site.rip": {
-  "js": "1a44bpqz5aiff",
-  "ts": "2vwny2y0mtc1h"
+  "js": "ynou7bjouk1k",
+  "ts": "rv81jkwnfo3a"
  },
  "pkg packages/sites/sites.rip": {
-  "js": "18tgsqslc3z8j",
-  "ts": "th4wh1mr6ooi"
+  "js": "17arscyrl0odj",
+  "ts": "29poq1bgmb20q"
  },
  "pkg packages/sites/test/appliance-control/test.rip": {
   "js": "159vg4ajis9nq",
@@ -620,16 +620,16 @@
   "ts": "4fjtme2b8khl"
  },
  "pkg packages/sites/test/manager-boundary/test.rip": {
-  "js": "ml92wf79vr29",
-  "ts": "ohzy3a6ncmuu"
+  "js": "27hk1370vma32",
+  "ts": "2z2e64qbgba59"
  },
  "pkg packages/sites/test/middleware/test.rip": {
   "js": "ah4wv3q5afnl",
   "ts": "3ckgiass1vi15"
  },
  "pkg packages/sites/test/monitor/test.rip": {
-  "js": "1sgukqp5mt5la",
-  "ts": "19ib267wbhqfo"
+  "js": "jad3hjdcjjo9",
+  "ts": "kw4jeyxl9dfg"
  },
  "pkg packages/sites/test/operations/test.rip": {
   "js": "3hxow1steoazx",
@@ -688,16 +688,16 @@
   "ts": "11emofkp4jm6f"
  },
  "pkg packages/stamp/directives/container.rip": {
-  "js": "2m1452n5qtynm",
-  "ts": "11ibtozz37owj"
+  "js": "3cqnjk51d7j3v",
+  "ts": "3pp90xi21ub22"
  },
  "pkg packages/stamp/directives/dataset.rip": {
   "js": "yk3d6o58v3zf",
   "ts": "1zca44f4ydv6p"
  },
  "pkg packages/stamp/directives/ensure.rip": {
-  "js": "1fskcw4opbigl",
-  "ts": "tmpkis85ea8q"
+  "js": "ogalq5jhv3tm",
+  "ts": "2spaqkchlwul8"
  },
  "pkg packages/stamp/directives/firewall.rip": {
   "js": "1izo3mfkjxh4u",
@@ -740,12 +740,12 @@
   "ts": "8xy1deygs3zn"
  },
  "pkg packages/stamp/stamp.rip": {
-  "js": "1ewb1q0zd2pbl",
-  "ts": "1kv0gdlkk101p"
+  "js": "246e2gijxus3",
+  "ts": "3fm5rp07g5da3"
  },
  "pkg packages/stamp/test.rip": {
-  "js": "12g9ppf9p493r",
-  "ts": "3nmwddrm75y2t"
+  "js": "b5dk1ch3ll1i",
+  "ts": "22vaa04lqp33a"
  },
  "pkg packages/swarm/fixtures/after.rip": {
   "js": "1j9dd0y3m3nfm",
@@ -772,12 +772,12 @@
   "ts": "1hy0gdo307ntt"
  },
  "pkg packages/swarm/fixtures/fail.rip": {
-  "js": "fxxshhvsacl3",
-  "ts": "2rtdz4osxa26c"
+  "js": "268fhily5i2b0",
+  "ts": "25akhozjbmar1"
  },
  "pkg packages/swarm/fixtures/flaky.rip": {
-  "js": "3mis8slbjo65u",
-  "ts": "158tp3g2763dm"
+  "js": "25uv69gebjawg",
+  "ts": "nuizykk657ld"
  },
  "pkg packages/swarm/fixtures/lag.rip": {
   "js": "2vb21qtm16oft",
@@ -816,12 +816,12 @@
   "ts": "o2ncvjxgjb95"
  },
  "pkg packages/swarm/swarm.rip": {
-  "js": "1xbjv0se2xsy4",
-  "ts": "hjn3z18mg3wt"
+  "js": "2rpbmt9fedn5",
+  "ts": "hqov4jxjxfhl"
  },
  "pkg packages/swarm/test.rip": {
-  "js": "2354aqbb2lsua",
-  "ts": "20z4ja2rt9uqw"
+  "js": "25uhik15eal2p",
+  "ts": "omvtsndc3vph"
  },
  "pkg packages/testing/app.rip": {
   "js": "1qaee08qwfvfv",
@@ -848,8 +848,8 @@
   "ts": "2pn3xprv6fu7s"
  },
  "pkg packages/tray/build.rip": {
-  "js": "1uv5l7quwaxtt",
-  "ts": "2pra14rzbu4mg"
+  "js": "37bxztjpdrgq1",
+  "ts": "dycm01kp59a4"
  },
  "pkg packages/tray/demo.rip": {
   "js": "2lmozxvsrtu38",
@@ -860,20 +860,20 @@
   "ts": "2vs6aqt0unznl"
  },
  "pkg packages/tray/tray.rip": {
-  "js": "nrhfzi219h0q",
-  "ts": "3jvjxm44e68zm"
+  "js": "2ktmna66e0fhj",
+  "ts": "rzhg1esqmg5c"
  },
  "pkg packages/tui/bench/bench.rip": {
   "js": "251afex7hxe9w",
   "ts": "2xfpr3zw1w0t3"
  },
  "pkg packages/tui/bench/frame.rip": {
-  "js": "2ky577ey4v9r5",
-  "ts": "212v40pa71mn6"
+  "js": "2gh9cbqjy2ltf",
+  "ts": "j209ok5m6uuk"
  },
  "pkg packages/tui/bench/harness.rip": {
-  "js": "29ajh8kfbqwyp",
-  "ts": "3jppgcxubyzfp"
+  "js": "336ys8d5xxe64",
+  "ts": "xqkee49730nn"
  },
  "pkg packages/tui/bench/hit.rip": {
   "js": "1q6j45wr4xnyp",
@@ -884,8 +884,8 @@
   "ts": "1f6jfva234w1"
  },
  "pkg packages/tui/bench/ink.rip": {
-  "js": "9u6d7wll594y",
-  "ts": "14hz5h2zdz09e"
+  "js": "22rmijhlyril2",
+  "ts": "20fruqrdnmbo1"
  },
  "pkg packages/tui/bench/keys.rip": {
   "js": "1ngh232ncq6mr",
@@ -904,8 +904,8 @@
   "ts": "3qqxwcdqw780x"
  },
  "pkg packages/tui/bench/tui.rip": {
-  "js": "3rqvzx4571yzp",
-  "ts": "2l3euyv4m12ev"
+  "js": "100r9eda5520c",
+  "ts": "10xqyme5hv6t9"
  },
  "pkg packages/tui/demo/counter.rip": {
   "js": "2v1sgvxo0xk6v",
@@ -916,16 +916,16 @@
   "ts": "2qhmxrc6cbuiw"
  },
  "pkg packages/tui/demo/hn/api.rip": {
-  "js": "6ukxvcbahvis",
-  "ts": "14x21hj5z6fm8"
+  "js": "a8zxoij2u9gw",
+  "ts": "2xz884fsqtx5w"
  },
  "pkg packages/tui/demo/hn/app.rip": {
   "js": "1sa4fw0yeoxy",
   "ts": "15vx4p91o85jw"
  },
  "pkg packages/tui/demo/hn/fake.rip": {
-  "js": "8pqj5t9w3uvu",
-  "ts": "2yqj3hh4lq7im"
+  "js": "3j9zrg7kwj99o",
+  "ts": "21tekv1e6p7tx"
  },
  "pkg packages/tui/demo/hn/format.rip": {
   "js": "3vwq1zfz5ct4n",
@@ -944,8 +944,8 @@
   "ts": "3sm3bt2cordn7"
  },
  "pkg packages/tui/demo/hn/spinner.rip": {
-  "js": "26lu1wumyvr8v",
-  "ts": "3qzzkvmvqflqr"
+  "js": "2mfogalvzd61k",
+  "ts": "cq2f0vnfj6rd"
  },
  "pkg packages/tui/demo/hn/store.rip": {
   "js": "167opqn73d16h",
@@ -1000,8 +1000,8 @@
   "ts": "2cgrzf8vvyx16"
  },
  "pkg packages/tui/input.rip": {
-  "js": "15a9bugbmor5q",
-  "ts": "1h2bqvq6gn7vr"
+  "js": "gon3cpb69gyu",
+  "ts": "3e6ywueddnsmt"
  },
  "pkg packages/tui/layout.rip": {
   "js": "1hsl33frze4bx",
@@ -1024,8 +1024,8 @@
   "ts": "1390pqnchl9p0"
  },
  "pkg packages/tui/test.rip": {
-  "js": "22nyac0kp3aos",
-  "ts": "1orahcni2vr0v"
+  "js": "1nbhcmww8m9j9",
+  "ts": "3e91kqr40yrio"
  },
  "pkg packages/tui/test/cost.rip": {
   "js": "1gpbnz7a7x9cx",
@@ -1044,8 +1044,8 @@
   "ts": "1la7m84fedk88"
  },
  "pkg packages/tui/test/events.rip": {
-  "js": "1c8qvp6yqv2c7",
-  "ts": "dxqyb10fhdfd"
+  "js": "1ffjwuoa2cu0j",
+  "ts": "2xal5n4tookof"
  },
  "pkg packages/tui/test/events/harness.rip": {
   "js": "21cwv1nj10nff",
@@ -1060,8 +1060,8 @@
   "ts": "1hnbcv87io7t6"
  },
  "pkg packages/tui/test/hn.rip": {
-  "js": "runcangtnm50",
-  "ts": "3bda0solf9ukv"
+  "js": "27g41n37hnf9o",
+  "ts": "2wtm2895ssxey"
  },
  "pkg packages/tui/test/ink.rip": {
   "js": "27x68myoochoj",
@@ -1148,8 +1148,8 @@
   "ts": "plakwfzkcpq9"
  },
  "pkg packages/tui/test/ink/oracle/draft.rip": {
-  "js": "1l27hq17nl8we",
-  "ts": "1kpu13dayukvk"
+  "js": "1p9vhp13dr3qk",
+  "ts": "3t0gmm6q0usbx"
  },
  "pkg packages/tui/test/ink/overflow.rip": {
   "js": "12xqycrtp9tg9",
@@ -1216,12 +1216,12 @@
   "ts": "167lpn5gk4inn"
  },
  "pkg packages/tui/test/input.rip": {
-  "js": "2tk8upj9o7etx",
-  "ts": "16m804p368x07"
+  "js": "28rl4ntt90fl4",
+  "ts": "a58o4vg75h12"
  },
  "pkg packages/tui/test/input/harness.rip": {
-  "js": "3gl4c2pt3a4b9",
-  "ts": "1k20dffp7er5k"
+  "js": "1f68i0n8gnyh3",
+  "ts": "3ltw2mjhrgxid"
  },
  "pkg packages/tui/test/input/hooks.rip": {
   "js": "283xh9lbryl7l",
@@ -1244,12 +1244,12 @@
   "ts": "1rqgrle0828oa"
  },
  "pkg packages/tui/test/mouse.rip": {
-  "js": "220kf8s9vlcb9",
-  "ts": "x1lw1gz01lp4"
+  "js": "3ai295gmhdhx",
+  "ts": "2aqfgctuaidrr"
  },
  "pkg packages/tui/test/terminal.rip": {
-  "js": "22iv7s27n3j5l",
-  "ts": "29wrgf6iz8vee"
+  "js": "382cfa4b8f75n",
+  "ts": "5oc6lwx81ibt"
  },
  "pkg packages/tui/test/terminal/child.rip": {
   "js": "a5a48ixfz53c",
@@ -1272,8 +1272,8 @@
   "ts": "2ddnarjo8tndf"
  },
  "pkg packages/tui/test/yoga.rip": {
-  "js": "2cbtcafke6pfm",
-  "ts": "273qgfzznl5jr"
+  "js": "5csyljukhejz",
+  "ts": "3cf7n0wexy1b0"
  },
  "pkg packages/tui/text.rip": {
   "js": "321uti6fa5y43",
@@ -1284,12 +1284,12 @@
   "ts": "3ke1vgdybrjo3"
  },
  "pkg packages/ui/components/anchored.rip": {
-  "js": "gxkl37t9o1ej",
-  "ts": "2uvz9c855q2gm"
+  "js": "1dxb10mrd0iti",
+  "ts": "3nfrxduka8ww2"
  },
  "pkg packages/ui/components/combobox.rip": {
-  "js": "1h39ondhzvmud",
-  "ts": "3t1horc8skj7p"
+  "js": "xj7glk0i2pv9",
+  "ts": "18g0mmx4338yk"
  },
  "pkg packages/ui/components/dialog.rip": {
   "js": "u525jrtscvz0",
@@ -1300,8 +1300,8 @@
   "ts": "367vfd5qmzvzo"
  },
  "pkg packages/ui/components/menu.rip": {
-  "js": "1frsof5kv6b40",
-  "ts": "f2sjylypgr8c"
+  "js": "3j6gx1y2c4c2y",
+  "ts": "1eu0rqc4v22a2"
  },
  "pkg packages/ui/demo/app/components.rip": {
   "js": "1utg9ab44gu5k",
@@ -1360,8 +1360,8 @@
   "ts": "epe1lydpia24"
  },
  "pkg packages/utils/curl.rip": {
-  "js": "2a7c6egytjxbk",
-  "ts": "29fzl2uwr5psd"
+  "js": "4n8fd4nfy89p",
+  "ts": "2vlxidpjd2nl7"
  },
  "pkg packages/utils/test.rip": {
   "js": "3btz48bb1xhr9",
@@ -1372,20 +1372,20 @@
   "ts": "201kj6tbhkmg9"
  },
  "pkg packages/validate/validate.rip": {
-  "js": "1capo7wazmvd8",
-  "ts": "37yurremztyt2"
+  "js": "3ko3b94p60354",
+  "ts": "4lp4mc5qv7tm"
  },
  "pkg packages/vim/test.rip": {
   "js": "1ll53pvgbpc6h",
   "ts": "5r4d80qesqfe"
  },
  "pkg packages/vista/test.rip": {
-  "js": "206ya1334gw2",
-  "ts": "2v43m9lh76hez"
+  "js": "1ykt332srlds7",
+  "ts": "117ec8i0q1v0j"
  },
  "pkg packages/vista/vista.rip": {
-  "js": "3oto9yw06ouyu",
-  "ts": "2emthgmyvw060"
+  "js": "9io9fap9prfo",
+  "ts": "23kj9kbcon2vt"
  },
  "pkg packages/x12/test.rip": {
   "js": "1e3yjdnbgku9e",
@@ -1636,8 +1636,8 @@
   "ts": "2a49mv5rmxypt"
  },
  "row assignment.rip › test mathematical modulo assignment": {
-  "js": "2uzwgesty055p",
-  "ts": "24dwwsr69zrhw"
+  "js": "1x4wtcevwee4g",
+  "ts": "3l00as2szg9jr"
  },
  "row assignment.rip › test or assignment false": {
   "js": "2yhyuy5ss4gru",
@@ -2732,8 +2732,8 @@
   "ts": "12sx4mw10pcb5"
  },
  "row async.rip › test a dammit call result is the left side of in": {
-  "js": "1mkd8v93x8j70",
-  "ts": "rsrzswibjrg3"
+  "js": "13i9uo2kz7eq4",
+  "ts": "fclqjnwqj1n"
  },
  "row async.rip › fail a trailing bang lists no bang among the expected tokens": {
   "js": "2nb3lqdeg8lko",
@@ -2900,56 +2900,76 @@
   "ts": "3ikz3h5nqi70w"
  },
  "row basic.rip › test inclusive range": {
-  "js": "3ik38f1z2vsmv",
-  "ts": "1g6etumr4kk2p"
+  "js": "py8n8nze7gm3",
+  "ts": "2t9wi5ic4ji13"
  },
  "row basic.rip › test inclusive range zero": {
-  "js": "1b45r3i9w5zcj",
-  "ts": "1db73nfcogx8f"
+  "js": "2954hk1niwpxa",
+  "ts": "2p7ovhuksimkm"
  },
  "row basic.rip › test inclusive range negative": {
-  "js": "1oynzg9gr9kxj",
-  "ts": "2l6o5y4wlu74j"
+  "js": "3uop9qmtxqzd9",
+  "ts": "2cttdpusqowgl"
  },
  "row basic.rip › test inclusive range same": {
-  "js": "1z31j1iwnquxt",
-  "ts": "136hlup1oxgej"
+  "js": "2c02m7m87x4ih",
+  "ts": "1p5txaiim4l8k"
  },
  "row basic.rip › test exclusive range": {
-  "js": "33jafrttroysq",
-  "ts": "1zgqklw3tx7dv"
+  "js": "3k4clny1qhbl9",
+  "ts": "21hf5atjptw45"
  },
  "row basic.rip › test exclusive range zero": {
-  "js": "1ezgbe1o3m7yg",
-  "ts": "2ke8lio69z7g1"
+  "js": "3maopoe4oyqdz",
+  "ts": "12fmrzytmgjmt"
  },
  "row basic.rip › test exclusive range negative": {
-  "js": "1hmj8p4q830kv",
-  "ts": "1tvl7lx51m9s0"
+  "js": "30fyg61b1pda5",
+  "ts": "1w5q4rwqc35va"
  },
  "row basic.rip › test exclusive range same": {
-  "js": "33edtd0mavt05",
-  "ts": "3dt7imsq7lcot"
+  "js": "u8blh612ungg",
+  "ts": "1x4u7py28zl0q"
  },
  "row basic.rip › test reverse inclusive": {
-  "js": "3e3o038zw2x56",
-  "ts": "31wkrkv2qlgug"
+  "js": "3ibq1tbgixner",
+  "ts": "16wbcuohw2eu9"
  },
  "row basic.rip › test reverse exclusive": {
-  "js": "1yq5ovrzpf0vy",
-  "ts": "1msf3vx3cz609"
+  "js": "yxmc69t47rbn",
+  "ts": "13nkvuggrb492"
  },
  "row basic.rip › test reverse negative": {
-  "js": "197tm6zuf2cm3",
-  "ts": "1w7nbtzrdm5fn"
+  "js": "2ud09ce1gz9ig",
+  "ts": "34hz934tu7pl3"
  },
  "row basic.rip › test range with variables": {
-  "js": "ukl13c4k0jmw",
-  "ts": "mqslyke7tvcd"
+  "js": "2v4jwvpgaw4eg",
+  "ts": "351g9au6sq3wa"
  },
  "row basic.rip › test range with expressions": {
-  "js": "e1s4iijxu5wx",
-  "ts": "r968xrim6svz"
+  "js": "2s5gotbtj6m8h",
+  "ts": "1yzmx2kknbazb"
+ },
+ "row basic.rip › test an empty BigInt range throws": {
+  "js": "2r7u7eq18by2u",
+  "ts": "jny9dcbkey2b"
+ },
+ "row basic.rip › test a BigInt range throws": {
+  "js": "2d63ms3rc3sb5",
+  "ts": "29j1q7dkc1rv4"
+ },
+ "row basic.rip › test range under parameters named Math and Array": {
+  "js": "3hhjgw2g6a713",
+  "ts": "22eju1kzskbjt"
+ },
+ "row basic.rip › test range beside a binding named __range": {
+  "js": "8bbbbg01tyvv",
+  "ts": "1hlcri2yelutx"
+ },
+ "row basic.rip › code range beside a binding named __range takes a minted alias": {
+  "js": "gqzc0bq7e4d9",
+  "ts": "3lj7qrrofq0ni"
  },
  "row basic.rip › test for loop with inclusive range": {
   "js": "3ja2njdyltr8u",
@@ -3340,8 +3360,8 @@
   "ts": "1cskmtv06p95z"
  },
  "row basic.rip › test a call of a function named object is a container for in, never a literal": {
-  "js": "hvwrpkun546r",
-  "ts": "byscj33y54nz"
+  "js": "3p5hzy4kl7t90",
+  "ts": "w3jrtehx2o1n"
  },
  "row basic.rip › test a call of a function named optindex is never an optional link": {
   "js": "38fkuwospc7tm",
@@ -5884,8 +5904,8 @@
   "ts": "sjv0yqfsfkhm"
  },
  "row components.rip › test single-expression component effect plans computed modulo key captures": {
-  "js": "1soq7i22wi5zc",
-  "ts": "2zbr1azkbe93h"
+  "js": "1p0m3ic5fnb7z",
+  "ts": "j68yyr8z16ky"
  },
  "row components.rip › test block component effect has matching reference evaluation counts": {
   "js": "g6kn6zx1ub58",
@@ -6204,8 +6224,8 @@
   "ts": "1kiqvz5o04tet"
  },
  "row components.rip › test an awaited for-as inside a handler function owns its await": {
-  "js": "4wr1bt0g9ii",
-  "ts": "3ljfbze6uzeku"
+  "js": "32hxjsg93bucc",
+  "ts": "1398nrqx2ginn"
  },
  "row components.rip › test an effect value in render owns its await, as a local and as an attribute": {
   "js": "mkklv7lzm5t9",
@@ -6360,20 +6380,20 @@
   "ts": "28oryp9jss9be"
  },
  "row comprehensions.rip › test simple comprehension": {
-  "js": "10ejs95bn1y0x",
-  "ts": "3jj42phqbqeqt"
+  "js": "280r8a3bj661z",
+  "ts": "32pf3jlsclk7g"
  },
  "row comprehensions.rip › test comprehension with string": {
-  "js": "ebhayztvarl6",
-  "ts": "wso6ovnia4tl"
+  "js": "3m68zrliz75uk",
+  "ts": "3iyc42vgbk8l9"
  },
  "row comprehensions.rip › test comprehension when": {
-  "js": "2f3tcuwke475v",
-  "ts": "bb2lc3igpvqq"
+  "js": "tjpvjkmfsczl",
+  "ts": "1j5is34qmhf81"
  },
  "row comprehensions.rip › test comprehension multiple guards": {
-  "js": "2bkhxgaynfscw",
-  "ts": "2cnu1wipj9ioe"
+  "js": "lay88l8pqhi3",
+  "ts": "1jyillxh60itw"
  },
  "row comprehensions.rip › fail comprehension if filter is rejected": {
   "js": "13u8lqqwrru9",
@@ -6412,8 +6432,8 @@
   "ts": "3a5ah8ynxhkpc"
  },
  "row comprehensions.rip › test comprehension when filter works": {
-  "js": "3gp7wml49al3r",
-  "ts": "an6bctk9zwud"
+  "js": "34gkno4677ran",
+  "ts": "uevbtl2ccfrl"
  },
  "row comprehensions.rip › test comprehension guarded by unrelated cond": {
   "js": "1jy6k67ddevfm",
@@ -6428,28 +6448,28 @@
   "ts": "2k0hvw701pckk"
  },
  "row comprehensions.rip › test comprehension with index": {
-  "js": "ak74wwbd3p2q",
-  "ts": "16lh13438sszh"
+  "js": "1jvapi9grjpaw",
+  "ts": "1bfr0jgy4jcfn"
  },
  "row comprehensions.rip › test nested comprehension": {
-  "js": "cah2pfa0lb6l",
-  "ts": "234u0jypofh74"
+  "js": "18xu6lnc52jah",
+  "ts": "20iigw07a0151"
  },
  "row comprehensions.rip › test comprehension range": {
-  "js": "eivtgkx1vm1b",
-  "ts": "2ot3eapnblopd"
+  "js": "rlnrxqa749ml",
+  "ts": "2p62k4dqiz872"
  },
  "row comprehensions.rip › test string comprehension": {
-  "js": "2368ip6op9s2f",
-  "ts": "12gguehwer36n"
+  "js": "2kqwq35c2r45z",
+  "ts": "9m12jbyhpb3n"
  },
  "row comprehensions.rip › test comprehension with array destructuring": {
-  "js": "2a5m6gjepwcwi",
-  "ts": "1yx90v71ausse"
+  "js": "36ea8jky4qv16",
+  "ts": "u0w48xon5u1a"
  },
  "row comprehensions.rip › test empty comprehension": {
-  "js": "vy3eu7m2xqf4",
-  "ts": "30fzlyt8y35z2"
+  "js": "2plsjc75cni89",
+  "ts": "1onglkmemtcmi"
  },
  "row comprehensions.rip › test comprehension with break": {
   "js": "2e2he6p56p0yg",
@@ -6468,8 +6488,8 @@
   "ts": "2xuj4otwc1u4t"
  },
  "row comprehensions.rip › code comprehension": {
-  "js": "3c1lhbn5k1rw9",
-  "ts": "z2fkro00ldbl"
+  "js": "13nfgkgh5mo9o",
+  "ts": "3bjt3iy3pspqy"
  },
  "row comprehensions.rip › test object comprehension": {
   "js": "3dhyl3o1l16qu",
@@ -6564,24 +6584,24 @@
   "ts": "2np5tz453n8vv"
  },
  "row comprehensions.rip › test a nested block loop accumulates like the paren form": {
-  "js": "m4yuswswwchp",
-  "ts": "1517fbw8l42km"
+  "js": "339pmevwf84jr",
+  "ts": "3lbn69s0ljgut"
  },
  "row comprehensions.rip › test a tail loop with a return inside stays a statement (the return crosses out)": {
   "js": "fr65o4s4ex4s",
   "ts": "10mzt41izscv2"
  },
  "row comprehensions.rip › test comprehension by 2": {
-  "js": "2tfpwpah8u2m4",
-  "ts": "q07na4qqh763"
+  "js": "lwa7c5920c0v",
+  "ts": "t8dycky9ox11"
  },
  "row comprehensions.rip › test comprehension by 3": {
-  "js": "trsymq2w0ira",
-  "ts": "2amorl0kyf908"
+  "js": "3iuk9fr1fjta5",
+  "ts": "ks8rcc36j9t3"
  },
  "row comprehensions.rip › test comprehension by step with guard": {
-  "js": "3oxaty1r80s6l",
-  "ts": "tsruiejtaa2x"
+  "js": "1nwe681yezkyd",
+  "ts": "he23p2sxboh9"
  },
  "row comprehensions.rip › test ranged by negative literal descends": {
   "js": "2ctuimzs19i5i",
@@ -6664,32 +6684,32 @@
   "ts": "2gzh4tzbepad0"
  },
  "row comprehensions.rip › test comprehension variable start above end is empty": {
-  "js": "2zrn482pyx1ei",
-  "ts": "2tzaz2lzrzgm3"
+  "js": "niq80iv6yx07",
+  "ts": "1ll0gmjbjr7i4"
  },
  "row comprehensions.rip › test comprehension variable range descends with by -1": {
-  "js": "2etgu6vpx7ppf",
-  "ts": "2d84kgyg2eajc"
+  "js": "cxkh3faf7nf9",
+  "ts": "a9du0aiwofhw"
  },
  "row comprehensions.rip › test comprehension negative literal bounds": {
-  "js": "kzix3f2g09fy",
-  "ts": "1qvjdzfr21f28"
+  "js": "10nd8s31tagn7",
+  "ts": "3e2thc7do1i8p"
  },
  "row comprehensions.rip › test comprehension fractional bound compares directly": {
-  "js": "15lic3yd1nnrd",
-  "ts": "2blhby85hrsa1"
+  "js": "1edmfp73vycec",
+  "ts": "1gy9sp51n3oat"
  },
  "row comprehensions.rip › test comprehension two-variable range binds the index": {
-  "js": "2v4vvd9fznbaa",
-  "ts": "32wlqe1rzlaju"
+  "js": "3pcv0nsi1t59h",
+  "ts": "qwth7fpau8nz"
  },
  "row comprehensions.rip › test comprehension bigint bounds": {
-  "js": "1ceqrttdh0r0l",
-  "ts": "249o5cafvuhg3"
+  "js": "1r4qijdstdafh",
+  "ts": "z09bds064ptx"
  },
  "row comprehensions.rip › test comprehension nested literal ranges": {
-  "js": "t08591uw8xvz",
-  "ts": "es673r35bqwt"
+  "js": "11iajxzu7acox",
+  "ts": "2rq6zppgnky9u"
  },
  "row comprehensions.rip › test chained independent clauses nest with the last clause outermost": {
   "js": "24xqq78yi7byv",
@@ -6756,8 +6776,8 @@
   "ts": "2oyhzgizkp5ad"
  },
  "row comprehensions.rip › code postfix range binds an impure bound once": {
-  "js": "2yfo4pwjch1cu",
-  "ts": "2zbum6kr7spr1"
+  "js": "qkn90jxasyti",
+  "ts": "1tn11e7exuz6i"
  },
  "row comprehensions.rip › test closure in a comprehension value assigns the clause variable": {
   "js": "1x6tyfev78a9y",
@@ -8211,6 +8231,82 @@
   "js": "1npo20hr6h3pq",
   "ts": "1npo20hr6h3pq"
  },
+ "row control.rip › test a collecting tail try pushes from each arm": {
+  "js": "3r86dsoek3g7z",
+  "ts": "20ocnlal95irz"
+ },
+ "row control.rip › test a collecting tail loop pushes its own collection": {
+  "js": "3rvy71uftlnjf",
+  "ts": "2xwy0039vhb92"
+ },
+ "row control.rip › test a collecting tail switch pushes from each arm": {
+  "js": "2rmoo9q35c2ca",
+  "ts": "16zyv2p3lljsn"
+ },
+ "row control.rip › test a collecting tail if with a construct arm pushes per arm": {
+  "js": "2i2pfpfkpf6ch",
+  "ts": "35a0mqyl2z1ce"
+ },
+ "row control.rip › code a collecting tail try pushes in each arm": {
+  "js": "2fuapz02njeia",
+  "ts": "oo4p5i1afyt0"
+ },
+ "row control.rip › fail a yield in a collecting tail try rejects": {
+  "js": "rt0rhixqifgz",
+  "ts": "rt0rhixqifgz"
+ },
+ "row control.rip › fail a return in a collecting tail switch arm rejects": {
+  "js": "3pvhg0a32cdve",
+  "ts": "3pvhg0a32cdve"
+ },
+ "row control.rip › test a concise arrow over a comprehension returns the collection": {
+  "js": "15o6t6fxk7xmv",
+  "ts": "1nmr3da69llgk"
+ },
+ "row control.rip › test a concise arrow over a try returns either arm": {
+  "js": "3sfgo2rmtcle7",
+  "ts": "3t9woag3zgnfn"
+ },
+ "row control.rip › code a concise arrow over a comprehension takes a braced body": {
+  "js": "1swzl9ec5rs71",
+  "ts": "3oir6bbvshigt"
+ },
+ "row control.rip › fail a return in a concise arrow try still rejects": {
+  "js": "2n2tobbtrc7ys",
+  "ts": "2n2tobbtrc7ys"
+ },
+ "row control.rip › test a final comprehension is the program value": {
+  "js": "myw8vbdt8tsc",
+  "ts": "3pj5fannte618"
+ },
+ "row control.rip › test a tail if with a comprehension arm returns per arm": {
+  "js": "177s0946b5kwc",
+  "ts": "2qpttmqxnrxsq"
+ },
+ "row control.rip › code a tail if with a comprehension arm lays out its arms": {
+  "js": "106za8cct95bt",
+  "ts": "k3ukwixepmn0"
+ },
+ "row control.rip › test an operand if with a comprehension arm stays a value": {
+  "js": "6ycfa3iyc5z3",
+  "ts": "36jm6o6ys3fgw"
+ },
+ "row control.rip › test a tail if with a while arm keeps its value": {
+  "js": "3vhnucznphtmf",
+  "ts": "tift4lj9f8g9"
+ },
+ "row control.rip › fail a return in a tail if comprehension arm rejects": {
+  "js": "24rl6m313k5l5",
+  "ts": "24rl6m313k5l5"
+ },
+ "row control.rip › fail a yield in a tail if loop arm rejects at the loop": {
+  "js": "5fg2ohqgz06h",
+  "ts": "5fg2ohqgz06h"
+ },
+ "row control.rip › test a yield in a tail if condition stays legal": {
+  "js": "38q7v7kcv1cxo",
+  "ts": "251jyuome5reo"
+ },
  "row data.rip › test data marker length": {
   "js": "3o853ot8vg8zi",
   "ts": "hmhluvlarzfl"
@@ -8484,12 +8580,12 @@
   "ts": "2i72z3d3x4pit"
  },
  "row errors.rip › test cast stops before inclusive range dots": {
-  "js": "7m5i5286iykb",
-  "ts": "pbe1z6m5zdvi"
+  "js": "3sdjkeubgevdy",
+  "ts": "1717yu70xkjhw"
  },
  "row errors.rip › test cast stops before exclusive range dots": {
-  "js": "3isukb7nuyudo",
-  "ts": "3igdsyeb3spzw"
+  "js": "10lgbxqqd6zlz",
+  "ts": "9uzqqt2osssz"
  },
  "row errors.rip › test catch with pattern": {
   "js": "30hdq5rbui7ww",
@@ -9732,8 +9828,8 @@
   "ts": "2ddhohjlqjkkt"
  },
  "row guards.rip › test for-in when item in list": {
-  "js": "33dw5vc82pimy",
-  "ts": "1z0qdubcow429"
+  "js": "1ltvirj69nl9d",
+  "ts": "1ygmxktumipmf"
  },
  "row guards.rip › test for-of when key of object": {
   "js": "1l4xw6kgmpsya",
@@ -9764,8 +9860,8 @@
   "ts": "3twb5xziokwol"
  },
  "row guards.rip › test for-in when item not in list": {
-  "js": "shvegd238mf7",
-  "ts": "3itb9ld7u51pu"
+  "js": "1w5a6a9kr1xzo",
+  "ts": "qupyrsjax23r"
  },
  "row guards.rip › test for-of when key not of object": {
   "js": "npt3o527rr19",
@@ -9776,8 +9872,8 @@
   "ts": "1mfn3llhg5mtp"
  },
  "row guards.rip › test not in negates membership": {
-  "js": "25uzfoy3207eu",
-  "ts": "16t7z657j2yjd"
+  "js": "mk5fwtxebrm8",
+  "ts": "1ckcn9l5kovxm"
  },
  "row guards.rip › test not of negates key presence": {
   "js": "ewdul6pgb7rl",
@@ -10452,8 +10548,8 @@
   "ts": "2ai575gy5yrcy"
  },
  "row loops.rip › test a tail loop whose body switches between tail loops collects each": {
-  "js": "1zjux3phlgibt",
-  "ts": "vim7vsxsrg1c"
+  "js": "o9x0cmw4c4rx",
+  "ts": "3htbury59owu3"
  },
  "row loops.rip › code sibling stepped loops share one temp spelling": {
   "js": "r7025nc2fmfp",
@@ -10576,8 +10672,8 @@
   "ts": "3ngwh8uyr30en"
  },
  "row loops.rip › test range loop variable is captured per iteration": {
-  "js": "1dbdfc8slz85",
-  "ts": "331km8ugnxb61"
+  "js": "28xhcoa8sr57g",
+  "ts": "1eg4asuycmjig"
  },
  "row loops.rip › test range tail loop returns the collected values": {
   "js": "nqfiyp4lzanc",
@@ -10588,8 +10684,8 @@
   "ts": "3c98usc16iqee"
  },
  "row loops.rip › test range value keeps runtime direction while the loop ascends": {
-  "js": "tz5qggr0e7c",
-  "ts": "18tkim4sfbsw1"
+  "js": "2iec3t1o19r1a",
+  "ts": "12djwamxt7lfe"
  },
  "row loops.rip › code range literal descending compiles to a counting loop": {
   "js": "3ko9pwuvyhrq",
@@ -10892,8 +10988,8 @@
   "ts": "3ioggt38rbg00"
  },
  "row loops.rip › test a comprehension value variable may read a source bound once": {
-  "js": "15fqjyso4wz8e",
-  "ts": "236ypws1sk2z"
+  "js": "2txi9a53ikwss",
+  "ts": "2dhfdr5vq9e7z"
  },
  "row loops.rip › test an element variable may read a source bound once before the loop": {
   "js": "1bly0r2so4uco",
@@ -12304,104 +12400,128 @@
   "ts": "12gxmsdrjqzqa"
  },
  "row operators.rip › test in operator object": {
-  "js": "1wqybirhs05h0",
-  "ts": "484x6eze4ipm"
+  "js": "6h03va7gg0zg",
+  "ts": "2ja45abeb0xdq"
  },
  "row operators.rip › test in operator object missing": {
-  "js": "1jzt4glhmom3r",
-  "ts": "2fbee7iv4aisv"
+  "js": "1qo35zn64z6hu",
+  "ts": "2iuvzs43xvogo"
  },
  "row operators.rip › test string in string present": {
-  "js": "dl7w50piw123",
-  "ts": "32jnqvkmiecfb"
+  "js": "2a8cn5wr3ynpl",
+  "ts": "tupmuiol2dn5"
  },
  "row operators.rip › test string in string missing": {
-  "js": "agb1sduilmcm",
-  "ts": "ellmiv48kv1j"
+  "js": "32cvi23idfffn",
+  "ts": "2lbshr3z1kaol"
  },
  "row operators.rip › test newline in string": {
-  "js": "7gzjugwr71xu",
-  "ts": "10srmxdk5fl1x"
+  "js": "3pmcchfdnvg9e",
+  "ts": "26djbfnr60g11"
  },
  "row operators.rip › code string literal in variable uses runtime check": {
-  "js": "2ya2nfap25ant",
-  "ts": "p07s1khac99m"
+  "js": "2vr919v8rnbv3",
+  "ts": "29rf3bcsukvpw"
  },
  "row operators.rip › code property in identifier also uses runtime check": {
-  "js": "2beugwqjem9zn",
-  "ts": "270os1gjrjdjc"
+  "js": "3a11g54apzw22",
+  "ts": "4u2iaze7t8nx"
  },
  "row operators.rip › test variable in array variable": {
-  "js": "3u9s7p6hy8ty3",
-  "ts": "3anpox4o571dx"
+  "js": "3bpzqri98w3hm",
+  "ts": "129frsjfdz1ub"
  },
  "row operators.rip › test variable not in array variable": {
-  "js": "1krkxm6u096dg",
-  "ts": "1f29euwi4up4v"
+  "js": "u8lfdhyjsyn5",
+  "ts": "3n7xc63bqr5z1"
  },
  "row operators.rip › test string literal in array literal": {
-  "js": "e6l617xq29c",
-  "ts": "2s10mlygx2vdk"
+  "js": "2chhluo3rt6a2",
+  "ts": "3qxikngsn2uos"
  },
  "row operators.rip › test string not in array literal": {
-  "js": "4yzpxpuflf6",
-  "ts": "3clyh9u4t0sxd"
+  "js": "12qtw8umxskso",
+  "ts": "1flppimlv8iey"
  },
  "row operators.rip › test variable in array literal": {
-  "js": "3o78k0bkhwvrq",
-  "ts": "29r4twwglz0ci"
+  "js": "7nkje54n6dqb",
+  "ts": "lspjh3xavv1q"
  },
  "row operators.rip › test variable not in array literal": {
-  "js": "zeigw0xc0f6r",
-  "ts": "3ektvh0mbtbc5"
+  "js": "allun4r2y839",
+  "ts": "114e84vsbpzgv"
  },
  "row operators.rip › test number value in array": {
-  "js": "bx3r61fz0514",
-  "ts": "34tkxmgirhia2"
+  "js": "2irdv6ah6hqv6",
+  "ts": "u8sj01qvnda1"
  },
  "row operators.rip › test number not in array": {
-  "js": "2abk6h32zv8mg",
-  "ts": "2awy4prcy111"
+  "js": "57vvmh7vxpb5",
+  "ts": "36xjfbske10hk"
  },
  "row operators.rip › test number 1 as value in array": {
-  "js": "15xy16706s4ai",
-  "ts": "1rdpqdqypl8jm"
+  "js": "3gwuvcuodnkvc",
+  "ts": "n3rq9cmlj8nd"
  },
  "row operators.rip › test number 1 not as value": {
-  "js": "1wsxxdtt5sd8f",
-  "ts": "kcqdvi8p7kn5"
+  "js": "3qsjeuc2fub5q",
+  "ts": "31l9dwe6rem4e"
  },
  "row operators.rip › test value in empty array": {
-  "js": "1xx0fl74r223y",
-  "ts": "3njpirdammvtm"
+  "js": "1wottl2pb609f",
+  "ts": "39s4ezn34dvak"
  },
  "row operators.rip › code variable in variable uses runtime check": {
-  "js": "2g6rar3h4uvvo",
-  "ts": "38mk1hfl7hdia"
+  "js": "3j0i7dkbgvxoe",
+  "ts": "1hw6147u8dcfd"
  },
  "row operators.rip › code literal in literal dispatches through the helper": {
-  "js": "e5tnhp2u7vku",
-  "ts": "3p07voqr3li0b"
+  "js": "1s4s44veiu2ou",
+  "ts": "2780okz7rgbjz"
  },
  "row operators.rip › code variable in literal dispatches through the helper": {
-  "js": "1g03zj22uno4t",
-  "ts": "1ll2tm3qmyk2h"
+  "js": "23gedua2pivua",
+  "ts": "8vkl8bt8h1bp"
+ },
+ "row operators.rip › code negated membership is a bare not of the call": {
+  "js": "2welrp71965c4",
+  "ts": "1varf5yxvixl6"
  },
  "row operators.rip › test grouped or in a plain-name container": {
-  "js": "265rm46itcw3t",
-  "ts": "3hqk2z2dlagtm"
+  "js": "2uet8rk3k4ksh",
+  "ts": "zsr44caz6fu"
  },
  "row operators.rip › test grouped comparison in a plain-name container": {
-  "js": "1kqeunfpu50ex",
-  "ts": "25szqcmol8glv"
+  "js": "fweqvy3e4cbc",
+  "ts": "1qylevqf4p085"
  },
  "row operators.rip › test existence in a plain-name container": {
-  "js": "2u9wuqxt8op5",
-  "ts": "2aic4hfpjeibe"
+  "js": "3ixzdlg4t0osc",
+  "ts": "sy1icn3qwbuz"
  },
  "row operators.rip › code grouped or keeps its parens beside in": {
-  "js": "zllpoumgpwj6",
-  "ts": "3gjopqlw4ta7u"
+  "js": "13awstmy51u36",
+  "ts": "u2fd5nnyhk99"
+ },
+ "row operators.rip › test membership under a parameter named Array": {
+  "js": "90c57sptkxc8",
+  "ts": "e8w3hn99gegb"
+ },
+ "row operators.rip › test membership beside a binding named __in": {
+  "js": "33dk6ko62wxkk",
+  "ts": "2ubsumy1swvz"
+ },
+ "row operators.rip › test modulo beside a binding named __mod": {
+  "js": "xev8rxmqwnht",
+  "ts": "2m60gt0m8sxfp"
+ },
+ "row operators.rip › code membership beside a binding named __in takes a minted alias": {
+  "js": "373dp29t039l8",
+  "ts": "2t4jb0zg08pba"
+ },
+ "row operators.rip › test membership evaluates the key before the container": {
+  "js": "2h11q0l7p0lvl",
+  "ts": "jxj1hqae1zf"
  },
  "row operators.rip › code property in object literal": {
   "js": "osm6wh6ghbhw",
@@ -12715,6 +12835,14 @@
   "js": "2kepazw4h6whz",
   "ts": "1j4kk54lpx7d1"
  },
+ "row operators.rip › code negated membership base of power parenthesized": {
+  "js": "uqbv7hcq8fmi",
+  "ts": "3agvy38x44x7s"
+ },
+ "row operators.rip › test negated membership base of power evaluates": {
+  "js": "r59d6azmu2ka",
+  "ts": "1hvbwie6s34te"
+ },
  "row operators.rip › test not base of power evaluates": {
   "js": "pgo05ho78x7x",
   "ts": "1z3eggyrax4on"
@@ -12732,16 +12860,16 @@
   "ts": "2bpdz16jmcu8w"
  },
  "row operators.rip › test a side-effecting container evaluates once": {
-  "js": "1ttnedyeewnp3",
-  "ts": "p5ghsxak3tqm"
+  "js": "35h682vc3046f",
+  "ts": "n39c7hced8xc"
  },
  "row operators.rip › test floor-divide assign reads its base once": {
   "js": "1zs2sdyqqeonj",
   "ts": "2cf3ngh981dx3"
  },
  "row operators.rip › test modulo assign evaluates an index key once": {
-  "js": "163flg057r6fv",
-  "ts": "3mb2qw5crzkyu"
+  "js": "p25sdoncoyqs",
+  "ts": "1fro6di6xceix"
  },
  "row operators.rip › test string repeat longer": {
   "js": "14qd9gaz0wdsp",
@@ -12768,8 +12896,8 @@
   "ts": "1omtmo4as04zj"
  },
  "row operators.rip › test modulo assign reads target before RHS": {
-  "js": "2m1fm6m8ubf7s",
-  "ts": "2luaotyxr73jd"
+  "js": "2zpg7w3bbkg38",
+  "ts": "kuawfdy2ah5d"
  },
  "row operators.rip › test floor-div assign evaluates an impure base once": {
   "js": "2s0dirgyk0gzc",
@@ -13540,8 +13668,8 @@
   "ts": "106879ahk9yrm"
  },
  "row pick.rip › test bare from literal": {
-  "js": "12woqkcdtkyub",
-  "ts": "fc781ubabth4"
+  "js": "j2swld9lwsdb",
+  "ts": "16rm6uplsr3d9"
  },
  "row pick.rip › test bare this": {
   "js": "3k9skbeo8q0be",
@@ -13632,32 +13760,44 @@
   "ts": "gwhnyexxhmvv"
  },
  "row pick.rip › test a pick default's assignment binds at module scope": {
-  "js": "168zcwzsud989",
-  "ts": "363joichiktty"
+  "js": "1dz8ektjq49se",
+  "ts": "83cupv5uaa30"
  },
  "row pick.rip › test a pick key spelled await or yield leaves the function plain": {
   "js": "3swr5xqwdsqjt",
   "ts": "359xyns6tpsyj"
  },
  "row pick.rip › test complex source: evaluated once": {
-  "js": "1euw9nua873u6",
-  "ts": "1x1y2rounuks3"
+  "js": "2j12op6xbfxmy",
+  "ts": "2wts97phw1lww"
  },
  "row pick.rip › test optpick complex source: evaluated once when present": {
-  "js": "2qedzu8j9neq3",
-  "ts": "kz6dmjtew2q4"
+  "js": "1ippxha3n7al6",
+  "ts": "7e12sab62rkl"
  },
  "row pick.rip › test optpick complex source: evaluated once when null": {
-  "js": "2z8unqwmqwe8q",
-  "ts": "3l1ay9qrelvbz"
+  "js": "2v9lu72grgopp",
+  "ts": "375djwdlgdc07"
+ },
+ "row pick.rip › test nested complex sources each bind their own temp": {
+  "js": "w4wd45415h6e",
+  "ts": "2iroxigpof0ij"
+ },
+ "row pick.rip › test a recursive call in a default keeps each invocation's source": {
+  "js": "1ocda3ps7tkh7",
+  "ts": "1wikozkel4bhy"
+ },
+ "row pick.rip › test a parameter default's complex source: evaluated once": {
+  "js": "u1p4cvqedbv2",
+  "ts": "3i58ip4y47z92"
  },
  "row pick.rip › test chain property access after pick": {
   "js": "10u85ousk4lcv",
   "ts": "14a32jbj946or"
  },
  "row pick.rip › test pick from array element": {
-  "js": "1qjwsxbur67uw",
-  "ts": "18h1e5xo9mh7q"
+  "js": "331v6o30jj6mu",
+  "ts": "mhhk358vfh2t"
  },
  "row pick.rip › test nested default with object literal": {
   "js": "2ves6fzepthit",
@@ -13679,9 +13819,13 @@
   "js": "3m9shchlbm0jm",
   "ts": "26zoomu6nrpeg"
  },
- "row pick.rip › code complex src uses IIFE": {
-  "js": "26utubgvlh1l3",
-  "ts": "204mf44ootu5m"
+ "row pick.rip › code complex src binds a temp": {
+  "js": "d0irm2dm2vp6",
+  "ts": "f1f4kwg4tb7s"
+ },
+ "row pick.rip › code a parameter default's complex src binds an arrow parameter": {
+  "js": "3m2a7hdaauym4",
+  "ts": "1ljqboljokg9c"
  },
  "row pick.rip › code rename inverts": {
   "js": "swqv6k8uxoeq",
@@ -13696,16 +13840,16 @@
   "ts": "a0pdffpzndqf"
  },
  "row pick.rip › code optpick complex src": {
-  "js": "2vktx99nvfyp3",
-  "ts": "2nksx0d8hvwyh"
+  "js": "2c2yau73y1nbo",
+  "ts": "36di7dmlsde40"
  },
  "row pick.rip › code this source inlines": {
   "js": "2kkc5krhpdb2t",
   "ts": "1x0v739idwzxh"
  },
- "row pick.rip › code this.x uses IIFE": {
-  "js": "3jda8ls12vc1w",
-  "ts": "3a3cdgp0sqw5y"
+ "row pick.rip › code this.x binds a temp": {
+  "js": "3mr7v5i4jknj5",
+  "ts": "23pl1il1n88q5"
  },
  "row pick.rip › fail empty pick is a parse error": {
   "js": "2jiafgar4ouou",
@@ -13816,8 +13960,8 @@
   "ts": "37609feymlfc0"
  },
  "row pick.rip › test a pick default reads the user's own underscore binding": {
-  "js": "2909jer91jsx2",
-  "ts": "3oelg0pp42a9f"
+  "js": "3bmow2zkbvgm6",
+  "ts": "1b90xcxlahelx"
  },
  "row pick.rip › test nested default with map literal": {
   "js": "ztcr246n592m",
@@ -13836,8 +13980,8 @@
   "ts": "2jyng6d2ntpld"
  },
  "row pick.rip › test optional pick preserves an own __proto__ key": {
-  "js": "2nqkkhfjnd3uq",
-  "ts": "mk5u1zvpxlum"
+  "js": "1nompp7obp1g3",
+  "ts": "2ioq1w210my4o"
  },
  "row pick.rip › test picks of a keyword key repeat freely": {
   "js": "3o4s29n80gtbt",
@@ -13856,16 +14000,16 @@
   "ts": "1f84ieqhgv12j"
  },
  "row pick.rip › test a pick default may write the last match": {
-  "js": "1hxqylr09q4cz",
-  "ts": "wn1udpovck5v"
+  "js": "25mm8r4nh3grq",
+  "ts": "28so1tbojhxxo"
  },
  "row pick.rip › test a module-level pick default may write the last match": {
-  "js": "3lmnm65lw8q3m",
-  "ts": "1gsk6tbvwpkjz"
+  "js": "3b72v02nfwb0d",
+  "ts": "33rupr2d87700"
  },
  "row pick.rip › test a pick default may write the last match without reading it": {
-  "js": "180s7hur11hwk",
-  "ts": "3msk314nczyk7"
+  "js": "23m0qii59s0m4",
+  "ts": "3q15prehrikii"
  },
  "row precedence.rip › test or truthy operand stays in the arg": {
   "js": "3d70ngr26q3l1",
@@ -16980,8 +17124,8 @@
   "ts": "271dqgsg60mxv"
  },
  "row schema.rip › test :model toJSON excludes methods, ~> computed getters, and internal state": {
-  "js": "3lb9taygtgfls",
-  "ts": "13bf8cut8lnvv"
+  "js": "1gntyaoqasofn",
+  "ts": "oej4cf99vyib"
  },
  "row schema.rip › test :model toJSON survives JSON.stringify round-trip with id preserved": {
   "js": "21hee5w2i0fuv",
@@ -18884,20 +19028,20 @@
   "ts": "25wqzcwadf5sb"
  },
  "row sweep.rip › code spread a pick of a call": {
-  "js": "1zxjl8betkip3",
-  "ts": "36qdpb9x05a8"
+  "js": "11gyaldxt5eg7",
+  "ts": "36t90rc6nzxkj"
  },
  "row sweep.rip › code spread an optional pick of a call": {
-  "js": "1gjsgedrz6qdh",
-  "ts": "75qtkvqklswb"
+  "js": "2kwa4yp9qddpx",
+  "ts": "3at5aj02sym8z"
  },
  "row sweep.rip › code spread an indented pick of a call": {
-  "js": "1zxjl8betkip3",
-  "ts": "36qdpb9x05a8"
+  "js": "11gyaldxt5eg7",
+  "ts": "36t90rc6nzxkj"
  },
  "row sweep.rip › code spread an indented optional pick of a call": {
-  "js": "1gjsgedrz6qdh",
-  "ts": "75qtkvqklswb"
+  "js": "2kwa4yp9qddpx",
+  "ts": "3at5aj02sym8z"
  },
  "row sweep.rip › code generic def": {
   "js": "3hpz96o4sew4j",
@@ -19132,12 +19276,12 @@
   "ts": "sbs3fsmby4c2"
  },
  "row sweep.rip › code comprehension with guard then step": {
-  "js": "23apn32o4wf1a",
-  "ts": "fu8z50cda03m"
+  "js": "eahlwnxndylo",
+  "ts": "1xevuci6wjfdu"
  },
  "row sweep.rip › code iterator comprehension with a guard": {
-  "js": "3i7g8yqlvvm5",
-  "ts": "33b3czk9ogoie"
+  "js": "2axf50927n22f",
+  "ts": "20amyu580p85u"
  },
  "row sweep.rip › code for-await comprehension": {
   "js": "34rfadtv3kcxf",

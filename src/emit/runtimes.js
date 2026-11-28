@@ -44,11 +44,13 @@ export const bareSpecifier = (s) => String(s).replace(/^['"`]|['"`]$/g, '');
 //               runtime's owner seam.
 export const RUNTIMES = [
   {
+    // The helpers lowerings call: object comprehension keys, membership,
+    // true modulo and value ranges.
     key: 'intrinsics',
-    names: ['__toPropertyKey', '__defineOwnDataProperty'],
-    generatedNames: ['__toPropertyKey', '__defineOwnDataProperty'],
+    names: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range'],
+    generatedNames: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range'],
     module: 'intrinsics.js',
-    trigger: 'objectComprehension',
+    trigger: 'intrinsic',
   },
   {
     // The schema vocabulary: directive names, arg shapes, and the

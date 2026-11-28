@@ -27,10 +27,10 @@ const src = readdirSync(join(srcDir, 'emit')).filter((f) => f.endsWith('.js')).s
 // times it appears. policy: how source control flow is kept legal.
 const INVENTORY = [
   { sig: "? 'await (async () => {\\n' : '(() => {\\n'", count: 1,
-    site: 'loop and array/object comprehension in an expression position, collectValue (a statement writing or returning one, and a function tail, collect in place)',
+    site: 'loop and array/object comprehension in an expression position, collectValue (a statement writing or returning one, a function tail, a concise arrow body, a collecting loop tail and the program-final comprehension collect in place)',
     policy: 'await rides the async form; yield/return/bare break/continue reject via rejectEscapes' },
   { sig: "? 'await (async () => { ' : '(() => { '", count: 3,
-    site: 'multi-statement if, try and switch in an expression position (a declaring `x = <construct>` and `return <construct>` lay out in place: assignInPlace, returnInPlace)',
+    site: 'multi-statement if, try and switch in an expression position (a declaring `x = <construct>`, `return <construct>`, a function or concise-arrow tail and a collecting loop tail lay out in place, as does an if whose arm is such a construct)',
     policy: 'await rides the async form; yield/return/bare break/continue reject via rejectEscapes' },
   { sig: "? 'await (async () => { throw ' : '(() => { throw '", count: 1,
     site: 'value-position throw',
@@ -102,17 +102,8 @@ const INVENTORY = [
     site: 'keyed render reconciliation callback (arrow tail); render-gate key-fn arrow tail',
     policy: 'the key expression is covered by render-wide renderSyncGuard (reconciliation) / pure gate analysis (gate key) as the synchronous callback emits' },
   { sig: '((${p}) =>', count: 2,
-    site: 'pick with a single-evaluation source (plain and optional forms, one ternary)',
-    policy: 'pick defaults reject both yield and await positioned when the source needs the arrow' },
-  { sig: '((s, e) => Array.from({length:', count: 2,
-    site: 'range value helpers (inclusive and exclusive)',
-    policy: 'emitter-owned callbacks receive already-evaluated source operands; no source body or control transfer is embedded' },
-  { sig: "const MODULO = '((n, d) =>", count: 1,
-    site: 'true-modulo helper',
-    policy: 'emitter-owned helper receives source operands as evaluated call arguments; no source body or control transfer is embedded' },
-  { sig: 'const MEMBER_IN = "((k, c) =>', count: 1,
-    site: 'single-read membership helper',
-    policy: 'emitter-owned helper receives source operands as evaluated call arguments; no source body or control transfer is embedded' },
+    site: 'pick with a single-evaluation source where no scope hoists its temp: a parameter default or a render template read (plain and optional forms, one ternary)',
+    policy: 'pick defaults reject both yield and await positioned whenever the source needs single evaluation' },
   { sig: "`${i > 0 ? ',' : ''} ${n}: function (this: `", count: 1,
     site: 'schema/component behavior object member (face only)',
     policy: 'TS-only: re-states a body already emitted through computedBody, whose await/yield rejections govern both, and the region strips out of generated JavaScript' },
@@ -219,9 +210,7 @@ function scopeLiterals(source, { outputOnly = true } = {}) {
     const lineStart = source.lastIndexOf('\n', start - 1) + 1;
     const lineEnd = source.indexOf('\n', start);
     const line = source.slice(lineStart, lineEnd === -1 ? source.length : lineEnd);
-    return /\.(?:emit|tsEmit)\s*\(/.test(line) ||
-      /\bconst\s+(?:MODULO|MEMBER_IN)\s*=/.test(line) ||
-      /[?:]\s*['"]\(\(s,\s*e\)\s*=>/.test(line);
+    return /\.(?:emit|tsEmit)\s*\(/.test(line);
   };
   const scoped = found
     .filter(({ literal }) => scopeSpelling.test(literal.slice(1, -1)))
@@ -239,9 +228,6 @@ const LITERAL_CLASSIFICATION = [
   generated("'(() => { '", 4, 'value lowerings reject captured control; class fields reject await and yield'),
   generated("'(() => { throw '", 1, 'value throw rejects captured control'),
   generated("'(() => {\\n'", 1, 'loop and comprehension values reject captured control'),
-  generated("'((n, d) => { n = +n; d = +d; return (n % d + d) % d; })'", 1, 'helper receives evaluated operands as parameters'),
-  generated("'((s, e) => Array.from({length: Math.abs(e - s) + 1}, (_, i) => s + (i * (s <= e ? 1 : -1))))'", 1, 'range helper receives evaluated endpoints as parameters'),
-  generated("'((s, e) => Array.from({length: Math.max(0, Math.abs(e - s))}, (_, i) => s + (i * (s <= e ? 1 : -1))))'", 1, 'range helper receives evaluated endpoints as parameters'),
   generated("'(async () => '", 2, 'effect bodies carry source await on the async spelling'),
   generated("'await (async () => { '", 3, 'value lowerings carry source await and reject captured control'),
   generated("'await (async () => { throw '", 1, 'value throw carries source await and rejects captured control'),
@@ -251,12 +237,10 @@ const LITERAL_CLASSIFICATION = [
   excluded("'function* '", 1, 'source generator-def emission'),
   excluded("'function*'", 1, 'source generator-function emission'),
   excluded("'=>'", 1, 'source fat-arrow emission'),
-  generated(`"((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : k in c)"`, 1, 'helper receives evaluated operands as parameters'),
-  generated(`"((k, c) => Array.isArray(c) || typeof c === 'string' ? c.includes(k) : "`, 1, 'the membership helper\'s face spelling, its key wrapped TypeScript-only; receives evaluated operands as parameters'),
   generated("`(() => {\\n${…}\\nreturn { ${…} };\\n})()`", 1, 'repository runtime text is wrapped, not a source expression'),
   generated("` = ${…}(() => `", 2, 'component computed body (_init + hmr refresh) rejects await and yield'),
-  generated("`((${…}) => ({`", 1, 'pick defaults reject await and yield before capture'),
-  generated("`((${…}) => ${…} == null ? undefined : ({`", 1, 'optional pick defaults reject await and yield before capture'),
+  generated("`((${…}) => ({`", 1, 'an unhoisted pick (a parameter default, a render read): its defaults reject await and yield before capture'),
+  generated("`((${…}) => ${…} == null ? undefined : ({`", 1, 'an unhoisted optional pick (a parameter default, a render read): its defaults reject await and yield before capture'),
   generated("') => '", 2, 'keyed reconciliation callback and render-gate key-fn arrow tails; each key expression is validated before emission'),
   generated("`, (${…}) => {`", 1, 'child-component body projection; its render DSL expressions are covered by renderSyncGuard, and its parameter is minted against the construct'),
   generated("`[${…}, ${…}] = ${…}(${…}, '${…}', () => `", 1, 'child-component construction thunk; prop expressions are covered by renderSyncGuard and value-position control rejections'),
@@ -271,7 +255,6 @@ const LITERAL_CLASSIFICATION = [
   excluded("' = __computed(() => this.'", 1, 'the render-gate face twin restates the read pure gate analysis already admitted (a literal @stash path and a literal or params/query key — no control flow can appear); a TypeScript-only region, erased from generated JavaScript'),
   excluded("'\\ndeclare function __ripAmbientStash<T>(v: T): T;\\n'", 1, 'an ambient declaration carries no body — no source control flow can inhabit it; a TypeScript-only region, erased from generated JavaScript'),
   excluded("'\\ndeclare function __ripIndexed<T>(xs: T & __RipIndexed<T>): [T] extends [never] ? T : [__RipIndexed<T>] extends [never] ? ArrayLike<any> : T;\\ntype __RipIndexed<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;\\n'", 1, 'an ambient declaration carries no body — no source control flow can inhabit it; a TypeScript-only region, erased from generated JavaScript'),
-  excluded("'\\ndeclare function __ripMemberKey<C>(): <K>(k: [C] extends [readonly unknown[] | string] ? K : K & PropertyKey) => PropertyKey;\\n'", 1, 'an ambient declaration carries no body — no source control flow can inhabit it; a TypeScript-only region, erased from generated JavaScript'),
   excluded("'\\ndeclare function __ripNarrow(c: unknown): asserts c;\\n'", 1, 'an ambient declaration carries no body — no source control flow can inhabit it; a TypeScript-only region, erased from generated JavaScript'),
   excluded("'\\ndeclare function __ripNarrowed<T extends { value: unknown }>(c: T): { readonly value: NonNullable<T[\\'value\\']>; read(): NonNullable<T[\\'value\\']> };\\n'", 1, 'an ambient declaration carries no body — no source control flow can inhabit it; a TypeScript-only region, erased from generated JavaScript'),
   excluded("`\\ndeclare function __ripRoute<const T extends string>(s: ${…}): T;\\n`", 1, 'an ambient declaration carries no body — no source control flow can inhabit it; a TypeScript-only region, erased from generated JavaScript'),
@@ -348,11 +331,11 @@ describe('generated-scope inventory', () => {
     // FUNC_HEADS names the two function heads its walk tests for; the
     // function predicate and exprCore's dispatch name the function heads,
     // and the predicate walks stop at a function's head.
-    // diagnostic 44 counts analyze.js's three block-nesting rejections,
+    // diagnostic 42 counts analyze.js's three block-nesting rejections,
     // the emitter's render-child rejection, and the bare-`it` message
     // names.js keeps for analysis.
     // type 0: the runtime names' face signatures live in
     // src/ts/runtime-types.js, outside the emitter's sources.
-    expect(categories).toEqual({ diagnostic: 44, semantic: 19, type: 0 });
+    expect(categories).toEqual({ diagnostic: 42, semantic: 19, type: 0 });
   });
 });

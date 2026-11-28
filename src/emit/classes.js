@@ -62,6 +62,7 @@ function classCode(cx, node, ind) {
 // one-pair object). Each reads as the equivalent pair — the pair
 // and its function alias the original node, so their marks resolve
 // to its rows (a def's `name` role stands in for the pair's `key`).
+// Returns { form: 'def'|'get'|'set', pair }, or null for any other statement.
 function classMethodForm(cx, stmt) {
   if (!isStruct(stmt)) return null;
   if (stmt[0] === 'def' && stmt.length === 5) {
@@ -231,6 +232,9 @@ function checkAccessor(cx, pair, stmt, accessor) {
   }
 }
 
+// A field initializer's value expression. Rejects await/yield (class
+// fields evaluate synchronously, outside any generator); a value whose
+// plan hoists temps emits inside a fresh arrow activation, otherwise bare.
 function classFieldValue(cx, value) {
   if (containsAwait(cx, value)) {
     throw positionedError(cx, value,
@@ -257,6 +261,11 @@ function classFieldValue(cx, value) {
   cx.b.emit('; })()');
 }
 
+// One class-body statement, by shape in order: a static member class,
+// method rows (an object of pairs, or a def/accessor reshaped by
+// classMethodForm), a bare field name, a bare static field, a typed
+// bodiless field, a field with initializer. Anything else rejects
+// (a type declaration, reactive/effect/readonly declarations, the rest).
 function classMember(cx, stmt, body, ind, pad, { bound, form }) {
   // A nested `class @Name` is a STATIC member class:
   // `static Name = class [extends P] { … }`.
@@ -471,6 +480,11 @@ function promoteParams(cx, ctor) {
   return { params, block, atParams };
 }
 
+// A method body `{ … }`: `funcNode` is the function, `block` the body
+// (a constructor's may be rewritten by promoteParams). Options:
+// isConstructor (no implicit return; `binds` and `atParams` assign
+// after a leading super()), voidBody/voidReason/tailReturn (void
+// methods and setters), methodName (what a bare `super` call targets).
 export function methodBlock(cx, ...args) {
   return freshCtrl(cx, () => methodBlockCore(cx, ...args));
 }
