@@ -548,6 +548,13 @@ function renderSpreadError(cx, spread, component = null) {
 //   'slot'       `slot`: the received children
 //   'tag'        an HTML or SVG tag or a custom element (`tag#id` too)
 //   'unbound'    an identifier naming no value in scope
+// A bound name (local, member, component, import, module binding)
+// always reads its value, whatever it is spelled like; only a name
+// bound to nothing falls to 'tag' or 'unbound'. What 'unbound' does
+// is the site's: a root or block line rejects (renderWord), `probe`
+// rejects (renderNode), an element's child becomes its boolean
+// attribute (renderBareAttribute), and a child component's identifier
+// child reading 'unbound', 'tag' or 'literal' becomes a boolean prop.
 // With `leaf`, a render local of an enclosing scope rejects there.
 function wordReading(cx, word, leaf) {
   if (isNothing(word)) return 'nothing';
@@ -574,6 +581,10 @@ function valueBound(cx, name) {
 const MARKUP_READINGS = new Set(['slot', 'component', 'tag']);
 
 // The node a word child renders as, by its reading; null for nothing.
+// Emission by reading: literal/local/loop -> static text; loop-reactive
+// and reactive -> live text; member -> static text, stringified; value ->
+// static text; slot -> the received children; tag -> an element;
+// unbound -> rejects; component -> unreachable (throws).
 // An unbound word reaches here only where no element owns the line (a
 // render root, a block's root), so no attribute can take it.
 function renderWord(cx, leaf, word, reading) {
