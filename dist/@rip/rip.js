@@ -15172,7 +15172,8 @@ class Analysis {
       if (!isNone(st[2]) || !isNone(st[3]) || !isNone(st[4])) {
         if (scope.importSpecs === EMPTY_MAP)
           scope.importSpecs = new Map;
-        importSpecs(st, scope.importSpecs);
+        const id = this.idOf(st);
+        importSpecs(st, scope.importSpecs, id !== null && this.stores.role(id, "typeOnly") !== null);
       }
     }
     this.noteDeclared(scope, st);
@@ -15518,13 +15519,13 @@ function liveTail(list, from = 0) {
 function frame(owner, parent, scope, nest, flavor, tailOk, loop, tail) {
   return { owner, parent, scope, nest, flavor, tailOk, loop, tail, cur: null };
 }
-function importSpecs(x, specs) {
+function importSpecs(x, specs, typeOnly) {
   const src = wordOf(x[5]);
   if (typeof src !== "string")
     return;
   const specifier = bareSpecifier(src);
   for (const [local, importedName] of importBindings(x))
-    specs.set(local, { specifier, importedName });
+    specs.set(local, { specifier, importedName, typeOnly });
 }
 function declaredNames(stmts) {
   const names = [];
@@ -19910,14 +19911,16 @@ function wordReading(cx, word, leaf) {
     return "slot";
   if (isHtmlTag(base))
     return "tag";
-  return wordBound(cx, word) ? "value" : "unbound";
+  return valueBound(cx, word) ? "value" : "unbound";
 }
-function wordBound(cx, name) {
-  return bindsName(cx, name) || inScope(cx, name) || cx.moduleBound.has(name);
+function valueBound(cx, name) {
+  return lexicallyBound(cx, name) && importSpecOf(cx, name)?.typeOnly !== true;
 }
 var MARKUP_READINGS = new Set(["slot", "component", "tag"]);
 function renderWord(cx, leaf, word, reading) {
   switch (reading) {
+    case "nothing":
+      return null;
     case "literal":
       return renderStaticText(cx, null, () => /^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf));
     case "local":
@@ -19933,17 +19936,17 @@ function renderWord(cx, leaf, word, reading) {
       return renderStaticText(cx, null, () => expr(cx, leaf));
     case "slot":
       return renderSlot(cx, leaf, []);
-    case "component":
-      return renderChildComponent(cx, leaf, word, []);
     case "tag": {
       const [tag, id] = word.split("#");
-      return renderElement(cx, leaf, { tag: tag || "div", id });
+      return renderElement(cx, leaf, { tag, id });
     }
+    case "unbound":
+      throw unboundWordError(cx, leaf, word);
   }
-  throw unboundWordError(cx, leaf, word);
+  throw new Error(`emitter: no render word reads as '${reading}'`);
 }
 function unboundWordError(cx, leaf, word) {
-  const message = `emitter: '${word}' names no element, component or binding here — it is not an HTML or SVG tag, a ` + `custom element (which needs a hyphen) or a name in scope, so this line has no render reading; correct the tag, ` + `write \`"${word}"\` for the text, or declare the name`;
+  const message = `emitter: '${word}' names no element the render DSL builds, no component and no value in scope — ` + `write \`"${word}"\` for the text, or \`= ${word}\` to read a global`;
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
   const span = id === null ? null : cx.stores.selfSpan(id);
   return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
@@ -19959,11 +19962,12 @@ function renderNode(cx, sexpr, probe = false) {
   const word = wordOf(sexpr);
   if (word !== undefined) {
     const reading = wordReading(cx, word, sexpr);
-    if (probe && reading === "unbound")
-      throw unboundWordError(cx, sexpr, word);
-    if (probe)
+    if (probe) {
+      if (reading === "unbound")
+        throw unboundWordError(cx, sexpr, word);
       return MARKUP_READINGS.has(reading);
-    return reading === "nothing" ? null : renderWord(cx, sexpr, word, reading);
+    }
+    return renderWord(cx, sexpr, word, reading);
   }
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, "emitter: unsupported render child");
@@ -21101,15 +21105,14 @@ function renderChildComponent(cx, node, name, args) {
     const reading = word === undefined ? null : wordReading(cx, word);
     if (reading === "nothing")
       return;
-    const bound = MARKUP_READINGS.has(reading) && wordBound(cx, word);
-    if (bound && reading !== "component")
+    if ((reading === "tag" || reading === "slot") && valueBound(cx, word))
       rejectTagWord(markNode ?? cx.rstate.node, word);
     if (reading === "slot") {
       forwardSlot = true;
       domItems.push(arg);
       return;
     }
-    if (isIdentifierName(word) && (reading === "unbound" || MARKUP_READINGS.has(reading) && !bound)) {
+    if (isIdentifierName(word) && (reading === "unbound" || reading === "tag" || reading === "literal")) {
       addBareWord(arg, word);
       return;
     }
@@ -34459,7 +34462,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "eab49d02b71d1269";
+var compilerBuild = () => "fe81f70d861bf088";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
