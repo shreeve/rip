@@ -27,6 +27,8 @@ import path from 'node:path';
 import { openSession } from '../support/lsp-session.js';
 import { describeExtended } from '../support/extended.js';
 import { compile } from '../../src/compiler.js';
+import { Parser } from '../../src/parser.js';
+import { makeParserLexer } from '../../src/lexer.js';
 
 // The REPAIR DRIVER's compile-level gates — no server, no debounce. These
 // shapes died at the parser before the driver learned two generic
@@ -35,6 +37,15 @@ import { compile } from '../../src/compiler.js';
 // nested blocks and starves the second.
 describe('tolerant repair at the parser level', () => {
   const tolerant = (src) => compile(src, { runtimeDelivery: 'none', tolerant: true, face: 'ts' });
+
+  test('a parser without its repair module rejects a tolerant parse before it begins', () => {
+    const parser = Parser();
+    parser.repair = null;
+    parser.lexer = makeParserLexer('<probe>', { tolerant: true });
+    expect(() => parser.parse('x = (', { tolerant: true })).toThrow(/^parse: tolerant parsing is unavailable in this build/);
+    parser.lexer = makeParserLexer('<probe>');
+    expect(parser.parse('x = 1').diagnostics).toEqual([]);
+  });
 
   test('a dangling if/unless header keeps a face — the condition still parses', () => {
     for (const [src, kept] of [['x = 1\nif x\n', 'x;'], ['unless ready\n', 'ready;']]) {

@@ -58,6 +58,14 @@ default rather than by declared precedence is listed, with its reason,
 in the grammar's `expectedConflicts` manifest; generation fails when
 the table drifts from it.
 
+The editor's parse is tolerant: at a rejection it fabricates a token from
+the state's repair candidates or deletes the offending one, records the
+first rejection, and keeps building the tree. That half of the parser,
+the repair table and the repair policy, is generated beside it as
+[src/parser-repair.js](../src/parser-repair.js), which the parser
+imports. The browser bundle stubs it out, as it stubs the TS face, so the
+page parses strictly and a tolerant parse there rejects before it begins.
+
 The one table has more than one start symbol. Besides the program's
 `Root`, each grammar **entry** names a start symbol and the terminals
 that head it. Such a token carries a payload, a token list the lexer
