@@ -32,6 +32,7 @@ import { getContext, hasContext } from '../../src/runtime/components.js';
 import { __setErrorHandler, __handleError } from '../../src/runtime/reactive.js';
 import { stripFace, TsFace } from '../../src/emit/face.js';
 import { JsFace } from '../../src/emit/hooks.js';
+import { Context } from '../../src/emit/core.js';
 import { routeArgType } from '../../src/ts/components.js';
 import { ripFiles } from '../support/rip-files.js';
 
@@ -2976,14 +2977,16 @@ test('the TS face keeps an operator ternary\'s assignment in its branch and hois
 // The context and each face keep ONE object shape through any program:
 // every field the walk sets is declared by its class's constructor. A
 // field added mid-emission forks the shape per program, and the shared
-// lowerings' property reads, which both faces run, go megamorphic.
-// tsHead runs once per compile, after setup and before the program.
+// lowerings' property reads, which both faces run, go megamorphic. The
+// expected shape is a freshly constructed object's, never a snapshot of
+// the compile's own: tsHead runs once per compile, after setup and before
+// the program, so a snapshot there would absorb a field setup added.
 const watchCompiles = (run) => {
   const seen = [];
   const originals = [JsFace, TsFace].map((F) => [F, Object.getOwnPropertyDescriptor(F.prototype, 'tsHead').value]);
   for (const [F, original] of originals) {
     F.prototype.tsHead = function (cx, ...rest) {
-      seen.push({ cx, keys: Object.keys(cx), faceKeys: Object.keys(cx.face) });
+      seen.push({ cx, face: cx.face });
       return original.call(this, cx, ...rest);
     };
   }
@@ -3003,16 +3006,13 @@ test('the context and every face end a program with the shape their constructors
   ];
   const seen = watchCompiles(() => { for (const src of programs) { js(src); ts(src); } });
   expect(seen.length).toBe(programs.length * 2);
-  const shapes = { cx: new Set(), js: new Set(), ts: new Set() };
-  for (const { cx, keys, faceKeys } of seen) {
-    expect(Object.keys(cx)).toEqual(keys);
-    expect(Object.keys(cx.face)).toEqual(faceKeys);
-    shapes.cx.add(keys.join(','));
-    shapes[cx.face instanceof TsFace ? 'ts' : 'js'].add(faceKeys.join(','));
+  const cxShape = Object.keys(new Context(null, null, null));
+  const faceShape = { js: Object.keys(new JsFace()), ts: Object.keys(new TsFace()) };
+  expect(cxShape.length).toBeGreaterThan(20);
+  for (const { cx, face } of seen) {
+    expect(Object.keys(cx)).toEqual(cxShape);
+    expect(Object.keys(face)).toEqual(faceShape[face instanceof TsFace ? 'ts' : 'js']);
   }
-  expect(shapes.cx.size).toBe(1);
-  expect(shapes.js.size).toBe(1);
-  expect(shapes.ts.size).toBe(1);
 });
 
 // The shared lowerings reach the face through hooks alone: no shared
@@ -3020,7 +3020,7 @@ test('the context and every face end a program with the shape their constructors
 // else with the module), and none reaches a member or field only TsFace
 // has. A JS compile survives such a reach only while some hook happens to
 // return null before it; this scan of the shared modules' sources
-// catches it.
+// catches it, and rejects an alias of the face, which would hide a reach.
 test('the shared emit modules reach no face-only member', () => {
   const faceOnly = new Set();
   for (const k of Object.getOwnPropertyNames(TsFace.prototype)) if (!(k in JsFace.prototype)) faceOnly.add(k);
@@ -3037,6 +3037,9 @@ test('the shared emit modules reach no face-only member', () => {
     readFileSync(join(dir, file), 'utf8').split('\n').forEach((line, i) => {
       if (/^\s*\/\//.test(line)) return;
       if (/from '\.\/face\.js'/.test(line) && !(file === 'emitter.js' && /^import \{ TsFace \} from/.test(line))) reached.push(`${file}:${i + 1} imports face.js`);
+      // An alias of the face (`const f = cx.face; f.pins`, `{ pins } = cx.face`)
+      // would hide a face-only reach from the member scan below.
+      if (/\b(?:cx|sub)\.face\b(?![\w$]|\??\.[A-Za-z_$])/.test(line) || /\{[^}]*\bface\b[^}]*\}\s*=\s*(?:cx|sub)\b/.test(line)) reached.push(`${file}:${i + 1} aliases the face`);
       for (const [name] of line.matchAll(/(?<=\b(?:cx|sub|face|this)\.)[A-Za-z_$][\w$]*/g)) {
         if (faceOnly.has(name)) reached.push(`${file}:${i + 1} ${name}`);
       }

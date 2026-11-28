@@ -24,7 +24,7 @@ const WRAPPED_TARGETS = new Set(['rest', '...', 'default', '=', 'cast', 'satisfi
 // parameter, or a component member?
 const binds = (f, name) => f.reactive.has(name) || f.bound.has(name) || (f.members !== undefined && f.members.has(name));
 
-// Open a reactive frame for a scope (paired with a this.scopes push
+// Open a reactive frame for a scope (paired with a cx.scopes push
 // at every function/program scope; loop/catch frames are
 // binding-only and push no scope). Returns every const-declared
 // name the scope's declarations bind — reactive names, effect

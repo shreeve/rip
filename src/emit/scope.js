@@ -117,7 +117,7 @@ function erasedRows(cx, stmt) {
 }
 
 // Does an enclosing scope declare `name`? Function and program scopes
-// answer through this.scopes (hoists, parameters, imports, const
+// answer through cx.scopes (hoists, parameters, imports, const
 // declarations); a block that heads its own bindings (a loop's
 // variables, a catch binding) pushes no scope and answers through its
 // binding-only reactive frame.
@@ -526,11 +526,11 @@ export function liveReserve(cx, name) {
 }
 
 export function liveScope(cx, fn, kind = 'construct') {
-  const mark = cx.liveTemps.length;
+  const liveFloor = cx.liveTemps.length;
   cx.liveKinds.push(kind);
   try { return fn(); } finally {
     cx.liveKinds.pop();
-    for (const [used, name] of cx.liveTemps.splice(mark)) used.delete(name);
+    for (const [used, name] of cx.liveTemps.splice(liveFloor)) used.delete(name);
   }
 }
 

@@ -619,10 +619,10 @@ export function comprehensionLoop(cx, node, ind, keySpec, acc) {
 // clauses to flatten in written order. Independent clauses build the
 // nested array they say.
 export function checkChainedClauses(cx, node) {
-  const [, , expr, clause] = node;
-  if (!isComprehensionNode(expr) || expr.parenthesized) return;
+  const [, , chained, clause] = node;
+  if (!isComprehensionNode(chained) || chained.parenthesized) return;
   const earlier = [];
-  for (let c = expr; isComprehensionNode(c) && !c.parenthesized; c = c[2]) {
+  for (let c = chained; isComprehensionNode(c) && !c.parenthesized; c = c[2]) {
     earlier.push(...loopBindingNames(cx, c));
   }
   const reads = new Set();

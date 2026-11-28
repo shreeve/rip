@@ -123,7 +123,7 @@ export function emitMemberName(cx, stmt, name, role = 'target') {
 }
 
 // static __hmrId / __hmrSig for a module-scope named component.
-// Call only when `this.hmr && this.modulePath` — the production path
+// Call only when `cx.options.hmr && cx.options.modulePath` — the production path
 // never reaches here.
 function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
   const sortNames = (names) => [...names].sort();
