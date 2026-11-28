@@ -9209,6 +9209,12 @@
   "tolerant": "1m8ax6pe1ee3t",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code a parenthesized component name mounts the component at every word site": {
+  "tokens": "kcnq7zpsydot",
+  "tree": "13e4l70jbxqqs",
+  "tolerant": "2lhkz9pe2jc0d",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code true and false are text at the root and under an element, never a bare attribute": {
   "tokens": "1h9t666il3kvp",
   "tree": "32y28d53c5h7d",
