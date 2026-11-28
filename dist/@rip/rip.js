@@ -15540,7 +15540,6 @@ function declaredNames(stmts) {
 }
 
 // src/emit/core.js
-var LABELED_MEMBER_KINDS = new Set(["state", "computed", "readonly", "gate", "accept"]);
 var SUB_SHARED = [
   "temps",
   "runtimeAliases",
@@ -15578,6 +15577,7 @@ class Emitter {
     this.namespaceExports = [];
     this.componentNames = [];
     this.componentProps = {};
+    this.stashKeys = null;
     this.exportedObjects = [];
     this.renderPairs = [];
     this.browserModule = browserModule;
@@ -15785,12 +15785,8 @@ class Emitter {
   }
   emitWordAt(value, span) {
     const owner = this.b.currentMark;
-    if (span !== null && isIdentifierName(value)) {
-      const k = this.kindOfName(value);
-      const kind = typeof k === "string" ? { label: k, optional: false } : k;
-      if (kind !== null)
-        this.kinds.push({ start: span[0], end: span[1], label: kind.label, name: value, optional: kind.optional });
-    }
+    if (span !== null)
+      this.tsNoteNameKind(value, span);
     if (owner !== null && span !== null) {
       const role = isIdentifierName(value) ? "identifier" : "literal";
       this.b.markSpan(owner.nodeId, role, span[0], span[1], () => this.tsNoteNameSpan(value));
@@ -15821,11 +15817,6 @@ class Emitter {
     const hit = this.tsWordSpanIn(word, container);
     if (hit !== null)
       this.silences.push([hit[0], hit[1]]);
-  }
-  static memberLabel(m) {
-    if (m.isPublic && (m.kind === "prop" || m.kind === "state"))
-      return "prop";
-    return LABELED_MEMBER_KINDS.has(m.kind) ? m.kind : null;
   }
   emitLeafAs(x, text) {
     const owner = this.b.currentMark;
@@ -16008,17 +15999,6 @@ class Emitter {
       this.tsDirectiveMap.delete(node);
     return attached;
   }
-  attachSchemaConsts(entries, stories) {
-    if (!stories)
-      return;
-    const consts = new Map;
-    for (const s of stories) {
-      if (!s.decl.exported && s.constType !== null)
-        consts.set(s.decl.name, s.constType);
-    }
-    if (consts.size)
-      entries.schemaConsts = consts;
-  }
   program(sexpr) {
     const all = this.liveStmts(sexpr.slice(2));
     let lead = 0;
@@ -16032,7 +16012,7 @@ class Emitter {
       this.emitDataBinding();
       const imported = [...importedNames(all.filter((n) => this.isModuleImport(n))), ...this.moduleSeeds()];
       let entries = this.hoistEntries(this.programHoist);
-      this.attachSchemaConsts(entries, this.schemaModuleStories);
+      this.tsAttachSchemaConsts(entries);
       const names = new Set([...entries.map(([n]) => n), ...imported]);
       for (const n of this.pushReactiveFrame(all, names))
         names.add(n);
@@ -16808,179 +16788,94 @@ var runtimeText = (rt) => {
 // src/emit/hooks.js
 class FaceHooks {
   tsHead() {}
+  tsCollectSourceChannels() {}
+  tsCollectValidatorRegistrations() {}
   tsRuntimeUnitTypes() {
     return null;
   }
-  tsSchemaStory() {}
   tsTail() {
     return [];
   }
-  tsStatementTail() {}
-  tsReturnTail() {}
-  tsExportTail() {}
-  tsReturnAnnotation() {}
-  tsTypeParams() {}
-  tsComponentTypeParams() {}
-  tsCollectValidatorRegistrations() {}
-  tsHoistEntries() {}
-  tsQueueOverloadSig() {}
-  tsQueueTypeDecls() {}
-  tsAugment() {}
-  tsMemberInitSite() {}
   tsTypeOnlyImport(node) {
     this.eraseTypeOnly(node);
   }
   tsTypeOnlyExport(node) {
     this.eraseTypeOnly(node);
   }
-  tsTypeDecls() {}
-  tsFlushTypeDecls() {}
-  tsSchemaScopeOf() {
-    return null;
-  }
-  tsPlaceSchemaScope() {}
+  tsErasedImportClause() {}
+  tsTypeOnlySpecifier() {}
+  tsNoteImportDecl() {}
+  tsStatementTail() {}
+  tsReturnTail() {}
+  tsExportTail() {}
   tsWithDirectives(node, pad, fn) {
     fn();
   }
-  tsOverloadSigs() {}
-  tsScaffoldAny() {}
-  tsPrivate() {}
-  tsPostfixType(node) {
-    this.mark(node, "$self", () => this.mark(node, "annotation", () => this.mark(node, "value", () => this.expr(node[2]))));
-  }
-  tsMappedLeafSpan() {
-    return null;
-  }
-  tsNoteNameSpan(value) {
-    this.b.emit(value);
-  }
-  tsNoteHeadKeyword() {}
-  tsLeafSpansIn() {
-    return [];
-  }
-  tsWordSpanIn() {
-    return null;
-  }
-  tsNoteKind() {}
-  tsReactiveAnnotation() {}
-  tsHoistComponentTypes() {}
-  tsDeclarePromotedFields() {}
-  tsDeclareAssignedFields() {}
-  tsContextuallyTyped() {
-    return false;
-  }
-  tsSchemaDeclarationPins() {
-    return null;
-  }
-  tsNoteProvidedRead() {}
-  tsRegisterCheckedArgs() {}
-  tsComponentHeadSpans() {
-    return null;
-  }
-  tsComponentTypeInfo() {
-    return null;
-  }
-  tsGateProjectionText() {
-    return null;
-  }
-  tsCallableParamTypes() {
-    return null;
-  }
+  tsDirectiveLines() {}
   tsRenderDirectives() {}
-  tsNarrowedContainer(name, emitRef) {
-    return emitRef;
+  tsTypeDecls() {}
+  tsQueueTypeDecls() {}
+  tsFlushTypeDecls() {}
+  tsOverloadSigs() {}
+  tsQueueOverloadSig() {}
+  tsHoistEntries() {}
+  tsHoistName(entries, name, node, role) {
+    this.hoistName(name, node, role, null);
   }
-  tsPairRelationRecord() {
-    return null;
-  }
-  tsHandlerCastType() {
-    return null;
-  }
-  tsHandlerCast(fn) {
-    fn();
-    return null;
-  }
-  tsEventTypeText() {
-    return null;
-  }
-  tsElReceiver(el) {
-    return { surfaced: false, emit: () => this.b.emit(el), valsName: null, hostText: null };
-  }
-  tsServedValue(name, fn) {
-    fn();
-    return null;
-  }
-  tsLoopItemTypeText() {
-    return null;
-  }
-  tsIterThunkName() {
-    return null;
-  }
-  tsHasNarrow() {
-    return false;
-  }
-  tsNarrowedReadNames() {
-    return null;
-  }
-  tsNarrowGuard() {
-    return false;
-  }
-  tsNarrowGuardClose() {}
-  tsBareChildSpan() {
-    return null;
-  }
-  tsNoteIntrinsicTag() {}
-  tsPropertyRoadKey(fn) {
-    fn();
-  }
-  tsEmit() {}
+  tsHoistComponentTypes() {}
+  tsAttachSchemaConsts() {}
   tsInlineAnnotation() {}
-  tsSeversPin() {
-    return false;
+  tsSeverPin(node, fn) {
+    fn();
   }
-  tsNoteMemberName() {}
-  tsPropertySpan() {
-    return null;
-  }
-  tsNoteValueRead() {}
-  tsCheckedArg() {
-    return false;
-  }
-  tsArgument(arg) {
-    this.expr(arg);
-  }
-  tsSealsItself() {
-    return false;
-  }
-  tsOnly() {}
+  tsAugment() {}
+  tsMemberInitSite() {}
+  tsNoteKind() {}
+  tsNoteMutable() {}
+  tsEmit() {}
   tsAnnotation() {}
-  tsOptionalMarker() {}
   tsTyped() {}
+  tsOptionalMarker() {}
+  tsReturnAnnotation() {}
+  tsTypeParams() {}
   tsParamSuffixes() {
     return null;
   }
   tsLoneArrowParam(node, param) {
     this.emitParam(param);
   }
-  tsMembershipHelper() {
-    this.b.emit(Emitter.MEMBER_IN + "(");
+  tsContextuallyTyped() {
+    return false;
   }
-  tsMemberKey(container, key) {
-    key();
+  tsPostfixType(node) {
+    this.mark(node, "$self", () => this.mark(node, "annotation", () => this.mark(node, "value", () => this.expr(node[2]))));
   }
-  tsIndexedReader() {
+  tsSealsItself() {
+    return false;
+  }
+  tsCast(fn) {
+    fn();
+  }
+  tsNonNull() {}
+  tsScaffoldType() {}
+  tsEchoType() {}
+  tsPrivate() {}
+  tsDeclarePromotedFields() {}
+  tsDeclareAssignedFields() {}
+  tsMappedLeafSpan() {
     return null;
   }
-  tsNoteImportDecl() {}
-  tsTypeOnlySpecifier() {}
-  tsDirectiveLines() {}
-  tsHoistName(entries, name, node, role) {
-    this.hoistName(name, node, role, null);
+  tsLeafSpansIn() {
+    return [];
   }
-  tsCollectSourceChannels() {}
-  tsLeafSpan() {
+  tsWordSpanIn() {
     return null;
   }
+  tsNoteNameSpan(value) {
+    this.b.emit(value);
+  }
+  tsNoteNameKind() {}
+  tsNoteHeadKeyword() {}
   tsReadName(name) {
     const m = this.b.currentMark;
     const src = this.b.source;
@@ -16991,12 +16886,43 @@ class FaceHooks {
     }
     return null;
   }
+  tsNoteValueRead() {}
+  tsNotePropertyValueRead() {}
+  tsNoteMemberName() {}
+  tsNoteProvidedRead() {}
+  tsRegisterCheckedArgs() {}
+  tsCheckedArg() {
+    return false;
+  }
+  tsArgument(arg) {
+    this.expr(arg);
+  }
   tsCastBoundMethod(self, name, fn) {
     fn();
   }
-  tsNoteMutable() {}
+  tsMembershipHelper() {
+    this.b.emit(Emitter.MEMBER_IN + "(");
+  }
+  tsMemberKey(container, key) {
+    key();
+  }
+  tsIndexedReader() {
+    return null;
+  }
+  tsReactiveAnnotation() {}
   tsEnforceType() {}
+  tsSchemaStory() {}
+  tsSchemaScopeOf() {
+    return null;
+  }
+  tsPlaceSchemaScope() {}
+  tsSchemaStoryOf() {
+    return null;
+  }
   tsSchemaDeclaration() {}
+  tsSchemaDeclarationPins() {
+    return null;
+  }
   tsSchemaWords() {
     return null;
   }
@@ -17005,17 +16931,107 @@ class FaceHooks {
   }
   tsSchemaSegment() {}
   tsSchemaValueCast() {}
-  tsGateTwinned() {
-    return false;
+  tsComponentTypeParams() {}
+  tsComponentHeadSpans() {
+    return null;
   }
+  tsComponentTypeInfo() {
+    return null;
+  }
+  tsMemberKinds() {
+    return new Map;
+  }
+  tsComponentDeclares() {}
+  tsNoteComponentProps() {}
+  tsComponentCtor() {}
+  tsInitPropsType() {}
   tsInitTarget(m) {
     this.emitMemberName(m.node, m.name);
   }
-  tsNarrowGuardLine() {}
-  tsEchoType() {}
+  tsCaptureBehavior() {}
+  tsGateTwinned() {
+    return false;
+  }
+  tsGateTypeArg() {}
+  tsCallableParamTypes() {
+    return null;
+  }
+  tsNarrowedReadNames() {
+    return null;
+  }
+  tsNarrowGuard() {
+    return false;
+  }
+  tsNarrowGuardClose() {}
+  tsNarrowedContainer(name, emitRef) {
+    return emitRef;
+  }
+  tsElReceiver(el) {
+    return { surfaced: false, emit: () => this.b.emit(el), valsName: null, hostText: null };
+  }
+  tsNoteIntrinsicTag() {}
+  tsPropertyRoadKey(fn) {
+    fn();
+  }
+  tsPairRelationRecord() {
+    return null;
+  }
+  tsServedValue(name, fn) {
+    fn();
+    return null;
+  }
+  tsNoteAttr() {
+    return false;
+  }
+  tsScratchType() {}
+  tsCheckBoolean(site, grouped, fn) {
+    fn();
+  }
+  tsAttrValue(recv, routeWrap, keySpan, fn) {
+    fn();
+  }
+  tsArmRoute() {
+    return false;
+  }
+  tsRehomeAttrDirectives() {}
+  tsNoteMergedClassKey() {}
+  tsNoteIntrinsic() {}
+  tsEventTypeText() {
+    return null;
+  }
+  tsHandlerCastType() {
+    return null;
+  }
+  tsHandlerCast(fn) {
+    fn();
+    return null;
+  }
+  tsCastMemberHandler(known, site, fn) {
+    fn();
+  }
+  tsListenerHead(target, keyNode, event, ev) {
+    this.b.emit(`${target}.addEventListener('${event}', (${ev}`);
+  }
+  tsNoteEventKey() {}
+  tsEventParam() {}
+  tsNoteComponentUse() {}
+  tsNotePropKey() {}
+  tsShorthandProp() {
+    return false;
+  }
+  tsChildListener() {
+    return null;
+  }
+  tsRoutedProp() {
+    return null;
+  }
+  tsLoopItemTypeText() {
+    return null;
+  }
   tsFactoryTypes() {
     return null;
   }
+  tsFactoryAlias() {}
   tsIterThunk() {}
   tsRefTarget() {
     return null;
@@ -17024,40 +17040,6 @@ class FaceHooks {
     cell();
     this.b.emit(`.value = ${elVar}`);
   }
-  tsNoteBareAttr() {}
-  tsNoteComponentUse() {}
-  tsNarrowedThunk() {
-    return false;
-  }
-  tsNotePropKey() {}
-  tsShorthandProp() {
-    return false;
-  }
-  tsChildListener() {
-    return null;
-  }
-  tsListenerHead(receiver, keyNode, event, ev) {
-    this.b.emit(`${receiver}.addEventListener('${event}', (${ev}`);
-  }
-  tsRoutedProp() {
-    return null;
-  }
-  tsRouteWrap() {
-    return false;
-  }
-  tsRehomeAttrDirectives() {}
-  tsNoteEventKey() {}
-  tsCastMemberHandler(known, site, fn) {
-    fn();
-  }
-  tsNoteMergedClassKey() {}
-  tsNoteAttrType() {}
-  tsSatisfies() {}
-  tsStyleValueType() {}
-  tsNoteAttrKey() {
-    return false;
-  }
-  tsAttrValueType() {}
 }
 
 // rip-ide-stub:emit/face.js
@@ -17120,26 +17102,12 @@ class ReactiveMethods {
         return this.rframes[i];
     return null;
   }
-  kindOfName(name) {
-    const f = this.binderOf(name);
-    if (f === null)
-      return null;
-    if (f.reactive.has(name))
-      return f.computed?.has(name) ? "computed" : "state";
-    if (f.readonly?.has(name))
-      return "readonly";
-    if (f.handles?.has(name))
-      return "effect";
-    if (f.bound.has(name))
-      return null;
-    return f.memberKinds?.get(name) ?? null;
-  }
   isReactiveName(name) {
     return this.resolveBareRead(name) === "reactive";
   }
   renderAmbiguity(node, message) {
     const word = wordOf(node);
-    const own = word !== undefined && isNode(node) ? this.tsLeafSpan(node, word) : null;
+    const own = word !== undefined && isNode(node) ? this.tsMappedLeafSpan(node, word) : null;
     if (own !== null)
       return this.positionedErrorAt(own[0], own[1], message);
     return this.positionedErrorInMark(node, message, this.rstate?.node);
@@ -17362,8 +17330,8 @@ class ReactiveMethods {
       return this.emitBoundMethod(name, leaf);
     this.b.emit((this.renderSelf ?? "this") + ".");
     const span = this.tsReadName(name, leaf);
-    if (reactive && span !== null)
-      this.memberDecls.push({ start: span[0], end: span[1] });
+    if (reactive)
+      this.tsNoteValueRead(span);
     if (reactive)
       this.b.emit(".value");
   }
@@ -17719,7 +17687,7 @@ class ScopeMethods {
       for (const n of this.patternNames(p))
         names.add(n);
     entries = this.applyDeclareInPlace(entries, facts, node);
-    this.attachSchemaConsts(entries, this.tsSchemaScopeOf(stmts)?.stories ?? null);
+    this.tsAttachSchemaConsts(entries, stmts);
     return { entries, names };
   }
   hoistOf(stmts) {
@@ -18071,7 +18039,7 @@ class ModuleMethods {
         if (!allErased)
           this.emitImportClause(specs, node);
         else
-          this.tsOnly(() => this.emitImportClause(specs, node));
+          this.tsErasedImportClause(specs, node);
       }
       this.emitModuleSource(node, source);
       this.emitImportAttributes(attrs);
@@ -18410,7 +18378,7 @@ class SchemaMethods {
       }
       fns.set(i, fn);
     }
-    const story = this.schemaStories?.get(node) ?? null;
+    const story = this.tsSchemaStoryOf(node);
     const nodeId = this.stores.idOf(node);
     this.tsSchemaDeclaration(node, descriptor, fns, schemaName, story);
     this.schemaPins = this.tsSchemaDeclarationPins(node, descriptor, schemaName, story);
@@ -18656,7 +18624,7 @@ class ControlMethods {
       this.checkImportWrite(handler, binding);
       const param = this.loopTempName("_err");
       this.b.emit(` catch (${param}`);
-      this.tsScaffoldAny();
+      this.tsScaffoldType();
       this.b.emit(`) {
 `);
       this.b.emit("  ".repeat(ind + 1) + "(");
@@ -20344,14 +20312,7 @@ class AssignMethods {
       this.b.emit(" ");
       this.mark(node, "operator", () => this.b.emit(node[0]));
       this.b.emit(" ");
-      this.withBindingName(node, name, value, () => {
-        const severed = this.tsSeversPin(node);
-        if (severed)
-          this.tsEmit("(");
-        this.mark(node, "value", () => this.withExpression(() => this.expr(value)));
-        if (severed)
-          this.tsEmit(") satisfies unknown");
-      });
+      this.withBindingName(node, name, value, () => this.tsSeverPin(node, () => this.mark(node, "value", () => this.withExpression(() => this.expr(value)))));
       if (wrapParens)
         this.b.emit(")");
     })));
@@ -20997,14 +20958,7 @@ class ComponentMethods {
       this.moduleComponentNames.set(this._componentName, node);
     }
     const tsInfo = this.tsComponentTypeInfo(node, moduleNamed, host);
-    const memberKinds = new Map;
-    for (const m of tsInfo?.members ?? []) {
-      const label = Emitter.memberLabel(m);
-      if (label !== null)
-        memberKinds.set(m.name, { label, optional: m.optional === true });
-    }
-    if (extendsHost !== null)
-      memberKinds.set("rest", { label: "rest", optional: false });
+    const memberKinds = this.tsMemberKinds(tsInfo, extendsHost !== null);
     const restReads = extendsHost !== null ? restReadKeys(stmts) : new Set;
     const frame = { members, memberReactive, memberKinds, name: this._componentName, extendsTag, extendsComponent, restReads, plainWrites: new Map, renderPlainReads: new Set };
     const ind = this.ind;
@@ -21025,8 +20979,7 @@ class ComponentMethods {
       this.tsComponentTypeParams();
       this.b.emit(` extends ${this.runtimeName("__Component")} {
 `);
-      if (tsInfo !== null)
-        this.componentMemberDeclares(tsInfo, pad);
+      this.tsComponentDeclares(tsInfo, pad);
       if (model.gateVars.length > 0)
         this.emitComponentGates(model.gateVars, tsInfo, pad);
       if (model.declaredProps.length > 0) {
@@ -21044,15 +20997,12 @@ class ComponentMethods {
       }
       if (moduleNamed) {
         this.componentNames.push(this._componentName);
-        if (tsInfo !== null) {
-          this.componentProps[this._componentName] = { required: this.requiredProps(tsInfo) };
-        }
+        this.tsNoteComponentProps(tsInfo);
       }
       const hmrMeta = this.hmr && this.modulePath && moduleNamed;
       if (hmrMeta)
         this.emitComponentHmrMeta(pad, model, extendsHost, initNames);
-      if (tsInfo !== null)
-        this.componentCtorDecl(tsInfo, pad);
+      this.tsComponentCtor(tsInfo, pad);
       this.emitComponentInit(model, stmts, ind, tsInfo, { names: initNames, entries: initHoist });
       if (this.hmr && model.effects.length > 0) {
         this.b.emit(`${pad}_hmrBindEffects() {
@@ -21126,9 +21076,9 @@ class ComponentMethods {
           this.b.emit("{ path: ");
           this.emitQuotedWord(Emitter.gatePathLeaf(gate), gate.path);
           this.b.emit(", key: (params");
-          this.tsEmit(": Record<string, string>");
+          this.tsScaffoldType("route");
           this.b.emit(", query");
-          this.tsEmit(": Record<string, string>");
+          this.tsScaffoldType("route");
           this.b.emit(") => ");
           this.mark(gate.node, "key", () => {
             this.mark(gate.key, "$self", () => {
@@ -21154,12 +21104,10 @@ class ComponentMethods {
   emitComponentInit(model, stmts, ind, tsInfo, init) {
     const pad = "  ".repeat(ind + 1);
     const ipad = pad + "  ";
-    const behavior = tsInfo?.behavior ?? null;
     const given = this.loopTempName("__given");
     this.b.emit(pad);
     this.b.emit(`_init(${given}`);
-    if (tsInfo !== null)
-      this.initPropsType(tsInfo);
+    this.tsInitPropsType(tsInfo);
     this.b.emit(`) {
 `);
     this.inInitScope(init.names, () => {
@@ -21176,18 +21124,6 @@ class ComponentMethods {
         this.b.emit(`;
 `);
       };
-      const computedBodies = [];
-      if (tsInfo !== null)
-        tsInfo.computedBodies = computedBodies;
-      const captureBehavior = (m, kind) => {
-        if (behavior === null || tsInfo === null)
-          return;
-        const tm = tsInfo.members.find((x) => x.node === m.node);
-        if (tm === undefined || !this.behaviorValued(tm, kind))
-          return;
-        const code = this.capturedExprText(() => this.emitMemberValue(m.node, m.value));
-        computedBodies.push({ name: m.name, code, block: false });
-      };
       const emitPlainish = (m, readonly) => {
         initLine(m.node, () => {
           this.tsInitTarget(m, readonly, tsInfo);
@@ -21200,7 +21136,7 @@ class ComponentMethods {
           this.emitMemberValue(m.node, m.value);
           this._componentName = prevCN;
         });
-        captureBehavior(m, "plain");
+        this.tsCaptureBehavior(tsInfo, m, "plain");
       };
       const emitAccept = (name) => {
         const stmt = model.seen.get(name);
@@ -21225,7 +21161,7 @@ class ComponentMethods {
           if (m.isPublic && (m.required || m.value === undefined)) {
             this.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name}`);
             if (m.required)
-              this.tsEmit("!");
+              this.tsNonNull();
           } else {
             if (m.isPublic)
               this.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name} ?? `);
@@ -21233,7 +21169,7 @@ class ComponentMethods {
           }
           this.b.emit(")");
         });
-        captureBehavior(m, "state");
+        this.tsCaptureBehavior(tsInfo, m, "state");
       };
       const emitComputed = (m) => {
         initLine(m.node, () => {
@@ -21242,21 +21178,13 @@ class ComponentMethods {
           this.mark(m.node, "value", () => this.withExpression(() => this.computedBody(m.node, m.value, ind + 2)));
           this.b.emit(")");
         });
-        if (behavior === null || tsInfo === null)
-          return;
-        const tm = tsInfo.members.find((x) => x.node === m.node && x.kind === "computed");
-        if (tm === undefined || tm.annotation != null)
-          return;
-        const code = this.capturedExprText(() => this.computedBody(m.node, m.value, 0));
-        computedBodies.push({ name: m.name, code, block: this.isBlock(m.value) && m.value.length > 3 });
+        this.tsCaptureBehavior(tsInfo, m, "computed");
       };
       const emitGate = (gate, index) => {
         initLine(gate.node, () => {
           this.emitMemberName(gate.node, gate.name);
           this.b.emit(` = ${this.runtimeName("__gateBind")}`);
-          const projection = this.tsGateProjectionText(gate);
-          if (projection !== null)
-            this.tsEmit(`<${projection}>`);
+          this.tsGateTypeArg(gate);
           this.b.emit("(");
           this.mark(gate.node, "operator", () => {});
           this.mark(gate.node, "rhs", () => {
@@ -21427,7 +21355,7 @@ class RenderMethods {
     }
     this.closeRenderScope(classRecord);
     this.b.emit(pad);
-    this.tsEmit("private ");
+    this.tsPrivate();
     this.b.emit(`_create() {
 `);
     this.mark(renderNode, "$self", () => this.mark(renderNode, "body", () => {
@@ -21445,7 +21373,7 @@ class RenderMethods {
 `);
     if (classRecord.setups.length > 0) {
       this.b.emit(pad);
-      this.tsEmit("private ");
+      this.tsPrivate();
       this.b.emit(`_setup() {
 `);
       this.withRecordContext(classRecord, () => this.replaySetups(classRecord, ipad));
@@ -22071,9 +21999,8 @@ class RenderMethods {
       recv();
       const gen = this.b.offset + 1;
       this.b.emit(isSvg ? `.setAttribute('class', ${clsx}(` : `.className = ${clsx}(`);
-      for (const k of keys) {
-        this.intrinsics.push(isSvg ? { start: k[0], end: k[1], kind: "attr", name: "class", gen } : { start: k[0], end: k[1], kind: "classkey", gen });
-      }
+      for (const k of keys)
+        this.tsNoteIntrinsic(k, isSvg ? "attr" : "classkey", gen, isSvg ? "class" : null);
       parts.forEach((p, i) => {
         if (i > 0)
           this.b.emit(", ");
@@ -22177,13 +22104,14 @@ class RenderMethods {
   renderBareAttribute(el, name, siblings, k, owner) {
     const tag = this.renderTagOf(el);
     const recv = this.tsElReceiver(el);
-    const at = this.tsBareChildSpan(siblings, k);
+    const word = wordOf(siblings[k]);
+    const at = word !== undefined && isNode(siblings[k]) ? this.tsMappedLeafSpan(siblings[k], word) : null;
     const ownerId = at === null ? null : this.rowIdOf(owner);
     this.renderLine(null, () => {
       recv.emit();
       const gen = this.b.offset + 1;
       this.b.emit(".setAttribute(");
-      this.tsNoteBareAttr(recv, at, tag, name, gen, el);
+      this.tsNoteAttr("bare", recv, at, el, name, gen);
       const leaf = wordOf(siblings[k]) === name ? siblings[k] : null;
       if (ownerId !== null) {
         this.b.markSpan(ownerId, "identifier", at[0], at[1], () => this.emitQuotedWord(leaf, name));
@@ -22223,8 +22151,7 @@ class RenderMethods {
   }
   emitChildrenRead(slotSpan) {
     this.b.emit(`${this.renderSelf ?? "this"}.`);
-    if (slotSpan !== null)
-      this.intrinsics.push({ start: slotSpan[0], end: slotSpan[1], kind: "slot", gen: this.b.offset });
+    this.tsNoteIntrinsic(slotSpan, "slot", this.b.offset);
     this.b.emit("children");
     if (this.memberIsReactive("children"))
       this.b.emit(".value");
@@ -22395,7 +22322,7 @@ class RenderMethods {
     };
     const addBareWord = (leaf, word) => {
       declareKey(word, null);
-      props.push({ pair: null, key: word, span: this.tsLeafSpan(leaf, word), fn: () => this.b.emit("true") });
+      props.push({ pair: null, key: word, span: this.tsMappedLeafSpan(leaf, word), fn: () => this.b.emit("true") });
     };
     const propDirs = new Map;
     const takePropDirectives = (pair) => {
@@ -22535,7 +22462,7 @@ class RenderMethods {
     const paramName = projection !== null ? Emitter.mintName("__host", used) : null;
     line(() => {
       this.b.emit(`[${instVar}, ${elVar}] = ${this.runtimeName("__mountChild")}(${self()}, '${name}', () => `);
-      const narrowed = this.tsNarrowedThunk();
+      const narrowed = this.tsNarrowGuard("thunk");
       this.b.emit("new ");
       ctorRef();
       this.b.emit("(");
@@ -22575,8 +22502,7 @@ ${inner}...${self()}._rest,` : `...${self()}._rest, `);
                 const gen = this.b.offset;
                 this.b.emit("__bind_");
                 const span = p.pair !== null ? this.emitLeafAs(p.pair[2], bound) : (this.b.emit(bound), null);
-                if (span !== null)
-                  this.intrinsics.push({ start: span[0], end: span[1], kind: "bind", name: bound, gen });
+                this.tsNoteIntrinsic(span, "bind", gen, bound);
                 this.b.emit("__");
                 return span;
               });
@@ -22595,18 +22521,15 @@ ${inner}...${self()}._rest,` : `...${self()}._rest, `);
 ${this.replayPad}}` : " }");
       }
       this.b.emit(")");
-      if (narrowed)
-        this.tsEmit("; }");
+      this.tsNarrowGuardClose(narrowed, "thunk");
       this.b.emit(tail());
       if (projection === null) {
         this.b.emit(");");
         return;
       }
       this.b.emit(`, (${paramName}) => {`);
-      if (narrowed) {
-        this.tsEmit(" ");
-        this.tsNarrowGuard("statement", { trailing: false });
-      }
+      if (narrowed)
+        this.tsNarrowGuard("inline");
     });
     if (projection !== null) {
       const outerHost = this.projectionHost;
@@ -22658,7 +22581,7 @@ ${this.replayPad}}` : " }");
         const target = `${this.runtimeName("__hostOf")}(${instVar}, '${event}')`;
         this.b.emit(`if (${instVar}) `);
         this.tsListenerHead(target, pair[2], event, ev, listener?.receiver);
-        this.tsScaffoldAny();
+        this.tsScaffoldType();
         this.b.emit(`) => ${this.runtimeName("__batch")}(() => (`);
         const evType = this.tsHandlerCastType(value, listener?.known ?? null);
         this.tsHandlerCast(() => this.withExpression(() => this.asReference(value, () => this.expr(value))), evType);
@@ -22777,7 +22700,7 @@ ${this.replayPad}}` : " }");
         this.renderLine(pair, () => {
           const self = this.renderSelf ?? "this";
           this.tsListenerHead(el, keyNode, eventName, ev, recv.emit);
-          this.tsScaffoldAny();
+          this.tsScaffoldType();
           this.b.emit(`) => ${this.runtimeName("__batch")}(() => `);
           const handler = wordOf(value);
           if (handler !== undefined && this.renderVarKind(handler) === null && this.cframes[this.cframes.length - 1].members.has(handler)) {
@@ -22827,8 +22750,7 @@ ${this.replayPad}}` : " }");
             const gen = this.b.offset + 1;
             this.b.emit(".setAttribute('");
             const span = this.emitKeyLeaf(keyNode, "class");
-            if (span !== null)
-              this.intrinsics.push({ start: span[0], end: span[1], kind: "attr", name: "class", gen });
+            this.tsNoteIntrinsic(span, "attr", gen, "class");
           } else {
             this.b.emit(".");
             this.tsPropertyRoadKey(() => this.emitKeyLeaf(keyNode, "className"));
@@ -22911,23 +22833,20 @@ ${this.replayPad}}` : " }");
       }
       if (Emitter.BOOLEAN_ATTRS.has(key)) {
         const recv = this.tsElReceiver(el);
-        const emitBooleanKey = () => this.tsNoteAttrType(recv, this.emitKeyLeaf(keyNode, key), key, "boolean | undefined", el);
+        const emitBooleanKey = () => this.tsNoteAttr("boolean", recv, this.emitKeyLeaf(keyNode, key), el, key);
         if (this.renderReactive(value)) {
           this.renderEffect(pair, () => {
             recv.emit();
             this.b.emit(".toggleAttribute('");
             emitBooleanKey();
             this.b.emit("', !!");
-            this.tsEmit("(");
-            this.renderExpr(value);
-            this.tsSatisfies(" satisfies boolean | undefined)", site);
+            this.tsCheckBoolean(site, true, () => this.renderExpr(value));
             this.b.emit(");");
           }, value);
         } else {
           this.renderLine(pair, () => {
             this.b.emit("if (");
-            this.withExpression(() => this.expr(value));
-            this.tsSatisfies(" satisfies boolean | undefined", site);
+            this.tsCheckBoolean(site, false, () => this.withExpression(() => this.expr(value)));
             this.b.emit(") ");
             recv.emit();
             this.b.emit(".setAttribute('");
@@ -22941,7 +22860,7 @@ ${this.replayPad}}` : " }");
         const recv = this.tsElReceiver(el);
         const merges = this.mergesRestKey(el, "style");
         const write = () => {
-          const scratch = this.emitScratchConst(value, site, () => this.tsStyleValueType(recv, keyNode, key));
+          const scratch = this.emitScratchConst(value, site, () => this.tsScratchType(recv, key, keyNode));
           this.b.emit(`; ${this.runtimeName("__style")}(`);
           recv.emit();
           this.b.emit(merges ? `, ${this.renderSelf ?? "this"}._mergeRestStyle(${scratch})); }` : `, ${scratch}); }`);
@@ -22951,17 +22870,17 @@ ${this.replayPad}}` : " }");
         else
           this.renderLine(pair, write, false);
         if (rec !== null)
-          this.tsNoteAttrType(recv, rec.key, key, "string | __RipCSSProperties | undefined");
+          this.tsNoteAttr("style", recv, rec.key, el, key);
         continue;
       }
-      const routeWrap = key === "href" && this.rstate.tags.get(el) === "a" && this.tsRouteWrap(value);
+      const routeWrap = key === "href" && this.rstate.tags.get(el) === "a" && this.tsArmRoute(value);
       const recv = this.tsElReceiver(el);
       const valueWord = wordOf(value);
       const nullable = !(valueWord !== undefined && (!isIdentifierName(valueWord) || valueWord === "true" || valueWord === "false") || isNode(value) && value[0] === "str");
       let attrSpan = null, attrGen = null, attrRecorded = false;
       const recordAttrKey = () => {
         if (!attrRecorded && attrSpan !== null && attrGen !== null)
-          attrRecorded = this.tsNoteAttrKey(recv, attrSpan, attrGen, el, key, routeWrap);
+          attrRecorded = this.tsNoteAttr(routeWrap ? "route" : "attr", recv, attrSpan, el, key, attrGen);
       };
       const emitSetAttribute = () => {
         attrGen = this.b.offset + 1;
@@ -22974,7 +22893,7 @@ ${this.replayPad}}` : " }");
           attrSpan = span;
         recordAttrKey();
       };
-      const nullableAnnotation = () => this.tsAttrValueType(recv, key);
+      const nullableAnnotation = () => this.tsScratchType(recv, key);
       const emitDirectSet = (close) => {
         recv.emit();
         emitSetAttribute();
@@ -22982,18 +22901,8 @@ ${this.replayPad}}` : " }");
         emitAttrKey();
         const keyEnd = this.b.offset;
         this.b.emit("', ");
-        if (routeWrap)
-          this.tsEmit("__ripRoute(");
-        const valStart = this.b.offset;
-        site(this.renderExpr(value));
-        const valEnd = this.b.offset;
-        if (routeWrap)
-          this.tsEmit(")");
-        else if (!recv.surfaced)
-          this.tsEmit(" as any");
+        this.tsAttrValue(recv, routeWrap, [keyStart, keyEnd], () => site(this.renderExpr(value)));
         this.b.emit(close);
-        if (routeWrap)
-          this.routeWrapSpans.push({ key: [keyStart, keyEnd], value: [valStart, valEnd] });
       };
       if (this.renderReactive(value)) {
         if (nullable) {
@@ -23544,11 +23453,11 @@ class RenderDynamicMethods {
       this.b.emit(`${p2}const ${anchor} = ${anchorVar};
 `);
       this.b.emit(`${p2}let ${cur}`);
-      this.tsScaffoldAny();
+      this.tsScaffoldType();
       this.b.emit(` = null;
 `);
       this.b.emit(`${p2}let ${showing}`);
-      this.tsScaffoldAny();
+      this.tsScaffoldType();
       this.b.emit(` = null;
 `);
       this.b.emit(`${p2}${this.runtimeName("__effect")}(() => {
@@ -23556,7 +23465,7 @@ class RenderDynamicMethods {
       if (hasRef)
         this.b.emit(`${p3}${this.runtimeName("__batch")}(() => {
 `);
-      this.tsNarrowGuardLine(p3);
+      this.tsNarrowGuard("line", p3);
       this.b.emit(`${p3}const ${show} = !!(`);
       this.mark(markNode, "$self", () => this.mark(markNode, "condition", () => this.renderExpr(node[2])));
       this.b.emit(`);
@@ -23617,7 +23526,7 @@ class RenderDynamicMethods {
       this.b.emit(`${pad}{
 `);
       this.b.emit(`${p2}const ${state}`);
-      this.tsScaffoldAny();
+      this.tsScaffoldType();
       this.b.emit(` = { blocks: [], keys: [] };
 `);
       this.b.emit(`${p2}${this.runtimeName("__effect")}(() => {
@@ -23650,7 +23559,7 @@ class RenderDynamicMethods {
           this.b.emit(itemVar);
         this.tsEchoType(keyItemType);
         this.b.emit(`, ${indexVar}`);
-        this.tsEmit(": number");
+        this.tsScaffoldType("index");
         this.b.emit(") => ");
         this.rframes.push({
           reactive: new Set,
@@ -23669,9 +23578,7 @@ class RenderDynamicMethods {
               if (wrap)
                 this.b.emit(")");
             });
-            if (gen !== null && keySpan !== null) {
-              this.intrinsics.push({ start: keySpan[0], end: keySpan[1], kind: "key", gen });
-            }
+            this.tsNoteIntrinsic(keySpan, "key", gen);
           });
         } finally {
           this.rframes.pop();
@@ -23733,7 +23640,7 @@ class RenderDynamicMethods {
           declSpans.set(v, { id, start: hit[0], end: hit[1], owner: entry.owner, which: v === entry.itemVar ? "item" : "index" });
       }
     }
-    const emitTypedParams = (names, selfType, typeOf) => {
+    const emitTypedParams = (names, typeOf) => {
       names.forEach((n, i) => {
         if (i > 0)
           this.b.emit(", ");
@@ -23748,8 +23655,8 @@ class RenderDynamicMethods {
               this.loopVarDecls.push({ span: [at, this.b.offset], owner: decl.owner, which: decl.which });
           } else
             this.emitWordAt(n, null);
-          if (types !== null)
-            this.tsEchoType(i === 0 ? selfType : typeOf(n, i));
+          if (typeOf !== undefined)
+            this.tsEchoType(typeOf(n, i));
         };
         const owner = paramNodes.get(n);
         if (owner !== undefined)
@@ -23763,32 +23670,31 @@ class RenderDynamicMethods {
     this.mark(renderNode, "$self", () => {
       this.withRecordContext(rec, () => {
         this.b.emit(`${pad}${rec.name}(`);
-        emitTypedParams(headerParams, "this", (n) => types.params.get(n));
+        emitTypedParams(headerParams, types?.header);
         this.b.emit(`) {
 `);
-        if (needsP && types !== null)
-          this.tsEmit(`${p2}type ${types.ctx} = typeof ${self};
-`);
+        if (needsP)
+          this.tsFactoryAlias(types, p2, self);
         if (rec.vars.size > 0) {
           this.b.emit(`${p2}let `);
           [...rec.vars].forEach((v, i) => {
             if (i > 0)
               this.b.emit(", ");
             this.b.emit(v);
-            this.tsScaffoldAny();
+            this.tsScaffoldType();
           });
           this.b.emit(`;
 `);
         }
         if (rec.kidsVar !== null) {
           this.b.emit(`${p2}let ${rec.kidsVar}`);
-          this.tsScaffoldAny("[]");
+          this.tsScaffoldType("list");
           this.b.emit(` = [];
 `);
         }
         if (hasFrame) {
           this.b.emit(`${p2}let ${frameVar}`);
-          this.tsScaffoldAny();
+          this.tsScaffoldType();
           this.b.emit(`;
 `);
         }
@@ -23799,7 +23705,7 @@ class RenderDynamicMethods {
 `);
         this.b.emit(`${p3}c() {
 `);
-        this.tsNarrowGuardLine(p4);
+        this.tsNarrowGuard("line", p4);
         const prevReads = this._narrowedReads;
         this._narrowedReads = this.tsNarrowedReadNames();
         try {
@@ -23809,17 +23715,15 @@ class RenderDynamicMethods {
         }
         const nodes = this.blockNodes(rec);
         this.b.emit(p4);
-        this.tsEmit("(");
-        this.b.emit("this");
-        this.tsEmit(" as any)");
+        this.tsCast(() => this.b.emit("this"));
         this.b.emit(`._first = ${nodes[0]};
 `);
         this.b.emit(`${p3}},
 `);
         this.b.emit(`${p3}m(target`);
-        this.tsScaffoldAny();
+        this.tsScaffoldType();
         this.b.emit(", anchor");
-        this.tsScaffoldAny();
+        this.tsScaffoldType();
         this.b.emit(`) {
 `);
         for (const child of nodes)
@@ -23838,7 +23742,7 @@ class RenderDynamicMethods {
 `);
         this.b.emit(`${p3}p(`);
         if (needsP)
-          emitTypedParams(pParams, types?.ctx, (n, i) => `typeof ${rec.paramNames[i - 1]}`);
+          emitTypedParams(pParams, types?.rebind);
         this.b.emit(`) {
 `);
         if (needsP && rec.paramNames.length > 0) {
@@ -23868,7 +23772,7 @@ class RenderDynamicMethods {
 `);
         }
         this.b.emit(`${p3}d(detaching`);
-        this.tsScaffoldAny();
+        this.tsScaffoldType();
         this.b.emit(`) {
 `);
         if (rec.kidsVar !== null) {
@@ -23915,9 +23819,7 @@ class RenderDynamicMethods {
     }
     const name = word.replace(/^["']|["']$/g, "");
     this.renderLine(pair, () => {
-      this.tsEmit("(");
-      this.b.emit("this");
-      this.tsEmit(" as any)");
+      this.tsCast(() => this.b.emit("this"));
       this.b.emit(`._t = "${name}"`);
     });
   }
@@ -23972,9 +23874,7 @@ class RenderDynamicMethods {
       const span = this.emitLeafAs(pair[2], prop);
       this.b.emit(" = ");
       const gen = this.tsServedValue("__bind", () => this.withExpression(() => this.expr(value)));
-      if (gen !== null && span !== null) {
-        this.intrinsics.push({ start: span[0], end: span[1], kind: "bind", name: prop, gen });
-      }
+      this.tsNoteIntrinsic(span, "bind", gen, prop);
       if (prop === "value")
         this.b.emit(" ?? ''");
       this.b.emit(";");
@@ -23983,12 +23883,7 @@ class RenderDynamicMethods {
     const ev = Emitter.eventParamName(value);
     this.renderLine(pair, () => {
       this.b.emit(`${el}.addEventListener('${event}', (${ev}`);
-      const bindRecv = this.tsElReceiver(el);
-      const evText = this.tsEventTypeText([event], bindRecv.hostText);
-      if (evText !== null)
-        this.tsEmit(`: ${evText}`);
-      else
-        this.tsScaffoldAny();
+      this.tsEventParam(el, event);
       this.b.emit(") => { ");
       const targetStart = this.b.offset;
       this.withExpression(() => this.expr(value));
@@ -24194,7 +24089,7 @@ class ChainMethods {
       });
     }
     if (ofThis && this.memberIsReactive(name)) {
-      this.tsNoteValueRead(this.tsPropertySpan(n));
+      this.tsNotePropertyValueRead(n);
       this.b.emit(".value");
     }
   }
@@ -26147,14 +26042,10 @@ function emitRuntimeUnit(emitter, builder, programId, unit, bound) {
     const types = emitter.tsRuntimeUnitTypes(unit, slots);
     builder.emit(`const { ${slots.map(({ name, local }) => name === local ? name : `${name}: ${local}`).join(", ")} }`);
     builder.emit(" = ");
-    if (types)
-      emitter.tsEmit("(");
-    builder.emit(`(() => {
+    emitter.tsCast(() => builder.emit(`(() => {
 ${unit.body}
 return { ${unit.names.join(", ")} };
-})()`);
-    if (types)
-      emitter.tsEmit(` as ${types})`);
+})()`), types);
     builder.emit(`;
 `);
   }
@@ -35116,7 +35007,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "fc52c0634798afa2";
+var compilerBuild = () => "444063da345f4355";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
