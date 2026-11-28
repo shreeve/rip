@@ -245,6 +245,9 @@ export function parseSource(source, { path = '<anonymous>', face = 'js', toleran
   return { source, path, file, face, tolerant, dataPayload, dataLine, result };
 }
 
+// Emits a parse. `face`, `tolerant` and `path` must equal the parse's own, else
+// CompileError. Emitter rejections surface as positioned CompileErrors;
+// `map` is built lazily on first read.
 export function emitSource(parsed, { path = '<anonymous>', mappings = true, runtimeDelivery = 'inline', face = 'js', pins = null, strict = false, script = false, browserModule = false, ambientBindings = null, repl = false, tolerant = false, hmr = false, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
   if (face !== parsed.face || tolerant !== parsed.tolerant || path !== parsed.path) {
     throw new CompileError(`emitSource: emits the parse it was given — face ${JSON.stringify(face)}, tolerant ${tolerant}, path ${JSON.stringify(path)} must match the parse (face ${JSON.stringify(parsed.face)}, tolerant ${parsed.tolerant}, path ${JSON.stringify(parsed.path)})`, { path });

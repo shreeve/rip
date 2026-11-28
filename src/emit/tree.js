@@ -17,6 +17,8 @@ export const semanticKindIn = (stores, x) => {
   return id === null ? null : stores.node(id)?.semanticKind ?? null;
 };
 
+// Node-shape predicates test the head AND the arity (`length` counts
+// head and attrs): a head with a different arity is another form.
 export const isBinary = (x) => isNode(x) && BINOPS.has(x[0]) && x.length === 4;
 export const isUnary = (x) => isNode(x) && x.length === 3 && UNARY_HEADS.has(x[0]);
 // A plain or compound assignment; the void definition (`save! = ->`) is
@@ -32,7 +34,10 @@ export const rereadsPickSource = (source) => {
   const word = wordOf(source);
   return word !== undefined && (word === 'this' || isIdentifierName(word));
 };
+// [if, attrs, condition, then, else]; else is a none node when absent.
 export const isIf = (x) => isNode(x) && x[0] === 'if' && x.length === 5;
+// [.., attrs, from, to] (`...` exclusive); a node of the same head with a
+// different arity is a spread.
 export const isRange = (x) => isNode(x) && (x[0] === '..' || x[0] === '...') && x.length === 4;
 export const isSpread = (x) => isNode(x) && x[0] === '...' && x.length === 3;
 export const isObjectShape = (x) => isNode(x) && x[0] === 'object';
@@ -353,6 +358,7 @@ export function inPlaceValue(x) {
   return kind;
 }
 
+// inPlaceValue's uncached verdict; see there.
 function placeKind(x) {
   if (isLoopNode(x) || isComprehensionNode(x)) return 'collect';
   if (isIf(x)) return ifIsSimple(x) && !hasLayoutArm(x) ? null : 'arms';

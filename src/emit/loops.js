@@ -91,6 +91,9 @@ function checkLoopSource(cx, loop, names) {
   checkLoopStep(cx, loop, step, new Set(ranged ? names : header), names);
 }
 
+// A step evaluates once, as the loop starts: it cannot write a loop
+// variable (`names`) nor read one of the `header` names. Both reject
+// positioned.
 function checkLoopStep(cx, loop, step, header, names) {
   if (step === null) return;
   const write = loopVarWrite(step, new Set(names), (p) => patternNames(cx, p));
@@ -298,6 +301,10 @@ export function clauseHeader(cx, node, clause, pad = null) {
   return inHeader(cx, node, clause);
 }
 
+// `for k of obj` → `for (let k in obj)`. Setups: the own-filter
+// `if (!Object.hasOwn(obj, k)) continue;` and, for two variables, the
+// value binding `let v = obj[k];`. An impure `obj` that setups re-read
+// binds once to a `_ref` temp ahead of the header.
 function ofHeader(cx, node, clause, pad) {
   const [, { own }, vars, iter] = clause;
   const markVar = (v) => markLoopVar(cx, node, v);
@@ -341,6 +348,8 @@ function ofHeader(cx, node, clause, pad) {
   return setups;
 }
 
+// `for x as iter` → `for (let x of iter)` (`for await` when awaited).
+// Exactly one variable; no setups.
 function asHeader(cx, node, clause) {
   const [, { await: isAwait }, vars, iter] = clause;
   // ONE loop variable, enforced HERE because every for-as form —

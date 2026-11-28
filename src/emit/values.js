@@ -40,6 +40,9 @@ function branchRaw(b) {
   return isBlock(b) ? b.slice(2) : [b[0]];
 }
 
+// An `if` in value position: a ternary when ifIsSimple, else a value
+// IIFE (async when it awaits) whose body is returnifyIf. Escapes
+// (yield, return, bare break/continue) reject in the IIFE form.
 export function valueIf(cx, node) {
   if (!ifIsSimple(node)) {
     // IIFE scaffolding is emitter-added syntax — it sits OUTSIDE the
@@ -56,6 +59,8 @@ export function valueIf(cx, node) {
   mark(cx, node, '$self', () => ifTernary(cx, node));
 }
 
+// `cond ? then : else` for a ternary-shaped if; a missing else is
+// `undefined`, an else-if nests as a parenthesized ternary.
 export function ifTernary(cx, node) {
   const [, , cond, then, otherwise] = node;
   // Lowered-ternary conditions emit in 'value' context, which
@@ -81,6 +86,7 @@ export function ifTernary(cx, node) {
   }
 }
 
+// One ternary arm: `stmt` emitted as an operand under the `role` mark.
 function ternaryArm(cx, node, role, stmt) {
   mark(cx, node, role, () => emitOperand(cx, stmt));
 }
@@ -110,6 +116,9 @@ function returnLines(cx, block, stmts, ind, effect, into = null) {
   });
 }
 
+// An if/else-if chain at `ind` whose every branch returns its value
+// (returnBlock). `effect`: effect-tail rules; `into`: write the value
+// to that in-place target instead of returning it.
 export function returnifyIf(cx, node, ind, effect = false, into = null) {
   const [, , cond, then, otherwise] = node;
   // The condition emits in 'value' context —
@@ -145,12 +154,16 @@ export function rejectEscapes(cx, node) {
   cx.valueChecked.add(node);
 }
 
+// Throws positioned when `node` contains a yield: a value lowering cannot suspend its generator.
 export function rejectYield(cx, node) {
   if (containsYield(cx, node)) {
     throw positionedError(cx, node, 'emitter: yield cannot suspend a construct used as a value — restructure it as statements');
   }
 }
 
+// Returns { kind: 'return' | 'break' | 'continue', node } for the first
+// such transfer in `stmt` (node is null for a bare break/continue
+// word), or null. Nested functions, defs and classes are not entered.
 // Control flow that would cross a value-lowering's IIFE: `return`
 // anywhere (it would return from the generated function, not the
 // enclosing one), and `break`/`continue` not bound by a loop (or,
@@ -188,6 +201,8 @@ export function findCapturedCtrl(stmt, want = CTRL_ALL) {
   return found;
 }
 
+// Throws positioned when findCapturedCtrl finds a transfer that would
+// leave the construct; skipped when containsCtrl says there is none.
 function rejectCapturedCtrl(cx, node) {
   const hit = containsCtrl(cx, node) ? findCapturedCtrl(node) : null;
   if (hit !== null) {
@@ -196,6 +211,8 @@ function rejectCapturedCtrl(cx, node) {
   }
 }
 
+// A `try` in value position: a value IIFE (async when it awaits) whose
+// body is tryBranches. Rejects escapes first.
 export function valueTry(cx, node) {
   const ind = cx.ind;
   rejectEscapes(cx, node);
@@ -214,6 +231,8 @@ export function tryBranches(cx, node, ind, effect = false, into = null) {
     (body) => returnLines(cx, body, branchLive(cx, body), ind + 1, effect, into));
 }
 
+// A `switch` in value position: a value IIFE (async when it awaits)
+// whose body is switchArms. Rejects escapes first.
 export function valueSwitch(cx, node, effect = false) {
   rejectEscapes(cx, node);
   cx.b.emit(containsAwait(cx, node) ? 'await (async () => { ' : '(() => { ');
@@ -301,8 +320,10 @@ function tailLeaves(cx, stmt, effect, into = null) {
 }
 
 // The loop header for a value/tail-position accumulator: emits the
-// header (no brace) and returns the body plus the guard (absent or
-// not) and body-top setup emitters the caller lays out.
+// header (no brace) and returns { body, guard, setups }: the body, the
+// guard (a none node when absent) and the body-top setup emitters the
+// caller lays out. `while`, `loop`, `loop n` and clause loops each
+// emit their own header form.
 export function loopHeader(cx, node, pad = null) {
   if (node[0] === 'while') {
     cx.b.emit('while (');
@@ -337,6 +358,9 @@ export function loopHeader(cx, node, pad = null) {
   return { body: node[6], guard: node[5], setups };
 }
 
+// The statements of a collecting loop body at `ind`+1: each runs as a
+// statement and the last pushes its value into `into` (accumulateTail),
+// unless it is a statement-only form or carries control flow.
 export function accumulateBody(cx, body, ind, into) {
   const stmts = branchLive(cx, body);
   const pad = '  '.repeat(ind + 1);
@@ -418,6 +442,7 @@ export function accumulateMissingArm(cx, ind, into) {
   cx.b.emit(' else {\n' + '  '.repeat(ind + 1) + `${into}.push(undefined);\n` + '  '.repeat(ind) + '}');
 }
 
+// `{ … }` around accumulateBody.
 export function accumulateBlock(cx, block, ind, into) {
   cx.b.emit('{\n');
   accumulateBody(cx, block, ind, into);
@@ -476,6 +501,8 @@ export function collectInto(cx, node, ind, finish, owner = null) {
   });
 }
 
+// The loop (a comprehension or a source/while/loop node) at `ind`,
+// pushing each iteration's value into the array `acc`.
 export function collectLoop(cx, node, ind, acc) {
   if (isComprehensionNode(node)) {
     mark(cx, node, '$self', () => comprehensionLoop(cx, node, ind, null, acc));
@@ -504,6 +531,9 @@ export function collectLoop(cx, node, ind, acc) {
 // A construct whose value one statement returns or writes lays out as
 // statements, sparing the value IIFE an operand needs.
 
+// `return <construct>` laid out in place: node is the return, node[2]
+// its inPlaceValue construct ('arms' returns from each arm, 'collect'
+// collects then returns).
 export function returnInPlace(cx, node, ind) {
   const value = node[2];
   rejectEscapes(cx, value);
@@ -529,7 +559,10 @@ export function inPlaceAssign(cx, node) {
   return kind === 'collect' || (cx.splitDeclares.has(node) && branchAssignable(cx, value));
 }
 
-// False leaves the statement to the value form.
+// Emits `x = <construct>` in place (declaring `let x` first for arms,
+// or collecting then writing for loops). Returns false, emitting
+// nothing, when inPlaceAssign refuses: the statement then takes the
+// value form.
 export function assignInPlace(cx, node, ind) {
   if (!inPlaceAssign(cx, node)) return false;
   const [, , target, value] = node;
@@ -554,10 +587,14 @@ export function assignInPlace(cx, node, ind) {
   return true;
 }
 
+// The assignment target of an in-place write, under its `target` role.
 function intoTarget(cx, into) {
   mark(cx, into.node, 'target', () => withTarget(cx, () => expr(cx, into.node[2])));
 }
 
+// `[let ]target = value` for an in-place target `into` ({ node }, the
+// assignment). `declares` prefixes `let` and the inline annotation; the
+// caller supplies the closing `;` inside `value`.
 export function intoWrite(cx, into, value = '', declares = false) {
   if (declares) cx.b.emit('let ');
   intoTarget(cx, into);
@@ -582,6 +619,8 @@ function branchAssignable(cx, x) {
   return construct(x);
 }
 
+// A statement `if` / `else if` / `else` chain at `ind`; each branch is
+// a braceBlock.
 export function ifChain(cx, node, ind) {
   const [, , cond, then, tail] = node;
   cx.b.emit('if (');

@@ -66,6 +66,8 @@ export class Context {
       // page scope and are not modules, so every module form rejects at
       // its own position instead of emitting bytes new Function cannot take.
       script,
+      // A browser App module: a dynamic import rejects (the publication
+      // resolves static imports only).
       browserModule,
       // HMR metadata on module-scope named components. Off by default —
       // production emission must stay byte-identical when hmr is false.
@@ -354,6 +356,7 @@ export function isReactiveDecl(cx, x) {
   return kind === 'state' || kind === 'computed';
 }
 
+// A render gate (`<~`), by the NodeStore semanticKind.
 export function isGateDecl(cx, x) {
   return isNode(x) && x[0] === 'gate' && semanticKindIn(cx.stores, x) === 'gate';
 }
@@ -364,6 +367,7 @@ export function isEffectDecl(cx, x) {
   return isNode(x) && x[0] === 'effect' && semanticKindIn(cx.stores, x) === 'effect';
 }
 
+// A readonly declaration (`x =! v`), by the NodeStore semanticKind.
 export function isReadonlyDecl(cx, x) {
   return isNode(x) && x[0] === 'readonly' && semanticKindIn(cx.stores, x) === 'readonly';
 }
@@ -595,6 +599,8 @@ export function registerVoidValue(cx, value, owner) {
   }
 }
 
+// Runs `fn` with cx.inTarget set (an assignment/update target), then
+// restores the prior value.
 export function withTarget(cx, fn) {
   const prev = cx.inTarget;
   cx.inTarget = true;
@@ -612,10 +618,14 @@ export function withPattern(cx, fn, binding = false) {
   withPatternMode(cx, true, binding, fn);
 }
 
+// Runs `fn` in plain expression mode: clears inPattern and bindingPattern
+// for its extent and restores both after. Pairs with withPattern.
 export function withExpression(cx, fn) {
   withPatternMode(cx, false, false, fn);
 }
 
+// Saves cx.inPattern/cx.bindingPattern, sets the pair for `fn`'s extent,
+// restores both after.
 function withPatternMode(cx, inPattern, binding, fn) {
   const prevPattern = cx.inPattern;
   const prevBinding = cx.bindingPattern;
@@ -680,6 +690,8 @@ function markId(cx, node, role) {
   return id !== null && (role === '$self' || cx.stores.role(id, role) !== null) ? id : null;
 }
 
+// Runs `fn` inside a builder mark of `node`'s `role`; when the node has no
+// row or no such role, `fn` runs unmarked (markId).
 export function mark(cx, node, role, fn) {
   const id = markId(cx, node, role);
   if (id !== null) cx.b.mark(id, role, fn);
@@ -697,6 +709,7 @@ export function beginMark(cx, node, role) {
   return true;
 }
 
+// Closes the frame beginMark opened; `opened` is beginMark's return.
 export function endMark(cx, opened) {
   if (opened) cx.b.endMark();
 }
@@ -803,6 +816,9 @@ export function takeTsDirectives(cx, node) {
   return attached;
 }
 
+// Emits the program node: leading module imports, the DATA binding, the
+// hoist line, the body, the HMR table, the DATA section — in that order.
+// Pushes the module scope and reactive frame and pops both on exit.
 export function program(cx, sexpr) {
   // Erased statements filter here — BEFORE the leading-import scan
   // and the last-statement determination, both of which must see
@@ -858,6 +874,7 @@ function emitDataBinding(cx) {
   cx.dataBodyAt = cx.b.offset;
 }
 
+// The raw section text, as the `__data__` function the binding calls.
 function emitDataSection(cx) {
   if (cx.options.dataPayload == null) return;
   if (cx.b.offset !== cx.dataBodyAt) cx.b.emit('\n\n');
@@ -879,6 +896,9 @@ function emitHmrComponentTable(cx) {
   cx.b.emit(`\n\nexport const __hmrComponents = { ${[...cx.moduleComponentNames.keys()].join(', ')} };`);
 }
 
+// One statement per line at `ind` indentation. `mode`: 'program' (a direct
+// program list: records moduleTopStmt, and the last statement ends with no
+// newline) or 'block' (a block body: every statement ends with a newline).
 export function statements(cx, list, ind, mode) {
   const pad = '  '.repeat(ind);
   const live = liveStmts(cx, list);
@@ -1031,6 +1051,7 @@ export function capturedExprText(cx, fn, { source = null } = {}) {
   }
 }
 
+// A multi-statement parenthetical in statement position: `{ … };`.
 function bareBlockStatement(cx, node, ind) {
   mark(cx, node, '$self', () => {
     cx.b.emit('{\n');
@@ -1040,6 +1061,8 @@ function bareBlockStatement(cx, node, ind) {
   cx.b.emit(';');
 }
 
+// One statement at `ind`, under the directive comments attached to it.
+// `funcBody` marks a function body's direct statement (see funcBodyStmt).
 export function statement(cx, node, ind, funcBody = false) {
   cx.face.tsWithDirectives(cx, node, '  '.repeat(ind), () => statementCore(cx, node, ind, funcBody));
 }
@@ -1253,6 +1276,7 @@ function predicateBits(cx, x) {
   return bits;
 }
 
+// True for a quoted or backtick leaf and for a `str` node.
 export function isStringLiteral(sexpr) {
   const word = wordOf(sexpr);
   if (word === undefined && Array.isArray(sexpr)) return sexpr[0] === 'str';
@@ -1260,6 +1284,7 @@ export function isStringLiteral(sexpr) {
   return first === '"' || first === "'" || first === '`';
 }
 
+// True for a decimal integer leaf (digits and `_` only) — a word, never a node.
 export function isIntegerLiteral(x) {
   // The first-char test keeps the common `a.b` receiver off the regex.
   return typeof x === 'string' && x.charCodeAt(0) >= 48 && x.charCodeAt(0) <= 57 && /^[0-9][0-9_]*$/.test(x);
@@ -1432,6 +1457,8 @@ export function ternaryHoists(node, stores) {
 }
 
 
+// `child` in operand position, marked as `node`'s `role`; groups when
+// needsGrouping(child, 'operand').
 export function operand(cx, node, role, child) {
   grouped(cx, node, role, child, needsGrouping(child, 'operand'));
 }
@@ -1445,10 +1472,14 @@ export function emitOperand(cx, x) {
   if (wrap) cx.b.emit(')');
 }
 
+// `child` as a chain head (the object of a member, index or call), marked
+// as `node`'s `role`; groups when needsGrouping(child, 'head').
 export function head(cx, node, role, child) {
   grouped(cx, node, role, child, needsGrouping(child, 'head'));
 }
 
+// `child` marked as `node`'s `role`, in parentheses when `wrap`. The parens
+// sit outside the mark.
 export function grouped(cx, node, role, child, wrap) {
   if (wrap) cx.b.emit('(');
   mark(cx, node, role, () => expr(cx, child));
@@ -1472,6 +1503,8 @@ export function escapeTemplate(s) {
 // depth the bound guarantees is reachable on every machine first.
 const MAX_EXPR_DEPTH = 1024;
 
+// Emits one expression. Every recursive emission cycle passes through
+// here, so this is where the nesting bound is counted (MAX_EXPR_DEPTH).
 export function expr(cx, node) {
   if (++cx.exprDepth > MAX_EXPR_DEPTH) {
     throw positionedErrorInMark(cx, node,
@@ -1484,6 +1517,9 @@ export function expr(cx, node) {
   }
 }
 
+// Expression dispatch by head. A case that declines its shape guard
+// (`break`) falls to the final rejection; the default arm handles
+// assignments, binaries and unaries.
 function exprCore(cx, node) {
   const word = wordOf(node);
   if (word !== undefined) return leafExpr(cx, node, word);

@@ -130,6 +130,7 @@ export const RUNTIMES = [
   },
 ];
 
+// The keys of the runtimes `rt` depends on; empty for none.
 export const runtimeRequires = (rt) => rt.requires ?? [];
 
 // The table with each runtime's module URL, resolved against `base`,
