@@ -1966,7 +1966,7 @@ export function sqlSkeleton(sql) {
   let i = 0;
   while (i < src.length) {
     const ch = src[i];
-    const end = sqlRun(src, i, ch, true);
+    const end = sqlRun(src, i, ch);
     if (end >= 0) {
       if (ch === '"') out += src.slice(i, end);
       else if (ch !== '-' && ch !== '/') out += '?';
@@ -2012,16 +2012,16 @@ export function engineComplaint(e) {
 // escaping, `$$…$$` and `$tag$…$tag$` closed only by their own tag. An
 // unterminated run ends at the end of the text. `sqlRun` is the cheap
 // first-character filter that lets the JIT inline it into the per-character
-// loops; `scanRun` does the lexing. `escapes` is the redactor's: it must
-// not end a literal early, so it reads E-strings as DuckDB does.
+// loops; `scanRun` does the lexing. An `E'…'` string takes backslash
+// escapes and a `$` inside a name is part of the name, as in DuckDB.
 const DOLLAR_TAG = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/y;
 const SQL_IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
 
-function sqlRun(src, i, ch, escapes = false) {
-  return ch === "'" || ch === '"' || ch === '$' || ch === '-' || ch === '/' ? scanRun(src, i, ch, escapes) : -1;
+function sqlRun(src, i, ch) {
+  return ch === "'" || ch === '"' || ch === '$' || ch === '-' || ch === '/' ? scanRun(src, i, ch) : -1;
 }
 
-function scanRun(src, i, ch, escapes) {
+function scanRun(src, i, ch) {
   if (ch === '-' && src[i + 1] === '-') {
     const nl = src.indexOf('\n', i);
     return nl < 0 ? src.length : nl;
@@ -2038,9 +2038,9 @@ function scanRun(src, i, ch, escapes) {
   }
   if (ch === "'" || ch === '"') {
     const q = src.charCodeAt(i);
-    // With `escapes`, `E'…'` (any case, not the tail of a longer name)
-    // takes backslash escapes: `\'` does not end the string.
-    const backslash = escapes && ch === "'" && (src[i - 1] === 'E' || src[i - 1] === 'e') && !SQL_IDENT_CHAR.test(src[i - 2] ?? ' ');
+    // `E'…'` (any case, not the tail of a longer name) takes backslash
+    // escapes: `\'` does not end the string.
+    const backslash = ch === "'" && (src[i - 1] === 'E' || src[i - 1] === 'e') && !SQL_IDENT_CHAR.test(src[i - 2] ?? ' ');
     let j = i + 1;
     while (j < src.length) {
       if (backslash && src.charCodeAt(j) === 92) j += 2;
@@ -2050,7 +2050,8 @@ function scanRun(src, i, ch, escapes) {
     }
     return src.length;
   }
-  if (ch === '$') {
+  // `$` inside a name (`a$b$c`) is part of the name, not a quote opener.
+  if (ch === '$' && !SQL_IDENT_CHAR.test(src[i - 1] ?? ' ')) {
     DOLLAR_TAG.lastIndex = i;
     const m = DOLLAR_TAG.exec(src);
     if (m) {
