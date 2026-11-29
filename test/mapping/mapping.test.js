@@ -269,7 +269,12 @@ describe('TS face: a type word maps where the renderer wrote it', () => {
       expect(row.mappingKind).toBe('exact');
       expect(code.slice(row.generatedStart, row.generatedEnd)).toBe(chunk);
     }
-    expect(rowsAt(rows, src.lastIndexOf('Unit'), 'Unit').length).toBeGreaterThan(0);
+    const unit = rowsAt(rows, src.lastIndexOf('Unit'), 'Unit');
+    expect(unit.length).toBeGreaterThan(0);
+    for (const m of unit) {
+      expect(m.mappingKind).toBe('exact');
+      expect(code.slice(m.generatedStart, m.generatedEnd)).toBe('Unit');
+    }
     const ms = literalAt("'ms'", src.indexOf('type D'));
     expect(ms.mappingKind).toBe('cover');
     expect(code.slice(ms.generatedStart, ms.generatedEnd)).toBe('"ms"');

@@ -1097,8 +1097,8 @@ describe('structured-type validation', () => {
   });
 
   test('template-literal types are admitted in TYPE positions only', () => {
-    // A backticked type scans to ONE opaque TYPE_TEMPLATE token, so
-    // the declaration's raw text carries it through verbatim.
+    // A backticked type scans to chunk tokens around its `${…}` bodies,
+    // which the types entry parses as types in every TYPE position.
     for (const ok of [
       'type T = `a${B}`\nz = 1',
       'type D = number | `${number}${U}` | `${number} ${U}`\nz = 1',

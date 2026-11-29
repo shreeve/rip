@@ -1009,10 +1009,13 @@ describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {
         '    span tone',
         '',
       ].join('\n'));
-      const atUse = await api.rename('tag.rip', 0, 9, 'Shade');
-      expect(Object.values(atUse.changes ?? {}).flat().length).toBeGreaterThan(0);
+      // The use inside the template (3:15-19) renames from either end.
+      const inTemplate = (edit) => Object.values(edit.changes ?? {}).flat().some((e) =>
+        e.range.start.line === 3 && e.range.start.character === 15 && e.range.end.line === 3 && e.range.end.character === 19);
+      expect(inTemplate(await api.rename('tag.rip', 0, 9, 'Shade'))).toBe(true);
       const atDecl = await api.rename('tone.rip', 0, 12, 'Hue');
       expect(Object.keys(atDecl.changes ?? {}).length).toBe(2);
+      expect(inTemplate(atDecl)).toBe(true);
     });
   }, 30000);
 
