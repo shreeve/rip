@@ -1669,7 +1669,7 @@ function serializeLiteral(v) {
 // algebra, including its `_sourceModel` back-pointer); the browser-bundle
 // extractor turns it on.
 
-const FOLD_ALGEBRA = new Set(['pick', 'omit', 'partial', 'required', 'extend']);
+export const FOLD_ALGEBRA = new Set(['pick', 'omit', 'partial', 'required', 'extend']);
 
 function foldStr(n) { const v = leafValue(n); return v && v.valueOf ? v.valueOf() : v; }
 

@@ -13,16 +13,15 @@
 // per compile and keeps the face's own state, the face records, which
 // only this file writes (the Context's records belong to the shared
 // lowerings). A member that reads the compile takes its context first,
-// like every shared lowering; `inOpaqueSpan`, which reads face state
-// alone, does not. A face-only helper that reads no face state at all is
-// a module function below the class. The class lays out in hooks.js's
-// sections, every hook override first, then the face-only members each
-// section's overrides call. The browser build, which emits
+// like every shared lowering. A face-only helper that reads no face
+// state at all is a module function below the class. The class lays out
+// in hooks.js's sections, every hook override first, then the face-only
+// members each section's overrides call. The browser build, which emits
 // JS alone, replaces this module with one whose TsFace is null.
 
-import { behaviorObjectText, descriptorSegments } from '../schema.js';
+import { FOLD_ALGEBRA, behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
-import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, returnTypeText, typeVarNames, jsArityOptional, unreadTypeDecl } from '../ts/types.js';
+import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, returnTypeText, typeVarNames, jsArityOptional, typeDeclName, unreadTypeDecl } from '../ts/types.js';
 import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute, BOOLEAN_ATTRS } from '../dom.js';
 import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag } from '../ts/dom-types.js';
 import { buildSchemaTypeStory, isModuleShaped, SchemaTypeError } from '../ts/schema.js';
@@ -30,7 +29,7 @@ import { RUNTIME_TYPES, faceRuntimeType, faceClassDecls } from '../ts/runtime-ty
 import { restAliasName, restOfComponentText, restViewOfComponentText, memberDeclareSegments, isDeclarableMember, ambientClassDeclares, OFFERS, offersRecordText, HOST, hostTypeText, propsTypeSegments, propsParamOptional, instanceTypeLines, restContainerType, runtimeApiDeclares, selfArgsOf, anyArgsOf, restPassthroughText, routeArgType, declaresContainer, componentCtorSegments, componentCtorMembers, componentTypeInfo, containerType, gateProjection, hookParamTypes, MINTED, plainBehaviorValued, propsTypeText, publicProps, readonlyCastType, stateBehaviorValued, syntacticLiteralType } from '../ts/components.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { PATTERN_LITERALS, typeIdentifierTokens } from './helpers.js';
-import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isPostfixTypeIn, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField, isBlock, isObjectShape } from './tree.js';
+import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importBindings, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isPostfixTypeIn, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField, isBlock, isObjectShape } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
 import { bareSpecifier } from './runtimes.js';
 import { SCHEMA_BODY_KINDS, schemaBodyReference } from './schema.js';
@@ -255,11 +254,13 @@ function schemaWordIndex(descriptor) {
 export class TsFace extends JsFace {
   constructor({ pins = null, strict = false, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
     super();
-    // The lexer's channels an identifier search over the SOURCE consults
-    // (tsCollectSourceChannels): string, regex, and comment spans no hit
-    // may land in, and the statement ends a search starts after.
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
+    // The source facts tsCollectSourceFacts reads: the `for` keywords'
+    // starts in source order, the module's top-level type declarations
+    // (name → the declaring name's span), and its imports as [local,
+    // statement end, whether the local is a namespace].
+    this.forStarts = [];
+    this.typeDeclarations = new Map();
+    this.importedLocals = [];
     // Pins: Map of `${name}@${valueHash}` → type text, supplied by the
     // editor's probe pass.
     this.pins = pins;
@@ -368,21 +369,28 @@ export class TsFace extends JsFace {
     });
   }
 
-  // A whole-word search over the source finds a USE only outside the
-  // bytes the lexer read as a literal or skipped as trivia: a string
-  // chunk (an interpolation's code between chunks stays a use), a
-  // regex, a comment. Both channels are the parse's own record; the
-  // emitter never re-lexes the source to tell a word from a literal.
-  tsCollectSourceChannels(cx, tokens, trivia) {
-    const OPAQUE = new Set(['STRING', 'STRING_START', 'STRING_END', 'REGEX', 'HEREGEX_START', 'HEREGEX_END']);
-    this.opaqueSpans = [];
-    this.terminatorStarts = [];
-    for (const t of tokens) {
-      if (typeof t.start !== 'number' || typeof t.end !== 'number') continue;
-      if (OPAQUE.has(t.kind)) this.opaqueSpans.push([t.start, t.end]);
-      else if (t.kind === 'TERMINATOR') this.terminatorStarts.push(t.start);
+  // The facts source searches would otherwise rediscover, read off the
+  // tree and the token tape: the `for` keywords' starts (a comprehension's
+  // clause node opens past its keyword, tsIndexedReader), and the module's
+  // top-level type declarations and imports, which every generated copy
+  // of a declared name marks (moduleTypeDeclarationSpans) and the ambient
+  // `RoutePath` defers to (emitHelperDecls): each type-shaped
+  // declaration's name with its span, the first declaration of a name
+  // winning, and each import's local names with the end of the import
+  // statement.
+  tsCollectSourceFacts(cx, program, tokens) {
+    for (const t of tokens) if (t.kind === 'FOR') this.forStarts.push(t.start);
+    for (let i = 2; i < program.length; i++) {
+      const x = program[i];
+      const s = isNode(x) && x[0] === 'export' && isNode(x[2]) ? x[2] : x;
+      if (isModuleImportNode(s)) {
+        const end = cx.stores.selfSpan(cx.stores.idOf(s))?.[1];
+        if (end !== undefined) for (const [local, imported] of importBindings(s)) this.importedLocals.push([local, end, imported === '*']);
+        continue;
+      }
+      const decl = typeDeclarationOf(cx, s);
+      if (decl !== null && decl.span !== null && !this.typeDeclarations.has(decl.name)) this.typeDeclarations.set(decl.name, decl.span);
     }
-    for (const t of trivia) if (t.kind === 'comment') this.opaqueSpans.push([t.start, t.end]);
   }
 
   // The validators this module registers where the checker can type
@@ -1389,37 +1397,26 @@ export class TsFace extends JsFace {
   // wrapped and reported, with no source to word a record from, so it
   // reads plain. Returns the emitter for one read of the iterable, or null where no
   // source span words a record.
-  tsIndexedReader(cx, node, vars, iter) {
-    const id = cx.b.source !== null ? cx.stores.idOf(node) : null;
-    const self = id !== null ? cx.stores.selfSpan(id) : null;
-    if (self === null) return null;
+  tsIndexedReader(cx, node, clause) {
+    const id = cx.b.source !== null ? cx.stores.idOf(clause) : null;
     const roleSpan = (role) => {
-      const r = cx.stores.role(id, role);
+      const r = id !== null ? cx.stores.role(id, role) : null;
       return r?.sourceStart != null ? [r.sourceStart, r.sourceEnd] : null;
     };
+    const iterSpan = roleSpan('iterable');
+    if (iterSpan === null) return null;
     const squash = (s) => s.replace(/\s+/g, ' ').trim();
     const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-    const plainVars = vars.length === 2 && vars.every((v) => wordOf(v) !== undefined);
-    let head, iterText, names;
-    if (roleSpan('iterable') !== null) {
-      const tail = roleSpan('step') ?? roleSpan('iterable');
-      head = [self[0], tail[1]];
-      const iterSpan = roleSpan('iterable');
-      iterText = clip(squash(cx.b.source.slice(iterSpan[0], iterSpan[1])), 40);
-      const varsSpan = roleSpan('vars');
-      names = plainVars && varsSpan !== null ? squash(cx.b.source.slice(varsSpan[0], varsSpan[1])) : 'key, value';
-    } else {
-      // A comprehension's clause carries no roles of its own: its node is
-      // the comprehension, whose span opens on the value. The clause is
-      // the text from its `for`, the last one in the span, and its parts
-      // are read off that text.
-      const text = cx.b.source.slice(self[0], self[1]);
-      const at = Math.max(0, text.search(/\bfor\b(?![\s\S]*\bfor\b)/));
-      head = [self[0] + at, self[1]];
-      const m = /^for\s+([\s\S]+?)\s+in\s+([\s\S]+?)(?:\s+(?:when|by)\b[\s\S]*)?$/.exec(text.slice(at));
-      iterText = m !== null ? clip(squash(m[2]), 40) : '…';
-      names = plainVars && m !== null ? squash(m[1]) : 'key, value';
-    }
+    const [, , vars, iter] = clause;
+    const varsSpan = roleSpan('vars');
+    const names = vars.length === 2 && vars.every((v) => wordOf(v) !== undefined) && varsSpan !== null
+      ? squash(cx.b.source.slice(varsSpan[0], varsSpan[1])) : 'key, value';
+    const iterText = clip(squash(cx.b.source.slice(iterSpan[0], iterSpan[1])), 40);
+    // A loop statement's head runs from its `for` through its iterable or
+    // step, short of the guard and body. A comprehension's is its whole
+    // clause from the `for`, which opens before the clause node.
+    const self = cx.stores.selfSpan(id);
+    const head = clause === node ? [self[0], (roleSpan('step') ?? iterSpan)[1]] : [this.forStarts.findLast((at) => at < self[0]), self[1]];
     const construct = clip(squash(cx.b.source.slice(head[0], head[1])), 60);
     const of = `for ${names} of ${iterText}`;
     let report = true;
@@ -1601,7 +1598,7 @@ export class TsFace extends JsFace {
     // copy of the declaration, and queued first so the head's `name:`
     // takes it ahead of any entry that shares the spelling.
     if (schemaName !== null) {
-      // A function-local declaration is no line-start match; its name's
+      // A function-local declaration is no top-level one; its name's
       // bytes are the binding ahead of the schema expression.
       const declared = story?.scope
         ? bindingNameSpan(cx, node, 'target', schemaName)?.span ?? null
@@ -1927,16 +1924,15 @@ export class TsFace extends JsFace {
   // A pair's diagnostics record (TS face only): its key's and its whole
   // extent's source spans, and the generated relation sites its road
   // fills in as they emit (WHERE A PAIR'S DIAGNOSTIC LANDS, in
-  // renderAttributes). Null when the pair has no row or no key text.
+  // renderAttributes). Null when the pair has no row or no key span.
   tsPairRelationRecord(cx, pair) {
-    const pid = rowIdOf(cx, pair);
-    const extent = pid !== null ? cx.stores.selfSpan(pid) : null;
-    const src = cx.b.source;
-    if (extent === null || src === null) return null;
-    let ke = extent[0];
-    while (ke < extent[1] && !/[\s:]/.test(src[ke])) ke++;
-    if (ke === extent[0]) return null;
-    const rec = { key: [extent[0], ke], pair: [extent[0], extent[1]], sites: [] };
+    const pid = cx.b.source !== null ? rowIdOf(cx, pair) : null;
+    const key = pid !== null ? cx.stores.role(pid, 'key') : null;
+    if (key?.sourceStart == null) return null;
+    // A synthesized key (a transition's `~fade`) spells no bytes; the
+    // pair the author wrote stands for it.
+    const extent = cx.stores.selfSpan(pid);
+    const rec = { key: key.sourceEnd > key.sourceStart ? [key.sourceStart, key.sourceEnd] : extent, pair: extent, sites: [] };
     this.renderPairs.push(rec);
     return rec;
   }
@@ -2729,61 +2725,27 @@ export class TsFace extends JsFace {
     emitCopiesOf(cx, text, declared, id);
   }
 
-  // The module's own type-shaped declarations, by name: `type`/`interface`
-  // heads, schema declarations, and schema DERIVATIONS
-  // (`UserPublic = User.pick(…)`), whose companion alias is a declaration
-  // like any other. Spans come from the match's own group bounds, never a
-  // search of the matched text — a derivation names two schemas on one
-  // line, and a search cannot tell which occurrence declares.
+  // The module's own type-shaped declarations, by name, each at its
+  // declaring name's span (tsCollectSourceFacts). An IMPORTED name
+  // has no declaration in this file, and a generated text still spells it
+  // (a props type names the alias its member is annotated with); a
+  // namespace local only qualifies a name, and is no such copy. Its
+  // copies mark the name's first USE below the import statement, never
+  // the specifier, whose bytes a rename of the LOCAL binding rewrites to
+  // the alias form (`Tone as Shade`) while every use takes the bare new
+  // name; a copy marked there would demand two different texts over one
+  // span. Marked at a use, the copy's edit matches that use's own and the
+  // coincident-span dedup folds them, whichever end the rename started
+  // from. A local declaration of the same spelling keeps the name, and an
+  // import with no use below it marks nothing.
   // A COPY per call: a caller adds its own construct's name to the map,
   // and a shared map would carry that into the next caller's answer.
   moduleTypeDeclarationSpans(cx) {
     if (this._typeDeclSpans === undefined) {
-      const spans = new Map();
-      if (cx.b.source !== null) {
-        const DECL = new RegExp(String.raw`^(?:export\s+)?(?:(?:type|interface)\s+(${IDENT_SOURCE})|(${IDENT_SOURCE})\s*=\s*schema\b|(${IDENT_SOURCE})\s*=\s*${IDENT_SOURCE}\s*\.\s*(?:pick|omit|partial|required|extend)\b)`, 'gmd');
-        for (const m of cx.b.source.matchAll(DECL)) {
-          const at = m.indices[1] ?? m.indices[2] ?? m.indices[3];
-          const name = cx.b.source.slice(at[0], at[1]);
-          if (spans.has(name)) continue;
-          spans.set(name, [at[0], at[1]]);
-        }
-        // An IMPORTED name has no declaration in this file, and a
-        // generated text still spells it (a props type names the alias
-        // its member is annotated with). Its copies mark the name's first
-        // USE below the import statement — never the specifier, whose
-        // bytes a rename of the LOCAL binding rewrites to the alias form
-        // (`Tone as Shade`) while every use takes the bare new name; a
-        // copy marked there would demand two different texts over one
-        // span. Marked at a use, the copy's edit matches that use's own
-        // and the coincident-span dedup folds them, whichever end the
-        // rename started from. A local declaration of the same spelling
-        // already claimed the name above and keeps it.
-        // The search starts past the statement's terminator, so a module
-        // path spelling the name (`./lib/eid.rip`) lies behind it, and a
-        // word inside any string, regex, or comment is no use (the
-        // editor paints a marked span with the copy's token, which a
-        // literal's bytes must never carry). A name with no use below
-        // the import marks nothing.
-        // The captured group is the LOCAL name either way: the alias in
-        // `Origin as local`, otherwise the specifier's own word.
-        const SPEC = new RegExp(String.raw`(?:^|,)\s*(?:type\s+)?(?:${IDENT_SOURCE}\s+as\s+)?(${IDENT_SOURCE})`, 'gd');
-        for (const clause of cx.b.source.matchAll(/^import\s+(?:type\s+)?\{([^}]*)\}/gmd)) {
-          const after = this.statementEndAfter(cx, clause.index + clause[0].length);
-          for (const sp of clause[1].matchAll(SPEC)) {
-            const [start, end] = sp.indices[1];
-            const name = clause[1].slice(start, end);
-            if (spans.has(name)) continue;
-            const use = new RegExp(`(?<!${IDENT_PART.source})${escapeRegExp(name)}(?!${IDENT_PART.source})`, 'g');
-            use.lastIndex = after;
-            for (let hit = use.exec(cx.b.source); hit !== null; hit = use.exec(cx.b.source)) {
-              if (this.inOpaqueSpan(hit.index)) continue;
-              spans.set(name, [hit.index, hit.index + name.length]);
-              break;
-            }
-          }
-        }
-      }
+      const spans = new Map(this.typeDeclarations);
+      const wanted = new Map();
+      for (const [name, end, namespace] of this.importedLocals) if (!namespace && !spans.has(name)) wanted.set(name, end);
+      for (const [name, at] of firstNameUses(cx, wanted)) spans.set(name, [at, at + name.length]);
       this._typeDeclSpans = spans;
     }
     return new Map(this._typeDeclSpans);
@@ -2869,19 +2831,6 @@ export class TsFace extends JsFace {
       this.emitDeclaredTypeCopies(cx, pinType, cx.stores.idOf(node));
       this.pinSpans.push([at, cx.b.offset]);
     });
-  }
-
-  // True when source offset `at` lies in a string, regex or comment span.
-  inOpaqueSpan(at) {
-    return this.opaqueSpans.some(([start, end]) => at >= start && at < end);
-  }
-
-  // The end of the statement whose last clause closes at `at`: the first
-  // terminator at or past it, or the end of the source when none follows.
-  statementEndAfter(cx, at) {
-    let end = cx.b.source.length;
-    for (const t of this.terminatorStarts) if (t >= at && t < end) end = t;
-    return end;
   }
 
   // ── names, kinds and spans, face-only members ──────────────────────
@@ -3720,18 +3669,56 @@ function iterThunkName(cx, entry) {
 }
 
 
-// The stash module's top-level keys, read off the binding's object
-// literal (a single-argument call around one — `createStash {…}` —
+// Each wanted name's first use at or past its offset (name → from), as
+// name → start, read off the NodeStore's name rows: identifiers and
+// property names in code, type text and schema bodies alike — never a
+// literal's or a comment's bytes.
+function firstNameUses(cx, wanted) {
+  const found = new Map();
+  const src = cx.b.source;
+  if (wanted.size === 0 || src === null) return found;
+  for (const n of cx.stores.nodes) {
+    if (n.semanticKind !== 'name') continue;
+    const name = src.slice(n.sourceStart, n.sourceEnd);
+    const from = wanted.get(name);
+    if (from !== undefined && n.sourceStart >= from && !(found.get(name) <= n.sourceStart)) found.set(name, n.sourceStart);
+  }
+  return found;
+}
+
+// The type a top-level statement declares, as { name, span } of its
+// declaring name, or null: a `type`/`interface` head, a schema
+// declaration (`Hop = schema …`), or a schema DERIVATION, whose
+// companion alias is a declaration like any other — an assignment whose
+// value's innermost callee or receiver is an algebra method on a bare
+// name (`UserPublic = User.pick(…)`, `.pick(…).omit(…)` chains alike).
+function typeDeclarationOf(cx, s) {
+  if (!isNode(s)) return null;
+  if (s[0] === 'type-decl') return typeDeclName(cx.stores, s[2]);
+  if (s[0] !== '=' || s[1].void === true || !isNode(s[2]) || s[2][0] !== 'name') return null;
+  let v = s[3];
+  while (isCall(v) || (isNode(v) && v[0] === '.' && isStruct(v[2]))) v = v[2];
+  const declares = (isNode(s[3]) && s[3][0] === 'schema') || (isNode(v) && v[0] === '.' && isNode(v[2]) && v[2][0] === 'name' && FOLD_ALGEBRA.has(wordOf(v[3])));
+  return declares ? { name: wordOf(s[2]), span: cx.stores.selfSpan(cx.stores.idOf(s[2])) } : null;
+}
+
+// The top-level assignment that binds the stash module's `local`, or null.
+function stashDeclOf(program, local) {
+  for (let i = 2; i < program.length; i++) {
+    const decl = isNode(program[i]) && program[i][0] === 'export' ? program[i][2] : program[i];
+    if (isNode(decl) && decl[0] === '=' && decl[1].void !== true && wordOf(decl[2]) === local) return decl;
+  }
+  return null;
+}
+
+// The stash module's top-level keys, read off its binding's (stashDeclOf)
+// object literal (a single-argument call around one — `createStash {…}` —
 // reads through). Plain, quoted, and shorthand keys are named; a
 // computed key or a spread makes the set INCOMPLETE — the names found
 // are still real, but a miss cannot list them as the whole stash.
-// Null when the binding's value is not an object literal at all.
-function stashKeysOf(sexpr, local) {
-  let value = null;
-  for (let i = 2; i < sexpr.length; i++) {
-    const decl = isNode(sexpr[i]) && sexpr[i][0] === 'export' ? sexpr[i][2] : sexpr[i];
-    if (isNode(decl) && decl[0] === '=' && decl[1].void !== true && wordOf(decl[2]) === local) { value = decl[3]; break; }
-  }
+// Null when there is no binding or its value is not an object literal.
+function stashKeysOf(decl) {
+  let value = decl === null ? null : decl[3];
   if (isPlainCall(value) && value.length === 4 && wordOf(value[2]) !== undefined && isNode(value[3]) && value[3][0] === 'object') value = value[3];
   if (!isNode(value) || value[0] !== 'object') return null;
   const keys = [];
@@ -3905,14 +3892,15 @@ function stashLocalOf(program) {
 // minus regions === JS face) must hold on stash modules too.
 function emitStashType(cx, program, stashLocal) {
   const { b: builder, stores } = cx;
-  cx.face.stashKeys = stashKeysOf(program, stashLocal);
+  const decl = stashDeclOf(program, stashLocal);
+  cx.face.stashKeys = stashKeysOf(decl);
   builder.tsOnly(() => {
     // `typeof stash` repeats the stash binding's name; the copy marks the
     // binding's own declaration bytes, so a rename reaches it.
-    const decl = /^(?:export\s+)?(stash)\s*=/m.exec(builder.source ?? '');
-    const rootId = decl !== null ? stores.idOf(program) : null;
+    const rootId = stores.idOf(program);
+    const span = decl !== null && rootId !== null ? stores.selfSpan(stores.idOf(decl[2])) : null;
     builder.emit('\nexport type __RipStash = typeof ');
-    if (rootId !== null) builder.markSpan(rootId, 'identifier', decl.index + decl[0].indexOf('stash'), decl.index + decl[0].indexOf('stash') + 5, () => builder.emit(stashLocal));
+    if (span !== null) builder.markSpan(rootId, 'identifier', span[0], span[1], () => builder.emit(stashLocal));
     else builder.emit(stashLocal);
     builder.emit(';\n');
   });
@@ -3926,19 +3914,14 @@ function emitHelperDecls(cx) {
   // Ambient `RoutePath` — the route union under a clean public name, so
   // app code can annotate data-driven hrefs (a nav array, props
   // forwarded to an anchor) without reaching any internal spelling.
-  // Injected only when this module REFERENCES the name and neither
-  // declares nor imports its own — a user-defined `RoutePath` always
-  // wins, so no duplicate-identifier clash is possible. The tests run
-  // against the GENERATED face, where a multi-line import list has been
-  // flattened to one statement, so the line-bounded import regex sees
-  // every spelling; the face's own emissions never introduce the name.
-  if (face.routesUnion !== null) {
-    const faceText = builder.code;
-    if (/\bRoutePath\b/.test(faceText)
-        && !/\b(?:type|interface)\s+RoutePath\b/.test(faceText)
-        && !/\bimport\b[^;\n]*\bRoutePath\b/.test(faceText)) {
-      builder.tsOnly(() => builder.emit(`\ntype RoutePath = ${face.routesUnion};\n`));
-    }
+  // Injected only when the module's source spells the name and neither
+  // binds, declares nor imports its own at the top level — a user-defined
+  // `RoutePath` (a component's companion interface and a class are types
+  // too) always wins, so no duplicate-identifier clash is possible; the
+  // face's own emissions never introduce the name.
+  if (face.routesUnion !== null && firstNameUses(cx, new Map([['RoutePath', 0]])).size > 0 && !cx.facts.moduleBound.has('RoutePath')
+      && !face.typeDeclarations.has('RoutePath') && !face.importedLocals.some(([local]) => local === 'RoutePath')) {
+    builder.tsOnly(() => builder.emit(`\ntype RoutePath = ${face.routesUnion};\n`));
   }
   // The ambience helper, where every class that emitted
   // `stash = __ripAmbientStash(...)` can reach it (nested and

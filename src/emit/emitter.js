@@ -113,7 +113,7 @@ export function emit(parseResult, options) {
   const facts = analyze(parseResult, { source, face, ambientBindings: ambient, repl, stores, dataLine, reserved });
   useAnalysis(cx, facts);
 
-  cx.face.tsCollectSourceChannels(cx, parseResult.tokens ?? [], parseResult.trivia ?? []);
+  cx.face.tsCollectSourceFacts(cx, tree, parseResult.tokens ?? []);
   // TS directive comments: pair each whole-line `# @ts-…` comment from
   // the trivia channel with the statement it governs.
   collectTsDirectives(cx, tree, parseResult.trivia ?? [], source);

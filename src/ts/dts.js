@@ -36,7 +36,7 @@
 
 import { IDENT_PART } from '../ident.js';
 import {
-  TypeTextError, renderDecl, renderParams, paramTyped, signatureReader, returnTypeText, roleType, typeVarNames, unreadTypeDecl,
+  TypeTextError, renderDecl, renderParams, paramTyped, signatureReader, returnTypeText, roleType, typeDeclName, typeVarNames, unreadTypeDecl,
 } from './types.js';
 import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
 import { awaitsWithin, classMethodForm, componentMembers, importBindings, importedNames, isBlock, isFunc, isObjectShape, isStaticKey, isTypedWrapper, memberName, yieldsWithin } from '../emit/tree.js';
@@ -99,8 +99,10 @@ export function emitDeclarations({ sexpr, stores, source }) {
   const schemaDecl = (story, exported) => {
     const exp = exported ? 'export ' : '';
     for (const line of story.aliasLines) pass.lines.push(`${exp}${line}`);
+    for (const name of story.typeNames) pass.types.add(name);
     if (story.constType !== null) {
       pass.lines.push(`${exp}declare const ${story.decl.name}: ${story.constType};`);
+      pass.values.add(story.decl.name);
     }
   };
 
@@ -181,6 +183,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const returnType = returnTypeOf(node, body, attrs.void === true);
     if (returnType === null && !params.some(paramTyped)) return;
     pass.lines.push(`${exported ? 'export ' : ''}declare function ${wordOf(name)}${typeParamsOf(node)}${rendered(() => renderParams(params, signature))}: ${returnType ?? 'any'};`);
+    pass.values.add(wordOf(name));
   };
 
   // An overload row is exported when its implementation is: TypeScript
@@ -190,6 +193,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const name = wordOf(nameNode);
     const exp = exportedDefs.has(name) ? 'export ' : '';
     pass.lines.push(`${exp}declare function ${name}${typeParamsOf(node)}${rendered(() => renderParams(params, signature))}: ${signature.type(returnType)};`);
+    pass.values.add(name);
   };
 
   const assignDecl = (node, exported) => {
@@ -200,6 +204,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const annotation = annotationOf(node);
     if (annotation !== null) {
       pass.lines.push(`${exp}declare let ${target}: ${annotation};`);
+      pass.values.add(target);
       return;
     }
     if (!isFunc(value)) return;
@@ -207,6 +212,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const params = value[2];
     if (returnType === null && !params.some(paramTyped)) return;
     pass.lines.push(`${exp}declare function ${target}${typeParamsOf(value)}${rendered(() => renderParams(params, signature))}: ${returnType ?? 'any'};`);
+    pass.values.add(target);
   };
 
   // A plain `=` (not the void definition) whose target is a name or an
@@ -358,6 +364,8 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push(`${exported ? 'export ' : ''}declare class ${name}${ext} {`);
     for (const m of members) pass.lines.push(`  ${m}`);
     pass.lines.push('}');
+    pass.values.add(name);
+    pass.types.add(name);
   };
 
   // A four-slot declaration node whose head AND recorded semantic kind
@@ -383,6 +391,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     if (annotation === null) return;
     const ro = node[0] === 'computed' ? 'readonly ' : '';
     pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${containerType(annotation, ro, MINTED)};`);
+    pass.values.add(name);
   };
 
   // Which module names a member's `typeof` spelling may root at — set by
@@ -415,6 +424,8 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push(`${exp}declare let ${name}: {`);
     for (const m of componentCtorMembers(info, name, typeParams, self, { vars })) pass.lines.push(`  ${m}`);
     pass.lines.push('};');
+    pass.values.add(name);
+    pass.types.add(name);
   };
 
   // A typed BOUND effect (`h: T ~> body`) declares its dispose handle
@@ -426,6 +437,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const annotation = annotationOf(node);
     if (annotation === null) return;
     pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${annotation};`);
+    pass.values.add(name);
   };
 
   // ── module edges ─────────────────────────────────────────────────
@@ -442,6 +454,8 @@ export function emitDeclarations({ sexpr, stores, source }) {
   const startPass = () => {
     pass = {
       lines: [],
+      values: new Set(),      // names the lines declare as values
+      types: new Set(),       // names the lines declare as types
       pendingImports: [],     // import nodes, source order
       pendingDefaults: [],    // identifier default exports
       pendingExportLists: [], // bare `export { … }` specifier lists
@@ -522,9 +536,13 @@ export function emitDeclarations({ sexpr, stores, source }) {
       return;
     }
     const plainAssign = head === '=' && stmt.length === 4 && stmt[1].void !== true;
-    if (head === 'type-decl') pass.lines.push(...(isNone(stmt[2][3]) ? unreadTypeDecl(stmt[2][2]) : rendered(() => renderDecl(stores, source, stmt[2]))));
-    else if (head === 'typed-var' && wordOf(stmt[2]) !== undefined) {
+    if (head === 'type-decl') {
+      pass.lines.push(...(isNone(stmt[2][3]) ? unreadTypeDecl(stmt[2][2]) : rendered(() => renderDecl(stores, source, stmt[2]))));
+      const declared = typeDeclName(stores, stmt[2]);
+      if (declared !== null) pass.types.add(declared.name);
+    } else if (head === 'typed-var' && wordOf(stmt[2]) !== undefined) {
       pass.lines.push(`declare let ${wordOf(stmt[2])}: ${typeText(stmt[3])};`);
+      pass.values.add(wordOf(stmt[2]));
     } else if (head === 'def-sig') defSigDecl(stmt);
     else if (head === 'def' && stmt.length === 5) defDecl(stmt, exported);
     else if (plainAssign && schemaByNode.has(stmt[3])) {
@@ -601,26 +619,21 @@ export function emitDeclarations({ sexpr, stores, source }) {
   const roots = new Set();
   spellable = (name) => { roots.add(name); return true; };
   for (const stmt of program) stmtDecl(stmt, false);
-  const passText = pass.lines.join('\n');
-  const refused = new Set([...roots].filter((name) => sourceBinds.has(name) &&
-    !new RegExp(`\\b(?:let|const|function|class) ${name.replace(/[$]/g, '\\$&')}\\b`).test(passText)));
+  const refused = new Set([...roots].filter((name) => sourceBinds.has(name) && !pass.values.has(name)));
   if (refused.size > 0) {
     startPass();
     spellable = (name) => !refused.has(name);
     for (const stmt of program) stmtDecl(stmt, false);
   }
   const lines = [...(schemaStory?.intrinsicLines ?? []), ...pass.lines];
-  const { pendingImports, pendingDefaults, pendingExportLists } = pass;
+  const { pendingImports, pendingDefaults, pendingExportLists, values, types } = pass;
 
-  // Deferred edges resolve against the FULL declaration text: a
+  // Deferred edges resolve against EVERY declaration the pass made: a
   // default export or bare export list names a binding whose
   // declaration may sit anywhere in the module (modules hoist), and
   // an untyped binding has no declaration to reference — its
   // specifier drops (the untyped-export rule), never a dangling name.
-  const declaredName = (name) => {
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`\\b(?:let|const|function|class|interface|type) ${escaped}\\b`).test(lines.join('\n'));
-  };
+  const declaredName = (name) => values.has(name) || types.has(name);
   for (const name of pendingDefaults) {
     if (declaredName(name)) lines.push(`export default ${name};`);
   }
