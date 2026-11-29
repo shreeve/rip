@@ -2229,6 +2229,18 @@ type "a template literal type keeps its spelling", '''
   export declare function t(x: `a  b#c${string}`): any;
 '''
 
+# A template literal type's interpolations are types: each renders as one
+# (its string literals double-quoted), and a body that is no type rejects at its offending token.
+type "a template literal type renders each interpolated type", '''
+  export type Plain = `plain`
+  export type Pair<K extends string> = `${K}-${Uppercase<'a' | K>}`
+''', '''
+  export type Plain = `plain`;
+  export type Pair<K extends string> = `${K}-${Uppercase<"a" | K>}`;
+'''
+fail "a template literal type interpolates only a type", 'type A = `a${1 + 2}`', "1:16: Unexpected '+'"
+fail "a template literal type interpolates no comment", 'type A = `a${T # c}`', '1:16: a template-literal type\'s \'${…}\' holds a type, never a comment'
+
 type "a rest parameter may be a parenthesized or readonly array type", '''
   export def r(...xs: (readonly string[]))
     xs

@@ -4951,6 +4951,106 @@
   "js": "lr413quxqsi2",
   "ts": "lr413quxqsi2"
  },
+ "row components.rip › fail a reactive component that cannot mount names the spelling rule when it heads a call": {
+  "js": "85wom62152uq",
+  "ts": "85wom62152uq"
+ },
+ "row components.rip › fail a bare reactive component that cannot mount names the spelling rule": {
+  "js": "2opgjpdi8z69x",
+  "ts": "2opgjpdi8z69x"
+ },
+ "row components.rip › fail a bare reactive component member that cannot mount names the spelling rule": {
+  "js": "du5ijo4gq363",
+  "ts": "du5ijo4gq363"
+ },
+ "row components.rip › fail a reactive component member that cannot mount names the spelling rule when it heads a call": {
+  "js": "2opgjpdi8z69x",
+  "ts": "2opgjpdi8z69x"
+ },
+ "row components.rip › fail an optional call of a mountable component names the mount spelling": {
+  "js": "1pd3tez5rr5vg",
+  "ts": "1pd3tez5rr5vg"
+ },
+ "row components.rip › fail a parenthesized optional call of a mountable component names the mount spelling": {
+  "js": "1vbufavplygu7",
+  "ts": "1vbufavplygu7"
+ },
+ "row components.rip › fail a multi-line optional call of a mountable component names the mount form": {
+  "js": "39njkedqu66ru",
+  "ts": "39njkedqu66ru"
+ },
+ "row components.rip › fail a parenthesized component callee names the construction form": {
+  "js": "3vdk1733hhv8w",
+  "ts": "3vdk1733hhv8w"
+ },
+ "row components.rip › fail a multi-line component call names the construction form": {
+  "js": "2miilfr409jf6",
+  "ts": "2miilfr409jf6"
+ },
+ "row components.rip › fail a component called inside a text value names the construction spelling": {
+  "js": "nvrourkuayk3",
+  "ts": "nvrourkuayk3"
+ },
+ "row components.rip › fail a mountable component called inside a value line names the construction spelling": {
+  "js": "1wvd5h2ayzz2v",
+  "ts": "1wvd5h2ayzz2v"
+ },
+ "row components.rip › fail a reactive component called inside a value line names the construction spelling": {
+  "js": "1hcih0yszayfz",
+  "ts": "1hcih0yszayfz"
+ },
+ "row components.rip › fail a component called in an attribute value names the construction spelling": {
+  "js": "2y5rnovyh4qbu",
+  "ts": "2y5rnovyh4qbu"
+ },
+ "row components.rip › fail a component called in a child component prop names the construction spelling": {
+  "js": "35fp11yjwkx4m",
+  "ts": "35fp11yjwkx4m"
+ },
+ "row components.rip › fail a component called in a condition names the construction spelling": {
+  "js": "2poa567xm5ys9",
+  "ts": "2poa567xm5ys9"
+ },
+ "row components.rip › fail a component called in a loop source names the construction spelling": {
+  "js": "7totme27zjdi",
+  "ts": "7totme27zjdi"
+ },
+ "row components.rip › fail a component called in a render local names the construction spelling": {
+  "js": "2ebotas24wu4c",
+  "ts": "2ebotas24wu4c"
+ },
+ "row components.rip › fail a component called in a class value names the construction spelling": {
+  "js": "27yzqfwm19it0",
+  "ts": "27yzqfwm19it0"
+ },
+ "row components.rip › fail a component called in a comprehension names the construction spelling": {
+  "js": "2k53ku6wutte2",
+  "ts": "2k53ku6wutte2"
+ },
+ "row components.rip › fail a component called in a try value names the construction spelling": {
+  "js": "2ujyz79b9wgwj",
+  "ts": "2ujyz79b9wgwj"
+ },
+ "row components.rip › fail a component word ending a prop line names the class and instance spellings": {
+  "js": "8b3f09lzxbmn",
+  "ts": "8b3f09lzxbmn"
+ },
+ "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
+  "js": "21dw5p4tnvuf7",
+  "ts": "bz9h257rt74j"
+ },
+ "row components.rip › test a component constructed in a value, or called through a shadowing parameter, renders the value": {
+  "js": "3hz277eqy96ix",
+  "ts": "3mqcufv4rebz6"
+ },
+ "row components.rip › test a render local shadowing a component is called as a value": {
+  "js": "k5b5mlxnnrpt",
+  "ts": "1yas656fpeubm"
+ },
+ "row components.rip › test a mountable reactive component member mounts, and an unbound tag word with an id is its tag": {
+  "js": "34uud5ichde9p",
+  "ts": "16f9rpavwzy2f"
+ },
  "row components.rip › test a component binding rewritten with a value renders the value": {
   "js": "2vxq1y8v7jxr6",
   "ts": "3s2l50qd74yu7"
@@ -6358,6 +6458,22 @@
  "row components.rip › fail a module binding spelled like a tag takes no arrow on its line": {
   "js": "2530ninj10e27",
   "ts": "2530ninj10e27"
+ },
+ "row components.rip › fail a component member spelled like a tag takes no id selector": {
+  "js": "3b9zb3rl4o82k",
+  "ts": "3b9zb3rl4o82k"
+ },
+ "row components.rip › fail a module binding spelled like a tag takes no id selector": {
+  "js": "bror5cdhlgi4",
+  "ts": "bror5cdhlgi4"
+ },
+ "row components.rip › fail a loop variable spelled like a tag takes no id selector": {
+  "js": "1uatqsnmo7fv3",
+  "ts": "1uatqsnmo7fv3"
+ },
+ "row components.rip › fail a render local of an enclosing scope spelled like a tag takes no id selector": {
+  "js": "18jol5z5o8ed6",
+  "ts": "18jol5z5o8ed6"
  },
  "row components.rip › code an aliased import leaves the source name a tag": {
   "js": "224zsqhmn64vc",
@@ -12418,6 +12534,10 @@
  "row modules.rip › code an imported name used only in a type is elided": {
   "js": "2dgl7odm05gsl",
   "ts": "2ee6tsoh462aj"
+ },
+ "row modules.rip › code an imported name used only inside a template literal type is elided": {
+  "js": "24lgbnevskh61",
+  "ts": "2m930w38f5wdr"
  },
  "row modules.rip › code a name passed to a function named cast keeps its import": {
   "js": "257amy5a9qmgx",
@@ -22490,6 +22610,18 @@
  "row types.rip › type a template literal type keeps its spelling": {
   "js": "1dvy6e0e7m4vw",
   "ts": "3cngau1in8gl1"
+ },
+ "row types.rip › type a template literal type renders each interpolated type": {
+  "js": "27k1wwwhf13t",
+  "ts": "1e4vktnbil1z1"
+ },
+ "row types.rip › fail a template literal type interpolates only a type": {
+  "js": "1x4rtqocur90s",
+  "ts": "1x4rtqocur90s"
+ },
+ "row types.rip › fail a template literal type interpolates no comment": {
+  "js": "30na0o7phkpgv",
+  "ts": "30na0o7phkpgv"
  },
  "row types.rip › type a rest parameter may be a parenthesized or readonly array type": {
   "js": "3togvyzmuuc6j",

@@ -962,9 +962,15 @@ describe('template-literal type scanning', () => {
   test('braces and escapes inside a literal or its interpolation are skipped exactly', () => {
     expect(alias('type T = `x${keyof {a: 1}}`')).toBe('type T = `x${keyof {a: 1}}`');
     expect(alias('type T = `x${keyof {}}`')).toBe('type T = `x${keyof {}}`');
-    expect(alias('type T = `a${A\\b}`')).toBe('type T = `a${A\\b}`');
     expect(alias('type T = `a\\``')).toBe('type T = `a\\``');
     expect(alias('type T = `a${"x\\""}`')).toBe('type T = `a${"x\\""}`');
+  });
+
+  test('an interpolation body is tokenized as type syntax', () => {
+    const { tokens, payloads } = tokenize('x: `a${B}c${D}` = 1', 'f.rip');
+    expect(payloads.get(tokens[1]).map((t) => `${t.kind} ${t.value}`)).toEqual(['TYPE_TEMPLATE_HEAD `a${', 'IDENTIFIER B', 'TYPE_TEMPLATE_MIDDLE }c${', 'IDENTIFIER D', 'TYPE_TEMPLATE_TAIL }`']);
+    expect(rejection('type T = `a${A\\b}`\nw = 1')).toEqual(["cannot tokenize '\\'", 14, 14]);
+    expect(rejection('type T = `a${B # c}`\nw = 1')).toEqual(["a template-literal type's '${…}' holds a type, never a comment", 15, 15]);
   });
 
   test('an escape never steps over a line break', () => {

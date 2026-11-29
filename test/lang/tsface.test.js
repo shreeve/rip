@@ -1866,6 +1866,34 @@ describe('TS-face mapping rows (the same mark protocol)', () => {
     }
   });
 
+  // A derivation's companion restates its source's fields, so each
+  // member is one more copy of the field it was folded from; a column
+  // the fold synthesizes has no source and stays unmapped.
+  test('a derivation\'s members map to the fields they copy, and its type words to their uses', () => {
+    const src = [
+      'Item = schema :shape',
+      '  sku! string',
+      '',
+      'Order = schema :model',
+      '  total! integer',
+      '  items! Item[]',
+      '',
+      "Brief = Order.pick('id', 'total', 'items').partial()",
+      '',
+    ].join('\n');
+    const r = ts(src);
+    const line = r.code.indexOf('type Brief = {');
+    expect(r.code.slice(line, r.code.indexOf('\n', line))).toBe('type Brief = { id?: number | null; total?: number | null; items?: Item[] | null };');
+    const sourceOf = (word) => {
+      const at = r.code.indexOf(word, line);
+      return r.mappings.rows.find((m) => m.mappingKind === 'exact' && m.generatedStart === at && m.generatedEnd === at + word.length)?.sourceStart;
+    };
+    expect(sourceOf('total')).toBe(src.indexOf('total!'));
+    expect(sourceOf('items')).toBe(src.indexOf('items!'));
+    expect(sourceOf('Item')).toBe(src.indexOf('Item[]'));
+    expect(sourceOf('id')).toBeUndefined();
+  });
+
   test('an imported name\'s first use skips a comment and a string that spell it', () => {
     const src = [
       "import { Item } from './x.rip'",

@@ -971,6 +971,324 @@ fail 'a parenthesized call of a component that cannot mount names the spelling r
       (P 1)
 ''', "components.rip>:6:6: emitter: 'P' is a component"
 
+fail 'a reactive component that cannot mount names the spelling rule when it heads a call', '''
+  P := component
+    render
+      span "x"
+  App = component
+    render
+      P 1
+''', "components.rip>:6:5: emitter: 'P' is a component"
+
+fail 'a bare reactive component that cannot mount names the spelling rule', '''
+  P := component
+    render
+      span "x"
+  App = component
+    render
+      div
+        P
+''', "components.rip>:7:7: emitter: 'P' is a component"
+
+fail 'a bare reactive component member that cannot mount names the spelling rule', '''
+  App = component
+    p := component
+      render
+        span "x"
+    render
+      div
+        p
+''', "components.rip>:7:7: emitter: 'p' is a component"
+
+fail 'a reactive component member that cannot mount names the spelling rule when it heads a call', '''
+  App = component
+    P := component
+      render
+        span "x"
+    render
+      div
+        P x: 1
+''', "components.rip>:7:7: emitter: 'P' is a component"
+
+# An optional call of a mountable component calls the class without
+# `new`: it rejects with the mount spelling, built from the line.
+fail 'an optional call of a mountable component names the mount spelling', '''
+  Card = component
+    render
+      span "x"
+  App = component
+    render
+      div
+        Card? x: 1
+''', "components.rip>:7:7: emitter: 'Card' is a component, and an optional call runs its class without `new` — a component mounts as `Card x: 1`"
+
+fail 'a parenthesized optional call of a mountable component names the mount spelling', '''
+  Card = component
+    render
+      span "x"
+  App = component
+    render
+      Card?(x: 1)
+''', "components.rip>:6:5: emitter: 'Card' is a component, and an optional call runs its class without `new` — a component mounts as `Card(x: 1)`"
+
+# A spelling the line cannot give exactly (a multi-line call, a
+# parenthesized callee) names the form instead of printing it.
+fail 'a multi-line optional call of a mountable component names the mount form', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+      div
+        Card?
+          x: 1
+''', "components.rip>:8:7: emitter: 'Card' is a component, and an optional call runs its class without `new` — drop the `?` to mount it"
+
+fail 'a parenthesized component callee names the construction form', '''
+  P = component
+    render
+      span "x"
+  App = component
+    render
+      = (P)(1).x
+''', "components.rip>:6:8: emitter: 'P' is a component, and calling it runs its class without `new` — write `P.new(…)` to construct one"
+
+fail 'a multi-line component call names the construction form', '''
+  P = component
+    render
+      span "x"
+  App = component
+    render
+      = P(
+        1
+      ).x
+''', "components.rip>:6:7: emitter: 'P' is a component, and calling it runs its class without `new` — write `P.new(…)` to construct one"
+
+# Inside a render value, a call of a component calls the class without
+# `new`: it rejects with the construction spelling.
+fail 'a component called inside a text value names the construction spelling', '''
+  P = component
+    render
+      span "x"
+  App = component
+    render
+      div
+        span P(1).x
+''', "components.rip>:7:12: emitter: 'P' is a component, and calling it runs its class without `new` — write `P.new(1)` to construct one"
+
+fail 'a mountable component called inside a value line names the construction spelling', '''
+  Card = component
+    render
+      span "x"
+  App = component
+    render
+      = Card?.(x: 1).y
+''', "components.rip>:6:7: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(x: 1)` to construct one"
+
+fail 'a reactive component called inside a value line names the construction spelling', '''
+  P := component
+    render
+      span "x"
+  App = component
+    render
+      = P(1).x
+''', "components.rip>:6:7: emitter: 'P' is a component, and calling it runs its class without `new`"
+
+# Every expression a render evaluates reads the same fact: a call of a
+# component there runs the class without `new` at mount.
+fail 'a component called in an attribute value names the construction spelling', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+        div title: Card(1).x
+''', "components.rip>:7:18: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(1)` to construct one"
+
+fail 'a component called in a child component prop names the construction spelling', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+        Card x: Card(2).x
+''', "components.rip>:7:15: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(2)` to construct one"
+
+fail 'a component called in a condition names the construction spelling', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+        if Card(3).x
+          span "a"
+''', "components.rip>:7:10: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(3)` to construct one"
+
+fail 'a component called in a loop source names the construction spelling', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+        for i in Card(4).list
+          span i
+''', "components.rip>:7:16: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(4)` to construct one"
+
+fail 'a component called in a render local names the construction spelling', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+        v = Card(5)
+        span v.x
+''', "components.rip>:7:11: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(5)` to construct one"
+
+fail 'a component called in a class value names the construction spelling', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+        div class: Card(6).x
+''', "components.rip>:7:18: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(6)` to construct one"
+
+fail 'a component called in a comprehension names the construction spelling', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+        = (Card(i) for i in [7])
+''', "components.rip>:7:10: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(i)` to construct one"
+
+fail 'a component called in a try value names the construction spelling', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+        = try Card(8) catch then 0
+''', "components.rip>:7:13: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(8)` to construct one"
+
+# A component word ending a render line is a call the lexer wrote, so
+# the advice names the class and the instance, never a bare `.new` read.
+fail 'a component word ending a prop line names the class and instance spellings', '''
+  Card = component
+    render
+      span "x"
+  Wrap = component
+    @of := null
+    render
+      span "w"
+  App = component
+    render
+      Wrap of: Card
+''', "components.rip>:10:14: emitter: 'Card' is a component, and a component word ending a render line reads as a call of its class without `new` — write `(Card)` for the class, or `Card.new()` for an instance"
+
+test 'a component passed as a prop by its parenthesized name or constructed renders', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    Card = component
+      render
+        b "card"
+    Wrap = component
+      @of := null
+      render
+        i (if @of is Card then "class" else if @of instanceof Card then "instance" else "none")
+    App = component
+      render
+        div
+          Wrap of: (Card)
+          Wrap of: Card.new()
+    root = { appendChild: (c) -> root.el = c }
+    App.new().mount(root)
+    root.el.kids.map (k) -> k.kids[0].data
+  finally
+    globalThis.document = prior
+''', ['class', 'instance']
+
+test 'a component constructed in a value, or called through a shadowing parameter, renders the value', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    P = component
+      @x := 0
+      render
+        b "P"
+    App = component
+      render
+        div
+          = P.new(x: 7).x
+          = [1].map((P) -> P + 1)[0]
+    root = { appendChild: (c) -> root.el = c }
+    App.new().mount(root)
+    root.el.kids.map (k) -> k.data
+  finally
+    globalThis.document = prior
+''', ['7', '2']
+
+test 'a render local shadowing a component is called as a value', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    P = component
+      render
+        b "P"
+    App = component
+      render
+        div
+          P = (n) -> n * 3
+          = P(2)
+    root = { appendChild: (c) -> root.el = c }
+    App.new().mount(root)
+    root.el.kids.map (k) -> k.data
+  finally
+    globalThis.document = prior
+''', ['6']
+
+test 'a mountable reactive component member mounts, and an unbound tag word with an id is its tag', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    App = component
+      Card := component
+        @x := 0
+        render
+          b "card"
+      render
+        div
+          Card x: 1
+          p#main "t"
+    root = { appendChild: (c) -> root.el = c }
+    App.new().mount(root)
+    root.el.kids.map (k) -> "#{k.tag}#{if k.id then '#' + k.id else ''}"
+  finally
+    globalThis.document = prior
+''', ['b', 'p#main']
+
 # A binding also written with a non-component keeps reading its value.
 test 'a component binding rewritten with a value renders the value', '''
   prior = globalThis.document
@@ -8268,6 +8586,43 @@ fail 'a module binding spelled like a tag takes no arrow on its line', '''
     render
       p menu -> "x"
   ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
+
+# A tag word with an id selector builds its element only while the
+# program binds nothing to it: a member, a module binding, a render local
+# or a loop variable rejects, naming the value form.
+fail 'a component member spelled like a tag takes no id selector', '''
+  A = component
+    p := 1
+    render
+      div
+        p#main "x"
+  ''', ":5:7: emitter: 'p' names a binding here, so `p#main` could build a <p> or read the binding — write `= p` on its own line for the value, or rename the binding to build the element"
+
+fail 'a module binding spelled like a tag takes no id selector', '''
+  p = 1
+  A = component
+    render
+      p#main
+  ''', ":4:5: emitter: 'p' names a binding here, so `p#main` could build a <p> or read the binding — write `= p` on its own line for the value, or rename the binding to build the element"
+
+fail 'a loop variable spelled like a tag takes no id selector', '''
+  A = component
+    items := [1]
+    render
+      div
+        for p in items
+          p#main "x"
+  ''', ":6:9: emitter: 'p' names a binding here, so `p#main` could build a <p> or read the binding — write `= p` on its own line for the value, or rename the binding to build the element"
+
+fail 'a render local of an enclosing scope spelled like a tag takes no id selector', '''
+  A = component
+    items := [1]
+    render
+      p = 1
+      span p
+      for i in items
+        p#main "x"
+  ''', ":7:7: emitter: 'p' names a binding here, so `p#main` could build a <p> or read the binding — rename the binding to build the element"
 
 # A name the module does not bind leaves the word a tag.
 code 'an aliased import leaves the source name a tag', '''
