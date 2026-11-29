@@ -296,6 +296,9 @@ export class TsFace extends JsFace {
     this.domSurfaces = new Map();
     this._restTags = new Set();
     this.needs = new Set();
+    // The face-only helpers' names, minted against every source binding
+    // (tsMintHelpers): a program may bind `__ripText` or `__ripNarrow`.
+    this.helpers = null;
     // Bodiless overload signatures (def-sig) keyed by the implementing
     // def node: the def's emission prints each signature immediately
     // above itself — TypeScript requires overload signatures adjacent
@@ -2008,6 +2011,23 @@ export class TsFace extends JsFace {
     site([satStart, satStart + 'satisfies'.length]);
   }
 
+  tsTextValue(cx, fn) {
+    this.needs.add('text');
+    this.tsEmit(cx, `${this.helpers.get('__ripText')}(`);
+    fn();
+    this.tsEmit(cx, ')');
+  }
+
+  tsMintHelpers(cx, used) {
+    this.helpers = new Map(['__ripText', '__ripNarrow'].map((name) => [name, mintName(name, used)]));
+  }
+
+  tsWordRead(cx, leaf, fn) {
+    const id = cx.stores.idOf(leaf);
+    if (id === null) return fn();
+    cx.b.mark(id, '$self', fn);
+  }
+
   // The value checks against the surface's widened `propertyType |
   // string` road (Rip DOM attributes are coercive by design — numbers and
   // booleans stringify, so the road admits `| string` while a number into
@@ -3210,7 +3230,7 @@ export class TsFace extends JsFace {
       cx.b.tsOnly(() => cx.b.echo(() => {
         chains.forEach((c, i) => {
           if (i > 0) cx.b.emit(' ');
-          cx.b.emit(form === 'statement' ? '__ripNarrow(' : '(__ripNarrow(');
+          cx.b.emit(`${form === 'statement' ? '' : '('}${this.helpers.get('__ripNarrow')}(`);
           renderExpr(cx, c.node);
           cx.b.emit(form === 'statement' ? ');' : '),');
         });
@@ -3992,8 +4012,16 @@ function emitHelperDecls(cx) {
   // with narrows the claim's reads by control flow exactly as the tested
   // `if` would: a chain to its truthy part, a discriminant equality to
   // its arm.
+  // The one text rule: a text child's value is a string, number, bigint or
+  // boolean, each of which renders as its own spelling at every text site,
+  // or null or undefined, which a guard the face cannot see into (a branch
+  // closure narrows only some conditions) may have excluded. A symbol, an
+  // object or a function renders as no intended text.
+  if (face.needs.has('text')) {
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helpers.get('__ripText')}(value: string | number | bigint | boolean | null | undefined): string;\n`));
+  }
   if (face.needs.has('narrow')) {
-    builder.tsOnly(() => builder.emit('\ndeclare function __ripNarrow(c: unknown): asserts c;\n'));
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helpers.get('__ripNarrow')}(c: unknown): asserts c;\n`));
   }
   // The narrowed-container helper: a cell with the null dropped from its
   // value — what a child's required prop admits under a branch that

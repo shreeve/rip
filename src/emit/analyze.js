@@ -3848,7 +3848,9 @@ class Analysis {
     for (const { name } of ambient) this.flag(name, W_ATOM);
     const words = this.words;
 
-    // The delivery decision.
+    // The delivery decision. A component's text conversion spells String
+    // through the intrinsic when the program binds its own `String`.
+    if (this.trig.component && aliasUsed.has('String')) this.trig.intrinsic = true;
     const deliveryBound = new Set(bound);
     for (const { name } of ambient) deliveryBound.add(name);
     const runtimes = new Set();

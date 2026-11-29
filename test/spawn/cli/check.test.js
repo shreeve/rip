@@ -739,6 +739,106 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
+  // One rule types a text child at every site that renders one: a string,
+  // number, bigint or boolean checks clean, and an object reports on the
+  // word or expression itself, whatever the site lowers it to. The sites,
+  // in order: a block's own line, an element's inline child, a member
+  // chain, `= @member`, `= state`, a render local, a bare member, a bare
+  // state, a loop variable inline and on its own line, a reactive loop's
+  // variable, a child component's inline child, and its own-line value,
+  // state and chain children.
+  test('a text child checks against one rule at every site: an object reports on the value', async () => {
+    const module = (type, value) => [
+      `v: ${type} = ${value}`,
+      `w: { a: ${type} } = { a: v }`,
+      'Kid = component',
+      '  render',
+      '    div',
+      '      slot',
+      'export A = component',
+      `  @m: ${type} = v`,
+      `  c: ${type} := v`,
+      `  list: ${type}[] := [v]`,
+      '  render',
+      '    div',
+      '      v',
+      '      p v',
+      '      p w.a',
+      '      = @m',
+      '      = c',
+      '      loc = v',
+      '      loc',
+      '      m',
+      '      c',
+      '      for item in [v]',
+      '        li item',
+      '        item',
+      '      for it in list',
+      '        li it',
+      '      Kid v',
+      '      Kid',
+      '        v',
+      '        c',
+      '        w.a',
+      '',
+    ].join('\n');
+    const dir = workspace({
+      'num.rip': module('number', '5'),
+      'str.rip': module('string', '"s"'),
+      'big.rip': module('bigint', '5n'),
+      'bool.rip': module('boolean', 'true'),
+      'obj.rip': module('{ x: number }', '{ x: 1 }'),
+    }, { strict: true });
+    try {
+      const { stdout, status } = await check(dir);
+      expect(status).toBe(1);
+      const errors = stdout.split('\n').filter((l) => /^\w+\.rip:\d+:\d+ - error/.test(l)).map((l) => l.replace(/ - error (TS\d+):.*/, ' $1'));
+      expect(errors).toEqual(['13:7', '14:9', '15:9', '16:9', '17:9', '19:7', '20:7', '21:7', '23:12', '24:9', '26:12', '27:11', '29:9', '30:9', '31:9']
+        .map((at) => `obj.rip:${at} TS2345`));
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
+  // The face's own helpers take names minted against the program's
+  // bindings: a module that binds `__ripText` or `__ripNarrow` gets no
+  // duplicate identifier, and a function-level `__ripText` cannot stand
+  // in for the face's check, so the object below it still reports.
+  test('a program binding the face helpers\' names keeps the text rule and narrowing', async () => {
+    const dir = workspace({
+      'mod.rip': [
+        '__ripText = (x: unknown): string -> "h"',
+        '__ripNarrow = 1',
+        'o = { x: 1 }',
+        'export A = component',
+        '  nc: string | null := null',
+        '  render',
+        '    div',
+        '      p o',
+        '      if nc',
+        '        = nc.length',
+        'console.log __ripText, __ripNarrow',
+        '',
+      ].join('\n'),
+      'fn.rip': [
+        'o = { x: 1 }',
+        'make = ->',
+        '  __ripText = (x: unknown): string -> "h"',
+        '  console.log __ripText',
+        '  component',
+        '    render',
+        '      div',
+        '        p o',
+        'export B = make()',
+        '',
+      ].join('\n'),
+    }, { strict: true });
+    try {
+      const { stdout, status } = await check(dir);
+      expect(status).toBe(1);
+      const errors = stdout.split('\n').filter((l) => /^\w+\.rip:\d+:\d+ - error/.test(l)).map((l) => l.replace(/ - error (TS\d+):.*/, ' $1'));
+      expect(errors).toEqual(['fn.rip:8:11 TS2345', 'mod.rip:8:9 TS2345']);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   // An indexed loop over a record ran zero times and checked clean: the
   // lowering reads `.length`, which the index signature types as a
   // number. The face's `__ripIndexed(…)` wrap refuses it, and the report
