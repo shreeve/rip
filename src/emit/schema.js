@@ -11,7 +11,6 @@
 
 import { paramsOf, relationOf, schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName, IDENT_START, IDENT_PART } from '../ident.js';
-import { islandSpan } from './names.js';
 import { isNode, isNone, mkNode } from '../sexpr.js';
 import { isComprehensionNode, isLoopNode } from './tree.js';
 import { containsAwait, containsYield, emitWordAt, expr, mark, positionedError, statement, subContext } from './core.js';
@@ -187,7 +186,7 @@ export function schemaExpr(cx, node) {
       'supply your own factory (the suppression hatch)',
     );
   }
-  const schemaName = cx.schemaBinding ?? null;
+  const schemaName = cx.schemaBinding;
   const fns = new Map();
   for (const { entry: e, index: i, tokens, stmts, value } of schemaBodies(cx, descriptor, body[3])) {
     if (value) {
@@ -202,7 +201,7 @@ export function schemaExpr(cx, node) {
     // the face as the minted parameter carrying the declared `any`
     // boundary. That IS its answer: `(parameter) it: any`, the boundary
     // stated at the word.
-    const fn = schemaFnCode(cx, params, stmts, islandSpan(tokens));
+    const fn = schemaFnCode(cx, params, stmts);
     // A plain @ensure reads its check's result as truthy-or-not, so a
     // check that awaits — compiled async, answering with a Promise —
     // would always pass. Only @ensure! awaits.
@@ -307,8 +306,8 @@ function schemaBodyParams(cx, entry) {
 // follows. The code itself is the runtime spelling and holds neither.
 // `bound` is every name the callable binds, parameters and locals at
 // any depth: the parent re-emits this text word by word under its own
-// scopes, which know none of them. `span` is the site's source span.
-function schemaFnCode(cx, params, stmts, span = null) {
+// scopes, which know none of them.
+function schemaFnCode(cx, params, stmts) {
   const names = params.map((p) => p.name);
   if (stmts.length === 0) {
     const bound = new Set(names);

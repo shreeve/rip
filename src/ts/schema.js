@@ -148,12 +148,12 @@ export const INTRINSIC_FIELD_TYPES = {
 // still collide the moment a :model joins the file, and reserving the
 // full vocabulary for schema names keeps that cliff out of the
 // language.
-export const VALIDATION_INTRINSIC_NAMES = new Set([
+const VALIDATION_INTRINSIC_NAMES = new Set([
   'SchemaIssue', 'SchemaSafeResult', 'ArraySchema', 'Schema',
 ]);
-export const MIXIN_INTRINSIC_NAMES = new Set(['MixinSchema']);
-export const MODEL_INTRINSIC_NAMES = new Set(['SchemaOrder', 'SchemaQuery', 'ModelSchema']);
-export const SCHEMA_INTRINSIC_NAMES = new Set([
+const MIXIN_INTRINSIC_NAMES = new Set(['MixinSchema']);
+const MODEL_INTRINSIC_NAMES = new Set(['SchemaOrder', 'SchemaQuery', 'ModelSchema']);
+const SCHEMA_INTRINSIC_NAMES = new Set([
   ...VALIDATION_INTRINSIC_NAMES, ...MIXIN_INTRINSIC_NAMES, ...MODEL_INTRINSIC_NAMES,
 ]);
 
@@ -337,7 +337,7 @@ const isDefNode = (x) => isNode(x) && x[0] === 'def' && x.length === 5;
 // holding one of them), `parent` the enclosing scope or null directly
 // under the module. Every function scope is listed, declaring or not,
 // outermost first.
-export function collectScopedSchemaDecls(programSexpr, hooks) {
+function collectScopedSchemaDecls(programSexpr, hooks) {
   const module = [];
   const scopes = [];
   const open = (owner, body, parent) => {
@@ -408,7 +408,7 @@ export function collectScopedSchemaDecls(programSexpr, hooks) {
 // alias cannot describe both. Counted over every `=` statement rather
 // than only the foldable ones, so a name folded once and reassigned
 // something unprojectable is caught too.
-export function collectAssignedNames(programSexpr) {
+function collectAssignedNames(programSexpr) {
   const counts = new Map();
   for (const stmt of programStmts(programSexpr)) {
     const assign = unexported(stmt);
@@ -423,7 +423,7 @@ export function collectAssignedNames(programSexpr) {
 // everything that occupies a TS type name in the emitted artifacts:
 // type/interface declarations and class declarations. The collision
 // check runs the scope's schema alias names against this set.
-export function userTypeNamesOf(stmts) {
+function userTypeNamesOf(stmts) {
   const names = new Map(); // name → {what, node} (message + face position)
   for (const stmt of stmts.map(unexported)) {
     if (!isNode(stmt)) continue;
@@ -440,7 +440,7 @@ export function userTypeNamesOf(stmts) {
 
 // Map of name → { what, node } over the module's top-level statements; `what`
 // reads into the collision message and `node` positions it.
-export function collectUserTypeNames(programSexpr) {
+function collectUserTypeNames(programSexpr) {
   return userTypeNamesOf(programStmts(programSexpr));
 }
 
@@ -489,7 +489,7 @@ export function isModuleShaped(programSexpr, isModuleImport) {
 // default-satisfies relation keeps the unwidened type, so a `[null]`
 // default on a required field publishes at the literal instead of
 // landing as a runtime error on every default-taking parse.
-export const fieldType = (entry, known) => {
+const fieldType = (entry, known) => {
   const nullable = entry.constraints?.default === null && !entry.modifiers?.includes('!') ? ' | null' : '';
   if (entry.typeName === 'literal-union' && entry.literals?.length) {
     return entry.literals.map((l) => JSON.stringify(l)).join(' | ') + nullable;
@@ -628,7 +628,7 @@ const braced = (props) => (props.length ? `{ ${props.join('; ')} }` : '{}');
 //                the projection algebra present)
 //   thisTypes  — entry index → the callable's `this` type ()
 //   typeNames  — every type name these lines bind (collision fodder)
-export function schemaTypeStory(decl, byName, known, source = null) {
+function schemaTypeStory(decl, byName, known, source = null) {
   const { name, descriptor } = decl;
   const kind = descriptor.kind;
 

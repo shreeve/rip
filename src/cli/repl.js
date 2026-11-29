@@ -192,7 +192,7 @@ export class Osc11Matcher {
 // terminator, and a second timeout releases every buffered byte back
 // onto stdin verbatim — detection may then miss, but a keystroke is
 // never eaten.
-export async function detectBackgroundTheme({ timeoutMs = 80 } = {}) {
+async function detectBackgroundTheme({ timeoutMs = 80 } = {}) {
   const fromColorFgBg = () => {
     const parts = (process.env.COLORFGBG ?? '').split(';');
     const bg = Number(parts[parts.length - 1]);
@@ -273,7 +273,7 @@ const STRING_KINDS = new Set(['STRING', 'STRING_START', 'STRING_END']);
 const REGEX_KINDS = new Set(['REGEX', 'HEREGEX_START', 'HEREGEX_END']);
 
 // One token's theme class (null paints plain).
-export function classifyToken(t) {
+function classifyToken(t) {
   if (STRING_KINDS.has(t.kind)) return 'string';
   if (REGEX_KINDS.has(t.kind)) return 'regexp';
   if (t.kind === 'NUMBER') return 'number';
@@ -583,7 +583,7 @@ export class Session {
 
 // util.inspect rendering of a result: colors only when `colorOn`, depth 4,
 // arrays capped at 100 items. `theme` is not read here.
-export function formatValue(value, theme, colorOn) {
+export function formatValue(value, colorOn) {
   return inspect(value, { colors: colorOn, depth: 4, maxArrayLength: 100 });
 }
 
@@ -615,7 +615,7 @@ export function describeError(err) {
 
 // Cap on recalled and persisted entries; encodeEntry/decodeEntry are exact
 // inverses (⏎ → ⏎e, newline → ⏎n).
-export const HISTORY_LIMIT = 1000;
+const HISTORY_LIMIT = 1000;
 export const encodeEntry = (s) => s.replaceAll('⏎', '⏎e').replaceAll('\n', '⏎n');
 export const decodeEntry = (s) => s.replace(/⏎([ne])/g, (_, c) => (c === 'n' ? '\n' : '⏎'));
 
@@ -1032,7 +1032,7 @@ export class Repl {
       // already printed its own answer: `show User;`.
       const silent = /;\s*$/.test(source);
       if (captured && value !== undefined && !silent) {
-        this.output.write(`${this.theme.paint('arrow', '→')} ${formatValue(value, this.theme, this.colorsActive)}\n`);
+        this.output.write(`${this.theme.paint('arrow', '→')} ${formatValue(value, this.colorsActive)}\n`);
       }
     } catch (err) {
       this.printError(err);

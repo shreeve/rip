@@ -7,7 +7,6 @@ import { join } from 'path';
 import parser from '../../src/parser.js';
 import { makeParserLexer } from '../../src/lexer.js';
 import { emit } from '../../src/emit/emitter.js';
-import { Builder } from '../../src/emit/builder.js';
 import { MappingBuilder } from '../../src/emit/mapping.js';
 import { parseSource } from '../../src/compiler.js';
 import { Stores, Mappings } from '../../src/stores.js';
@@ -1471,7 +1470,7 @@ describe('the await keyword maps to the operator that produced it', () => {
   });
 });
 
-describe('the builders: Builder and MappingBuilder', () => {
+describe('MappingBuilder', () => {
   // A parse's stores and the id of its first leaf spelled `text`.
   const leafOf = (src, text, face = 'ts') => {
     const parsed = parseSource(src, { face });
@@ -1485,13 +1484,6 @@ describe('the builders: Builder and MappingBuilder', () => {
     find(parsed.result.sexpr);
     return { stores, program: stores.idOf(parsed.result.sexpr), id: stores.idOf(leaf), source: parsed.source };
   };
-
-  test('the plain builder records nothing, and its frame still names its node', () => {
-    const b = new Builder();
-    let inner = null;
-    b.mark(7, '$self', () => { b.emit('a'); inner = b.frameNode; });
-    expect([b.code, inner, b.frameNode]).toEqual(['a', 7, null]);
-  });
 
   test("a leaf records its own node's span under the innermost frame's node", () => {
     const { stores, program, id, source } = leafOf('y = 1\nlog x', 'x');
@@ -1518,7 +1510,8 @@ describe('the builders: Builder and MappingBuilder', () => {
 
   test('a mark with a caller span takes only a caller-span role, recording or not', () => {
     const { stores, program, source } = leafOf('log x', 'x');
-    for (const b of [new MappingBuilder(stores, source), new Builder()]) {
+    for (const record of [true, false]) {
+      const b = new MappingBuilder(stores, source, { record });
       expect(() => b.markSpan(program, 'value', 0, 1, () => {})).toThrow("builder: markSpan role 'value' is not in the TS-face trivia allowlist");
     }
   });

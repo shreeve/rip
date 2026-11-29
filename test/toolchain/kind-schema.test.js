@@ -12,8 +12,8 @@ import { join } from 'node:path';
 import parser, { kinds } from '../../src/parser.js';
 import { makeParserLexer } from '../../src/lexer.js';
 import { parseSource } from '../../src/compiler.js';
-import { validateSexpr } from '../../src/sexpr.js';
 import { packageInputs, rowInputs } from '../support/consumer-hashes.js';
+import { validateSexpr } from '../support/validate-sexpr.js';
 
 const withKinds = (kinds) => ({ ...grammar, kinds });
 const withKind = (kind, entry) => withKinds({ ...grammar.kinds, [kind]: entry });

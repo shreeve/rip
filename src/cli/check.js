@@ -29,7 +29,7 @@ import { identifierRunAt } from '../ident.js';
 import { startTsgo } from '../../packages/vscode/src/tsgo.js';
 import { buildProbe, parseProbeHover, buildVerify, refusedByVerify } from '../../packages/vscode/src/pins.js';
 import { mapTsDiagnostic, applyRipDirectives, isNoCheckPath, compileErrorInfo } from '../../packages/vscode/src/diagnostics.js';
-import { SUPPRESSED_TS_CODES, IMPLICIT_ANY_CODES, MISSING_TYPES_CODES, lineStartsOf, offsetToPosition, positionToOffset, generatedSpanToSource } from '../../packages/vscode/src/translate.js';
+import { IMPLICIT_ANY_CODES, MISSING_TYPES_CODES, lineStartsOf, offsetToPosition, positionToOffset, generatedSpanToSource } from '../../packages/vscode/src/translate.js';
 import { scopeGateOf, typedExportsOf, typedImportsOf, importBindingsOf, namespaceImportsOf } from '../../packages/vscode/src/scopes.js';
 import { generatedMirror, projectWrapper, nearestTsconfig, HOST_FLOOR_NAME, mirrorRelForFsPath, missingModuleRead, linkNestedNodeModules, linkExternalDeclarations, declarationImportsOf, declaredButUninstalled, configEarnsBoundary, appStashSpecFor, appRoutesFor, closureImportsOf, checkoutNodeModules, ripSpecifierTarget, anchorStdlib } from '../../packages/vscode/src/mirror.js';
 import { publicEntriesOf, compileFailureOf } from './public.js';
@@ -1084,7 +1084,7 @@ if (compiled.size > 0) {
       // deterministically. Probing files concurrently would race an
       // importer's queued hovers against its dependency's didOpen, and
       // which pinnables land would then depend on timing, not source.
-      const repin = (fsPath, entry, pins) => {
+      const repin = (entry, pins) => {
         const r = emitSource(entry.parsed, { ...entry.faceOptions, pins });
         entry.parsed = null;
         entry.good.code = r.code;
@@ -1102,7 +1102,7 @@ if (compiled.size > 0) {
         tsgo.notify('textDocument/didOpen', { textDocument: { uri: entry.mirrorUri, languageId: 'typescript', version: 1, text: r.code } });
         entry.opened = true;
       };
-      const probeOne = async ([fsPath, entry]) => {
+      const probeOne = async ([, entry]) => {
         const probePath = entry.mirrorPath.replace(/\.ts$/, '.__rip_probe__.ts');
         const probeUri = pathToFileURL(probePath).href;
         const { text, positions } = buildProbe(entry.good.code, entry.pinnables);
@@ -1132,7 +1132,7 @@ if (compiled.size > 0) {
         } finally {
           try { fs.unlinkSync(probePath); } catch { /* already gone */ }
         }
-        if (pins.size) repin(fsPath, entry, pins);
+        if (pins.size) repin(entry, pins);
       };
       for (const item of compiled) if (item[1].pinnables.length) await probeOne(item);
 

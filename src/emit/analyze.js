@@ -815,7 +815,7 @@ class Analysis {
       case 'cast': case 'satisfies': if (this.kindOf(x) === h || this.idOf(x) === null) return this.visitPostfixType(x, m, cs, rs); break;
       case 'call': return this.visitCall(x, m, cs, rs);
       case 'children': return this.visitChildren(x, m, RN_EXPR);
-      case 'schema': if (this.kindOf(x) === 'schema') return this.visitSchema(x, m); break;
+      case 'schema': if (this.kindOf(x) === 'schema') return this.visitSchema(x); break;
       case 'do-iife': return this.visitDoIife(x, m, cs, rs);
       case 'render': if (this.kindOf(x) === 'render') return this.visitRender(x, m, cs, rs); break;
       case '.': case '?.': if (x.length === 4) return this.visitAccess(x, m, cs, rs); break;
@@ -2336,7 +2336,7 @@ class Analysis {
   }
 
   // ── schemas ────────────────────────────────────────────────────────
-  visitSchema(x, m) {
+  visitSchema(x) {
     this.trig.schema = true;
     const body = x[2];
     const descriptor = body[2];

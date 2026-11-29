@@ -83,7 +83,7 @@ export const CLASS_VALUE_DECL =
 // alias so a hover on the name explains it. `Node` is spelled through
 // globalThis: the alias lives in the author's module, which may declare a
 // `Node` of its own.
-export const CHILDREN_DECL =
+const CHILDREN_DECL =
   '/** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */\n' +
   'type __RipChildren = globalThis.Node | string | number | boolean | null;';
 

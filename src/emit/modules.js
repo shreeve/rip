@@ -355,7 +355,7 @@ function exportDeclaration(cx, node, ind) {
   } else if (isReadonlyDecl(cx, spec)) {
     // `export x =! 5` → `export const x = 5;`.
     cx.b.emit('export ');
-    readonlyDecl(cx, spec, ind);
+    readonlyDecl(cx, spec);
   } else if (isEffectDecl(cx, spec)) {
     // Only the BOUND form exports (`export const h = __effect(…)`); a
     // bare effect binds nothing to export.

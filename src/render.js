@@ -751,7 +751,6 @@ export function rewriteRender(tokens, mintId, fail) {
     if (t.kind === 'INDENT') {
       currentIndent++;
       if (inRender) {
-        const opener = tokens[i - 1]?.kind;
         if (valueLine !== null) {
           codeLevels.push(currentIndent);
         } else if (isArrow(tokens[i - 1]) && out[out.length - 1] === tokens[i - 1]) {
