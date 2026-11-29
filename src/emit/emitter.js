@@ -193,7 +193,9 @@ function emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, glo
     stores,
 
     // Mapping rows and generated-span records (source maps, the editor's
-    // position joins). tsRegions and echoSpans are the TS face's.
+    // position joins). tsRegions: the [start, end) generated spans of every
+    // TS-only byte, whose deletion reproduces the JS emission exactly (the
+    // byte-equality invariant); TS face only.
     mappings: builder.rows,
     tsRegions: builder.tsRegions,
     // echoSpans: generated spans of TS-only re-carries of bodies the real
@@ -226,49 +228,118 @@ function emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, glo
     replImportResolver: cx.replImportResolver,
 
     // Module shape: what an importer's tags and the editor resolve through.
+    // namespaceExports: names this module publishes as namespaces
+    // (`export * as X`). componentNames: its module-scope component
+    // bindings. partNames: exported object literals whose every value is
+    // one of those components (`export Controls = { Panel, Row }`), so a
+    // tag qualifies through one as it does through a namespace.
     namespaceExports: cx.namespaceExports,
     componentNames: cx.componentNames,
-    // partNames: exported object literals whose every value is a component
-    // of this module (`export Controls = { Panel, Row }`).
     partNames,
+    // componentUses: SOURCE span and spelling of every component tag's
+    // constructor reference, where a construction of a non-component
+    // reports. componentProps: per module-scope component, the props a
+    // construction must pass (what a missing-prop diagnostic names).
     componentUses: cx.face.componentUses,
     componentProps: cx.face.componentProps,
+    // importedRefs: generated spans of every reference to an IMPORTED
+    // binding, each with its exported name and module — one file's compile
+    // cannot know an import's kind, so the editor resolves the specifier
+    // and asks the declaring module. TS face only.
     importedRefs: cx.face.importedRefs,
+    // runtimeRefs: `[start, end, name, runtime, typed]` for each free
+    // reference to a name runtime delivery injected; `typed` says the face
+    // types it. Checkers report what a module uses untyped. TS face only.
     runtimeRefs: cx.face.runtimeRefs,
 
-    // The editor's source-span records: the words the compiler consumed,
-    // the member and render records, and the diagnostics road's anchors.
-    // The face fills them; the JS face leaves them empty.
-    // vocabulary: spans the compiler consumed as its own syntax, each
-    // tagged with why. silences: real reads the editor stays quiet about
-    // because they are a channel's target (a ref cell's name, a bind's
-    // right-hand name) the lowering writes through.
+    // The editor's span records. The face fills them (TS face only); the
+    // JS face leaves them empty.
+    // vocabulary: source spans the compiler consumed as its OWN syntax,
+    // each tagged with why; they reach no face entity. silences: real
+    // reads that DO reach a face entity and stay in the mapping
+    // population, yet the editor stays quiet on — a ref cell's name, a
+    // bind's right-hand name — because at that position they are a
+    // channel's target, which the container the lowering wrote through
+    // does not honestly describe.
     vocabulary: cx.vocabulary,
     silences: cx.silences,
+    // memberDecls: component member DECLARATION name spans, each flagged
+    // `projected` where the face types the member through the lowering's
+    // behavior object. A declaration is the author's vocabulary; a
+    // consumer holding an instance reads the container the face declares;
+    // both resolve to one face symbol, so the editor cannot tell them
+    // apart without this.
     memberDecls: cx.face.memberDecls,
+    // narrowedDecls: spans of a bare member read or passed under the
+    // branch that tested it; the editor drops the nullish arms there.
     narrowedDecls: cx.face.narrowedDecls,
+    // memberInits: per member initializer, the name's source span and the
+    // lowered write's left-hand side — a complaint standing on exactly
+    // that side lands on the name.
     memberInits: cx.face.memberInits,
+    // attrNames: generated spans of RENDER ATTRIBUTE names (a component
+    // call's prop keys). The editor suppresses semantic tokens on exactly
+    // these, so a plain prop and a two-way-bound prop (minted key) read
+    // alike, in the TextMate attribute scope.
     attrNames: cx.face.attrNames,
+    // intrinsics: SOURCE spans of intrinsic-element positions the editor
+    // answers from this record: the element TAG word (a string literal in
+    // the face, no symbol) and the `ref` channel word, each carrying the
+    // tag, its namespace, and for `ref` the cell's name.
     intrinsics: cx.face.intrinsics,
+    // kinds: a declaration's name span and the word rip spells that
+    // construct with; the lowering's `const`/`let` describes the cell, not
+    // the construct the author declared.
     kinds: cx.face.kinds,
+    // renderPairs: per render pair, the key's and pair's SOURCE spans and
+    // the diagnostics road's relation sites in generated coordinates.
     renderPairs: cx.face.renderPairs,
+    // indexedLoops: per `__ripIndexed(…)` wrap of an indexed loop's
+    // iterable, so a refused iterable reports once, on the loop's head.
     indexedLoops: cx.face.indexedLoops,
-    // loopVars: a render loop's item/index binding names, repainted as the
-    // construct the author wrote. readLoopVarDecls: every copy of a read
-    // loop variable's declaring parameters, where no unused hint belongs.
+    // loopVars: generated spans of a RENDER loop's item/index binding
+    // names. The face makes them block-function parameters, so tsgo
+    // classifies them `parameter`; the editor repaints the construct the
+    // author declared. readLoopVarDecls: every copy of a declaring
+    // parameter, for a variable some read resolves to — the editor drops
+    // the unused hint there, since a copy the lowering only threads
+    // through is no evidence the author's variable is unused.
     loopVars: cx.loopVars,
     readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span),
+    // routeWraps: key/value spans of route-checked surfaces. The
+    // diagnostics road re-anchors a whole-value mismatch on an attribute
+    // wrap's key; a router argument records a null key and keeps tsgo's
+    // anchor, the literal.
     routeWraps: cx.face.routeWraps,
+    // sourceKeys: spans of `__ripSourceKey`-wrapped literals;
+    // stashMembers: spans of ambient `@stash.<name>` member names. The
+    // diagnostics road words a miss covering one from the record, never
+    // from the checker's sentence.
     sourceKeys: cx.face.sourceKeys,
     stashMembers: cx.face.stashMembers,
+    // stashKeys: a STASH MODULE's own top-level keys (`{ keys, complete }`)
+    // read off its binding's object literal; null for every other module.
+    // A dependent's diagnostics road names them in a miss.
     stashKeys: cx.face.stashKeys,
 
     // Editor classification corrections and type pins.
-    // globalDecls: declarations the face adds after the program. pinnables: the bindings a pin may type.
+    // globalDecls: the globals the face declares after the program.
+    // pinnables: the pin candidates for the editor's probe pass.
     globalDecls,
     pinnables,
+    // pinSpans: generated spans of a PIN's type text. A pin is a type the
+    // compiler inferred and wrote into the face, so nothing there is the
+    // author's claim — the one fact a reader asking whether a position is
+    // ANNOTATED needs.
     pinSpans: cx.face.pinSpans,
+    // mutables: generated spans of `:=` state names — writable in rip,
+    // `const` in the face; the editor clears TypeScript's `readonly`
+    // modifier on these.
     mutables: cx.face.mutables,
+    // classDecls: generated spans of a HOISTED class-expression binding's
+    // declaration name. TypeScript classifies a binding from its
+    // declaration's initializer and a forward reference splits the two;
+    // the editor repaints the construct the author declared.
     classDecls: cx.face.classDecls,
   };
 }
