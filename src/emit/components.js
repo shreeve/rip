@@ -190,14 +190,9 @@ function boundComponentRoot(cx, path) {
 
 const leafOf = (path) => path.slice(path.lastIndexOf('.') + 1);
 
-// Why a bound path is no component, when the spelling is the reason: a
-// template reads an ALLCAPS or one-letter word as a constant or an
-// attribute, so only a name with a lowercase letter can be a component.
-function nameSpellingNote(path) {
-  const leaf = path === null ? '' : leafOf(path);
-  return /^[A-Z][A-Za-z0-9]*$/.test(leaf)
-    ? ` (a component's name needs a lowercase letter, such as \`${leaf.length === 1 ? leaf + 'a' : leaf[0] + leaf.slice(1).toLowerCase()}\`)` : '';
-}
+// A template reads an ALLCAPS or one-letter word as a constant or an
+// attribute, so a component's name needs a lowercase letter.
+const nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? '')) ? ' (needs a lowercase letter)' : '';
 
 // `component extends <host>` — the rest-forwarding surface. The host
 // is an HTML tag, or a component this module binds or imports; the

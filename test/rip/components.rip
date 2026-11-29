@@ -732,14 +732,14 @@ fail 'accept from a one-letter provider names the spelling rule', '''
     offer active := 1
   Child = component
     accept active from P
-''', "emitter: accept reads from a component bound in this module — 'P' is not one (a component's name needs a lowercase letter, such as `Pa`)"
+''', "emitter: accept reads from a component bound in this module — 'P' is not one (needs a lowercase letter)"
 
 fail 'accept from an ALLCAPS provider names the spelling rule', '''
   QR = component
     offer active := 1
   Child = component
     accept active from QR
-''', "'QR' is not one (a component's name needs a lowercase letter, such as `Qr`)"
+''', "'QR' is not one (needs a lowercase letter)"
 
 fail 'extends a one-letter host names the spelling rule', '''
   P = component
@@ -748,7 +748,7 @@ fail 'extends a one-letter host names the spelling rule', '''
   Child = component extends P
     render
       P
-''', "'P' is neither (a component's name needs a lowercase letter, such as `Pa`)"
+''', "'P' is neither (needs a lowercase letter)"
 
 test 'a two-letter provider is read by accept', '''
   result = null

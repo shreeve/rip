@@ -3464,7 +3464,13 @@ function readField(line, entries, ctx) {
     } else if (head === "regex") {
       if (regex)
         fail(`field '${name}' has more than one regex constraint`, at(part));
-      regex = readRegex(part[2], at(part), fail);
+      const text = part[2];
+      const close = text.lastIndexOf("/");
+      try {
+        regex = new RegExp(text.slice(1, close), text.slice(close + 1));
+      } catch (e) {
+        fail(`invalid regex '${text}': ${e.message}`, at(part));
+      }
     } else if (head === "schema-attr") {
       const attrName = part[2][2];
       if (kind !== "model" && kind !== "mixin") {
@@ -3715,16 +3721,6 @@ function readRange(node, fieldName, ctx) {
   if (max !== undefined)
     out.max = max;
   return out;
-}
-function readRegex(text, at, fail) {
-  const m = /^\/((?:\\.|[^\\/])+)\/([a-z]*)$/.exec(text);
-  if (!m)
-    fail(`invalid regex literal ${JSON.stringify(text)}`, at);
-  try {
-    return new RegExp(m[1], m[2]);
-  } catch (e) {
-    fail(`invalid regex '${text}': ${e.message}`, at);
-  }
 }
 function numberOf(raw, what, at, fail) {
   const text = raw.replace(/_/g, "");
@@ -22106,10 +22102,7 @@ function boundComponentRoot(cx, path) {
   return isComponentName(leafOf(path)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
 }
 var leafOf = (path) => path.slice(path.lastIndexOf(".") + 1);
-function nameSpellingNote(path) {
-  const leaf = path === null ? "" : leafOf(path);
-  return /^[A-Z][A-Za-z0-9]*$/.test(leaf) ? ` (a component's name needs a lowercase letter, such as \`${leaf.length === 1 ? leaf + "a" : leaf[0] + leaf.slice(1).toLowerCase()}\`)` : "";
-}
+var nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? "")) ? " (needs a lowercase letter)" : "";
 function componentHost(cx, node, parent) {
   if (isNone(parent))
     return { extendsTag: null, extendsComponent: null };
@@ -34418,7 +34411,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "24e6111d4ed7ad01";
+var compilerBuild = () => "61988a3cf286e087";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -4848,16 +4848,16 @@
   "ts": "3vvllsyivpf5a"
  },
  "row components.rip › fail accept from a one-letter provider names the spelling rule": {
-  "js": "3e28ywayzf042",
-  "ts": "3e28ywayzf042"
+  "js": "13bnaxtdimuwn",
+  "ts": "13bnaxtdimuwn"
  },
  "row components.rip › fail accept from an ALLCAPS provider names the spelling rule": {
-  "js": "3r30j14bk0x6q",
-  "ts": "3r30j14bk0x6q"
+  "js": "2no6k3dnw054c",
+  "ts": "2no6k3dnw054c"
  },
  "row components.rip › fail extends a one-letter host names the spelling rule": {
-  "js": "2tb4878iofgrs",
-  "ts": "2tb4878iofgrs"
+  "js": "j7ifsm712ulz",
+  "ts": "j7ifsm712ulz"
  },
  "row components.rip › test a two-letter provider is read by accept": {
   "js": "2jdpe6vgl1m2n",
