@@ -66,6 +66,7 @@ __export(exports_reactive, {
   __effect: () => __effect,
   __handleError: () => __handleError,
   __ownerFrame: () => __ownerFrame,
+  __pendingResidue: () => __pendingResidue,
   __popOwner: () => __popOwner,
   __pushOwner: () => __pushOwner,
   __readonly: () => __readonly,
@@ -3464,7 +3465,13 @@ function readField(line, entries, ctx) {
     } else if (head === "regex") {
       if (regex)
         fail(`field '${name}' has more than one regex constraint`, at(part));
-      regex = readRegex(part[2], at(part), fail);
+      const text = part[2];
+      const close = text.lastIndexOf("/");
+      try {
+        regex = new RegExp(text.slice(1, close), text.slice(close + 1));
+      } catch (e) {
+        fail(`invalid regex '${text}': ${e.message}`, at(part));
+      }
     } else if (head === "schema-attr") {
       const attrName = part[2][2];
       if (kind !== "model" && kind !== "mixin") {
@@ -3715,16 +3722,6 @@ function readRange(node, fieldName, ctx) {
   if (max !== undefined)
     out.max = max;
   return out;
-}
-function readRegex(text, at, fail) {
-  const m = /^\/((?:\\.|[^\\/])+)\/([a-z]*)$/.exec(text);
-  if (!m)
-    fail(`invalid regex literal ${JSON.stringify(text)}`, at);
-  try {
-    return new RegExp(m[1], m[2]);
-  } catch (e) {
-    fail(`invalid regex '${text}': ${e.message}`, at);
-  }
 }
 function numberOf(raw, what, at, fail) {
   const text = raw.replace(/_/g, "");
@@ -22103,8 +22100,10 @@ function boundComponentRoot(cx, path) {
   if (path === null)
     return null;
   const root = componentPathRoot(path);
-  return isComponentName(path.slice(path.lastIndexOf(".") + 1)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
+  return isComponentName(leafOf(path)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
 }
+var leafOf = (path) => path.slice(path.lastIndexOf(".") + 1);
+var nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? "")) ? " (needs a lowercase letter)" : "";
 function componentHost(cx, node, parent) {
   if (isNone(parent))
     return { extendsTag: null, extendsComponent: null };
@@ -22113,7 +22112,7 @@ function componentHost(cx, node, parent) {
     return { extendsTag: p, extendsComponent: null };
   const root = boundComponentRoot(cx, p);
   if (root === null) {
-    throw positionedError(cx, node, `emitter: 'component extends' takes an HTML tag or a component bound in this module — rest props forward ` + `onto the first one the render creates; '${p ?? "…"}' is neither`);
+    throw positionedError(cx, node, `emitter: 'component extends' takes an HTML tag or a component bound in this module — rest props forward ` + `onto the first one the render creates; '${p ?? "…"}' is neither${nameSpellingNote(p)}`);
   }
   if (p === cx.componentBinding) {
     throw positionedError(cx, node, `emitter: component '${p}' cannot extend itself — the render would construct it without end`);
@@ -22236,7 +22235,7 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         const provider = wordOf(stmt[3]) ?? memberPathText(stmt[3]);
         const root = boundComponentRoot(cx, provider);
         if (root === null) {
-          throw positionedError(cx, stmt, `emitter: accept reads from a component bound in this module — '${provider ?? "…"}' is not one`, node);
+          throw positionedError(cx, stmt, `emitter: accept reads from a component bound in this module — '${provider ?? "…"}' is not one${nameSpellingNote(provider)}`, node);
         }
         if (root !== provider && importSpecOf(cx, root) === null) {
           throw positionedError(cx, stmt, `emitter: accept reads from '${provider}', which roots at '${root}', a binding of this module — a provider ` + "named through a path must root at an import (`import * as Ns …`), since a declaration file spells the " + "member through it", node);
@@ -27686,6 +27685,18 @@ function __setEffectErrorReporter(reporter) {
   const prev = __effectErrorReporter;
   __effectErrorReporter = reporter;
   return prev;
+}
+function __pendingResidue() {
+  let held = 0, length = 0;
+  for (const q of __pendingEffects.queues) {
+    if (q === undefined)
+      continue;
+    length += q.length;
+    for (const e of q)
+      if (e !== null)
+        held++;
+  }
+  return { held, length };
 }
 function __flushEffects() {
   try {
@@ -34413,7 +34424,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "1cd283f6cc946edf";
+var compilerBuild = () => "22ce149c793d50e1";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

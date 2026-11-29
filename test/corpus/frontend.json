@@ -7271,6 +7271,42 @@
   "tolerant": "1ogr6fa7uftks",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail accept from a one-letter provider names the spelling rule": {
+  "tokens": "ftugr46c3xx",
+  "tree": "32po5u33kdb72",
+  "tolerant": "16b4nbgblerq3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail accept from an ALLCAPS provider names the spelling rule": {
+  "tokens": "2l9830v1c6ujz",
+  "tree": "2vo210uj3joho",
+  "tolerant": "34wm4xkrk70bj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail extends a one-letter host names the spelling rule": {
+  "tokens": "1tyxykxjhdee9",
+  "tree": "19qvyh0nk2hyj",
+  "tolerant": "4p7kia8ywex7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a two-letter provider is read by accept": {
+  "tokens": "2jljhn0at1h4k",
+  "tree": "oh94w5hst4ol",
+  "tolerant": "1cr4zk4mty6sm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a two-letter component mounts in a render": {
+  "tokens": "1ud12gkn02yb9",
+  "tree": "1ru91h0liwx27",
+  "tolerant": "24lly3xgjqkyp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a two-letter host receives the rest props of an extender": {
+  "tokens": "2q087fzic1l1f",
+  "tree": "1sz0rcnffx0li",
+  "tolerant": "2r26n7a8jvb1g",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test offer and accept share the same signal": {
   "tokens": "1a6xxy28imqds",
   "tree": "39dr3cfn2jsyi",
@@ -24922,6 +24958,36 @@
   "tree": "2znz72tdtfea5",
   "tolerant": "3hphqw092ishz",
   "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › test regex: a class may hold a slash": {
+  "tokens": "1qdhwldo6655z",
+  "tree": "1efqe8mq6b592",
+  "tolerant": "16nz1orkfkgll",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › test regex: an escaped slash and the flags": {
+  "tokens": "2u19j2ppowls3",
+  "tree": "1fbcgjwcf861b",
+  "tolerant": "1ll6hwrvj8cke",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › test regex: the u and s flags reach the pattern": {
+  "tokens": "3pt4op3myb1bb",
+  "tree": "2dnyn2zrhbb40",
+  "tolerant": "1krx8lusulak",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › code regex: the compiled constraint keeps the lexer's pattern and flags": {
+  "tokens": "rhqe0oqcju09",
+  "tree": "15gu270wrosog",
+  "tolerant": "15a4enpdfjx0i",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › fail regex: a flag the lexer rejects is rejected": {
+  "tokens": "nar6duhmgol5",
+  "tree": "5etou5g1ft5j",
+  "tolerant": "3l8fv9a8e9xfs",
+  "complete": "2t00nugapzg3a"
  },
  "row schema.rip › fail regex: old bracket form [/.../] is rejected": {
   "tokens": "3f2lvg5jiwu88",
