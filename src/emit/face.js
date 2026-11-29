@@ -2657,6 +2657,10 @@ export class TsFace extends JsFace {
 
   // One rendered type/interface declaration as a TS-only cluster line.
   typeDeclLine(cx, s, pad) {
+    // A declaration the types entry could not read reached here only
+    // through a tolerant parse, which recorded the rejection at its
+    // token; the face renders the rest of the buffer without it.
+    if (isNone(s[2][3])) return;
     const lines = renderedType(cx, s, () => renderTypeDecl(s[2][2]));
     // A directive above the declaration follows it to its cluster
     // line — ONLY when the rendered declaration is a single

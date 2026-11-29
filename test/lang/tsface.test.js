@@ -2445,7 +2445,7 @@ describe('TS-face negatives', () => {
     rejects('type T =\n  a: number\n  inner?:\nz = 1\n', /3:10: Unexpected 'dedent'/);
     rejects('interface P\n  inner?:\nz = 1\n', /2:10: Unexpected 'dedent'/);
     // The block opener is the bare ':' — an annotation spelled `type` is not a keyword.
-    rejects('type T =\n  inner?: type\n    x: number\nz = 1\n', /3:5: Unexpected 'indent'/);
+    rejects('type T =\n  inner?: type\n    x: number\nz = 1\n', /2:11: a member's block opens from its bare ':' — drop the 'type' keyword/);
     // A sub-block reads like a block body: mixed shapes reject.
     rejects('type T =\n  inner?:\n    x: number\n    | Err\nz = 1\n', /4:5: Unexpected '\|'/);
     // A line that already carries a type takes no block: the members would
@@ -2458,7 +2458,7 @@ describe('TS-face negatives', () => {
     rejects('type T = Fetcher &\n  limit?: number\nz = 1\n', /2:8: Unexpected '\?:'/);
     rejects('type T = number | false |\n  limit?: number\nz = 1\n', /2:8: Unexpected '\?:'/);
     // On one line the stray member colon rejects at itself.
-    rejects('type T = a: number\nz = 1\n', /1:11: Unexpected ':'/);
+    rejects('type T = a: number\nz = 1\n', /1:11: 'a: number' is a member, and an alias takes a type — brace it as '\{ a: number \}'/);
     // Inside BRACES the indentation is layout: a bare colon there
     // carries no type, and the member below it is no type either.
     rejects('type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', /3:6: Unexpected ':'/);
@@ -2487,9 +2487,9 @@ describe('TS-face negatives', () => {
       expect(err).toBeInstanceOf(CompileError);
       expect(err.message).toMatch(re);
     };
-    rejects('interface P\n  m(x: number): type\n    label: string\nz = 1\n', /3:5: Unexpected 'indent'/);
-    rejects('type T =\n  inner: type # note\n    x: number\nz = 1\n', /3:5: Unexpected 'indent'/);
-    rejects('type M =\n  [k: A[B]]: type\n    x: number\nz = 1\n', /3:5: Unexpected 'indent'/);
+    rejects('interface P\n  m(x: number): type\n    label: string\nz = 1\n', /2:17: a member's block opens from its bare ':' — drop the 'type' keyword/);
+    rejects('type T =\n  inner: type # note\n    x: number\nz = 1\n', /2:10: a member's block opens from its bare ':' — drop the 'type' keyword/);
+    rejects('type M =\n  [k: A[B]]: type\n    x: number\nz = 1\n', /2:14: a member's block opens from its bare ':' — drop the 'type' keyword/);
   });
 
   test('a non-array rest annotation passes through the face — the checker flags it ON SOURCE (TS2370), unlike the shipped dts which rejects', () => {

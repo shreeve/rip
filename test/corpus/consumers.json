@@ -19891,6 +19891,10 @@
   "js": "27k1wwwhf13t",
   "ts": "nw3rpl5ra03y"
  },
+ "row types.rip › type an optional method alone in a block is a member, not a bare type": {
+  "js": "27k1wwwhf13t",
+  "ts": "ynnx3tpoukcf"
+ },
  "row types.rip › type a block union line holds a union": {
   "js": "27k1wwwhf13t",
   "ts": "nw3rpl5ra03y"
@@ -20056,8 +20060,8 @@
   "ts": "2rzc9mvh0x4cq"
  },
  "row types.rip › fail a bare arrow is no member type": {
-  "js": "3p4xvt3g2oep9",
-  "ts": "3p4xvt3g2oep9"
+  "js": "62uto5xqpqc4",
+  "ts": "62uto5xqpqc4"
  },
  "row types.rip › type this-typed interface dts": {
   "js": "27k1wwwhf13t",
@@ -21650,6 +21654,46 @@
  "row types.rip › type a return predicate reaches the declaration": {
   "js": "1dwtc7fc4809j",
   "ts": "2davqcrzkvnps"
+ },
+ "row types.rip › type TypeScript coverage: every type form as an inline alias": {
+  "js": "27k1wwwhf13t",
+  "ts": "1hiwabsauzmbt"
+ },
+ "row types.rip › type TypeScript coverage: every type form as a block alias member": {
+  "js": "27k1wwwhf13t",
+  "ts": "2k868bkpbjirz"
+ },
+ "row types.rip › type TypeScript coverage: every type form as an interface member": {
+  "js": "27k1wwwhf13t",
+  "ts": "uiv1iz2cltk8"
+ },
+ "row types.rip › type TypeScript coverage: every member form in an interface": {
+  "js": "27k1wwwhf13t",
+  "ts": "ezkf8s5vhurz"
+ },
+ "row types.rip › type TypeScript coverage: every member form in a block alias": {
+  "js": "27k1wwwhf13t",
+  "ts": "1tnfzot5u8rab"
+ },
+ "row types.rip › code TypeScript coverage: every member form in an annotation object type": {
+  "js": "31g7z2aa7pppt",
+  "ts": "heav75famcqb"
+ },
+ "row types.rip › code TypeScript coverage: every type form as a typed declaration": {
+  "js": "eb52xk1wjz1u",
+  "ts": "swk7xtuo1q3m"
+ },
+ "row types.rip › type TypeScript coverage: every type form as a parameter type": {
+  "js": "6tw62b9j733v",
+  "ts": "2it37pd37a4js"
+ },
+ "row types.rip › type TypeScript coverage: generic heads, variance and const type parameters": {
+  "js": "1zb6df3j7cmcp",
+  "ts": "12etfiiixk8h4"
+ },
+ "row types.rip › type TypeScript coverage: predicates, assertions, casts and satisfies": {
+  "js": "383tpcqov8o9s",
+  "ts": "3vrzgyj4v3m0w"
  },
  "row value-words.rip › fail annotated declaration": {
   "js": "2i32mgajydlkm",

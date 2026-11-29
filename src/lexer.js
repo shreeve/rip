@@ -51,7 +51,7 @@ import {
 // if it opened a type generic rather than a comparison, and only type
 // shape can say which.
 import {
-  rewriteTypes, RUN_OPENERS, RUN_CLOSERS,
+  rewriteTypes, explainTypeReject, RUN_OPENERS, RUN_CLOSERS,
   typeAliasEq, atStatementBoundary, beforeAngleGroupBack, closesTypeGeneric,
 } from './types.js';
 
@@ -678,6 +678,13 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // positioned error too.
   const fail = (message, at, end = at) => {
     throw source.error(message, at, end);
+  };
+
+  // A rejection a tolerant scan records and reads past, keeping the
+  // buffer's face: the caller repairs the tokens as it continues.
+  const recover = (message, at, end = at) => {
+    if (!tolerant) fail(message, at, end);
+    lexDiagnostics.push({ message, start: at, end, expected: [], got: '' });
   };
 
   // The end-state variant: the input ENDED while a delimiter was
@@ -2890,13 +2897,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       continue;
     }
 
-    // A backtick in a TYPE position opens a template-literal type —
-    // TS type text Rip carries through verbatim. Type positions are
-    // the scanner-known ones: inside a type-body block, or on a
-    // `type Name =` alias head's own line. In VALUE position a
-    // backtick is not Rip syntax at all — strings are quote-based —
-    // and falls through to the raw rejection below.
-    if (ch === '`' && (insideTypeBody() || aliasHeadOpen())) {
+    // A backtick opens a template-literal type — TS type text Rip
+    // carries through verbatim. Strings are quote-based, so a backtick
+    // means nothing else; one left outside every type run after
+    // rewriteTypes rejects there.
+    if (ch === '`') {
       const end = scanTypeTemplateEnd(pos);
       push('TYPE_TEMPLATE', text.slice(pos, end), pos, end);
       pos = end;
@@ -3026,10 +3031,12 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (toks[i].kind !== 'DO' || DO_HEADS.has(toks[i + 1]?.kind)) continue;
       fail('`do` invokes a function literal (`do ->`, `do (x) ->`, `do (-> …)`); call any other value directly: `f()`', toks[i].start, toks[i].end);
     }
-    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds);
-    // Reserved words are legal inside type runs (absorbed above); one
-    // surviving in VALUE position is the original loud rejection.
+    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover);
+    // Reserved words and template-literal types are legal inside type
+    // runs (absorbed above); one surviving in VALUE position rejects.
     rejectReservedWords(toks, text, fail);
+    const template = toks.find((t) => t.kind === 'TYPE_TEMPLATE');
+    if (template) fail('a backtick opens a template literal type, which only a type position takes — Rip strings are quote-based', template.start, template.end);
     // Render blocks rewrite BEFORE the implicit-structure passes: every
     // INDENT the pass sees is a real scanner block (never a synthesized
     // single-liner wrapper), and the tokens it injects (CALL_START,
@@ -3395,12 +3402,14 @@ export function makeParserLexer(path = '<anonymous>', { tolerant = false } = {})
       return true;
     },
     // A rejection inside a schema body's payload: the schema reader names
-    // what the line needed (null keeps the parser's own message). Inside a
+    // what the line needed (null keeps the parser's own message); inside a
+    // declaration's, the types pass names the two fixes it knows. Inside a
     // member's body, a `catch` or `finally` line at the member's own depth
     // that the parse rejects closes no `try`: it is a field written below
     // the member, which the line cannot be.
     explain(token, payload, at) {
       if (token?.kind === 'SCHEMA_BODY') return explainSchemaReject(payload, at);
+      if (token?.kind === 'TYPE_DECL') return explainTypeReject(this.source.text, payload, at);
       const t = payload?.[at];
       if (token?.kind === 'SCHEMA_CODE' && (t?.kind === 'CATCH' || t?.kind === 'FINALLY') && this.islandLineKeywords.has(t.id)) {
         const word = t.value;

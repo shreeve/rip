@@ -1116,9 +1116,8 @@ describe('structured-type validation', () => {
     }
     expect(tokenize('type T = `a${B}`').tokens[0].value).toBe('type T = `a${B}`');
     // The other polarity: Rip strings are quote-based, so a backtick
-    // in VALUE position is not syntax at all and keeps the raw
-    // rejection — the admission is scoped to type positions.
-    expect(() => tokenize('x = `nope`')).toThrow(/cannot tokenize '`'/);
+    // in VALUE position is not syntax at all and rejects there.
+    expect(() => tokenize('x = `nope`')).toThrow(/1:5: a backtick opens a template literal type, which only a type position takes/);
     // The literal stays on one line: consuming a newline would carry
     // the scan past an indentation boundary the indent stack never
     // sees, and the `type` mode frame reads that stack.
@@ -1724,7 +1723,8 @@ describe('the types entry', () => {
       ['x: { (a: A): R, new (): Foo } = 1', ['type-object', {}, ['type-call-signature', {}, none, [['type-param', {}, name('a'), name('A')]], name('R')], ['type-construct-signature', {}, none, [], name('Foo')]]],
       ['x: Foo<A, B,> = 1', ['type-apply', {}, name('Foo'), name('A'), name('B')]],
       ['x: { [k: string]: V } = 1', ['type-object', {}, ['type-index-signature', {}, name('k'), name('string'), name('V')]]],
-      ['x: { [K in keyof T]?: V } = 1', ['type-object', {}, ['type-mapped', { optional: true }, name('K'), ['type-keyof', {}, name('T')], name('V')]]],
+      ['x: { [K in keyof T]?: V } = 1', ['type-object', {}, ['type-mapped', { optional: true }, name('K'), ['type-keyof', {}, name('T')], none, name('V')]]],
+      ['x: { [K in keyof T as Uppercase<K>]: V } = 1', ['type-object', {}, ['type-mapped', {}, name('K'), ['type-keyof', {}, name('T')], ['type-apply', {}, name('Uppercase'), name('K')], name('V')]]],
       ['x: [A, b?: B, ...C[]] = 1', ['type-tuple', {}, name('A'), ['type-element', { optional: true }, name('b'), name('B')], ['type-element', { rest: true }, none, ['type-array', {}, name('C')]]]],
       ['y = x as typeof z', ['type-query', {}, name('z')]],
       ['x: import("./m").T = 1', ['type-member', {}, ['type-import', {}, ['string', {}, '"./m"']], name('T')]],
@@ -1812,9 +1812,32 @@ describe('the types entry', () => {
         expect(r.stores.entryValues.filter((v) => v[3][0] === 'none').length).toBe(1);
       }
       expect(values('f = (a: T: U) -> a', { tolerant: true })[0]).toEqual(['type', {}, 'T: U', none]);
+      // The face renders the rest of the buffer without the declaration.
       const r = compileTolerant('interface I\n  m(-1): void\nz = 1\n');
-      expect(r.code).toContain('m(-1): void;');
-      expect(r.parseDiagnostics[0].message).toMatch(/^Unexpected '-'/);
+      expect(r.code).toBe('let z = 1;\nexport {};\n');
+      expect(r.parseDiagnostics[0]).toMatchObject({ start: 16, message: expect.stringMatching(/^Unexpected '-'/) });
+    });
+
+    test('a tolerant compile keeps its face through the typing states a declaration passes', () => {
+      // Each state reports the rejection at its token, never a renderer
+      // error at the declaration's head, and the face keeps the rest.
+      for (const [src, at, message] of [
+        ['interface I\n  a:\nz = 1\n', 16, /^Unexpected 'dedent'/],
+        ['type T = a: number\nz = 1\n', 10, /brace it as '\{ a: number \}'/],
+        ['type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', 29, /^Unexpected ':'/],
+      ]) {
+        const r = compileTolerant(src);
+        expect(r.code).toBe('let z = 1;\nexport {};\n');
+        expect(r.parseDiagnostics[0]).toMatchObject({ start: at, message: expect.stringMatching(message) });
+      }
+      // A one-row block (typing the first row of a `|` union) and an
+      // unseparated member row record their rejection and keep the type.
+      const block = compileTolerant('type T =\n  A\nz = 3\n');
+      expect(block.code).toBe('type T = A;\nlet z = 3;\nexport {};\n');
+      expect(block.parseDiagnostics[0]).toMatchObject({ start: 11, message: expect.stringMatching(/^a type block holds member rows/) });
+      const row = compileTolerant('x: {a: number b: string} = 1\ny = x\n');
+      expect(row.code).toBe('let x: {a: number b: string} = 1;\nlet y = x;\nexport {};\n');
+      expect(row.parseDiagnostics[0]).toMatchObject({ start: 14, message: "members on one line separate with ','" });
     });
 
     test('the rows the rejected sub-parse built are rolled back', () => {
@@ -1860,7 +1883,7 @@ describe('the types entry', () => {
       // The table never reads the kind registry; without one the gate it
       // drives is off, so the registry's type kinds need no unwinding.
       delete bare.kinds;
-      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE']) delete bare.displays[word];
+      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS']) delete bare.displays[word];
       delete bare.leaves.TYPE_TEMPLATE;
       const gen = new Generator(bare);
       expect(gen.parseTable.length).toBeLessThan(shipped.parseTable.length);

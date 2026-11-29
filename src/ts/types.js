@@ -217,6 +217,8 @@ export const normalizeTypeText = (raw) => {
 //   call signature  — [<T>](…): T             (its return colon
 //                     distinguishes it from a parenthesized TYPE —
 //                     `(A | B)` is a wrapped type, not a member)
+//   method          — KEY[?][<T>](…): T, KEY also a computed `[k]`
+//   accessor        — get KEY(): T, set KEY(v: T)
 // Everything else — union bars, intersection lines, bare type text —
 // is NOT an object member; a body mixing member and non-member lines
 // rejects rather than joining them into unvetted text. Method
@@ -228,7 +230,8 @@ const MEMBER_PROPERTY = new RegExp(String.raw`^(?:readonly\s+)?${MEMBER_KEY}\??\
 const MEMBER_SIGNATURE = /^(?:<.*>\s*)?\(.*\)\s*:/;
 // Method shorthand member (`addItem(item: CartItem): void` — the
 // interface/block-alias form).
-const MEMBER_METHOD = new RegExp(String.raw`^${MEMBER_KEY}\??\s*(?:<.*>\s*)?\(.*\)\s*:`);
+const MEMBER_METHOD = new RegExp(String.raw`^(?:${MEMBER_KEY}|\[[^\]]+\])\??\s*(?:<.*>\s*)?\(.*\)\s*:`);
+const MEMBER_ACCESSOR = new RegExp(String.raw`^(?:get|set)\s+(?:${MEMBER_KEY}|\[[^\]]+\])\s*\(.*\)`);
 const isIndexSignature = (m) => {
   const s = m.replace(/^readonly\s+/, '');
   if (s[0] !== '[') return false;
@@ -239,7 +242,7 @@ const isIndexSignature = (m) => {
   }) ?? false;
 };
 const isObjectMember = (m) =>
-  MEMBER_PROPERTY.test(m) || isIndexSignature(m) || MEMBER_SIGNATURE.test(m) || MEMBER_METHOD.test(m);
+  MEMBER_PROPERTY.test(m) || isIndexSignature(m) || MEMBER_SIGNATURE.test(m) || MEMBER_METHOD.test(m) || MEMBER_ACCESSOR.test(m);
 
 // Does a lone body line carry a top-level MEMBER colon — a depth-0
 // ':' that no conditional-type '?' opened? (An optional marker's '?'
