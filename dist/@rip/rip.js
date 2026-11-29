@@ -20,8 +20,13 @@ __export(exports_intrinsics, {
   __in: () => __in,
   __mod: () => __mod,
   __range: () => __range,
-  __string: () => __string,
   __toPropertyKey: () => __toPropertyKey
+});
+
+// src/runtime/globals.js
+var exports_globals = {};
+__export(exports_globals, {
+  __global: () => __global
 });
 
 // src/runtime/stdlib.js
@@ -10832,10 +10837,17 @@ var bareSpecifier = (s) => String(s).replace(/^['"`]|['"`]$/g, "");
 var RUNTIMES = [
   {
     key: "intrinsics",
-    names: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range", "__string"],
-    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range", "__string"],
+    names: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
+    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
     module: "intrinsics.js",
     trigger: "intrinsic"
+  },
+  {
+    key: "globals",
+    names: ["__global"],
+    generatedNames: ["__global"],
+    module: "globals.js",
+    trigger: "globals"
   },
   {
     key: "vocab",
@@ -11016,6 +11028,7 @@ function moduleSourceText(s) {
 
 // src/emit/names.js
 var LITERAL_WORDS2 = new Set(["true", "false", "null", "undefined", "NaN", "Infinity"]);
+var RENDER_HOSTS = ["document", "Node", "String", "Set", "console"];
 function mintName(base, used) {
   let name = base;
   while (used.has(name))
@@ -11097,6 +11110,28 @@ var isTernary = (x) => isNode(x) && x[0] === "?:" && x.length === 5;
 var isBlock = (x) => isNode(x) && x[0] === "block";
 var isSymbol = (x) => isNode(x) && x[0] === "symbol" && x.length === 3;
 var isSourceLoop = (x) => isNode(x) && x[0] === "loop" && x.length === 7 && (x[1].over === "in" || x[1].over === "of" || x[1].over === "as");
+function hostSpelling(x) {
+  switch (x[0]) {
+    case "symbol":
+      return "Symbol";
+    case "map":
+      return "Map";
+    case "//":
+    case "//=":
+      return "Math";
+    case "here-regex":
+      return "RegExp";
+    case "loop":
+      return x[1].own === true && x[1].over === "of" ? "Object" : null;
+    case "comprehension":
+      return isNode(x[3]) ? hostSpelling(x[3]) : null;
+    case "=": {
+      const t = x[2];
+      return isNode(t) && t[0] === "[]" && isNode(t[3]) && (t[3][0] === ".." || t[3][0] === "...") && isNone(t[3][3]) ? "Infinity" : null;
+    }
+  }
+  return null;
+}
 var isLoopNode = (x) => isNode(x) && (x[0] === "loop" && x.length === 7 || x[0] === "while" && x.length === 5);
 var isComprehensionNode = (x) => isNode(x) && x[0] === "comprehension" && x.length === 4 && isSourceLoop(x[3]);
 var isRubyNew = (x) => isNode(x) && x[0] === "." && x.length === 4 && wordOf(x[3]) === "new";
@@ -11833,7 +11868,8 @@ class Analysis {
     this.words = new Map;
     this.importBound = [];
     this.shadow = new Map;
-    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, intrinsic: false, matchRead: false };
+    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, intrinsic: false, globals: false, matchRead: false };
+    this.hostSpelled = new Set;
     this.held = new WeakSet;
     this.trees = [];
     this.tree = null;
@@ -12165,6 +12201,9 @@ class Analysis {
     }
     if (h === "type" && x.length === 4 && typeof x[2] === "string")
       return this.visitWord(x[2], m);
+    const host = hostSpelling(x);
+    if (host !== null)
+      this.hostSpelled.add(host);
     if (h === "none" || isSymbol(x))
       return;
     switch (h) {
@@ -15217,8 +15256,12 @@ class Analysis {
     for (const { name } of ambient)
       this.flag(name, W_ATOM);
     const words = this.words;
-    if (this.trig.component && aliasUsed.has("String"))
-      this.trig.intrinsic = true;
+    if (this.trig.component)
+      for (const n of RENDER_HOSTS)
+        this.hostSpelled.add(n);
+    for (const n of this.hostSpelled)
+      if (aliasUsed.has(n))
+        this.trig.globals = true;
     const deliveryBound = new Set(bound);
     for (const { name } of ambient)
       deliveryBound.add(name);
@@ -17030,7 +17073,7 @@ function templateChunks(cx, chunks) {
 function heregex(cx, node) {
   const [, , flags, ...chunks] = node;
   mark(cx, node, "$self", () => {
-    cx.b.emit("RegExp(`");
+    cx.b.emit(`${hostGlobal(cx, "RegExp")}(\``);
     templateChunks(cx, chunks);
     cx.b.emit("`");
     if (flags !== "")
@@ -17066,11 +17109,12 @@ function taggedTemplate(cx, node) {
 function mapLiteral(cx, node) {
   mark(cx, node, "$self", () => {
     const pairs = node.slice(2);
+    const map = `new ${hostGlobal(cx, "Map")}(`;
     if (pairs.length === 0) {
-      cx.b.emit("new Map()");
+      cx.b.emit(`${map})`);
       return;
     }
-    cx.b.emit("new Map([");
+    cx.b.emit(`${map}[`);
     pairs.forEach((pair, i) => {
       if (i > 0)
         cx.b.emit(", ");
@@ -17366,7 +17410,7 @@ function ternary(cx, node) {
 }
 function floorDiv(cx, node) {
   mark(cx, node, "$self", () => {
-    cx.b.emit("Math.floor(");
+    cx.b.emit(`${hostGlobal(cx, "Math")}.floor(`);
     operand(cx, node, "left", node[2]);
     cx.b.emit(" ");
     mark(cx, node, "operator", () => cx.b.emit("/"));
@@ -17447,7 +17491,7 @@ function synthRespell(cx, node, target) {
   mark(cx, node, "operator", () => cx.b.emit("="));
   cx.b.emit(" ");
   mark(cx, node, "operator", () => {
-    cx.b.emit(floor ? "Math.floor(" : `${runtimeName(cx, "__mod")}(`);
+    cx.b.emit(floor ? `${hostGlobal(cx, "Math")}.floor(` : `${runtimeName(cx, "__mod")}(`);
     target();
     cx.b.emit(floor ? " / " : ", ");
     operand(cx, node, "value", node[3]);
@@ -18705,7 +18749,7 @@ ${pad ?? ""}`);
   const setups = [];
   if (own === true) {
     setups.push(() => {
-      cx.b.emit("if (!Object.hasOwn(");
+      cx.b.emit(`if (!${hostGlobal(cx, "Object")}.hasOwn(`);
       ref();
       cx.b.emit(`, ${wordOf(vars[0])})) continue;`);
     });
@@ -19677,7 +19721,7 @@ function recordVar(cx, name) {
 }
 function renderPlaceholder(cx) {
   const c = newRenderVar(cx, "empty");
-  renderLine(cx, null, () => cx.b.emit(`${c} = document.createComment('')`));
+  renderLine(cx, null, () => cx.b.emit(`${c} = ${hostGlobal(cx, "document")}.createComment('')`));
   return c;
 }
 function newBlockName(cx) {
@@ -20048,7 +20092,7 @@ function walkRootStmts(cx, stmts, build) {
     return only;
   }
   const frag = newRenderVar(cx, "frag");
-  renderLine(cx, null, () => cx.b.emit(`${frag} = document.createDocumentFragment()`));
+  renderLine(cx, null, () => cx.b.emit(`${frag} = ${hostGlobal(cx, "document")}.createDocumentFragment()`));
   const children = [];
   for (const stmt of stmts) {
     const childVar = build(stmt);
@@ -20076,18 +20120,15 @@ function renderChildBlock(cx, body) {
 }
 function emitTextValue(cx, emitValue, convert) {
   if (convert)
-    cx.b.emit(`${stringName(cx)}(`);
+    cx.b.emit(`${hostGlobal(cx, "String")}(`);
   cx.face.tsTextValue(cx, emitValue);
   if (convert)
     cx.b.emit(")");
 }
-function stringName(cx) {
-  return lexicallyBound(cx, "String") ? runtimeName(cx, "__string") : "String";
-}
 function renderStaticText(cx, node, emitValue, convert = false) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => {
-    cx.b.emit(`${t} = document.createTextNode(`);
+    cx.b.emit(`${t} = ${hostGlobal(cx, "document")}.createTextNode(`);
     emitTextValue(cx, emitValue, convert);
     cx.b.emit(")");
   });
@@ -20095,7 +20136,7 @@ function renderStaticText(cx, node, emitValue, convert = false) {
 }
 function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
   const t = newRenderText(cx);
-  renderLine(cx, node, () => cx.b.emit(`${t} = document.createTextNode('')`));
+  renderLine(cx, node, () => cx.b.emit(`${t} = ${hostGlobal(cx, "document")}.createTextNode('')`));
   renderEffect(cx, node, () => {
     cx.b.emit(`${t}.data = `);
     emitTextValue(cx, emitValue, convert);
@@ -20159,7 +20200,7 @@ function bindInheritedTarget(cx, node, tag, el, own) {
   R.frame.inheritedEl = el;
   renderLine(cx, node, () => cx.b.emit(`this._inheritedEl = ${el}`));
   if (own.length > 0) {
-    renderLine(cx, node, () => cx.b.emit(`this._inheritedOwn = new Set([${own.map((k) => JSON.stringify(k)).join(", ")}])`));
+    renderLine(cx, node, () => cx.b.emit(`this._inheritedOwn = new ${hostGlobal(cx, "Set")}([${own.map((k) => JSON.stringify(k)).join(", ")}])`));
   }
   renderLine(cx, node, () => cx.b.emit("this._applyRestToInheritedEl()"));
 }
@@ -20223,9 +20264,9 @@ function renderElementPrologue(cx, node, tag) {
     if (adopts)
       cx.b.emit(`${self}._asChild ? ${self}._adoptChild() : `);
     if (isSvg)
-      cx.b.emit(`document.createElementNS('${SVG_NS}', `);
+      cx.b.emit(`${hostGlobal(cx, "document")}.createElementNS('${SVG_NS}', `);
     else
-      cx.b.emit(`document.createElement(`);
+      cx.b.emit(`${hostGlobal(cx, "document")}.createElement(`);
     const span = emitQuotedWord(cx, tagLeaf(node, tag), tag);
     if (span !== null)
       cx.face.tsNoteIntrinsicTag(cx, span, tag, isSvg);
@@ -20891,7 +20932,8 @@ function renderSlot(cx, node, args) {
     const c = childrenReadText(cx);
     cx.b.emit(`${v} = `);
     emitChildrenRead(cx, slotSpan);
-    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(${stringName(cx)}(${c})) : document.createComment(''))`);
+    const doc = hostGlobal(cx, "document");
+    cx.b.emit(` instanceof ${hostGlobal(cx, "Node")} ? ${c} : (${c} != null ? ${doc}.createTextNode(${hostGlobal(cx, "String")}(${c})) : ${doc}.createComment(''))`);
   });
   return v;
 }
@@ -21492,7 +21534,7 @@ function renderCond(cx, node, markNode = node) {
   const elsePart = isNone(node[4]) ? null : node[4];
   checkBlockHead(cx, cond, markNode);
   const anchorVar = newRenderVar(cx, "anchor");
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('if')`));
+  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('if')`));
   cx.narrowNext = narrowConjuncts(cx, cond);
   const thenRec = walkFactory(cx, thenPart, "branch", markNode);
   const prevChain = cx.chainMarkNode;
@@ -21569,7 +21611,7 @@ function renderLoop(cx, node) {
     indexVar = ["i", "j", "k", "l", "m", "n"].find((c) => !used.has(c)) ?? `__rip_idx${cx.rstate.sink.loopStack.length}`;
   }
   const anchorVar = newRenderVar(cx, "anchor");
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('for')`));
+  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('for')`));
   const reactiveSource = renderReactive(cx, iter);
   const keyExpr = extractLoopKey(cx, body);
   const keySpan = keyExpr !== null ? cx.rstate.keySpan ?? null : null;
@@ -21946,7 +21988,7 @@ function emitFactory(cx, rec, ind, renderStmt) {
       cx.b.emit(`) {
 `);
       if (rec.kidsVar !== null) {
-        cx.b.emit(`${p4}for (const ${kidC} of ${rec.kidsVar}) { try { ${kidC}.unmount?.({removeDOM: detaching}); } catch (${kidE}) { console.error('[Rip] factory child unmount error:', ${kidE}); } }
+        cx.b.emit(`${p4}for (const ${kidC} of ${rec.kidsVar}) { try { ${kidC}.unmount?.({removeDOM: detaching}); } catch (${kidE}) { ${hostGlobal(cx, "console")}.error('[Rip] factory child unmount error:', ${kidE}); } }
 `);
         cx.b.emit(`${p4}${rec.kidsVar} = [];
 `);
@@ -22924,7 +22966,7 @@ function sliceAssignStatement(cx, node) {
           endExpr(from);
         cx.b.emit(", ");
         if (isNone(to)) {
-          cx.b.emit("Infinity");
+          cx.b.emit(hostGlobal(cx, "Infinity"));
         } else if (int(to) !== null && (isNone(from) || int(from) !== null)) {
           cx.b.emit(String(int(to) - (isNone(from) ? 0 : int(from)) + (op === ".." ? 1 : 0)));
         } else {
@@ -25280,12 +25322,13 @@ function exprCore(cx, node) {
       return mark(cx, node, "$self", () => {
         const name = node[2];
         const quoted = JSON.stringify(name);
+        const symbolFor = `${hostGlobal(cx, "Symbol")}.for(`;
         if (quoted === `"${name}"`) {
-          cx.b.emit('Symbol.for("');
+          cx.b.emit(`${symbolFor}"`);
           emitLeaf(cx, node, name);
           cx.b.emit('")');
         } else
-          cx.b.emit(`Symbol.for(${quoted})`);
+          cx.b.emit(`${symbolFor}${quoted})`);
       });
     case "comprehension":
       if (isComprehensionNode(node))
@@ -25465,6 +25508,9 @@ function repeatSafeValue(cx, x, extra = null) {
 function lexicallyBound(cx, name) {
   return binderOf(cx, name) !== null || inScope(cx, name) || cx.facts.moduleBound.has(name);
 }
+function hostGlobal(cx, name) {
+  return lexicallyBound(cx, name) ? `${runtimeName(cx, "__global")}.${name}` : name;
+}
 function singleReadIterable(cx, x, extra = null) {
   if (repeatSafeValue(cx, x, extra))
     return true;
@@ -25482,11 +25528,18 @@ var readFileSync = () => {
 var RUNTIME_TABLE = locateRuntimes(RUNTIME_DIR);
 var RUNTIME_EXPORT_LINE = /^export \{([^}]*)\};\s*$/gm;
 var SIBLING_IMPORT_LINE = /^import \{[^}]*\} from '\.\/[a-z-]+\.js';\s*$/gm;
+var RUNTIME_HOSTS_LINE = /^\/\/ Host globals: (.*)\n/m;
+var runtimeSources = new Map;
+var runtimeSource = (rt) => {
+  if (!runtimeSources.has(rt.key))
+    runtimeSources.set(rt.key, readFileSync(rt.url, "utf8"));
+  return runtimeSources.get(rt.key);
+};
+var runtimeHosts = (rt) => RUNTIME_HOSTS_LINE.exec(runtimeSource(rt))?.[1].split(" ") ?? [];
 var runtimeBodies = new Map;
 var runtimeText = (rt) => {
   if (!runtimeBodies.has(rt.key)) {
-    const raw = readFileSync(rt.url, "utf8");
-    const body = raw.replace(RUNTIME_EXPORT_LINE, "").replace(SIBLING_IMPORT_LINE, "").trimEnd();
+    const body = runtimeSource(rt).replace(RUNTIME_EXPORT_LINE, "").replace(SIBLING_IMPORT_LINE, "").replace(RUNTIME_HOSTS_LINE, "").trimEnd();
     const stray = /^[ \t]*(import|export)\b.*$/m.exec(body);
     if (stray) {
       throw new Error(`emitter: runtime '${rt.key}' carries a top-level ${stray[1]} that inline delivery cannot strip — ` + `${JSON.stringify(stray[0].trim())}. Inline bodies share one IIFE scope, so it would emit unparseable ` + `output. Use the './name.js' import form, or move the dependency into RUNTIME_TABLE 'requires'.`);
@@ -25714,9 +25767,10 @@ function emitRuntimeUnit(cx, programId, unit, bound) {
     cx.runtimeImports.push([start, builder.offset]);
   } else {
     const types = cx.face.tsRuntimeUnitTypes(cx, unit, slots);
+    const hosts = [...new Set(unit.runtimes.flatMap(runtimeHosts))].filter((name) => bound.has(name)).map((name) => `${name} = globalThis.${name}`).join(", ");
     builder.emit(`const { ${slots.map(({ name, local }) => name === local ? name : `${name}: ${local}`).join(", ")} }`);
     builder.emit(" = ");
-    cx.face.tsCast(cx, () => builder.emit(`(() => {
+    cx.face.tsCast(cx, () => builder.emit(`((${hosts}) => {
 ${unit.body}
 return { ${unit.names.join(", ")} };
 })()`), types);
@@ -25973,7 +26027,6 @@ var {
   getOwnPropertySymbols: __getOwnPropertySymbolsIntrinsic
 } = {}.constructor;
 var { from: __arrayFromIntrinsic, isArray: __isArrayIntrinsic } = [].constructor;
-var __string = "".constructor;
 var __toPropertyKey = (value) => {
   const holder = { [value]: 0 };
   const names = __getOwnPropertyNamesIntrinsic(holder);
@@ -25997,6 +26050,9 @@ var __range = (from, to, exclusive) => {
   const length = exclusive ? span > 0 ? span : 0 : span + 1;
   return __arrayFromIntrinsic({ length }, (_, i) => from + i * (from <= to ? 1 : -1));
 };
+
+// src/runtime/globals.js
+var __global = globalThis;
 
 // src/runtime/stdlib.js
 var abort = (msg) => {
@@ -34192,9 +34248,10 @@ var currentRouter = function() {
 
 // src/browser.js
 var { __hmrEmit: __hmrEmit2 } = exports_components;
-var RUNTIME_MODULES = { intrinsics: exports_intrinsics, stdlib: exports_stdlib, schema: exports_schema, reactive: exports_reactive, components: exports_components };
+var RUNTIME_MODULES = { intrinsics: exports_intrinsics, globals: exports_globals, stdlib: exports_stdlib, schema: exports_schema, reactive: exports_reactive, components: exports_components };
 var runtimes = Object.freeze({
   ...exports_intrinsics,
+  ...exports_globals,
   ...exports_stdlib,
   ...exports_schema,
   ...exports_reactive,
@@ -34206,7 +34263,7 @@ var embeddedPackages = Object.freeze({
   "rip/app/rash": rash2
 });
 var RUNTIME_PATHS = new Map(Object.keys(RUNTIME_MODULES).map((name) => [new URL(`${name}.js`, RUNTIME_DIR).pathname, name]));
-var RUNTIME_RE = /(?:^|\/)src\/runtime\/(intrinsics|stdlib|schema|reactive|components)\.js$/;
+var RUNTIME_RE = /(?:^|\/)src\/runtime\/(intrinsics|globals|stdlib|schema|reactive|components)\.js$/;
 var BRIDGE_KEY = "__ripModuleBridge";
 var unquote2 = (specifier) => specifier.slice(1, -1);
 var joinPath = (from, relative) => {
@@ -34424,7 +34481,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "22ce149c793d50e1";
+var compilerBuild = () => "e30dd3cc2133c88e";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
