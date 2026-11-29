@@ -368,6 +368,7 @@ function checkSetupLocalRefs(cx, value, node) {
 // A dynamic block's head (a condition, a collection, a key) emits in the
 // enclosing scope's setup phase, after its own factory exists.
 function checkBlockHead(cx, value, node) {
+  rejectValueMarks(cx, value, node, '');
   checkSetupLocalRefs(cx, value, node);
   checkCrossScopeLocals(cx, value, node);
 }
@@ -935,17 +936,22 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
 
 // A mark the token pass left on a template line has no reading in a
 // value, where the line calls or reads a binding rather than building an
-// element: a directive key (`~name`, `x <=> y`), a minted `__clsx`
-// (`.( … )`), and a children block or `->` (on an element's own line,
-// whatever its head binds, so a bound head rejects).
-function rejectValueMarks(cx, value, node, top = value) {
+// element: a directive key (`~name`, `x <=> y`), a `.__clsx` member
+// minted on a value (`v.( … )`; a bare minted `__clsx(…)` is the
+// runtime's), and a children block or `->` (on an element's own line,
+// whatever its head binds, so a bound head rejects). Every value position
+// asks: a text line (`site` undefined), an attribute or prop value (`site`
+// its `key: `), and a block head (`site` '': a condition, a loop source,
+// a loop `key:`).
+function rejectValueMarks(cx, value, node, site, top = value) {
   if (!Array.isArray(value)) return;
   const key = value[0] === ':' && value.length === 4 ? wordOf(value[2]) : undefined;
   if (key === '__transition__' || (key !== undefined && bindTarget(key) !== null)) {
-    throw positionedError(cx, value, 'emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`', node);
+    const not = site === undefined ? '; for a bitwise not, write the line as `= …`' : key === '__transition__' ? `; for a bitwise not, write \`${site}(${textOf(cx, top)})\`` : '';
+    throw positionedError(cx, value, `emitter: a template directive has no reading in a value — it goes on an element or a component${not}`, node);
   }
-  if (wordOf(value) === '__clsx' && minted(cx, value) && !(isCall(top) && top[2] === value)) {
-    throw positionedError(cx, value, "emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element", node);
+  if (value[0] === '.' && value.length === 4 && wordOf(value[3]) === '__clsx' && minted(cx, value[3])) {
+    throw positionedError(cx, value[3], "emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element", node);
   }
   const children = isCall(value) ? value.slice(3).find(isChildren) : undefined;
   if (children !== undefined) {
@@ -958,7 +964,7 @@ function rejectValueMarks(cx, value, node, top = value) {
     const fix = arrow.startsWith('->') && !src.slice(start, stop).includes('\n') ? ` — write \`${line ? `= ${call}` : `(${call})`}\` to call it` : '';
     throw positionedError(cx, children, `emitter: a block or \`->\` here falls inside a value, as an argument of \`${textOf(cx, value[2])}\`${fix}`, node);
   }
-  for (const c of value) rejectValueMarks(cx, c, node, top);
+  for (const c of value) rejectValueMarks(cx, c, node, site, top);
 }
 
 // A node's source span and text. A word the token pass minted (`.card`
@@ -1251,7 +1257,7 @@ function renderAppend(cx, el, v) {
 // nested element keeps a block after its own arguments (`p a "t"` + block),
 // which a bound word's call cannot take.
 const VALUE_READINGS = new Set(['local', 'loop', 'loop-reactive', 'reactive', 'member', 'value']);
-function rejectBlockOwners(cx, args) {
+function rejectBlockOwners(cx, args, head) {
   const markup = (x) => wordOf(x) !== undefined ? !x.parenthesized && MARKUP_READINGS.has(wordReading(cx, x, false))
     : x[0] === '.' && !x.parenthesized && renderNode(cx, x, true);
   args.forEach((a, k) => {
@@ -1264,14 +1270,18 @@ function rejectBlockOwners(cx, args) {
     const owner = isPlainCall(a) && a.length === 4 && isChildren(a[3]) ? a[2]
       : isChildren(next) && wordOf(a) !== undefined && !cx.b.source.slice(spanOf(cx, a)[1], spanOf(cx, next)[0]).includes(',') ? a : null;
     if (owner !== null && markup(owner)) {
-      throw wordError(cx, owner, `emitter: a block or \`->\` belongs to the head of its line, not to \`${textOf(cx, owner)}\` — start a line with \`${textOf(cx, owner)}\` to nest it there`);
+      // Under an element nested on the line (`p a.btn i`), both words need lines of their own.
+      const callee = isCall(head) ? head[2] : head, [at] = spanOf(cx, callee), src = cx.b.source;
+      const before = src.slice(src.lastIndexOf('\n', at - 1) + 1, at).trim();
+      const nest = before === '' || before === '.' ? `start a line with \`${textOf(cx, owner)}\`` : `give \`${textOf(cx, callee)}\` and \`${textOf(cx, owner)}\` lines of their own`;
+      throw wordError(cx, owner, `emitter: a block or \`->\` belongs to the head of its line, not to \`${textOf(cx, owner)}\` — ${nest} to nest it there`);
     }
   });
 }
 
 // The shared child/attribute walk for element argument lists.
 function renderChildrenOf(cx, el, args, owner) {
-  rejectBlockOwners(cx, args);
+  rejectBlockOwners(cx, args, owner);
   for (let k = 0; k < args.length; k++) {
     const arg = args[k];
     if (isFunc(arg)) {
@@ -1444,7 +1454,7 @@ function renderAttributes(cx, el, objExpr) {
     // scope's locals — EVERY attribute position rejects, not just
     // text/condition sites.
     checkCrossScopeLocals(cx, value, pair);
-    rejectValueMarks(cx, value, pair);
+    rejectValueMarks(cx, value, pair, `${textOf(cx, keyNode)}: `);
 
     // WHERE A PAIR'S DIAGNOSTIC LANDS. A complaint that exists only
     // because of the pair — the value against the key's admitted type —
@@ -2304,7 +2314,7 @@ function renderChildComponent(cx, node, name, args) {
     }
     if (R.suppressedPairs.has(pair)) return; // an extracted loop `key:`
     const [, , keyNode, value] = pair;
-    rejectValueMarks(cx, value, pair);
+    rejectValueMarks(cx, value, pair, `${textOf(cx, keyNode)}: `);
     // `@event: handler` — a listener on the child's root element.
     const event = thisField(keyNode);
     if (event !== null) {
@@ -2474,7 +2484,7 @@ function renderChildComponent(cx, node, name, args) {
   // Objects are props, bare words follow the scope rule, everything
   // else is child DOM — on the line and in its indented block alike.
   const take = (arg) => (isObjectShape(arg) ? takeProps(arg) : classifyChild(arg));
-  rejectBlockOwners(cx, args);
+  rejectBlockOwners(cx, args, node);
   for (const arg of args) {
     if (isFunc(arg)) {
       throw positionedError(cx, arg, arg[2].length > 0

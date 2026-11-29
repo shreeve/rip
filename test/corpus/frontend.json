@@ -9935,6 +9935,66 @@
   "tolerant": "1062uknqodqph",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a dynamic class on a value in a loop key rejects": {
+  "tokens": "2291bx6mc6dk7",
+  "tree": "1ou9prpiiwgdj",
+  "tolerant": "m06zgd1ybj4l",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a transition in a loop key rejects": {
+  "tokens": "jgv23et05x03",
+  "tree": "e7ge8indipie",
+  "tolerant": "2h0wx612uxwq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a two-way binding in a loop key rejects": {
+  "tokens": "9ofbmpozevpt",
+  "tree": "1xjsq2c253xib",
+  "tolerant": "2lxia5gowfs3x",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a dynamic class on a value in a render condition rejects": {
+  "tokens": "1z2xnyp66mio4",
+  "tree": "3sxfkejwnrvgc",
+  "tolerant": "1bopk2lg47egd",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a transition in a render condition rejects": {
+  "tokens": "2zryu379zsg92",
+  "tree": "xi5q0tvz7dbw",
+  "tolerant": "35d4t250w68ng",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a two-way binding in a render condition rejects": {
+  "tokens": "4suygdzx5kd8",
+  "tree": "2swzu9fg08kiq",
+  "tolerant": "2cpykul05l9bd",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a children arrow in a render condition rejects": {
+  "tokens": "27el05m99xofb",
+  "tree": "3opm6pw9jk2ne",
+  "tolerant": "3hhl6okrxcsf5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a two-way binding in a loop source rejects": {
+  "tokens": "2zlzytk4opogg",
+  "tree": "1oi8b8rbtktlo",
+  "tolerant": "161v39lsfhjc1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a dynamic class on a value in a loop source rejects": {
+  "tokens": "108x2sv4b5ni",
+  "tree": "jcwb9h7juvax",
+  "tolerant": "1z3rnphueudtd",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a dynamic class inside a class value is the runtime's call": {
+  "tokens": "dv8yhpcs7klz",
+  "tree": "1ffulak5117od",
+  "tolerant": "1kf7spare4i2r",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a line starting with a dot builds no div over a render local named div": {
   "tokens": "i8dgcqaoj0ea",
   "tree": "2jz2s1ozna37o",

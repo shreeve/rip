@@ -6560,16 +6560,16 @@
   "ts": "3kadpvx13ka2w"
  },
  "row components.rip › fail a word after a nested selector takes no block": {
-  "js": "18olm1svlnt6v",
-  "ts": "18olm1svlnt6v"
+  "js": "19cm7ejpf5f6e",
+  "ts": "19cm7ejpf5f6e"
  },
  "row components.rip › fail a word after a nested component path takes no block": {
-  "js": "259eodt4u5lyt",
-  "ts": "259eodt4u5lyt"
+  "js": "1c8yfgj3v6owr",
+  "ts": "1c8yfgj3v6owr"
  },
  "row components.rip › fail a word after an inline branch's element takes no block": {
-  "js": "20ikjxipgw0t1",
-  "ts": "20ikjxipgw0t1"
+  "js": "25ilwz2bil1br",
+  "ts": "25ilwz2bil1br"
  },
  "row components.rip › fail a loop variable heading a chain takes no `->`, naming the call": {
   "js": "v5x60brof9xd",
@@ -6604,24 +6604,64 @@
   "ts": "2p5wqvmcxvubv"
  },
  "row components.rip › fail a transition in an attribute value rejects": {
-  "js": "3sd3cgsc6bsoz",
-  "ts": "3sd3cgsc6bsoz"
+  "js": "uzeeocddu225",
+  "ts": "uzeeocddu225"
  },
  "row components.rip › fail a transition in a prop value rejects": {
-  "js": "dwl7ixdlbm2i",
-  "ts": "dwl7ixdlbm2i"
+  "js": "3qvtpheq5qju2",
+  "ts": "3qvtpheq5qju2"
  },
  "row components.rip › fail a two-way binding in an attribute value rejects": {
-  "js": "33rwwuoiwntkd",
-  "ts": "33rwwuoiwntkd"
+  "js": "2g29gatr1imlx",
+  "ts": "2g29gatr1imlx"
  },
  "row components.rip › fail a two-way binding in a prop value rejects": {
-  "js": "2wwpixw3mbikd",
-  "ts": "2wwpixw3mbikd"
+  "js": "1gw3prkx5970v",
+  "ts": "1gw3prkx5970v"
  },
  "row components.rip › fail a children block in a prop value has no reading": {
   "js": "ymhtlh2176vu",
   "ts": "ymhtlh2176vu"
+ },
+ "row components.rip › fail a dynamic class on a value in a loop key rejects": {
+  "js": "yclg3xwwygmj",
+  "ts": "yclg3xwwygmj"
+ },
+ "row components.rip › fail a transition in a loop key rejects": {
+  "js": "3axwn64gbboq6",
+  "ts": "3axwn64gbboq6"
+ },
+ "row components.rip › fail a two-way binding in a loop key rejects": {
+  "js": "3ls0lf2ydvv84",
+  "ts": "3ls0lf2ydvv84"
+ },
+ "row components.rip › fail a dynamic class on a value in a render condition rejects": {
+  "js": "yclg3xwwygmj",
+  "ts": "yclg3xwwygmj"
+ },
+ "row components.rip › fail a transition in a render condition rejects": {
+  "js": "3k56s54uyml93",
+  "ts": "3k56s54uyml93"
+ },
+ "row components.rip › fail a two-way binding in a render condition rejects": {
+  "js": "1x9a4favptgfl",
+  "ts": "1x9a4favptgfl"
+ },
+ "row components.rip › fail a children arrow in a render condition rejects": {
+  "js": "ip3obhwdnn3o",
+  "ts": "ip3obhwdnn3o"
+ },
+ "row components.rip › fail a two-way binding in a loop source rejects": {
+  "js": "1jx09yuq8z1oz",
+  "ts": "1jx09yuq8z1oz"
+ },
+ "row components.rip › fail a dynamic class on a value in a loop source rejects": {
+  "js": "yclg3xwwygmj",
+  "ts": "yclg3xwwygmj"
+ },
+ "row components.rip › code a dynamic class inside a class value is the runtime's call": {
+  "js": "onlbu8im5zmw",
+  "ts": "3ip3f1t9bqupq"
  },
  "row components.rip › fail a line starting with a dot builds no div over a render local named div": {
   "js": "3vhdapl7l9cjz",
@@ -6692,8 +6732,8 @@
   "ts": "1dsm9zs448aax"
  },
  "row components.rip › fail a word nested in a nested element takes no one-line arrow": {
-  "js": "1wnittxfbjyst",
-  "ts": "1wnittxfbjyst"
+  "js": "3b6otg0qbighl",
+  "ts": "3b6otg0qbighl"
  },
  "row components.rip › code a literal standing as a render child is text, never a tag": {
   "js": "3re033wdxas9h",

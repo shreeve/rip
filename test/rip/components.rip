@@ -9164,7 +9164,7 @@ fail 'a word after a nested selector takes no block', '''
     render
       p a.btn i
         b "x"
-  ''', ':3:13: emitter: a block or `->` belongs to the head of its line, not to `i` — start a line with `i` to nest it there'
+  ''', ':3:13: emitter: a block or `->` belongs to the head of its line, not to `i` — give `a.btn` and `i` lines of their own to nest it there'
 
 fail 'a word after a nested component path takes no block', '''
   import UI from './ui.js'
@@ -9172,7 +9172,7 @@ fail 'a word after a nested component path takes no block', '''
     render
       p UI.Card i
         b "x"
-  ''', ':4:15: emitter: a block or `->` belongs to the head of its line, not to `i` — start a line with `i` to nest it there'
+  ''', ':4:15: emitter: a block or `->` belongs to the head of its line, not to `i` — give `UI.Card` and `i` lines of their own to nest it there'
 
 fail "a word after an inline branch's element takes no block", '''
   A = component
@@ -9180,7 +9180,7 @@ fail "a word after an inline branch's element takes no block", '''
     render
       if ok then p a
         b "x"
-  ''', ':4:18: emitter: a block or `->` belongs to the head of its line, not to `a` — start a line with `a` to nest it there'
+  ''', ':4:18: emitter: a block or `->` belongs to the head of its line, not to `a` — give `p` and `a` lines of their own to nest it there'
 
 fail 'a loop variable heading a chain takes no `->`, naming the call', '''
   A = component
@@ -9265,7 +9265,7 @@ fail 'a transition in an attribute value rejects', '''
   A = component
     render
       p title: a ~fade
-  ''', ':3:17: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`'
+  ''', ':3:17: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write `title: (a ~fade)`'
 
 fail 'a transition in a prop value rejects', '''
   Card = component
@@ -9275,14 +9275,14 @@ fail 'a transition in a prop value rejects', '''
   A = component
     render
       Card title: a ~fade
-  ''', ':7:20: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`'
+  ''', ':7:20: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write `title: (a ~fade)`'
 
 fail 'a two-way binding in an attribute value rejects', '''
   A = component
     v := 1
     render
       p title: a value <=> v
-  ''', ':4:16: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`'
+  ''', ':4:16: emitter: a template directive has no reading in a value — it goes on an element or a component'
 
 fail 'a two-way binding in a prop value rejects', '''
   Card = component
@@ -9293,7 +9293,7 @@ fail 'a two-way binding in a prop value rejects', '''
     v := 1
     render
       Card title: a value <=> v
-  ''', ':8:19: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`'
+  ''', ':8:19: emitter: a template directive has no reading in a value — it goes on an element or a component'
 
 fail 'a children block in a prop value has no reading', '''
   Card = component
@@ -9306,6 +9306,99 @@ fail 'a children block in a prop value has no reading', '''
       Card title: if ok then p ->
         b "x"
   ''', ':8:30: emitter: a block or `->` here falls inside a value, as an argument of `p`'
+
+fail 'a dynamic class on a value in a loop key rejects', '''
+  A = component
+    xs := []
+    render
+      for x in xs
+        li key: x.("a"), "t"
+  ''', ":4:5: emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element"
+
+fail 'a transition in a loop key rejects', '''
+  A = component
+    xs := []
+    render
+      for x in xs
+        li key: x.id + a ~fade, "t"
+  ''', ':5:25: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write `(x.id + a ~fade)`'
+
+fail 'a two-way binding in a loop key rejects', '''
+  A = component
+    xs := []
+    w := 1
+    render
+      for x in xs
+        li key: x.id + a value <=> w, "t"
+  ''', ':6:24: emitter: a template directive has no reading in a value — it goes on an element or a component'
+
+fail 'a dynamic class on a value in a render condition rejects', '''
+  A = component
+    v := 1
+    render
+      p "t" if v.("a")
+  ''', ":4:5: emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element"
+
+fail 'a transition in a render condition rejects', '''
+  A = component
+    render
+      p "t" if a ~fade
+  ''', ':3:17: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write `(a ~fade)`'
+
+fail 'a two-way binding in a render condition rejects', '''
+  fmt = (x) -> x
+  A = component
+    w := 1
+    render
+      if fmt a value <=> w
+        p "x"
+  ''', ':5:14: emitter: a template directive has no reading in a value — it goes on an element or a component'
+
+fail 'a children arrow in a render condition rejects', '''
+  A = component
+    render
+      p "t" if data -> b "x"
+  ''', ':3:19: emitter: a block or `->` here falls inside a value, as an argument of `data` — write `(data(-> b "x"))` to call it'
+
+fail 'a two-way binding in a loop source rejects', '''
+  fmt = (x) -> x
+  A = component
+    w := 1
+    render
+      for y in fmt a value <=> w
+        p "x"
+  ''', ':5:20: emitter: a template directive has no reading in a value — it goes on an element or a component'
+
+fail 'a dynamic class on a value in a loop source rejects', '''
+  A = component
+    v := 1
+    render
+      for y in v.("a") then p "x"
+  ''', ":4:5: emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element"
+
+code "a dynamic class inside a class value is the runtime's call", '''
+  A = component
+    render
+      div
+        p class: .("a") + " x"
+        p class: .("a").trim()
+  ''', '''
+  let A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('p');
+      this._el1.className = __clsx((__clsx("a") + " x"));
+      this._el0.appendChild(this._el1);
+      this._el2 = document.createElement('p');
+      this._el2.className = __clsx(__clsx("a").trim());
+      this._el0.appendChild(this._el2);
+      return this._el0;
+    }
+  };
+  '''
 
 fail 'a line starting with a dot builds no div over a render local named div', '''
   A = component
@@ -9672,7 +9765,7 @@ fail 'a word nested in a nested element takes no one-line arrow', '''
   export A = component
     render
       p a b -> span "k"
-  ''', ':3:9: emitter: a block or `->` belongs to the head of its line, not to `b` — start a line with `b` to nest it there'
+  ''', ':3:9: emitter: a block or `->` belongs to the head of its line, not to `b` — give `a` and `b` lines of their own to nest it there'
 
 code 'a literal standing as a render child is text, never a tag', '''
   export A = component
