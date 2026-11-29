@@ -62,6 +62,7 @@ const STUBS = new Map([
   ].join('\n')],
   ['ts/types.js', [
     `export const renderType = (stores, source, value) => value[2];`,
+    `export const roleType = (stores, source, node, role) => (source === null ? null : stores.roleValue(node, role)?.[2] ?? null);`,
   ].join('\n')],
   ['parser-repair.js', 'export const repair = null;'],
 ]);

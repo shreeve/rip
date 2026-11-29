@@ -12,13 +12,13 @@ import { MappingBuilder } from './mapping.js';
 import { JsFace } from './hooks.js';
 import { isIdentifierName } from '../ident.js';
 import { mintName, wordSafety } from './names.js';
-import { renderType } from '../ts/types.js';
+import { roleType } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
-import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
+import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple, isPattern } from './tree.js';
 import { bareRewrite, binderOf, checkBareRest, effectStatement, effectValue, importSpecOf, memberRead, notePlainRenderRead, pushReactiveFrame, reactiveDecl, reactiveRead, readonlyDecl } from './reactive.js';
-import { applyDeclareInPlace, classDeclNames, hoistEntries, hoistLine, inScope, isPattern, liveStmts, patternNames, rejectDuplicateDefault, runtimeName } from './scope.js';
+import { applyDeclareInPlace, classDeclNames, hoistEntries, hoistLine, inScope, liveStmts, patternNames, rejectDuplicateDefault, runtimeName } from './scope.js';
 import { exportStatement, importStatement } from './modules.js';
 import { schemaExpr } from './schema.js';
 import { defStatement, ifStatement, loopStatement, returnGuardStatement, returnStatement, throwStatement, tryStatement, whileStatement } from './control.js';
@@ -518,10 +518,14 @@ export function emitWordAt(cx, value, span) {
 // emitted, and a member name is a property, not a binding at all. Both
 // would resolve to the outer name and repaint it: `Color = class` would
 // make the parameter of `def paint(Color)` read `class`.
-export function withDeclaredName(cx, fn) {
-  const prev = cx.declaringName;
-  cx.declaringName = true;
-  try { return fn(); } finally { cx.declaringName = prev; }
+export function withDeclaredName(cx, fn) { return withField(cx, 'declaringName', true, fn); }
+
+// Runs `fn` with cx[key] set to `value`, then restores the prior value:
+// the emission state a construct scopes to its own extent.
+export function withField(cx, key, value, fn) {
+  const prev = cx[key];
+  cx[key] = value;
+  try { return fn(); } finally { cx[key] = prev; }
 }
 
 // Record `word` inside `container` as consumed vocabulary. Anchors on an
@@ -598,14 +602,8 @@ export function registerVoidValue(cx, value, owner) {
   }
 }
 
-// Runs `fn` with cx.inTarget set (an assignment/update target), then
-// restores the prior value.
-export function withTarget(cx, fn) {
-  const prev = cx.inTarget;
-  cx.inTarget = true;
-  fn();
-  cx.inTarget = prev;
-}
+// Runs `fn` as an assignment/update target.
+export function withTarget(cx, fn) { return withField(cx, 'inTarget', true, fn); }
 
 // `binding` distinguishes the two pattern
 // classes: BINDING patterns (params, loop variables) accept the
@@ -617,14 +615,13 @@ export function withPattern(cx, fn, binding = false) {
   withPatternMode(cx, true, binding, fn);
 }
 
-// Runs `fn` in plain expression mode: clears inPattern and bindingPattern
-// for its extent and restores both after. Pairs with withPattern.
+// Runs `fn` in plain expression mode, neither pattern class. Pairs with
+// withPattern.
 export function withExpression(cx, fn) {
   withPatternMode(cx, false, false, fn);
 }
 
-// Saves cx.inPattern/cx.bindingPattern, sets the pair for `fn`'s extent,
-// restores both after.
+// Sets cx.inPattern/cx.bindingPattern for `fn`'s extent.
 function withPatternMode(cx, inPattern, binding, fn) {
   const prevPattern = cx.inPattern;
   const prevBinding = cx.bindingPattern;
@@ -640,12 +637,7 @@ function withPatternMode(cx, inPattern, binding, fn) {
 // `.`, optindex → index) — JS forbids optional chains anywhere in an
 // assignment target, and the emitted guard already proved the spine
 // non-null. Off-spine positions (index keys) re-enter normal context.
-export function withDeopt(cx, fn) {
-  const prev = cx.deopt;
-  cx.deopt = true;
-  fn();
-  cx.deopt = prev;
-}
+export function withDeopt(cx, fn) { return withField(cx, 'deopt', true, fn); }
 
 // The row a mark, a rejection or a fact reads: a node's own. A word (a
 // leaf or a type value) opens no frame: it maps through emitLeaf.
@@ -664,9 +656,8 @@ export function roleRow(cx, node, role) {
 // no such role (untyped constructs), and for an unread generic list,
 // which is no list: the name stands without one.
 export function annotationText(cx, node, role = 'annotation') {
-  const value = cx.stores.roleValue(node, role);
-  if (value === null || cx.b.source === null || (role === 'typeParams' && isNone(value[3]))) return null;
-  return renderType(cx.stores, cx.source, value);
+  if (cx.b.source === null || (role === 'typeParams' && isNone(cx.stores.roleValue(node, role)?.[3]))) return null;
+  return roleType(cx.stores, cx.source, node, role);
 }
 
 // A type predicate (`v is T`) is a plain function's return type only: an
@@ -1167,10 +1158,7 @@ function statementCore(cx, node, ind, funcBody) {
 // later minted names dodge it too). Lazy so an off-flag or
 // capture-free emission never touches the registry.
 export function replSlot(cx) {
-  if (cx.replResultName === null) {
-    cx.replResultName = mintName('__result', cx.temps.used);
-  }
-  return cx.replResultName;
+  return (cx.replResultName ??= mintName('__result', cx.temps.used));
 }
 
 // repl mode's import resolver — the minted name every dynamic-
@@ -1179,10 +1167,7 @@ export function replSlot(cx) {
 // bind it to a cwd-anchored resolver. Minted lazily on the same
 // rule as the result slot.
 export function replResolver(cx) {
-  if (cx.replImportResolver === null) {
-    cx.replImportResolver = mintName('__resolveImport', cx.temps.used);
-  }
-  return cx.replImportResolver;
+  return (cx.replImportResolver ??= mintName('__resolveImport', cx.temps.used));
 }
 
 // The final top-level expression OR assignment statement lands in

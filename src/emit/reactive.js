@@ -4,18 +4,15 @@
 
 import { isCall, isNode, isNone, isStruct, mkNode, wordOf } from '../sexpr.js';
 import { isAssignHead, EMPTY_FRAME } from './helpers.js';
-import { branchStmts, isFunc, isIf, isLoopNode, isUpdate, thisField, isObjectShape, isBlock, isModuleImportNode } from './tree.js';
-import { containsAwait, containsYield, emitLeaf, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, positionedErrorAt, positionedErrorInMark, registerVoidValue, rowIdOf, withExpression } from './core.js';
-import { hoistLine, isPattern, liveStmts, runtimeName, scopedHoist } from './scope.js';
+import { branchStmts, isFunc, isIf, isLoopNode, isUpdate, thisField, isObjectShape, isBlock, isModuleImportNode, isPattern } from './tree.js';
+import { containsAwait, containsYield, emitLeaf, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, positionedErrorAt, positionedErrorInMark, registerVoidValue, rowIdOf, withExpression, withField } from './core.js';
+import { hoistLine, liveStmts, runtimeName, scopedHoist } from './scope.js';
 import { emitConstHead } from './assign.js';
 import { funcBlock, implicitReturn } from './functions.js';
 
 // What an object pattern's pair writes: a keyed pair its value; a
 // shorthand, void or default pair, and a spread, the node it holds first.
 const pairTarget = (pair) => (pair[0] === ':' && pair[1].shorthand !== true && pair[1].void !== true ? pair[3] : pair[2]);
-
-// A destructuring pattern, for naming what a declaration cannot bind.
-const isPatternNode = (x) => isNode(x) && (x[0] === 'object' || x[0] === 'array');
 
 // Pattern nodes whose write target is the node they hold first.
 const WRAPPED_TARGETS = new Set(['rest', '...', 'default', '=', 'cast', 'satisfies']);
@@ -411,12 +408,7 @@ export function emitBoundMethod(cx, name, leaf = null) {
 // Emit a reference position — a call's callee, a member access's
 // object (`go.call(…)`, `go.length`), a delete's operand — where a bare
 // or `@` method name is the method itself, not a value read.
-export function asReference(cx, callee, fn) {
-  const name = wordOf(callee) ?? thisField(callee);
-  const prev = cx.calleeName;
-  cx.calleeName = name;
-  try { fn(); } finally { cx.calleeName = prev; }
-}
+export function asReference(cx, callee, fn) { return withField(cx, 'calleeName', wordOf(callee) ?? thisField(callee), fn); }
 
 // A component-member read/write: `count` → `this.count.value`
 // (reactive) / `note` → `this.note` (plain) — the reactive rewrite's
@@ -461,7 +453,7 @@ export function reactiveDecl(cx, node, ind) {
   const op = head === 'state' ? ':=' : '~=';
   const target = wordOf(targetNode);
   if (target === undefined) {
-    throw positionedError(cx, node, `emitter: a reactive declaration takes a plain name — '<target> ${op} …' cannot declare a ${isPatternNode(targetNode) ? 'destructuring pattern' : 'member or index target'}`);
+    throw positionedError(cx, node, `emitter: a reactive declaration takes a plain name — '<target> ${op} …' cannot declare a ${isPattern(targetNode) ? 'destructuring pattern' : 'member or index target'}`);
   }
   // The lowering CALLS the runtime name the declaration would bind —
   // no working reading exists (the declared-boundary class).
@@ -574,7 +566,7 @@ export function readonlyDecl(cx, node) {
   if (attrs.void === true) registerVoidValue(cx, value, node);
   const target = wordOf(targetNode);
   if (target === undefined) {
-    throw positionedError(cx, node, `emitter: a readonly declaration takes a plain name — '<target> =! …' cannot declare a ${isPatternNode(targetNode) ? 'destructuring pattern' : 'member or index target'}`);
+    throw positionedError(cx, node, `emitter: a readonly declaration takes a plain name — '<target> =! …' cannot declare a ${isPattern(targetNode) ? 'destructuring pattern' : 'member or index target'}`);
   }
   mark(cx, node, 'voidMarker', () => mark(cx, node, 'annotation', () => mark(cx, node, '$self', () => {
     emitConstHead(cx, node, target, 'readonly');
@@ -609,7 +601,7 @@ export function effectStatement(cx, node, ind) {
   const [, , targetNode, body] = node;
   const target = isNone(targetNode) ? null : wordOf(targetNode);
   if (target === undefined) {
-    throw positionedError(cx, node, `emitter: an effect handle takes a plain name — '<target> ~> …' cannot bind a ${isPatternNode(targetNode) ? 'destructuring pattern' : 'member or index target'}`);
+    throw positionedError(cx, node, `emitter: an effect handle takes a plain name — '<target> ~> …' cannot bind a ${isPattern(targetNode) ? 'destructuring pattern' : 'member or index target'}`);
   }
   // The lowering CALLS the runtime name the handle would bind — no
   // working reading exists (the declared-boundary class).

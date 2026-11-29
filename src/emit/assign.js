@@ -3,10 +3,10 @@
 
 import { isNode, isNone, isStruct, wordOf, mkLeaf } from '../sexpr.js';
 import { PROTO_GENERIC_PARAMS, SPINE_HEADS } from './helpers.js';
-import { protoMemberTarget, isSpread, isObjectShape } from './tree.js';
+import { protoMemberTarget, isSpread, isObjectShape, isPattern } from './tree.js';
 import { aliasCopy, annotationText, checkExportedConstWrite, checkImportWrite, expr, head, hostGlobal, isIntegerLiteral, mark, positionedError, positionedErrorAt, registerVoidValue, repeatSafeValue, withDeopt, withExpression, withPattern, withTarget } from './core.js';
 import { checkMemberWrite, isAmbientReadonly, isComputedName, isSeededName } from './reactive.js';
-import { isPattern, loopTempName, patternNames } from './scope.js';
+import { loopTempName, patternNames } from './scope.js';
 import { isComponentDecl } from './components.js';
 import { callArg } from './chains.js';
 import { synthRespell } from './operators.js';

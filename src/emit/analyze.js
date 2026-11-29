@@ -52,13 +52,13 @@
 // a function that takes parameters.
 
 import { Stores } from '../stores.js';
-import { renderType } from '../ts/types.js';
+import { roleType } from '../ts/types.js';
 import { isAttrs, LEAF_KINDS, isNode, isNone, wordOf, isStruct } from '../sexpr.js';
 import { schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName } from '../ident.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration } from './tree.js';
-import { CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
+import { isChildren, isFunc, isPattern, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration } from './tree.js';
+import { ASSIGNS as ASSIGN_HEADS, CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
 import { RENDER_HOSTS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
 // ── the mode word ────────────────────────────────────────────────────
@@ -81,7 +81,7 @@ const BLOCK_HEADS = new Set(['if', 'while', 'loop', 'for-in', 'for-of', 'for-as'
 // the void definition is its own 'void-assign' there, where helpers.js
 // ASSIGNS spells it '=', and the two synthesized compounds are absent
 // because every walk reads them generically.
-const ASSIGNS = new Set(['=', 'void-assign', '+=', '-=', '*=', '/=', '%=', '**=', '&&=', '||=', '??=', '<<=', '>>=', '>>>=', '&=', '^=', '|=']);
+const ASSIGNS = new Set(['void-assign', ...ASSIGN_HEADS]);
 const AMBIENT_KINDS = new Set(['plain', 'state', 'computed', 'effect', 'readonly', 'import', 'class', 'def']);
 
 // The mode word with the free-reference walk, when it is on, at `rn`.
@@ -106,7 +106,7 @@ const EMPTY_ARRAY = Object.freeze([]);
 const IT_BINDING = Object.freeze(new Set(['it']));
 const IT_PARAMS = Object.freeze(['it']);
 // The compound writes: they read their target before writing it.
-const COMPOUND_ASSIGNS = new Set(['+=', '-=', '*=', '/=', '%=', '**=', '&&=', '||=', '??=', '<<=', '>>=', '>>>=', '&=', '^=', '|=']);
+const COMPOUND_ASSIGNS = new Set([...ASSIGN_HEADS].filter((h) => h !== '='));
 // The predicates' bits: does the subtree await, yield, read a bare
 // `it`, return, or carry control flow (a return, throw, break or
 // continue)?
@@ -135,9 +135,6 @@ function renderSink(locals, loops, parent = null) {
 const FUNC_HEADS = new Set(['->', '=>']);
 // Statement constructs whose blocks the emitter can lay out in place.
 const STMT_BLOCK_HEADS = new Set(['if', 'while', 'loop', 'try', 'switch', 'block']);
-const isFuncNode = (x) => isNode(x) && FUNC_HEADS.has(x[0]);
-const isChildren = (x) => isNode(x) && x[0] === 'children';
-const isPattern = (x) => isNode(x) && (x[0] === 'object' || x[0] === 'array');
 // A multi-statement computed block: its own scope.
 const isComputedBlock = (x) => {
   const v = x[3];
@@ -1131,28 +1128,33 @@ class Analysis {
   }
 
   // An effect's, a computed's or a render's body binds no implicit `it`
-  // and checks its own reads: its fence, which no enclosing scan reads
-  // through. `scope` is the body's scope (null for a body emitted inline,
-  // whose rejection lands between the scopes around it); `root` anchors
-  // an `it` with no node of its own above it. A render's fence keeps
-  // every read with its render sink.
-  openBodyFence(stmts, scope, root, render = false) {
+  // and checks its own reads: `fn` walks it behind its fence, which no
+  // enclosing scan reads through, kept for settleIt when it met a read.
+  // `scope` is the body's scope (null for a body emitted inline, whose
+  // rejection lands between the scopes around it); `root` anchors an
+  // `it` with no node of its own above it. A render's fence keeps every
+  // read with its render sink.
+  fenced(stmts, scope, root, fn, render = false) {
     const saved = [this.itFence, this.itScope];
     this.itFence = this.preempted === 0
       ? { fn: null, stmts, params: EMPTY_ARRAY, scope, root, env: this.env, sub: this.inSub, rsink: this.rsink, hit: null, inParams: false, hitParam: false, at: this.scopes.length, render, hits: render ? [] : null }
       : null;
     this.itScope = null;
-    return saved;
-  }
-
-  // Close a body fence: keep it for settleIt when it met a read; restore the saved fence state.
-  closeBodyFence(saved) {
+    fn();
     const fence = this.itFence;
     if (fence !== null && fence.hit !== null) this.itFences.push(fence);
     [this.itFence, this.itScope] = saved;
   }
 
-  // As closeBodyFence, for a function's fence; a fence inherited from an outer function is not re-kept.
+  // A block body that is a function scope of its own, walked behind its
+  // fence.
+  visitFencedBlock(block, m, root) {
+    const scope = this.openScope(null, block, [], false);
+    this.hoistBody(scope, block, [], false, {});
+    this.fenced([block], scope, root, () => this.visitBody(block, m, scope, []));
+  }
+
+  // As fenced's close, for a function's fence; a fence inherited from an outer function is not re-kept.
   closeItFence(saved) {
     const fence = this.itFence;
     if (fence !== null && fence !== saved[0] && fence.hit !== null && fence.scope !== null) this.itFences.push(fence);
@@ -1413,7 +1415,7 @@ class Analysis {
 
   // A pair whose value the emitter emits as a method.
   noteMethodPair(pair) {
-    if (isNode(pair) && pair[0] === ':' && pair[1].shorthand !== true && isFuncNode(pair[3])) this.methodFuncs.add(pair[3]);
+    if (isNode(pair) && pair[0] === ':' && pair[1].shorthand !== true && isFunc(pair[3])) this.methodFuncs.add(pair[3]);
   }
 
   // A member access: the free-reference walk reads only the object; a
@@ -1521,7 +1523,7 @@ class Analysis {
         if (isNode(s)) {
           if (s[0] === 'object') for (let j = 2; j < s.length; j++) this.noteMethodPair(s[j]);
           else if (s[0] === ':') this.noteMethodPair(s);
-          else if (s[0] === '=' && s.length === 4 && isFuncNode(s[3])) this.methodFuncs.add(s[3]);
+          else if (s[0] === '=' && s.length === 4 && isFunc(s[3])) this.methodFuncs.add(s[3]);
         }
         this.visit(s, c, null, null);
       }
@@ -1597,18 +1599,10 @@ class Analysis {
     const vm = atRn(m, RN_EXPR);
     if (block) {
       // computedBody: the block is its own scope.
-      const value = x[3];
-      const scope = this.openScope(null, value, [], false);
-      this.hoistBody(scope, value, [], false, {});
-      const saved = this.openBodyFence([value], scope, x);
-      this.visitBody(value, vm, scope, []);
-      this.closeBodyFence(saved);
-      return;
+      return this.visitFencedBlock(x[3], vm, x);
     }
     if (hv !== 'computed') return this.visit(x[3], vm & ~CNEST, null, rs);
-    const saved = this.openBodyFence([x[3]], null, x);
-    this.visit(x[3], vm & ~CNEST, null, rs);
-    this.closeBodyFence(saved);
+    this.fenced([x[3]], null, x, () => this.visit(x[3], vm & ~CNEST, null, rs));
   }
 
   // An effect (`~>`), optionally named: the name is a handle binding the
@@ -1637,7 +1631,7 @@ class Analysis {
     if (target !== null && rs !== null) this.auth(rs, name, 'effect', x);
     const body = x[3];
     const bm = atRn(m & ~(HOIST | HMATCH | PLAN | CNEST | RNEST), RN_EXPR);
-    if (isFuncNode(body)) return this.visitFunc(body, bm, null, null, null);
+    if (isFunc(body)) return this.visitFunc(body, bm, null, null, null);
     if (isNode(body) && body[0] === 'block') {
       // A component member's single-statement block emits inline with
       // no frame, hoisting its one statement; every other block body is
@@ -1646,12 +1640,7 @@ class Analysis {
         if (body.length === 3) return this.visitSingleEffect(x, body[2], bm, body);
         return this.visit(body, bm, null, null);
       }
-      const scope = this.openScope(null, body, [], false);
-      this.hoistBody(scope, body, [], false, {});
-      const saved = this.openBodyFence([body], scope, x);
-      this.visitBody(body, bm, scope, []);
-      this.closeBodyFence(saved);
-      return;
+      return this.visitFencedBlock(body, bm, x);
     }
     if (member) return this.visitSingleEffect(x, body, bm, null);
     // effectValue's single expression: checked as its own scope, no
@@ -1659,13 +1648,13 @@ class Analysis {
     const scope = this.openScope(x, [body], [], true);
     this.noteStmt(scope, body);
     this.hoistOne(scope, body);
-    const saved = this.openBodyFence([body], scope, x);
-    this.inHoist(scope, () => {
-      this.curTop = body;
-      this.visit(body, bm | HOIST | PLAN, null, scope);
+    this.fenced([body], scope, x, () => {
+      this.inHoist(scope, () => {
+        this.curTop = body;
+        this.visit(body, bm | HOIST | PLAN, null, scope);
+      });
+      this.endScope(scope);
     });
-    this.endScope(scope);
-    this.closeBodyFence(saved);
   }
 
   // A component effect with one statement: no frame and no check, but
@@ -1676,12 +1665,10 @@ class Analysis {
     scope.frameless = true;
     this.scopes.push(scope);
     this.hoistOne(scope, single);
-    const saved = this.openBodyFence([block ?? single], scope, x);
-    this.inHoist(scope, () => {
+    this.fenced([block ?? single], scope, x, () => this.inHoist(scope, () => {
       this.curTop = single;
       this.visit(single, bm | HOIST | PLAN, null, null);
-    });
-    this.closeBodyFence(saved);
+    }));
   }
 
   // `=!`: an authoritative readonly binding (a rejection when block-nested); the value is an expression.
@@ -1771,7 +1758,7 @@ class Analysis {
     const vm = rn === RN_PAT && hv === ':' ? atRn(c, RN_PAT) : c;
     const value = x[3];
     const method = as === 'method' || (as === 'object' && this.isMethodPair(x));
-    if (method && isFuncNode(value)) return this.visitFunc(value, vm, cs, rs, 'method');
+    if (method && isFunc(value)) return this.visitFunc(value, vm, cs, rs, 'method');
     this.visit(value, vm, cs, rs);
   }
 
@@ -2218,7 +2205,7 @@ class Analysis {
   // `do` + function: called at once, so its parameter names are free references.
   visitDoIife(x, m, cs, rs) {
     const fn = x[2];
-    if (!isFuncNode(fn)) return this.generic(x, 'do-iife', m, cs, rs);
+    if (!isFunc(fn)) return this.generic(x, 'do-iife', m, cs, rs);
     // `do` calls its function with the outer bindings its parameters
     // name: each is a free reference.
     if (m & RN) for (const n of this.paramBindings(fn[2], new Set())) this.free(n);
@@ -2234,9 +2221,7 @@ class Analysis {
     const c = childMode(m, 'render');
     // A render local or loop variable named `it` answers the reads of its
     // own sink (settleIt).
-    const saved = this.openBodyFence([body], null, x, true);
-    this.visit(x[2], atRn(c, RN_RENDER), cs, rs);
-    this.closeBodyFence(saved);
+    this.fenced([body], null, x, () => this.visit(x[2], atRn(c, RN_RENDER), cs, rs), true);
   }
 
   // ── render emission ────────────────────────────────────────────────
@@ -2469,8 +2454,7 @@ class Analysis {
 
   // The rendered text of a node's annotation, or null.
   annotationText(node) {
-    const value = this.stores.roleValue(node, 'annotation');
-    return value === null || this.source === null ? null : renderType(this.stores, this.source, value);
+    return roleType(this.stores, this.source, node, 'annotation');
   }
 
   // An assignment's write forms: its bare target's, or each name a
@@ -4088,7 +4072,7 @@ function isMatchWrite(x) {
 // a default owns its own `_`.
 function paramMatchWrite(p) {
   if (!Array.isArray(p) || wordOf(p) !== undefined || isNone(p)) return null;
-  if (isFuncNode(p) || (isNode(p) && p[0] === 'def')) return null;
+  if (isFunc(p) || (isNode(p) && p[0] === 'def')) return null;
   if (isMatchWrite(p)) return p;
   for (let i = isNode(p) ? 2 : 0; i < p.length; i++) {
     const hit = paramMatchWrite(p[i]);

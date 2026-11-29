@@ -16,7 +16,7 @@ import { isComponentName, memberPathText, componentPathRoot, restReadKeys } from
 import { isNone, wordOf } from '../sexpr.js';
 import { COMPONENT_RUNTIME_FIELDS, isHtmlTag } from './helpers.js';
 import { isFunc, chainLeaves, isComponentKind, isBlock } from './tree.js';
-import { capturedExprText, containsAwait, containsYield, emitLeaf, emitQuotedWord, expr, mark, noteSilence, noteVocabulary, positionedError, positionedErrorAt, rejectGuardReturn, roleRow, rowIdOf, withExpression } from './core.js';
+import { capturedExprText, containsAwait, containsYield, emitLeaf, emitQuotedWord, expr, mark, noteSilence, noteVocabulary, positionedError, positionedErrorAt, rejectGuardReturn, roleRow, rowIdOf, withExpression, withField } from './core.js';
 import { blockFunctionBody, computedBody, effectBodyYields, effectExpressionBody, effectValue, firstAwaitIn, importSpecOf, operandExpr } from './reactive.js';
 import { hoistLine, hoistOf, inScope, loopTempName, runtimeName, scopedHoist } from './scope.js';
 import { renderBody } from './render.js';
@@ -730,10 +730,7 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
         // A member-held component declaration takes the MEMBER's
         // name (its data-part and placeholder identity), never the
         // enclosing component's.
-        const prevCN = cx.componentBinding;
-        if (isComponentDecl(cx, m.value)) cx.componentBinding = m.name;
-        emitMemberValue(cx, m.node, m.value);
-        cx.componentBinding = prevCN;
+        withField(cx, 'componentBinding', isComponentDecl(cx, m.value) ? m.name : cx.componentBinding, () => emitMemberValue(cx, m.node, m.value));
       });
       cx.face.tsCaptureBehavior(cx, tsInfo, m, 'plain');
     };

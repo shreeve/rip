@@ -37,11 +37,11 @@
 // consumers, no drift.
 
 import { isIdentifierName } from '../ident.js';
-import { renderType, renderParams, signatureReader, isPromiseType } from './types.js';
+import { renderType, renderParams, signatureReader, returnTypeText, roleType } from './types.js';
 import { attributeNamesFor, BOOLEAN_ATTRS, SVG_ONLY_TAGS } from '../dom.js';
 import { componentPathText, restReadKeys } from '../render.js';
 import { isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
-import { isBlock, thisField, awaitsWithin, yieldsWithin } from '../emit/tree.js';
+import { isBlock, isChildren, isObjectShape, thisField, awaitsWithin, yieldsWithin } from '../emit/tree.js';
 import { CAMEL, CLASS_TYPE, STYLE_TYPE, CSS_PROPERTIES_TEXT, hostText } from './dom-types.js';
 
 // A render item's head: a tag word (selector included), a component
@@ -99,8 +99,8 @@ const linePairs = (line) => {
     }
   };
   for (const arg of isPlainCall(line) ? line.slice(3) : []) {
-    if (isNode(arg) && arg[0] === 'object') take(arg);
-    else if (isNode(arg) && arg[0] === 'children' && isBlock(arg[2])) for (const child of arg[2].slice(2)) if (isNode(child) && child[0] === 'object') take(child);
+    if (isObjectShape(arg)) take(arg);
+    else if (isChildren(arg) && isBlock(arg[2])) for (const child of arg[2].slice(2)) if (isObjectShape(child)) take(child);
   }
   return pairs;
 };
@@ -193,10 +193,6 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
     return id !== null ? stores.node(id)?.semanticKind : null;
   };
   const roleValue = (n, role) => (isStruct(n) ? stores.roleValue(n, role) : null);
-  const roleText = (n, role) => {
-    const value = roleValue(n, role);
-    return value === null ? null : renderType(stores, source, value);
-  };
   const hasRole = (n, role) => {
     const id = isStruct(n) ? stores.idOf(n) : null;
     return id !== null && stores.role(id, role) !== null;
@@ -213,7 +209,7 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
     // `target` role, an `@name` target the member node's `property` role.
     const target = thisField(s) !== null ? s : s[2];
     const [nameNode, nameRole] = kind === 'accept' ? [s, 'name'] : s !== m.line ? [s, 'key'] : wordOf(target) !== undefined ? [s, 'target'] : [target, 'property'];
-    let annotation = declared || kind === 'plain' ? roleText(s, 'annotation') : null;
+    let annotation = declared || kind === 'plain' ? roleType(stores, source, s, 'annotation') : null;
     if (typedProp) annotation = isNone(s[3]) ? '' : renderType(stores, source, s[3]);
     members.push({
       node: s, name, kind, isPublic: m.isPublic && !callable,
@@ -1148,7 +1144,7 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
       // return it does not make.
       const isGen = yieldsWithin(m.func[3]);
       const base = value !== null ? info.signature.type(value) : m.isVoid && !isGen ? 'void' : 'any';
-      const ret = info.awaits(m.func[3]) && !isGen && !(value !== null && isPromiseType(value)) ? `Promise<${base}>` : base;
+      const ret = returnTypeText(base, value, info.awaits(m.func[3]), isGen);
       lines.push({ segs: [{ text: `${m.name}${renderParams(m.func[2], info.signature, hookParamTypes(m.name))}: ${ret};` }] });
       continue;
     }

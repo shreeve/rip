@@ -3,7 +3,7 @@
 
 import { isNode, isNone, isStruct, wordOf, mkNode, mkLeaf } from '../sexpr.js';
 import { atParamName, ifIsSimple, inPlaceValue, isComprehensionNode, isFunc, isLoopNode, laysOutTail, statementOnly, isBlock, isObjectShape } from './tree.js';
-import { containsAwait, containsBareIt, containsYield, emitLeaf, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, statement, withDeclaredName, withExpression, withPattern } from './core.js';
+import { containsAwait, containsBareIt, containsYield, emitLeaf, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, statement, withDeclaredName, withExpression, withPattern, withField } from './core.js';
 import { effectBranchWrites, effectTailWrites, firstAwaitIn, inComponent, pushReactiveFrame } from './reactive.js';
 import { bodyHoistLine, freshCtrl, liveStmts, loopTempName, scopedHoist } from './scope.js';
 import { assignInPlace, ifTernary, intoWrite, rejectEscapes, rejectYield, returnifyIf, returnifyLoop, switchArms, tryBranches } from './values.js';
@@ -128,13 +128,9 @@ export function emitParams(cx, params, injectedTypes = null, jsArity = true) {
 // arrow (single simple param drops its parens; a single-expression body
 // inlines, operand-grouped). Both bodies implicitly return their last
 // expression.
-export function func(cx, node) {
-  // A nested function body is not narrowed (a handler can fire after
-  // the flip), so no read inside it records.
-  const prev = cx.narrowedReads;
-  cx.narrowedReads = null;
-  try { return emitFunc(cx, node); } finally { cx.narrowedReads = prev; }
-}
+// A nested function body is not narrowed (a handler can fire after the
+// flip), so no read inside it records.
+export function func(cx, node) { return withField(cx, 'narrowedReads', null, () => emitFunc(cx, node)); }
 
 // func's emission: `->` → `function`, `=>` → arrow, with the implicit-`it`
 // parameter, the component fat-arrow forcing, and the void-body rules.
