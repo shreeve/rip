@@ -3050,9 +3050,8 @@ test('the shared emit modules reach no face-only member', () => {
   for (const k of Object.keys(new TsFace())) if (!jsFields.has(k)) faceOnly.add(k);
   expect(faceOnly.size).toBeGreaterThan(20);
   const dir = join(import.meta.dir, '../../src/emit');
-  // analyze.js, mapping.js and builder.js are other classes: they hold
-  // no context.
-  const shared = readdirSync(dir).filter((f) => f.endsWith('.js') && !['face.js', 'analyze.js', 'mapping.js', 'builder.js'].includes(f));
+  // analyze.js and mapping.js are other classes: they hold no context.
+  const shared = readdirSync(dir).filter((f) => f.endsWith('.js') && !['face.js', 'analyze.js', 'mapping.js'].includes(f));
   expect(shared.length).toBeGreaterThan(20);
   const reached = [];
   for (const file of shared) {

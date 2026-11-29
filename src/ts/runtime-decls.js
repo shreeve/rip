@@ -141,52 +141,49 @@ export function layout(text, indent = '') {
   return lay(collapse(text), indent);
 }
 
-const lay = (text, indent) => {
-  let out = '';
-  for (let i = 0; i < text.length; ) {
-    const c = text[i];
-    if (c === "'" || c === '"' || c === '`') {
-      const end = literalEnd(text, i);
-      out += text.slice(i, end);
-      i = end;
-      continue;
-    }
-    if (c !== '{') {
-      out += c;
-      i++;
-      continue;
-    }
-    const close = matching(text, i);
-    const inner = text.slice(i + 1, close).trim();
-    if (inner === '') {
-      out += '{}';
-    } else {
-      const deeper = indent + '  ';
-      out += '{\n' + members(inner).map((m) => `${deeper}${lay(m, deeper)};\n`).join('') + `${indent}}`;
-    }
-    i = close + 1;
+const lay = (text, indent) => rewrite(text, (src, i, emit) => {
+  if (src[i] !== '{') return undefined;
+  const close = matching(src, i);
+  const inner = src.slice(i + 1, close).trim();
+  if (inner === '') {
+    emit('{}');
+  } else {
+    const deeper = indent + '  ';
+    emit('{\n' + members(inner).map((m) => `${deeper}${lay(m, deeper)};\n`).join('') + `${indent}}`);
   }
-  return out;
-};
+  return close + 1;
+});
 
 // Runs of whitespace outside literals become one space, so the source
 // spelling (one line, or already laid out) never shows in the output.
-const collapse = (text) => {
+const collapse = (text) => rewrite(text.trim(), (src, i, emit) => {
+  if (!/\s/.test(src[i])) return undefined;
+  emit(' ');
+  let j = i + 1;
+  while (/\s/.test(src[j])) j++;
+  return j;
+});
+
+// Copies `text` with every string and template literal whole. `step(src,
+// i, emit)` rewrites any other position: it emits and returns the next
+// index, or returns undefined to copy one character.
+const rewrite = (text, step) => {
   let out = '';
+  const emit = (piece) => { out += piece; };
   for (let i = 0; i < text.length; ) {
     const c = text[i];
     if (c === "'" || c === '"' || c === '`') {
       const end = literalEnd(text, i);
       out += text.slice(i, end);
       i = end;
-    } else if (/\s/.test(c)) {
-      let j = i;
-      while (j < text.length && /\s/.test(text[j])) j++;
-      if (out !== '' && j < text.length) out += ' ';
-      i = j;
-    } else {
+      continue;
+    }
+    const next = step(text, i, emit);
+    if (next === undefined) {
       out += c;
       i++;
+    } else {
+      i = next;
     }
   }
   return out;

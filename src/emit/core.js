@@ -969,7 +969,7 @@ const STATEMENT_FORMS = {
   'state': (cx, node, ind) => isReactiveDecl(cx, node) && (reactiveDecl(cx, node, ind), true),
   'computed': (cx, node, ind) => isReactiveDecl(cx, node) && (reactiveDecl(cx, node, ind), true),
   'effect': (cx, node, ind) => isEffectDecl(cx, node) && (effectStatement(cx, node, ind), true),
-  'readonly': (cx, node, ind) => isReadonlyDecl(cx, node) && (readonlyDecl(cx, node, ind), true),
+  'readonly': (cx, node) => isReadonlyDecl(cx, node) && (readonlyDecl(cx, node), true),
   // Module imports (a dynamic import is a call).
   'import': (cx, node) => isModuleImportNode(node) && (importStatement(cx, node), true),
   'export': (cx, node, ind) => (exportStatement(cx, node, ind), true),

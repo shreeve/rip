@@ -735,7 +735,7 @@ const failurePath = error => {
 
 // Replaces any overlay with a card for the failure and emits `reject`.
 // Returns the card, or null when there is no DOM.
-export function showHmrOverlay(kind, error) {
+function showHmrOverlay(kind, error) {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
   const root = document.body || document.documentElement;
   if (!root) return null;
@@ -797,7 +797,7 @@ export function showHmrOverlay(kind, error) {
   return card;
 }
 
-export function clearHmrOverlay() {
+function clearHmrOverlay() {
   if (!overlayEl) return;
   const onKey = overlayEl._ripOnKey;
   if (onKey && typeof document !== 'undefined') document.removeEventListener?.('keydown', onKey);

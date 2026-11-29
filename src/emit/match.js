@@ -10,6 +10,16 @@ import { inCtrl, liveScope, liveStmts, loopTempName } from './scope.js';
 import { braceBlock } from './control.js';
 import { accumulateBlock, accumulateBody, accumulateMissingArm, findCapturedCtrl } from './values.js';
 
+// A case clause's labels, one `case <condition>:` per condition; the last
+// opens the body's brace when the body declares.
+export function caseLabels(cx, conditions, braced, pad) {
+  conditions.forEach((c, k) => {
+    cx.b.emit(`${pad}  case `);
+    expr(cx, c);
+    cx.b.emit(braced && k === conditions.length - 1 ? ': {\n' : ':\n');
+  });
+}
+
 // A switch carrying a match arm (tree.js isMatchArm) lowers whole to
 // an if/else chain over the subject (bound once when it is not a plain
 // read), each arm testing `re.test(s)`, `s >= a && s <= b`, or
@@ -163,11 +173,7 @@ export function switchStatement(cx, node, ind, into = null) {
           mark(cx, when, '$self', () => {
             const [, , conditions, body] = when;
             const braced = clauseDeclares(cx, body);
-            conditions.forEach((c, i) => {
-              cx.b.emit(`${pad}  case `);
-              expr(cx, c);
-              cx.b.emit(braced && i === conditions.length - 1 ? ': {\n' : ':\n');
-            });
+            caseLabels(cx, conditions, braced, pad);
             caseBody(cx, body, ind, into, braced);
           });
         }

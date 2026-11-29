@@ -569,7 +569,7 @@ export function computedBody(cx, node, value, ind) {
 // generated manifestation the emitted `=` (a cover row by
 // construction: the glyphs differ); a typed twin's annotation role
 // covers the whole declaration.
-export function readonlyDecl(cx, node, ind) {
+export function readonlyDecl(cx, node) {
   const [, attrs, targetNode, value] = node;
   if (attrs.void === true) registerVoidValue(cx, value, node);
   const target = wordOf(targetNode);

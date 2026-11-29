@@ -1264,7 +1264,6 @@ export function renderTagOf(cx, el) {
 // for a key: the attribute row the hover reads, then, for a name
 // outside the vocabulary, the row that re-words the rejection.
 function renderBareAttribute(cx, el, name, siblings, k, owner) {
-  const tag = renderTagOf(cx, el);
   const recv = cx.face.tsElReceiver(cx, el);
   const word = wordOf(siblings[k]);
   const at = word !== undefined && isNode(siblings[k]) ? cx.face.tsMappedLeafSpan(cx, siblings[k], word) : null;
@@ -3033,7 +3032,7 @@ function renderLoop(cx, node) {
   const anchorVar = newRenderVar(cx, 'anchor');
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('for')`));
   const reactiveSource = renderReactive(cx, iter);
-  const keyExpr = extractLoopKey(cx, body, node);
+  const keyExpr = extractLoopKey(cx, body);
   const keySpan = keyExpr !== null ? (cx.rstate.keySpan ?? null) : null;
   if (keyExpr !== null) checkBlockHead(cx, keyExpr, node);
   const rec = walkFactory(cx, body, 'loop', node, { itemVar, indexVar, reactiveSource, iter, node });
@@ -3076,7 +3075,7 @@ function renderLoop(cx, node) {
 // spelling). The pair is SUPPRESSED (never mutated out of the tree —
 // the node-id join needs its subtree reachable) so it never emits:
 // keys are reconcile identities, never DOM attributes.
-function extractLoopKey(cx, body, loopNode) {
+function extractLoopKey(cx, body) {
   const stmts = isBlock(body) ? body.slice(2) : [body];
   const first = stmts.find((s) => !isRenderBinding(s));
   if (!isStruct(first)) return null;

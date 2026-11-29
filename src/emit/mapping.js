@@ -1,5 +1,5 @@
-// The mapping builder: a Builder (builder.js) that records when mappings
-// are asked for. Each mark closes into one MappingStore row,
+// The code builder. emit() appends text; mark() wraps a role's emission.
+// When mappings are asked for, each mark closes into one MappingStore row,
 //
 //   { nodeId, role, mappingKind, sourceStart, sourceEnd,
 //     generatedStart, generatedEnd, fileId }
@@ -16,10 +16,17 @@
 // a positioned rejection reads the innermost one (currentMark), and on
 // the TS face a schema's descriptor word claims its own source
 // occurrence inside it (claimWord).
+//
+// TS-only regions and face echoes are recorded either way: the strip
+// gate and the diagnostic mapper read them on every TS-face compile.
+//
+// Output accumulates as chunks, joined once when read. Every mark starts
+// at a chunk boundary, so a recording builder compares a frame's text
+// chunk by chunk and never joins the growing buffer.
 
 import { IDENT_PART, isIdentifierName } from '../ident.js';
 import { counter } from '../counter.js';
-import { Builder, spanRole } from './builder.js';
+import { CALLER_SPAN_ROLES } from '../stores.js';
 
 // The roles whose emission normalizes whitespace by design (the face
 // renders annotation text through normalizeTypeText): a cover frame of
@@ -28,14 +35,21 @@ import { Builder, spanRole } from './builder.js';
 // aligned annotation keep their own rows.
 const NORMALIZED_ROLES = new Set(['annotation', 'returnType']);
 
-export class MappingBuilder extends Builder {
+export class MappingBuilder {
   // `record`: record the rows (a builder that records none still keeps
   // each frame's spans, which a positioned rejection reads). `leaves`:
   // record a row for each leaf a lowering emits (the TS face, whose
   // editor reads a name's own occurrence). `claims`: keep the source
   // spans that own an exact row, which claimWord consults.
   constructor(stores, source = null, { record = true, leaves = false, claims = false } = {}) {
-    super();
+    this.chunks = [];
+    this.length = 0;
+    // Open frames, innermost last: objects holding the mark's spans, kind,
+    // and where its output starts.
+    this.frames = [];
+    this.tsRegions = [];
+    this.tsDepth = 0;
+    this.echoSpans = [];
     this.stores = stores;
     this.source = source;
     this.record = record;
@@ -54,8 +68,29 @@ export class MappingBuilder extends Builder {
     this.exact = new Map();
   }
 
-  // Frames here are objects: the mark's spans, kind, and where its
-  // output starts.
+  get offset() {
+    return this.length;
+  }
+
+  // The output so far. The chunks collapse to one only while no frame is
+  // open: an open frame holds chunk indices a collapse would invalidate.
+  get code() {
+    if (this.frames.length !== 0) return this.chunks.join('');
+    if (this.chunks.length !== 1) {
+      this.chunks = [this.chunks.join('')];
+      // The exactness memo's chunk bounds name the old numbering.
+      this.exact.clear();
+    }
+    return this.chunks[0] ?? '';
+  }
+
+  emit(text) {
+    this.chunks.push(text);
+    this.length += text.length;
+    return this;
+  }
+
+  // The node the innermost open frame maps, or null outside every frame.
   get frameNode() {
     const f = this.frames;
     return f.length === 0 ? null : f[f.length - 1].nodeId;
@@ -84,15 +119,30 @@ export class MappingBuilder extends Builder {
     }
   }
 
+  mark(nodeId, role, fn) {
+    this.beginMark(nodeId, role);
+    fn();
+    this.endMark();
+  }
+
+  // A mark whose source span the caller supplies, for the roles the
+  // RoleStore does not hold (CALLER_SPAN_ROLES); any other role throws.
   markSpan(nodeId, role, sourceStart, sourceEnd, fn) {
     this.beginSpan(nodeId, role, sourceStart, sourceEnd);
     fn();
     this.endMark();
   }
 
-  // Open a frame over a caller-supplied span (role checked by spanRole).
+  // Open a frame over a caller-supplied span. A caller-span role comes
+  // from the fixed set, never a caller-invented string: the RoleStore is
+  // the authority for every other role name.
   beginSpan(nodeId, role, sourceStart, sourceEnd) {
-    spanRole(role);
+    if (!CALLER_SPAN_ROLES.has(role)) {
+      throw new Error(
+        `builder: markSpan role '${role}' is not in the TS-face trivia allowlist ` +
+        `(${[...CALLER_SPAN_ROLES].join(', ')}) — every other role resolves through RoleStore`,
+      );
+    }
     this.openFrame(nodeId, role, sourceStart, sourceEnd, null);
   }
 
@@ -187,11 +237,6 @@ export class MappingBuilder extends Builder {
     this.endMark();
   }
 
-  // The memo's chunk bounds name the old numbering.
-  renumbered() {
-    this.exact.clear();
-  }
-
   // Does the text emitted during frame `f` equal its source span? The
   // length gate answers most covers at once, the chunk walk stops at the
   // first mismatching chunk, and the memo lets an enclosing frame skip
@@ -281,6 +326,25 @@ export class MappingBuilder extends Builder {
       });
       si += len; gi += len;
     }
+  }
+
+  // Run `fn`; what it emits is TS-face-only text, recorded as one
+  // [start, end) region in tsRegions (nested calls merge into the
+  // outermost region).
+  tsOnly(fn) {
+    const start = this.length;
+    this.tsDepth++;
+    fn();
+    this.tsDepth--;
+    if (this.tsDepth === 0 && this.length > start) this.tsRegions.push([start, this.length]);
+  }
+
+  // Run `fn`; what it emits is a face echo, recorded in echoSpans as
+  // [start, end).
+  echo(fn) {
+    const start = this.length;
+    fn();
+    if (this.length > start) this.echoSpans.push([start, this.length]);
   }
 
   // Injected text with no source (a runtime unit, the schema intrinsic

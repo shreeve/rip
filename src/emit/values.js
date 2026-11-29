@@ -16,8 +16,8 @@ import { annotationText, containsAwait, containsCtrl, containsReturn, containsYi
 import { bareRewrite, effectBranchWrites, effectTailWrites, isSeededName } from './reactive.js';
 import { inCtrl, liveScope, liveStmts, liveTemp, loopTempName } from './scope.js';
 import { braceBlock, tryForm, tryStatement } from './control.js';
-import { checkMatchSwitch, clauseDeclares, hasMatchArms, matchChain, switchStatement, whenChain } from './match.js';
-import { checkChainedClauses, clauseHeader, comprehensionLoop, emitSetups, guardOpen, inLoop } from './loops.js';
+import { caseLabels, checkMatchSwitch, clauseDeclares, hasMatchArms, matchChain, switchStatement, whenChain } from './match.js';
+import { checkChainedClauses, clauseHeader, clauseOpen, comprehensionLoop, emitSetups, guardOpen, inLoop } from './loops.js';
 import { checkWrite, sliceTarget } from './assign.js';
 import { isComponentDecl } from './components.js';
 import { returnGuard, stmtGuard } from './chains.js';
@@ -257,11 +257,7 @@ export function switchArms(cx, node, ind, effect, into = null) {
       for (const when of cases) {
         const [, , conditions, body] = when;
         const braced = clauseDeclares(cx, body);
-        conditions.forEach((c, i) => {
-          cx.b.emit(`${pad}  case `);
-          expr(cx, c);
-          cx.b.emit(braced && i === conditions.length - 1 ? ': {\n' : ':\n');
-        });
+        caseLabels(cx, conditions, braced, pad);
         returnCaseBody(cx, body, ind, effect, braced, into);
       }
       if (!isNone(dflt)) {
@@ -457,15 +453,7 @@ export function plainLoopComprehension(cx, node, ind) {
   const guard = clause[5];
   const pad = '  '.repeat(ind);
   inLoop(cx, node, () => mark(cx, node, '$self', () => {
-    const setups = clauseHeader(cx, node, clause, pad);
-    cx.b.emit(' {\n');
-    let inner = `${pad}  `;
-    emitSetups(cx, setups, inner);
-    if (!isNone(guard)) {
-      cx.b.emit(inner);
-      guardOpen(cx, guard);
-      inner += '  ';
-    }
+    const inner = clauseOpen(cx, node, clause, pad);
     cx.b.emit(inner);
     statement(cx, loopBody, ind + (isNone(guard) ? 1 : 2));
     cx.b.emit('\n');

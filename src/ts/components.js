@@ -394,7 +394,7 @@ export const TAKEN = '; touch?(): void';
 // (`<T extends Record<string, number>>`), and a naive split renders a list
 // that does not parse, which is a worse failure than the unbound name it
 // was meant to fix.
-export const typeParamNames = (typeParams) => {
+const typeParamNames = (typeParams) => {
   if (!typeParams) return [];
   const names = splitTopLevel(typeParams.slice(1, -1), ',');
   // A variance or const modifier precedes the name it governs.
@@ -555,7 +555,7 @@ export const isBehaviorProjected = (m) =>
 // annotation, a syntactic literal's type, or a module-scope `typeof`
 // for entity paths. Null when nothing is spellable (a call, a
 // sibling-rooted read, a `this` chain).
-export const formTableType = (m) => {
+const formTableType = (m) => {
   // The typeof spelling resolves at MODULE scope (the declare row sits
   // on the class) — an initializer rooted at a SIBLING member
   // (`bad1 ~= store.itms`) must not spell it (this.store is not in
@@ -788,7 +788,7 @@ export const propsParamOptional = (info) => info.extendsComponent === null && !p
 // DOM type names the face writes into the author's module are spelled
 // through globalThis: the author may declare a `Node` of their own, and a
 // bare name would resolve to theirs.
-export const CHILDREN_UNION = 'globalThis.Node | string | number | boolean | null';
+const CHILDREN_UNION = 'globalThis.Node | string | number | boolean | null';
 const childrenType = (road) => (road === 'face' ? '__RipChildren' : CHILDREN_UNION);
 
 // The passthrough object an `extends` component admits beyond what it
@@ -808,8 +808,8 @@ const childrenType = (road) => (road === 'face' ? '__RipChildren' : CHILDREN_UNI
 // data-/aria- templates — the same admission those surfaces make. A
 // misspelled DECLARED prop must draw the excess-property did-you-mean
 // instead of falling through a catch-all, so there is no string index.
-export const REST_TEMPLATES = '[key: `data-${string}`]: any; [key: `aria-${string}`]: any';
-export function restPassthroughEntries(tag, road = 'dts') {
+const REST_TEMPLATES = '[key: `data-${string}`]: any; [key: `aria-${string}`]: any';
+function restPassthroughEntries(tag, road = 'dts') {
   const tagMap = `HTMLElementTagNameMap[${JSON.stringify(tag)}]`;
   // A property's type is the attribute's only when it is a primitive: a
   // property that reflects an ELEMENT (`form`, `list`, the popover and
@@ -1075,7 +1075,7 @@ const RUNTIME_API = [
 ];
 
 // The interface road's spelling: method members.
-export const runtimeApiMembers = (self) =>
+const runtimeApiMembers = (self) =>
   RUNTIME_API.map((m) => `${m.name}(${m.params}): ${m.returns ?? self};`);
 
 // The class road's spelling: `declare` governs PROPERTIES, and a method
@@ -1163,7 +1163,7 @@ export const routerAmbienceType = (info) => {
   return `Omit<import('rip/app').Router, 'push' | 'replace'> & { ${nav('push')} ${nav('replace')} }`;
 };
 
-export const stashDataType = (spec) =>
+const stashDataType = (spec) =>
   `import('rip/app').StashData<import(${JSON.stringify(spec)}).__RipStash>`;
 
 // The stash-method surface, instantiated at the projected data shape so
@@ -1180,7 +1180,7 @@ export const stashDataType = (spec) =>
 // telling a dotted path from a typo needs a template-literal type,
 // which the package cannot spell (Rip's structured types carry none)
 // and this splice must not inline.
-export const stashMethodsType = (spec) =>
+const stashMethodsType = (spec) =>
   `import('rip/app').StashMethods<${stashDataType(spec)}>`;
 
 // The ambience's `stash` member — ONE spelling for the interface road
@@ -1188,7 +1188,7 @@ export const stashMethodsType = (spec) =>
 // projected entries plus the StashMethods surface (`source()`, `inc`,
 // `reset`, …), spelled as an intersection. gateProjection stays on the
 // bare StashData: a gate path names a stash entry, never a method.
-export const stashAmbienceType = (spec) =>
+const stashAmbienceType = (spec) =>
   `${stashDataType(spec)} & ${stashMethodsType(spec)}`;
 
 // A render gate's member type, projected from the stash the gate reads:
@@ -1216,7 +1216,7 @@ export const gateProjection = (m, spec) => {
 // `t === null` the interface road computes agree on every projectable
 // gate: its initializer is a `this`-rooted chain, a form the table
 // never types (entityPath excludes `this`).
-export const stashProjection = (m, info) =>
+const stashProjection = (m, info) =>
   m.kind === 'gate' && m.annotation == null && info?.appStashSpec
     ? gateProjection(m, info.appStashSpec) : null;
 
