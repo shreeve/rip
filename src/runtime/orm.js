@@ -1888,6 +1888,16 @@ async function preload(def, instances, specs) {
     const current = (inst, request) =>
       inst._relGeneration === request.generation &&
       sameValue(relationIdentity(def, inst, rel), request.identity);
+    // The has-many / through settle: each still-current owner takes its group
+    // (the first member for hasOne).
+    const memoGroups = (groups) => {
+      for (const inst of instances) {
+        const request = requests.get(inst);
+        if (!current(inst, request)) continue;
+        const g = groups.get(request.identity) || [];
+        relMemoSet(inst, spec.name, request.identity, rel.kind === 'hasOne' ? (g[0] ?? null) : g);
+      }
+    };
     if (rel.kind === 'belongsTo') {
       const ids = [...new Set(
         [...requests.values()].map((request) => request.identity).filter((v) => v != null),
@@ -1920,13 +1930,7 @@ async function preload(def, instances, specs) {
         groups.get(ownerId).push(r);
         collect(r);
       }
-      for (const inst of instances) {
-        const request = requests.get(inst);
-        if (!current(inst, request)) continue;
-        const g = groups.get(request.identity) || [];
-        relMemoSet(inst, spec.name, request.identity,
-          rel.kind === 'hasOne' ? (g[0] ?? null) : g);
-      }
+      memoGroups(groups);
     } else {
       const fkCamel = fieldFor(targetNorm, rel.foreignKey);
       const ids = [...new Set([...requests.values()].map((request) => request.identity))];
@@ -1943,14 +1947,7 @@ async function preload(def, instances, specs) {
         groups.get(k).push(r);
         children.push(r);
       }
-      for (const inst of instances) {
-        const request = requests.get(inst);
-        if (!current(inst, request)) continue;
-        const g = groups.get(request.identity) || [];
-        relMemoSet(
-          inst, spec.name, request.identity,
-          rel.kind === 'hasOne' ? (g[0] ?? null) : g);
-      }
+      memoGroups(groups);
     }
     if (spec.children.length) await preload(target, children, spec.children);
   }

@@ -83,18 +83,11 @@ function builtinFs() {
 // for sockets in whatever directory the process happened to start in,
 // and find none, which reads as an empty fleet rather than a broken
 // environment.
-function harborRoot(env) {
+function harborDir(env, xdgVar, fallback) {
   const home = env.HARBOR_HOME;
   if (home && home.startsWith('/')) return home;
-  if (env.XDG_STATE_HOME && env.XDG_STATE_HOME.startsWith('/')) return `${env.XDG_STATE_HOME}/harbor`;
-  return `${env.HOME || ''}/.local/state/harbor`;
-}
-
-function harborConfigRoot(env) {
-  const home = env.HARBOR_HOME;
-  if (home && home.startsWith('/')) return home;
-  if (env.XDG_CONFIG_HOME && env.XDG_CONFIG_HOME.startsWith('/')) return `${env.XDG_CONFIG_HOME}/harbor`;
-  return `${env.HOME || ''}/.config/harbor`;
+  if (env[xdgVar] && env[xdgVar].startsWith('/')) return `${env[xdgVar]}/harbor`;
+  return `${env.HOME || ''}/${fallback}/harbor`;
 }
 
 // The slice of TOML this resolver needs: `[section]` headers and scalar
@@ -175,7 +168,7 @@ function resolveHarborName(name, env) {
       `db: harbor:${name} needs filesystem access to read harbor's config — ` +
       'use an http:// or unix:// url in this runtime');
   }
-  const configPath = `${harborConfigRoot(env)}/config.toml`;
+  const configPath = `${harborDir(env, 'XDG_CONFIG_HOME', '.config')}/config.toml`;
   let sections;
   try {
     sections = tomlScalars(fs.readFileSync(configPath, 'utf8'));
@@ -200,7 +193,7 @@ function resolveHarborName(name, env) {
     throw new ConnectionError(
       `db: harbor:${name} — [connection.${name}] in ${configPath} names neither a path nor a url`);
   }
-  const runtime = `${harborRoot(env)}/runtime`;
+  const runtime = `${harborDir(env, 'XDG_STATE_HOME', '.local/state')}/runtime`;
   const unix = socketFor(fs, runtime, expandTilde(conn.path, env));
   if (conn.port && !fs.existsSync(unix)) {
     // Always loopback: harbor's TCP door is 127.0.0.1 by construction,
