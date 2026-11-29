@@ -22,7 +22,7 @@
 // claim — and its face regions — attributable to that construct
 // alone.
 import { compile } from '../../src/compiler.js';
-import { stripFace } from '../../src/emit/face.js';
+import { stripFace } from './strip.js';
 
 // mulberry32 — deterministic, seedable, good-enough dispersion for
 // construct selection.

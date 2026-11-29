@@ -240,7 +240,7 @@ export const renderDecl = (stores, source, value, nl = '\n') => {
 // Is a type value ARRAY-shaped, a shape a rest parameter's declared type
 // may take? A union is array-shaped only when EVERY arm is; otherwise
 // `T[]`, `readonly T[]`, a tuple, or an Array/ReadonlyArray application.
-export const isArrayShapedType = (t) => {
+const isArrayShapedType = (t) => {
   if (t[0] === 'type') return isNone(t[3]) || isArrayShapedType(t[3]);
   if (t[0] === 'type-union') return t.slice(2).every(isArrayShapedType);
   if (t[0] === 'type-readonly') return isArrayShapedType(t[2]);
@@ -270,7 +270,7 @@ export const typeVarNames = (value) => (value?.[3]?.[0] === 'type-generics' ? va
 // tree with defaults DROPPED (a parameter initializer is illegal in
 // ambient declarations, TS1039, and carries no meaning in an overload
 // signature); optionality moves to the declared type instead.
-export const renderPattern = (p) => {
+const renderPattern = (p) => {
   const word = wordOf(p);
   if (word !== undefined) return word;
   if (!isNode(p) || isNone(p)) return '';
@@ -294,7 +294,7 @@ export const renderPattern = (p) => {
 // The structural type an UNTYPED pattern declares: every leaf is an
 // explicit `any`; a rest property widens to a string index of
 // unknown (its keys are whatever the pattern did not name).
-export const patternType = (p) => {
+const patternType = (p) => {
   if (!isNode(p)) return 'any';
   if (p[0] === 'object') {
     const props = p.slice(2).map((pair) => {

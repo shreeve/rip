@@ -10,9 +10,10 @@ import { PassThrough } from 'node:stream';
 import { mkdtempSync, writeFileSync, rmSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { stripAnsi } from '../../scripts/lanes.mjs';
 import {
   mintFresh, buildWrapper, resolveThemeName, buildTheme, ansiFor,
-  colorizeLastLine, stripAnsi, encodeEntry, decodeEntry, displayWidth,
+  colorizeLastLine, encodeEntry, decodeEntry, displayWidth,
   makeImportResolver, describeError, Session, Repl, THEME_NAMES,
   RecallTracker, isHistoryNavKey, Osc11Matcher, preloadRepl,
 } from '../../src/cli/repl.js';
