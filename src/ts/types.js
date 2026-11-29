@@ -54,8 +54,9 @@ const HEREDOC_ESCAPES = { '"': '\\"', '\n': '\\n', '\r': '\\r', '\\`': '`', '\\$
 const heredocString = (value) => `"${value.slice(1, -1).replace(/\\[^]|["\n\r]/g, (m) => HEREDOC_ESCAPES[m] ?? m)}"`;
 
 // The renderer writes its text left to right and records each word as it
-// writes it (a leaf, or a keyword a gap copies): [start, end) in the text
-// beside the word's source span, so a consumer maps every word from the
+// writes it (a leaf, or any word a gap copies): [start, end) in the text,
+// the word's source span and its row role (`literal` for a string or a
+// number, else `identifier`), so a consumer maps every word from the
 // write itself, never by matching the finished text.
 class TypeRenderer {
   constructor(stores, source) {
@@ -70,8 +71,8 @@ class TypeRenderer {
     return this.stores.node(this.stores.idOf(n));
   }
 
-  leaf(text, sourceStart, sourceEnd) {
-    this.leaves.push([this.text.length, this.text.length + text.length, sourceStart, sourceEnd]);
+  leaf(text, sourceStart, sourceEnd, role = 'identifier') {
+    this.leaves.push([this.text.length, this.text.length + text.length, sourceStart, sourceEnd, role]);
     this.text += text;
   }
 
@@ -117,7 +118,7 @@ class TypeRenderer {
     if (trivia) out += ' ';
     if (between && lineBreak && !separated) { this.text += '; '; return; }
     const at = this.text.length;
-    for (const [offset, word, start] of words) this.leaves.push([at + offset, at + offset + word.length, start, start + word.length]);
+    for (const [offset, word, start] of words) this.leaves.push([at + offset, at + offset + word.length, start, start + word.length, 'identifier']);
     this.text += out;
   }
 
@@ -137,10 +138,11 @@ class TypeRenderer {
     const r = this.row(n);
     switch (n[0]) {
       case 'lit': return this.leaf(n[2], r.sourceStart, r.sourceEnd);
-      case 'name': case 'num': case 'this': return this.leaf(this.source.slice(r.sourceStart, r.sourceEnd), r.sourceStart, r.sourceEnd);
+      case 'name': case 'this': return this.leaf(this.source.slice(r.sourceStart, r.sourceEnd), r.sourceStart, r.sourceEnd);
+      case 'num': return this.leaf(this.source.slice(r.sourceStart, r.sourceEnd), r.sourceStart, r.sourceEnd, 'literal');
       case 'string': {
         const text = this.source.slice(r.sourceStart, r.sourceEnd);
-        return this.leaf(text.startsWith("'''") || text.startsWith('"""') ? heredocString(n[2]) : doubleQuoted(text), r.sourceStart, r.sourceEnd);
+        return this.leaf(text.startsWith("'''") || text.startsWith('"""') ? heredocString(n[2]) : doubleQuoted(text), r.sourceStart, r.sourceEnd, 'literal');
       }
     }
     const kids = childrenOf(n);
