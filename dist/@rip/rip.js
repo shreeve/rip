@@ -20889,7 +20889,7 @@ function renderLoop(cx, node) {
     const used = new Set(loopVarNames(cx));
     used.add(itemVar);
     collectLeafNames(body, used, "every-word");
-    indexVar = ["i", "j", "k", "l", "m", "n"].find((c) => !used.has(c)) ?? `__rip_idx${cx.rstate.sink.loopStack.length}`;
+    indexVar = ["i", "j", "k", "l", "m", "n"].find((c) => !used.has(c)) ?? mintName("__rip_idx", used);
   }
   const anchorVar = newRenderVar(cx, "anchor");
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('for')`));
@@ -33596,7 +33596,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "d743e544a4d7d70d";
+var compilerBuild = () => "5d9f48ba738d4c81";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

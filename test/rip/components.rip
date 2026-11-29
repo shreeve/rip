@@ -4378,6 +4378,75 @@ code 'simple loop', '''
   };
   '''
 
+# With every short index name taken, the minted one dodges the words the
+# body reads (module bindings named `__rip_idx` and `__rip_idx0` here).
+code 'a render loop index the body leaves no short name for dodges the body\'s words', '''
+  i = j = k = l = m = n = 1
+  __rip_idx = __rip_idx0 = 'module'
+  export A = component
+    rows := [1]
+    render
+      for row in rows
+        p i, j, k, l, m, n, __rip_idx, __rip_idx0
+  ''', '''
+  let __rip_idx0, j, k, l, m, n;
+
+  let i = j = k = l = m = n = 1;
+  let __rip_idx = __rip_idx0 = "module";
+  export const A = class extends __Component {
+    _init(__given) {
+      this.rows = __state([1]);
+    }
+    _create() {
+      this._anchor0 = document.createComment('for');
+      return this._anchor0;
+    }
+    _setup() {
+      {
+        const __s = { blocks: [], keys: [] };
+        __effect(() => {
+          __reconcile(this._anchor0, __s, this.rows.value, this, this.create_block_0, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+    }
+    create_block_0(ctx, row, __rip_idx_) {
+      let _el1, _t0, _t1, _t2, _t3, _t4, _t5, _t6, _t7;
+      return {
+        _s: true,
+        c() {
+          _el1 = document.createElement('p');
+          _t0 = document.createTextNode(i);
+          _el1.appendChild(_t0);
+          _t1 = document.createTextNode(j);
+          _el1.appendChild(_t1);
+          _t2 = document.createTextNode(k);
+          _el1.appendChild(_t2);
+          _t3 = document.createTextNode(l);
+          _el1.appendChild(_t3);
+          _t4 = document.createTextNode(m);
+          _el1.appendChild(_t4);
+          _t5 = document.createTextNode(n);
+          _el1.appendChild(_t5);
+          _t6 = document.createTextNode(__rip_idx);
+          _el1.appendChild(_t6);
+          _t7 = document.createTextNode(__rip_idx0);
+          _el1.appendChild(_t7);
+          this._first = _el1;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el1, anchor);
+        },
+        p() {
+        },
+        d(detaching) {
+          if (detaching) __detach(_el1);
+        }
+      };
+    }
+  };
+  '''
+
 code 'text output in loop with postfix if else', '''
   export A = component
     items := [true]
