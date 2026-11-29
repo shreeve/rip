@@ -11090,6 +11090,61 @@ function moduleSourceText(s) {
   return `'${inner}'`;
 }
 
+// src/emit/names.js
+var LITERAL_WORDS2 = new Set(["true", "false", "null", "undefined", "NaN", "Infinity"]);
+function mintName(base, used) {
+  let name = base;
+  while (used.has(name))
+    name = `${name}_`;
+  used.add(name);
+  return name;
+}
+var COMPONENT_HOOKS = new Set(["beforeMount", "mounted", "beforeUnmount", "unmounted", "onError", "load"]);
+var UNBOUND_IT = "emitter: bare `it` has no binding here — only a parameterless function value binds an implicit `it` (a def, a method, an effect, a computed, a render body and a function that takes parameters bind none); " + "name a parameter `it`, or read the value by its own name";
+var RENDER_LOCAL_HIDDEN = (name) => `emitter: render local '${name}' is not visible here — each dynamic block (a conditional branch, a loop body) is its own factory function, and render locals never cross that boundary; declare the local inside this block, or use a member`;
+var RENDER_FUNC_CHILD = "emitter: a function is not a render child — an element takes its children as the indented lines " + "under it, or after a `->` that follows its head or arguments";
+var UPDATE_BEFORE_DECLARATION = (name, line, kind) => {
+  const what = kind === "plain" ? "const declaration" : kind;
+  return `emitter: '${name}' is updated${line !== null ? ` on line ${line}` : ""} before its ${what} — the ${what} binds the name ` + "across the whole scope, so the update would reach it; declare it first, or choose a different name";
+};
+function bareItSpan(stores, source, nodeId) {
+  let hit = null;
+  for (const r of stores.rolesOf(nodeId)) {
+    if (r.sourceEnd - r.sourceStart !== 2 || source.slice(r.sourceStart, r.sourceEnd) !== "it")
+      continue;
+    if (hit !== null && hit[0] !== r.sourceStart)
+      return stores.selfSpan(nodeId);
+    hit = [r.sourceStart, r.sourceEnd];
+  }
+  return hit ?? stores.selfSpan(nodeId);
+}
+function islandSpan(tokens) {
+  let start = null;
+  let end = null;
+  for (const t of tokens) {
+    if (t.generated)
+      continue;
+    if (start === null)
+      start = t.start;
+    end = t.end;
+  }
+  return start === null ? null : [start, end];
+}
+var PROMOTED_IN_PATTERN = (name) => `emitter: a promoted parameter ('@${name}') cannot sit inside a rest or a destructuring pattern — ` + `JavaScript binds no \`this.${name}\` there; bind a plain name and assign '@${name} = ${name}' in the body`;
+var MEMBER_IN_PARAMETER = "emitter: a parameter pattern binds names only — a member or index target cannot sit inside it, " + "since JavaScript declares no property in a parameter list; bind a plain name and assign the member in the body";
+var MEMBER_LOOP_VARIABLE = "emitter: a loop variable binds names only — a member or index target cannot be one, " + "since JavaScript declares loop variables with `let`; loop over a plain name and assign the member in the body";
+function wordSafety(w) {
+  if (w === "this")
+    return true;
+  if (w[0] === "/")
+    return false;
+  if (!isIdentifierName(w))
+    return true;
+  if (LITERAL_WORDS2.has(w))
+    return true;
+  return null;
+}
+
 // src/emit/tree.js
 var UNARY_HEADS = new Set(["-", "+", "!", "~", "typeof", "delete"]);
 var RELATION_HEADS = new Set(["in", "of", "instanceof", "!in", "!of", "!instanceof"]);
@@ -11131,6 +11186,56 @@ var memberTarget = (t) => {
   const field = thisField(t);
   return field === null ? null : { name: field, isPublic: true };
 };
+function componentMembers(stores, body) {
+  const out = [];
+  const add = (kind, node, t = null, more = {}) => out.push({ kind, name: t?.name, isPublic: t?.isPublic ?? false, node, line: node, value: undefined, func: null, isVoid: false, offer: null, ...more });
+  const classify = (s, offer) => {
+    if (!isNode(s))
+      return add("line", s);
+    const h = s[0];
+    const kinded = semanticKindIn(stores, s) === h;
+    if (kinded && h === "render" && s.length === 3)
+      return add("render", s);
+    if (kinded && h === "effect")
+      return add("effect", s);
+    if (kinded && h === "offer" && s.length === 3) {
+      const payload = s[2];
+      if (!isNode(payload) || payload[0] !== "state" || semanticKindIn(stores, payload) !== "state")
+        add("offer", s);
+      return classify(payload, s);
+    }
+    if (kinded && h === "accept" && s.length === 4)
+      return add("accept", s, { name: wordOf(s[2]), isPublic: false });
+    if (kinded && h === "gate")
+      return add("gate", s, memberTarget(s[2]));
+    if (kinded && (h === "state" || h === "computed" || h === "readonly"))
+      return add(h, s, memberTarget(s[2]), { value: s[3], offer });
+    if (h === "?" && s.length === 3 || isTypedWrapper(s))
+      return add("prop", s, memberTarget(s[2]));
+    if (thisField(s) !== null)
+      return add("prop", s, memberTarget(s));
+    if (h === "=" && s.length === 4) {
+      const t = memberTarget(s[2]);
+      if (t === null)
+        return add("line", s);
+      const func = isFunc(s[3]) ? s[3] : null;
+      const kind = COMPONENT_HOOKS.has(t.name) ? "hook" : func !== null ? "method" : "plain";
+      return add(kind, s, t, { value: s[3], func, isVoid: s[1].void === true });
+    }
+    if (h !== "object")
+      return add("line", s);
+    for (let i = 2;i < s.length; i++) {
+      const p = s[i];
+      const name = isNode(p) ? wordOf(p[2]) : undefined;
+      const method = isNode(p) && p[0] === ":" && p[1].shorthand !== true && name !== undefined && isFunc(p[3]);
+      add(COMPONENT_HOOKS.has(name) ? "hook" : "method", p, { name, isPublic: false }, { line: s, func: method ? p[3] : null, isVoid: method && p[1].void === true });
+    }
+  };
+  if (isBlock(body))
+    for (let i = 2;i < body.length; i++)
+      classify(body[i], null);
+  return out;
+}
 var chainLeaves = (node) => {
   const out = [];
   let cur = node;
@@ -11318,61 +11423,6 @@ function templateClasses(sexpr) {
 function isTagHead(head) {
   const w = wordOf(head);
   return w !== undefined ? isHtmlTag(w) : isNode(head) && head[0] === "." && isHtmlTag(templateClasses(head).tag ?? "");
-}
-
-// src/emit/names.js
-var LITERAL_WORDS2 = new Set(["true", "false", "null", "undefined", "NaN", "Infinity"]);
-function mintName(base, used) {
-  let name = base;
-  while (used.has(name))
-    name = `${name}_`;
-  used.add(name);
-  return name;
-}
-var COMPONENT_HOOKS = new Set(["beforeMount", "mounted", "beforeUnmount", "unmounted", "onError", "load"]);
-var UNBOUND_IT = "emitter: bare `it` has no binding here — only a parameterless function value binds an implicit `it` (a def, a method, an effect, a computed, a render body and a function that takes parameters bind none); " + "name a parameter `it`, or read the value by its own name";
-var RENDER_LOCAL_HIDDEN = (name) => `emitter: render local '${name}' is not visible here — each dynamic block (a conditional branch, a loop body) is its own factory function, and render locals never cross that boundary; declare the local inside this block, or use a member`;
-var RENDER_FUNC_CHILD = "emitter: a function is not a render child — an element takes its children as the indented lines " + "under it, or after a `->` that follows its head or arguments";
-var UPDATE_BEFORE_DECLARATION = (name, line, kind) => {
-  const what = kind === "plain" ? "const declaration" : kind;
-  return `emitter: '${name}' is updated${line !== null ? ` on line ${line}` : ""} before its ${what} — the ${what} binds the name ` + "across the whole scope, so the update would reach it; declare it first, or choose a different name";
-};
-function bareItSpan(stores, source, nodeId) {
-  let hit = null;
-  for (const r of stores.rolesOf(nodeId)) {
-    if (r.sourceEnd - r.sourceStart !== 2 || source.slice(r.sourceStart, r.sourceEnd) !== "it")
-      continue;
-    if (hit !== null && hit[0] !== r.sourceStart)
-      return stores.selfSpan(nodeId);
-    hit = [r.sourceStart, r.sourceEnd];
-  }
-  return hit ?? stores.selfSpan(nodeId);
-}
-function islandSpan(tokens) {
-  let start = null;
-  let end = null;
-  for (const t of tokens) {
-    if (t.generated)
-      continue;
-    if (start === null)
-      start = t.start;
-    end = t.end;
-  }
-  return start === null ? null : [start, end];
-}
-var PROMOTED_IN_PATTERN = (name) => `emitter: a promoted parameter ('@${name}') cannot sit inside a rest or a destructuring pattern — ` + `JavaScript binds no \`this.${name}\` there; bind a plain name and assign '@${name} = ${name}' in the body`;
-var MEMBER_IN_PARAMETER = "emitter: a parameter pattern binds names only — a member or index target cannot sit inside it, " + "since JavaScript declares no property in a parameter list; bind a plain name and assign the member in the body";
-var MEMBER_LOOP_VARIABLE = "emitter: a loop variable binds names only — a member or index target cannot be one, " + "since JavaScript declares loop variables with `let`; loop over a plain name and assign the member in the body";
-function wordSafety(w) {
-  if (w === "this")
-    return true;
-  if (w[0] === "/")
-    return false;
-  if (!isIdentifierName(w))
-    return true;
-  if (LITERAL_WORDS2.has(w))
-    return true;
-  return null;
 }
 
 // src/emit/analyze.js
@@ -11650,6 +11700,7 @@ class Analysis {
     this.curTop = null;
     this.hscopes = [];
     this.fieldScopes = [];
+    this.components = new Map;
     this.hoistAt = new Map;
     this.preds = new Uint8Array(stores.nodes.length + 1);
     this.predsFar = null;
@@ -12642,7 +12693,7 @@ class Analysis {
     if (parent !== null)
       this.visit(parent, c, null, null);
     const env = this.env;
-    const { names, initValues, state } = this.componentMembers(body);
+    const { names, initValues, state } = this.memberModel(x);
     if (parent !== null)
       names.add("rest");
     const members = { members: names, next: env };
@@ -12688,91 +12739,26 @@ class Analysis {
     }
     this.env = env;
   }
-  componentMembers(body) {
+  memberModel(x) {
+    const members = componentMembers(this.stores, x[3]);
     const names = new Set;
     const ro = [], plain = [], state = [], derived = [];
-    const target = (t) => {
-      const w = wordOf(t);
-      if (w !== undefined)
-        return w;
-      if (isNode(t) && t[0] === "." && t.length === 4 && wordOf(t[2]) === "this")
-        return wordOf(t[3]);
-      return;
-    };
-    const member = (s) => {
-      if (!isNode(s))
-        return;
-      const kind = this.kindOf(s);
-      const h = s[0];
-      if (h === "offer" && kind === "offer")
-        return member(s[2]);
-      if (h === "accept" && kind === "accept") {
-        const w = wordOf(s[2]);
-        if (w !== undefined)
-          names.add(w);
-        return;
-      }
-      if (h === "gate" && kind === "gate") {
-        const w = target(s[2]);
-        if (w !== undefined)
-          names.add(w);
-        return;
-      }
-      if (this.isReactiveDecl(s)) {
-        const w = target(s[2]);
-        if (w === undefined)
-          return;
-        names.add(w);
-        if (h === "state")
-          state.push(s[3]);
-        else if (!isComputedBlock(s))
-          derived.push(s[3]);
-        return;
-      }
-      if (this.isReadonlyDecl(s)) {
-        const w = target(s[2]);
-        if (w !== undefined) {
-          names.add(w);
-          ro.push(s[3]);
-        }
-        return;
-      }
-      if (h === "?" && s.length === 3) {
-        const w = target(s[2]);
-        if (w !== undefined)
-          names.add(w);
-        return;
-      }
-      if (h === "typed-var") {
-        const w = target(s[2]);
-        if (w !== undefined)
-          names.add(w);
-        return;
-      }
-      if (h === "." && s.length === 4 && wordOf(s[2]) === "this" && wordOf(s[3]) !== undefined) {
-        names.add(wordOf(s[3]));
-        return;
-      }
-      if (h === "=" && s.length === 4) {
-        const w = target(s[2]);
-        if (w === undefined || COMPONENT_HOOKS.has(w))
-          return;
-        names.add(w);
-        if (!isFuncNode(s[3]))
-          plain.push(s[3]);
-        return;
-      }
-      if (h === "object") {
-        for (let j = 2;j < s.length; j++) {
-          const k = isNode(s[j]) ? wordOf(s[j][2]) : undefined;
-          if (k !== undefined && !COMPONENT_HOOKS.has(k))
-            names.add(k);
-        }
-      }
-    };
-    for (let i = 2;i < body.length; i++)
-      member(body[i]);
-    return { names, initValues: [...ro, ...plain, ...state, ...derived], state };
+    for (const m of members) {
+      if (m.name === undefined || m.kind === "hook")
+        continue;
+      names.add(m.name);
+      if (m.kind === "readonly")
+        ro.push(m.value);
+      else if (m.kind === "plain")
+        plain.push(m.value);
+      else if (m.kind === "state")
+        state.push(m.value);
+      else if (m.kind === "computed" && !isComputedBlock(m.node))
+        derived.push(m.value);
+    }
+    const initValues = [...ro, ...plain, ...state, ...derived];
+    this.components.set(x, { members, initValues });
+    return { names, initValues, state };
   }
   declTarget(x, m) {
     const target = x[2];
@@ -15150,6 +15136,7 @@ class Analysis {
       hoists: this.hscopes.map((s) => this.hoistFacts(s)),
       schemaBound: this.schemaBound,
       fieldPlans: this.fieldScopes.filter((f) => f.plans.length !== 0).map((f) => ({ value: f.value, plans: f.plans })),
+      components: this.components,
       predicateBits: predicateReader(this.preds, this.predsFar)
     });
   }
@@ -15663,6 +15650,7 @@ function useAnalysis(cx, facts) {
   cx.facts.moduleBound = facts.moduleBound;
   cx.facts.typeOnlyImports = facts.typeOnlyImports;
   cx.facts.appAccessors = facts.appAccessors;
+  cx.facts.components = facts.components;
   for (const h of facts.hoists) {
     if (h.list === null)
       cx.facts.programHoist = h;
@@ -22136,19 +22124,18 @@ function emitMemberName(cx, stmt, name, role = "target") {
 function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
   const sortNames = (names) => [...names].sort();
   const props = sortNames(model.declaredProps);
-  const state = sortNames(model.stateVars.map((m) => m.name));
-  const computed = sortNames(model.derivedVars.map((m) => m.name));
-  const methodNames = sortNames(model.methods.map((m) => m.name));
-  const hookNames = sortNames(model.hooks.map((h) => h.name));
+  const names = (...kinds) => sortNames(membersOf(model, ...kinds).map((m) => m.name));
+  const state = names("state", "prop");
+  const computed = names("computed");
+  const methodNames = names("method");
+  const hookNames = names("hook");
   const gates = model.gateVars.length;
   const shape = hmrFingerprint({ props, state, computed, gates, extends: extendsHost });
   const impl = hmrFingerprint({ methods: methodNames, hooks: hookNames, render: model.renderNode !== null });
   const id = `${cx.options.modulePath}#${cx.componentBinding}`;
   const inits = {};
   inInitScope(cx, initNames, () => {
-    for (const m of model.stateVars) {
-      if (m.value === undefined)
-        continue;
+    for (const m of membersOf(model, "state")) {
       inits[m.name] = hmrFingerprint(capturedExprText(cx, () => operandExpr(cx, m.value)));
     }
   });
@@ -22161,8 +22148,6 @@ function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
 function emitComponentHmrInit(cx, pad, stateVars, initNames, initFacts) {
   const slots = [];
   for (const m of stateVars) {
-    if (m.value === undefined)
-      continue;
     const slot = initFacts?.slots?.get(rowIdOf(cx, m.value)) ?? null;
     slots.push({ m, entries: scopedHoist(cx, [m.value], [], slot).entries });
   }
@@ -22210,24 +22195,16 @@ function componentHost(cx, node, parent) {
   }
   return { extendsTag: null, extendsComponent: p };
 }
-function categorizeComponent(cx, node, body, stmts, extendsHost) {
+function checkComponent(cx, node, body, stmts, extendsHost) {
+  const { members: entries, initValues } = cx.facts.components.get(node);
   const model = {
-    readonlyVars: [],
-    plainVars: [],
-    stateVars: [],
-    derivedVars: [],
+    entries,
+    initValues,
     gateVars: [],
-    methods: [],
-    hooks: [],
-    effects: [],
-    offeredVars: [],
-    acceptedVars: [],
-    acceptProviders: new Map,
     renderNode: null,
     members: new Map,
     memberReactive: new Set,
-    seen: new Map,
-    declaredProps: []
+    seen: new Map
   };
   const { members, memberReactive, seen } = model;
   const declare = (name, kind, stmt, reactive) => {
@@ -22280,9 +22257,6 @@ function categorizeComponent(cx, node, body, stmts, extendsHost) {
     }
     throw positionedError(cx, stmt, msg, node);
   };
-  const rejectOffer = (stmt) => {
-    throw positionedError(cx, stmt, "emitter: offer takes a state declaration — `offer theme := v` — so every offered value is a " + "container an accept reads and writes", node);
-  };
   const rejectInitAwait = (stmt, value, what) => {
     if (firstAwaitIn(cx, value) !== null) {
       throw positionedError(cx, stmt, `emitter: a component ${what} initializer cannot await or yield — _init runs synchronously during construction`, node);
@@ -22295,168 +22269,112 @@ function categorizeComponent(cx, node, body, stmts, extendsHost) {
     }
     throw positionedError(cx, at, message, stmt, node);
   };
-  const declareProp = (stmt, name, required) => {
-    declare(name, "prop", stmt, true);
-    model.stateVars.push({ name, value: undefined, isPublic: true, required, node: stmt });
-  };
-  const declareCallable = (name, func, isVoid, stmt, owner) => {
-    const hook = COMPONENT_HOOKS.has(name);
-    declare(name, hook ? "hook" : "method", stmt, false);
-    (hook ? model.hooks : model.methods).push({ name, func, isVoid, node: owner });
-  };
-  const categorize = (stmt) => {
-    if (isRenderNode(cx, stmt)) {
-      if (model.renderNode !== null) {
-        throw positionedError(cx, stmt, "emitter: duplicate render block — a component takes exactly one", node);
-      }
-      model.renderNode = stmt;
-      return;
-    }
-    if (isAcceptNode(cx, stmt)) {
-      cx.face.tsNoteHeadKeyword(cx, "context-channel", "accept", stmt);
-      const name = wordOf(stmt[2]);
-      if (isNone(stmt[3])) {
-        throw positionedError(cx, stmt, `emitter: accept names its provider — \`accept ${name} from <Component>\` reads the nearest ` + "ancestor instance of that component", node);
-      }
-      const provider = wordOf(stmt[3]) ?? memberPathText(stmt[3]);
-      const root = boundComponentRoot(cx, provider);
-      if (root === null) {
-        throw positionedError(cx, stmt, `emitter: accept reads from a component bound in this module — '${provider ?? "…"}' is not one`, node);
-      }
-      if (root !== provider && importSpecOf(cx, root) === null) {
-        throw positionedError(cx, stmt, `emitter: accept reads from '${provider}', which roots at '${root}', a binding of this module — a provider ` + "named through a path must root at an import (`import * as Ns …`), since a declaration file spells the " + "member through it", node);
-      }
-      declare(name, "accept", stmt, true);
-      model.acceptedVars.push(name);
-      model.acceptProviders.set(name, stmt[3]);
-      return;
-    }
-    if (isGateDecl(cx, stmt)) {
-      const target = memberTarget(stmt[2]);
-      if (target === null) {
-        gateError(stmt, "target", stmt[2], "emitter: a render gate ('<~') target must be one private component name — patterns and member chains cannot name a gate");
-      }
-      if (target.isPublic) {
-        gateError(stmt, "target", stmt[2], `emitter: render gate '${target.name}' must be private — '@${target.name} <~ …' would expose route-prefetched state as a caller prop; remove '@' and pass an explicit prop where public input is intended`);
-      }
-      const source = gateSource(stmt);
-      if (source.error === "arity") {
-        gateError(stmt, "key", source.node, "emitter: a keyed render gate takes exactly one key argument — use @stash.name(params.id)");
-      }
-      if (source.error === "path") {
-        gateError(stmt, "rhs", source.node, "emitter: '<~' requires a literal @stash.<path> on the right-hand side, optionally called with one key");
-      }
-      if (source.error === "key") {
-        gateError(stmt, "key", source.node, "emitter: a keyed render gate key may only be a literal, params, query, or a path into one (for example params.id or @query.tab)");
-      }
-      declare(target.name, "gate", stmt, true);
-      model.gateVars.push({ name: target.name, ...source, node: stmt });
-      return;
-    }
-    if (isReactiveDecl(cx, stmt)) {
-      const t = memberTarget(stmt[2]);
-      if (t === null) {
-        throw positionedError(cx, stmt, `emitter: a component ${stmt[0] === "state" ? "state" : "computed"} member takes a plain name or '@name' — ` + "patterns and member chains have no member reading", node);
-      }
-      if (stmt[0] === "state") {
-        rejectInitAwait(stmt, stmt[3], "state");
-        declare(t.name, "state", stmt, true);
-        model.stateVars.push({ name: t.name, value: stmt[3], isPublic: t.isPublic, required: false, node: stmt });
-      } else {
-        if (containsAwait(cx, stmt[3])) {
-          throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)", node);
+  for (const m of entries) {
+    const { kind, name, line: stmt } = m;
+    switch (kind) {
+      case "render":
+        if (model.renderNode !== null) {
+          throw positionedError(cx, stmt, "emitter: duplicate render block — a component takes exactly one", node);
         }
-        if (containsYield(cx, stmt[3])) {
+        model.renderNode = stmt;
+        break;
+      case "offer":
+        throw positionedError(cx, stmt, "emitter: offer takes a state declaration — `offer theme := v` — so every offered value is a " + "container an accept reads and writes", node);
+      case "accept": {
+        cx.face.tsNoteHeadKeyword(cx, "context-channel", "accept", stmt);
+        if (isNone(stmt[3])) {
+          throw positionedError(cx, stmt, `emitter: accept names its provider — \`accept ${name} from <Component>\` reads the nearest ` + "ancestor instance of that component", node);
+        }
+        const provider = wordOf(stmt[3]) ?? memberPathText(stmt[3]);
+        const root = boundComponentRoot(cx, provider);
+        if (root === null) {
+          throw positionedError(cx, stmt, `emitter: accept reads from a component bound in this module — '${provider ?? "…"}' is not one`, node);
+        }
+        if (root !== provider && importSpecOf(cx, root) === null) {
+          throw positionedError(cx, stmt, `emitter: accept reads from '${provider}', which roots at '${root}', a binding of this module — a provider ` + "named through a path must root at an import (`import * as Ns …`), since a declaration file spells the " + "member through it", node);
+        }
+        declare(name, "accept", stmt, true);
+        break;
+      }
+      case "gate": {
+        if (name === undefined) {
+          gateError(stmt, "target", stmt[2], "emitter: a render gate ('<~') target must be one private component name — patterns and member chains cannot name a gate");
+        }
+        if (m.isPublic) {
+          gateError(stmt, "target", stmt[2], `emitter: render gate '${name}' must be private — '@${name} <~ …' would expose route-prefetched state as a caller prop; remove '@' and pass an explicit prop where public input is intended`);
+        }
+        const source = gateSource(stmt);
+        if (source.error === "arity") {
+          gateError(stmt, "key", source.node, "emitter: a keyed render gate takes exactly one key argument — use @stash.name(params.id)");
+        }
+        if (source.error === "path") {
+          gateError(stmt, "rhs", source.node, "emitter: '<~' requires a literal @stash.<path> on the right-hand side, optionally called with one key");
+        }
+        if (source.error === "key") {
+          gateError(stmt, "key", source.node, "emitter: a keyed render gate key may only be a literal, params, query, or a path into one (for example params.id or @query.tab)");
+        }
+        declare(name, "gate", stmt, true);
+        model.gateVars.push({ name, ...source, node: stmt });
+        break;
+      }
+      case "state":
+      case "computed":
+        if (name === undefined) {
+          throw positionedError(cx, stmt, `emitter: a component ${kind} member takes a plain name or '@name' — ` + "patterns and member chains have no member reading", node);
+        }
+        if (kind === "state")
+          rejectInitAwait(stmt, m.value, "state");
+        else if (containsAwait(cx, m.value)) {
+          throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)", node);
+        } else if (containsYield(cx, m.value)) {
           throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot yield — computeds evaluate synchronously", node);
         }
-        declare(t.name, "computed", stmt, true);
-        model.derivedVars.push({ name: t.name, value: stmt[3], node: stmt });
-      }
-      return;
-    }
-    if (isReadonlyDecl(cx, stmt)) {
-      const t = memberTarget(stmt[2]);
-      if (t === null) {
-        throw positionedError(cx, stmt, "emitter: a component readonly member takes a plain name or '@name' — patterns and member chains have no member reading", node);
-      }
-      rejectInitAwait(stmt, stmt[3], "readonly");
-      declare(t.name, "readonly", stmt, false);
-      model.readonlyVars.push({ name: t.name, value: stmt[3], isPublic: t.isPublic, node: stmt });
-      return;
-    }
-    if (isEffectDecl(cx, stmt)) {
-      if (!isNone(stmt[2])) {
-        throw positionedError(cx, stmt, `emitter: a bound effect ('${wordOf(stmt[2]) ?? "…"} ~> …') has no component-body reading — ` + "the handle would bind nothing; use a bare `~> …` effect, or bind the handle inside a method", node);
-      }
-      if (effectBodyYields(cx, stmt[3])) {
-        throw positionedError(cx, stmt, "emitter: an effect ('~>') body cannot yield — the runtime calls the effect function (make the generator a named function the effect calls)", stmt);
-      }
-      model.effects.push(stmt);
-      return;
-    }
-    const optional = isNode(stmt) && stmt[0] === "?" && stmt.length === 3;
-    if (optional || isTypedWrapper(stmt)) {
-      const t = memberTarget(stmt[2]);
-      if (t === null || !t.isPublic)
-        rejectBody(stmt);
-      declareProp(stmt, t.name, !optional);
-      return;
-    }
-    const field = thisField(stmt);
-    if (field !== null) {
-      declareProp(stmt, field, true);
-      return;
-    }
-    if (isNode(stmt) && stmt[0] === "=" && stmt.length === 4) {
-      const t = memberTarget(stmt[2]);
-      if (t === null)
-        rejectBody(stmt);
-      const isVoid = stmt[1].void === true;
-      if (COMPONENT_HOOKS.has(t.name)) {
-        if (!isFunc(stmt[3])) {
-          throw positionedError(cx, stmt, `emitter: the lifecycle hook '${t.name}' takes a function value — \`${t.name} = -> …\``, node);
+        declare(name, kind, stmt, true);
+        if (m.offer !== null)
+          cx.face.tsNoteHeadKeyword(cx, "context-channel", "offer", m.offer);
+        break;
+      case "readonly":
+        if (name === undefined) {
+          throw positionedError(cx, stmt, "emitter: a component readonly member takes a plain name or '@name' — patterns and member chains have no member reading", node);
         }
-      }
-      if (isFunc(stmt[3])) {
-        declareCallable(t.name, stmt[3], isVoid, stmt, stmt);
-        return;
-      }
-      if (isVoid) {
-        throw positionedError(cx, stmt, "emitter: the void marker (a trailing '!' on the defined name) requires a function value — `save! = ->`", node);
-      }
-      rejectInitAwait(stmt, stmt[3], "member");
-      declare(t.name, "plain", stmt, false);
-      model.plainVars.push({ name: t.name, value: stmt[3], isPublic: t.isPublic, node: stmt });
-      return;
-    }
-    if (isObjectShape(stmt)) {
-      for (let i = 2;i < stmt.length; i++) {
-        const pair = stmt[i];
-        const name = wordOf(pair[2]);
-        if (pair[0] !== ":" || pair[1].shorthand === true || name === undefined || !isFunc(pair[3]))
+        rejectInitAwait(stmt, m.value, "readonly");
+        declare(name, "readonly", stmt, false);
+        break;
+      case "effect":
+        if (!isNone(stmt[2])) {
+          throw positionedError(cx, stmt, `emitter: a bound effect ('${wordOf(stmt[2]) ?? "…"} ~> …') has no component-body reading — ` + "the handle would bind nothing; use a bare `~> …` effect, or bind the handle inside a method", node);
+        }
+        if (effectBodyYields(cx, stmt[3])) {
+          throw positionedError(cx, stmt, "emitter: an effect ('~>') body cannot yield — the runtime calls the effect function (make the generator a named function the effect calls)", stmt);
+        }
+        break;
+      case "prop":
+        if (name === undefined || !m.isPublic)
           rejectBody(stmt);
-        declareCallable(name, pair[3], pair[1].void === true, stmt, pair);
-      }
-      return;
+        declare(name, "prop", stmt, true);
+        break;
+      case "method":
+      case "hook":
+        if (m.func === null) {
+          if (m.node !== stmt)
+            rejectBody(stmt);
+          throw positionedError(cx, stmt, `emitter: the lifecycle hook '${name}' takes a function value — \`${name} = -> …\``, node);
+        }
+        declare(name, kind, stmt, false);
+        break;
+      case "plain":
+        if (m.isVoid) {
+          throw positionedError(cx, stmt, "emitter: the void marker (a trailing '!' on the defined name) requires a function value — `save! = ->`", node);
+        }
+        rejectInitAwait(stmt, m.value, "member");
+        declare(name, "plain", stmt, false);
+        break;
+      default:
+        rejectBody(stmt);
     }
-    rejectBody(stmt);
-  };
-  for (const stmt of stmts) {
-    if (isOfferNode(cx, stmt)) {
-      const payload = stmt[2];
-      if (!(isReactiveDecl(cx, payload) && payload[0] === "state"))
-        rejectOffer(stmt);
-      cx.face.tsNoteHeadKeyword(cx, "context-channel", "offer", stmt);
-      categorize(payload);
-      model.offeredVars.push(memberTarget(payload[2]).name);
-      continue;
-    }
-    categorize(stmt);
   }
-  for (const { name, isPublic } of [...model.stateVars, ...model.readonlyVars, ...model.plainVars]) {
-    if (isPublic)
-      model.declaredProps.push(name);
-  }
+  const publicNames = (...kinds) => entries.filter((m) => m.isPublic && kinds.includes(m.kind)).map((m) => m.name);
+  model.declaredProps = [...publicNames("state", "prop"), ...publicNames("readonly"), ...publicNames("plain")];
   if (extendsHost !== null) {
     if (seen.has("rest")) {
       throw positionedError(cx, seen.get("rest"), "emitter: a component that extends a host cannot declare a member named 'rest' — `@rest` is the reactive " + "view of the undeclared caller props (the rest-forwarding seam)", node);
@@ -22469,14 +22387,17 @@ function categorizeComponent(cx, node, body, stmts, extendsHost) {
   }
   return model;
 }
+var membersOf = (model, ...kinds) => model.entries.filter((m) => kinds.includes(m.kind));
 function componentExpr(cx, node) {
   const [, , parent, body] = node;
   const { extendsTag, extendsComponent } = componentHost(cx, node, parent);
   const extendsHost = extendsTag ?? extendsComponent;
   const host = cx.face.tsComponentHeadSpans(cx, node, extendsTag, extendsComponent);
   const stmts = isBlock(body) ? body.slice(2) : [];
-  const model = categorizeComponent(cx, node, body, stmts, extendsHost);
-  const { members, memberReactive, renderNode } = model;
+  const model = checkComponent(cx, node, body, stmts, extendsHost);
+  const { members, memberReactive, renderNode, initValues } = model;
+  const effects = membersOf(model, "effect");
+  const computeds = membersOf(model, "computed");
   const moduleNamed = cx.scopes.length === 1 && typeof cx.componentBinding === "string";
   if (moduleNamed) {
     const prior = cx.moduleComponentNames.get(cx.componentBinding);
@@ -22496,10 +22417,6 @@ function componentExpr(cx, node) {
   cx.rframes.push({ reactive: new Set, bound: new Set, members, memberReactive, memberKinds });
   const prevMethod = cx.methodName;
   cx.methodName = null;
-  const initValues = [
-    ...[...model.readonlyVars, ...model.plainVars, ...model.stateVars].map((m) => m.value),
-    ...model.derivedVars.map((m) => m.value).filter((v) => !(isBlock(v) && v.length > 3))
-  ].filter((v) => v !== undefined);
   const initFacts = hoistOf(cx, initValues);
   const { entries: initHoist, names: initNames } = scopedHoist(cx, initValues, [], initFacts);
   mark(cx, node, "$self", () => {
@@ -22531,21 +22448,21 @@ function componentExpr(cx, node) {
     if (hmrMeta)
       emitComponentHmrMeta(cx, pad, model, extendsHost, initNames);
     cx.face.tsComponentCtor(cx, tsInfo, pad);
-    emitComponentInit(cx, model, stmts, ind, tsInfo, { names: initNames, entries: initHoist });
-    if (cx.options.hmr && model.effects.length > 0) {
+    emitComponentInit(cx, model, effects, ind, tsInfo, { names: initNames, entries: initHoist });
+    if (cx.options.hmr && effects.length > 0) {
       cx.b.emit(`${pad}_hmrBindEffects() {
 `);
-      inInitScope(cx, initNames, () => emitComponentEffects(cx, model.effects, ipad, ind));
+      inInitScope(cx, initNames, () => emitComponentEffects(cx, effects, ipad, ind));
       cx.b.emit(`${pad}}
 `);
     }
     if (hmrMeta)
-      emitComponentHmrInit(cx, pad, model.stateVars, initNames, initFacts);
-    if (cx.options.hmr && model.derivedVars.length > 0) {
+      emitComponentHmrInit(cx, pad, membersOf(model, "state"), initNames, initFacts);
+    if (cx.options.hmr && computeds.length > 0) {
       cx.b.emit(`${pad}_hmrRefreshComputeds() {
 `);
       inInitScope(cx, initNames, () => {
-        for (const m of model.derivedVars) {
+        for (const m of computeds) {
           cx.b.emit(`${ipad}this.${m.name}?.kill?.();
 `);
           cx.b.emit(ipad);
@@ -22560,10 +22477,8 @@ function componentExpr(cx, node) {
 `);
     }
     const paramTypes = cx.face.tsCallableParamTypes(cx, renderNode, members);
-    for (const m of model.methods)
+    for (const m of [...membersOf(model, "method"), ...membersOf(model, "hook")])
       emitComponentCallable(cx, m, paramTypes, pad, ind);
-    for (const h of model.hooks)
-      emitComponentCallable(cx, h, paramTypes, pad, ind);
     if (renderNode !== null)
       renderBody(cx, renderNode, ind, frame);
     if (extendsTag !== null && frame.inheritedBound !== true) {
@@ -22629,7 +22544,7 @@ function emitComponentGates(cx, gateVars, tsInfo, pad) {
   cx.b.emit(`];
 `);
 }
-function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
+function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
   const pad = "  ".repeat(ind + 1);
   const ipad = pad + "  ";
   const given = loopTempName(cx, "__given");
@@ -22666,13 +22581,12 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
       });
       cx.face.tsCaptureBehavior(cx, tsInfo, m, "plain");
     };
-    const emitAccept = (name) => {
-      const stmt = model.seen.get(name);
+    const emitAccept = ({ name, node: stmt }) => {
       initLine(stmt, () => {
         emitMemberName(cx, stmt, name, "name");
         cx.b.emit(` = ${runtimeName(cx, "getContext")}(`);
         mark(cx, stmt, "provider", () => {
-          const provider = model.acceptProviders.get(name);
+          const provider = stmt[3];
           const word = wordOf(provider);
           if (word !== undefined)
             cx.face.tsNoteNameSpan(cx, word);
@@ -22686,9 +22600,9 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
       initLine(m.node, () => {
         emitMemberName(cx, m.node, m.name, m.value === undefined ? "property" : "target");
         cx.b.emit(` = ${runtimeName(cx, "__state")}(`);
-        if (m.isPublic && (m.required || m.value === undefined)) {
+        if (m.kind === "prop") {
           cx.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name}`);
-          if (m.required)
+          if (m.node[0] !== "?")
             cx.face.tsNonNull(cx);
         } else {
           if (m.isPublic)
@@ -22721,38 +22635,27 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
         cx.b.emit(")");
       });
     };
-    const orderAt = new Map;
-    stmts.forEach((s, i) => {
-      orderAt.set(s, i);
-      if (isOfferNode(cx, s))
-        orderAt.set(s[2], i);
-    });
-    const valueMembers = [
-      ...model.readonlyVars.map((m) => ({ at: orderAt.get(m.node) ?? 0, run: () => emitPlainish(m, true) })),
-      ...model.plainVars.map((m) => ({ at: orderAt.get(m.node) ?? 0, run: () => emitPlainish(m, false) })),
-      ...model.acceptedVars.map((name) => ({ at: orderAt.get(model.seen.get(name)) ?? 0, run: () => emitAccept(name) })),
-      ...model.stateVars.map((m) => ({ at: orderAt.get(m.node) ?? 0, run: () => emitState(m) })),
-      ...model.derivedVars.map((m) => ({ at: orderAt.get(m.node) ?? 0, run: () => emitComputed(m) }))
-    ].sort((a, b) => a.at - b.at);
+    const emitters = { readonly: (m) => emitPlainish(m, true), plain: (m) => emitPlainish(m, false), accept: emitAccept, state: emitState, prop: emitState, computed: emitComputed };
     for (const [index, gate] of model.gateVars.entries())
       emitGate(gate, index);
-    for (const vm of valueMembers)
-      vm.run();
-    for (const name of model.offeredVars) {
-      initLine(model.seen.get(name), () => cx.b.emit(`${runtimeName(cx, "setContext")}('${name}', this.${name})`));
+    for (const m of model.entries)
+      emitters[m.kind]?.(m);
+    for (const m of model.entries) {
+      if (m.offer !== null)
+        initLine(m.node, () => cx.b.emit(`${runtimeName(cx, "setContext")}('${m.name}', this.${m.name})`));
     }
-    if (cx.options.hmr && model.effects.length > 0) {
+    if (cx.options.hmr && effects.length > 0) {
       cx.b.emit(`${ipad}this._hmrBindEffects();
 `);
     } else {
-      emitComponentEffects(cx, model.effects, ipad, ind);
+      emitComponentEffects(cx, effects, ipad, ind);
     }
   });
   cx.b.emit(`${pad}}
 `);
 }
 function emitComponentEffects(cx, effects, bodyPad, ind) {
-  for (const eff of effects) {
+  for (const { node: eff } of effects) {
     const bodyNode = eff[3];
     if (isFunc(bodyNode)) {
       cx.b.emit(bodyPad);
@@ -24535,7 +24438,7 @@ class Context {
     this.schemaBodyDeep = null;
     this.tsDirectiveMap = new Map;
     this.tsNocheck = null;
-    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null };
+    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null };
     this.declaringName = false;
     this.vocabulary = [];
     this.silences = [];
@@ -34595,7 +34498,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "0cff560bd5a594df";
+var compilerBuild = () => "0580d5764ba229f3";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
