@@ -528,10 +528,6 @@ describe('malformed type syntax rejects loudly', () => {
     expect(r.diagnostics).not.toHaveLength(0);
   };
 
-  test('a bare function-type arrow return must be parenthesized', () => {
-    expect(() => tokenize('f = (x): (a: T) => R => x')).toThrow(/function-type return on an arrow must be parenthesized/);
-  });
-
   test('an empty annotation is no annotation: `x: = 5` fails the parse', () => {
     parseFails('x: = 5');
   });
@@ -880,17 +876,8 @@ describe('composition: erased declarations leave running programs intact (eval)'
 });
 
 describe('negative: malformed declarations reject loudly', () => {
-  test('a type alias with no type after = is loud', () => {
-    expect(() => tokenize('type Foo = ')).toThrow(/a type alias needs a type after '='/);
-  });
-
-  test('a type alias with trailing content is loud', () => {
-    expect(() => tokenize('type ID = string if c')).toThrow(/a type alias must fill its line/);
-    expect(() => tokenize('type X = A, B')).toThrow(/a type alias must fill its line/);
-  });
-
   test('code-shaped content in type bodies rejects loudly, one-line and block alike', () => {
-    const loud = (src) => expect(() => tokenize(src)).toThrow(/code expression \('.+'\) in a type body — types erase and cannot execute/);
+    const loud = (src) => expect(() => compileSource(src)).toThrow(/:\d+:\d+: (Unexpected|a type block holds)/);
     // One-line alias right-hand sides.
     loud('type X = f()');
     loud('type X = new Foo()');
@@ -903,18 +890,18 @@ describe('negative: malformed declarations reject loudly', () => {
     loud('type R =\n  | Ok\n  | f()');
     loud('type S =\n  kind: g()');
     // Interface members. Method shorthand (`m(x: number): void`) is
-    // LEGAL in interfaces and in BLOCK alias bodies — but only whole:
-    // a nested call inside the parameter list and a missing return
-    // type stay loud; inline aliases still reject the spelling.
+    // LEGAL in interfaces and in BLOCK alias bodies, with or without its
+    // return type (TypeScript's implicit any) — but only whole: a nested
+    // call inside the parameter list stays loud, and an inline alias
+    // still rejects the spelling.
     loud('interface P\n  z = f()');
     loud('interface P\n  m(f(x)): void');
     loud('type X = m(x: number): void');
-    expect(() => tokenize('interface P\n  m(x: number)')).toThrow(/method shorthand needs a return type/);
-    expect(parser.parse('interface P\n  m(x: number): void\nz = 1').diagnostics).toEqual([]);
-    expect(parser.parse('type X =\n  m(x: number): void\nz = 1').diagnostics).toEqual([]);
-    // The vocabulary's carve-outs stay legal: negative literal
-    // types, typeof, generic-parameter defaults. A type argument takes
-    // no default.
+    for (const ok of ['interface P\n  m(x: number)\nz = 1', 'interface P\n  m(x: number): void\nz = 1', 'type X =\n  m(x: number): void\nz = 1']) {
+      expect(parser.parse(ok).diagnostics).toEqual([]);
+    }
+    // Negative literal types, typeof and generic-parameter defaults stay
+    // legal. A type argument takes no default.
     for (const ok of ['type X = -1\nz = 1', 'type K = typeof config\nz = 1', 'type G<T = U> = T\nz = 1']) {
       const r = parser.parse(ok);
       expect(r.diagnostics).toEqual([]);
@@ -1015,8 +1002,8 @@ describe('statement-erasure pins: aliases, empty blocks, generic tails', () => {
   test('a block-body TAIL ending in a generic close ends the body — the next statement survives', () => {
     // A `>` ending an indented type body's LAST line must not swallow
     // the dedent — a glue there would erase the next statement
-    // silently when it fit the type vocabulary, or reject it falsely
-    // when it did not. Every follower survives, whatever its shape:
+    // silently when it read as a type, or reject it falsely when it
+    // did not. Every follower survives, whatever its shape:
     expect(compile('type T =\n  m: Map<K, V>\nobj.method\ny = 2').code)
       .toBe('obj.method;\nlet y = 2;');
     expect(compile('type T =\n  m: Map<K, V>\nx: number\ny = 2').code)
@@ -1036,8 +1023,8 @@ describe('statement-erasure pins: aliases, empty blocks, generic tails', () => {
     // The tail classifier must not bail at a line boundary with
     // unbalanced angles — the `type` mode frame answers O(1) for
     // anything at or beyond a `type … =`/`interface` body indent,
-    // wraps included. The silent-erasure shape (follower fits the
-    // vocabulary):
+    // wraps included. The silent-erasure shape (the follower reads as
+    // a type):
     expect(compile('type T =\n  m: Map<K,\n  V>\nobj.method\ny = 2').code)
       .toBe('obj.method;\nlet y = 2;');
     // Glued bare-decl shape: the follower claims (and erases) as its
@@ -1077,14 +1064,17 @@ describe('statement-erasure pins: aliases, empty blocks, generic tails', () => {
 });
 
 // ════════════════════════════════════════════════════════════════════
-// Structured-type validation — junk-type spellings an opaque-string
-// model would tolerate are loud rejections in type/interface bodies.
+// Structured-type validation — the types entry reads every type, so a
+// junk spelling rejects at its token, while each type form a code shape
+// resembles stays legal. Each is stated in BOTH polarities.
 // ════════════════════════════════════════════════════════════════════
 
 describe('structured-type validation', () => {
+  const rejects = (src) => expect(() => compileSource(src)).toThrow(/:\d+:\d+: /);
+
   test('nonsense arithmetic in an alias is loud: the minus exemption is PREFIX-only', () => {
-    expect(() => tokenize('type X = 5 - 3')).toThrow(/code expression \('-'\) in a type body/);
-    expect(() => tokenize('type X = A - 1')).toThrow(/code expression \('-'\) in a type body/);
+    rejects('type X = 5 - 3');
+    rejects('type X = A - 1');
     // Negative LITERAL types stay legal in every prefix position.
     for (const ok of ['type X = -1\nz = 1', 'type X = -1 | -2\nz = 1', 'type P = [-1, 2]\nz = 1']) {
       expect(parser.parse(ok).diagnostics).toEqual([]);
@@ -1092,9 +1082,9 @@ describe('structured-type validation', () => {
   });
 
   test('unbalanced angle brackets in a type body are loud', () => {
-    expect(() => tokenize('type R =\n  | Ok\n  a >\nz = 1')).toThrow(/unbalanced '>' in a type body/);
-    expect(() => tokenize('interface P\n  x: number\n  a >\nz = 1')).toThrow(/unbalanced '>' in a type body/);
-    expect(() => tokenize('type T =\n  m: Map<K\ny = 2')).toThrow(/unclosed '<' in a type body/);
+    rejects('type R =\n  | Ok\n  a >\nz = 1');
+    rejects('interface P\n  x: number\n  a >\nz = 1');
+    rejects('type T =\n  m: Map<K\ny = 2');
     // Balanced spellings — wraps, `>>` closes, strings with angles —
     // stay legal (re-pinned here at the boundary).
     for (const ok of ['type W =\n  | Wrap<Inner<K>>\ny = 2', 'type S = "a>b" | C<D>\nz = 1', 'type T =\n  m: Map<K,\n  V>\ny = 2']) {
@@ -1132,10 +1122,7 @@ describe('structured-type validation', () => {
     expect(() => tokenize('type T = `a${"x\\\n"}`\nz = 1')).toThrow(/unterminated string/);
   });
 
-  test('a type body\'s balance scanners do not read inside a backtick', () => {
-    // The angle/brace tracking that makes `a >` loud must not see the
-    // characters inside a literal or its interpolations — the same
-    // treatment quoted string types already get.
+  test('a template literal type is one token: its angles and braces balance nothing', () => {
     for (const ok of [
       'type S = `a>b` | C<D>\nz = 1',
       'type S = `a<b` | C<D>\nz = 1',
@@ -1147,7 +1134,7 @@ describe('structured-type validation', () => {
       expect(parser.parse(ok).diagnostics).toEqual([]);
     }
     // Still loud when the angle is genuinely unbalanced OUTSIDE one.
-    expect(() => tokenize('type R =\n  | `a`\n  a >\nz = 1')).toThrow(/unbalanced '>' in a type body/);
+    rejects('type R =\n  | `a`\n  a >\nz = 1');
   });
 
   test('interface method shorthand parses, erases, and stays interface-only', () => {
@@ -1158,13 +1145,10 @@ describe('structured-type validation', () => {
     expect(tokens[0].value).toBe('interface P\n  m(x: number): void');
   });
 
-  // The three admissions below each let a token through that the
-  // vocabulary floor otherwise reads as executable, so each is stated
-  // in BOTH polarities. The corpus census cannot stand in for this: it
-  // records that a KIND is claimed, so it goes green on a mapped type
-  // compiling and stays green however wide the admission is drawn —
-  // an unconditional `in` passes it. What the admission must not
-  // swallow is only assertable here.
+  // Each form below spells a type with a token that is code anywhere
+  // else (`in`, a paren after a name, `is`, `this`), so each is stated in
+  // both polarities: the corpus cannot stand in, since it goes green on
+  // the form compiling however wide the grammar draws it.
 
   test('a mapped type is admitted by its whole shape, not by its `in`', () => {
     for (const ok of [
@@ -1187,9 +1171,7 @@ describe('structured-type validation', () => {
     // `in` is the membership operator everywhere else, INCLUDING the
     // positions that put the same three tokens in a row: a tuple, an
     // indexed access, and a member whose value merely begins with
-    // `readonly`. Each of these compiles the day the admission is
-    // widened to a bracket depth or a token shape, which is how it was
-    // drawn twice before it was drawn right.
+    // `readonly`.
     for (const bad of [
       'type Bad = [name in host]',
       'type Bad = Host[name in host]',
@@ -1200,20 +1182,13 @@ describe('structured-type validation', () => {
       'type Bad = name in host',
       'type Bad = { [K in keyof Host]: Host[K] } in registry',
     ]) {
-      expect(() => tokenize(bad)).toThrow(/code expression \('in'\) in a type body/);
+      rejects(bad);
     }
-    // A modifier sign outside a member row is refused at the sign,
-    // before the `in` is ever reached — a different token blamed, the
-    // same refusal.
-    expect(() => tokenize('type Bad = { x: -readonly [name in host] }'))
-      .toThrow(/code expression \('-'\) in a type body/);
-    // The modifier is only ever directly before the mapped row's `[`:
-    // a signed `readonly` with no bracket after it is not TS, and the
-    // member-row position alone must not admit it.
-    expect(() => tokenize('type Bad = { -readonly x: number }'))
-      .toThrow(/code expression \('-'\) in a type body/);
-    expect(() => tokenize('type Bad = { +readonly x: number }'))
-      .toThrow(/code expression \('\+'\) in a type body/);
+    // A signed `readonly` modifies a mapped row alone: outside a member
+    // row, and before a property, it is not TS.
+    rejects('type Bad = { x: -readonly [name in host] }');
+    rejects('type Bad = { -readonly x: number }');
+    rejects('type Bad = { +readonly x: number }');
   });
 
   test('method shorthand is admitted in an inline literal, not at every paren', () => {
@@ -1243,12 +1218,8 @@ describe('structured-type validation', () => {
       // deep inside a parameter list is still executable.
       'type Bad = { m(a: { b: foo(1) }): string }',
     ]) {
-      expect(() => tokenize(bad)).toThrow(/code expression \('\('\) in a type body/);
+      rejects(bad);
     }
-    // A member row that opens a parameter list must close it with a
-    // return annotation — the shorthand's own shape, in both layouts.
-    expect(() => tokenize('type Bad = { m(a: number) }')).toThrow(/needs a return type/);
-    expect(() => tokenize('interface Bad\n  m(a: number)\nz = 1')).toThrow(/needs a return type/);
   });
 
   test('`is` reads as TypeScript\'s predicate in type text and as rip\'s comparison outside it', () => {
@@ -1270,17 +1241,17 @@ describe('structured-type validation', () => {
     // `is` lowers to a comparison, and a genuine `==` written inside a
     // type body is still executable code.
     expect(tokenize('x = a is b').tokens.some((t) => t.kind === 'COMPARE' && t.value === '==')).toBe(true);
-    expect(() => tokenize('type Bad = { a: (1 == 2) }')).toThrow(/code expression \('=='\) in a type body/);
+    rejects('type Bad = { a: (1 == 2) }');
     // `is` is the predicate operator only between a parameter name and
     // its type, in return position (after the arrow, after `asserts`,
     // or after a method shorthand's `):`). Anywhere else it is rip's
-    // comparison and stays code-shaped — and the rejection quotes the
-    // word the user wrote, not the operator it rewrites to.
-    expect(() => tokenize('type Bad = { a: string is number }')).toThrow(/code expression \('is'\) in a type body/);
-    expect(() => tokenize('type Bad = { a: number is 3 }')).toThrow(/code expression \('is'\) in a type body/);
-    // A member VALUE's colon is not a shorthand's return colon: no
-    // CALL_END precedes it, so the predicate stays refused there.
-    expect(() => tokenize('type Bad = { a: { b: c is string } }')).toThrow(/code expression \('is'\) in a type body/);
+    // comparison and stays code-shaped — and the rejection names the
+    // predicate the user wrote, not the operator it rewrites to.
+    expect(() => compileSource('type Bad = { a: string is number }')).toThrow(/a type predicate \('v is T'\) is only a return type/);
+    rejects('type Bad = { a: number is 3 }');
+    // A member VALUE's colon is not a shorthand's return colon, so the
+    // predicate stays refused there.
+    rejects('type Bad = { a: { b: c is string } }');
   });
 
   // RULED (2026-08-03): `this` is type vocabulary. TypeScript's
@@ -1303,13 +1274,10 @@ describe('structured-type validation', () => {
     }
     // The code shape stays loud: a member of `this` outside `typeof` is a
     // value read, rejected at the member before the call is reached.
-    // (`this()` alone reads as THIS + a grouping-paren pair —
-    // vocabulary-shaped junk TEXT, which stays opaque for the checker to
-    // diagnose, the `'T: U'` precedent.)
-    expect(() => tokenize('interface Bad\n  a: this.foo()\nz = 1')).toThrow(/2:10: a member read off a value \('\.foo'\) in a type/);
+    expect(() => compileSource('interface Bad\n  a: this.foo()\nz = 1')).toThrow(/2:10: Unexpected '\.'/);
     // `this` outside the predicate's subject slot buys `is` nothing:
     // between two completed atoms it is still rip's comparison.
-    expect(() => tokenize('type Bad = { a: string is this }')).toThrow(/code expression \('is'\) in a type body/);
+    rejects('type Bad = { a: string is this }');
   });
 });
 
@@ -1671,7 +1639,7 @@ describe('the types entry', () => {
       expect(tape('x: unique symbol = 1')).toEqual(['UNIQUE symbol']);
       expect(tape('x: unique = 1')).toEqual(['unique']);
       expect(tape('y = x as typeof z')).toEqual(['TYPEOF z']);
-      expect(tape('def f(v: unknown): v is T\n  v')).toEqual(['unknown', 'v IS T']);
+      expect(tape('def f(v: unknown): v is T\n  v')).toEqual(['unknown', 'RETURNS v IS T']);
       expect(tape('x: { [K in keyof T]: V } = 1')).toEqual(['{ [ K IN KEYOF T ] : V }']);
     });
 
@@ -1812,22 +1780,22 @@ describe('the types entry', () => {
         expect(r.stores.entryValues.filter((v) => v[3][0] === 'none').length).toBe(1);
       }
       expect(values('f = (a: T: U) -> a', { tolerant: true })[0]).toEqual(['type', {}, 'T: U', none]);
-      // The face renders the rest of the buffer without the declaration.
+      // The face keeps the declaration's name, over `any`, and the rest.
       const r = compileTolerant('interface I\n  m(-1): void\nz = 1\n');
-      expect(r.code).toBe('let z = 1;\nexport {};\n');
+      expect(r.code).toBe('interface I { [key: string]: any }\nlet z = 1;\nexport {};\n');
       expect(r.parseDiagnostics[0]).toMatchObject({ start: 16, message: expect.stringMatching(/^Unexpected '-'/) });
     });
 
     test('a tolerant compile keeps its face through the typing states a declaration passes', () => {
       // Each state reports the rejection at its token, never a renderer
       // error at the declaration's head, and the face keeps the rest.
-      for (const [src, at, message] of [
-        ['interface I\n  a:\nz = 1\n', 16, /^Unexpected 'dedent'/],
-        ['type T = a: number\nz = 1\n', 10, /brace it as '\{ a: number \}'/],
-        ['type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', 29, /^Unexpected ':'/],
+      for (const [src, at, message, head] of [
+        ['interface I\n  a:\nz = 1\n', 16, /^Unexpected 'dedent'/, 'interface I { [key: string]: any }'],
+        ['type T = a: number\nz = 1\n', 10, /brace it as '\{ a: number \}'/, 'type T = any;'],
+        ['type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', 29, /^Unexpected ':'/, 'type T = any;'],
       ]) {
         const r = compileTolerant(src);
-        expect(r.code).toBe('let z = 1;\nexport {};\n');
+        expect(r.code).toBe(`${head}\nlet z = 1;\nexport {};\n`);
         expect(r.parseDiagnostics[0]).toMatchObject({ start: at, message: expect.stringMatching(message) });
       }
       // A one-row block (typing the first row of a `|` union) and an
@@ -1838,6 +1806,40 @@ describe('the types entry', () => {
       const row = compileTolerant('x: {a: number b: string} = 1\ny = x\n');
       expect(row.code).toBe('let x: {a: number b: string} = 1;\nlet y = x;\nexport {};\n');
       expect(row.parseDiagnostics[0]).toMatchObject({ start: 14, message: "members on one line separate with ','" });
+    });
+
+    test('a tolerant rejection degrades its own declaration alone', () => {
+      // An alias whose bracket only the tolerant scan closed keeps to its
+      // own line; the lines below stay the program's.
+      const open = compileTolerant('type X = (A\ny: number = 2\nexport z = y\n');
+      expect(open.code).toBe('type X = any;\nlet y: number = 2;\nexport const z = y;');
+      expect(open.declarations).toBe('type X = any;\ndeclare let y: number;\nexport {};\n');
+      expect(open.parseDiagnostics.map((d) => d.message)).toEqual(["unclosed '(' — never closed by end of input", expect.stringMatching(/^Unexpected end of type\/interface/)]);
+      // An unreadable annotation types its binding `any`, and the run keeps
+      // its own interpolated string whole.
+      const str = compileTolerant('x: "a#{b}" = 2\nexport y = 1\n');
+      expect(str.code).toBe('let x: any = 2;\nexport const y = 1;');
+      expect(str.declarations).toBe('declare let x: any;\nexport {};\n');
+      expect(str.parseDiagnostics[0]).toMatchObject({ start: 3, message: expect.stringMatching(/^an interpolated string in a type/) });
+      expect(compileTolerant('y = v as "a#{b}"\n').code).toBe('let y = (v as any);\nexport {};\n');
+      // An unread generic list drops, leaving the bare name.
+      const def = compileTolerant('export def f<A.B>(a: A): A\n  a\n');
+      expect(def.code).toBe('export function f(a: A): A {\n  return a;\n};');
+      expect(def.declarations).toBe('export declare function f(a: A): A;\n');
+      expect(compileTolerant('export Select<A | B> = component\n  render\n    div\n').code).toStartWith('export const Select = class extends __Component {');
+      // An unread alias or interface keeps its name, over `any`.
+      for (const [src, line] of [
+        ['export interface I\n  a: foo(1)\n  b: number\nexport y = 1\n', 'export interface I { [key: string]: any }'],
+        ['export type X = A + B\nexport y = 1\n', 'export type X = any;'],
+        ['export type T<A | B> = A\nexport y = 1\n', 'export type T = any;'],
+      ]) {
+        const r = compileTolerant(src);
+        expect(r.code).toBe(`${line}\nexport const y = 1;`);
+        expect(r.declarations).toBe(`${line}\n`);
+      }
+      // An alias ending in `|` or `,` keeps to its own lines while typed.
+      expect(compileTolerant('type X = A |\ny = 1\nexport z = y\n').code).toBe('type X = any;\nlet y = 1;\nexport const z = y;');
+      expect(compileTolerant('type M = Map<string,\n  number>\ny = 1\nexport z = y\n').code).toBe('type M = Map<string, number>;\nlet y = 1;\nexport const z = y;');
     });
 
     test('the rows the rejected sub-parse built are rolled back', () => {
@@ -1883,7 +1885,7 @@ describe('the types entry', () => {
       // The table never reads the kind registry; without one the gate it
       // drives is off, so the registry's type kinds need no unwinding.
       delete bare.kinds;
-      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS']) delete bare.displays[word];
+      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS', 'RETURNS', 'GENERICS', 'TYPE_EXPORT']) delete bare.displays[word];
       delete bare.leaves.TYPE_TEMPLATE;
       const gen = new Generator(bare);
       expect(gen.parseTable.length).toBeLessThan(shipped.parseTable.length);

@@ -86,7 +86,7 @@ const CAST_LHS_ENDERS = new Set([
 // of `as` falling through to a call.
 const TYPE_STARTERS = new Set([
   'IDENTIFIER', 'PROPERTY', '(', 'CALL_START', 'PARAM_START', '{', '[',
-  'INDEX_START', 'STRING', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', '-',
+  'INDEX_START', 'STRING', 'STRING_START', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', '-',
   'UNARY', 'RESERVED', 'TYPE_TEMPLATE',
 ]);
 
@@ -146,407 +146,6 @@ export const CAST_STOPS = new Set([
   'WHEN', 'BY', 'SWITCH', 'RETURN', 'THROW', 'CATCH', 'FINALLY',
 ]);
 
-// Statement-clause keywords that end a TYPE ALIAS's right-hand run at
-// depth 0. A conditional type's own tokens (`extends`, `?`, `:`) stay
-// collectable — only clause keywords stop the run, and a run that
-// stops before its line ends fails the alias claim LOUDLY.
-const ALIAS_STOPS = new Set([
-  'IF', 'UNLESS', 'ELSE', 'THEN', 'WHILE', 'UNTIL', 'LOOP', 'FOR',
-  'WHEN', 'BY', 'SWITCH', 'RETURN', 'THROW',
-]);
-
-// The TYPE-TOKEN VOCABULARY: everything a `type`/`interface` BODY may
-// contain (alias right-hand sides, block alias bodies, interface members):
-// names and qualified names, literal types, generics, unions/intersections,
-// function-type arrows, grouping parens, tuple/structural brackets and
-// braces, conditional-type tokens, `typeof`, and block layout.
-// `this` is a type atom like any name (TypeScript's polymorphic `this`:
-// `chain(): this`, `isFoo(): this is Foo`); where a position disallows it,
-// the checker says so. Code-shaped tokens (calls, `new`, `await`,
-// arithmetic/logical operators, assignments) are NOT in the vocabulary and
-// reject loudly; `this.foo()` still rejects because the CALL is the code
-// shape, not the word.
-const TYPE_VOCAB = new Set([
-  'IDENTIFIER', 'PROPERTY', 'RESERVED', 'NUMBER', 'STRING', 'TYPE_TEMPLATE', 'BOOL',
-  'NULL', 'UNDEFINED', 'THIS',
-  '.', ',', ':', '?', 'TERNARY', '...', '|', '&', '=>', 'EXTENDS',
-  '(', ')', 'PARAM_START', 'PARAM_END', '[', ']', 'INDEX_START',
-  'INDEX_END', '{', '}',
-  'INDENT', 'OUTDENT', 'TERMINATOR',
-]);
-
-// Reject the first code-shaped token in a type body [from, to).
-// Allowed beyond TYPE_VOCAB, by shape: `<`/`>` generic angles (other
-// COMPARE spellings are comparisons), `>>`/`>>>` generic closes,
-// `typeof` (the one type-operator UNARY), `-` directly before a
-// NUMBER in PREFIX position (a negative literal type — after an atom
-// the `-` is arithmetic, and `type X = 5 - 3` is no literal type),
-// and `=` only inside generic angles (a parameter default,
-// `Foo<T = U>`). Angle brackets must BALANCE across the body: a
-// vocabulary-shaped `a >` line is not a type, and an unclosed `<`
-// cannot end one. With `opts.methods` (interface bodies), METHOD
-// SHORTHAND members (`m(x: number): void`) are legal: the unspaced
-// `(` after a member name scans CALL_START — accepted only when the
-// name starts a member line and a return annotation follows the
-// close; the parameter list's interior stays under this same
-// vocabulary (a nested call still rejects). `opts.annotation` (a claimed
-// annotation run) also admits an object-type method member with no
-// return type, and `opts.predicate` (a return annotation) a type
-// predicate whose subject opens the run.
-// A `.` in a type continues a name (`A.B`, `typeof this.x`,
-// `import("m").T`); after a literal, a closing bracket or a generic it
-// reads a member of a value (`'a'.length`, `[1].length`), which no type
-// spells, and so does a member of `this` outside `typeof`. `?.` never
-// belongs to a type. So tokens[j], a `.` or `?.` in the type run that
-// starts at `from`, rejects unless it continues a name.
-const TYPE_NAME_PARTS = new Set(['IDENTIFIER', 'PROPERTY']);
-const isTypeofAt = (t) => t !== undefined && (t.kind === 'TYPEOF' || (t.kind === 'UNARY' && t.value === 'typeof'));
-const continuesName = (tokens, j, from) => {
-  if (tokens[j].kind !== '.' || j === from) return false;
-  const before = tokens[j - 1];
-  if (TYPE_NAME_PARTS.has(before.kind)) return true;
-  if (before.kind === 'THIS') return j - 2 >= from && isTypeofAt(tokens[j - 2]);
-  if (before.kind !== 'CALL_END' && before.kind !== ')') return false;
-  // `import("m", attributes).T`, tight or spaced: the group's opener
-  // follows the import keyword.
-  let depth = 0;
-  for (let k = j - 1; k >= from; k--) {
-    const kind = tokens[k].kind;
-    if (kind === 'CALL_END' || kind === ')') depth++;
-    else if ((kind === 'CALL_START' || kind === '(') && --depth === 0) {
-      const head = tokens[k - 1]?.kind;
-      return head === 'DYNAMIC_IMPORT' || head === 'IMPORT';
-    }
-  }
-  return false;
-};
-const rejectValueMember = (tokens, j, from, fail) => {
-  if (continuesName(tokens, j, from)) return;
-  const t = tokens[j], member = tokens[j + 1];
-  fail(`a member read off a value ('${t.value}${member?.value ?? ''}') in a type — a type names a member only through a name (\`A.B\`, \`typeof x.y\`)`, t.start, member?.end ?? t.end);
-};
-// Every member read in tokens[from, to), a type run or a generic list.
-const rejectValueMembers = (tokens, from, to, fail) => {
-  for (let k = from; k < to; k++) {
-    if (counter.on) counter.n++;
-    if (tokens[k].kind === '.' || tokens[k].kind === '?.') rejectValueMember(tokens, k, from, fail);
-  }
-};
-const TYPE_ATOM_ENDERS = new Set([
-  'IDENTIFIER', 'PROPERTY', 'RESERVED', 'NUMBER', 'STRING', 'TYPE_TEMPLATE', 'BOOL',
-  'NULL', 'UNDEFINED', 'THIS', ')', 'PARAM_END', ']', 'INDEX_END', '}',
-]);
-// Does tokens[at] begin a MEMBER ROW of a type body? True at a layout
-// boundary (a block body's rows), after `{` or a comma (an inline
-// literal's), and after a member modifier. Shared by the two member
-// shapes the floor admits: a method shorthand's name, and a mapped
-// type's `[`. The CALLER supplies the enclosing group, because a comma
-// separates members only inside braces — inside `<…>` or `[…]` it
-// separates type arguments and tuple elements, and reading one as a
-// member row misreports a genuine call there.
-const MEMBER_ROW_OPENERS = new Set(['TERMINATOR', 'INDENT', 'OUTDENT', '{', ',']);
-const memberRowStart = (tokens, at, from) => {
-  if (at - 1 < from) return true;
-  const before = tokens[at - 1];
-  // A member modifier is transparent — the row starts at the modifier,
-  // so keep walking left. `readonly` has to be walked through rather
-  // than merely accepted: it also prefixes a TUPLE type, and
-  // `{ x: readonly [name in host] }` is a member whose VALUE happens
-  // to begin with it, not a mapped-type row.
-  if (before.value === 'readonly' ||
-      ((before.kind === '-' || before.kind === '+') && tokens[at].value === 'readonly')) {
-    return memberRowStart(tokens, at - 1, from);
-  }
-  return MEMBER_ROW_OPENERS.has(before.kind);
-};
-
-// Bracket kinds by the group they open, innermost-last. Only kinds the
-// vocabulary itself carries: a CALL_START/CALL_END pair reaches the floor
-// solely through the method-shorthand branch, which pushes and pops its
-// own group, so listing them here would double-count that pair.
-const GROUP_OPENERS = new Map([
-  ['{', '{'], ['[', '['], ['INDEX_START', '['],
-  ['(', '('], ['PARAM_START', '('],
-]);
-const GROUP_CLOSERS = new Set(['}', ']', 'INDEX_END', ')', 'PARAM_END']);
-
-const assertTypeVocabulary = (tokens, from, to, fail, opts = {}) => {
-  let angle = 0;
-  // The open groups, innermost last. `enclosing()` is the group a
-  // token sits directly inside — what tells a member separator from a
-  // type-argument or tuple separator.
-  const groups = [];
-  const enclosing = (up = 0) => groups[groups.length - 1 - up];
-  let openAngle = null; // outermost unmatched '<'
-  let atomEnd = false;  // the previous token completed a type atom
-  // Indices of the CALL_ENDs closing accepted method lists, innermost
-  // last. A STACK, not a scalar: a parameter's own object type can carry
-  // a member row of its own, and TypeScript nests these freely.
-  const methodCloses = [];
-  // Indices of the closes of accepted import-type groups, innermost last.
-  const importCloses = [];
-  const memberRows = () => enclosing() === '{' || (opts.methods && enclosing() === undefined);
-  // Does a member row start at tokens[at]? An accessor's `get`/`set`
-  // is transparent, so `get a(): T` starts its row at `get`.
-  const headsMember = (at) => {
-    const before = tokens[at - 1];
-    if (at - 1 >= from && (before.kind === 'IDENTIFIER' || before.kind === 'PROPERTY') &&
-        (before.value === 'get' || before.value === 'set')) {
-      return memberRowStart(tokens, at - 1, from);
-    }
-    // A keyword-named member opening its own line starts a row though
-    // the scanner gave `catch`/`else`/`finally` no TERMINATOR.
-    return memberRowStart(tokens, at, from) || tokens[at].newLine === true;
-  };
-  // A return annotation's colon at tokens[k]: the one that follows a
-  // parameter list's close (a type body puts no other colon there).
-  const returnColonAt = (k) => k - 1 >= from && tokens[k].kind === ':' &&
-    (tokens[k - 1].kind === 'CALL_END' || tokens[k - 1].kind === ')' || tokens[k - 1].kind === 'PARAM_END');
-  // Is the predicate operand starting at tokens[k] in return position?
-  // After a function type's arrow or a method's return colon, or opening
-  // a run that is itself a return annotation (`opts.predicate`).
-  const inReturnPosition = (k) => k === from ? opts.predicate === true
-    : tokens[k - 1].kind === '=>' || returnColonAt(k - 1);
-  const isSetter = (at) => at - 1 >= from && tokens[at - 1].value === 'set' &&
-    (tokens[at - 1].kind === 'IDENTIFIER' || tokens[at - 1].kind === 'PROPERTY') &&
-    memberRowStart(tokens, at - 1, from);
-  const closeAngles = (t, n) => {
-    angle -= n;
-    for (let k = 0; k < n; k++) groups.pop();
-    if (angle < 0) {
-      fail(`unbalanced '${t.value}' in a type body — the line is not a type`, t.start);
-    }
-    if (angle === 0) openAngle = null;
-  };
-  for (let j = from; j < to; j++) {
-    if (counter.on) counter.n++;
-    const t = tokens[j];
-    const kd = t.kind;
-    // A member named by a word the scanner reads as a keyword or an
-    // operator (`then(…): T`, `catch(): T`, `import(): T`, `is(): T`):
-    // in a member row, before its parameter list or generics, the word
-    // is only a name. `import` before a string argument stays the import
-    // type it spells (`import("m").T` opening a block body's row).
-    if (!TYPE_VOCAB.has(kd) && memberRows() && isIdentifierName(t.word ?? t.value) && headsMember(j) &&
-        !((kd === 'DYNAMIC_IMPORT' || kd === 'IMPORT') && tokens[j + 2]?.kind === 'STRING')) {
-      let open = j + 1;
-      if (tokens[open]?.kind === 'ES6_OPTIONAL_CALL' || tokens[open]?.kind === '?') open++;
-      // An optional property named by the word (`default?: T`).
-      if (open === j + 2 && tokens[open]?.kind === ':') { atomEnd = false; continue; }
-      // Generics on the name close before the parameter list.
-      if (tokens[open]?.kind === 'COMPARE' && tokens[open].value === '<') {
-        open = skipAngleGroup(tokens, open);
-        if (open < 0 || open >= to) open = -1;
-      }
-      const opener = open < 0 ? undefined : tokens[open]?.kind;
-      if (opener === '(' || opener === 'CALL_START' || opener === 'PARAM_START') {
-        // A plain group: find its close to judge the member's shape.
-        if (opener !== 'CALL_START') {
-          const closer = opener === '(' ? ')' : 'PARAM_END';
-          let d = 0, k = open;
-          for (; k < to; k++) {
-            if (tokens[k].kind === opener) d++;
-            else if (tokens[k].kind === closer && --d === 0) break;
-          }
-          if (isSetter(j) && k === open + 1) {
-            fail(`a setter takes one parameter — \`set ${t.word ?? t.value}(v: T)\``, t.start);
-          }
-          if (tokens[k + 1]?.kind !== ':' && !opts.annotation && !isSetter(j)) {
-            fail(`an interface method shorthand needs a return type — \`${t.word ?? t.value}(…): T\``, t.start);
-          }
-        }
-        atomEnd = true;
-        continue;
-      }
-    }
-    if (kd === 'COMPARE' && t.value === '<') {
-      if (angle === 0) openAngle = t;
-      angle++;
-      groups.push('<');
-      atomEnd = false;
-      continue;
-    }
-    if (kd === 'COMPARE' && t.value === '>') { closeAngles(t, 1); atomEnd = true; continue; }
-    if (kd === 'SHIFT' && t.value === '>>') { closeAngles(t, 2); atomEnd = true; continue; }
-    if (kd === 'SHIFT' && t.value === '>>>') { closeAngles(t, 3); atomEnd = true; continue; }
-    if (kd === 'UNARY' && t.value === 'typeof') { atomEnd = false; continue; }
-    // A type predicate: `(v: unknown) => v is string`, and the `asserts`
-    // spelling beside it. The token arrived rewritten (`is` aliases to
-    // COMPARE '=='); in type text it is TypeScript's predicate operator,
-    // and it reads as the word the user wrote. Admitted by the whole
-    // shape — the parameter name (or `this`, TS's other predicate
-    // subject) between the arrow (or `asserts`, or a method shorthand's
-    // return `:`) and `is` — because return position
-    // is the only place TS puts one, and `atomEnd` alone would admit
-    // `string is number` anywhere a type completed. The shorthand's `:`
-    // identifies itself by the CALL_END before it: no other colon in a
-    // type body follows a parameter list's close. With `opts.predicate`
-    // the run is itself a return annotation, so a subject opening it
-    // (`(v): v is T ->`, `def f(v): v is T`) is in return position too.
-    if (t.word === 'is' && atomEnd && j - 1 >= from &&
-        (tokens[j - 1].kind === 'IDENTIFIER' || tokens[j - 1].kind === 'PROPERTY' ||
-         tokens[j - 1].kind === 'THIS') &&
-        (inReturnPosition(j - 1) ||
-         (j - 2 >= from && tokens[j - 2].value === 'asserts' && inReturnPosition(j - 2)))) {
-      atomEnd = false; continue;
-    }
-    // An import type: `import("m").T`, tight or spaced, with an optional
-    // attributes object (`import("m", { with: … })`). Its argument is one
-    // plain string literal, as TypeScript requires; anything else there
-    // is code. The group's close is remembered so it completes an atom.
-    if ((kd === 'DYNAMIC_IMPORT' && tokens[j + 1]?.kind === 'CALL_START') ||
-        (kd === 'IMPORT' && tokens[j + 1]?.kind === '(')) {
-      const closer = kd === 'IMPORT' ? ')' : 'CALL_END';
-      const arg = tokens[j + 2];
-      const after = tokens[j + 3];
-      let close = -1;
-      if (arg?.kind === 'STRING' && after?.kind === closer) close = j + 3;
-      else if (arg?.kind === 'STRING' && after?.kind === ',' && tokens[j + 4]?.kind === '{') {
-        let d = 0;
-        for (let k = j + 4; k < to; k++) {
-          const kk = tokens[k].kind;
-          if (kk === '{') d++;
-          else if (kk === '}' && --d === 0) {
-            if (tokens[k + 1]?.kind === closer) close = k + 1;
-            break;
-          }
-        }
-      }
-      if (close < 0 || close >= to) {
-        fail('an import type takes one string literal and an optional attributes object — `import("m").T`',
-          (arg ?? t).start);
-      }
-      importCloses.push(close);
-      groups.push('(');
-      atomEnd = false;
-      j++;
-      continue;
-    }
-    if (j === importCloses[importCloses.length - 1]) {
-      importCloses.pop(); groups.pop(); atomEnd = true; continue;
-    }
-    // A mapped type's `in`: `{ [K in keyof T]: T[K] }`. Admitted by
-    // the whole shape — a `[` OPENING A MEMBER ROW inside braces, then
-    // the parameter name, then `in`. The bracket alone does not
-    // identify it: `[name in host]` (a tuple) and `Host[name in host]`
-    // (an indexed access) put the same three tokens in a row and are
-    // membership expressions no TS grammar allows there, so what
-    // separates a mapped type is where its `[` sits.
-    if (kd === 'RELATION' && t.value === 'in' &&
-        enclosing() === '[' && enclosing(1) === '{' && j - 2 >= from &&
-        (tokens[j - 2].kind === '[' || tokens[j - 2].kind === 'INDEX_START') &&
-        (tokens[j - 1].kind === 'IDENTIFIER' || tokens[j - 1].kind === 'PROPERTY') &&
-        memberRowStart(tokens, j - 2, from)) {
-      atomEnd = false; continue;
-    }
-    // Optional-member marker: `name?: T` — the `?`
-    // rides between a completed atom (the member name) and its `:`,
-    // whatever kind the scanner gave it (existence `?` or TERNARY). The same
-    // shape covers optional params inside method shorthand
-    // (`m(x?: number): void`). Any other `?` stays code-shaped.
-    if (t.value === '?' && atomEnd && tokens[j + 1]?.kind === ':') { atomEnd = false; continue; }
-    if (kd === '-' && tokens[j + 1]?.kind === 'NUMBER' && !atomEnd) { j++; atomEnd = true; continue; }
-    // A mapped type's modifier prefix: `{ -readonly [K in keyof T]: … }`.
-    // Only directly inside braces at a member row AND directly before
-    // the mapped row's `[` — the one position TS allows the modifier.
-    // Without the bracket check, `{ -readonly x: T }` (no mapped row,
-    // not TS) would slip through as a type.
-    if ((kd === '-' || kd === '+') && tokens[j + 1]?.value === 'readonly' &&
-        (tokens[j + 2]?.kind === '[' || tokens[j + 2]?.kind === 'INDEX_START') &&
-        enclosing() === '{' && memberRowStart(tokens, j, from)) {
-      atomEnd = false; continue;
-    }
-    // The optionality half: `[K in keyof T]-?: T[K]` / `+?` — the
-    // modifier rides AFTER the mapped row's `]`, directly before the
-    // member's `?:`. Completing the atom here lets the ordinary
-    // optional-member rule admit the `?` that follows.
-    if ((kd === '-' || kd === '+') && tokens[j + 1]?.value === '?' &&
-        tokens[j + 2]?.kind === ':' && enclosing() === '{' &&
-        (tokens[j - 1]?.kind === ']' || tokens[j - 1]?.kind === 'INDEX_END')) {
-      atomEnd = true; continue;
-    }
-    if (kd === '=' && angle > 0) { atomEnd = false; continue; }
-    // An optional method member's marker, `a?(): T`: the scanner reads
-    // `?(` as an optional call. The shorthand branch below judges the
-    // member at its CALL_START, looking through the marker.
-    if (memberRows() && kd === 'ES6_OPTIONAL_CALL' && tokens[j + 1]?.kind === 'CALL_START') {
-      atomEnd = false; continue;
-    }
-    if (memberRows() && kd === 'CALL_START') {
-      let at = tokens[j - 1]?.kind === 'ES6_OPTIONAL_CALL' ? j - 2 : j - 1;
-      const name = tokens[at];
-      // A computed key (`[Symbol.iterator](): T`) heads its row at `[`.
-      if (name && (name.kind === ']' || name.kind === 'INDEX_END')) {
-        let d = 0;
-        for (; at >= from; at--) {
-          const kk = tokens[at].kind;
-          if (kk === ']' || kk === 'INDEX_END') d++;
-          else if ((kk === '[' || kk === 'INDEX_START') && --d === 0) break;
-        }
-      }
-      // The shorthand is the same member in either layout — block
-      // rows and an inline literal's — so both admit it. The inline
-      // call signature `{ (v: number): string }` already compiles,
-      // which is what makes the named member's rejection the check's
-      // reach rather than the sub-language's scope.
-      const memberStart = at >= from && headsMember(at);
-      const named = name && (name.kind === 'IDENTIFIER' || name.kind === 'PROPERTY' ||
-        name.kind === 'STRING' || name.kind === 'NUMBER' || name.kind === ']' ||
-        name.kind === 'INDEX_END' || isIdentifierName(name.word ?? name.value));
-      if (named && memberStart) {
-        let d = 1;
-        let k = j + 1;
-        while (k < to && d > 0) {
-          if (tokens[k].kind === 'CALL_START') d++;
-          else if (tokens[k].kind === 'CALL_END') d--;
-          k++;
-        }
-        if (isSetter(at) && tokens[j + 1]?.kind === 'CALL_END') {
-          const key = name.kind === ']' || name.kind === 'INDEX_END' ? '[…]' : name.word ?? name.value;
-          fail(`a setter takes one parameter — \`set ${key}(v: T)\``, tokens[at].start);
-        }
-        // An annotation's object type also takes a member with no
-        // return type (`x: {m()}`), which the types entry reads.
-        if (d === 0 && (tokens[k]?.kind === ':' || opts.annotation || isSetter(at))) {
-          methodCloses.push(k - 1);
-          groups.push('(');
-          atomEnd = false;
-          continue;
-        }
-        if (d === 0) {
-          fail(
-            `an interface method shorthand needs a return type — \`${name.value}(…): T\``,
-            name.start,
-          );
-        }
-      }
-    }
-    if (kd === 'CALL_END' && j === methodCloses[methodCloses.length - 1]) {
-      methodCloses.pop(); groups.pop(); atomEnd = true; continue;
-    }
-    if (kd === '.' || kd === '?.') rejectValueMember(tokens, j, from, fail);
-    if (TYPE_VOCAB.has(kd)) {
-      if (GROUP_OPENERS.has(kd)) groups.push(GROUP_OPENERS.get(kd));
-      else if (GROUP_CLOSERS.has(kd)) groups.pop();
-      atomEnd = TYPE_ATOM_ENDERS.has(kd);
-      continue;
-    }
-    // An interpolated string's opener is spelled `(` on the tape.
-    if (kd === 'STRING_START') {
-      fail('an interpolated string in a type body — a string literal type is a plain string', t.start);
-    }
-    // Aliased tokens (`is`, `and`, `or`, …) arrive rewritten to their
-    // operator value; the rejection quotes the word the user typed.
-    fail(
-      `code expression ('${t.word ?? t.value}') in a type body — types erase and cannot execute`,
-      t.start,
-    );
-  }
-  if (angle > 0) {
-    fail("unclosed '<' in a type body — the generic never closes", openAngle.start);
-  }
-};
-
 // Indents whose OPENER expects a value are object-body/argument
 // positions, not statement blocks: a `name: T = v` line there is an
 // object member, never a typed declaration.
@@ -587,14 +186,44 @@ export const atStatementBoundary = (tokens, k) => {
   return true; // file-top block
 };
 
-// Does the token slice [a, b) form a complete, well-formed TYPE
-// expression (vs a value expression)? Decides whether a statement-level
-// `name: (…) => R = value` colon is an annotation (the fn-type-valued
-// declaration) — a whitelist of type tokens, bracket/generic balance,
-// and an adjacency rule (two atoms with no separator is a value, which
-// kills the comparison `x < y > z`).
-const TYPE_OPERATOR_WORDS = new Set(['abstract', 'new', 'const', 'keyof', 'typeof', 'infer', 'readonly', 'unique']);
-const isCompleteTypeExpr = (tokens, a, b) => {
+// Does the `is` at tokens[j] (a comparison anywhere else) make a function
+// type's return a predicate: does it follow `this` or one of that type's
+// own parameters, right after its `=>` (or `=> asserts`)?
+// `(v: any) => v is string` is one type; `(v: any) => w is string` and
+// `() => T is 5` compare.
+const predicateIs = (tokens, j, from) => {
+  if (tokens[j].word !== 'is' || j - 2 < from) return false;
+  const subject = tokens[j - 1];
+  let arrow = j - 2;
+  if (tokens[arrow].value === 'asserts') arrow--;
+  if (arrow - 1 < from || tokens[arrow].kind !== '=>') return false;
+  if (subject.kind === 'THIS') return true;
+  if (subject.kind !== 'IDENTIFIER' && subject.kind !== 'PROPERTY') return false;
+  // The parameter names: words opening an entry of the group before `=>`.
+  for (let k = arrow - 2, depth = 1; k >= from && depth > 0; k--) {
+    const kd = tokens[k].kind;
+    if (RUN_CLOSERS.has(kd)) depth++;
+    else if (RUN_OPENERS.has(kd)) depth--;
+    else if (depth === 1 && tokens[k].value === subject.value && (kd === 'IDENTIFIER' || kd === 'PROPERTY')) {
+      const lead = tokens[k - 1]?.kind;
+      if (lead === '...' || lead === ',' || RUN_OPENERS.has(lead)) return true;
+    }
+  }
+  return false;
+};
+
+// Is the token slice [a, b) shaped like a type rather than a value? A
+// claim heuristic, not validation (the types entry judges what a claimed
+// run spells): it picks between two readings of one line — whether a
+// statement-level `name: (…) => R = value` colon is an annotation (the
+// fn-type-valued declaration), a bare typed forward or an implicit
+// object, a class field or a pair. A whitelist of type tokens,
+// bracket/generic balance, and an adjacency rule (two atoms with no
+// separator is a value, which kills the comparison `x < y > z`). The
+// grammar cannot stand in: it reads `(err) => error` and `step is 0` as
+// types, which here are values.
+const TYPE_OPERATOR_WORDS = new Set(['abstract', 'new', 'const', 'keyof', 'typeof', 'infer', 'readonly', 'unique', 'asserts']);
+const typeShaped = (tokens, a, b) => {
   if (b <= a) return false;
   const SEP = new Set(['|', '&', ',', ':', '?', 'TERNARY', '.', '...']);
   let par = 0, brk = 0, brc = 0, gen = 0, atomEnd = false;
@@ -619,6 +248,7 @@ const isCompleteTypeExpr = (tokens, a, b) => {
     if (t === '{') { brc++; atomEnd = false; continue; }
     if (t === '}') { if (--brc < 0) return false; atomEnd = true; continue; }
     if (t === 'COMPARE') {
+      if (predicateIs(tokens, j, a)) { atomEnd = false; continue; }
       if (v === '<') { gen++; atomEnd = false; continue; }
       if (v === '>') { if (gen <= 0) return false; gen--; atomEnd = true; continue; }
       return false; // ==, !=, <=, >= → not a type
@@ -654,18 +284,17 @@ const isCompleteTypeExpr = (tokens, a, b) => {
 // must meet its `>` inside the run. An unmatched `<` fails LOUDLY
 // from its own position — without the check the run would swallow
 // the rest of the expression into the type string (`x = a as T < b`
-// would emit `x = a;`, the comparison vanishing silently). Balance is checked HERE and not through
-// the type-body vocabulary floor (assertTypeVocabulary) because the two guards
-// answer different questions: junk TEXT inside a claimed run stays
-// opaque for the declaration artifact to diagnose (the `'T: U'`
-// annotation precedent), but unbalance changes which TOKENS the run
-// consumes — program structure, not type text — so it must fail at
-// claim time.
+// would emit `x = a;`, the comparison vanishing silently). Balance is
+// checked HERE, not left to the types entry, because unbalance changes
+// which TOKENS the run consumes — program structure, not type text — so
+// it must fail at claim time; what the claimed tokens spell is the
+// grammar's to judge.
 const collectTypeRun = (tokens, j, opts, fail) => {
   const parts = [];
   const braceStack = []; // innermost open bracket kind: '{' '[' '(' '<'
   const angleOpens = []; // the open `<` tokens, innermost last
   let depth = 0;
+  let literals = 0; // interpolated strings the run opened and has not closed
   const startJ = j;
   let end = tokens[j - 1]?.end ?? 0;
 
@@ -707,8 +336,8 @@ const collectTypeRun = (tokens, j, opts, fail) => {
     // close and must line up exactly — an over-close (`Map<K>> 2`)
     // fails at the SHIFT token, the actual offender, not at a `<`
     // that did meet a close. With no `<` open the spelling falls
-    // through to the depth-0 rules (a cast stop; opaque text in
-    // annotation runs).
+    // through to the depth-0 rules (a cast stop; a token the types
+    // entry rejects in annotation runs).
     if (kd === 'SHIFT' && (t.value === '>>' || t.value === '>>>') && angleOpens.length > 0) {
       closeAngles(t, t.value === '>>' ? 2 : 3);
       parts.push(t.value); end = t.end; j++;
@@ -742,16 +371,22 @@ const collectTypeRun = (tokens, j, opts, fail) => {
       parts.push(t.value); end = t.end; j++;
       continue;
     }
-    // Literal-context closers (interpolation/string/heregex ends) can
-    // never belong to a type — their openers cannot appear inside a
-    // run — so they end it unconditionally (`"#{n as T}"`).
-    if (kd === 'INTERPOLATION_END' || kd === 'STRING_END' || kd === 'HEREGEX_END') break;
+    // An interpolated string the run opened is its own to the end (the
+    // types entry rejects it whole); any other literal-context closer
+    // belongs to a string around the run and ends it (`"#{n as T}"`).
+    if (kd === 'STRING_START' || kd === 'INTERPOLATION_START') literals++;
+    else if (kd === 'INTERPOLATION_END' || kd === 'STRING_END' || kd === 'HEREGEX_END') {
+      if (literals === 0) break;
+      literals--;
+    }
 
-    if (depth === 0) {
+    if (literals > 0) {
+      // Inside that string nothing ends the run.
+    } else if (depth === 0) {
       if (RUN_STOPS.has(kd)) break;
       if (opts.stopAtFatArrow && kd === '=>') break;
       if (opts.stopAtThen && kd === 'THEN') break;
-      if (opts.cast && CAST_STOPS.has(kd)) {
+      if (opts.cast && CAST_STOPS.has(kd) && !predicateIs(tokens, j, startJ)) {
         // A cast's numeric literal type may open SIGNED: `x as -1`
         // claims (TypeScript's negative numeric literal type). `+` is
         // not TS type syntax there and rejects with the fix; past the
@@ -763,7 +398,6 @@ const collectTypeRun = (tokens, j, opts, fail) => {
           }
         } else break;
       }
-      if (opts.alias && ALIAS_STOPS.has(kd)) break;
     } else {
       // Inside brackets, INDENT/OUTDENT are pure layout; TERMINATOR
       // separates structural-type fields (emitted as ';' so the type
@@ -836,7 +470,7 @@ const collectTypeRun = (tokens, j, opts, fail) => {
 //     bracket depth 0: INDENT, OUTDENT, and a TERMINATOR between rows
 //     (none directly inside an INDENT or before an OUTDENT).
 // Every other token keeps its kind, so a code-shaped token reaches the
-// grammar as itself and the run reads as no type.
+// grammar as itself, and the types entry rejects it there.
 const TAPE_NAME_KINDS = new Set(['IDENTIFIER', 'PROPERTY', 'RESERVED']);
 const TAPE_TYPE_STARTERS = new Set([
   'IDENTIFIER', 'PROPERTY', 'RESERVED', 'STRING', 'NUMBER', 'BOOL', 'NULL',
@@ -962,7 +596,7 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
       push('?', t);
       continue;
     }
-    if (t.word === 'is') { push('IS', t); continue; }
+    if (t.word === 'is') { push('IS', t, t.word); continue; }
     if (kd === 'UNARY' && t.value === 'typeof') { push('TYPEOF', t); continue; }
     if (kd === 'RELATION' && t.value === 'in') { mapped.add(groups.length); push('IN', t); continue; }
     if (kd === 'EXTENDS' && lastKind() === 'IDENTIFIER' && tape[tape.length - 2]?.kind === 'INFER') { push('INFER_EXTENDS', t); continue; }
@@ -1036,43 +670,6 @@ const buildTypeString = (parts) => {
     .replace(/\s*,\s*/g, ', ')
     .replace(/\s*=>\s*/g, ' => ')
     .replace(/ : /g, ': ');
-};
-
-// A bare (un-parenthesized) function type in arrow-return position:
-// the collector stops at the arrow's own `=>`, so the "type" comes
-// back as a parameter list — `(x): (a: T) => R => body` shaped.
-// Reject with the fix spelled out.
-const looksLikeBareFunctionType = (tokens, a, b) => {
-  const isOpen = (t) => t === '(' || t === 'PARAM_START' || t === 'CALL_START';
-  const isClose = (t) => t === ')' || t === 'PARAM_END' || t === 'CALL_END';
-  if (b - a < 2 || !isOpen(tokens[a].kind)) return false;
-  let depth = 0;
-  for (let k = a; k < b; k++) {
-    if (counter.on) counter.n++;
-    const tag = tokens[k].kind;
-    if (isOpen(tag)) depth++;
-    else if (isClose(tag)) {
-      if (--depth === 0 && k !== b - 1) return false;
-    }
-  }
-  if (depth !== 0) return false;
-  if (b - a === 2) return true; // empty `()`
-  // A `:` directly inside the outer parens ⇒ parameter-list shape; a
-  // parenthesized conditional type's else-`:` pairs with a preceding
-  // `?` at the same depth and is exempt.
-  let d = 0, pendingTernary = false;
-  for (let k = a; k < b; k++) {
-    if (counter.on) counter.n++;
-    const tag = tokens[k].kind;
-    if (isOpen(tag) || tag === '[' || tag === '{' || tag === 'INDEX_START') d++;
-    else if (isClose(tag) || tag === ']' || tag === '}' || tag === 'INDEX_END') d--;
-    else if (d === 1 && (tag === 'TERNARY' || tag === '?')) pendingTernary = true;
-    else if (d === 1 && tag === ':') {
-      if (pendingTernary) pendingTernary = false;
-      else return true;
-    }
-  }
-  return false;
 };
 
 // Skip a balanced, unspaced generic group starting at tokens[j]
@@ -1339,7 +936,7 @@ const typedDeclEq = (tokens, i) => {
       if (kd === 'TERMINATOR' || kd === 'INDENT' || kd === 'OUTDENT' || kd === '->') return -1;
       if (kd === '=>') sawFatArrow = true;
       else if (kd === '=' || kd === 'REACTIVE_ASSIGN' || kd === 'COMPUTED_ASSIGN' || kd === 'READONLY_ASSIGN' || kd === 'GATE' || kd === 'EFFECT') {
-        if (!sawFatArrow || isCompleteTypeExpr(tokens, i + 1, j)) return j;
+        if (!sawFatArrow || typeShaped(tokens, i + 1, j)) return j;
       }
     }
   }
@@ -1632,12 +1229,60 @@ const bareTypeBlocks = (tape) => {
   return found;
 };
 
-// The fix for a declaration payload the types entry rejects at `at`, or
-// null to keep the parser's own message: a member written where an alias
-// takes its type (`type T = a: number`), and a block opened from a member
-// annotated with the bare word `type`.
-export const explainTypeReject = (text, payload, at) => {
+// An arrow's return written as a bare function type: the arrow's own `=>`
+// ends the run after the type's parameter list (`(x): (a: T) => R => x`),
+// so the payload is RETURNS and one parenthesized group that no type
+// spells — empty, or holding a parameter: a `name:`, a `...`, or a braced
+// or bracketed pattern before its `:`. The index of the last token that
+// tells (the types entry rejects the payload at or before it), else -1.
+export const bareParamsAt = (text, token, payload) => {
+  if (token.kind !== 'TYPE' || payload[0].kind !== 'RETURNS' || payload[1]?.kind !== '(' ||
+      !/^\s*[-=]>/.test(text.slice(token.end))) return -1;
+  if (payload.length === 3 && payload[2].kind === ')') return 2;
+  let tells = -1;
+  const entries = []; // per open bracket: whether it opens a parameter entry
+  for (let k = 2, depth = 1; k < payload.length - 1; k++) {
+    const kd = payload[k].kind, lead = payload[k - 1].kind;
+    const entryStart = depth === 1 && (lead === '(' || lead === ',');
+    const colon = (at) => payload[at]?.kind === ':' || payload[at]?.kind === 'OPTIONAL_COLON';
+    if (RUN_OPENERS.has(kd) || kd === '<') { entries.push(entryStart && (kd === '{' || kd === '[')); depth++; }
+    else if (RUN_CLOSERS.has(kd) || kd === '>') {
+      if (--depth === 0) return -1;
+      if (entries.pop() && colon(k + 1)) tells = k + 1;
+    } else if (entryStart && kd === '...') tells = k;
+    else if (entryStart && kd === 'IDENTIFIER' && colon(k + 1)) tells = k + 1;
+  }
+  return tells;
+};
+
+// The fix for a payload the types entry rejects at `at`, or null to keep
+// the parser's own message, for the mistakes that message would mislead
+// on: an arrow's return written as a bare function type, an interpolated
+// string, a predicate outside a return type, a signed readonly outside a
+// mapped row, a generic left unclosed, and in a declaration an alias with
+// no type, a member written where an alias takes its type
+// (`type T = a: number`) or a block opened from a member annotated with
+// the bare word `type`.
+export const explainTypeReject = (text, token, payload, at) => {
   const [t, p1, p2] = [payload[at], payload[at - 1], payload[at - 2]];
+  const fix = (message, from = t, to = from) => ({ message, start: from.start, end: to.end });
+  if (at >= 2 && at <= bareParamsAt(text, token, payload)) {
+    return fix('a function-type return on an arrow must be parenthesized as a whole — ' +
+      '`(x): ((a: T) => R) => body`, not `(x): (a: T) => R => body`', payload[1], payload[payload.length - 1]);
+  }
+  if (t?.kind === 'STRING_START') return fix('an interpolated string in a type — a string literal type is a plain string');
+  if ((t?.kind === 'IS' && (p1?.kind === 'IDENTIFIER' || p1?.kind === 'THIS')) || t?.kind === 'ASSERTS') {
+    return fix("a type predicate ('v is T') is only a return type");
+  }
+  const sign = p1?.kind === 'READONLY' ? p2 : t?.kind === ':' && p2?.kind === '[' && payload[at - 3]?.kind === 'READONLY' ? payload[at - 4] : null;
+  if (sign?.kind === '-' || sign?.kind === '+') return fix(`only a mapped type's 'readonly' takes a sign — drop the '${sign.kind}'`, sign);
+  if (at === payload.length) {
+    const opens = [];
+    for (const p of payload) if (p.kind === '<') opens.push(p); else if (p.kind === '>') opens.pop();
+    if (opens.length) return fix("unclosed '<' in a type — the generic argument list never closes", opens[0]);
+    if (token.kind === 'TYPE_DECL' && p1?.kind === '=') return fix("a type alias needs a type after '='", p1);
+  }
+  if (token.kind !== 'TYPE_DECL') return null;
   if (t?.kind === ':' && p1?.kind === 'IDENTIFIER' && p2?.kind === '=') {
     let e = at;
     while (e + 1 < payload.length && !['TERMINATOR', 'INDENT', 'OUTDENT'].includes(payload[e + 1].kind)) e++;
@@ -1654,8 +1299,9 @@ export const explainTypeReject = (text, payload, at) => {
 // TYPE_PARAMS token's tape (typeTape), keyed by the token. `bodyKinds` is
 // the scanner's answer to which INDENTs open a class or component body
 // (by token id). `recover` rejects what a tolerant scan records and reads
-// past (a one-row block, an unseparated member row).
-export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map(), recover = fail) {
+// past (a one-row block, an unseparated member row); `tolerant` says the
+// scan is one.
+export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map(), recover = fail, tolerant = false) {
   const out = [];
   // Bracket frames over SURVIVING tokens: 'param' (arrow param list),
   // 'defparam' (a def's CALL_START list), 'other'. Param frames carry
@@ -1791,7 +1437,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
       }
       members.push({
         colon,
-        shaped: end > colon + 1 && isCompleteTypeExpr(tokens, colon + 1, end),
+        shaped: end > colon + 1 && typeShaped(tokens, colon + 1, end),
         assigned: assignedLater(end + 1, tokens[colon - 1].value),
       });
       lastEnd = end;
@@ -1863,99 +1509,71 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         fail("type annotations use a single ':' (e.g. `x: number`), not '::'", t.start, t.end);
       }
     }
-    // Every claimed run is held to the type-body vocabulary: a code
-    // shape (`a + b`, `@y`, a call) is no type on either face. Text the
-    // vocabulary admits but the type grammar cannot read stays opaque.
-    assertTypeVocabulary(tokens, runStart, runStart + run.consumed, fail, { annotation: true, predicate: opts.returns === true });
-    if (opts.stopAtFatArrow && looksLikeBareFunctionType(tokens, runStart, runStart + run.consumed)) {
-      fail(
-        'a function-type return on an arrow must be parenthesized as a whole — ' +
-        '`(x): ((a: T) => R) => body`, not `(x): (a: T) => R => body`',
-        tokens[runStart].start,
-      );
-    }
     const token = mint(kind, buildTypeString(run.parts), from.start, run.end, from);
-    payloads.set(token, typeTape(tokens, runStart, runStart + run.consumed, recover));
+    const tape = typeTape(tokens, runStart, runStart + run.consumed, recover);
+    // Only a return type may be a predicate (`v is T`); the zero-width
+    // RETURNS tells the types entry it reads one.
+    if (opts.returns) {
+      const at = tokens[runStart].start;
+      tape.unshift({ kind: 'RETURNS', value: '', start: at, end: at });
+    }
+    payloads.set(token, tape);
     out.push(token);
     return runStart + run.consumed - 1;
   };
 
-  // `type Name [<generics>] = RHS` — the alias claim. Returns the last
+  // `type Name [<generics>] = …` — the alias claim. Returns the last
   // consumed index, or -1 when the shape is not an alias (a variable
-  // named `type` stays an ordinary identifier: no name, or no `=`).
-  // A matched head with a malformed RHS fails LOUDLY — never a silent
-  // implicit call of a half-eaten line.
+  // named `type` stays an ordinary identifier: no name, or no `=`). The
+  // declaration runs through its block body or to the end of its logical
+  // line, and the types entry reads every token of it: a trailing clause
+  // (`type X = T if c`) or comma rejects at its own position, never
+  // vanishing into the type or leaving the line an implicit call.
   const typeAliasEnd = (i) => {
-    let j = i + 1;
-    if (tokens[j]?.kind !== 'IDENTIFIER') return -1;
-    j++;
-    // Optional generic parameter list on the name: balanced `<…>`.
-    const generics = j;
-    j = skipAngleGroup(tokens, j);
-    if (j < 0) return -1;
-    if (tokens[j]?.kind !== '=') return -1;
-    rejectValueMembers(tokens, generics, j, fail);
-    j++;
-    // Block body (structural type / block union): INDENT … OUTDENT,
-    // every interior token checked against the type vocabulary — a
-    // code-shaped line (`z = sideEffect()`) rejects loudly instead of
-    // erasing with the declaration.
-    if (tokens[j]?.kind === 'INDENT') {
-      const out = matchingOutdent(tokens, j);
-      // Block alias bodies accept METHOD SHORTHAND members
-      // (`addItem(item: CartItem): void`) like interface bodies;
-      // inline aliases stay expression-shaped (no member rows to
-      // host a signature).
-      assertTypeVocabulary(tokens, j + 1, out, fail, { methods: true });
-      return out;
+    if (tokens[i + 1]?.kind !== 'IDENTIFIER') return -1;
+    let j = skipAngleGroup(tokens, i + 2);
+    if (j < 0 || tokens[j]?.kind !== '=') return -1;
+    if (tokens[j + 1]?.kind === 'INDENT') return matchingOutdent(tokens, j + 1);
+    const column = (at) => at - text.lastIndexOf('\n', at - 1) - 1;
+    const headColumn = column(tokens[i].start);
+    let lineEnd = -1, lastEnd = tokens[j].end, brackets = 0;
+    for (let depth = 0; j + 1 < tokens.length; j++) {
+      if (counter.on) counter.n++;
+      const t = tokens[j + 1], kd = t.kind;
+      const opensLine = text.lastIndexOf('\n', t.start - 1) >= lastEnd;
+      if (kd !== 'INDENT' && kd !== 'OUTDENT') lastEnd = t.end;
+      if (depth === 0 && (kd === 'TERMINATOR' || kd === 'OUTDENT' || RUN_CLOSERS.has(kd))) break;
+      // While the buffer is being typed, an alias keeps to its own lines:
+      // a bracket only the tolerant scan closed (at the buffer's end) is
+      // still open as typed, and a line no deeper than the alias's own
+      // after a trailing `|` or `,` is the next statement.
+      if (tolerant && brackets === 0 && opensLine && column(t.start) <= headColumn) break;
+      if (t.generated && RUN_CLOSERS.has(kd) && lineEnd >= 0) return lineEnd;
+      if (lineEnd < 0 && depth > 0 && (kd === 'TERMINATOR' || kd === 'INDENT')) lineEnd = j;
+      if (RUN_OPENERS.has(kd)) brackets++;
+      else if (RUN_CLOSERS.has(kd)) brackets--;
+      if (RUN_OPENERS.has(kd) || kd === 'INDENT') depth++;
+      else if (RUN_CLOSERS.has(kd) || kd === 'OUTDENT') depth--;
     }
-    // Simple alias: one type run filling the rest of the line, every
-    // token in the type vocabulary. A run that stops early — at a
-    // statement-clause keyword (`type X = T if c`), a comma — is a
-    // malformed alias: rejecting it keeps the clause from silently
-    // vanishing into the type string, or
-    // the line from compiling as an accidental implicit call.
-    const run = collectTypeRun(tokens, j, { alias: true }, fail);
-    if (run.parts.length === 0) {
-      fail("a type alias needs a type after '='", tokens[j - 1].end);
-    }
-    assertTypeVocabulary(tokens, j, j + run.consumed, fail);
-    const after = tokens[j + run.consumed];
-    if (after && after.kind !== 'TERMINATOR' && after.kind !== 'OUTDENT') {
-      fail(`a type alias must fill its line — unexpected '${after.value}' after the type`, after.start);
-    }
-    return j + run.consumed - 1;
+    return j;
   };
 
   // `interface Name[<params>] [extends Name[<args>]] INDENT … OUTDENT`
-  // — the interface claim; every member token checked against the type
-  // vocabulary, with METHOD SHORTHAND members (`m(x: number): void`)
-  // legal here and in BLOCK alias bodies;
-  // inline aliases reject the spelling.
-  // Generic name/parent groups are balanced one-line `<…>` runs (the
-  // alias head's treatment).
-  // Bodiless or otherwise malformed shapes return -1: the RESERVED
-  // token survives the pass and rejects loudly from its own position.
+  // — the interface claim. Generic name/parent groups are balanced
+  // one-line `<…>` runs (the alias head's treatment). Bodiless or
+  // otherwise malformed shapes return -1: the RESERVED token survives
+  // the pass and rejects loudly from its own position.
   const interfaceEnd = (i) => {
-    let j = i + 1;
-    if (tokens[j]?.kind !== 'IDENTIFIER') return -1;
-    j++;
-    let group = j;
-    j = skipAngleGroup(tokens, j);
+    if (tokens[i + 1]?.kind !== 'IDENTIFIER') return -1;
+    let j = skipAngleGroup(tokens, i + 2);
     if (j === -1) return -1;
-    rejectValueMembers(tokens, group, j, fail);
     if (tokens[j]?.kind === 'EXTENDS') {
       if (tokens[j + 1]?.kind !== 'IDENTIFIER') return -1;
-      j += 2;
-      group = j;
-      j = skipAngleGroup(tokens, j);
+      j = skipAngleGroup(tokens, j + 2);
       if (j === -1) return -1;
-      rejectValueMembers(tokens, group, j, fail);
     }
     if (tokens[j]?.kind !== 'INDENT') return -1;
-    const out = matchingOutdent(tokens, j);
-    assertTypeVocabulary(tokens, j + 1, out, fail, { methods: true });
-    return out;
+    return matchingOutdent(tokens, j);
   };
 
   for (let i = 0; i < tokens.length; i++) {
@@ -1985,7 +1603,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         const token = mint('TYPE_DECL', text.slice(from.start, end).replace(/\r\n/g, '\n'), from.start, end, tok);
         const tape = typeTape(tokens, i, last + 1, recover, true);
         tape[0].kind = kd === 'IDENTIFIER' ? 'TYPE_WORD' : 'INTERFACE';
-        if (from !== tok) tape.unshift({ kind: 'EXPORT', value: from.value, start: from.start, end: from.end });
+        if (from !== tok) tape.unshift({ kind: 'TYPE_EXPORT', value: from.value, start: from.start, end: from.end });
         const bare = bareTypeBlocks(tape);
         const single = bare.find((block) => block.length === 2);
         if (single) {
@@ -1995,6 +1613,14 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         payloads.set(token, tape);
         out.push(token);
         i = last;
+        // An alias a tolerant scan kept to its lines may stop where the
+        // scanner saw a continuation: the declaration still ends its
+        // statement.
+        const follow = tokens[i + 1];
+        if (follow && follow.kind !== 'TERMINATOR' && follow.kind !== 'INDENT' && follow.kind !== 'OUTDENT' &&
+            !RUN_CLOSERS.has(follow.kind) && text.lastIndexOf('\n', follow.start - 1) >= tokens[i].end) {
+          out.push(syntheticToken(mintId(), 'TERMINATOR', '', follow.start, follow.start, null));
+        }
         continue;
       }
     }
@@ -2002,6 +1628,8 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     // ── `expr as Type` / `expr satisfies Type` — the postfix type operators ──
     if (headsPostfixType(prev, tok, tokens[i + 1]) &&
         (TYPE_STARTERS.has(tokens[i + 1].kind) ||
+          // A generic function type opens with its tight `<T`.
+          (tokens[i + 1].kind === 'COMPARE' && tokens[i + 1].value === '<' && tokens[i + 2]?.kind === 'IDENTIFIER' && !tokens[i + 2].spaced) ||
           // A signed numeric literal enters the cast reading too:
           // `-1` claims, `+1` rejects inside the run with the fix.
           (tokens[i + 1].kind === '+' && tokens[i + 2]?.kind === 'NUMBER'))) {
@@ -2041,9 +1669,10 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     // unspaced `<` after a DEF's name or its void bang
     // (`def wrap<T extends string>(…)`, `def run!<T>(…)`) or on a
     // component declaration's target (`Select<T> = component…`)
-    // collapses its balanced angle run into ONE TYPE_PARAMS token —
-    // opaque text the grammar drops as the side-band typeParams role;
-    // the TS face re-emits it after the name, type-level only.
+    // collapses its balanced angle run into ONE TYPE_PARAMS token, whose
+    // payload the types entry reads (TypeGenerics) and the grammar keeps
+    // as the side-band typeParams role; the TS face re-emits it after
+    // the name, type-level only.
     const voidDefHead = prev?.kind === 'VOID_MARKER' && isDefName(out, out.length - 2);
     if (kd === 'COMPARE' && tok.value === '<' && !tok.spaced &&
         prev && (prev.kind === 'IDENTIFIER' || isDefName(out, out.length - 1) || voidDefHead)) {
@@ -2071,9 +1700,12 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
               }
             }
           }
-          rejectValueMembers(tokens, i, j + 1, fail);
           const token = mint('TYPE_PARAMS', text.slice(tok.start, tokens[j].end), tok.start, tokens[j].end, tok);
-          payloads.set(token, typeTape(tokens, i, j + 1, recover));
+          // A generic list alone opens with the zero-width GENERICS: no
+          // annotation reads as one (`x: <T> = 2`).
+          const tape = typeTape(tokens, i, j + 1, recover);
+          tape.unshift({ kind: 'GENERICS', value: '', start: tok.start, end: tok.start });
+          payloads.set(token, tape);
           out.push(token);
           i = j;
           continue;
@@ -2297,7 +1929,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
             : `a class field \`${field}: ${value}\` types the field as the literal ${value} and gives it no value — write \`${name} = ${value}\` for a value, or \`${field}: T\` for a type`,
           lit.start, tokens[end - 1].end);
         }
-        if (end > i + 1 && isCompleteTypeExpr(tokens, i + 1, end)) {
+        if (end > i + 1 && typeShaped(tokens, i + 1, end)) {
           const last = claim('TYPE', tok, i + 1, {});
           if (last >= 0) {
             if (nameTok.kind === 'PROPERTY' && !isAtName) {

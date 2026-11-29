@@ -51,7 +51,7 @@ import {
 // if it opened a type generic rather than a comparison, and only type
 // shape can say which.
 import {
-  rewriteTypes, explainTypeReject, RUN_OPENERS, RUN_CLOSERS,
+  rewriteTypes, explainTypeReject, bareParamsAt, RUN_OPENERS, RUN_CLOSERS,
   typeAliasEq, atStatementBoundary, beforeAngleGroupBack, closesTypeGeneric,
 } from './types.js';
 
@@ -3047,10 +3047,10 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (after && !after.spaced && (after.kind === '?' || after.kind === '?.' || after.kind === 'ES6_OPTIONAL_CALL' || (after.kind === 'COMPARE' && after.value === '<'))) continue;
       fail('`do` invokes a function literal (`do ->`, `do (x) ->`, `do (-> …)`); call any other value directly: `f()`', toks[i].start, toks[i].end);
     }
-    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover);
+    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover, tolerant);
     // Reserved words and template-literal types are legal inside type
     // runs (absorbed above); one surviving in VALUE position rejects.
-    rejectReservedWords(toks, text, fail);
+    rejectReservedWords(toks, text, fail, payloads);
     const template = toks.find((t) => t.kind === 'TYPE_TEMPLATE');
     if (template) fail('a backtick opens a template literal type, which only a type position takes — Rip strings are quote-based', template.start, template.end);
     // Render blocks rewrite BEFORE the implicit-structure passes: every
@@ -3113,10 +3113,14 @@ const closingOutdent = (tokens, at) => {
 };
 
 // Every RESERVED token left after rewriteTypes rejects from its own
-// position.
-function rejectReservedWords(tokens, text, fail) {
+// position, but for one after an arrow whose return is a bare function
+// type (`(x): () => void => x`): the types entry rejects that return
+// first, with the fix.
+function rejectReservedWords(tokens, text, fail, payloads) {
   for (const [i, t] of tokens.entries()) {
     if (t.kind !== 'RESERVED') continue;
+    const ret = tokens[i - 2];
+    if (tokens[i - 1]?.kind === '=>' && ret?.kind === 'TYPE' && bareParamsAt(text, ret, payloads.get(ret)) >= 0) continue;
     if (t.value === 'private') {
       fail("'private' marks a class member — it heads a member line in a class body (`private helper: ->`) and is reserved everywhere else", t.start);
     }
@@ -3419,15 +3423,15 @@ export function makeParserLexer(path = '<anonymous>', { tolerant = false } = {})
     },
     // A rejection inside a schema body's payload: the schema reader names
     // what the line needed (null keeps the parser's own message); inside a
-    // declaration's, the types pass names the two fixes it knows. Inside a
-    // member's body, a `catch` or `finally` line at the member's own depth
-    // that the parse rejects closes no `try`: it is a field written below
-    // the member, which the line cannot be.
+    // declaration's or an annotation's, the types pass names the fixes it
+    // knows. Inside a member's body, a `catch` or `finally` line at the
+    // member's own depth that the parse rejects closes no `try`: it is a
+    // field written below the member, which the line cannot be.
     explain(token, payload, at) {
       if (token?.kind === 'SCHEMA_BODY') return explainSchemaReject(payload, at);
-      if (token?.kind === 'TYPE_DECL') return explainTypeReject(this.source.text, payload, at);
-      const t = payload?.[at];
-      if (token?.kind === 'SCHEMA_CODE' && (t?.kind === 'CATCH' || t?.kind === 'FINALLY') && this.islandLineKeywords.has(t.id)) {
+      if (token?.kind !== 'SCHEMA_CODE') return explainTypeReject(this.source.text, token, payload, at);
+      const t = payload[at];
+      if ((t?.kind === 'CATCH' || t?.kind === 'FINALLY') && this.islandLineKeywords.has(t.id)) {
         const word = t.value;
         return {
           message: `a \`${word}\` line after a member's body continues that body, closing no \`try\` — a field named \`${word}\` goes above the member, and code continuing the body is indented`,

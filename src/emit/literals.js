@@ -3,7 +3,7 @@
 
 import { isIdentifierName } from '../ident.js';
 import { isNode, isNone, isList, isStruct, wordOf } from '../sexpr.js';
-import { containsAwait, containsYield, emitLeaf, emitOperand, escapeTemplate, expr, mark, needsGrouping, operand, positionedError, registerVoidValue, withExpression } from './core.js';
+import { containsAwait, containsYield, emitLeaf, emitOperand, escapeTemplate, expr, mark, needsGrouping, operand, positionedError, registerVoidValue, rejectGuardReturn, withExpression } from './core.js';
 import { bareRewrite, withThisBoundary } from './reactive.js';
 import { collectValue, objectComprehension } from './loops.js';
 import { methodBlock } from './classes.js';
@@ -172,6 +172,7 @@ function objectMethod(cx, pair, objInd) {
     cx.b.emit('(');
     mark(cx, value, 'params', () => emitParams(cx, params, null, !inArgs));
     cx.b.emit(')');
+    rejectGuardReturn(cx, value, containsAwait(cx, block), containsYield(cx, block));
     cx.face.tsReturnAnnotation(cx, value, containsAwait(cx, block), isVoid === true, containsYield(cx, block), pair);
     cx.b.emit(' ');
     mark(cx, pair, 'value', () => {
