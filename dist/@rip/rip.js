@@ -27728,6 +27728,7 @@ var __pendingEffects = {
   heads: [],
   size: 0,
   low: 0,
+  holes: 0,
   add(e) {
     if (e._slot !== -1)
       return;
@@ -27748,6 +27749,7 @@ var __pendingEffects = {
       return;
     this.queues[e.depth][e._slot] = null;
     e._slot = -1;
+    this.holes++;
     if (--this.size === 0)
       this.reset();
   },
@@ -27771,6 +27773,7 @@ var __pendingEffects = {
     }
     this.size = 0;
     this.low = 0;
+    this.holes = 0;
   },
   shift() {
     for (let d = this.low;d < this.queues.length; d++) {
@@ -27785,7 +27788,12 @@ var __pendingEffects = {
           continue;
         e._slot = -1;
         if (--this.size === 0) {
-          this.reset();
+          if (this.holes === 0) {
+            q.length = 0;
+            this.heads[d] = 0;
+            this.low = 0;
+          } else
+            this.reset();
           return e;
         }
         if (h === q.length) {
@@ -34536,7 +34544,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "a51fdcf54a86e88d";
+var compilerBuild = () => "5e7a363621f8e505";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
