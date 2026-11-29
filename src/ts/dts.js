@@ -36,7 +36,7 @@
 
 import { IDENT_PART } from '../ident.js';
 import {
-  TypeTextError, renderDecl, renderParams, paramTyped, signatureReader, returnTypeText, roleType, typeDeclName, typeVarNames, unreadTypeDecl,
+  TypeTextError, renderDecl, renderParams, paramTyped, signatureReader, returnTypeText, roleType, typeDeclName, typeVarNames,
 } from './types.js';
 import { aliasText, buildSchemaTypeStory, SchemaTypeError } from './schema.js';
 import { awaitsWithin, classMethodForm, componentMembers, importBindings, importedNames, isBlock, isFunc, isObjectShape, isStaticKey, isTypedWrapper, memberName, yieldsWithin } from '../emit/tree.js';
@@ -537,9 +537,11 @@ export function emitDeclarations({ sexpr, stores, source }) {
     }
     const plainAssign = head === '=' && stmt.length === 4 && stmt[1].void !== true;
     if (head === 'type-decl') {
-      pass.lines.push(...(isNone(stmt[2][3]) ? unreadTypeDecl(stmt[2][2]) : rendered(() => renderDecl(stores, source, stmt[2]))));
-      const declared = typeDeclName(stores, stmt[2]);
-      if (declared !== null) pass.types.add(declared.name);
+      const decl = rendered(() => renderDecl(stores, source, stmt[2]));
+      if (decl !== null) {
+        pass.lines.push(decl.text);
+        pass.types.add(typeDeclName(stores, stmt[2]).name);
+      }
     } else if (head === 'typed-var' && wordOf(stmt[2]) !== undefined) {
       pass.lines.push(`declare let ${wordOf(stmt[2])}: ${typeText(stmt[3])};`);
       pass.values.add(wordOf(stmt[2]));

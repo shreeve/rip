@@ -184,13 +184,13 @@ describe('TS face: a lowering that reorders same-named reads keeps them apart', 
   });
 });
 
-// Rendered type text can carry tokens the EMITTER inserted — the async
+// Every word of a rendered type maps from the renderer's own record of
+// writing it, so text the EMITTER inserts around the type — the async
 // return's `Promise<...>` wrap, an augmentation's `interface Head<T>`
-// scaffolding. An inserted token that shares a spelling with a later
-// source token must not claim that token's span: the author's own
-// occurrence keeps its row, and every source token before the shared
-// spelling keeps its own too (greedy first-match lost all of them).
-describe('TS face: an inserted type token cannot steal a source occurrence', () => {
+// scaffolding, a container's two slots — never claims a source word, each
+// copy of a word maps to the occurrence it copies, and a word inside a
+// string literal type is no name at all.
+describe('TS face: a type word maps where the renderer wrote it', () => {
   const compileTS = (src) => {
     const r = parser.parse(src);
     expect(r.diagnostics).toEqual([]);
@@ -225,6 +225,59 @@ describe('TS face: an inserted type token cannot steal a source occurrence', () 
     // The interface head's `<T>` is inserted scaffolding; the author's
     // T is the member's return type.
     expect(code.slice(row.generatedStart - 3, row.generatedEnd)).toBe('=> T');
+  });
+
+  const rowsAt = (rows, at, name) => rows.filter((m) =>
+    m.role === 'identifier' && m.sourceStart === at && m.sourceEnd === at + name.length);
+
+  test('a container annotation maps the type at both of its slots', () => {
+    const src = 'count: number := 0\n';
+    const { code, rows } = compileTS(src);
+    const slots = rowsAt(rows, src.indexOf('number'), 'number').filter((m) => m.mappingKind === 'exact');
+    expect(code).toContain('{ value: number; read(): number;');
+    const starts = slots.map((m) => m.generatedStart);
+    expect(starts).toContain(code.indexOf('value: number') + 'value: '.length);
+    expect(starts).toContain(code.indexOf('read(): number') + 'read(): '.length);
+  });
+
+  test('a component annotation maps each copy of a name to its own occurrence', () => {
+    const src = "B = component\n  variant: 'primary' | 'ghost' := 'primary'\n  split: { table: Side, cell: Side } ~= { table: 1, cell: 2 }\n  render\n    div\n";
+    const { code, rows } = compileTS(src);
+    const first = src.indexOf('Side');
+    const second = src.indexOf('Side', first + 1);
+    const tails = (at) => rowsAt(rows, at, 'Side').map((m) => code.slice(m.generatedStart - 6, m.generatedEnd));
+    expect(tails(first).length).toBeGreaterThan(0);
+    expect(tails(first).every((t) => t === 'able: Side')).toBe(true);
+    expect(tails(second).length).toBeGreaterThan(0);
+    expect(tails(second).every((t) => t === 'cell: Side')).toBe(true);
+    // The words inside a string literal type are its contents, never names.
+    expect(rowsAt(rows, src.indexOf('primary'), 'primary')).toEqual([]);
+    expect(rowsAt(rows, src.indexOf('ghost'), 'ghost')).toEqual([]);
+  });
+
+  test('a string literal type is a leaf: verbatim it maps exact, respelled it covers', () => {
+    const src = "type Unit = 'ms' | 's'\ntype D = `${number}${Unit}` | 'ms'\n";
+    const { code, rows } = compileTS(src);
+    const literalAt = (text, from = 0) => {
+      const at = src.indexOf(text, from);
+      return rows.find((m) => m.role === 'literal' && m.sourceStart === at && m.sourceEnd === at + text.length);
+    };
+    const template = literalAt('`${number}${Unit}`');
+    expect(template.mappingKind).toBe('exact');
+    expect(code.slice(template.generatedStart, template.generatedEnd)).toBe('`${number}${Unit}`');
+    const ms = literalAt("'ms'", src.indexOf('type D'));
+    expect(ms.mappingKind).toBe('cover');
+    expect(code.slice(ms.generatedStart, ms.generatedEnd)).toBe('"ms"');
+  });
+
+  test('a keyword the source copies keeps its row under a cover', () => {
+    const src = "def keys(o: Box): Promise<keyof Box>\n  await o\n";
+    const { code, rows } = compileTS(src);
+    expect(code).toContain(': Promise<keyof Box>');
+    const at = src.indexOf('keyof');
+    const row = rows.find((m) => m.mappingKind === 'exact' && m.sourceStart === at && m.sourceEnd === at + 5);
+    expect(row, 'keyof owns an exact row').toBeDefined();
+    expect(code.slice(row.generatedStart, row.generatedEnd)).toBe('keyof');
   });
 });
 
