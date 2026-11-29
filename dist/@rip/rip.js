@@ -5475,6 +5475,7 @@ var isHtmlTag = (name) => {
   return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag);
 };
 var isComponentName = (name) => typeof name === "string" && COMPONENT_RE.test(name);
+var COMPONENT_NAME_HINT = "a component's name needs a capital first and a lowercase letter, such as 'Ui' or 'Para'";
 var isTemplateTag = (name) => isHtmlTag(name) || isComponentName(name);
 var isPropertyRead = (x) => isNode(x) && x[0] === "." && x.length === 4 && wordOf(x[3]) !== undefined;
 function memberPathText(node) {
@@ -13306,6 +13307,8 @@ class Analysis {
         }
         this.visit(binding, atRn(c, RN_PAT), cs, null);
       } else if (binding !== null) {
+        if (w !== undefined)
+          this.bindable(w, binding);
         if (rs !== null && w !== undefined)
           this.handlerDecls(handler, [w], rs);
         const quiet = this.itQuiet;
@@ -13682,12 +13685,20 @@ class Analysis {
     this.endTree();
   }
   auth(scope, name, kind, node) {
-    if (typeof name === "string")
+    if (typeof name === "string") {
+      this.bindable(name, node);
       scope.forms.push({ name, kind, node, auth: true });
+    }
   }
   plain(scope, name, node) {
-    if (typeof name === "string" && !(scope.heads?.has(name) ?? false))
+    if (typeof name === "string" && !(scope.heads?.has(name) ?? false)) {
+      this.bindable(name, node);
       scope.forms.push({ name, kind: "plain", node, auth: false });
+    }
+  }
+  bindable(name, ...at) {
+    if (name === "globalThis")
+      throw this.positioned("emitter: 'globalThis' is reserved for the host's global object — choose a different name", ...at);
   }
   noteAnnotation(scope, name, node) {
     if (typeof name !== "string")
@@ -13792,6 +13803,7 @@ class Analysis {
     const names = leaves.map(wordOf);
     const first = new Map;
     names.forEach((n, i) => {
+      this.bindable(n, leaves[i], node);
       if (first.has(n)) {
         const line = this.nodeLine(first.get(n));
         const elsewhere = line !== null && line !== this.nodeLine(leaves[i]) ? ` (first on line ${line})` : "";
@@ -15346,7 +15358,7 @@ class Analysis {
     if (n !== undefined && isNode(v) && (v[0] === "class" || v[0] === "component")) {
       if (scope.classes === EMPTY_MAP)
         scope.classes = new Map;
-      scope.classes.set(n, this.idOf(st));
+      scope.classes.set(n, v[0]);
     }
   }
   scopeFacts(s) {
@@ -19877,8 +19889,12 @@ function wordReading(cx, leaf, scoped = true) {
     if (!valueBound(cx, word))
       throw unboundWordError(cx, leaf, word, `(globalThis.${word})`);
   }
-  if (valueBound(cx, word))
+  if (valueBound(cx, word)) {
+    if (!leaf.parenthesized && frameOwning(cx, word, "classes")?.classes.get(word) === "component") {
+      throw wordError(cx, leaf, `emitter: '${word}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+    }
     return "value";
+  }
   if (word === "slot")
     return "slot";
   return isHtmlTag(base) ? "tag" : "unbound";
@@ -22083,7 +22099,7 @@ function boundComponentRoot(cx, path) {
   return isComponentName(leafOf(path)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
 }
 var leafOf = (path) => path.slice(path.lastIndexOf(".") + 1);
-var nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? "")) ? " (needs a lowercase letter)" : "";
+var nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? "")) ? ` (${COMPONENT_NAME_HINT})` : "";
 function componentHost(cx, node, parent) {
   if (isNone(parent))
     return { extendsTag: null, extendsComponent: null };
@@ -34250,7 +34266,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "26e9d8703e758223";
+var compilerBuild = () => "1aec5c113345ec02";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

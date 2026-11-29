@@ -189,7 +189,7 @@ describe('stepped-loop temporaries dodge user identifiers', () => {
 
 describe('intrinsic delivery', () => {
   test('inline delivery does not capture module bindings named for host globals', () => {
-    const src = 'Reflect = null\nObject = null\nglobalThis = null\nArray = null\nMath = null\nout = {k: v for k, v of {a: 9}}\nmore = [1 in [1], [1..3], [3...0], -7 %% 3]';
+    const src = 'Reflect = null\nObject = null\nArray = null\nMath = null\nout = {k: v for k, v of {a: 9}}\nmore = [1 in [1], [1..3], [3...0], -7 %% 3]';
     const code = compileDelivered(src, 'inline');
     expect(code).toContain('const { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range } = (() => {');
     expect(code).not.toContain('Reflect.ownKeys');
@@ -257,16 +257,15 @@ describe('intrinsic delivery', () => {
       '__defineOwnDataProperty = 20',
       'Reflect = 30',
       'Object = 40',
-      'globalThis = 50',
       'out = {k: v for k, v of {a: 9}}',
     ].join('\n');
     const localSource = [
-      'build = (__toPropertyKey, Reflect, Object, globalThis) ->',
+      'build = (__toPropertyKey, Reflect, Object) ->',
       '  out = null',
       '  for __defineOwnDataProperty in [1]',
       '    out = {k: v for k, v of {a: 9}}',
       '  out',
-      'result = build 1, 2, 3, 4',
+      'result = build 1, 2, 3',
     ].join('\n');
 
     for (const [source, resultExpr] of [

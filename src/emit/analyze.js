@@ -284,7 +284,8 @@ class Scope {
     this.rejection = null;
     this.itErr = null;
     // The statement-level facts, gathered as the walk meets each live
-    // statement: def/class declarations, class-valued bindings,
+    // statement: def/class declarations, class- and component-valued
+    // bindings (name → 'class' | 'component'),
     // exported plain consts, import specifiers, and (for a scope with
     // no owner node, which its statements identify) the statement ids.
     this.declared = null;
@@ -1994,6 +1995,7 @@ class Analysis {
         }
         this.visit(binding, atRn(c, RN_PAT), cs, null);
       } else if (binding !== null) {
+        if (w !== undefined) this.bindable(w, binding);
         if (rs !== null && w !== undefined) this.handlerDecls(handler, [w], rs);
         const quiet = this.itQuiet;
         this.itQuiet = true;
@@ -2398,12 +2400,18 @@ class Analysis {
   // ── redeclaration ──────────────────────────────────────────────────
   // Record an authoritative declaring form (a second one for a name rejects in endScope).
   auth(scope, name, kind, node) {
-    if (typeof name === 'string') scope.forms.push({ name, kind, node, auth: true });
+    if (typeof name === 'string') { this.bindable(name, node); scope.forms.push({ name, kind, node, auth: true }); }
   }
 
   // Record a plain write; a loop-head or catch name written inside its loop or handler is not a form of the scope.
   plain(scope, name, node) {
-    if (typeof name === 'string' && !(scope.heads?.has(name) ?? false)) scope.forms.push({ name, kind: 'plain', node, auth: false });
+    if (typeof name === 'string' && !(scope.heads?.has(name) ?? false)) { this.bindable(name, node); scope.forms.push({ name, kind: 'plain', node, auth: false }); }
+  }
+
+  // `globalThis` stays the host's global object: the runtimes and the
+  // host-global lowerings read it by name, so no source form binds it.
+  bindable(name, ...at) {
+    if (name === 'globalThis') throw this.positioned("emitter: 'globalThis' is reserved for the host's global object — choose a different name", ...at);
   }
 
   // One binding has one type: a later annotation of a name in the same
@@ -2515,6 +2523,7 @@ class Analysis {
     const names = leaves.map(wordOf);
     const first = new Map();
     names.forEach((n, i) => {
+      this.bindable(n, leaves[i], node);
       if (first.has(n)) {
         const line = this.nodeLine(first.get(n));
         const elsewhere = line !== null && line !== this.nodeLine(leaves[i]) ? ` (first on line ${line})` : '';
@@ -3931,7 +3940,7 @@ class Analysis {
     const v = st[3];
     if (n !== undefined && isNode(v) && (v[0] === 'class' || v[0] === 'component')) {
       if (scope.classes === EMPTY_MAP) scope.classes = new Map();
-      scope.classes.set(n, this.idOf(st));
+      scope.classes.set(n, v[0]);
     }
   }
 

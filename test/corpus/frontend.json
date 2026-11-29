@@ -7289,6 +7289,30 @@
   "tolerant": "w9ndqnhbqpri",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a one-letter component on a render line names the spelling rule": {
+  "tokens": "1gaoh27cwicrb",
+  "tree": "11a373r5r64cw",
+  "tolerant": "1sjthux78g7rl",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an ALLCAPS component on a render line names the spelling rule": {
+  "tokens": "1q4eci3c84225",
+  "tree": "di4wk7u7vaev",
+  "tolerant": "1jtfnvv2a9846",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a lowercase component on a render line names the spelling rule": {
+  "tokens": "1hzue3nag2721",
+  "tree": "2huuqybvy4u07",
+  "tolerant": "23lckynneurnb",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a mountable component mounts, an unbound tag word is its tag, and a value is text": {
+  "tokens": "lranhmxpfl07",
+  "tree": "2taxk3ozxtcba",
+  "tolerant": "1yizz7ml5htcx",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a two-letter provider is read by accept": {
   "tokens": "2jljhn0at1h4k",
   "tree": "9lja1muly907",
@@ -10380,21 +10404,21 @@
   "complete": "6j7t1thlgyju"
  },
  "row comprehensions.rip › test object comprehension intrinsics dodge module bindings": {
-  "tokens": "z46gxnh18khn",
-  "tree": "1w9q1p2acc42j",
-  "tolerant": "2ynvc14yyn98q",
+  "tokens": "qq8cf1cj9u5g",
+  "tree": "2n2bpvcy8jljs",
+  "tolerant": "159hno4dxy91l",
   "complete": "6j7t1thlgyju"
  },
  "row comprehensions.rip › test object comprehension intrinsics dodge function-local bindings": {
-  "tokens": "z85rnqve72ix",
-  "tree": "2l1m2jhjtr8ft",
-  "tolerant": "22jzc873au2dc",
+  "tokens": "2c2fhy1nntpkl",
+  "tree": "3qhd4b4tc9idl",
+  "tolerant": "hbspvrgo277y",
   "complete": "6j7t1thlgyju"
  },
  "row comprehensions.rip › test object comprehension intrinsics dodge loop bindings": {
-  "tokens": "1e5h3ehvolksz",
-  "tree": "2jmxp8jcn1ssq",
-  "tolerant": "csmry36kjnic",
+  "tokens": "2i9kj5iwee588",
+  "tree": "ktx12cmutbik",
+  "tolerant": "95g1e9y02bj2",
   "complete": "6j7t1thlgyju"
  },
  "row comprehensions.rip › test object comprehension handles a large accumulated result": {
@@ -15561,6 +15585,66 @@
   "tokens": "1rhzvkka014wk",
   "tree": "32j85gjarxptu",
   "tolerant": "eewm3t0nvfgo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail an assignment cannot bind globalThis": {
+  "tokens": "2s0acvexlem1d",
+  "tree": "1bcnqhm0msur3",
+  "tolerant": "1o3u8zko6wwq8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a state cannot bind globalThis": {
+  "tokens": "1yurpdhohpxg3",
+  "tree": "2i1gyzxap5f7h",
+  "tolerant": "1eegvxtbd0of6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a def cannot bind globalThis": {
+  "tokens": "2j70bpohzdp6c",
+  "tree": "m32zb85yam92",
+  "tolerant": "1lono0q0h8tr8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a class cannot bind globalThis": {
+  "tokens": "4b676patu020",
+  "tree": "340kytirwhrzp",
+  "tolerant": "qohkudypa07b",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail an import cannot bind globalThis": {
+  "tokens": "10dbyyvroqu9d",
+  "tree": "1ifxxiybzbcfa",
+  "tolerant": "3bp3a99e3fwqp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a parameter cannot bind globalThis": {
+  "tokens": "k19s5fpe5m46",
+  "tree": "2h6re3a97r40s",
+  "tolerant": "1718tw8z1ack9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a loop variable cannot bind globalThis": {
+  "tokens": "145vftnkmbrpy",
+  "tree": "227cbjcaymme0",
+  "tolerant": "2h9x057ylbquo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a catch binding cannot bind globalThis": {
+  "tokens": "1fodrj9z5m8ly",
+  "tree": "245vbj1u26n",
+  "tolerant": "3kgx5dlbnvrae",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a destructured name cannot bind globalThis": {
+  "tokens": "j2hqw5uqo2op",
+  "tree": "1jnzc9fpw1ox6",
+  "tolerant": "3f2unhg9a10bj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a member write and a read of globalThis stay legal": {
+  "tokens": "1zm2gi909oqyy",
+  "tree": "19rr6tmnauy1v",
+  "tolerant": "z6nznjz432jz",
   "complete": "6j7t1thlgyju"
  },
  "row literals.rip › test integer literal": {

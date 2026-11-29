@@ -4848,16 +4848,32 @@
   "ts": "3vvllsyivpf5a"
  },
  "row components.rip › fail accept from a one-letter provider names the spelling rule": {
-  "js": "13bnaxtdimuwn",
-  "ts": "13bnaxtdimuwn"
+  "js": "3kzb67hx08c0w",
+  "ts": "3kzb67hx08c0w"
  },
  "row components.rip › fail accept from an ALLCAPS provider names the spelling rule": {
-  "js": "2no6k3dnw054c",
-  "ts": "2no6k3dnw054c"
+  "js": "3tepcx17iojw5",
+  "ts": "3tepcx17iojw5"
  },
  "row components.rip › fail extends a one-letter host names the spelling rule": {
-  "js": "j7ifsm712ulz",
-  "ts": "j7ifsm712ulz"
+  "js": "1niyrzbssx1jb",
+  "ts": "1niyrzbssx1jb"
+ },
+ "row components.rip › fail a one-letter component on a render line names the spelling rule": {
+  "js": "aemrr3545n7i",
+  "ts": "aemrr3545n7i"
+ },
+ "row components.rip › fail an ALLCAPS component on a render line names the spelling rule": {
+  "js": "160dgl4gvd5if",
+  "ts": "160dgl4gvd5if"
+ },
+ "row components.rip › fail a lowercase component on a render line names the spelling rule": {
+  "js": "1js8xo7md77ya",
+  "ts": "1js8xo7md77ya"
+ },
+ "row components.rip › test a mountable component mounts, an unbound tag word is its tag, and a value is text": {
+  "js": "zmk9p1qbcg3u",
+  "ts": "3uxysr2c8gh0w"
  },
  "row components.rip › test a two-letter provider is read by accept": {
   "js": "2jdpe6vgl1m2n",
@@ -6920,16 +6936,16 @@
   "ts": "3vi902evs8ok0"
  },
  "row comprehensions.rip › test object comprehension intrinsics dodge module bindings": {
-  "js": "19sh6nmb4n0kh",
-  "ts": "3aped3pkmbli9"
+  "js": "289xfr7y5bxgv",
+  "ts": "2tyxtyiyuqkvz"
  },
  "row comprehensions.rip › test object comprehension intrinsics dodge function-local bindings": {
-  "js": "1z7wx0o0z0kg8",
-  "ts": "1cd1gogjfc9u5"
+  "js": "2bcijfh9w5if",
+  "ts": "3kv5yju1gscpd"
  },
  "row comprehensions.rip › test object comprehension intrinsics dodge loop bindings": {
-  "js": "2mtnkwts7l5zq",
-  "ts": "ynz3wuzktvby"
+  "js": "2hfpkmh66ewsf",
+  "ts": "flxeys4x6trc"
  },
  "row comprehensions.rip › test object comprehension handles a large accumulated result": {
   "js": "dt4jyyrtwj39",
@@ -10374,6 +10390,46 @@
  "row host-globals.rip › code an export default def named Map moves a map literal onto the intrinsic": {
   "js": "1ckyzn8ytnrrx",
   "ts": "2p37pp7an5p34"
+ },
+ "row host-globals.rip › fail an assignment cannot bind globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail a state cannot bind globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail a def cannot bind globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail a class cannot bind globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail an import cannot bind globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail a parameter cannot bind globalThis": {
+  "js": "2wqitxbay0v5i",
+  "ts": "2wqitxbay0v5i"
+ },
+ "row host-globals.rip › fail a loop variable cannot bind globalThis": {
+  "js": "1c5xmjlg28wmt",
+  "ts": "1c5xmjlg28wmt"
+ },
+ "row host-globals.rip › fail a catch binding cannot bind globalThis": {
+  "js": "1ddd23qqzbtuy",
+  "ts": "1ddd23qqzbtuy"
+ },
+ "row host-globals.rip › fail a destructured name cannot bind globalThis": {
+  "js": "241yfcyy8iwlp",
+  "ts": "241yfcyy8iwlp"
+ },
+ "row host-globals.rip › test a member write and a read of globalThis stay legal": {
+  "js": "2i6w884gbkdx6",
+  "ts": "2yq4zzseqzqdh"
  },
  "row literals.rip › test integer literal": {
   "js": "17w7n17812p2n",
