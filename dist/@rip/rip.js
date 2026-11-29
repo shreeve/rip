@@ -7560,7 +7560,12 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
         tape[0].kind = kd === "IDENTIFIER" ? "TYPE_WORD" : "INTERFACE";
         if (from !== tok)
           tape.unshift({ kind: "EXPORT", value: from.value, start: from.start, end: from.end });
-        for (const at of bareTypeBlocks(tape).flat().reverse())
+        const bare = bareTypeBlocks(tape);
+        const single = bare.find((block) => block.length === 2);
+        if (single) {
+          fail("a type block holds member rows or '|' lines — write a single type on the line that opens the block", tape[single[0] + 1].start);
+        }
+        for (const at of bare.flat().reverse())
           tape.splice(at, 1);
         payloads.set(token, tape);
         out.push(token);
@@ -34616,7 +34621,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "f4428f0e47d2012a";
+var compilerBuild = () => "82471b01ef769069";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

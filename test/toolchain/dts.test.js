@@ -132,7 +132,7 @@ const ROWS = [
   ['type R =\n  | Ok\n  | Err\nz = 1', 'type R = Ok | Err;\nexport {};\n'],
   ['type R =\n  | Ok\n  # note between variants\n  | Err\nz = 1', 'type R = Ok | Err;\nexport {};\n'],
   ['type Shape =\n  kind: string\n  size: number\nz = 1', 'type Shape = {\n  kind: string;\n  size: number;\n};\nexport {};\n'],
-  ['type T =\n  Map<K,\n  V>\ny = 2', 'type T = Map<K, V>;\nexport {};\n'],
+  ['type T =\n  m: Map<K,\n  V>\ny = 2', 'type T = {\n  m: Map<K, V>;\n};\nexport {};\n'],
   // a type WRAPPED past the alias '=' — a bracket holding the run
   // open, or a trailing operator continuing it — rejoins as one
   // alias; only a header ending AT the '=' opens a member block
@@ -154,12 +154,8 @@ const ROWS = [
   // double-quoted spelling passing through unchanged).
   ["type Q2 =\n  'k-2': number\nz = 1", 'type Q2 = {\n  "k-2": number;\n};\nexport {};\n'],
   ['type R2 =\n  readonly x: number\n  readonly [k: string]: number\nz = 1', 'type R2 = {\n  readonly x: number;\n  readonly [k: string]: number;\n};\nexport {};\n'],
-  // union with a plain LEADING variant; wrapped parenthesized and
-  // tuple types stay single wrapped types (their missing member
-  // colon is what keeps them out of the object classification)
+  // union with a plain LEADING variant
   ['type U2 =\n  Map<K, V>\n  | Other\nz = 1', 'type U2 = Map<K, V> | Other;\nexport {};\n'],
-  ['type W2 =\n  (A | B)\nz = 1', 'type W2 = (A | B);\nexport {};\n'],
-  ['type T2 =\n  [A, B]\nz = 1', 'type T2 = [A, B];\nexport {};\n'],
   // an index-signature KEY may nest its own brackets — the balanced
   // scan recognizes the member (the anchored regex once let it fall
   // through SINGLE and ship unbraced)
@@ -355,11 +351,12 @@ describe('the compile() surface', () => {
     expect(() => compile('type T =\n  ...k: number\nz = 1')).toThrow(/2:3: Unexpected '\.\.\.'/);
   });
 
-  test('a lone wrapped type keeps the escape: a conditional\'s colon is no member colon', () => {
-    // A lone wrapped TYPE keeps the escape: conditional-type colons
-    // pair with their '?' and are no member colon.
-    expect(compile('type C2 =\n  T extends U ? A : B\nz = 1').declarations)
-      .toBe('type C2 = T extends U ? A : B;\nexport {};\n');
+  test('a lone bare type rejects, a conditional\'s colon included', () => {
+    // A lone bare type rejects too, a conditional's colon included: it
+    // belongs on the alias line.
+    for (const src of ['type C2 =\n  T extends U ? A : B\nz = 1', 'type W2 =\n  (A | B)\nz = 1', 'type T2 =\n  [A, B]\nz = 1']) {
+      expect(() => compile(src)).toThrow(/2:3: a type block holds member rows or '\|' lines/);
+    }
   });
 });
 

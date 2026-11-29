@@ -614,11 +614,11 @@ const STMT_PAIRS = [
   // generics WRAPPED across body lines: tail wraps at same and deeper
   // indents, `>>` wraps, union-variant wraps, MID-body wraps, and
   // interface-member wraps
-  ['type T =\n  Map<K,\n  V>\ny = 2', 'y = 2'],
-  ['type T =\n  A<B<K,\n  V>>\ny = 2', 'y = 2'],
+  ['type T =\n  m: Map<K,\n  V>\ny = 2', 'y = 2'],
+  ['type T =\n  m: A<B<K,\n  V>>\ny = 2', 'y = 2'],
   ['type R =\n  | Ok<A,\n  B>\ny = 2', 'y = 2'],
   ['type T =\n  Map<K,\n  V>\n  | Other\ny = 2', 'y = 2'],
-  ['type T =\n  Map<K,\n    V>\nobj.method\ny = 2', 'obj.method\ny = 2'],
+  ['type T =\n  m: Map<K,\n    V>\nobj.method\ny = 2', 'obj.method\ny = 2'],
   ['interface P\n  x: Map<K,\n  V>\ny = 2', 'y = 2'],
   // interface: plain, extends, exported, method shorthand
   ['interface Point\n  x: number\n  y: number\nz = 1', 'z = 1'],
@@ -1017,11 +1017,11 @@ describe('statement-erasure pins: aliases, empty blocks, generic tails', () => {
     // the dedent — a glue there would erase the next statement
     // silently when it fit the type vocabulary, or reject it falsely
     // when it did not. Every follower survives, whatever its shape:
-    expect(compile('type T =\n  Map<K, V>\nobj.method\ny = 2').code)
+    expect(compile('type T =\n  m: Map<K, V>\nobj.method\ny = 2').code)
       .toBe('obj.method;\nlet y = 2;');
-    expect(compile('type T =\n  Map<K, V>\nx: number\ny = 2').code)
+    expect(compile('type T =\n  m: Map<K, V>\nx: number\ny = 2').code)
       .toBe('({x: number});\nlet y = 2;');
-    expect(compile('type T =\n  Map<K, V>\ntype U = string\nz = 1').code)
+    expect(compile('type T =\n  m: Map<K, V>\ntype U = string\nz = 1').code)
       .toBe('let z = 1;');
     // Nested context: the body's tail also releases its enclosing
     // OUTDENTs.
@@ -1038,16 +1038,16 @@ describe('statement-erasure pins: aliases, empty blocks, generic tails', () => {
     // anything at or beyond a `type … =`/`interface` body indent,
     // wraps included. The silent-erasure shape (follower fits the
     // vocabulary):
-    expect(compile('type T =\n  Map<K,\n  V>\nobj.method\ny = 2').code)
+    expect(compile('type T =\n  m: Map<K,\n  V>\nobj.method\ny = 2').code)
       .toBe('obj.method;\nlet y = 2;');
     // Glued bare-decl shape: the follower claims (and erases) as its
     // own statement, never as body text.
-    expect(compile('type T =\n  Map<K,\n  V>\nr: number\nr = 5').code)
+    expect(compile('type T =\n  m: Map<K,\n  V>\nr: number\nr = 5').code)
       .toBe('let r = 5;');
     // False-rejection shape: union-variant wraps compile clean (both
     // byte-asserted against their twins in the gate).
     expect(compile('type R =\n  | Ok<A,\n  B>\ny = 2').code).toBe('let y = 2;');
-    expect(compile('type T =\n  A<B<K,\n  V>>\ny = 2').code).toBe('let y = 2;');
+    expect(compile('type T =\n  m: A<B<K,\n  V>>\ny = 2').code).toBe('let y = 2;');
     // Value-position wrapped generics keep their prior loud reading —
     // the floor never covers ordinary code.
     expect(parser.parse('x = a<b,\n c>').sexpr).toBeNull();
@@ -1094,10 +1094,10 @@ describe('structured-type validation', () => {
   test('unbalanced angle brackets in a type body are loud', () => {
     expect(() => tokenize('type R =\n  | Ok\n  a >\nz = 1')).toThrow(/unbalanced '>' in a type body/);
     expect(() => tokenize('interface P\n  x: number\n  a >\nz = 1')).toThrow(/unbalanced '>' in a type body/);
-    expect(() => tokenize('type T =\n  Map<K\ny = 2')).toThrow(/unclosed '<' in a type body/);
+    expect(() => tokenize('type T =\n  m: Map<K\ny = 2')).toThrow(/unclosed '<' in a type body/);
     // Balanced spellings — wraps, `>>` closes, strings with angles —
     // stay legal (re-pinned here at the boundary).
-    for (const ok of ['type W =\n  | Wrap<Inner<K>>\ny = 2', 'type S = "a>b" | C<D>\nz = 1', 'type T =\n  Map<K,\n  V>\ny = 2']) {
+    for (const ok of ['type W =\n  | Wrap<Inner<K>>\ny = 2', 'type S = "a>b" | C<D>\nz = 1', 'type T =\n  m: Map<K,\n  V>\ny = 2']) {
       expect(parser.parse(ok).diagnostics).toEqual([]);
     }
   });
@@ -1107,7 +1107,6 @@ describe('structured-type validation', () => {
     // the declaration's raw text carries it through verbatim.
     for (const ok of [
       'type T = `a${B}`\nz = 1',
-      'type T =\n  `a`\nz = 1',
       'type D = number | `${number}${U}` | `${number} ${U}`\nz = 1',
       'type S =\n  key: `x${Y}`\nz = 1',
       'interface P\n  k: `a${B}`\nz = 1',
@@ -1175,7 +1174,6 @@ describe('structured-type validation', () => {
       'type C<T> = { readonly [K in keyof T]?: T[K] }\nz = 1',
       'type D<T> = { -readonly [K in keyof T]: T[K] }\nz = 1',
       'type E<T> = { +readonly [K in keyof T]: T[K] }\nz = 1',
-      'type F<T> =\n  { [K in keyof T]?: T[K] }\nz = 1',
       'type G<T> = Array<{ [K in keyof T]: T[K] }>\nz = 1',
       'type H<T> = { a: number, [K in keyof T]: T[K] }\nz = 1',
       // The optionality modifiers — `-?` is the spelling behind TS's
@@ -1776,9 +1774,14 @@ describe('the types entry', () => {
           ['type-object', {}, ['type-method', { get: true }, name('a'), none, [], name('string')], ['type-method', {}, name('then'), none, [], name('void')]]]);
     });
 
-    test('a block holding one wrapped type reads as the type on its opening line', () => {
-      expect(decl('type T =\n  A | B')).toEqual(decl('type T = A | B'));
-      expect(decl('interface I\n  b:\n    import("m").T')).toEqual(decl('interface I\n  b: import("m").T'));
+    test('a block whose first row is a bare type joins its `|` rows onto the opening line', () => {
+      expect(decl('type T =\n  A\n  | B')).toEqual(decl('type T = A | B'));
+      expect(decl('interface I\n  b:\n    A\n    | B')).toEqual(decl('interface I\n  b: A | B'));
+    });
+
+    test('a block of one bare type rejects: the type belongs on the opening line', () => {
+      expect(() => tokenize('type T =\n  A | B')).toThrow(/2:3: a type block holds member rows or '\|' lines/);
+      expect(() => tokenize('interface I\n  b:\n    import("m").T')).toThrow(/3:5: a type block holds member rows or '\|' lines/);
     });
   });
 

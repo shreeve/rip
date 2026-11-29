@@ -1008,13 +1008,12 @@ describe('TS-face emission pins', () => {
       .toBe('function* numbers(): Generator<number> {\n  return yield 1;\n}' + MARKER);
   });
 
-  test('structured aliases: one-line, generic, block union, block object, wrapped single', () => {
+  test('structured aliases: one-line, generic, block union, block object', () => {
     expect(ts('type ID = string\nz = 1\n').code).toBe('type ID = string;\nlet z = 1;' + MARKER);
     expect(ts('type Pair<A, B> = [A, B]\nz = 1\n').code).toBe('type Pair<A, B> = [A, B];\nlet z = 1;' + MARKER);
     expect(ts('type R =\n  | Ok\n  | Err\nz = 1\n').code).toBe('type R = Ok | Err;\nlet z = 1;' + MARKER);
     expect(ts('type S =\n  x: number\n  y: string\nz = 1\n').code)
       .toBe('type S = {\n  x: number;\n  y: string;\n};\nlet z = 1;' + MARKER);
-    expect(ts('type W =\n  Map<K,\n  V>\nz = 1\n').code).toBe('type W = Map<K, V>;\nlet z = 1;' + MARKER);
     // A type-only export erases from the JS emission (the shipped
     // program has no export statement), so the marker still
     // appends — redundant TS-wise (the exported alias already makes
@@ -1092,7 +1091,7 @@ describe('TS-face emission pins', () => {
       .toBe('type X<K extends "a>b"> = A & { c: K };\nlet z = 1;' + MARKER);
   });
 
-  test('bare-colon members open nested layout blocks: object, union, wrapped single, recursive', () => {
+  test('bare-colon members open nested layout blocks: object, union, recursive', () => {
     // The value-level bare-colon nesting, at the type level: a member
     // whose line ends at its ':' takes its type from the indented
     // block beneath it. Member children brace into an inline object.
@@ -1105,9 +1104,8 @@ describe('TS-face emission pins', () => {
     // display double-quoted, the same normalization as everywhere).
     expect(ts("type U =\n  status?:\n    | 'a'\n    | 'b'\nz = 1\n").code)
       .toBe('type U = {\n  status?: "a" | "b";\n};\nlet z = 1;' + MARKER);
-    // A single non-member child is the annotation wrapped onto its own line.
-    expect(ts('type F =\n  fn?:\n    (e: Event) => void\nz = 1\n').code)
-      .toBe('type F = {\n  fn?: (e: Event) => void;\n};\nlet z = 1;' + MARKER);
+    // A single non-member child rejects: its type belongs on the key's line.
+    expect(() => ts('type F =\n  fn?:\n    (e: Event) => void\nz = 1\n')).toThrow(/3:5: a type block holds member rows or '\|' lines/);
     // A bracket-wrapped child stays one member of the sub-block.
     expect(ts('type G =\n  inner:\n    m: Map<K,\n      V>\nz = 1\n').code)
       .toBe('type G = {\n  inner: { m: Map<K, V> };\n};\nlet z = 1;' + MARKER);
@@ -1130,9 +1128,9 @@ describe('TS-face emission pins', () => {
     // A trailing comment on a bare-colon head is trivia, as at the value level.
     expect(ts('type C =\n  inner: # note\n    x: number\nz = 1\n').code)
       .toBe('type C = {\n  inner: { x: number };\n};\nlet z = 1;' + MARKER);
-    // A signature-shaped head opens its block (wrapped method shorthand).
-    expect(ts('interface P\n  addItem(item: string):\n    void\nz = 1\n').code)
-      .toBe('interface P {\n  addItem(item: string): void;\n}\nlet z = 1;' + MARKER);
+    // A signature-shaped head opens its block.
+    expect(ts('interface P\n  addItem(item: string):\n    a: string\nz = 1\n').code)
+      .toBe('interface P {\n  addItem(item: string): { a: string };\n}\nlet z = 1;' + MARKER);
     // An index key with nested brackets opens its block.
     expect(ts('type M =\n  [k: A[B]]:\n    x: number\nz = 1\n').code)
       .toBe('type M = {\n  [k: A[B]]: { x: number };\n};\nlet z = 1;' + MARKER);

@@ -1508,8 +1508,9 @@ const VALUE_WORDS = new Map([
 // its `?`), any later row leading with `|` (`type T =` ⏎ `A` ⏎ `| B`).
 // Each is the tape indices of its INDENT, row TERMINATORs and OUTDENT.
 // The grammar reads a block as member rows or `|` lines only, so the
-// declaration site joins these into the one type their rows spell, on
-// the line that opens the block.
+// declaration site joins a union's rows into the one type they spell,
+// on the line that opens the block; a block of one bare type rejects,
+// since that type belongs on the opening line.
 const bareTypeBlocks = (tape) => {
   const found = [];
   for (let i = 0; i < tape.length; i++) {
@@ -1874,7 +1875,12 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         const tape = typeTape(tokens, i, last + 1, true);
         tape[0].kind = kd === 'IDENTIFIER' ? 'TYPE_WORD' : 'INTERFACE';
         if (from !== tok) tape.unshift({ kind: 'EXPORT', value: from.value, start: from.start, end: from.end });
-        for (const at of bareTypeBlocks(tape).flat().reverse()) tape.splice(at, 1);
+        const bare = bareTypeBlocks(tape);
+        const single = bare.find((block) => block.length === 2);
+        if (single) {
+          fail("a type block holds member rows or '|' lines — write a single type on the line that opens the block", tape[single[0] + 1].start);
+        }
+        for (const at of bare.flat().reverse()) tape.splice(at, 1);
         payloads.set(token, tape);
         out.push(token);
         i = last;

@@ -21439,15 +21439,23 @@
   "js": "zrpe4upynszc",
   "ts": "zrpe4upynszc"
  },
- "row types.rip › code an import type opening a block alias row erases": {
+ "row types.rip › fail a single type on its own block line rejects": {
+  "js": "3e75i3k41lr9w",
+  "ts": "3e75i3k41lr9w"
+ },
+ "row types.rip › fail a single import type with attributes on its own block line rejects": {
+  "js": "3e75i3k41lr9w",
+  "ts": "3e75i3k41lr9w"
+ },
+ "row types.rip › fail a single type on a member's own block line rejects": {
+  "js": "3f0gxe8b5vk2n",
+  "ts": "3f0gxe8b5vk2n"
+ },
+ "row types.rip › code an import type opening an alias erases": {
   "js": "1s6y1g6b7tuqn",
   "ts": "jqbschzs5vpe"
  },
- "row types.rip › code an import type with attributes opening a block alias row erases": {
-  "js": "1s6y1g6b7tuqn",
-  "ts": "3c3tp4ig07837"
- },
- "row types.rip › code an import type on an interface member's own line erases": {
+ "row types.rip › code an import type on an interface member's line erases": {
   "js": "1s6y1g6b7tuqn",
   "ts": "3gt5l28dcqj9g"
  },
