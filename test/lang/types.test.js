@@ -1070,7 +1070,7 @@ describe('statement-erasure pins: aliases, empty blocks, generic tails', () => {
 // ════════════════════════════════════════════════════════════════════
 
 describe('structured-type validation', () => {
-  const rejects = (src) => expect(() => compileSource(src)).toThrow(/:\d+:\d+: Unexpected /);
+  const rejects = (src) => expect(() => compileSource(src)).toThrow(/:\d+:\d+: /);
 
   test('nonsense arithmetic in an alias is loud: the minus exemption is PREFIX-only', () => {
     rejects('type X = 5 - 3');
@@ -1245,9 +1245,9 @@ describe('structured-type validation', () => {
     // `is` is the predicate operator only between a parameter name and
     // its type, in return position (after the arrow, after `asserts`,
     // or after a method shorthand's `):`). Anywhere else it is rip's
-    // comparison and stays code-shaped — and the rejection quotes the
-    // word the user wrote, not the operator it rewrites to.
-    expect(() => compileSource('type Bad = { a: string is number }')).toThrow(/Unexpected 'is'/);
+    // comparison and stays code-shaped — and the rejection names the
+    // predicate the user wrote, not the operator it rewrites to.
+    expect(() => compileSource('type Bad = { a: string is number }')).toThrow(/a type predicate \('v is T'\) is only a return type/);
     rejects('type Bad = { a: number is 3 }');
     // A member VALUE's colon is not a shorthand's return colon, so the
     // predicate stays refused there.
@@ -1808,6 +1808,22 @@ describe('the types entry', () => {
       expect(row.parseDiagnostics[0]).toMatchObject({ start: 14, message: "members on one line separate with ','" });
     });
 
+    test('a tolerant rejection degrades its own declaration alone, to any', () => {
+      // An alias whose bracket only the tolerant scan closed keeps to its
+      // own line; the lines below stay the program's.
+      const open = compileTolerant('type X = (A\ny: number = 2\nexport z = y\n');
+      expect(open.code).toBe('let y: number = 2;\nexport const z = y;');
+      expect(open.declarations).toBe('declare let y: number;\nexport {};\n');
+      expect(open.parseDiagnostics.map((d) => d.message)).toEqual(["unclosed '(' — never closed by end of input", expect.stringMatching(/^Unexpected end of type\/interface/)]);
+      // An unreadable annotation types its binding `any`, and the run keeps
+      // its own interpolated string whole.
+      const str = compileTolerant('x: "a#{b}" = 2\nexport y = 1\n');
+      expect(str.code).toBe('let x: any = 2;\nexport const y = 1;');
+      expect(str.declarations).toBe('declare let x: any;\nexport {};\n');
+      expect(str.parseDiagnostics[0]).toMatchObject({ start: 3, message: expect.stringMatching(/^an interpolated string in a type/) });
+      expect(compileTolerant('y = v as "a#{b}"\n').code).toBe('let y = (v as any);\nexport {};\n');
+    });
+
     test('the rows the rejected sub-parse built are rolled back', () => {
       const r = parse('get: () => Foo<T = number> = -> 5', { tolerant: true });
       const kinds = r.stores.nodes.map((n) => n.semanticKind);
@@ -1851,7 +1867,7 @@ describe('the types entry', () => {
       // The table never reads the kind registry; without one the gate it
       // drives is off, so the registry's type kinds need no unwinding.
       delete bare.kinds;
-      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS', 'RETURNS']) delete bare.displays[word];
+      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS', 'RETURNS', 'GENERICS', 'TYPE_EXPORT']) delete bare.displays[word];
       delete bare.leaves.TYPE_TEMPLATE;
       const gen = new Generator(bare);
       expect(gen.parseTable.length).toBeLessThan(shipped.parseTable.length);

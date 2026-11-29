@@ -708,7 +708,7 @@ type "fat arrow return type dts", "g = (x: number): string => \"v\"", '''
 # the collector would stop at the inner `=>` and silently re-associate the
 # body — so it's a hard error pointing at the fix.
 fail "fat arrow bare function-type return", 'g = (x: number): (n: number) => number => x'
-fail "fat arrow empty-params function-type return", 'g = (x: number): () => void => x'
+fail "fat arrow empty-params function-type return", 'g = (x: number): () => void => x', 'must be parenthesized as a whole'
 # A cast's type name followed by a pair colon is still the cast's: the
 # stray colon rejects, never reading `as`/`satisfies` as a call.
 fail "a cast type followed by a pair colon rejects", 'y = x as T: 1', "1:7: Unexpected 'T'"
@@ -1478,7 +1478,7 @@ fail 'a negative literal after a negative literal rejects', 'type X = -1 -1', "1
 fail 'a sign before an optional marker outside a mapped row rejects', 'type X = { a - ?: number }', "1:14: Unexpected '-'"
 fail 'arithmetic after an array type rejects', 'type X = A[] + 1', "1:14: Unexpected '+'"
 fail 'an assignment line in a block alias body rejects', "type X =\n  a: number\n  b = 2", "3:5: Unexpected '='"
-fail 'an asserts predicate as a whole alias body rejects', 'type P = asserts v is string', "1:10: Unexpected 'asserts'"
+fail 'an asserts predicate as a whole alias body rejects', 'type P = asserts v is string', "1:10: a type predicate ('v is T') is only a return type"
 
 # ==============================================================================
 # Mutation-audit pins — type-run collection
@@ -1595,9 +1595,14 @@ test 'a tight call of as is no cast head for a trailing comparison', '''
 
 fail 'a bare empty-parameter function type as an arrow return rejects', 'f = (x): () => x', 'must be parenthesized as a whole'
 fail 'a bare function type with a nested function parameter rejects', 'f = (x): (a: (b: number) => void) => x', 'must be parenthesized as a whole'
-fail 'a bare function type after a tuple parameter rejects', 'f = (x): ([number], b: string) => x', 'must be parenthesized as a whole'
-fail 'a bare function type after an object parameter rejects', 'f = (x): ({a: number}, b: string) => x', 'must be parenthesized as a whole'
-fail 'a colon after a parenthesized conditional type branch rejects', 'f = (x): (T extends string ? number : boolean, e: string) => x', 'must be parenthesized as a whole'
+fail 'a bare function type after a tuple parameter rejects', 'f = (x): ([number], b: string) => x', "1:19: Unexpected ','"
+fail 'a bare function type after an object parameter rejects', 'f = (x): ({a: number}, b: string) => x', "1:22: Unexpected ','"
+fail 'a colon after a parenthesized conditional type branch rejects', 'f = (x): (T extends string ? number : boolean, e: string) => x', "1:46: Unexpected ','"
+fail 'a bare function type returning void gets the fix', 'f = (): () => void => 1', "1:9: a function-type return on an arrow must be parenthesized as a whole"
+fail 'a bare function type returning void before a thin arrow gets the fix', 'f = (x): (a: T) => void -> x', "1:10: a function-type return on an arrow must be parenthesized as a whole"
+fail 'a malformed parenthesized arrow return keeps its own error', 'f = (x): (A |) => x', "1:14: Unexpected ')'"
+fail 'a malformed braced arrow return keeps its own error', 'f = (x): {a: 1 + 2} -> x', "1:16: Unexpected '+'"
+fail 'a parenthesized arrow return before a void body is no function type', 'f = (x): (A | B) => void', "1:21: 'void' is reserved"
 
 test 'a parenthesized single type is an arrow return', '''
   f = (x): (number) => x
@@ -2141,7 +2146,7 @@ fail "an operator in a component prop annotation rejects", "C = component\n  @y:
 fail "a this-member in a catch binding annotation rejects", "try f() catch e: @x then 1", "1:18: Unexpected '@'"
 fail "an operator in a typed prototype member rejects", "X::m: a + b = 1", "1:9: Unexpected '+'"
 fail "a call in a function type's parameter annotation rejects", "x: {m: (a: b()) => c} = 1", "1:13: Unexpected '('"
-fail "a type predicate outside return position rejects", "x: y is Foo = 1", "1:6: Unexpected 'is'"
+fail "a type predicate outside return position rejects", "x: y is Foo = 1", "1:6: a type predicate ('v is T') is only a return type"
 fail "an import type with a parenthesized argument rejects", 'x: import(("m")).T = 1', "1:11: Unexpected '('"
 fail "an import type with a name argument rejects", "x: import(m).T = 1", "1:11: Unexpected 'm'"
 fail "an import type with a computed argument rejects", 'x: import("m" + n).T = 1', "1:15: Unexpected '+'"
@@ -2150,8 +2155,8 @@ code "a bare import type erases", 'x: import("m") = 1', "let x = 1;"
 code "a typeof import type erases", 'x: typeof import("m") = 1', "let x = 1;"
 code "an import type alias erases", 'type T = import("m").T', ""
 code "an optional interface method erases", "interface I\n  a?(): void\nz = 1", "let z = 1;"
-fail "an asserts predicate outside return position rejects", "x: asserts v is Foo = 1", "1:4: Unexpected 'asserts'"
-fail "an asserts predicate in a type argument rejects", "x: Foo<asserts v is T> = 1", "1:8: Unexpected 'asserts'"
+fail "an asserts predicate outside return position rejects", "x: asserts v is Foo = 1", "1:4: a type predicate ('v is T') is only a return type"
+fail "an asserts predicate in a type argument rejects", "x: Foo<asserts v is T> = 1", "1:8: a type predicate ('v is T') is only a return type"
 fail "an interpolated string in an annotation rejects", 'x: "a#{b}" = 1', "1:4: an interpolated string in a type — a string literal type is a plain string"
 fail "a keyword-named member call in a value position rejects", "x: {a: then()} = 1", "1:8: Unexpected 'then'"
 code "a keyword-named interface method may omit its return type", "interface I\n  then(x: number)\nz = 1", "let z = 1;"
@@ -2163,12 +2168,24 @@ fail "a getter takes no parameter", "x: {get a(v: string): string} = 1", "1:11: 
 fail "a setter takes exactly one parameter", "interface I\n  set a(x, y)", "2:10: Unexpected ','"
 fail "a setter's parameter is never optional", "x: {set a(v?: string)} = 1", "1:12: Unexpected '?:'"
 fail "a setter's parameter is never a rest", "x: {set a(...v: string[])} = 1", "1:11: Unexpected '...'"
-fail "only a mapped type's readonly takes a sign", "x: {+readonly [k: string]: V} = v", "1:17: Unexpected ':'"
-fail "a property's readonly takes no sign", "x: {-readonly a: V} = v", "1:15: Unexpected 'a'"
+fail "only a mapped type's readonly takes a sign", "x: {+readonly [k: string]: V} = v", "1:5: only a mapped type's 'readonly' takes a sign — drop the '+'"
+fail "a property's readonly takes no sign", "x: {-readonly a: V} = v", "1:5: only a mapped type's 'readonly' takes a sign — drop the '-'"
 fail "a clause after an alias rejects at the clause", "type X = T if c", "1:12: Unexpected 'if'"
 fail "a comma after an alias rejects at the comma", "type X = A, B", "1:11: Unexpected ','"
-fail "an alias needs a type after '='", "type X =\nz = 1", "1:9: Unexpected end of type/interface"
-fail "an unclosed generic in an alias rejects at the line end", "type X = Map<string\ny = 2", "1:20: Unexpected end of type/interface"
+fail "an alias needs a type after '='", "type X =\nz = 1", "1:8: a type alias needs a type after '='"
+fail "an unclosed generic in an alias rejects at its opener", "type X = Map<string\ny = 2", "1:13: unclosed '<' in a type — the generic argument list never closes"
+fail "an annotation is no generic list", "x: <T> = 2", "1:7: Unexpected end of a type annotation"
+fail "a parameter annotation is no generic list", "f = (a: <T>) -> a", "1:12: Unexpected end of a type annotation"
+fail "an async function is no type guard", "def f(v): v is string\n  await v", "1:9: a type predicate needs a plain return — this body awaits, so it returns a Promise"
+fail "an async arrow is no type guard", "f = (v): v is string -> await v", "1:8: a type predicate needs a plain return — this body awaits, so it returns a Promise"
+fail "a generator is no type guard", "def f(v): v is string\n  yield v", "1:9: a type predicate needs a plain return — this body yields, so it returns an iterator"
+fail "an async method is no type guard", "class A\n  m: (v): v is string -> await v", "2:9: a type predicate needs a plain return — this body awaits, so it returns a Promise"
+code "a predicate return stays in a cast's function type", "f = 1\ng = f as (v: any) => v is string", "let f = 1;\nlet g = f;"
+code "an asserts predicate return stays in a cast's function type", "f = 1\ng = f as (v: any) => asserts v is string", "let f = 1;\nlet g = f;"
+code "a predicate return stays in a satisfies function type", "f = 1\ng = f satisfies (v: any) => v is string", "let f = 1;\nlet g = f;"
+code "a predicate return stays in a typed declaration's function type", "f = 1\nx: (v: any) => v is string = f", "let f = 1;\nlet x = f;"
+code "an asserts predicate return stays in a typed declaration's function type", "f = 1\nx: (v: any) => asserts v is string = f", "let f = 1;\nlet x = f;"
+code "an is after a cast is still a comparison", "x = 1\nT = 1\ny = x as v is T", "let x = 1;\nlet T = 1;\nlet y = x === T;"
 fail "a single type on its own block line rejects", 'type T =\n  import("m").A | B\nz = 1', "2:3: a type block holds member rows or '|' lines"
 fail "a single import type with attributes on its own block line rejects", 'type T =\n  import("m", {with: {a: "b"}}).T\nz = 1', "2:3: a type block holds member rows or '|' lines"
 fail "a single type on a member's own block line rejects", 'interface I\n  b:\n    import("m").T\nz = 1', "3:5: a type block holds member rows or '|' lines"
@@ -3364,13 +3381,9 @@ code "TypeScript coverage: every type form as a typed declaration", '''
   let x102 = v;
   let x103 = v;
   let x104 = v;
-  ({x105: x => {
-    let string;
-    return (x === (string = v));
-  }, x106: x => {
-    let string;
-    return asserts(x === (string = v));
-  }, x107: x => asserts(x = v)});
+  let x105 = v;
+  let x106 = v;
+  let x107 = v;
   let x108 = v;
   let x109 = v;
   let x110 = v;

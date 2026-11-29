@@ -1411,14 +1411,16 @@ grammar =
   # never costs the buffer its face. Solar requires an entry's states to
   # be conflict-free.
 
-  # Only a return type may be a predicate: types.js opens a return
-  # position's payload with the zero-width RETURNS.
+  # Each payload kind is its own start: types.js opens a return position's
+  # payload with the zero-width RETURNS (only a return type may be a
+  # predicate) and a generic list's with the zero-width GENERICS, and a
+  # declaration's opens with its head.
 
   TypeAnnotation: [
     o 'Type'
     o 'RETURNS TypeReturn', 2
     o 'TypeDeclaration'
-    o 'TypeGenerics', '["type-generics", {}, ...1]', 'type-generics: _, _, ...vars'
+    o 'GENERICS TypeGenerics', '["type-generics", {}, ...2]', 'type-generics: _, _, ...vars'
   ]
 
   # `x is T`, `asserts x is T`, `asserts x` — a claim about a parameter
@@ -1691,9 +1693,9 @@ grammar =
   # block) or `|` lines, never one bare type: a type starts on the line
   # that opens it, since `(`, `[` and `name<` would begin a member too.
   TypeDeclaration: [
-    o '(EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeGenerics[generics])? = Type[type]'                    , '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
-    o '(EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeGenerics[generics])? = INDENT TypeBlock[type] OUTDENT', '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
-    o '(EXPORT[exported])? INTERFACE IDENTIFIER[name] (TypeGenerics[generics])? (EXTENDS TypeReference[parent])? INDENT TypeBody[body] OUTDENT', '["type-interface", {exported: @exported?}, @name, @generics, @parent, @body]', 'type-interface: _, _, name, generics, parent, body'
+    o '(TYPE_EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeGenerics[generics])? = Type[type]'                    , '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
+    o '(TYPE_EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeGenerics[generics])? = INDENT TypeBlock[type] OUTDENT', '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
+    o '(TYPE_EXPORT[exported])? INTERFACE IDENTIFIER[name] (TypeGenerics[generics])? (EXTENDS TypeReference[parent])? INDENT TypeBody[body] OUTDENT', '["type-interface", {exported: @exported?}, @name, @generics, @parent, @body]', 'type-interface: _, _, name, generics, parent, body'
   ]
 
   TypeBlock: [
@@ -2085,12 +2087,14 @@ displays =
   # rejection ever expects one.
   TYPE_WORD: ''
   INTERFACE: ''
+  TYPE_EXPORT: ''
   GET: 'get'
   SET: 'set'
   CONST: 'const'
   OUT: 'out'
   INFER_EXTENDS: 'extends'
   RETURNS: ''
+  GENERICS: ''
   TYPE_TEMPLATE: 'a template literal type'
   TYPE: 'a type annotation'
   TYPE_PARAMS: '<…>'

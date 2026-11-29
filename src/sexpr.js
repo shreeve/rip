@@ -25,12 +25,15 @@ export const isLeaf = (x) => Array.isArray(x) && x.length === 3 && LEAF_KINDS.ha
 export const leafValue = (x) => (isLeaf(x) ? (x[0] === 'this' ? 'this' : x[2]) : x);
 // The word a slot holds: a leaf's text (`this` for both spellings), a
 // type value's text (["type", {}, raw, body]), or a keyword slot's
-// string. Undefined for anything else.
+// string. Undefined for anything else. A type a tolerant parse could not
+// read (its body ["none", {}]) is `any`, so it degrades alone and every
+// face stays well-formed.
+export const unreadType = (x) => Array.isArray(x) && x[0] === 'type' && isNone(x[3]);
 export const wordOf = (x) => {
   if (typeof x === 'string') return x;
   if (!Array.isArray(x) || !isAttrs(x[1])) return undefined;
   if (x.length === 3 && LEAF_KINDS.has(x[0])) return x[0] === 'this' ? 'this' : x[2];
-  if (x.length === 4 && x[0] === 'type' && typeof x[2] === 'string') return x[2];
+  if (x.length === 4 && x[0] === 'type' && typeof x[2] === 'string') return isNone(x[3]) ? 'any' : x[2];
   return undefined;
 };
 // A structure: an array that is neither a word nor the absent marker.

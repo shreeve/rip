@@ -51,7 +51,7 @@ import {
 // if it opened a type generic rather than a comparison, and only type
 // shape can say which.
 import {
-  rewriteTypes, explainTypeReject, RUN_OPENERS, RUN_CLOSERS,
+  rewriteTypes, explainTypeReject, bareParamsAt, RUN_OPENERS, RUN_CLOSERS,
   typeAliasEq, atStatementBoundary, beforeAngleGroupBack, closesTypeGeneric,
 } from './types.js';
 
@@ -3050,7 +3050,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover);
     // Reserved words and template-literal types are legal inside type
     // runs (absorbed above); one surviving in VALUE position rejects.
-    rejectReservedWords(toks, text, fail);
+    rejectReservedWords(toks, text, fail, payloads);
     const template = toks.find((t) => t.kind === 'TYPE_TEMPLATE');
     if (template) fail('a backtick opens a template literal type, which only a type position takes — Rip strings are quote-based', template.start, template.end);
     // Render blocks rewrite BEFORE the implicit-structure passes: every
@@ -3113,10 +3113,14 @@ const closingOutdent = (tokens, at) => {
 };
 
 // Every RESERVED token left after rewriteTypes rejects from its own
-// position.
-function rejectReservedWords(tokens, text, fail) {
+// position, but for one after an arrow whose return is a bare function
+// type (`(x): () => void => x`): the types entry rejects that return
+// first, with the fix.
+function rejectReservedWords(tokens, text, fail, payloads) {
   for (const [i, t] of tokens.entries()) {
     if (t.kind !== 'RESERVED') continue;
+    const ret = tokens[i - 2];
+    if (tokens[i - 1]?.kind === '=>' && ret?.kind === 'TYPE' && bareParamsAt(text, ret, payloads.get(ret)) >= 0) continue;
     if (t.value === 'private') {
       fail("'private' marks a class member — it heads a member line in a class body (`private helper: ->`) and is reserved everywhere else", t.start);
     }

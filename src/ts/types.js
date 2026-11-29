@@ -20,7 +20,7 @@
 // the TS face as a positioned emitter diagnostic ("emitter: …").
 
 import { identifierRunAt, IDENT_SOURCE } from '../ident.js';
-import { isNode, isNone, wordOf } from '../sexpr.js';
+import { isNode, isNone, unreadType, wordOf } from '../sexpr.js';
 import { isTypedWrapper } from '../emit/tree.js';
 
 export class TypeTextError extends Error {
@@ -128,6 +128,7 @@ const isNamePosition = (raw, start, end, outBefore) => {
 export const roleTypeText = (stores, source, id, role) => {
   const row = id === null ? null : stores.role(id, role);
   if (!row || row.sourceStart == null) return null;
+  if (row.childNodeId != null && unreadType(stores.entryValue(row.childNodeId))) return 'any';
   return normalizeTypeText(source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
 };
 
