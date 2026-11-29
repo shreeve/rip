@@ -171,6 +171,9 @@ export function emit(parseResult, options) {
     cx.scopes.push(new Set(ambient.map(({ name }) => name)));
   }
   program(cx, tree);
+  // Analysis held this rejection for an earlier construct's verdict,
+  // which emission did not meet: it is the program's error.
+  if (facts.deferred !== null) throw facts.deferred;
   if (ambient.length > 0) {
     cx.rframes.pop();
     cx.scopes.pop();

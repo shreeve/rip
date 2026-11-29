@@ -11151,6 +11151,114 @@ function componentMembers(stores, body) {
       classify(body[i], null);
   return out;
 }
+var isStaticKey = (key) => isNode(key) && key[0] === "." && key.length === 4 && wordOf(key[2]) === "this";
+var memberName = (key) => isStaticKey(key) ? wordOf(key[3]) : wordOf(key) ?? key;
+function classMethodForm(stores, stmt) {
+  if (!isStruct(stmt))
+    return null;
+  if (stmt[0] === "def" && stmt.length === 5) {
+    const fn = stores.alias(mkNode("->", stmt[3], stmt[4]), stmt);
+    return { form: "def", pair: stores.alias([":", stmt[1].void === true ? { void: true } : {}, stmt[2], fn], stmt) };
+  }
+  const accessor = isPlainCall(stmt) ? wordOf(stmt[2]) : undefined;
+  if ((accessor === "get" || accessor === "set") && stmt.length === 4 && isObjectShape(stmt[3]) && stmt[3].length === 3) {
+    const pair = stmt[3][2];
+    if (isNode(pair) && pair[0] === ":" && pair[1].void !== true && pair[1].shorthand !== true && isFunc(pair[3])) {
+      return { form: accessor, pair };
+    }
+  }
+  return null;
+}
+function classBody(stores, body) {
+  const stmts = isBlock(body) ? body.slice(2) : [body];
+  const forms = new Map(stmts.map((stmt) => [stmt, classMethodForm(stores, stmt)]));
+  const model = { stmts, forms, bound: [], declared: new Set, ctorParams: null, ctorBody: null, methodBodies: [], reject: null };
+  model.reject = classBodyReject(stores, body, model);
+  return model;
+}
+function classBodyReject(stores, body, model) {
+  const { stmts, forms, bound, declared, methodBodies } = model;
+  const fail = (message, node, anchor) => ({ message, node, anchor });
+  let firstBound = null;
+  let hasConstructor = false;
+  const memberKey = (key) => isStaticKey(key) ? `static ${wordOf(key[3])}` : memberName(key);
+  const fieldKeys = new Set;
+  const accessors = [];
+  for (const stmt of stmts) {
+    const form = forms.get(stmt);
+    const pairs = form !== null ? [form.pair] : isObjectShape(stmt) ? stmt.slice(2) : null;
+    if (pairs === null) {
+      const isField = (key) => wordOf(key) !== undefined || isStaticKey(key);
+      const fieldKey = isField(stmt) ? stmt : isTypedWrapper(stmt) && isField(stmt[2]) ? stmt[2] : isNode(stmt) && stmt[0] === "=" && stmt[1].void !== true && stmt.length === 4 && isField(stmt[2]) ? stmt[2] : null;
+      if (fieldKey !== null) {
+        fieldKeys.add(memberKey(fieldKey));
+        if (!isStaticKey(fieldKey))
+          declared.add(memberName(fieldKey));
+      }
+      continue;
+    }
+    const accessor = form !== null && form.form !== "def" ? form.form : null;
+    for (const pair of pairs) {
+      if (pair[0] !== ":" || pair[1].shorthand === true)
+        return fail("emitter: class bodies support methods and fields only", pair, stmt);
+      const [, , key, value] = pair;
+      if (accessor !== null) {
+        if (value[0] === "=>")
+          return fail(`emitter: a ${accessor} accessor takes '->' — accessors are looked up on the instance, never bound`, pair, stmt);
+        if (awaitsWithin(value[3], stores) || yieldsWithin(value[3])) {
+          return fail(`emitter: a ${accessor} accessor cannot await or yield — JavaScript has no async or generator accessors`, pair, stmt);
+        }
+        if (accessor === "get" && value[2].length !== 0)
+          return fail("emitter: a getter takes no parameters (`get x: -> …`)", pair, stmt);
+        if (accessor === "set" && value[2].length !== 1)
+          return fail("emitter: a setter takes exactly one parameter (`set x: (v) -> …`)", pair, stmt);
+      }
+      if (isNode(key) && (key[0] === "dynamicKey" || key[0] === "[]")) {
+        return fail("emitter: computed class members are not supported yet", pair, stmt);
+      }
+      const mName = memberName(key);
+      const instance = !isStaticKey(key);
+      if (accessor !== null) {
+        if (mName === "constructor")
+          return fail(`emitter: a class constructor cannot be a ${accessor} accessor`, pair, stmt);
+        accessors.push({ pair, stmt, key: memberKey(key), form: accessor });
+      }
+      if (mName === "constructor" && instance) {
+        if (hasConstructor)
+          return fail("emitter: a class has one constructor — JavaScript refuses a second at load", pair, stmt);
+        if (isFunc(value) && (awaitsWithin(value[3], stores) || yieldsWithin(value[3]))) {
+          return fail("emitter: a constructor cannot await or yield — JavaScript has no async or generator constructors (await in a static factory method instead)", pair, stmt);
+        }
+        hasConstructor = true;
+        if (isFunc(value)) {
+          model.ctorParams = value[2];
+          model.ctorBody = value[3];
+        }
+        continue;
+      }
+      if (instance && typeof mName === "string")
+        declared.add(mName);
+      if (!isFunc(value) || !instance)
+        continue;
+      methodBodies.push(value[3]);
+      if (value[0] === "=>") {
+        if (typeof mName !== "string") {
+          return fail("emitter: a symbol-keyed method cannot be bound ('=>') — the constructor binds members by name; use '->'", pair, stmt);
+        }
+        bound.push(mName);
+        firstBound ??= pair;
+      }
+    }
+  }
+  if (bound.length > 0 && !hasConstructor)
+    return fail("emitter: bound ('=>') class methods require an explicit constructor", firstBound, body);
+  for (const a of accessors) {
+    if (fieldKeys.has(a.key)) {
+      return fail(`emitter: field and ${a.form} accessor '${memberName(a.pair[2])}' share a name — the field would shadow the accessor on every instance; drop one`, a.pair, a.stmt);
+    }
+  }
+  return null;
+}
 var chainLeaves = (node) => {
   const out = [];
   let cur = node;
@@ -11251,6 +11359,47 @@ function isPostfixTypeIn(stores, x) {
   const id = stores.idOf(x);
   return id === null || stores.node(id)?.semanticKind === x[0];
 }
+var isEffect = (stores, x) => x[0] === "effect" && semanticKindIn(stores, x) === "effect";
+function awaitsWithin(x, stores) {
+  if (!Array.isArray(x))
+    return false;
+  if (isList(x))
+    return x.some((item) => awaitsWithin(item, stores));
+  if (!isStruct(x))
+    return false;
+  const head = x[0];
+  if (head === "await" || isCall(x) && x[1].await === true)
+    return true;
+  if (head === "loop" && x[1].await === true)
+    return true;
+  if (head === "class")
+    return awaitsWithin(x[3], stores);
+  if (head === "->" || head === "=>" || head === "def" || head === "schema" || isEffect(stores, x))
+    return false;
+  for (let i = 2;i < x.length; i++)
+    if (awaitsWithin(x[i], stores))
+      return true;
+  return false;
+}
+function yieldsWithin(x) {
+  if (!Array.isArray(x))
+    return false;
+  if (isList(x))
+    return x.some(yieldsWithin);
+  if (!isStruct(x))
+    return false;
+  const head = x[0];
+  if (head === "yield" || head === "yield-from")
+    return true;
+  if (head === "class")
+    return yieldsWithin(x[3]);
+  if (head === "->" || head === "=>" || head === "def" || head === "schema")
+    return false;
+  for (let i = 2;i < x.length; i++)
+    if (yieldsWithin(x[i]))
+      return true;
+  return false;
+}
 function branchStmts(b) {
   return (isBlock(b) ? b.slice(2) : [b[0]]).filter((s) => !isErasedStmt(s));
 }
@@ -11335,6 +11484,49 @@ function templateClasses(sexpr) {
   }
   return { tag: tag || "div", classes: classes.filter((c) => c !== ""), id };
 }
+var isRenderBinding = (x) => isNode(x) && RENDER_BINDING_HEADS.has(x[0]) && x.length === 4 && x[1].void !== true && isIdentifierName(wordOf(x[2]));
+var TEXT = { kind: "text" };
+function renderReading(x) {
+  const h = x[0];
+  if (isRenderBinding(x))
+    return { kind: "binding" };
+  if (!x.parenthesized && (isIf(x) || h === "switch" && x.length === 5))
+    return { kind: h };
+  if (h === "loop" && x.length === 7 && x[1].over === "in")
+    return { kind: "loop" };
+  const callee = isPlainCall(x) ? x[2] : null;
+  const args = callee === null ? [] : x.slice(3);
+  const name = callee === null ? undefined : wordOf(callee);
+  if (name === "slot")
+    return { kind: "slot", args };
+  if (name !== undefined && isComponentName(name))
+    return { kind: "component", name, args };
+  const path = componentPathText(x);
+  if (path !== null && !x.parenthesized)
+    return { kind: "component", name: { text: path, node: x }, args };
+  const head = callee !== null ? componentPathText(callee) : null;
+  if (head !== null)
+    return { kind: "component", name: { text: head, node: callee }, args };
+  const element = (tag, more) => ({ kind: "element", tag, args, shadow: tag, ...more });
+  if (h === ".") {
+    const { tag, classes, id } = templateClasses(x);
+    return tag !== null && isHtmlTag(tag) ? element(tag, { id, classes, rooted: true }) : TEXT;
+  }
+  if (callee === null)
+    return TEXT;
+  const tagExpr = clsxTagExpr(callee);
+  if (tagExpr !== null) {
+    const { tag, classes, id } = templateClasses(tagExpr);
+    if (tag !== null && isHtmlTag(wordOf(tagExpr) ?? tag))
+      return element(tag, { id, classes, classExprs: callee.slice(3), shadow: null });
+  }
+  const { tag, classes, id } = templateClasses(callee);
+  if (tag === null || !isHtmlTag(tag))
+    return TEXT;
+  if (classes.at(-1) === "__clsx")
+    return element(tag, { id, classes: classes.slice(0, -1), classExprs: args, args: [], rooted: true });
+  return element(tag, { id, classes, rooted: classes.length > 0, shadow: isHtmlTag(name ?? "") ? name : tag });
+}
 function isTagHead(head) {
   const w = wordOf(head);
   return w !== undefined ? isHtmlTag(w) : isNode(head) && head[0] === "." && isHtmlTag(templateClasses(head).tag ?? "");
@@ -11388,7 +11580,6 @@ var isComputedBlock = (x) => {
   const v = x[3];
   return x[0] === "computed" && Array.isArray(v) && v[0] === "block" && isAttrs(v[1]) && v.length > 3;
 };
-var COMPONENT_LINE_HEADS = new Set(["offer", "accept", "gate", "state", "computed", "readonly", "effect", "render", "?", "typed-var", ".", "=", "object"]);
 function memberInPattern(p) {
   if (!isNode(p))
     return null;
@@ -11615,6 +11806,7 @@ class Analysis {
     this.hscopes = [];
     this.fieldScopes = [];
     this.components = new Map;
+    this.classes = new Map;
     this.hoistAt = new Map;
     this.preds = new Uint8Array(stores.nodes.length + 1);
     this.predsFar = null;
@@ -11636,6 +11828,7 @@ class Analysis {
     this.itFences = [];
     this.itQuiet = false;
     this.preempted = 0;
+    this.verdictEnds = [];
     this.pointErrs = [];
     this.siteTrees = new Map;
     this.schemaBound = new Map;
@@ -11663,8 +11856,7 @@ class Analysis {
   positioned(message, ...nodes) {
     const err = new Error(message);
     for (const n of nodes) {
-      const id = this.idOf(n);
-      const span = id !== null ? this.stores.selfSpan(id) : null;
+      const span = this.spanOf(n);
       if (span) {
         err.start = span[0];
         err.end = span[1];
@@ -11673,9 +11865,17 @@ class Analysis {
     }
     return err;
   }
-  nodeLine(node) {
+  spanOf(node) {
     const id = this.idOf(node);
-    const span = id !== null ? this.stores.selfSpan(id) : null;
+    return id === null ? null : this.stores.selfSpan(id);
+  }
+  verdictAfter(node, fallback) {
+    const end = this.spanOf(node)?.[1] ?? fallback;
+    if (end != null)
+      this.verdictEnds.push(end);
+  }
+  nodeLine(node) {
+    const span = this.spanOf(node);
     if (!span || typeof this.source !== "string")
       return null;
     let line = 1;
@@ -12509,9 +12709,13 @@ class Analysis {
     if (body === null)
       return;
     const bm = inner & ~PLAN;
-    const preempted = classRejectsFirst(body);
-    if (preempted)
+    const model = classBody(this.stores, body);
+    this.classes.set(body, model);
+    const preempted = model.reject !== null;
+    if (preempted) {
       this.preempted++;
+      this.verdictAfter(x, null);
+    }
     if (rs !== null)
       rs.fieldDepth = (rs.fieldDepth ?? 0) + 1;
     this.visitClassBody(body, bm, rs);
@@ -12607,7 +12811,7 @@ class Analysis {
     if (parent !== null)
       this.visit(parent, c, null, null);
     const env = this.env;
-    const { names, initValues, state } = this.memberModel(x);
+    const { names, initValues, state, rejected } = this.memberModel(x);
     if (parent !== null)
       names.add("rest");
     const members = { members: names, next: env };
@@ -12626,30 +12830,34 @@ class Analysis {
       this.hoistAt.set(v, slot);
     }
     const initEnv = { scope: init, next: members };
+    let lineStart = this.spanOf(body)?.[0] ?? null;
     this.env = members;
     for (let i = 2;i < body.length; i++) {
       const s = body[i];
+      const preempted = rejected.has(s);
+      if (preempted) {
+        this.preempted++;
+        this.verdictAfter(s, lineStart);
+      }
       if (isNode(s) && s[0] === "effect" && this.isEffectDecl(s)) {
         this.env = initEnv;
         this.visitEffect(s, c, null, null, true);
         this.env = members;
-        continue;
+      } else {
+        if (isNode(s)) {
+          if (s[0] === "object")
+            for (let j = 2;j < s.length; j++)
+              this.noteMethodPair(s[j]);
+          else if (s[0] === ":")
+            this.noteMethodPair(s);
+          else if (s[0] === "=" && s.length === 4 && isFuncNode(s[3]))
+            this.methodFuncs.add(s[3]);
+        }
+        this.visit(s, c, null, null);
       }
-      if (isNode(s)) {
-        if (s[0] === "object")
-          for (let j = 2;j < s.length; j++)
-            this.noteMethodPair(s[j]);
-        else if (s[0] === ":")
-          this.noteMethodPair(s);
-        else if (s[0] === "=" && s.length === 4 && isFuncNode(s[3]))
-          this.methodFuncs.add(s[3]);
-      }
-      const preempted = isNode(s) && !COMPONENT_LINE_HEADS.has(s[0]);
-      if (preempted)
-        this.preempted++;
-      this.visit(s, c, null, null);
       if (preempted)
         this.preempted--;
+      lineStart = this.spanOf(s)?.[1] ?? lineStart;
     }
     this.env = env;
   }
@@ -12657,7 +12865,10 @@ class Analysis {
     const members = componentMembers(this.stores, x[3]);
     const names = new Set;
     const ro = [], plain = [], state = [], derived = [];
+    const rejected = new Set;
     for (const m of members) {
+      if (m.reject !== null)
+        rejected.add(m.offer ?? m.line);
       if (m.name === undefined || m.kind === "hook")
         continue;
       names.add(m.name);
@@ -12672,7 +12883,7 @@ class Analysis {
     }
     const initValues = [...ro, ...plain, ...state, ...derived];
     this.components.set(x, { members, initValues });
-    return { names, initValues, state };
+    return { names, initValues, state, rejected };
   }
   declTarget(x, m) {
     const target = x[2];
@@ -13302,74 +13513,45 @@ class Analysis {
   }
   renderChild(x, sink) {
     this.renderPos.delete(x);
-    const hv = headOf2(x);
-    if (hv === "for-in" && isRange(x[3]))
-      this.trig.intrinsic = true;
+    const r = renderReading(x);
     const branch = () => renderSink(new Set, sink.loops, sink);
-    if (RENDER_BINDING_HEADS.has(hv) && x.length === 4 && isIdentifierName(wordOf(x[2]))) {
-      if (hv === "=")
-        sink.locals.add(wordOf(x[2]));
-      return;
-    }
-    if ((hv === "if" || hv === "switch") && x.parenthesized)
-      return;
-    if (hv === "if") {
-      this.renderBlock(x[3], branch());
-      if (!isNone(x[4])) {
-        if (isNode(x[4]) && x[4][0] === "if")
-          this.renderAt(x[4], sink);
-        else
-          this.renderBlock(x[4], branch());
-      }
-      return;
-    }
-    if (hv === "switch") {
-      for (const w of x[3])
-        if (isNode(w) && w[0] === "when")
-          this.renderBlock(w[3], branch());
-      if (!isNone(x[4]))
-        this.renderBlock(x[4], branch());
-      return;
-    }
-    if (hv === "for-in" && !isNone(x[6])) {
-      const loops = [...sink.loops];
-      for (const v of x[2]) {
-        const w = wordOf(v);
-        if (w !== undefined)
-          loops.push(w);
-      }
-      this.renderBlock(x[6], renderSink(new Set, loops, sink));
-      return;
-    }
-    if (hv !== "call" || x[1].opt === true || x[1].await === true)
-      return;
-    const callee = x[2];
-    const name = wordOf(callee);
-    const args = x.slice(3);
-    if (name === "slot")
-      return;
-    if (name !== undefined && isComponentName(name))
-      return this.renderTagArgs(args, sink);
-    if (componentPathText(callee) !== null)
-      return this.renderTagArgs(args, sink);
-    if (name !== undefined) {
-      if (isHtmlTag(name) && !sink.bound.has(name))
-        this.renderTagArgs(args, sink);
-      return;
-    }
-    const tagExpr = clsxTagExpr(callee);
-    if (tagExpr !== null) {
-      const t = wordOf(tagExpr);
-      const tag = t !== undefined ? t.split("#")[0] || "div" : templateClasses(tagExpr).tag;
-      if (tag !== null && isHtmlTag(tag))
-        this.renderTagArgs(args, sink);
-      return;
-    }
-    const { tag, classes } = templateClasses(callee);
-    if (tag !== null && isHtmlTag(tag) && !sink.bound.has(tag)) {
-      if (classes.length > 0 && classes[classes.length - 1] === "__clsx")
+    switch (r.kind) {
+      case "binding":
+        if (x[0] === "=")
+          sink.locals.add(wordOf(x[2]));
         return;
-      this.renderTagArgs(args, sink);
+      case "if":
+        this.renderBlock(x[3], branch());
+        if (isIf(x[4]))
+          this.renderAt(x[4], sink);
+        else if (!isNone(x[4]))
+          this.renderBlock(x[4], branch());
+        return;
+      case "switch":
+        for (const w of x[3])
+          if (isNode(w) && w[0] === "when")
+            this.renderBlock(w[3], branch());
+        if (!isNone(x[4]))
+          this.renderBlock(x[4], branch());
+        return;
+      case "loop": {
+        if (isRange(x[3]))
+          this.trig.intrinsic = true;
+        if (isNone(x[6]))
+          return;
+        const loops = [...sink.loops];
+        for (const v of x[2]) {
+          const w = wordOf(v);
+          if (w !== undefined)
+            loops.push(w);
+        }
+        return this.renderBlock(x[6], renderSink(new Set, loops, sink));
+      }
+      case "component":
+        return this.renderTagArgs(r.args, sink);
+      case "element":
+        if (r.shadow === null || !sink.bound.has(r.shadow))
+          this.renderTagArgs(r.args, sink);
     }
   }
   renderTagArgs(args, sink) {
@@ -14885,44 +15067,50 @@ class Analysis {
     s.pinnable = pinnable.length === 0 ? EMPTY_ARRAY : pinnable;
     s.captures = rec.names.map((n) => facts.get(n) ?? null);
   }
-  rejection() {
+  *rejections() {
     if (this.schemaErr !== null)
-      return this.schemaErr;
+      yield this.schemaErr;
     if (this.rabErr !== null)
-      return this.rabErr.err;
+      yield this.rabErr.err;
     const program = this.program;
     if (program.hoistErr !== null)
-      return program.hoistErr;
+      yield program.hoistErr;
     const points = this.pointErrs;
+    let p = 0;
     for (let i = 0;i < this.scopes.length; i++) {
-      if (points.length !== 0 && points[0].at <= i)
-        return points[0].err;
+      while (p < points.length && points[p].at <= i)
+        yield points[p++].err;
       const s = this.scopes[i];
       if (s !== program && s.hoists) {
         if (s.paramErr !== null)
-          return s.paramErr;
+          yield s.paramErr;
         if (s.hoistErr !== null)
-          return s.hoistErr;
+          yield s.hoistErr;
       }
       if (s.framed()) {
         if (s.errReactive !== null)
-          return s.errReactive;
+          yield s.errReactive;
         if (s.errHandle !== null)
-          return s.errHandle;
+          yield s.errHandle;
         if (s.errReadonly !== null)
-          return s.errReadonly;
+          yield s.errReadonly;
       }
       if (s.rejection !== null)
-        return s.rejection;
+        yield s.rejection;
       if (s.itErr !== null)
-        return s.itErr;
+        yield s.itErr;
     }
-    return points.length !== 0 ? points[0].err : null;
+    while (p < points.length)
+      yield points[p++].err;
   }
   result(ambient) {
-    const err = this.rejection();
-    if (err !== null)
-      throw err;
+    const end = Math.min(...this.verdictEnds);
+    let deferred = null;
+    for (const err of this.rejections()) {
+      if (!(err.start >= end))
+        throw err;
+      deferred ??= err;
+    }
     const program = this.program;
     const stmts = this.rawStmts;
     const ambientNames = new Set(ambient.map(({ name }) => name));
@@ -15042,6 +15230,8 @@ class Analysis {
       schemaBound: this.schemaBound,
       fieldPlans: this.fieldScopes.filter((f) => f.plans.length !== 0).map((f) => ({ value: f.value, plans: f.plans })),
       components: this.components,
+      classes: this.classes,
+      deferred,
       predicateBits: predicateReader(this.preds, this.predsFar)
     });
   }
@@ -15354,41 +15544,6 @@ function patternBindings(p, base = "", out = []) {
   }
   return out;
 }
-var isBoundFunc = (x) => isFuncNode(x) && x[0] !== "->";
-function classRejectsFirst(body) {
-  let ctors = 0;
-  let bound = false;
-  for (let i = 2;i < body.length; i++) {
-    const s = body[i];
-    if (!isNode(s))
-      continue;
-    if (s[0] === "call" && s.length === 4 && (wordOf(s[2]) === "get" || wordOf(s[2]) === "set") && isNode(s[3]) && s[3][0] === "object") {
-      for (let j = 2;j < s[3].length; j++)
-        if (isNode(s[3][j]) && s[3][j][0] === ":" && isBoundFunc(s[3][j][3]))
-          return true;
-      continue;
-    }
-    const pairs = s[0] === "object" ? s.slice(2) : s[0] === ":" ? [s] : [];
-    for (const pair of pairs) {
-      if (!isNode(pair) || pair[0] !== ":" || pair[1].shorthand === true)
-        continue;
-      const key = pair[2];
-      if (isNode(key) && key[0] === "." && wordOf(key[2]) === "this")
-        continue;
-      const name = wordOf(key);
-      if (name === "constructor") {
-        ctors++;
-        continue;
-      }
-      if (isBoundFunc(pair[3])) {
-        if (name === undefined)
-          return true;
-        bound = true;
-      }
-    }
-  }
-  return ctors > 1 || bound && ctors === 0;
-}
 function predicateBits(x) {
   if (typeof x === "string")
     return x === "it" ? P_IT : x === "break" || x === "continue" ? P_CTRL : 0;
@@ -15557,6 +15712,7 @@ function useAnalysis(cx, facts) {
   cx.facts.typeOnlyImports = facts.typeOnlyImports;
   cx.facts.appAccessors = facts.appAccessors;
   cx.facts.components = facts.components;
+  cx.facts.classes = facts.classes;
   for (const h of facts.hoists) {
     if (h.list === null)
       cx.facts.programHoist = h;
@@ -16287,8 +16443,6 @@ ${"  ".repeat(ind)}return ${stmt[2][2]};`);
 }
 
 // src/emit/classes.js
-var isStaticKey = (key) => isNode(key) && key[0] === "." && key.length === 4 && wordOf(key[2]) === "this";
-var memberName = (key) => isStaticKey(key) ? wordOf(key[3]) : wordOf(key) ?? key;
 var memberLeaf = (key) => isStaticKey(key) ? key[3] : key;
 function classStatement(cx, node, ind) {
   mark(cx, node, "$self", () => classCode(cx, node, ind));
@@ -16317,136 +16471,22 @@ function classCode(cx, node, ind) {
     withThisBoundary(cx, () => mark(cx, node, "body", () => classMembers(cx, body, ind)));
   cx.b.emit("  ".repeat(ind) + "}");
 }
-function classMethodForm(cx, stmt) {
-  if (!isStruct(stmt))
-    return null;
-  if (stmt[0] === "def" && stmt.length === 5) {
-    const fn = cx.stores.alias(mkNode("->", stmt[3], stmt[4]), stmt);
-    const pair = cx.stores.alias([":", stmt[1].void === true ? { void: true } : {}, stmt[2], fn], stmt);
-    return { form: "def", pair };
-  }
-  const accessor = isPlainCall(stmt) ? wordOf(stmt[2]) : undefined;
-  if ((accessor === "get" || accessor === "set") && stmt.length === 4 && isObjectShape(stmt[3]) && stmt[3].length === 3) {
-    const pair = stmt[3][2];
-    if (isNode(pair) && pair[0] === ":" && pair[1].void !== true && pair[1].shorthand !== true && isFunc(pair[3])) {
-      return { form: accessor, pair };
-    }
-  }
-  return null;
-}
 function isPrivateMember(cx, node) {
   return roleRow(cx, node, "visibility") !== null;
 }
 function classMembers(cx, body, ind) {
-  const stmts = isBlock(body) ? body.slice(2) : [body];
-  const forms = new Map(stmts.map((stmt) => [stmt, classMethodForm(cx, stmt)]));
+  const { stmts, forms, bound, declared, ctorParams, ctorBody, methodBodies, reject } = cx.facts.classes.get(body);
+  if (reject !== null)
+    throw positionedError(cx, reject.node, reject.message, reject.anchor);
   const pad = "  ".repeat(ind + 1);
-  const { bound, declared, ctorParams, ctorBody, methodBodies } = classBodyFacts(cx, body, stmts, forms);
   if (ctorParams !== null)
     cx.face.tsDeclarePromotedFields(cx, body, ctorParams, declared, pad);
   cx.face.tsDeclareAssignedFields(cx, [ctorBody, ...methodBodies], declared, pad);
   for (const stmt of stmts) {
     cx.face.tsWithDirectives(cx, stmt, pad, () => classMember(cx, stmt, body, ind, pad, {
       bound,
-      form: forms.get(stmt) ?? null
+      form: forms.get(stmt)
     }), true);
-  }
-}
-function classBodyFacts(cx, body, stmts, forms) {
-  const bound = [];
-  let firstBound = null;
-  let hasConstructor = false;
-  const declared = new Set;
-  let ctorParams = null;
-  let ctorBody = null;
-  const methodBodies = [];
-  const memberKey = (key) => isStaticKey(key) ? `static ${wordOf(key[3])}` : memberName(key);
-  const fieldKeys = new Set;
-  const accessors = [];
-  for (const stmt of stmts) {
-    const form = forms.get(stmt) ?? null;
-    const pairs = form !== null ? [form.pair] : isObjectShape(stmt) ? stmt.slice(2) : null;
-    if (pairs === null) {
-      const isField = (key) => wordOf(key) !== undefined || isStaticKey(key);
-      const fieldKey = isField(stmt) ? stmt : isTypedWrapper(stmt) && isField(stmt[2]) ? stmt[2] : isNode(stmt) && stmt[0] === "=" && stmt[1].void !== true && stmt.length === 4 && isField(stmt[2]) ? stmt[2] : null;
-      if (fieldKey !== null) {
-        fieldKeys.add(memberKey(fieldKey));
-        if (!isStaticKey(fieldKey))
-          declared.add(memberName(fieldKey));
-      }
-      continue;
-    }
-    const accessor = form !== null && form.form !== "def" ? form.form : null;
-    for (const pair of pairs) {
-      if (pair[0] !== ":" || pair[1].shorthand === true) {
-        throw positionedError(cx, pair, "emitter: class bodies support methods and fields only", stmt);
-      }
-      const [, , key, value] = pair;
-      if (accessor !== null)
-        checkAccessor(cx, pair, stmt, accessor);
-      if (isNode(key) && (key[0] === "dynamicKey" || key[0] === "[]")) {
-        throw positionedError(cx, pair, "emitter: computed class members are not supported yet", stmt);
-      }
-      const mName = memberName(key);
-      const instance = !isStaticKey(key);
-      if (accessor !== null) {
-        if (mName === "constructor") {
-          throw positionedError(cx, pair, `emitter: a class constructor cannot be a ${accessor} accessor`, stmt);
-        }
-        accessors.push({ pair, stmt, key: memberKey(key), form: accessor });
-      }
-      if (mName === "constructor" && instance) {
-        if (hasConstructor) {
-          throw positionedError(cx, pair, "emitter: a class has one constructor — JavaScript refuses a second at load", stmt);
-        }
-        if (isFunc(value) && (containsAwait(cx, value[3]) || containsYield(cx, value[3]))) {
-          throw positionedError(cx, pair, "emitter: a constructor cannot await or yield — JavaScript has no async or generator constructors (await in a static factory method instead)", stmt);
-        }
-        hasConstructor = true;
-        if (isFunc(value)) {
-          ctorParams = value[2];
-          ctorBody = value[3];
-        }
-        continue;
-      }
-      if (instance && typeof mName === "string")
-        declared.add(mName);
-      if (!isFunc(value) || !instance)
-        continue;
-      methodBodies.push(value[3]);
-      if (value[0] === "=>") {
-        if (typeof mName !== "string") {
-          throw positionedError(cx, pair, "emitter: a symbol-keyed method cannot be bound ('=>') — the constructor binds members by name; use '->'", stmt);
-        }
-        bound.push(mName);
-        firstBound ??= pair;
-      }
-    }
-  }
-  if (bound.length > 0 && !hasConstructor) {
-    throw positionedError(cx, firstBound, "emitter: bound ('=>') class methods require an explicit constructor", body);
-  }
-  for (const a of accessors) {
-    if (fieldKeys.has(a.key)) {
-      throw positionedError(cx, a.pair, `emitter: field and ${a.form} accessor '${memberName(a.pair[2])}' share a name — the field would shadow the accessor on every instance; drop one`, a.stmt);
-    }
-  }
-  return { bound, declared, ctorParams, ctorBody, methodBodies };
-}
-function checkAccessor(cx, pair, stmt, accessor) {
-  const value = pair[3];
-  const arity = value[2].length;
-  if (value[0] === "=>") {
-    throw positionedError(cx, pair, `emitter: a ${accessor} accessor takes '->' — accessors are looked up on the instance, never bound`, stmt);
-  }
-  if (containsAwait(cx, value[3]) || containsYield(cx, value[3])) {
-    throw positionedError(cx, pair, `emitter: a ${accessor} accessor cannot await or yield — JavaScript has no async or generator accessors`, stmt);
-  }
-  if (accessor === "get" && arity !== 0) {
-    throw positionedError(cx, pair, "emitter: a getter takes no parameters (`get x: -> …`)", stmt);
-  }
-  if (accessor === "set" && arity !== 1) {
-    throw positionedError(cx, pair, "emitter: a setter takes exactly one parameter (`set x: (v) -> …`)", stmt);
   }
 }
 function classFieldValue(cx, value) {
@@ -19693,12 +19733,6 @@ function checkBlockHead(cx, value, node) {
   checkSetupLocalRefs(cx, value, node);
   checkCrossScopeLocals(cx, value, node);
 }
-function isRenderBinding(stmt) {
-  if (!isNode(stmt) || !RENDER_BINDING_HEADS.has(stmt[0]) || stmt.length !== 4 || stmt[1].void === true)
-    return false;
-  const name = wordOf(stmt[2]);
-  return name !== undefined && isIdentifierName(name);
-}
 function renderBinding(cx, stmt) {
   const [op, , target, value] = stmt;
   const name = wordOf(target);
@@ -19886,13 +19920,8 @@ function wordError(cx, leaf, message) {
   return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
 }
 function renderNode(cx, sexpr, probe = false) {
-  if (isRenderBinding(sexpr))
-    return probe || renderBinding(cx, sexpr);
   if (isSpread(sexpr))
     throw renderSpreadError(cx, sexpr);
-  if (isNode(sexpr) && isAssignHead(sexpr[0]) && sexpr.length === 4) {
-    throw positionedError(cx, sexpr, "emitter: an assignment at a render child position must declare a render local (`name = expr` / compound forms " + "on a plain name) — member and chain writes have no render reading here; put the write in a handler or method");
-  }
   const word = wordOf(sexpr);
   if (word !== undefined) {
     const reading = wordReading(cx, sexpr);
@@ -19906,21 +19935,47 @@ function renderNode(cx, sexpr, probe = false) {
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, "emitter: unsupported render child");
   }
+  const field = thisField(sexpr);
+  if (field !== null) {
+    throw positionedError(cx, sexpr, `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
+  }
+  const memberTag = sexpr.parenthesized ? componentPathText(sexpr) : null;
+  if (memberTag !== null) {
+    const root = componentPathRoot(memberTag);
+    if (root !== "globalThis" && !pathRootBound(cx, root)) {
+      throw positionedError(cx, sexpr, `emitter: '${root}' names nothing in scope, so \`(${memberTag})\` reads no value — ` + `write \`(globalThis.${memberTag})\` to read a global`, cx.rstate.node);
+    }
+  }
+  const r = renderReading(sexpr);
+  switch (r.kind) {
+    case "binding":
+      return probe || renderBinding(cx, sexpr);
+    case "if":
+      return probe || renderCond(cx, sexpr);
+    case "switch":
+      return probe || renderSwitch(cx, sexpr);
+    case "loop":
+      return probe || renderLoop(cx, sexpr);
+    case "slot":
+      return probe || renderSlot(cx, sexpr, r.args);
+    case "component":
+      return probe || renderChildComponent(cx, sexpr, r.name, r.args);
+    case "element":
+      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null)
+        break;
+      if (r.rooted)
+        rejectBoundTagRoot(cx, sexpr, r.tag);
+      return probe || renderElement(cx, sexpr, r);
+  }
   const headStr = sexpr[0];
-  const callee = isPlainCall(sexpr) ? sexpr[2] : null;
-  const calleeStr = callee !== null ? wordOf(callee) ?? null : null;
-  const args = callee !== null ? sexpr.slice(3) : null;
+  if (isAssignHead(headStr) && sexpr.length === 4) {
+    throw positionedError(cx, sexpr, "emitter: an assignment at a render child position must declare a render local (`name = expr` / compound forms " + "on a plain name) — member and chain writes have no render reading here; put the write in a handler or method");
+  }
   const branch = (headStr === "if" || headStr === "switch") && sexpr.parenthesized ? markupBranch(cx, sexpr) : null;
   if (branch !== null) {
     throw positionedError(cx, branch, "emitter: a parenthesized branch is a value, and this branch reads as render " + "markup — drop the parentheses and write the branch as a block to render it", sexpr);
   }
-  if (isIf(sexpr) && !sexpr.parenthesized)
-    return probe || renderCond(cx, sexpr);
-  if (headStr === "switch" && sexpr.length === 5 && !sexpr.parenthesized)
-    return probe || renderSwitch(cx, sexpr);
   const over = headStr === "loop" && sexpr.length === 7 ? sexpr[1].over : null;
-  if (over === "in")
-    return probe || renderLoop(cx, sexpr);
   if (over === "of") {
     throw positionedError(cx, sexpr, "emitter: `for … of` (object iteration) has no reconcile reading inside render — " + "__reconcile expects an array and crashes at mount; iterate entries instead: " + "`for pair in Object.entries(obj)`");
   }
@@ -19933,63 +19988,8 @@ function renderNode(cx, sexpr, probe = false) {
   if (isEffectDecl(cx, sexpr) || isReactiveDecl(cx, sexpr) || isReadonlyDecl(cx, sexpr)) {
     throw positionedError(cx, sexpr, "emitter: declarations and effects have no render-body reading — declare members in the component body, above render");
   }
-  if (calleeStr === "slot")
-    return probe || renderSlot(cx, sexpr, args);
-  if (calleeStr !== null && isComponentName(calleeStr))
-    return probe || renderChildComponent(cx, sexpr, calleeStr, args);
-  const field = thisField(sexpr);
-  if (field !== null) {
-    throw positionedError(cx, sexpr, `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
-  }
-  const memberTag = componentPathText(sexpr);
-  if (memberTag !== null && sexpr.parenthesized) {
-    const root = componentPathRoot(memberTag);
-    if (root !== "globalThis" && !pathRootBound(cx, root)) {
-      throw positionedError(cx, sexpr, `emitter: '${root}' names nothing in scope, so \`(${memberTag})\` reads no value — ` + `write \`(globalThis.${memberTag})\` to read a global`, cx.rstate.node);
-    }
-  } else if (memberTag !== null)
-    return probe || renderChildComponent(cx, sexpr, { text: memberTag, node: sexpr }, []);
-  const memberHead = callee !== null ? componentPathText(callee) : null;
-  if (memberHead !== null)
-    return probe || renderChildComponent(cx, sexpr, { text: memberHead, node: callee }, args);
-  if (headStr === ".") {
-    const { tag, classes, id } = templateClasses(sexpr);
-    if (tag !== null && isHtmlTag(tag) && renderVarKind(cx, tag) === null) {
-      rejectBoundTagRoot(cx, sexpr, tag);
-      return probe || renderElement(cx, sexpr, { tag, id, classes });
-    }
-    return !probe && renderTextExpr(cx, sexpr);
-  }
   if (headStr === "text")
     return !probe && renderTextExpr(cx, sexpr[2], sexpr, true);
-  if (calleeStr !== null && isHtmlTag(calleeStr.split("#")[0]) && renderVarKind(cx, calleeStr) === null) {
-    const [tagName, id] = calleeStr.split("#");
-    return probe || renderElement(cx, sexpr, { tag: tagName || "div", id, args });
-  }
-  if (isStruct(callee)) {
-    const tagExpr = clsxTagExpr(callee);
-    if (tagExpr !== null) {
-      const tagWord = wordOf(tagExpr);
-      const classExprs = callee.slice(3);
-      if (tagWord === undefined) {
-        const { tag, classes, id } = templateClasses(tagExpr);
-        if (tag !== null && isHtmlTag(tag))
-          return probe || renderElement(cx, sexpr, { tag, id, args, classes, classExprs });
-      } else if (isHtmlTag(tagWord.split("#")[0])) {
-        const [tagName, id] = tagWord.split("#");
-        return probe || renderElement(cx, sexpr, { tag: tagName || "div", id, args, classExprs });
-      }
-    }
-    const { tag, classes, id } = templateClasses(callee);
-    if (tag !== null && isHtmlTag(tag) && renderVarKind(cx, tag) === null) {
-      if (classes.length > 0)
-        rejectBoundTagRoot(cx, sexpr, tag);
-      if (classes.length > 0 && classes[classes.length - 1] === "__clsx") {
-        return probe || renderElement(cx, sexpr, { tag, id, classes: classes.slice(0, -1), classExprs: args });
-      }
-      return probe || renderElement(cx, sexpr, { tag, id, args, classes });
-    }
-  }
   if (isFunc(sexpr))
     throw positionedError(cx, sexpr, RENDER_FUNC_CHILD, cx.rstate.node);
   return !probe && renderTextExpr(cx, sexpr);
@@ -24326,7 +24326,7 @@ class Context {
     this.schemaBodyDeep = null;
     this.tsDirectiveMap = new Map;
     this.tsNocheck = null;
-    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null };
+    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null, classes: null };
     this.declaringName = false;
     this.vocabulary = [];
     this.silences = [];
@@ -25573,6 +25573,8 @@ function emit(parseResult, options) {
     cx.scopes.push(new Set(ambient.map(({ name }) => name)));
   }
   program(cx, tree);
+  if (facts.deferred !== null)
+    throw facts.deferred;
   if (ambient.length > 0) {
     cx.rframes.pop();
     cx.scopes.pop();
@@ -34377,7 +34379,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "690c26b286655c2a";
+var compilerBuild = () => "f630cb23faf0f12c";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

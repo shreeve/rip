@@ -128,8 +128,8 @@ export function inScope(cx, name) {
 }
 
 // Index analysis's facts — hoists, field plans, reactive frames,
-// predicate bits, module bindings, type-only imports and app accessors —
-// for each scope to find as it emits.
+// predicate bits, module bindings, type-only imports, app accessors, and
+// the component and class models — for each scope to find as it emits.
 export function useAnalysis(cx, facts) {
   cx.facts.predicates = facts.predicateBits;
   cx.facts.schemaBound = facts.schemaBound;
@@ -137,6 +137,7 @@ export function useAnalysis(cx, facts) {
   cx.facts.typeOnlyImports = facts.typeOnlyImports;
   cx.facts.appAccessors = facts.appAccessors;
   cx.facts.components = facts.components;
+  cx.facts.classes = facts.classes;
   for (const h of facts.hoists) {
     if (h.list === null) cx.facts.programHoist = h;
     else if (h.key !== null) {
