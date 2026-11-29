@@ -443,7 +443,8 @@ class Analysis {
     this.itFence = null;
     this.itFences = [];
     this.itQuiet = false;      // walking a catch name, which binds `it`
-    this.preempted = 0;        // inside a class or component body whose model rejects
+    this.preempted = 0;        // inside a class body or component line whose model rejects
+    this.verdictEnds = [];     // where each construct whose model rejects ends
     this.pointErrs = [];       // rejections between two scopes' checks
     this.siteTrees = new Map();
     this.schemaBound = new Map();  // a schema code site's first statement → { own: every name its body binds, deep: own plus every nested schema site's }
@@ -488,6 +489,19 @@ class Analysis {
       }
     }
     return err;
+  }
+
+  // A node's [start, end) source span, or null without a row.
+  spanOf(node) {
+    const id = this.idOf(node);
+    return id === null ? null : this.stores.selfSpan(id);
+  }
+
+  // Note where a construct whose model rejects ends (`fallback` without a
+  // row): a rejection that starts there or later waits for the emitter.
+  verdictAfter(node, fallback) {
+    const end = this.spanOf(node)?.[1] ?? fallback;
+    if (end != null) this.verdictEnds.push(end);
   }
 
   // The 1-based source line of a node's start, or null without a span or
@@ -1344,12 +1358,16 @@ class Analysis {
     // The planner reads a class's parent alone: each field value plans
     // in its own evaluation (visitClassField).
     const bm = inner & ~PLAN;
-    // A body the class model rejects throws before any member emits: no
-    // parameter or bare-`it` check inside it runs.
+    // The emitter throws the verdict of a body the class model rejects
+    // before it emits a member: the member-target parameter checks and the
+    // bare-`it` checks inside it stay silent.
     const model = classBody(this.stores, body);
     this.classes.set(body, model);
     const preempted = model.reject !== null;
-    if (preempted) this.preempted++;
+    if (preempted) {
+      this.preempted++;
+      this.verdictAfter(x, null);
+    }
     if (rs !== null) rs.fieldDepth = (rs.fieldDepth ?? 0) + 1;
     this.visitClassBody(body, bm, rs);
     if (rs !== null) rs.fieldDepth--;
@@ -1481,29 +1499,37 @@ class Analysis {
       this.hoistAt.set(v, slot);
     }
     const initEnv = { scope: init, next: members };
+    // Where the line being walked starts: a primitive line has no row, so
+    // the previous line's end stands in.
+    let lineStart = this.spanOf(body)?.[0] ?? null;
     this.env = members;
     for (let i = 2; i < body.length; i++) {
       const s = body[i];
+      // A line the member model rejects throws before any member's
+      // function emits: the member-target parameter checks and the
+      // bare-`it` checks inside it stay silent.
+      const preempted = rejected.has(s);
+      if (preempted) {
+        this.preempted++;
+        this.verdictAfter(s, lineStart);
+      }
       if (isNode(s) && s[0] === 'effect' && this.isEffectDecl(s)) {
         this.env = initEnv;
         this.visitEffect(s, c, null, null, true);
         this.env = members;
-        continue;
+      } else {
+        // The emitter emits a component's methods and lifecycle hooks
+        // through methodBlock: a `name = ->` member, and every pair of a
+        // colon-method group.
+        if (isNode(s)) {
+          if (s[0] === 'object') for (let j = 2; j < s.length; j++) this.noteMethodPair(s[j]);
+          else if (s[0] === ':') this.noteMethodPair(s);
+          else if (s[0] === '=' && s.length === 4 && isFuncNode(s[3])) this.methodFuncs.add(s[3]);
+        }
+        this.visit(s, c, null, null);
       }
-      // The emitter emits a component's methods and lifecycle hooks
-      // through methodBlock: a `name = ->` member, and every pair of a
-      // colon-method group.
-      if (isNode(s)) {
-        if (s[0] === 'object') for (let j = 2; j < s.length; j++) this.noteMethodPair(s[j]);
-        else if (s[0] === ':') this.noteMethodPair(s);
-        else if (s[0] === '=' && s.length === 4 && isFuncNode(s[3])) this.methodFuncs.add(s[3]);
-      }
-      // A line the member model rejects throws before any member's
-      // function emits: no parameter or bare-`it` check inside it runs.
-      const preempted = rejected.has(s);
-      if (preempted) this.preempted++;
-      this.visit(s, c, null, null);
       if (preempted) this.preempted--;
+      lineStart = this.spanOf(s)?.[1] ?? lineStart;
     }
     this.env = env;
   }
@@ -1520,7 +1546,7 @@ class Analysis {
     const ro = [], plain = [], state = [], derived = [];
     const rejected = new Set();
     for (const m of members) {
-      if (m.reject !== null) rejected.add(m.line);
+      if (m.reject !== null) rejected.add(m.offer ?? m.line);
       if (m.name === undefined || m.kind === 'hook') continue;
       names.add(m.name);
       if (m.kind === 'readonly') ro.push(m.value);
@@ -3687,41 +3713,50 @@ class Analysis {
 
   // ── the result ─────────────────────────────────────────────────────
 
-  // The first rejection the emitter would meet: the delivery walk's
-  // schema parameters, the alias-binding walk's patterns, the program
-  // hoist, then each scope in emission order (its collectors, then its
-  // redeclaration check).
-  rejection() {
-    if (this.schemaErr !== null) return this.schemaErr;
-    if (this.rabErr !== null) return this.rabErr.err;
+  // The rejections in the order the emitter would meet them: the delivery
+  // walk's schema parameters, the alias-binding walk's patterns, the
+  // program hoist, then each scope in emission order (its collectors, then
+  // its redeclaration check), with the checks that land between scopes.
+  *rejections() {
+    if (this.schemaErr !== null) yield this.schemaErr;
+    if (this.rabErr !== null) yield this.rabErr.err;
     const program = this.program;
-    if (program.hoistErr !== null) return program.hoistErr;
+    if (program.hoistErr !== null) yield program.hoistErr;
     const points = this.pointErrs;
+    let p = 0;
     for (let i = 0; i < this.scopes.length; i++) {
-      if (points.length !== 0 && points[0].at <= i) return points[0].err;
+      while (p < points.length && points[p].at <= i) yield points[p++].err;
       const s = this.scopes[i];
       // A scope hoists before it pushes its frame: a parameter's match
       // write, a target that cannot bind.
       if (s !== program && s.hoists) {
-        if (s.paramErr !== null) return s.paramErr;
-        if (s.hoistErr !== null) return s.hoistErr;
+        if (s.paramErr !== null) yield s.paramErr;
+        if (s.hoistErr !== null) yield s.hoistErr;
       }
       if (s.framed()) {
-        if (s.errReactive !== null) return s.errReactive;
-        if (s.errHandle !== null) return s.errHandle;
-        if (s.errReadonly !== null) return s.errReadonly;
+        if (s.errReactive !== null) yield s.errReactive;
+        if (s.errHandle !== null) yield s.errHandle;
+        if (s.errReadonly !== null) yield s.errReadonly;
       }
-      if (s.rejection !== null) return s.rejection;
-      if (s.itErr !== null) return s.itErr;
+      if (s.rejection !== null) yield s.rejection;
+      if (s.itErr !== null) yield s.itErr;
     }
-    return points.length !== 0 ? points[0].err : null;
+    while (p < points.length) yield points[p++].err;
   }
 
-  // The emit record: throws rejection() first; otherwise the hoist, bindings,
-  // runtimes and the facts the header lists.
+  // The emit record: throws the first rejection; otherwise the hoist,
+  // bindings, runtimes and the facts the header lists. A rejection that
+  // starts after a construct whose model rejects waits: the emitter throws
+  // that construct's verdict (or an earlier error of its own) when it gets
+  // there, so the first error in source order answers. Emission throws the
+  // first waiting rejection if it finishes.
   result(ambient) {
-    const err = this.rejection();
-    if (err !== null) throw err;
+    const end = Math.min(...this.verdictEnds);
+    let deferred = null;
+    for (const err of this.rejections()) {
+      if (!(err.start >= end)) throw err;
+      deferred ??= err;
+    }
     const program = this.program;
     const stmts = this.rawStmts;
     const ambientNames = new Set(ambient.map(({ name }) => name));
@@ -3829,6 +3864,7 @@ class Analysis {
       fieldPlans: this.fieldScopes.filter((f) => f.plans.length !== 0).map((f) => ({ value: f.value, plans: f.plans })),
       components: this.components,
       classes: this.classes,
+      deferred,
       predicateBits: predicateReader(this.preds, this.predsFar),
     });
   }

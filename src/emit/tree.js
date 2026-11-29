@@ -201,8 +201,9 @@ function classMethodForm(stores, stmt) {
 //                    anchor }, or null
 // The rules span members: one constructor, bound methods need it, an
 // accessor's shape, a field shadowing an accessor. The emitter throws the
-// verdict before it emits a member, so analysis runs no parameter or
-// bare-`it` check inside a body it rejects.
+// verdict before it emits a member, so analysis keeps the bare-`it` and
+// member-target parameter checks inside a rejected body silent, and holds
+// any rejection after the class for the emitter.
 export function classBody(stores, body) {
   const stmts = isBlock(body) ? body.slice(2) : [body];
   const forms = new Map(stmts.map((stmt) => [stmt, classMethodForm(stores, stmt)]));
