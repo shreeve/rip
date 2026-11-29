@@ -7499,10 +7499,64 @@
   "tolerant": "3m85a8fb7o8g0",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a component called in an attribute value names the construction spelling": {
+  "tokens": "2qnzhs247flfw",
+  "tree": "1qp8zp6adb64f",
+  "tolerant": "1ms0lk3emtza4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a child component prop names the construction spelling": {
+  "tokens": "7drm08qybtlm",
+  "tree": "10tpgxbdcscsk",
+  "tolerant": "32dxvblenui3s",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a condition names the construction spelling": {
+  "tokens": "2p8xorz2kert0",
+  "tree": "1qjrkhoqz6ifr",
+  "tolerant": "1nscpb9amwdzc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a loop source names the construction spelling": {
+  "tokens": "1qth2r8ox91wy",
+  "tree": "2lp15p7mp96su",
+  "tolerant": "ks5s4fcxsqqy",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a render local names the construction spelling": {
+  "tokens": "2tz50ka85pz17",
+  "tree": "g8q91pvdcrk9",
+  "tolerant": "3i4jmgojmkhka",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a class value names the construction spelling": {
+  "tokens": "3058w5zdcbsp8",
+  "tree": "3cf0jp6a87u8s",
+  "tolerant": "2ii3ods3wdvj0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a comprehension names the construction spelling": {
+  "tokens": "2mkbuz01qmcr3",
+  "tree": "9txojqgy66uq",
+  "tolerant": "147pa1ip7lhli",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a try value names the construction spelling": {
+  "tokens": "106pqk24ca4mw",
+  "tree": "2u950uu6ekuns",
+  "tolerant": "gnblepha45nq",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a component constructed in a value, or called through a shadowing parameter, renders the value": {
   "tokens": "18t701yo47lj7",
   "tree": "l4acm7bs82nz",
   "tolerant": "j4z8jur18j4o",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a render local shadowing a component is called as a value": {
+  "tokens": "17rulrfbi56q9",
+  "tree": "3bvyui5tdmrt8",
+  "tolerant": "18z1cto34nion",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a mountable reactive component member mounts, and an unbound tag word with an id is its tag": {
