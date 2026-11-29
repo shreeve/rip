@@ -29940,10 +29940,16 @@
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type interface dts": {
-  "tokens": "3hfnu7xdypvd1",
-  "tree": "nyppkx2qfneu",
-  "tolerant": "vpp26769qdeb",
+  "tokens": "1x11umrpizshe",
+  "tree": "21z3mfl3ucrmp",
+  "tolerant": "2nc5gqm8eu6f5",
   "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail a bare arrow is no member type": {
+  "tokens": "3hfnu7xdypvd1",
+  "tree": "1gcl2sfsl9jxe",
+  "tolerant": "c0zbvzbg666u",
+  "complete": "1gyun9ky3bauk"
  },
  "row types.rip › type this-typed interface dts": {
   "tokens": "mwkjjh7wblnh",
@@ -30743,11 +30749,11 @@
   "tolerant": "51wkylth27tu",
   "complete": "6j7t1thlgyju"
  },
- "row types.rip › type a negative literal after typeof is in prefix position": {
+ "row types.rip › fail typeof takes a name, never a literal": {
   "tokens": "3d8436d5ur7vg",
-  "tree": "1f3ftygnerzgd",
-  "tolerant": "1ftruyedi9ax1",
-  "complete": "6j7t1thlgyju"
+  "tree": "3ocf10940z0em",
+  "tolerant": "1uy629gq5035n",
+  "complete": "1ex4ldvje44d0"
  },
  "row types.rip › type a type predicate on a negative literal type": {
   "tokens": "mbojgaunzgi7",
@@ -30786,16 +30792,28 @@
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type a negative literal after a generic default": {
-  "tokens": "3mgkza319h38s",
-  "tree": "1weyqcp8sav31",
-  "tolerant": "2iu44yzlciddw",
+  "tokens": "2ogtwoab2x8jz",
+  "tree": "3i3dtrzwnkcta",
+  "tolerant": "1fqejmpjet78g",
   "complete": "6j7t1thlgyju"
  },
- "row types.rip › type a negative literal opening a method parameter list": {
-  "tokens": "2ez1ss9refhii",
-  "tree": "11h71g0z3lk04",
-  "tolerant": "173pwxwzmc3i2",
+ "row types.rip › fail a type argument takes no default": {
+  "tokens": "3mgkza319h38s",
+  "tree": "2hvtkg3qfgtyc",
+  "tolerant": "1bzex7ut5btp3",
+  "complete": "1tcpzi9azlano"
+ },
+ "row types.rip › type a negative literal opening a parameter type": {
+  "tokens": "3gq0kvr3thwmz",
+  "tree": "12std1q8n59rs",
+  "tolerant": "2o4mxszl1lxnp",
   "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail a method parameter is a name, never a literal": {
+  "tokens": "2ez1ss9refhii",
+  "tree": "37xpvpxzvozcy",
+  "tolerant": "3vcy1sud3kph8",
+  "complete": "16ulqgijf01rp"
  },
  "row types.rip › fail an unclosed nested generic in an interface body rejects at the outer opener": {
   "tokens": "nar6duhmgol5",
@@ -31032,10 +31050,16 @@
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › test a generic default in a fn-type-valued declaration": {
-  "tokens": "9g7qbd5tdrk4",
-  "tree": "c9yj9cmp8bjm",
-  "tolerant": "1xw6z8q4ap3ix",
+  "tokens": "1vlolw6c16u6j",
+  "tree": "xp2l2x0y6ytv",
+  "tolerant": "750t54r6zpsj",
   "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail a type argument in a fn-type-valued declaration takes no default": {
+  "tokens": "sp1bksr3d2a9",
+  "tree": "1ws66bn0agfxt",
+  "tolerant": "3a4wgzujkgbjv",
+  "complete": "23z3czjg7vcul"
  },
  "row types.rip › test a fat arrow after a union member is no type, so the line stays an object": {
   "tokens": "1z78ba07rw6q6",

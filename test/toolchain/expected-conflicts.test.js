@@ -89,21 +89,22 @@ describe('lookahead correction', () => {
   }
 
   // Whether the real driver consumes `candidate` after tokens[0..n). A
-  // type annotation token's payload is the tape's own; the stand-in has an
-  // empty one, which the types entry reads as no type, and still shifts. A
-  // schema body's stand-in is the smallest body the schema entry reads,
-  // one inline field.
+  // tape token's payload is the tape's own. A schema body's stand-in is the
+  // smallest body the schema entry reads, one inline field; any other entry
+  // token's is one name, which the types entry and the program's start
+  // symbol (a schema body's code) both read.
   //
   // Two answers say the table's verdict cannot be observed, because the
   // driver rejects for a reason the table does not hold:
   // - UNREACHED: the driver rejects inside the prefix and never asks for
   //   token n. The states-only walk shifts an entry token as one terminal,
-  //   but a schema body's payload is parsed, and its rejection is loud (a
-  //   `fail` row's malformed body).
+  //   but the driver parses its payload, and a rejection there is loud (a
+  //   `fail` row's malformed schema body or type).
   // - ACTION: a grammar rule action rejects the reduction (it throws a
   //   positioned error: `postfix 'unless' has no else form`), in the
   //   prefix or on the reduction the candidate triggers before its shift.
   const UNREACHED = 'unreached', ACTION = 'action';
+  const STAND_IN_TYPE = [{ kind: 'IDENTIFIER', value: 'T', start: 1e9, end: 1e9 }];
   const STAND_IN_BODY = [
     { kind: 'TERMINATOR', value: ';', start: 1e9, end: 1e9 },
     { kind: 'S_WORD', value: 'x', start: 1e9, end: 1e9 },
@@ -131,7 +132,7 @@ describe('lookahead correction', () => {
         if (handedOut) askedAgain = true;
         return null;
       },
-      payload() { return payloads.get(this.token) ?? (this.token?.kind === parser.symbolIds.SCHEMA_BODY ? STAND_IN_BODY : []); },
+      payload() { return payloads.get(this.token) ?? (this.token?.kind === parser.symbolIds.SCHEMA_BODY ? STAND_IN_BODY : STAND_IN_TYPE); },
     };
     let r = null;
     let thrown = null;
@@ -144,12 +145,13 @@ describe('lookahead correction', () => {
     return candidate === EOF ? r?.sexpr != null : askedAgain;
   }
 
-  // A prefix the driver rejects without a rule action must hold a schema
-  // body, the one entry whose payload rejection is loud; any other
-  // unreachable prefix is a disagreement between the walk and the driver.
+  // A prefix the driver rejects without a rule action must hold an entry
+  // token, whose payload the driver parses; any other unreachable prefix is
+  // a disagreement between the walk and the driver.
+  const ENTRY_KINDS = new Set(['SCHEMA_BODY', 'TYPE', 'CAST', 'SATISFIES', 'TYPE_DECL', 'TYPE_PARAMS']);
   const unreached = (path, tokens, n) => {
-    if (!tokens.slice(0, n).some((t) => t.kind === 'SCHEMA_BODY')) {
-      throw new Error(`${path} cut ${n}: the walk shifts the prefix, the driver rejects it, and it holds no schema body`);
+    if (!tokens.slice(0, n).some((t) => ENTRY_KINDS.has(t.kind))) {
+      throw new Error(`${path} cut ${n}: the walk shifts the prefix, the driver rejects it, and it holds no entry token`);
     }
   };
 

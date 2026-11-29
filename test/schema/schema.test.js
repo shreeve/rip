@@ -1571,7 +1571,7 @@ describe('the schema entry', () => {
       expect(plain.rules.length).toBe(gen.rules.length);
     });
 
-    test('entry rejection policy: types are opaque, schema entries are not', () => {
+    test('entry rejection policy: types are opaque in a tolerant parse, schema entries never', () => {
       expect(shipped.entries[shipped.symbolIds.TYPE]).toEqual([shipped.entries[shipped.symbolIds.TYPE][0], 'type', true]);
       expect(shipped.entries[shipped.symbolIds.SCHEMA_BODY].slice(1)).toEqual(['schema-body', false]);
       expect(shipped.entries[shipped.symbolIds.SCHEMA_CODE]).toEqual([0, 'code', false]);
@@ -1579,7 +1579,7 @@ describe('the schema entry', () => {
 
     test('an entry is checked against the grammar', () => {
       const variant = (edit) => { const g = structuredClone(grammar); edit(g); return () => new Generator(g); };
-      expect(variant((g) => { g.entries.SchemaBody.opaque = 'yes'; })).toThrow(/entries: 'SchemaBody' opaque must be true when present/);
+      expect(variant((g) => { g.entries.SchemaBody.opaque = 'yes'; })).toThrow(/entries: 'SchemaBody' opaque must be 'tolerant' when present/);
       expect(variant((g) => { g.grammar.SchemaLine.push(['Expression']); })).toThrow(/entries: 'Expression' is reached from both 'Root' and 'SchemaBody'/);
     });
 

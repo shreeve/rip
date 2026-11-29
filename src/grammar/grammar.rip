@@ -1398,11 +1398,11 @@ grammar =
   # the contextual type words are terminals of their own where they act
   # as operators.
   #
-  # A run this grammar rejects keeps its raw text and the body
-  # ["none", {}]: text the grammar cannot read is the checker's to
-  # diagnose. The opaque runs the corpus holds are pinned by
-  # test/lang/types.test.js. Solar requires an entry's states to be
-  # conflict-free.
+  # A rejection is the parse's own error, at the offending token. In a
+  # tolerant (editor) parse the payload instead keeps its raw text with the
+  # body ["none", {}] and the rejection is recorded, so an unfinished type
+  # never costs the buffer its face. Solar requires an entry's states to
+  # be conflict-free.
 
   # One TYPE terminal serves every annotation position, so the entry
   # reads a predicate wherever an annotation sits; only a return type may
@@ -2367,8 +2367,8 @@ kinds =
   'this':          forms: ['"this" attrs:{} raw:"this"|"@"']
   'statement':     forms: ['"statement" attrs:{} raw:"break"|"continue"|"debugger"']
   # The types entry (`entries` below): the driver builds each type
-  # token's value from its raw text and the payload's tree, `none` when
-  # the payload is no type the grammar reads. The rest are the payload's
+  # token's value from its raw text and the payload's tree, `none` when a
+  # tolerant parse could not read the payload. The rest are the payload's
   # nodes; a name, string, number, literal or `this` type is its leaf.
   'type':                 forms: ['"type" attrs:{} raw:leaf body:expr|type-predicate|type-alias|type-interface|type-generics|none']
   # The schema entry (`entries` below): a schema body token's value is its
@@ -2547,7 +2547,7 @@ entries =
   TypeAnnotation:
     kind: 'type'
     terminals: ['TYPE', 'CAST', 'SATISFIES', 'TYPE_DECL', 'TYPE_PARAMS']
-    opaque: true
+    opaque: 'tolerant'
   SchemaBody:
     kind: 'schema-body'
     terminals: ['SCHEMA_BODY']

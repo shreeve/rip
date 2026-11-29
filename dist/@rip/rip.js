@@ -1891,7 +1891,10 @@ var parserInstance = {
           tokenLoc = symbol === EOF ? { start: input.length, end: input.length } : lexer.loc ?? null;
         }
       action = parseTable[state]?.[symbol];
-      if (action == null && frame != null && entries[frame.symbol][2]) {
+      if (action == null && frame != null && repairs != null && entries[frame.symbol][2]) {
+        start = tokenLoc?.start ?? frame.loc.end;
+        if (repairs.first())
+          diagnostics.push(diagnose(null, start, tokenLoc?.end ?? start));
         nodes.length = frame.nodes;
         roles.length = frame.roles;
         nextNodeId = frame.nextNodeId;
@@ -34613,7 +34616,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "f416af01a894cb86";
+var compilerBuild = () => "f4428f0e47d2012a";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

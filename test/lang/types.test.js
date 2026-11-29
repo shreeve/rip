@@ -12,6 +12,7 @@ import { describe, test, expect } from 'bun:test';
 import parser from '../../src/parser.js';
 import { makeParserLexer, tokenize } from '../../src/lexer.js';
 import { emit } from '../../src/emit/emitter.js';
+import { compile as compileSource } from '../../src/compiler.js';
 import { Stores, Mappings } from '../../src/stores.js';
 import { Parser, parser as shipped, ruleNames } from '../../src/parser.js';
 import { Generator } from '../../src/grammar/solar.rip';
@@ -537,13 +538,9 @@ describe('malformed type syntax rejects loudly', () => {
 
   test('a depth-0 colon inside a type run is collected, not a second annotation (conditional types need it)', () => {
     // `T extends U ? A : B` carries a legitimate depth-0 ':' — the
-    // collector cannot reject colons wholesale. Junk strings like
-    // 'T: U' stay opaque in ANNOTATION position; they surface as
-    // diagnosable text on the declaration artifact, where the tsc
-    // harness owns the verdict.
-    const r = parser.parse('f = (a: T: U) -> a');
-    expect(r.diagnostics).toEqual([]);
-    expect(JSON.stringify(r.sexpr)).toContain('"T: U"');
+    // collector cannot reject colons wholesale. The types entry rejects
+    // a junk run like 'T: U' at its stray colon.
+    expect(parser.parse('f = (a: T: U) -> a').diagnostics[0]).toMatchObject({ message: "Unexpected ':'", start: 9 });
   });
 
   test('an unterminated typed param list is loud', () => {
@@ -916,11 +913,13 @@ describe('negative: malformed declarations reject loudly', () => {
     expect(parser.parse('interface P\n  m(x: number): void\nz = 1').diagnostics).toEqual([]);
     expect(parser.parse('type X =\n  m(x: number): void\nz = 1').diagnostics).toEqual([]);
     // The vocabulary's carve-outs stay legal: negative literal
-    // types, typeof, generic-parameter defaults.
-    for (const ok of ['type X = -1\nz = 1', 'type K = typeof config\nz = 1', 'type G = Foo<T = U>\nz = 1']) {
+    // types, typeof, generic-parameter defaults. A type argument takes
+    // no default.
+    for (const ok of ['type X = -1\nz = 1', 'type K = typeof config\nz = 1', 'type G<T = U> = T\nz = 1']) {
       const r = parser.parse(ok);
       expect(r.diagnostics).toEqual([]);
     }
+    expect(parser.parse('type G = Foo<T = U>\nz = 1').diagnostics[0]).toMatchObject({ message: "Unexpected '=' — expected ,, >", start: 15 });
   });
 
   test('a type declaration is not a class member — loud with the real cause named', () => {
@@ -1641,6 +1640,7 @@ describe('the types entry', () => {
     return p.parse(src, opts);
   };
   const values = (src, opts) => parse(src, opts).stores.entryValues;
+  const compileTolerant = (src) => compileSource(src, { runtimeDelivery: 'none', face: 'ts', tolerant: true });
   const bodyOf = (src) => {
     const [v] = values(src);
     return v[3];
@@ -1794,19 +1794,28 @@ describe('the types entry', () => {
     });
   });
 
-  describe('a run the grammar cannot read stays opaque', () => {
-    test('its body is none, its raw text intact, and the parse reports nothing', () => {
-      for (const src of ['f = (a: T: U) -> a', 'get: () => Foo<T = number> = -> 5']) {
-        const r = parse(src);
-        expect(r.diagnostics).toEqual([]);
-        const opaque = r.stores.entryValues.filter((v) => v[3][0] === 'none');
-        expect(opaque.length).toBe(1);
+  describe('a run the grammar cannot read', () => {
+    test('rejects the parse at its offending token', () => {
+      expect(parse('f = (a: T: U) -> a').diagnostics[0]).toMatchObject({ message: "Unexpected ':'", start: 9 });
+      expect(parse('interface I\n  m(-1): void\nz = 1').diagnostics[0]).toMatchObject({ start: 16, got: "'-'" });
+      expect(parse('def f<T extends>(x)\n  x').diagnostics[0]).toMatchObject({ start: 15, got: "'>'" });
+    });
+
+    test('in a tolerant parse keeps its raw text, records the rejection, and leaves the face', () => {
+      for (const [src, at] of [['f = (a: T: U) -> a', 9], ['interface I\n  m(-1): void\nz = 1', 16], ['class A\n  m: (\n', 14]]) {
+        const r = parse(src, { tolerant: true });
+        expect(r.sexpr).not.toBeNull();
+        expect(r.diagnostics.at(-1).start).toBe(at);
+        expect(r.stores.entryValues.filter((v) => v[3][0] === 'none').length).toBe(1);
       }
-      expect(values('f = (a: T: U) -> a')[0]).toEqual(['type', {}, 'T: U', none]);
+      expect(values('f = (a: T: U) -> a', { tolerant: true })[0]).toEqual(['type', {}, 'T: U', none]);
+      const r = compileTolerant('interface I\n  m(-1): void\nz = 1\n');
+      expect(r.code).toContain('m(-1): void;');
+      expect(r.parseDiagnostics[0].message).toMatch(/^Unexpected '-'/);
     });
 
     test('the rows the rejected sub-parse built are rolled back', () => {
-      const r = parse('get: () => Foo<T = number> = -> 5');
+      const r = parse('get: () => Foo<T = number> = -> 5', { tolerant: true });
       const kinds = r.stores.nodes.map((n) => n.semanticKind);
       expect(kinds.filter((k) => k?.startsWith('type-'))).toEqual([]);
       expect(r.stores.nodes.every((n, i) => n.nodeId === i + 1)).toBe(true);
@@ -1817,39 +1826,18 @@ describe('the types entry', () => {
       const reduced = (src) => {
         const seen = [];
         const p = Parser({ onReduce: (id) => seen.push(ruleNames[id]) });
-        p.lexer = makeParserLexer('<types-entry>');
-        p.parse(src);
-        return seen.filter((n) => /^Type(?!Decl|dParamVar)/.test(n));
+        p.lexer = makeParserLexer('<types-entry>', { tolerant: true });
+        p.parse(src, { tolerant: true });
+        return seen.filter((n) => /^Type(?!Decl$|dParamVar)/.test(n));
       };
       expect(reduced('f = (a: {m<T>(x: T): T, b: B c}) -> a')).toEqual([]);
       expect(reduced('f = (a: {m<T>(x: T): T}) -> a')).toContain('TypeGenerics → < TypeVars >');
     });
 
-    test('the tolerant parse reads the same values', () => {
-      for (const src of ['f = (a: T: U) -> a', 'x: { a: A, b?: B } = 1', 'interface I<T> extends P\n  a: T\n  b:\n    c: number', 'type T =\n  A\n  | B', 'def f<T>(x: T)\n  x']) {
+    test('the tolerant parse reads the same values as the strict one', () => {
+      for (const src of ['x: { a: A, b?: B } = 1', 'interface I<T> extends P\n  a: T\n  b:\n    c: number', 'type T =\n  A\n  | B', 'def f<T>(x: T)\n  x']) {
         expect(values(src, { tolerant: true })).toEqual(values(src));
       }
-    });
-
-    test('the consumer corpus holds exactly the pinned opaque runs', async () => {
-      // Each entry: the run's raw text, and why it is no type the grammar reads.
-      const PINNED = new Map([
-        ['() => Foo<T = number>', 'a default inside type arguments: the mutation-audit pin in test/rip/types.rip keeps it compiling, and the checker owns the verdict'],
-        ['interface Readable\n  read: => string', 'a bare `=> T` member type: the interface dts pin in test/rip/types.rip'],
-        ['type X = typeof -1', 'a type query of a literal: a test/rip/types.rip pin'],
-        ['type X = Foo<A = -1>', 'a default inside type arguments: a test/rip/types.rip pin'],
-        ['interface I\n  m(-1): void', 'a literal for a parameter: a test/rip/types.rip pin'],
-      ]);
-      const root = join(import.meta.dir, '../..');
-      const found = new Set();
-      for (const { src, path } of [...packageInputs(root), ...(await rowInputs(root))]) {
-        const p = Parser();
-        p.lexer = makeParserLexer(path);
-        let r;
-        try { r = p.parse(src); } catch { continue; }
-        for (const v of r.stores?.entryValues ?? []) if (v[3][0] === 'none') found.add(v[2]);
-      }
-      expect([...found].sort()).toEqual([...PINNED.keys()].sort());
     });
   });
 

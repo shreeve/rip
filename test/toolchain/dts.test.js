@@ -343,19 +343,16 @@ describe('the compile() surface', () => {
       .toBe('declare function f(...xs: number[] | string[]): any;\nexport {};\n');
   });
 
-  test('a block alias body mixing member and non-member lines rejects — never a space-join', () => {
-    const r = compile('type Mixed =\n  kind: string\n  Wat\nz = 1');
-    expect(() => r.declarations).toThrow(/unrecognized member 'Wat'/);
+  test('a block alias body mixing member and non-member lines rejects at the line — never a space-join', () => {
+    expect(() => compile('type Mixed =\n  kind: string\n  Wat\nz = 1')).toThrow(/3:6: Unexpected 'dedent'/);
   });
 
   test('the offender diagnostic names the actual line — a variant mixed into an object body included', () => {
-    const r = compile('type Bad =\n  kind: string\n  | Ok\nz = 1');
-    expect(() => r.declarations).toThrow(/unrecognized member '\| Ok'/);
+    expect(() => compile('type Bad =\n  kind: string\n  | Ok\nz = 1')).toThrow(/3:3: Unexpected '\|'/);
   });
 
-  test('SINGLE is for types, never failed members: a lone member-shaped line that fails the grammar rejects', () => {
-    const r = compile('type T =\n  ...k: number\nz = 1');
-    expect(() => r.declarations).toThrow(/unrecognized member '\.\.\.k: number'/);
+  test('a bare type is no member: a lone member-shaped line that fails the grammar rejects', () => {
+    expect(() => compile('type T =\n  ...k: number\nz = 1')).toThrow(/2:3: Unexpected '\.\.\.'/);
   });
 
   test('a lone wrapped type keeps the escape: a conditional\'s colon is no member colon', () => {

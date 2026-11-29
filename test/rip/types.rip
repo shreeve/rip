@@ -501,13 +501,15 @@ type "typed function dts", '''
 
 type "interface dts", '''
     interface Readable
-      read: => string
+      read: () => string
   ''', '''
   interface Readable {
-    read: => string;
+    read: () => string;
   }
   export {};
   '''
+
+fail "a bare arrow is no member type", "interface Readable\n  read: => string", "2:9: Unexpected '=>'"
 
 # The polymorphic `this` type rides the declaration verbatim
 
@@ -1244,9 +1246,7 @@ type 'a triple generic close in a type body', 'type X = A<B<C<D>>>', '''
 type 'a negative literal type argument', 'type X = Foo<-1>', '''
   type X = Foo<-1>;
 '''
-type 'a negative literal after typeof is in prefix position', 'type X = typeof -1', '''
-  type X = typeof -1;
-'''
+fail 'typeof takes a name, never a literal', 'type X = typeof -1', "1:17: Unexpected '-'"
 type 'a type predicate on a negative literal type', 'type G = (v: unknown) => v is -1', '''
   type G = (v: unknown) => v is -1;
 '''
@@ -1265,14 +1265,16 @@ type 'a tight readonly mapped row with an optionality modifier', 'type M = { rea
 type 'a tight -readonly mapped row with an optionality modifier', 'type M = { -readonly[K in keyof T]-?: T[K] }', '''
   type M = { -readonly[K in keyof T]-?: T[K] };
 '''
-type 'a negative literal after a generic default', 'type X = Foo<A = -1>', '''
-  type X = Foo<A = -1>;
+type 'a negative literal after a generic default', 'type X<A = -1> = A', '''
+  type X<A = -1> = A;
 '''
-type 'a negative literal opening a method parameter list', "interface I\n  m(-1): void", '''
+fail 'a type argument takes no default', 'type X = Foo<A = -1>', "1:16: Unexpected '='"
+type 'a negative literal opening a parameter type', "interface I\n  m(a: -1): void", '''
   interface I {
-    m(-1): void;
+    m(a: -1): void;
   }
 '''
+fail 'a method parameter is a name, never a literal', "interface I\n  m(-1): void", "2:5: Unexpected '-'"
 
 fail 'an unclosed nested generic in an interface body rejects at the outer opener', "interface I\n  a: A<B<C>", "2:7: unclosed '<' in a type body"
 fail 'arithmetic after a generic close rejects', 'type X = Foo<B> - 1', "code expression ('-')"
@@ -1447,9 +1449,11 @@ test 'a tuple parameter in a fn-type-valued declaration', '''
 ''', 7
 
 test 'a generic default in a fn-type-valued declaration', '''
-  get: () => Foo<T = number> = -> 5
+  get: <T = number>() => T = -> 5
   get()
 ''', 5
+
+fail 'a type argument in a fn-type-valued declaration takes no default', "get: () => Foo<T = number> = -> 5", "1:18: Unexpected '='"
 
 test 'a fat arrow after a union member is no type, so the line stays an object', '''
   r = 0

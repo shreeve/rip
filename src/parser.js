@@ -651,7 +651,10 @@ const parserInstance = {
           tokenLoc = symbol === EOF ? { start: input.length, end: input.length } : lexer.loc ?? null;
         }
       action = parseTable[state]?.[symbol];
-      if (action == null && frame != null && entries[frame.symbol][2]) {
+      if (action == null && frame != null && repairs != null && entries[frame.symbol][2]) {
+        start = tokenLoc?.start ?? frame.loc.end;
+        if (repairs.first())
+          diagnostics.push(diagnose(null, start, tokenLoc?.end ?? start));
         nodes.length = frame.nodes;
         roles.length = frame.roles;
         nextNodeId = frame.nextNodeId;

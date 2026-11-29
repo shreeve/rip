@@ -19961,7 +19961,11 @@
  },
  "row types.rip › type interface dts": {
   "js": "27k1wwwhf13t",
-  "ts": "3bi4awmpg7klr"
+  "ts": "2rzc9mvh0x4cq"
+ },
+ "row types.rip › fail a bare arrow is no member type": {
+  "js": "3p4xvt3g2oep9",
+  "ts": "3p4xvt3g2oep9"
  },
  "row types.rip › type this-typed interface dts": {
   "js": "27k1wwwhf13t",
@@ -20495,9 +20499,9 @@
   "js": "27k1wwwhf13t",
   "ts": "2tzuek1n3z0ly"
  },
- "row types.rip › type a negative literal after typeof is in prefix position": {
-  "js": "27k1wwwhf13t",
-  "ts": "3tqmc488rbne4"
+ "row types.rip › fail typeof takes a name, never a literal": {
+  "js": "24bm0s2qlqd9t",
+  "ts": "24bm0s2qlqd9t"
  },
  "row types.rip › type a type predicate on a negative literal type": {
   "js": "27k1wwwhf13t",
@@ -20525,11 +20529,19 @@
  },
  "row types.rip › type a negative literal after a generic default": {
   "js": "27k1wwwhf13t",
-  "ts": "3jlbtdd0bye0k"
+  "ts": "3s61ixk7kl17m"
  },
- "row types.rip › type a negative literal opening a method parameter list": {
+ "row types.rip › fail a type argument takes no default": {
+  "js": "ygxpwz1zgcms",
+  "ts": "ygxpwz1zgcms"
+ },
+ "row types.rip › type a negative literal opening a parameter type": {
   "js": "27k1wwwhf13t",
-  "ts": "a4rflxeogg52"
+  "ts": "1pu25qou41fit"
+ },
+ "row types.rip › fail a method parameter is a name, never a literal": {
+  "js": "1k6sc258p0nk3",
+  "ts": "1k6sc258p0nk3"
  },
  "row types.rip › fail an unclosed nested generic in an interface body rejects at the outer opener": {
   "js": "h68uo940z12w",
@@ -20689,7 +20701,11 @@
  },
  "row types.rip › test a generic default in a fn-type-valued declaration": {
   "js": "2gdx02v5pzf2x",
-  "ts": "2g8rv9cgj91fo"
+  "ts": "3gim4dlijcwj9"
+ },
+ "row types.rip › fail a type argument in a fn-type-valued declaration takes no default": {
+  "js": "3bn35u0xkjhwr",
+  "ts": "3bn35u0xkjhwr"
  },
  "row types.rip › test a fat arrow after a union member is no type, so the line stays an object": {
   "js": "349ef2pfh667g",
