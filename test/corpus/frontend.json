@@ -25889,6 +25889,12 @@
   "tolerant": "22aqtcbhttamo",
   "complete": "6j7t1thlgyju"
  },
+ "row schema.rip › test @primary column disagreeing with the field's column is rejected": {
+  "tokens": "2qpq6ux0layov",
+  "tree": "3oguqzskkdwke",
+  "tolerant": "qzeyfllcgfy3",
+  "complete": "6j7t1thlgyju"
+ },
  "row schema.rip › test UPDATE WHERE uses original PK from snapshot, not the mutated in-memory id": {
   "tokens": "1gkla3n5pj2nx",
   "tree": "lrfx498dgj1b",
