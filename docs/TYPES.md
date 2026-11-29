@@ -119,13 +119,36 @@ structure: a payload the entry cannot read rejects at its offending token
 with the parser's own message, and the lexer's `explain` names the fix
 for the few shapes that message would mislead on (a bare function type
 as an arrow's return, an interpolated string, a predicate outside a
-return type, a signed `readonly` outside a mapped row, an unclosed
-generic, an alias with no type or a member where it takes a type). Each
-payload kind is its own start: a return position's payload opens with a
-zero-width `RETURNS` (only a return type may be a predicate, `v is T`),
-a generic list's with a zero-width `GENERICS`, a schema callable's
-parameter list with a zero-width `PARAMS`, and a declaration's with its
-head. In a tolerant (editor) parse the payload instead keeps its raw
+return type or on a getter, a signed `readonly` outside a mapped row,
+`in` as a type variable's name, a misplaced `unique symbol`, a trailing
+comma in type arguments, an unclosed generic, an alias with no type or a member where
+it takes a type). Each payload kind is its own start: a return
+position's payload opens with a zero-width `RETURNS` (only a return type
+may be a predicate, `v is T`), a readonly declaration's annotation with
+a zero-width `CONSTANT` (only a constant or a readonly member may be a
+`unique symbol`), a def's generic list with a zero-width `GENERICS` and a
+component's with `COMPONENT_GENERICS`, a schema callable's parameter list
+with a zero-width `PARAMS`, and a declaration's with its head.
+
+Some forms are valid TypeScript in certain positions only, and the
+grammar admits each only there. A signature's type
+variables (a def, a function or constructor type, a method, call or
+construct signature) take `const`; an alias's or an interface's take a
+variance (`in`, `out`, `in out`); a component's take neither, since its
+faces carry the list on an interface and on a construct signature. Every
+type-variable list may trail a comma, a type-argument list never. A
+getter returns no predicate (the class model refuses a class getter's)
+and a setter's one parameter is never `this`. `unique symbol` is only the
+whole type of a readonly member or of a `=!` constant outside a class
+body. The analyzer refuses a predefined type (`string`, `number`, …) or a
+reserved word as the name of anything that declares a type: a type
+variable, an alias, an interface, a mapped or inferred key, a class, and
+a component's or schema's binding (`typeNameReason` in `src/types.js`).
+What only TypeScript's checker can decide stays its own: a variance on an
+alias is valid only when the alias resolves to an object, function,
+constructor or mapped type (TS2637), which may sit behind another alias.
+
+In a tolerant (editor) parse the payload instead keeps its raw
 text and the body `["none", {}]` and the rejection is recorded. That
 type reads as `any` on every face, an unread generic list drops, and an
 unread `type`/`interface` keeps its name over `any`, so the declaration

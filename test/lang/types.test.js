@@ -1690,7 +1690,7 @@ describe('the types entry', () => {
       ['x: { m<T>(a: T): T } = 1', ['type-object', {}, ['type-method', {}, name('m'), [['type-var', {}, name('T'), none, none]], [['type-param', {}, name('a'), name('T')]], name('T')]]],
       ['x: { a?(n: N): R } = 1', ['type-object', {}, ['type-method', { optional: true }, name('a'), none, [['type-param', {}, name('n'), name('N')]], name('R')]]],
       ['x: { (a: A): R, new (): Foo } = 1', ['type-object', {}, ['type-call-signature', {}, none, [['type-param', {}, name('a'), name('A')]], name('R')], ['type-construct-signature', {}, none, [], name('Foo')]]],
-      ['x: Foo<A, B,> = 1', ['type-apply', {}, name('Foo'), name('A'), name('B')]],
+      ['x: Foo<A, B> = 1', ['type-apply', {}, name('Foo'), name('A'), name('B')]],
       ['x: { [k: string]: V } = 1', ['type-object', {}, ['type-index-signature', {}, name('k'), name('string'), name('V')]]],
       ['x: { [K in keyof T]?: V } = 1', ['type-object', {}, ['type-mapped', { optional: true }, name('K'), ['type-keyof', {}, name('T')], none, name('V')]]],
       ['x: { [K in keyof T as Uppercase<K>]: V } = 1', ['type-object', {}, ['type-mapped', {}, name('K'), ['type-keyof', {}, name('T')], ['type-apply', {}, name('Uppercase'), name('K')], name('V')]]],
@@ -1886,7 +1886,7 @@ describe('the types entry', () => {
       // The table never reads the kind registry; without one the gate it
       // drives is off, so the registry's type kinds need no unwinding.
       delete bare.kinds;
-      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS', 'RETURNS', 'GENERICS', 'TYPE_EXPORT', 'PARAMS']) delete bare.displays[word];
+      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS', 'RETURNS', 'CONSTANT', 'GENERICS', 'COMPONENT_GENERICS', 'TYPE_EXPORT', 'PARAMS']) delete bare.displays[word];
       delete bare.leaves.TYPE_TEMPLATE;
       const gen = new Generator(bare);
       expect(gen.parseTable.length).toBeLessThan(shipped.parseTable.length);

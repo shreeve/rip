@@ -222,6 +222,16 @@ const predicateIs = (tokens, j, from) => {
 // separator is a value, which kills the comparison `x < y > z`). The
 // grammar cannot stand in: it reads `(err) => error` and `step is 0` as
 // types, which here are values.
+// A declared type's name (a type variable, an alias, an interface, a
+// mapped or inferred key, a class, a component, a schema) is neither one of
+// TypeScript's predefined types nor a word it reserves or reads as a type
+// operator. The reason a name is refused, or null.
+const PREDEFINED_TYPES = new Set(['any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string', 'symbol', 'void', 'object', 'undefined']);
+const RESERVED_TYPE_NAMES = new Set(['in', 'const', 'let', 'var', 'function', 'new', 'with', 'case', 'default', 'enum', 'implements',
+  'interface', 'package', 'private', 'protected', 'public', 'static', 'yield', 'keyof', 'readonly', 'infer', 'unique']);
+export const typeNameReason = (name) => PREDEFINED_TYPES.has(name) || RESERVED_TYPE_NAMES.has(name)
+  ? `'${name}' is ${PREDEFINED_TYPES.has(name) ? 'a predefined type' : 'a reserved word'}, never a type's name` : null;
+
 const TYPE_OPERATOR_WORDS = new Set(['abstract', 'new', 'const', 'keyof', 'typeof', 'infer', 'readonly', 'unique', 'asserts']);
 const typeShaped = (tokens, a, b) => {
   if (b <= a) return false;
@@ -595,6 +605,12 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
       }
       const word = t.value;
       const startsType = after != null && TAPE_TYPE_STARTERS.has(after.kind);
+      // The scanner reads `this:` as a key; opening a parameter list it is
+      // the `this` parameter (`m(this: W)`).
+      if (word === 'this' && ['CALL_START', '(', 'PARAM_START'].includes(lastKind())) {
+        push('THIS', t);
+        continue;
+      }
       if ((word === 'get' || word === 'set') && rowStart && after != null && (TAPE_KEY_STARTS.has(after.kind) || spelledName(after))) {
         push(word === 'get' ? 'GET' : 'SET', t);
         continue;
@@ -1218,9 +1234,11 @@ export const bareParamsAt = (text, token, payload) => {
 // The fix for a payload the types entry rejects at `at`, or null to keep
 // the parser's own message, for the mistakes that message would mislead
 // on: an arrow's return written as a bare function type, an interpolated
-// string, a predicate outside a return type, a signed readonly outside a
-// mapped row, a generic left unclosed, and in a declaration an alias with
-// no type, a member written where an alias takes its type
+// string, a predicate outside a return type or on a getter, an accessor's
+// `this` parameter, a signed readonly outside a mapped row, `in` as a
+// type variable's name, a `unique symbol` that is not a constant's or
+// readonly member's whole type, a trailing comma in type arguments, a generic left unclosed, and in a declaration an alias
+// with no type, a member written where an alias takes its type
 // (`type T = a: number`) or a block opened from a member annotated with
 // the bare word `type`.
 export const explainTypeReject = (text, token, payload, at) => {
@@ -1232,8 +1250,17 @@ export const explainTypeReject = (text, token, payload, at) => {
   }
   if (t?.kind === 'STRING_START') return fix('an interpolated string in a type — a string literal type is a plain string');
   if ((t?.kind === 'IS' && (p1?.kind === 'IDENTIFIER' || p1?.kind === 'THIS')) || t?.kind === 'ASSERTS') {
+    let row = at - 1;
+    while (row >= 0 && !['GET', 'TERMINATOR', 'INDENT', '{', ','].includes(payload[row].kind)) row--;
+    if (payload[row]?.kind === 'GET') return fix('a getter returns no type predicate', t.kind === 'IS' ? p1 : t);
     return fix("a type predicate ('v is T') is only a return type");
   }
+  // `in` written as a type variable's name (`<in>`).
+  const inName = (k) => payload[k]?.kind === 'IN' && ['<', ','].includes(payload[k - 1]?.kind) && ['>', ',', '=', 'EXTENDS'].includes(payload[k + 1]?.kind);
+  if (inName(at) || inName(at - 1)) return fix(typeNameReason('in'), payload[inName(at) ? at : at - 1]);
+  const unique = t?.kind === 'UNIQUE' ? t : p2?.kind === 'UNIQUE' ? p2 : null;
+  if (unique) return fix("'unique symbol' types only a readonly member or a constant", unique, payload[payload.indexOf(unique) + 1]);
+  if (t?.kind === '>' && p1?.kind === ',') return fix('type arguments take no trailing comma', p1);
   // Inside an accessor's parameter list: a getter takes none, a setter one.
   let open = at - 1;
   while (open > 0 && !['(', 'CALL_START', ')', 'CALL_END'].includes(payload[open].kind)) open--;
@@ -1241,6 +1268,7 @@ export const explainTypeReject = (text, token, payload, at) => {
     ? payload.slice(Math.max(0, open - 4), open - 1).find((p) => p.kind === 'GET' || p.kind === 'SET') : undefined;
   const key = accessor === undefined ? '' : text.slice(payload[payload.indexOf(accessor) + 1].start, payload[open - 1].end);
   if (accessor?.kind === 'GET' && open === at - 1) return fix(`a getter takes no parameter — 'get ${key}(): T'`);
+  if (accessor?.kind === 'SET' && t?.kind === 'THIS') return fix("an accessor declares no 'this' parameter");
   if (accessor?.kind === 'SET' && [')', 'CALL_END', ',', 'OPTIONAL_COLON', '...', '?'].includes(t?.kind)) {
     return fix(`a setter takes exactly one parameter, never optional and never a rest — 'set ${key}(v: T)'`);
   }
@@ -1497,11 +1525,12 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     // off the token's span); the types entry parses the payload.
     const token = mint(kind, text.slice(tokens[runStart].start, run.end), from.start, run.end, from);
     const tape = typeTape(tokens, runStart, runStart + run.consumed, recover);
-    // Only a return type may be a predicate (`v is T`); the zero-width
-    // RETURNS tells the types entry it reads one.
-    if (opts.returns) {
+    // Only a return type may be a predicate (`v is T`) and only a
+    // constant's a `unique symbol`; the zero-width RETURNS or CONSTANT
+    // tells the types entry which it reads.
+    if (opts.returns || opts.constant) {
       const at = tokens[runStart].start;
-      tape.unshift({ kind: 'RETURNS', value: '', start: at, end: at });
+      tape.unshift({ kind: opts.returns ? 'RETURNS' : 'CONSTANT', value: '', start: at, end: at });
     }
     payloads.set(token, tape);
     out.push(token);
@@ -1685,10 +1714,12 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
             }
           }
           const token = mint('TYPE_PARAMS', text.slice(tok.start, tokens[j].end), tok.start, tokens[j].end, tok);
-          // A generic list alone opens with the zero-width GENERICS: no
-          // annotation reads as one (`x: <T> = 2`).
+          // A generic list alone opens with a zero-width GENERICS (a
+          // def's, whose variables `const` may lead) or COMPONENT_GENERICS
+          // (a component's, which no modifier leads): no annotation reads
+          // as one (`x: <T> = 2`).
           const tape = typeTape(tokens, i, j + 1, recover);
-          tape.unshift({ kind: 'GENERICS', value: '', start: tok.start, end: tok.start });
+          tape.unshift({ kind: defHead ? 'GENERICS' : 'COMPONENT_GENERICS', value: '', start: tok.start, end: tok.start });
           payloads.set(token, tape);
           out.push(token);
           i = j;
@@ -1868,8 +1899,12 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
       // `@`-prefixed names claim too (`@x: T = v` — the target is the
       // ThisProperty) and keep their PROPERTY tag, as the `@ Property`
       // grammar shape requires.
-      if (atStatementLevel() && (namedColon || stringNamedColon) && typedDeclEq(tokens, i) >= 0) {
-        const last = claim('TYPE', tok, i + 1, {});
+      const declEq = atStatementLevel() && (namedColon || stringNamedColon) ? typedDeclEq(tokens, i) : -1;
+      if (declEq >= 0) {
+        // A readonly declaration outside a class or component body is a
+        // constant (`s: unique symbol =! Symbol()` → `const s`).
+        const constant = tokens[declEq].kind === 'READONLY_ASSIGN' && namedColon && !isAtName && !inClassBody();
+        const last = claim('TYPE', tok, i + 1, { constant });
         if (last >= 0) {
           if (nameTok.kind === 'PROPERTY' && !isAtName) {
             // A class FIELD so named stays reachable (`@off` reads it);
