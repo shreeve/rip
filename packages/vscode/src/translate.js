@@ -1041,6 +1041,19 @@ export const isMirrorImportItem = (item) =>
   [item?.labelDetails?.description, item?.detail].some((s) => typeof s === 'string'
     && (/(?:^|[\\/])__external__(?:[\\/]|$)/.test(s) || /__rip_probe__/.test(s)));
 
+// tsgo's text with each face name the compile minted away from its
+// canonical spelling (the record's `faceNames`, [canonical, minted])
+// read back as the canonical one, so scrubFaceArtifacts presents it as
+// it presents every other module's. Applied where tsgo's answer for one
+// module enters the presenters; a module that minted nothing passes
+// through untouched.
+export function unmintFaceNames(text, faceNames) {
+  if (typeof text !== 'string' || !faceNames?.length) return text;
+  // One pass over whole words, so a read-back name is never read again.
+  const canonical = new Map(faceNames.map(([name, minted]) => [minted, name]));
+  return text.replace(new RegExp(`\\b(?:${[...canonical.keys()].join('|')})\\b`, 'g'), (m) => canonical.get(m));
+}
+
 // TS-face spellings scrubbed from user-visible STRINGS (labels,
 // details, documentation — never positions): the definite-assignment
 // `!` the face puts on bare typed forwards (`let y!: number` is a face

@@ -67,6 +67,11 @@ export class JsFace {
     // row carries what the served answer is built from — the tag, its
     // namespace, and for `ref` the cell's name. TS face only.
     this.intrinsics = [];
+    // [canonical, minted] per face name minted off its canonical spelling
+    // because the program took it (TsFace.helper): the editor reads tsgo's
+    // text back through it (unmintFaceNames). Absent when none was; TS
+    // face only.
+    this.faceNames = undefined;
     // Per `__ripIndexed(…)` wrap of an indexed loop's iterable: the
     // argument's generated span, the loop head's source span, the head's
     // spelling and the `for … of` spelling the report suggests, and
@@ -560,8 +565,8 @@ export class JsFace {
   // word.
   tsWordRead(cx, leaf, fn) { fn(); }
 
-  // The face-only helpers' names, minted against `used` (every source
-  // binding and runtime alias).
+  // The face's own names, minted against `used` (every source binding
+  // and runtime alias) and the module's own words.
   tsMintHelpers(cx) {}
 
   // An attribute value (`fn`), emitted; the override wraps a route or

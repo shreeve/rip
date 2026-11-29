@@ -3964,9 +3964,13 @@ class Analysis {
 
   // Imported names that appear in a type and nowhere as a value word:
   // the value imports the walk met, against the name leaves of every type
-  // tree. A name must be USED BY A TYPE to be elided, not merely unused:
-  // an import nobody references is dead code, the author's business, and
-  // removing it would rewrite the program.
+  // tree. A name must APPEAR IN A TYPE to be elided, not merely be unused:
+  // an import nobody mentions is dead code, the author's business, and
+  // removing it would rewrite the program. Any appearance counts, a
+  // member key, a parameter or tuple label and a type variable sharing
+  // the name included: eliding an import type code only mentions keeps
+  // the module loading (its specifier still runs), where keeping it fails
+  // to load when the export is itself type-only.
   //
   // Both halves are deliberately conservative, and they fail the same
   // safe way. Every word in the value tree counts as a use, including

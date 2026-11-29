@@ -68,7 +68,7 @@ import {
   generatedCopiesOfSpan,
   generatedEditSpanToSource, generatedInsertionToSource, insertionAboveAttachedDirectives,
   isNocheckDirectiveRow, wholeImportLinesEdit, importLineSpanEdit, exactSpanMapper,
-  staleOffsetMap, isScaffoldingLabel, isMirrorImportItem, scrubFaceArtifacts, presentType, presentOutgoing, isImportFixTitle, ripImportText,
+  staleOffsetMap, isScaffoldingLabel, isMirrorImportItem, scrubFaceArtifacts, unmintFaceNames, presentType, presentOutgoing, isImportFixTitle, ripImportText,
   noUserSymbolSpans, inNoUserSymbolSpan, memberDeclKind,
   SUPPRESSED_TS_CODES, SCAFFOLD_HOVER, prettifyRouteUnion, routeMemberDisplay, hoverableSpans, collapseCellArms,
   splitTypeAt, balancedTo, unionArms, cellShape,
@@ -1960,6 +1960,9 @@ async function refresh(document) {
     // compiler's own record — the tag word and the `ref` channel word
     // (RULINGS.md, the render rows; see the hover handler).
     intrinsics: result.intrinsics ?? [],
+    // The face names this compile minted off their canonical spellings —
+    // tsgo's text reads back through them (unmintFaceNames).
+    faceNames: result.faceNames ?? [],
     componentUses: result.componentUses ?? [],
     componentProps: result.componentProps ?? {},
     // SOURCE spans where hover may answer at all — the positive model
@@ -3321,7 +3324,7 @@ connection.onHover(presented('textDocument/hover', async (params) => {
       textDocument: { uri: ctx.state.tsUri },
       position: offsetToPosition(ctx.good.genLineStarts, offset),
     }, 'served-record quickinfo');
-    return typeof probe?.contents?.value === 'string' ? probe.contents.value.replace(/```\w*\n?/g, '').replace(/\s+/g, ' ').trim() : '';
+    return typeof probe?.contents?.value === 'string' ? unmintFaceNames(probe.contents.value, ctx.good.faceNames).replace(/```\w*\n?/g, '').replace(/\s+/g, ' ').trim() : '';
   };
   if (intr) {
     const map = intr.svg ? 'SVGElementTagNameMap' : 'HTMLElementTagNameMap';
@@ -3445,6 +3448,9 @@ connection.onHover(presented('textDocument/hover', async (params) => {
     position: ctx.genPosition,
   }, 'hover');
   if (!hover) return null;
+  // The module's minted face names read back as their canonical
+  // spellings before any presenter reads the text (unmintFaceNames).
+  if (typeof hover.contents?.value === 'string') hover.contents.value = unmintFaceNames(hover.contents.value, ctx.good.faceNames);
   // A position whose mapping falls to a cover row over render scaffold
   // answers with the lowering's own locals (`let _el14: any`) — never a
   // user symbol. The decline is the machinery interim (RULINGS.md);
