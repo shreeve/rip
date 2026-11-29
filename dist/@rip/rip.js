@@ -14794,7 +14794,7 @@ class Analysis {
       handles: s.handles,
       own,
       classes: s.classes,
-      components: this.componentOnly(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...s.readonly.keys(), ...s.exportedConst.keys()]),
+      components: this.componentOnly(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...s.reactive.keys(), ...s.readonly.keys(), ...s.exportedConst.keys()]),
       importSpecs: s.importSpecs.size ? s.importSpecs : EMPTY_MAP,
       exportedConst: s.exportedConst,
       decls: s.decls === null ? null : s.decls.size === 0 ? EMPTY_MAP : new Map([...s.decls].filter(([, f]) => f.auth).map(([n, f]) => [n, { kind: f.kind, nodeId: this.idOf(f.node) }]))
@@ -19307,14 +19307,41 @@ function wordReading(cx, leaf, scoped = true) {
     return "slot";
   return isHtmlTag(base) ? "tag" : "unbound";
 }
-function rejectUnmountable(cx, leaf, word) {
-  const name = word.split("#")[0];
-  if (leaf.parenthesized || isComponentName(name) || renderVarKind(cx, name) !== null)
+function rejectUnmountable(cx, leaf, word, call = null) {
+  const [name, id] = word.split("#");
+  if (leaf.parenthesized)
     return;
-  const r = resolveBareRead(cx, name);
-  if (r !== "reactive" && r !== "member-reactive" && frameOwning(cx, name, "components") !== null) {
-    throw wordError(cx, leaf, `emitter: '${name}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+  const own = renderVarKind(cx, name) !== null;
+  const r = own ? null : resolveBareRead(cx, name);
+  const live = call === null && (r === "reactive" || r === "member-reactive");
+  if (!own && !live && frameOwning(cx, name, "components") !== null) {
+    if (!isComponentName(name)) {
+      throw wordError(cx, leaf, `emitter: '${name}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+    }
+    if (call?.[1].opt === true) {
+      throw wordError(cx, leaf, `emitter: '${name}' is a component, and an optional call runs its class without \`new\` — ` + `a component mounts as \`${respelledCall(cx, call, name)}\``);
+    }
   }
+  if (id !== undefined && isHtmlTag(name) && (own || r !== null || valueBound(cx, name))) {
+    throw wordError(cx, leaf, `emitter: '${name}' names a binding here, so \`${word}\` could build a <${name}> or read the binding — ` + `write \`= ${name}\` on its own line for the value, or rename the binding to build the element`);
+  }
+}
+function rejectComponentCall(cx, x) {
+  if (!Array.isArray(x) || isFunc(x) || isComprehensionNode(x) || NAME_BINDERS.has(x[0]))
+    return;
+  const name = isCall(x) && x[1].await !== true ? wordOf(x[2]) : undefined;
+  if (name !== undefined && renderVarKind(cx, name) === null && frameOwning(cx, name, "components") !== null) {
+    throw wordError(cx, x[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` + `write \`${respelledCall(cx, x, `${name}.new`)}\` to construct one`);
+  }
+  for (const c of x)
+    rejectComponentCall(cx, c);
+}
+var NAME_BINDERS = new Set(["def", "class", "try", "schema"]);
+function respelledCall(cx, call, callee) {
+  const end = cx.stores.selfSpan(cx.stores.idOf(call))[1];
+  const from = cx.stores.selfSpan(cx.stores.idOf(call[2]))[1];
+  return callee + cx.b.source.slice(from, end).split(`
+`)[0].replace(/^\?\.?/, "");
 }
 function valueBound(cx, name) {
   return lexicallyBound(cx, name) && importSpecOf(cx, name)?.typeOnly !== true;
@@ -19383,7 +19410,7 @@ function renderNode(cx, sexpr, probe = false) {
   }
   const head = isCall(sexpr) ? wordOf(sexpr[2]) : undefined;
   if (head !== undefined)
-    rejectUnmountable(cx, sexpr[2], head);
+    rejectUnmountable(cx, sexpr[2], head, sexpr);
   const field = thisField(sexpr);
   if (field !== null) {
     throw positionedError(cx, sexpr, `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
@@ -19534,6 +19561,7 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
   rejectValueDirective(cx, value, node);
+  rejectComponentCall(cx, value);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   const exprMark = (fn) => {
     if (stringify && owner !== null)
@@ -33679,7 +33707,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "c8079c64f156e55b";
+var compilerBuild = () => "7960e1d700b4566a";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
