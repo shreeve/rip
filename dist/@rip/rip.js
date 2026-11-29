@@ -19463,7 +19463,7 @@ function rejectValueDirective(cx, value, node) {
   if (key === "__transition__" || key !== undefined && bindTarget(key) !== null) {
     const span = cx.stores.selfSpan(cx.stores.idOf(value[3]));
     const spelled = key === "__transition__" ? `\`~${cx.b.source.slice(span[0], span[1])}\`` : `the two-way binding of \`${bindTarget(key)}\``;
-    throw positionedError(cx, value, `emitter: ${spelled} is a template directive, and this line reads a value — ` + "a directive belongs to an element or a component; write the line as `= …` for an expression", node);
+    throw positionedError(cx, value, `emitter: ${spelled} is a template directive, and this line reads a value — write it as \`= …\``, node);
   }
   for (const c of value)
     rejectValueDirective(cx, c, node);
@@ -19687,7 +19687,7 @@ function rejectTrailingOwner(cx, args) {
       return;
     const leaf = bare ? a : a[2];
     const name = wordOf(leaf) ?? memberPathText(leaf);
-    throw wordError(cx, leaf, leaf !== a && bindsName(cx, name) ? `emitter: \`${name}\` heads a call on a template line, which builds a <${name}> — render the call as text on its own line: \`= ${name}(…)\`` : `emitter: a block or \`->\` belongs to its line's first element — put \`${name}\` on its own line`);
+    throw wordError(cx, leaf, leaf !== a && bindsName(cx, name) ? `emitter: \`${name}\` heads a call here, which builds a <${name}> — write \`= ${name}(…)\` on its own line` : `emitter: a block or \`->\` belongs to its line's first element — put \`${name}\` on its own line`);
   });
 }
 function renderChildrenOf(cx, el, args, owner) {
@@ -33639,7 +33639,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "b1b300dc6729b0c6";
+var compilerBuild = () => "31ed7073ae43062d";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

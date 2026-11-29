@@ -8273,14 +8273,14 @@ fail 'a module binding spelled like a tag heads no call after the line\'s elemen
   A = component
     render
       p menu -> "x"
-  ''', ":4:7: emitter: `menu` heads a call on a template line, which builds a <menu> — render the call as text on its own line: `= menu(…)`"
+  ''', ":4:7: emitter: `menu` heads a call here, which builds a <menu> — write `= menu(…)` on its own line"
 
 fail 'a member spelled like a tag heads no call after the line\'s element', '''
   A = component
     code: (f) -> 1
     render
       p code -> "x"
-  ''', ":4:7: emitter: `code` heads a call on a template line, which builds a <code> — render the call as text on its own line: `= code(…)`"
+  ''', ":4:7: emitter: `code` heads a call here, which builds a <code> — write `= code(…)` on its own line"
 
 fail 'an unbound tag word owns no one-line arrow', '''
   A = component
@@ -8694,14 +8694,14 @@ fail 'a transition in the parentheses of a render local\'s call rejects', '''
       code = (x) -> String(x)
       div
         code(~mask)
-  ''', ":6:13: emitter: `~mask` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
+  ''', ":6:13: emitter: `~mask` is a template directive, and this line reads a value — write it as `= …`"
 
 fail 'a transition in a loop variable\'s method call rejects', '''
   A = component
     render
       for a in [{f: ((x) -> x), n: 1}]
         a.f(~a.n)
-  ''', ":4:12: emitter: `~a.n` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
+  ''', ":4:12: emitter: `~a.n` is a template directive, and this line reads a value — write it as `= …`"
 
 fail 'a two-way binding in a render local\'s call rejects', '''
   w = 1
@@ -8709,7 +8709,7 @@ fail 'a two-way binding in a render local\'s call rejects', '''
     render
       code = (x) -> x
       code(v <=> w)
-  ''', ":5:10: emitter: the two-way binding of `v` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
+  ''', ":5:10: emitter: the two-way binding of `v` is a template directive, and this line reads a value — write it as `= …`"
 
 fail 'a transition after a value word heading its line rejects', '''
   mask = 6
@@ -8718,7 +8718,7 @@ fail 'a transition after a value word heading its line rejects', '''
     render
       div
         fmt ~mask
-  ''', ":6:12: emitter: `~mask` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
+  ''', ":6:12: emitter: `~mask` is a template directive, and this line reads a value — write it as `= …`"
 
 fail 'a two-way binding after a render local heading its line rejects', '''
   w = 1
@@ -8726,7 +8726,7 @@ fail 'a two-way binding after a render local heading its line rejects', '''
     render
       code = (x) -> x
       code v <=> w
-  ''', ":5:10: emitter: the two-way binding of `v` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
+  ''', ":5:10: emitter: the two-way binding of `v` is a template directive, and this line reads a value — write it as `= …`"
 
 fail 'a children block in a value has no reading', '''
   A = component
