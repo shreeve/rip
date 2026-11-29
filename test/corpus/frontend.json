@@ -7349,6 +7349,24 @@
   "tolerant": "17a7a818xvtuc",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a same-named binding in another function does not hide a component": {
+  "tokens": "3ck2jasi23b0s",
+  "tree": "2dpi6ujlt5b12",
+  "tolerant": "3rb8v168ukhkc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a module binding does not hide a same-named component member": {
+  "tokens": "12ub4hjepyme7",
+  "tree": "1urdgw4oc0iqj",
+  "tolerant": "126u5fnt621ik",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail each name of a chained component binding names the spelling rule": {
+  "tokens": "3o7783wypyyp8",
+  "tree": "3n2uyx2py6m38",
+  "tolerant": "dqvenpidnlln",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a component binding rewritten with a value renders the value": {
   "tokens": "o75cyh6e89nd",
   "tree": "1y1o5ghc87coh",

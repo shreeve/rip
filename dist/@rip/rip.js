@@ -4507,6 +4507,7 @@ var closerOf = (tokens, i) => {
   return i;
 };
 var syntheticToken = (id, kind, value, start, end, origin, spaced = false, newLine = false) => ({ id, kind, value, start, end, spaced, newLine, generated: true, origin });
+var sourceToken = (id, kind, value, start, end, spaced, newLine = false) => ({ id, kind, value, start, end, spaced, newLine, generated: false, origin: null });
 
 class TernaryClaims {
   #depths = [0];
@@ -6964,17 +6965,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map,
       runClaims.set(m.colon, full);
     return full;
   };
-  const mint = (kind, value, start, end, like) => ({
-    id: mintId(),
-    kind,
-    value,
-    start,
-    end,
-    spaced: like.spaced,
-    newLine: like.newLine,
-    generated: false,
-    origin: null
-  });
+  const mint = (kind, value, start, end, like) => sourceToken(mintId(), kind, value, start, end, like.spaced, like.newLine);
   const claim = (kind, from, runStart, opts) => {
     if (tokens[runStart]?.kind === ":") {
       fail("type annotations use a single ':' (e.g. `x: number`), not '::'", from.start, tokens[runStart].end);
@@ -7991,18 +7982,7 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
         start = prevTok.start;
       }
     }
-    const token = {
-      id: nextId++,
-      kind,
-      value,
-      start,
-      end,
-      spaced: pendingSpaced,
-      newLine: pendingNewLine,
-      generated: false,
-      origin: null,
-      ...extra
-    };
+    const token = Object.assign(sourceToken(nextId++, kind, value, start, end, pendingSpaced, pendingNewLine), extra);
     tokens.push(token);
     ternary.step(kind);
     if (!token.generated && pendingOrigin.length > 0) {
@@ -8537,17 +8517,7 @@ ${baseline}`).join(`
     closeFrom(f);
     const start = raw.length ? raw[0].start : f.entryStart;
     const end = raw.length ? raw[raw.length - 1].end : start;
-    const code = {
-      id: nextId++,
-      kind: "SCHEMA_CODE",
-      value: text.slice(start, end),
-      start,
-      end,
-      spaced: true,
-      newLine: false,
-      generated: false,
-      origin: null
-    };
+    const code = sourceToken(nextId++, "SCHEMA_CODE", text.slice(start, end), start, end, true);
     tokens.push(code);
     f.schema.islands.set(start, raw);
     islands.push({ code, raw });
@@ -8558,17 +8528,7 @@ ${baseline}`).join(`
     const start = raw[0].start;
     const list = raw.slice(1);
     f.schema.params.set(start, list);
-    const token = {
-      id: nextId++,
-      kind: "S_PARAMS",
-      value: text.slice(start, end),
-      start,
-      end,
-      spaced: raw[0].spaced,
-      newLine: false,
-      generated: false,
-      origin: null
-    };
+    const token = sourceToken(nextId++, "S_PARAMS", text.slice(start, end), start, end, raw[0].spaced);
     tokens.push(token);
     const listed = list.filter((t) => t.kind !== "TERMINATOR" && t.kind !== "INDENT" && t.kind !== "OUTDENT");
     payloads.set(token, [{ kind: "PARAMS", value: "", start, end: start }, ...typeTape(listed, 0, listed.length, recover)]);
@@ -8638,17 +8598,7 @@ ${baseline}`).join(`
     Object.defineProperty(descriptor, SCHEMA_SCAN, {
       value: { islands: f.islands, params: f.params, defaultMaxString: f.defaultMaxString, schemaStart: f.start }
     });
-    const body = {
-      id: nextId++,
-      kind: "SCHEMA_BODY",
-      value: descriptor,
-      start,
-      end,
-      spaced: true,
-      newLine: false,
-      generated: false,
-      origin: null
-    };
+    const body = sourceToken(nextId++, "SCHEMA_BODY", descriptor, start, end, true);
     tokens.push(body);
     payloads.set(body, payload);
   };
@@ -10142,16 +10092,10 @@ class MappingBuilder {
       if (kind === "cover" && NORMALIZED_ROLES.has(f.role))
         this.layoutTwin(f);
     }
-    this.rows.push({
-      nodeId: f.nodeId,
-      role: f.role,
-      mappingKind: kind,
-      sourceStart: f.sourceStart,
-      sourceEnd: f.sourceEnd,
-      generatedStart: f.generatedStart,
-      generatedEnd: this.length,
-      fileId: 0
-    });
+    this.row(f.nodeId, f.role, kind, f.sourceStart, f.sourceEnd, f.generatedStart, this.length);
+  }
+  row(nodeId, role, mappingKind, sourceStart, sourceEnd, generatedStart, generatedEnd) {
+    this.rows.push({ nodeId, role, mappingKind, sourceStart, sourceEnd, generatedStart, generatedEnd, fileId: 0 });
   }
   matches(f) {
     const src = this.source;
@@ -10221,16 +10165,7 @@ class MappingBuilder {
       let len = 0;
       while (si + len < src.length && !/\s/.test(src[si + len]))
         len++;
-      this.rows.push({
-        nodeId: f.nodeId,
-        role: f.role,
-        mappingKind: "exact",
-        sourceStart: f.sourceStart + si,
-        sourceEnd: f.sourceStart + si + len,
-        generatedStart: f.generatedStart + gi,
-        generatedEnd: f.generatedStart + gi + len,
-        fileId: 0
-      });
+      this.row(f.nodeId, f.role, "exact", f.sourceStart + si, f.sourceStart + si + len, f.generatedStart + gi, f.generatedStart + gi + len);
       si += len;
       gi += len;
     }
@@ -10264,16 +10199,7 @@ class MappingBuilder {
   syntheticRow(programId, role, generatedStart) {
     if (programId === null || !this.record)
       return;
-    this.rows.push({
-      nodeId: programId,
-      role,
-      mappingKind: "synthetic",
-      sourceStart: 0,
-      sourceEnd: 0,
-      generatedStart,
-      generatedEnd: this.offset,
-      fileId: 0
-    });
+    this.row(programId, role, "synthetic", 0, 0, generatedStart, this.offset);
   }
 }
 function bridges(chunks, m, f, delta, src) {
@@ -11312,7 +11238,7 @@ class Analysis {
     this.hscopes = [];
     this.fieldScopes = [];
     this.components = new Map;
-    this.compWrites = new Map;
+    this.writes = [];
     this.classes = new Map;
     this.hoistAt = new Map;
     this.preds = new Uint8Array(stores.nodes.length + 1);
@@ -11617,21 +11543,19 @@ class Analysis {
   }
   rabPattern(p, m) {
     if (m & NORAB)
-      return;
+      return EMPTY_ARRAY;
     const w = wordOf(p);
-    if (w !== undefined && !PATTERN_LITERALS.has(w)) {
-      if (!isNone(p))
-        this.tree.names.add(w);
-      return;
-    }
+    let names = EMPTY_ARRAY;
     try {
-      for (const n of this.patternNames(p, [], true))
-        this.tree.names.add(n);
+      names = w === undefined || PATTERN_LITERALS.has(w) ? this.patternNames(p, [], true) : isNone(p) ? EMPTY_ARRAY : [w];
     } catch (err) {
       const tree = this.trees.indexOf(this.tree);
       if (this.rabErr === null || this.rabErr.tree > tree)
         this.rabErr = { tree, err };
     }
+    for (const n of names)
+      this.tree.names.add(n);
+    return names;
   }
   rabName(w, m) {
     if (!(m & NORAB) && typeof w === "string")
@@ -12359,10 +12283,10 @@ class Analysis {
     if (parent !== null)
       this.visit(parent, c, null, null);
     const env = this.env;
-    const { names, initValues, state, rejected } = this.memberModel(x);
+    const { names, initValues, state, rejected, entry } = this.memberModel(x);
     if (parent !== null)
       names.add("rest");
-    const members = { members: names, next: env };
+    const members = { members: names, next: env, owner: entry };
     const init = new Scope(x, null, []);
     init.frameless = true;
     init.hoisting(initValues, initValues, false, members, { declareInPlace: false });
@@ -12412,6 +12336,8 @@ class Analysis {
   memberModel(x) {
     const members = componentMembers(this.stores, x[3]);
     const names = new Set;
+    const entry = { members, names };
+    this.components.set(x, entry);
     const ro = [], plain = [], state = [], derived = [];
     const rejected = new Set;
     for (const m of members) {
@@ -12420,7 +12346,7 @@ class Analysis {
       if (m.name === undefined || m.kind === "hook")
         continue;
       names.add(m.name);
-      this.storesComponent(m.name, m.node);
+      this.fold(entry, m.name, this.storesComponent(m.name, m.node));
       if (m.kind === "readonly")
         ro.push(m.value);
       else if (m.kind === "plain")
@@ -12430,9 +12356,8 @@ class Analysis {
       else if (m.kind === "computed" && !isComputedBlock(m.node))
         derived.push(m.value);
     }
-    const initValues = [...ro, ...plain, ...state, ...derived];
-    this.components.set(x, { members, initValues, names });
-    return { names, initValues, state, rejected };
+    entry.initValues = [...ro, ...plain, ...state, ...derived];
+    return { names, initValues: entry.initValues, state, rejected, entry };
   }
   declTarget(x, m) {
     const target = x[2];
@@ -12565,16 +12490,13 @@ class Analysis {
     const target = x[2];
     const tw = wordOf(target);
     if (tw !== undefined) {
-      this.storesComponent(tw, x);
+      this.writes.push([tw, this.storesComponent(tw, x), this.env]);
       this.rabName(tw, m);
-    } else if (isPattern(target)) {
-      this.rabPattern(target, m);
-      try {
-        for (const n of this.patternNames(target))
-          this.compWrites.set(n, false);
-      } catch {}
-    } else if (isStaticKey(target))
-      this.storesComponent(wordOf(target[3]), x);
+    } else if (isPattern(target))
+      for (const n of this.rabPattern(target, m))
+        this.writes.push([n, false, this.env]);
+    else if (isStaticKey(target))
+      this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
     this.assignedTypeName(target, x[3]);
     if (m & HOIST && !this.headWrite(tw)) {
       if (tw !== undefined) {
@@ -13179,7 +13101,7 @@ class Analysis {
   auth(scope, name, kind, node, at = node) {
     if (typeof name === "string") {
       this.bindable(name, at);
-      this.storesComponent(name, node);
+      this.fold(scope, name, this.storesComponent(name, node));
       scope.forms.push({ name, kind, node, auth: true });
     }
   }
@@ -13190,15 +13112,26 @@ class Analysis {
     }
   }
   storesComponent(name, node) {
-    const v = isNode(node) && wordOf(node[2]) === name ? node[3] : undefined;
-    this.compWrites.set(name, this.compWrites.get(name) !== false && isNode(v) && this.isComponentDecl(v));
+    let v = isNode(node) && wordOf(node[2]) === name ? node[3] : undefined;
+    while (isNode(v) && v[0] === "=" && v.length === 4)
+      v = v[3];
+    return isNode(v) && this.isComponentDecl(v);
   }
-  componentOnly(names) {
-    const out = new Set;
-    for (const n of names)
-      if (this.compWrites.get(n) === true)
-        out.add(n);
-    return out.size === 0 ? EMPTY_SET : out;
+  fold(owner, name, stores) {
+    if (owner !== null)
+      (owner.comp ??= new Map).set(name, owner.comp.get(name) !== false && stores);
+  }
+  writeOwner(name, env) {
+    for (let f = env;f !== null; f = f.next) {
+      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && f.scope?.names?.has(name))
+        return f.owner ?? f.scope;
+      if (name !== null && (f.block ?? f.ambient)?.has(name))
+        return null;
+    }
+    return null;
+  }
+  componentOnly(owner, names) {
+    return new Set([...names].filter((n) => owner.comp?.get(n) === true));
   }
   bindable(name, ...at) {
     if (name === "globalThis")
@@ -14765,9 +14698,11 @@ class Analysis {
           }
       }
     }
+    for (const [n, stores, env] of this.writes)
+      this.fold(this.writeOwner(n, env), n, stores);
     const scopes = this.scopes.filter((s) => !s.frameless).map((s) => this.scopeFacts(s));
     for (const c of this.components.values())
-      c.components = this.componentOnly(c.names);
+      c.components = this.componentOnly(c, c.names);
     return withAtoms(words, {
       bindings,
       bindingNames: [...aliasUsed],
@@ -14890,7 +14825,7 @@ class Analysis {
       handles: s.handles,
       own,
       classes: s.classes,
-      components: this.componentOnly([...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...s.readonly.keys(), ...s.exportedConst.keys()]),
+      components: this.componentOnly(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...s.readonly.keys(), ...s.exportedConst.keys()]),
       importSpecs: s.importSpecs.size ? s.importSpecs : EMPTY_MAP,
       exportedConst: s.exportedConst,
       decls: s.decls === null ? null : s.decls.size === 0 ? EMPTY_MAP : new Map([...s.decls].filter(([, f]) => f.auth).map(([n, f]) => [n, { kind: f.kind, nodeId: this.idOf(f.node) }]))
@@ -33773,7 +33708,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "effea191f1b8e320";
+var compilerBuild = () => "b164e8f5b5e54a29";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

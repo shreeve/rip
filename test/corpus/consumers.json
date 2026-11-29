@@ -4899,6 +4899,18 @@
   "js": "3p1c5i7n05cz2",
   "ts": "3p1c5i7n05cz2"
  },
+ "row components.rip › fail a same-named binding in another function does not hide a component": {
+  "js": "31v5lcmlc707u",
+  "ts": "31v5lcmlc707u"
+ },
+ "row components.rip › fail a module binding does not hide a same-named component member": {
+  "js": "3vztzquzolbcf",
+  "ts": "3vztzquzolbcf"
+ },
+ "row components.rip › fail each name of a chained component binding names the spelling rule": {
+  "js": "2opgjpdi8z69x",
+  "ts": "2opgjpdi8z69x"
+ },
  "row components.rip › test a component binding rewritten with a value renders the value": {
   "js": "2vxq1y8v7jxr6",
   "ts": "1wpam2dacypx1"
