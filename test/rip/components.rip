@@ -884,9 +884,10 @@ fail 'each name of a chained component binding names the spelling rule', '''
         P
 ''', "components.rip>:7:7: emitter: 'P' is a component"
 
-# A word heading a render line reads the same fact: with arguments or a
-# children block it would call the class without `new` or build the tag
-# it is spelled like, so it rejects at the word.
+# A word heading a render line reads the same fact: called (plainly or
+# optionally), with an id selector or with a children block, it would
+# call the class without `new` or build the tag it is spelled like, so it
+# rejects at the word.
 fail 'a one-letter component heading a line with arguments names the spelling rule', '''
   P = component
     render
@@ -933,6 +934,33 @@ fail 'a component member heading an inline child names the spelling rule', '''
     render
       div P 1
 ''', "components.rip>:6:9: emitter: 'P' is a component"
+
+fail 'an optional call of a component that cannot mount names the spelling rule', '''
+  P = component
+    render
+      span "x"
+  App = component
+    render
+      P? 1
+''', "components.rip>:6:5: emitter: 'P' is a component"
+
+fail 'an optional call of a lowercase component names the spelling rule', '''
+  card = component
+    render
+      span "x"
+  App = component
+    render
+      card? "t"
+''', "components.rip>:6:5: emitter: 'card' is a component"
+
+fail 'a tag-named component with an id selector never builds its tag', '''
+  p = component
+    render
+      span "x"
+  App = component
+    render
+      p#main "t"
+''', "components.rip>:6:5: emitter: 'p' is a component"
 
 fail 'a parenthesized call of a component that cannot mount names the spelling rule', '''
   P = component

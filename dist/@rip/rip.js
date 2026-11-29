@@ -12314,6 +12314,7 @@ class Analysis {
       if (m.name === undefined || m.kind === "hook")
         continue;
       names.add(m.name);
+      this.bindable(m.name, m.kind === "accept" ? m.node[2] : m.node);
       this.fold(entry, m.name, this.storesComponent(m.name, m.node));
       if (m.kind === "readonly")
         ro.push(m.value);
@@ -19307,9 +19308,12 @@ function wordReading(cx, leaf, scoped = true) {
   return isHtmlTag(base) ? "tag" : "unbound";
 }
 function rejectUnmountable(cx, leaf, word) {
-  const r = resolveBareRead(cx, word);
-  if (r !== "reactive" && r !== "member-reactive" && !leaf.parenthesized && !isComponentName(word) && frameOwning(cx, word, "components") !== null) {
-    throw wordError(cx, leaf, `emitter: '${word}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+  const name = word.split("#")[0];
+  if (leaf.parenthesized || isComponentName(name) || renderVarKind(cx, name) !== null)
+    return;
+  const r = resolveBareRead(cx, name);
+  if (r !== "reactive" && r !== "member-reactive" && frameOwning(cx, name, "components") !== null) {
+    throw wordError(cx, leaf, `emitter: '${name}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
   }
 }
 function valueBound(cx, name) {
@@ -19377,8 +19381,8 @@ function renderNode(cx, sexpr, probe = false) {
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, "emitter: unsupported render child");
   }
-  const head = isPlainCall(sexpr) ? wordOf(sexpr[2]) : undefined;
-  if (head !== undefined && renderVarKind(cx, head) === null)
+  const head = isCall(sexpr) ? wordOf(sexpr[2]) : undefined;
+  if (head !== undefined)
     rejectUnmountable(cx, sexpr[2], head);
   const field = thisField(sexpr);
   if (field !== null) {
@@ -33722,7 +33726,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "5fc79e06d86ce0e2";
+var compilerBuild = () => "82b2c0f88e1689dc";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

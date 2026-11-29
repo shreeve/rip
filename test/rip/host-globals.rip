@@ -880,3 +880,38 @@ fail 'an assignment in a method cannot write globalThis', "class A\n  m: -> glob
 fail 'a logical assignment cannot write globalThis', "globalThis ||= 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
 fail 'a floor-division assignment cannot write globalThis', "globalThis //= 2", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
 fail 'a modulo assignment in a handler cannot write globalThis', "C = component\n  render\n    button @click: (-> globalThis %%= 2)", "host-globals.rip>:3:24: emitter: 'globalThis' is reserved"
+fail 'a component state member cannot bind globalThis', "C = component\n  globalThis := 0\n  render\n    div 'x'", "host-globals.rip>:2:3: emitter: 'globalThis' is reserved for the host's global object — choose a different name"
+fail 'a public component field cannot bind globalThis', "C = component\n  @globalThis = 0\n  render\n    div 'x'", "host-globals.rip>:2:3: emitter: 'globalThis' is reserved"
+fail 'a component prop cannot bind globalThis', "C = component\n  @globalThis\n  render\n    div 'x'", "host-globals.rip>:2:3: emitter: 'globalThis' is reserved"
+fail 'a component method cannot bind globalThis', "C = component\n  globalThis: -> 1\n  render\n    div 'x'", "host-globals.rip>:2:3: emitter: 'globalThis' is reserved"
+fail 'an accepted member cannot bind globalThis', "P = component\n  offer v := 1\nC = component\n  accept globalThis from P\n  render\n    div 'x'", "host-globals.rip>:4:10: emitter: 'globalThis' is reserved"
+
+code 'a property named globalThis stays a property', '''
+  C = component
+    obj = {}
+    m: -> @obj.globalThis
+    render
+      div "x"
+  x = {}
+  x.globalThis = 1
+  o = { 'globalThis': 1 }
+''', '''
+  let C = class extends __Component {
+    _init(__given) {
+      this.obj = {};
+    }
+    m() {
+      return this.obj.globalThis;
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'C');
+      this._t0 = document.createTextNode("x");
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  let x = {};
+  x.globalThis = 1;
+  let o = {"globalThis": 1};
+'''

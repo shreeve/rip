@@ -4935,6 +4935,18 @@
   "js": "1hvqdb8hlb3yb",
   "ts": "1hvqdb8hlb3yb"
  },
+ "row components.rip › fail an optional call of a component that cannot mount names the spelling rule": {
+  "js": "85wom62152uq",
+  "ts": "85wom62152uq"
+ },
+ "row components.rip › fail an optional call of a lowercase component names the spelling rule": {
+  "js": "13f77ert9ecjn",
+  "ts": "13f77ert9ecjn"
+ },
+ "row components.rip › fail a tag-named component with an id selector never builds its tag": {
+  "js": "2fnyadyuw9qyz",
+  "ts": "2fnyadyuw9qyz"
+ },
  "row components.rip › fail a parenthesized call of a component that cannot mount names the spelling rule": {
   "js": "lr413quxqsi2",
   "ts": "lr413quxqsi2"
@@ -10666,6 +10678,30 @@
  "row host-globals.rip › fail a modulo assignment in a handler cannot write globalThis": {
   "js": "2vkmca1bv31cj",
   "ts": "2vkmca1bv31cj"
+ },
+ "row host-globals.rip › fail a component state member cannot bind globalThis": {
+  "js": "itvffs3jq54z",
+  "ts": "itvffs3jq54z"
+ },
+ "row host-globals.rip › fail a public component field cannot bind globalThis": {
+  "js": "itvffs3jq54z",
+  "ts": "itvffs3jq54z"
+ },
+ "row host-globals.rip › fail a component prop cannot bind globalThis": {
+  "js": "itvffs3jq54z",
+  "ts": "itvffs3jq54z"
+ },
+ "row host-globals.rip › fail a component method cannot bind globalThis": {
+  "js": "itvffs3jq54z",
+  "ts": "itvffs3jq54z"
+ },
+ "row host-globals.rip › fail an accepted member cannot bind globalThis": {
+  "js": "mxjdc6c82l67",
+  "ts": "mxjdc6c82l67"
+ },
+ "row host-globals.rip › code a property named globalThis stays a property": {
+  "js": "2k3feyoy05xed",
+  "ts": "1sy3tudxsooqc"
  },
  "row literals.rip › test integer literal": {
   "js": "17w7n17812p2n",

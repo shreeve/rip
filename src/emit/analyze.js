@@ -1589,6 +1589,7 @@ class Analysis {
       if (m.reject !== null) rejected.add(m.offer ?? m.line);
       if (m.name === undefined || m.kind === 'hook') continue;
       names.add(m.name);
+      this.bindable(m.name, m.kind === 'accept' ? m.node[2] : m.node);
       this.fold(entry, m.name, this.storesComponent(m.name, m.node));
       if (m.kind === 'readonly') ro.push(m.value);
       else if (m.kind === 'plain') plain.push(m.value);

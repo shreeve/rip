@@ -7403,6 +7403,24 @@
   "tolerant": "frxdu2uktexk",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail an optional call of a component that cannot mount names the spelling rule": {
+  "tokens": "akua4g4wc3a9",
+  "tree": "23gmdhfeywdq1",
+  "tolerant": "wxpddfybja8r",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an optional call of a lowercase component names the spelling rule": {
+  "tokens": "3hc1j38sekwaj",
+  "tree": "12doppc8mr622",
+  "tolerant": "1na3odu596vbu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a tag-named component with an id selector never builds its tag": {
+  "tokens": "1md9jo88b0l8n",
+  "tree": "28uoohgmawdnd",
+  "tolerant": "1bt6qxvw5hj11",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a parenthesized call of a component that cannot mount names the spelling rule": {
   "tokens": "2zrorxekb15ns",
   "tree": "12k8zsv44cm60",
@@ -15999,6 +16017,42 @@
   "tokens": "3bl8tv2fo7i31",
   "tree": "lbzwow4z8pi0",
   "tolerant": "1iyorjes0ihzr",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a component state member cannot bind globalThis": {
+  "tokens": "3eov7rynq0k3s",
+  "tree": "2ur51b8cd1ny9",
+  "tolerant": "398prf2lyjp06",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a public component field cannot bind globalThis": {
+  "tokens": "3d6bg3iiixw1c",
+  "tree": "3grnzz7e7l8ld",
+  "tolerant": "33liim7a6yjkq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a component prop cannot bind globalThis": {
+  "tokens": "3cyicvi9yzoz4",
+  "tree": "1pk3eeqiln74f",
+  "tolerant": "1tj48kzrfhdk5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a component method cannot bind globalThis": {
+  "tokens": "30b22qfmnsu7s",
+  "tree": "n0e06bfs6os1",
+  "tolerant": "143f6do3frc3e",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail an accepted member cannot bind globalThis": {
+  "tokens": "2bp78ebn1jqjg",
+  "tree": "ti1ah5s9v6wc",
+  "tolerant": "3f0w97jit1lhm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a property named globalThis stays a property": {
+  "tokens": "m80fqk1oksvd",
+  "tree": "2dfd91ga4jppq",
+  "tolerant": "3bsiz01bey0nq",
   "complete": "6j7t1thlgyju"
  },
  "row literals.rip › test integer literal": {
