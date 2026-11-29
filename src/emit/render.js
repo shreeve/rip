@@ -16,7 +16,7 @@
 // dropped.
 
 import { isIdentifierName, isCustomElementName } from '../ident.js';
-import { isComponentName, componentPathText, componentPathRoot } from '../render.js';
+import { isComponentName, componentPathText, componentPathRoot, COMPONENT_NAME_HINT } from '../render.js';
 import { SVG_ONLY_TAGS, BOOLEAN_ATTRS } from '../dom.js';
 import { mintName, RENDER_FUNC_CHILD, RENDER_LOCAL_HIDDEN } from './names.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, mkNode, wordOf } from '../sexpr.js';
@@ -24,7 +24,7 @@ import { isAssignHead, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
 import { isComprehensionNode, isFunc, isSpread, isChildren, thisField, isRenderBinding, renderReading, isBlock, isObjectShape, isValuePair, optionalGuard, templateClasses } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
 import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, hostGlobal, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression, withField } from './core.js';
-import { asReference, bareRewrite, bindsName, firstAwaitIn, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead } from './reactive.js';
+import { asReference, bareRewrite, bindsName, firstAwaitIn, frameOwning, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead } from './reactive.js';
 import { inScope, loopTempName, runtimeName } from './scope.js';
 import { checkMatchSwitch, hasMatchArms, matchArmSexpr } from './match.js';
 import { SVG_NS } from './components.js';
@@ -529,7 +529,9 @@ function renderSpreadError(cx, spread, component = null) {
 //                as a call; an inline branch body leaves it a word)
 //   'value'      any other value binding: text, even one spelled like
 //                a tag or `slot` — a name the program binds means its
-//                value
+//                value; a bare one whose binding only ever stores a
+//                component (a spelling that cannot mount) rejects
+//                rather than render the class
 //   'slot'       `slot`: the received children
 //   'tag'        an HTML or SVG tag or a custom element (`tag#id` too)
 //   'unbound'    an identifier naming no value in scope
@@ -552,6 +554,9 @@ function wordReading(cx, leaf, scoped = true) {
   if (kind !== null) return kind;
   const r = resolveBareRead(cx, word);
   if (r === 'reactive' || r === 'member-reactive') return 'reactive';
+  if (!leaf.parenthesized && !isComponentName(word) && frameOwning(cx, word, 'components') !== null) {
+    throw wordError(cx, leaf, `emitter: '${word}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+  }
   if (r === 'member') return 'member';
   if (isComponentName(word)) {
     if (!leaf.parenthesized) return 'component';

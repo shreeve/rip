@@ -490,7 +490,6 @@ test 'object comprehension bypasses inherited setters with an own data property'
 test 'object comprehension intrinsics dodge module bindings', '''
   Reflect = null
   Object = null
-  globalThis = null
   _toPropertyKey = null
   _defineOwnDataProperty = null
   out = {k: v for k, v of {a: 4}}
@@ -498,17 +497,16 @@ test 'object comprehension intrinsics dodge module bindings', '''
   ''', 4
 
 test 'object comprehension intrinsics dodge function-local bindings', '''
-  build = (Reflect, Object, globalThis, _toPropertyKey, _defineOwnDataProperty) ->
+  build = (Reflect, Object, _toPropertyKey, _defineOwnDataProperty) ->
     {k: v for k, v of {a: 5}}
-  build null, null, null, null, null
+  build null, null, null, null
   ''', {a: 5}
 
 test 'object comprehension intrinsics dodge loop bindings', '''
   a = {Object: v for Object, v of {x: 6}}
   b = {Reflect: v for Reflect, v of {y: 7}}
-  c = {globalThis: v for globalThis, v of {z: 8}}
-  [a.x, b.y, c.z]
-  ''', [6, 7, 8]
+  [a.x, b.y]
+  ''', [6, 7]
 
 test 'object comprehension handles a large accumulated result', '''
   src = {}

@@ -12,7 +12,7 @@
 // members and render blocks reject, and `offer` takes a state
 // declaration only.
 
-import { isComponentName, memberPathText, componentPathRoot, restReadKeys } from '../render.js';
+import { isComponentName, memberPathText, componentPathRoot, restReadKeys, COMPONENT_NAME_HINT } from '../render.js';
 import { isNone, wordOf } from '../sexpr.js';
 import { COMPONENT_RUNTIME_FIELDS, isHtmlTag } from './helpers.js';
 import { isFunc, chainLeaves, isComponentKind, isBlock } from './tree.js';
@@ -190,9 +190,7 @@ function boundComponentRoot(cx, path) {
 
 const leafOf = (path) => path.slice(path.lastIndexOf('.') + 1);
 
-// A template reads an ALLCAPS or one-letter word as a constant or an
-// attribute, so a component's name needs a lowercase letter.
-const nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? '')) ? ' (needs a lowercase letter)' : '';
+const nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? '')) ? ` (${COMPONENT_NAME_HINT})` : '';
 
 // `component extends <host>` — the rest-forwarding surface. The host
 // is an HTML tag, or a component this module binds or imports; the
@@ -505,7 +503,7 @@ export function componentExpr(cx, node) {
   const pad = '  '.repeat(ind + 1);
   const ipad = pad + '  ';
   cx.cframes.push(frame);
-  cx.rframes.push({ reactive: new Set(), bound: new Set(), members, memberReactive, memberKinds });
+  cx.rframes.push({ reactive: new Set(), bound: new Set(), members, memberReactive, memberKinds, components: cx.facts.components.get(node).components });
   const prevMethod = cx.methodName;
   cx.methodName = null;
 

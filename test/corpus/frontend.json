@@ -7295,6 +7295,96 @@
   "tolerant": "w9ndqnhbqpri",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a one-letter component on a render line names the spelling rule": {
+  "tokens": "1gaoh27cwicrb",
+  "tree": "11a373r5r64cw",
+  "tolerant": "1sjthux78g7rl",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an ALLCAPS component on a render line names the spelling rule": {
+  "tokens": "1q4eci3c84225",
+  "tree": "di4wk7u7vaev",
+  "tolerant": "1jtfnvv2a9846",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a lowercase component on a render line names the spelling rule": {
+  "tokens": "1hzue3nag2721",
+  "tree": "2huuqybvy4u07",
+  "tolerant": "23lckynneurnb",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component bound in an if body names the spelling rule": {
+  "tokens": "1qtnbo27a9wsq",
+  "tree": "2ur3e97hqgmq3",
+  "tolerant": "3pkhcunwa5doy",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component bound by ?= names the spelling rule": {
+  "tokens": "3eex7szu2u3oq",
+  "tree": "tzkf30ktxzr1",
+  "tolerant": "kx1fao1b9s3t",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a readonly component names the spelling rule": {
+  "tokens": "1whzd5zk2x1vl",
+  "tree": "1a1fp9n07yxtj",
+  "tolerant": "nfa5sus2rs46",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an export default component names the spelling rule": {
+  "tokens": "xc6z4houmhk5",
+  "tree": "72ji3l2cnrzo",
+  "tolerant": "ekkkmt8stz2j",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component member names the spelling rule": {
+  "tokens": "g4u0asdacnd5",
+  "tree": "2zlebmvol6wo0",
+  "tolerant": "1eo465y9h2db7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component in a nested scope names the spelling rule": {
+  "tokens": "2azs9runrfmcq",
+  "tree": "30s70nleth2zt",
+  "tolerant": "dtm0x2zsx3qq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a non-ASCII or underscored component name hears the exact rule": {
+  "tokens": "jkrh2avplnnu",
+  "tree": "21b698vfvn5q7",
+  "tolerant": "17a7a818xvtuc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a same-named binding in another function does not hide a component": {
+  "tokens": "3ck2jasi23b0s",
+  "tree": "2dpi6ujlt5b12",
+  "tolerant": "3rb8v168ukhkc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a module binding does not hide a same-named component member": {
+  "tokens": "12ub4hjepyme7",
+  "tree": "1urdgw4oc0iqj",
+  "tolerant": "126u5fnt621ik",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail each name of a chained component binding names the spelling rule": {
+  "tokens": "3o7783wypyyp8",
+  "tree": "3n2uyx2py6m38",
+  "tolerant": "dqvenpidnlln",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a component binding rewritten with a value renders the value": {
+  "tokens": "o75cyh6e89nd",
+  "tree": "1y1o5ghc87coh",
+  "tolerant": "jyhgzs7zgb2b",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a mountable component mounts, an unbound tag word is its tag, and a value is text": {
+  "tokens": "lranhmxpfl07",
+  "tree": "2taxk3ozxtcba",
+  "tolerant": "1yizz7ml5htcx",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a two-letter provider is read by accept": {
   "tokens": "2jljhn0at1h4k",
   "tree": "9lja1muly907",
@@ -10386,21 +10476,21 @@
   "complete": "6j7t1thlgyju"
  },
  "row comprehensions.rip › test object comprehension intrinsics dodge module bindings": {
-  "tokens": "z46gxnh18khn",
-  "tree": "1w9q1p2acc42j",
-  "tolerant": "2ynvc14yyn98q",
+  "tokens": "qq8cf1cj9u5g",
+  "tree": "2n2bpvcy8jljs",
+  "tolerant": "159hno4dxy91l",
   "complete": "6j7t1thlgyju"
  },
  "row comprehensions.rip › test object comprehension intrinsics dodge function-local bindings": {
-  "tokens": "z85rnqve72ix",
-  "tree": "2l1m2jhjtr8ft",
-  "tolerant": "22jzc873au2dc",
+  "tokens": "2c2fhy1nntpkl",
+  "tree": "3qhd4b4tc9idl",
+  "tolerant": "hbspvrgo277y",
   "complete": "6j7t1thlgyju"
  },
  "row comprehensions.rip › test object comprehension intrinsics dodge loop bindings": {
-  "tokens": "1e5h3ehvolksz",
-  "tree": "2jmxp8jcn1ssq",
-  "tolerant": "csmry36kjnic",
+  "tokens": "2i9kj5iwee588",
+  "tree": "ktx12cmutbik",
+  "tolerant": "95g1e9y02bj2",
   "complete": "6j7t1thlgyju"
  },
  "row comprehensions.rip › test object comprehension handles a large accumulated result": {
@@ -15567,6 +15657,138 @@
   "tokens": "1rhzvkka014wk",
   "tree": "32j85gjarxptu",
   "tolerant": "eewm3t0nvfgo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail an assignment cannot bind globalThis": {
+  "tokens": "2s0acvexlem1d",
+  "tree": "1bcnqhm0msur3",
+  "tolerant": "1o3u8zko6wwq8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a state cannot bind globalThis": {
+  "tokens": "1yurpdhohpxg3",
+  "tree": "2i1gyzxap5f7h",
+  "tolerant": "1eegvxtbd0of6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a def cannot bind globalThis": {
+  "tokens": "2j70bpohzdp6c",
+  "tree": "m32zb85yam92",
+  "tolerant": "1lono0q0h8tr8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a class cannot bind globalThis": {
+  "tokens": "4b676patu020",
+  "tree": "340kytirwhrzp",
+  "tolerant": "qohkudypa07b",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail an import cannot bind globalThis": {
+  "tokens": "10dbyyvroqu9d",
+  "tree": "1ifxxiybzbcfa",
+  "tolerant": "3bp3a99e3fwqp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a parameter cannot bind globalThis": {
+  "tokens": "k19s5fpe5m46",
+  "tree": "2h6re3a97r40s",
+  "tolerant": "1718tw8z1ack9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a loop variable cannot bind globalThis": {
+  "tokens": "145vftnkmbrpy",
+  "tree": "227cbjcaymme0",
+  "tolerant": "2h9x057ylbquo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a catch binding cannot bind globalThis": {
+  "tokens": "1fodrj9z5m8ly",
+  "tree": "245vbj1u26n",
+  "tolerant": "3kgx5dlbnvrae",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a destructured name cannot bind globalThis": {
+  "tokens": "j2hqw5uqo2op",
+  "tree": "1jnzc9fpw1ox6",
+  "tolerant": "3f2unhg9a10bj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a member write and a read of globalThis stay legal": {
+  "tokens": "1zm2gi909oqyy",
+  "tree": "19rr6tmnauy1v",
+  "tolerant": "z6nznjz432jz",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a compound assignment cannot bind globalThis": {
+  "tokens": "1cf7s0ym80ucr",
+  "tree": "1szytxqjmlptd",
+  "tolerant": "2ecukq4tx809d",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail an existential assignment cannot bind globalThis": {
+  "tokens": "1uqd5jb13x9pf",
+  "tree": "tenr63unjxh6",
+  "tolerant": "f60o27b6gyrj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a computed cannot bind globalThis": {
+  "tokens": "1s2t35cyoo369",
+  "tree": "d3kspjvtrzmq",
+  "tolerant": "1qnmcwe4d3o5t",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a readonly cannot bind globalThis": {
+  "tokens": "3vy6rxj38qle6",
+  "tree": "2at3y3uli0plv",
+  "tolerant": "xdrdg2guxvcb",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail an export default def cannot bind globalThis": {
+  "tokens": "vg8qk54gvueo",
+  "tree": "ns8w3vmei51d",
+  "tolerant": "4wudd2uxwdr9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a block-nested def cannot bind globalThis": {
+  "tokens": "9rtqw0g8hp7m",
+  "tree": "31bqmsoy8z71o",
+  "tolerant": "36c7lspazdwb3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a comprehension variable cannot bind globalThis": {
+  "tokens": "3cohcdvjdmvhk",
+  "tree": "ps8yj5hbbr60",
+  "tolerant": "1ae3brs2hgoy6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a pattern parameter cannot bind globalThis": {
+  "tokens": "2h9il77kq1k38",
+  "tree": "1jg6gsnw67fc0",
+  "tolerant": "34qg9403fn84p",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a rest parameter cannot bind globalThis": {
+  "tokens": "1ji1vtmo97a8a",
+  "tree": "112ukeqml0l62",
+  "tolerant": "23wod9aauqdy5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a promoted parameter cannot bind globalThis": {
+  "tokens": "2wyb62pufi47r",
+  "tree": "1y09sybngvyck",
+  "tolerant": "3579rinjpezkq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a render local cannot bind globalThis": {
+  "tokens": "18bobmcn0vf22",
+  "tree": "zrr04ofqzpks",
+  "tolerant": "1dfgyiw70y3c3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a render loop variable cannot bind globalThis": {
+  "tokens": "2xpjt7wfmpij5",
+  "tree": "15qqm2zs8khb6",
+  "tolerant": "2mmx5ei06atw1",
   "complete": "6j7t1thlgyju"
  },
  "row literals.rip › test integer literal": {
