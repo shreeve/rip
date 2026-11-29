@@ -6359,10 +6359,34 @@
   "tolerant": "bl1yykqpn4iq",
   "complete": "6j7t1thlgyju"
  },
- "row classes.rip › fail a bare it after a rejected class answers first": {
+ "row classes.rip › fail a rejected class answers before a bare it after it": {
   "tokens": "3bvt752cnkx16",
   "tree": "32e10yqt7f3hh",
   "tolerant": "l0gkwai4em7m",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a getter with parameters answers before a bare it after its class": {
+  "tokens": "17kyrk1amn5xd",
+  "tree": "190gwpdzcxhi7",
+  "tolerant": "2h8ykmwutexf5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a nested class verdict answers before a bare it after it": {
+  "tokens": "1hrc67mdk4gwa",
+  "tree": "vnqmc0ivxdd1",
+  "tolerant": "c22ev1pzb45b",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a rejected class answers before a redeclaration after it": {
+  "tokens": "2r7608ecm8h3o",
+  "tree": "1hbzgvgly0sjo",
+  "tolerant": "ig9v5ajxwzuj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a duplicate parameter in a rejected class answers first": {
+  "tokens": "2p7xuzxw41g2h",
+  "tree": "2bab0tzdo3dbm",
+  "tolerant": "3kas9dlsovwss",
   "complete": "6j7t1thlgyju"
  },
  "row classes.rip › fail a redeclaration in a rejected class answers first": {
@@ -7571,10 +7595,28 @@
   "tolerant": "1we75jc0lsi1v",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a bare it below a rejected line answers first": {
+ "row components.rip › fail a rejected line answers before a bare it below it": {
   "tokens": "1e2cyg915bigp",
   "tree": "1jnmjlfhpurzy",
   "tolerant": "3mneyqymisk3w",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a rejected call line answers before a bare it in a later method": {
+  "tokens": "ebxbkkce9tbq",
+  "tree": "3mqpjvq4t46fa",
+  "tolerant": "24qd7gzbcaz3d",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a rejected primitive line answers before a bare it below it": {
+  "tokens": "2qmreqs4gjta",
+  "tree": "2wy9irjxarqm8",
+  "tolerant": "3vityxgtguhz7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an offered member chain rejects before its value is checked": {
+  "tokens": "60w1gtgn9qcm",
+  "tree": "1kzgi3bqw7kcm",
+  "tolerant": "3fmnwrkv04mh9",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail an annotated offer is still a state declaration, not a readonly": {

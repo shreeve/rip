@@ -4239,9 +4239,25 @@
   "js": "t40z0aqsr6pw",
   "ts": "t40z0aqsr6pw"
  },
- "row classes.rip › fail a bare it after a rejected class answers first": {
-  "js": "3sijxn3ljyhlr",
-  "ts": "3sijxn3ljyhlr"
+ "row classes.rip › fail a rejected class answers before a bare it after it": {
+  "js": "7u45hcgnxd7d",
+  "ts": "7u45hcgnxd7d"
+ },
+ "row classes.rip › fail a getter with parameters answers before a bare it after its class": {
+  "js": "295ce4xw34vmi",
+  "ts": "295ce4xw34vmi"
+ },
+ "row classes.rip › fail a nested class verdict answers before a bare it after it": {
+  "js": "2l5l5deoflee1",
+  "ts": "2l5l5deoflee1"
+ },
+ "row classes.rip › fail a rejected class answers before a redeclaration after it": {
+  "js": "295ce4xw34vmi",
+  "ts": "295ce4xw34vmi"
+ },
+ "row classes.rip › fail a duplicate parameter in a rejected class answers first": {
+  "js": "rrogt3ao7gou",
+  "ts": "rrogt3ao7gou"
  },
  "row classes.rip › fail a redeclaration in a rejected class answers first": {
   "js": "1w4hwmbr6a98d",
@@ -5047,9 +5063,21 @@
   "js": "18n0825x4idd4",
   "ts": "18n0825x4idd4"
  },
- "row components.rip › fail a bare it below a rejected line answers first": {
-  "js": "ntsl7omamjlx",
-  "ts": "ntsl7omamjlx"
+ "row components.rip › fail a rejected line answers before a bare it below it": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a rejected call line answers before a bare it in a later method": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a rejected primitive line answers before a bare it below it": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail an offered member chain rejects before its value is checked": {
+  "js": "l2ich1ewi7fm",
+  "ts": "l2ich1ewi7fm"
  },
  "row components.rip › fail an annotated offer is still a state declaration, not a readonly": {
   "js": "2cay4e1lqpjhv",
