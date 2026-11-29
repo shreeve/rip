@@ -368,6 +368,7 @@ function checkSetupLocalRefs(cx, value, node) {
 // A dynamic block's head (a condition, a collection, a key) emits in the
 // enclosing scope's setup phase, after its own factory exists.
 function checkBlockHead(cx, value, node) {
+  rejectValueMarks(cx, value, node, '');
   checkSetupLocalRefs(cx, value, node);
   checkCrossScopeLocals(cx, value, node);
 }
@@ -624,9 +625,7 @@ export function rejectComponentCall(cx, call) {
 // when the exact spelling is out of reach (a multi-line call, a
 // parenthesized callee).
 function respelledCall(cx, call, callee) {
-  const end = cx.stores.selfSpan(cx.stores.idOf(call))[1];
-  const from = cx.stores.selfSpan(cx.stores.idOf(call[2]))[1];
-  const rest = cx.b.source.slice(from, end);
+  const rest = cx.b.source.slice(spanOf(cx, call[2])[1], spanOf(cx, call)[1]);
   return call[2].parenthesized || rest.includes('\n') ? null : callee + rest.replace(/^\?\.?/, '');
 }
 
@@ -763,11 +762,13 @@ function renderNode(cx, sexpr, probe = false) {
       // the scanner joined names no property of the shadowing value.
       const shadow = r.shadow === null ? null : renderVarKind(cx, r.shadow);
       if (shadow !== null) {
+        const what = shadow === 'local' ? 'render local' : 'loop variable';
+        if (minted(cx, tagLeaf(sexpr, r.tag))) {
+          throw positionedError(cx, sexpr, `emitter: a line starting with \`.\` builds a <div>, and \`div\` is a ${what} here — rename the ${what}`, cx.rstate.node);
+        }
         const glued = r.classes?.find((c) => !isIdentifierName(c));
         if (glued) {
-          const span = cx.stores.selfSpan(cx.stores.idOf(isCall(sexpr) ? sexpr[2] : sexpr));
-          const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split('-').join(' - ')}`);
-          const what = shadow === 'local' ? 'render local' : 'loop variable';
+          const text = textOf(cx, isCall(sexpr) ? sexpr[2] : sexpr).replace(`.${glued}`, `.${glued.split('-').join(' - ')}`);
           throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
         }
         break;
@@ -918,7 +919,7 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 // path) converts in the effect too.
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
-  rejectValueDirective(cx, value, node);
+  rejectValueMarks(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   // The `= expr` path marks the text node's value role around the
   // expression — its span IS the expression, so a bare member/reactive
@@ -933,16 +934,44 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
   return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
 }
 
-// A directive the token pass read on a template line (`~name`, `x <=> y`)
-// has no reading in a value: the line calls a binding, not an element.
-function rejectValueDirective(cx, value, node) {
+// A mark the token pass left on a template line has no reading in a
+// value, where the line calls or reads a binding rather than building an
+// element: a directive key (`~name`, `x <=> y`), a `.__clsx` member
+// minted on a value (`v.( … )`; a bare minted `__clsx(…)` is the
+// runtime's), and a children block or `->` (on an element's own line,
+// whatever its head binds, so a bound head rejects). Every value position
+// asks: a text line (`site` undefined), an attribute or prop value (`site`
+// its `key: `), and a block head (`site` '': a condition, a loop source,
+// a loop `key:`).
+function rejectValueMarks(cx, value, node, site, top = value) {
   if (!Array.isArray(value)) return;
   const key = value[0] === ':' && value.length === 4 ? wordOf(value[2]) : undefined;
   if (key === '__transition__' || (key !== undefined && bindTarget(key) !== null)) {
-    throw positionedError(cx, value, 'emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`', node);
+    const not = site === undefined ? '; for a bitwise not, write the line as `= …`' : key === '__transition__' ? `; for a bitwise not, write \`${site}(${textOf(cx, top)})\`` : '';
+    throw positionedError(cx, value, `emitter: a template directive has no reading in a value — it goes on an element or a component${not}`, node);
   }
-  for (const c of value) rejectValueDirective(cx, c, node);
+  if (value[0] === '.' && value.length === 4 && wordOf(value[3]) === '__clsx' && minted(cx, value[3])) {
+    throw positionedError(cx, value[3], "emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element", node);
+  }
+  const children = isCall(value) ? value.slice(3).find(isChildren) : undefined;
+  if (children !== undefined) {
+    // The fix-it parenthesizes a one-line arrow as the call's argument, in
+    // place: a line of its own as `= …`, an argument as `(…)`.
+    const src = cx.b.source, [, callee] = spanOf(cx, value[2]), [, end] = spanOf(cx, value), [start, stop] = spanOf(cx, top);
+    const arrow = src.slice(callee, end).trim();
+    const call = `${src.slice(start, callee)}(${arrow})${src.slice(end, stop)}`;
+    const line = src.slice(src.lastIndexOf('\n', start - 1) + 1, start).trim() === '';
+    const fix = arrow.startsWith('->') && !src.slice(start, stop).includes('\n') ? ` — write \`${line ? `= ${call}` : `(${call})`}\` to call it` : '';
+    throw positionedError(cx, children, `emitter: a block or \`->\` here falls inside a value, as an argument of \`${textOf(cx, value[2])}\`${fix}`, node);
+  }
+  for (const c of value) rejectValueMarks(cx, c, node, site, top);
 }
+
+// A node's source span and text. A word the token pass minted (`.card`
+// reads `div.card`) is one its span does not spell.
+const spanOf = (cx, x) => cx.stores.selfSpan(cx.stores.idOf(x));
+const textOf = (cx, x) => cx.b.source.slice(...spanOf(cx, x));
+const minted = (cx, leaf) => leaf !== null && textOf(cx, leaf) !== wordOf(leaf);
 
 // ── Elements ──────────────────────────────────────────────────────────
 
@@ -1220,23 +1249,39 @@ function renderAppend(cx, el, v) {
   });
 }
 
-// A tag word heading an element nested on the line takes the line's block
-// or `->` (`p menu` + block becomes `p menu(-> …)`); when the program binds
-// the word, it reads as that value, which takes no children, so it rejects.
+// R1: a line's block or `->` belongs to its head, never to a trailing word
+// that reads as markup. Such a word owns it when the children are its call's
+// only argument (`li a -> …`, `p a.btn i` + block), or when the token pass
+// handed a block past it with no comma the program wrote (`li a` + block
+// is `li a, -> …`, where a bound word renders its value); either rejects. A
+// nested element keeps a block after its own arguments (`p a "t"` + block),
+// which a bound word's call cannot take.
 const VALUE_READINGS = new Set(['local', 'loop', 'loop-reactive', 'reactive', 'member', 'value']);
-function rejectBoundWordBlock(cx, args) {
-  for (const a of args) {
+function rejectBlockOwners(cx, args, head) {
+  const markup = (x) => wordOf(x) !== undefined ? !x.parenthesized && MARKUP_READINGS.has(wordReading(cx, x, false))
+    : x[0] === '.' && !x.parenthesized && renderNode(cx, x, true);
+  args.forEach((a, k) => {
     const word = isPlainCall(a) && a.slice(3).some(isChildren) ? wordOf(a[2]) : undefined;
     if (word !== undefined && isHtmlTag(word) && VALUE_READINGS.has(wordReading(cx, a[2], false))) {
-      throw wordError(cx, a[2], `emitter: '${word}' names a binding here, so the block or \`->\` after it has no reading — ` +
-        `write \`= ${word}\` on its own line for the value, or rename the binding to use the element`);
+      throw wordError(cx, a[2], `emitter: '${word}' names a binding here, and a bound word's call takes no block or \`->\` — ` +
+        'give the block to the line\'s head, or rename the binding to use the element');
     }
-  }
+    const next = args[k + 1];
+    const owner = isPlainCall(a) && a.length === 4 && isChildren(a[3]) ? a[2]
+      : isChildren(next) && wordOf(a) !== undefined && !cx.b.source.slice(spanOf(cx, a)[1], spanOf(cx, next)[0]).includes(',') ? a : null;
+    if (owner !== null && markup(owner)) {
+      // Under an element nested on the line (`p a.btn i`), both words need lines of their own.
+      const callee = isCall(head) ? head[2] : head, [at] = spanOf(cx, callee), src = cx.b.source;
+      const before = src.slice(src.lastIndexOf('\n', at - 1) + 1, at).trim();
+      const nest = before === '' || before === '.' ? `start a line with \`${textOf(cx, owner)}\`` : `give \`${textOf(cx, callee)}\` and \`${textOf(cx, owner)}\` lines of their own`;
+      throw wordError(cx, owner, `emitter: a block or \`->\` belongs to the head of its line, not to \`${textOf(cx, owner)}\` — ${nest} to nest it there`);
+    }
+  });
 }
 
 // The shared child/attribute walk for element argument lists.
 function renderChildrenOf(cx, el, args, owner) {
-  rejectBoundWordBlock(cx, args);
+  rejectBlockOwners(cx, args, owner);
   for (let k = 0; k < args.length; k++) {
     const arg = args[k];
     if (isFunc(arg)) {
@@ -1409,6 +1454,7 @@ function renderAttributes(cx, el, objExpr) {
     // scope's locals — EVERY attribute position rejects, not just
     // text/condition sites.
     checkCrossScopeLocals(cx, value, pair);
+    rejectValueMarks(cx, value, pair, `${textOf(cx, keyNode)}: `);
 
     // WHERE A PAIR'S DIAGNOSTIC LANDS. A complaint that exists only
     // because of the pair — the value against the key's admitted type —
@@ -2268,6 +2314,7 @@ function renderChildComponent(cx, node, name, args) {
     }
     if (R.suppressedPairs.has(pair)) return; // an extracted loop `key:`
     const [, , keyNode, value] = pair;
+    rejectValueMarks(cx, value, pair, `${textOf(cx, keyNode)}: `);
     // `@event: handler` — a listener on the child's root element.
     const event = thisField(keyNode);
     if (event !== null) {
@@ -2437,7 +2484,7 @@ function renderChildComponent(cx, node, name, args) {
   // Objects are props, bare words follow the scope rule, everything
   // else is child DOM — on the line and in its indented block alike.
   const take = (arg) => (isObjectShape(arg) ? takeProps(arg) : classifyChild(arg));
-  rejectBoundWordBlock(cx, args);
+  rejectBlockOwners(cx, args, node);
   for (const arg of args) {
     if (isFunc(arg)) {
       throw positionedError(cx, arg, arg[2].length > 0
