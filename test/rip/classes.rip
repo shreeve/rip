@@ -464,7 +464,7 @@ fail 'a rejected class answers before a bare it after it', "class A\n  construct
 fail 'a getter with parameters answers before a bare it after its class', "class C\n  get i3: (a) -> it\nf = (a) -> it", ':2:7: emitter: a getter takes no parameters'
 fail 'a nested class verdict answers before a bare it after it', "class A\n  class @I\n    get y: (q) -> it\n  m: (z) -> it", ':3:9: emitter: a getter takes no parameters'
 fail 'a rejected class answers before a redeclaration after it', "class A\n  get x: (a) -> 1\nx = 1\nx := 2", ':2:7: emitter: a getter takes no parameters'
-fail 'a duplicate parameter in a rejected class answers first', "class A\n  m: => 1\n  n: (a, a) -> 1", ":3:6: emitter: 'a' is bound twice in one parameter list"
+fail 'a duplicate parameter in a rejected class answers first', "class A\n  m: => 1\n  n: (a, a) -> 1", ":3:10: emitter: 'a' is bound twice in one parameter list"
 fail 'a redeclaration in a rejected class answers first', "class A\n  constructor: -> 1\n  constructor: -> 2\n  m: ->\n    z = 1\n    z := 2", ":6:5: emitter: 'z' was already declared as plain on line 5"
 fail 'an earlier class member rejection answers before a later class verdict', "class B\n  x ~= 1\nclass A\n  constructor: -> 1\n  constructor: -> 2", ":2:3: emitter: a reactive declaration ('x ~= …') cannot be a class member"
 fail 'the class verdict answers before a member rejection above it', "class A\n  x ~= 1\n  constructor: -> 1\n  constructor: -> 2", ':4:3: emitter: a class has one constructor'

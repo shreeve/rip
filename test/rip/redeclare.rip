@@ -57,12 +57,15 @@ fail "plain then state in def body", "def f\n  x = 1\n  x := 2\n  x", "'x' was a
 # Duplicate names within one pattern
 # ==============================================================================
 
-fail "duplicate params", "def f(x, x)\n  x", "'x' is bound twice in one parameter list"
-fail "duplicate in object pattern", "{x, x} = o", "'x' is bound twice in one destructuring pattern"
-fail "duplicate in array pattern", "[x, x] = p", "'x' is bound twice in one destructuring pattern"
-fail "duplicate in loop head", "for x, x in [[1, 2]]\n  x", "'x' is bound twice in one loop head"
-fail "duplicate in comprehension clause", "ys = (a for [a, a] in xs)", "'a' is bound twice in one comprehension clause"
-fail "duplicate in catch pattern", "try\n  a()\ncatch [e, e]\n  e", "'e' is bound twice in one catch pattern"
+# Each rejects at the second binding, naming the first one's line when
+# it is another.
+fail "duplicate params", "def f(x,\n  x)\n  x", ":2:3: emitter: 'x' is bound twice in one parameter list (first on line 1)"
+fail "duplicate in object pattern", "{x, x} = o", ":1:5: emitter: 'x' is bound twice in one destructuring pattern"
+fail "duplicate in array pattern", "[x, x] = p", ":1:5: emitter: 'x' is bound twice in one destructuring pattern"
+fail "duplicate in loop head", "for x, x in [[1, 2]]\n  x", ":1:8: emitter: 'x' is bound twice in one loop head"
+fail "duplicate in comprehension clause", "ys = (a for [a, a] in xs)", ":1:17: emitter: 'a' is bound twice in one comprehension clause"
+fail "duplicate in catch pattern", "try\n  a()\ncatch [e, e]\n  e", ":3:11: emitter: 'e' is bound twice in one catch pattern"
+fail "duplicate in a schema callable's parameters", "X = schema :shape\n  m: (a, b, a) -> a", ":2:13: emitter: 'a' is bound twice in one parameter list"
 
 # ==============================================================================
 # The negative space: writes and shadows stay legal

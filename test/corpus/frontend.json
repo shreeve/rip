@@ -23256,9 +23256,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row redeclare.rip › fail duplicate params": {
-  "tokens": "3mcoq9tl6hast",
-  "tree": "2nhdec9nkrfd4",
-  "tolerant": "2wli3igdyutyw",
+  "tokens": "r47n8z1af7jc",
+  "tree": "3pb2vyj78iroo",
+  "tolerant": "16akeps2cv4g2",
   "complete": "6j7t1thlgyju"
  },
  "row redeclare.rip › fail duplicate in object pattern": {
@@ -23289,6 +23289,12 @@
   "tokens": "iusphui4lw2c",
   "tree": "2gpj1d6f120xl",
   "tolerant": "2gtj1cnj1q9g4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row redeclare.rip › fail duplicate in a schema callable's parameters": {
+  "tokens": "3fy25ki7dv9xb",
+  "tree": "28qqd5nxpoc8h",
+  "tolerant": "eutkc7se9dp9",
   "complete": "6j7t1thlgyju"
  },
  "row redeclare.rip › test plain reassignment": {

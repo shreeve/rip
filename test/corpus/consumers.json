@@ -4256,8 +4256,8 @@
   "ts": "295ce4xw34vmi"
  },
  "row classes.rip › fail a duplicate parameter in a rejected class answers first": {
-  "js": "rrogt3ao7gou",
-  "ts": "rrogt3ao7gou"
+  "js": "2x5xkraqe19gx",
+  "ts": "2x5xkraqe19gx"
  },
  "row classes.rip › fail a redeclaration in a rejected class answers first": {
   "js": "1w4hwmbr6a98d",
@@ -15504,28 +15504,32 @@
   "ts": "3gfat55k31g1r"
  },
  "row redeclare.rip › fail duplicate params": {
-  "js": "1039xdmoknjsk",
-  "ts": "1039xdmoknjsk"
+  "js": "3j5tyrcjrinzd",
+  "ts": "3j5tyrcjrinzd"
  },
  "row redeclare.rip › fail duplicate in object pattern": {
-  "js": "1o1d8h52s7hxb",
-  "ts": "1o1d8h52s7hxb"
+  "js": "35oampecloyb5",
+  "ts": "35oampecloyb5"
  },
  "row redeclare.rip › fail duplicate in array pattern": {
-  "js": "1o1d8h52s7hxb",
-  "ts": "1o1d8h52s7hxb"
+  "js": "35oampecloyb5",
+  "ts": "35oampecloyb5"
  },
  "row redeclare.rip › fail duplicate in loop head": {
-  "js": "23d7z7253q7c3",
-  "ts": "23d7z7253q7c3"
+  "js": "k3wr052euw0l",
+  "ts": "k3wr052euw0l"
  },
  "row redeclare.rip › fail duplicate in comprehension clause": {
-  "js": "1whdf2pnp1q55",
-  "ts": "1whdf2pnp1q55"
+  "js": "opo1cjawuddo",
+  "ts": "opo1cjawuddo"
  },
  "row redeclare.rip › fail duplicate in catch pattern": {
-  "js": "26ckgjioeakk9",
-  "ts": "26ckgjioeakk9"
+  "js": "21rnz4b58wfji",
+  "ts": "21rnz4b58wfji"
+ },
+ "row redeclare.rip › fail duplicate in a schema callable's parameters": {
+  "js": "2t97b5qz80zx3",
+  "ts": "2t97b5qz80zx3"
  },
  "row redeclare.rip › test plain reassignment": {
   "js": "158yawqe9b588",
