@@ -930,9 +930,13 @@ var parserInstance = {
                 at = source[eq] === "=" ? { start: eq, end: eq + 1 } : { start: from, end: shared.roleSpan(value, "value").start };
               }
               const op = source.slice(at.start, at.end), key = source.slice(keyAt.start, keyAt.end);
-              const typed = declares ? op : "=";
-              const braces = !declares && (/^["']/.test(key) || !/^@|::/.test(key));
-              shared.reject("this line reads as an object, with the " + (declares ? "declaration" : "assignment") + " `" + op + "` as key `" + key + "`'s value — for a typed " + (declares ? "declaration" : "assignment") + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + typed + " v` indented below)" + (braces ? ", or write explicit braces for an object (`{" + key + ": x " + op + " v}`)" : ""), at.start, at.end);
+              const what = declares ? "declaration" : "assignment", target = pair[2][0];
+              const remedies = [];
+              if (target === "name" || target === ".")
+                remedies.push("for a typed " + what + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + (declares ? op : "=") + " v` indented below)");
+              if (!declares && target !== "." && (/^["']/.test(key) || !key.includes("::")))
+                remedies.push("write explicit braces for an object (`{" + key + ": x " + op + " v}`)");
+              shared.reject("this line reads as an object, with the " + what + " `" + op + "` as key `" + key + "`'s value" + (remedies.length > 0 ? " — " + remedies.join(", or ") : ""), at.start, at.end);
             }
           return ["object", {}, ...$[$0 - 2]];
         }
@@ -19974,7 +19978,7 @@ function wordReading(cx, leaf, scoped = true) {
     if (!leaf.parenthesized)
       return "component";
     if (!valueBound(cx, word))
-      throw unboundWordError(cx, leaf, word, true);
+      throw unboundWordError(cx, leaf, word, `(globalThis.${word})`);
   }
   if (valueBound(cx, word))
     return "value";
@@ -19984,6 +19988,9 @@ function wordReading(cx, leaf, scoped = true) {
 }
 function valueBound(cx, name) {
   return lexicallyBound(cx, name) && importSpecOf(cx, name)?.typeOnly !== true;
+}
+function pathRootBound(cx, root) {
+  return renderVarKind(cx, root) !== null || resolveBareRead(cx, root) !== null || inScope(cx, root) || cx.facts.moduleBound.has(root);
 }
 var MARKUP_READINGS = new Set(["slot", "component", "tag"]);
 function renderWord(cx, leaf, word, reading) {
@@ -20019,8 +20026,8 @@ function renderWord(cx, leaf, word, reading) {
       throw unboundWordError(cx, leaf, word);
   }
 }
-function unboundWordError(cx, leaf, word, inValue = false) {
-  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` + `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` + `\`${inValue ? "globalThis." : "= "}${word}\` to read a global`);
+function unboundWordError(cx, leaf, word, read = `= ${word}`) {
+  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` + `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` + `\`${read}\` to read a global`);
 }
 function wordError(cx, leaf, message) {
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
@@ -20040,7 +20047,7 @@ function renderNode(cx, sexpr, probe = false) {
     const reading = wordReading(cx, sexpr);
     if (probe) {
       if (reading === "unbound")
-        throw unboundWordError(cx, sexpr, word, true);
+        throw unboundWordError(cx, sexpr, word, `globalThis.${word}`);
       return MARKUP_READINGS.has(reading);
     }
     return renderWord(cx, sexpr, word, reading);
@@ -20083,8 +20090,13 @@ function renderNode(cx, sexpr, probe = false) {
   if (field !== null) {
     throw positionedError(cx, sexpr, `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
   }
-  const memberTag = sexpr.parenthesized ? null : componentPathText(sexpr);
-  if (memberTag !== null)
+  const memberTag = componentPathText(sexpr);
+  if (memberTag !== null && sexpr.parenthesized) {
+    const root = componentPathRoot(memberTag);
+    if (root !== "globalThis" && !pathRootBound(cx, root)) {
+      throw positionedError(cx, sexpr, `emitter: '${root}' names nothing in scope, so \`(${memberTag})\` reads no value — ` + `write \`(globalThis.${memberTag})\` to read a global`, cx.rstate.node);
+    }
+  } else if (memberTag !== null)
     return probe || renderChildComponent(cx, sexpr, { text: memberTag, node: sexpr }, []);
   const memberHead = callee !== null ? componentPathText(callee) : null;
   if (memberHead !== null)
@@ -21023,7 +21035,7 @@ function renderChildComponent(cx, node, name, args) {
   const noteUse = (span) => cx.face.tsNoteComponentUse(cx, use, span, name, props);
   let ctorRef;
   if (ref !== null) {
-    if (renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null && !inScope(cx, root) && !cx.facts.moduleBound.has(root)) {
+    if (!pathRootBound(cx, root)) {
       throw positionedError(cx, markNode ?? node, `emitter: component '${name}' is not defined in this module — a child component's path starts at a module ` + `binding, an import, or a component member, and '${root}' is none of these`, cx.rstate.node);
     }
     const pathId = rowIdOf(cx, ref.node) ?? null;
@@ -21215,13 +21227,7 @@ function renderChildComponent(cx, node, name, args) {
       return renderNode(cx, arg);
     checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
     const emitValue = () => renderExpr(cx, arg);
-    if (renderReactive(cx, arg))
-      return renderLiveText(cx, markNode, emitValue, arg);
-    return renderStaticText(cx, markNode, () => {
-      cx.face.tsEmit(cx, "String(");
-      emitValue();
-      cx.face.tsEmit(cx, ")");
-    });
+    return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
   };
   let projection = null;
   const renderables = domItems.filter((a) => !isRenderBinding(a));
@@ -25720,7 +25726,7 @@ function faceClass(face) {
 }
 function requireSwitches(owner, switches) {
   for (const [name, value] of Object.entries(switches)) {
-    if (typeof value !== "boolean") {
+    if (value !== undefined && typeof value !== "boolean") {
       throw new Error(`${owner}: ${name} must be true or false; got ${value === null ? "null" : typeof value}`);
     }
   }
@@ -26013,6 +26019,12 @@ var diagnosticError = (file, path, d) => {
   return positioned(file, path, message, d.start, d.end);
 };
 function compile(source, options = {}) {
+  const { path = "<anonymous>", mappings, strict, script, browserModule, repl, hmr } = options;
+  try {
+    requireSwitches("compile", { mappings, strict, script, browserModule, repl, hmr });
+  } catch (err) {
+    throw new CompileError(`${path}: ${err.message}`, { path });
+  }
   return emitSource(parseSource(source, options), options);
 }
 function parseSource(source, { path = "<anonymous>", face = "js", tolerant = false, foldProjections = false } = {}) {
@@ -34547,7 +34559,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "03b3b1b5e34b25cb";
+var compilerBuild = () => "bb62cf661a275a36";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
