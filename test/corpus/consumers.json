@@ -4917,11 +4917,11 @@
  },
  "row components.rip › test a component binding rewritten with a value renders the value": {
   "js": "2vxq1y8v7jxr6",
-  "ts": "1wpam2dacypx1"
+  "ts": "3s2l50qd74yu7"
  },
  "row components.rip › test a mountable component mounts, an unbound tag word is its tag, and a value is text": {
   "js": "zmk9p1qbcg3u",
-  "ts": "3uxysr2c8gh0w"
+  "ts": "2idi8qd6foogz"
  },
  "row components.rip › test a two-letter provider is read by accept": {
   "js": "2jdpe6vgl1m2n",
