@@ -220,6 +220,16 @@ type "a member read in an object type is one name, never a row seam", '''
   export declare function f(p: { a: Colors . on }): any;
   '''
 
+type "a bare first row before `|` lines joins into one union", '''
+    type U =
+      A
+      | B
+      | C
+  ''', '''
+  type U = A | B | C;
+  export {};
+  '''
+
 type "a block union line holds a union", '''
     type U =
       | A | B

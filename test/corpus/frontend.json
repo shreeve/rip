@@ -29813,6 +29813,12 @@
   "tolerant": "2k54ay6itwmgp",
   "complete": "6j7t1thlgyju"
  },
+ "row types.rip › type a bare first row before `|` lines joins into one union": {
+  "tokens": "3ar1c09l1y132",
+  "tree": "3flf7r344unf8",
+  "tolerant": "3s8583m4fz4e2",
+  "complete": "6j7t1thlgyju"
+ },
  "row types.rip › type a block union line holds a union": {
   "tokens": "1x5uf761sltpn",
   "tree": "mj813fswnfwp",
