@@ -7571,12 +7571,6 @@
   "tolerant": "3fkk4zsr4uhxg",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a reactive component called inside a value line names the construction spelling": {
-  "tokens": "x8a48lfl15po",
-  "tree": "3300ddf6ofo5u",
-  "tolerant": "3m85a8fb7o8g0",
-  "complete": "6j7t1thlgyju"
- },
  "row components.rip › fail a component called in an attribute value names the construction spelling": {
   "tokens": "2qnzhs247flfw",
   "tree": "1qp8zp6adb64f",
@@ -7689,6 +7683,30 @@
   "tokens": "16gakez7hr526",
   "tree": "2f0tt7sdqasgu",
   "tolerant": "3vbahikd59wdu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component member called through this echoes the spelling": {
+  "tokens": "1f7ycymaxnbwh",
+  "tree": "2uaw75cgy1wrd",
+  "tolerant": "2jyh62dvcr12u",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a member written through this in any spelling is called": {
+  "tokens": "ey8jqn1rsvqj",
+  "tree": "39mmfkcxcedho",
+  "tolerant": "bybg6mosixab",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a computed write through this leaves every member unproven": {
+  "tokens": "1p644n6poi10t",
+  "tree": "osgazoby6o0z",
+  "tolerant": "go43aw1tb4zp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a state holding a class is called": {
+  "tokens": "uxcseme0djy1",
+  "tree": "3axr7csbnyz6p",
+  "tolerant": "1pegzpu0l08sb",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a call through this of a non-member, a shadowing parameter and constructing handlers compile": {

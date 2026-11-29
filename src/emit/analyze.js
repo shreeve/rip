@@ -1019,6 +1019,7 @@ class Analysis {
       const w = wordOf(x[2]);
       this.bindable(w, x[2]);
       if (w !== undefined) this.writes.push([w, false, this.env]);
+      else this.memberWrites(x[2]);
     }
     if (rs !== null && (hv === '++' || hv === '--') && x.length === 3) {
       const w = wordOf(x[2]);
@@ -1761,7 +1762,7 @@ class Analysis {
     // the enclosing component.
     if (tw !== undefined) { this.writes.push([tw, this.storedClass(tw, x), this.env]); this.rabName(tw, m); }
     else if (isPattern(target)) for (const n of this.rabPattern(target, m)) this.writes.push([n, false, this.env]);
-    else if (isStaticKey(target)) this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (tw === undefined) this.memberWrites(target);
     this.assignedTypeName(target, x[3]);
     if ((m & HOIST) && !this.headWrite(tw)) {
       if (tw !== undefined) {
@@ -2438,13 +2439,30 @@ class Analysis {
     owner.comp.set(name, prior === undefined || prior === stores ? stores : prior && stores && 'class');
   }
 
+  // A write through `this` (`@x`, `this['x']`, either as a pattern
+  // element) folds into the enclosing component's member. A computed key
+  // (`this[k]`) could write any member, so none of the component's members
+  // is provably a class.
+  memberWrites(target, inPattern = false) {
+    if (!isStruct(target)) return;
+    if (isStaticKey(target)) return this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (!isNode(target) || target[0] !== '[]' || wordOf(target[2]) !== 'this') {
+      if (inPattern || isPattern(target)) for (let i = 2; i < target.length; i++) this.memberWrites(target[i], true);
+      return;
+    }
+    const owner = this.writeOwner(null, this.env);
+    const key = isNode(target[3]) && target[3][0] === 'string' ? wordOf(target[3]) : '';
+    if (/^(["'])[^\\]*\1$/.test(key)) this.fold(owner, key.slice(1, -1), false);
+    else if (owner !== null) owner.unprovable = true;
+  }
+
   // The owner a write of `name` from `env` folds into: the nearest
-  // settled scope (by a hoisted name or a class or def declaration) or
+  // settled scope (by a hoisted name or a class declaration) or
   // component that binds it; null for a loop or catch variable or the
   // REPL's seed. A null name asks for the nearest component.
   writeOwner(name, env) {
     for (let f = env; f !== null; f = f.next) {
-      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && (f.scope?.names?.has(name) || f.scope?.declared?.some(([n]) => n === name))) return f.owner ?? f.scope;
+      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && (f.scope?.names?.has(name) || f.scope?.decls?.get(name)?.kind === 'class')) return f.owner ?? f.scope;
       if (name !== null && (f.block ?? f.ambient)?.has(name)) return null;
     }
     return null;
@@ -2453,6 +2471,7 @@ class Analysis {
   // The names among `names` whose every write stores a class or a
   // component, each with what it stores.
   ctorsOf(owner, names) {
+    if (owner.unprovable) return EMPTY_MAP;
     return new Map([...names].map((n) => [n, owner.comp?.get(n)]).filter(([, k]) => k));
   }
 

@@ -1086,15 +1086,6 @@ fail 'a mountable component called inside a value line names the construction sp
       = Card?.(x: 1).y
 ''', "components.rip>:6:7: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(x: 1)` to construct one"
 
-fail 'a reactive component called inside a value line names the construction spelling', '''
-  P := component
-    render
-      span "x"
-  App = component
-    render
-      = P(1).x
-''', "components.rip>:6:7: emitter: 'P' is a component, and calling it runs its class without `new`"
-
 # Every expression a render evaluates reads the same fact: a call of a
 # component there runs the class without `new` at mount.
 fail 'a component called in an attribute value names the construction spelling', '''
@@ -1293,6 +1284,63 @@ fail 'a component member called by name names the construction spelling', '''
     render
       span "a"
 ''', "components.rip>:5:10: emitter: 'Inner' is a component, and calling it runs its class without `new` — write `Inner.new(1)` to construct one"
+
+fail 'a component member called through this echoes the spelling', '''
+  App = component
+    Inner = component
+      render
+        span "i"
+    go: -> this.Inner(1)
+    render
+      span "a"
+''', "components.rip>:5:10: emitter: 'this.Inner' is a component, and calling it runs its class without `new` — write `this.Inner.new(1)` to construct one"
+
+# A member written through `this` is no proven class: as a pattern element,
+# through a string key, or updated. A computed key on `this` could write
+# any member. A state (`:=`) is never proven: an acceptor writes an offered
+# one, and an importer an exported one.
+test 'a member written through this in any spelling is called', '''
+  App = component
+    A = class
+    B = class
+    C = class
+    D = class
+    E = class
+    swap: (p) ->
+      [@A] = [(x) -> x + 1]
+      {k: @B} = {k: (x) -> x + 2}
+      [@C, @n] = p
+      this['D'] = (x) -> x + 4
+    go: -> [@A(1), @B(1), C(1), @D(1)]
+    render
+      span "a"
+  o = {}
+  App.prototype.swap.call o, [((x) -> x + 3), 0]
+  App.prototype.go.call o
+''', [2, 3, 4, 5]
+
+test 'a computed write through this leaves every member unproven', '''
+  App = component
+    A = class
+    swap: (k) -> this[k] = (x) -> x * 2
+    go: -> @A(4)
+    render
+      span "a"
+  o = {}
+  App.prototype.swap.call o, 'A'
+  App.prototype.go.call o
+''', 8
+
+test 'a state holding a class is called', '''
+  Foo := class
+  Shell = component
+    offer Maker := class
+    go: -> Maker(1)
+    render
+      span "a"
+  f = -> Foo(1)
+  [typeof f, typeof Shell]
+''', ['function', 'function']
 
 # `@Inner` names the component's own member: a module-level component of
 # that name is no member. A parameter shadows a member, and the

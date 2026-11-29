@@ -5047,10 +5047,6 @@
   "js": "1wvd5h2ayzz2v",
   "ts": "1wvd5h2ayzz2v"
  },
- "row components.rip › fail a reactive component called inside a value line names the construction spelling": {
-  "js": "1hcih0yszayfz",
-  "ts": "1hcih0yszayfz"
- },
  "row components.rip › fail a component called in an attribute value names the construction spelling": {
   "js": "2y5rnovyh4qbu",
   "ts": "2y5rnovyh4qbu"
@@ -5126,6 +5122,22 @@
  "row components.rip › fail a component member called by name names the construction spelling": {
   "js": "1ri0k4n536273",
   "ts": "1ri0k4n536273"
+ },
+ "row components.rip › fail a component member called through this echoes the spelling": {
+  "js": "1a7j8b90q1250",
+  "ts": "1a7j8b90q1250"
+ },
+ "row components.rip › test a member written through this in any spelling is called": {
+  "js": "vzlrmm8cmh51",
+  "ts": "2jz9jtyifn97k"
+ },
+ "row components.rip › test a computed write through this leaves every member unproven": {
+  "js": "hbnrd9jbhr69",
+  "ts": "3gadjvnb974z"
+ },
+ "row components.rip › test a state holding a class is called": {
+  "js": "27y1glld8dy45",
+  "ts": "1p77tc8wpjgzp"
  },
  "row components.rip › test a call through this of a non-member, a shadowing parameter and constructing handlers compile": {
   "js": "2tgtebdsywu76",

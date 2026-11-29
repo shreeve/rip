@@ -600,17 +600,21 @@ function rejectUnmountable(cx, leaf, word, call = null) {
 // of this module runs the class without `new`, which throws, so it rejects
 // with the construction spelling; `@Inner(…)` does the same for a
 // component member. A nearer binding of the name (a render local or loop
-// variable, a parameter, a local) answers first. A word ending a render
-// line is a call the lexer wrote (no source parentheses), so its advice
-// names the class and instance spellings; a handler's names a function
-// that constructs one per event.
+// variable, a parameter, a local) answers first. A reactive name is never
+// proven: another module writes an exported state, and an acceptor writes
+// an offered one. A write through an instance (`app.Inner = f`) is out of
+// the proof's sight, the accepted cost of the member rule. A word ending a
+// render line is a call the lexer wrote (no source parentheses), so its
+// advice names the class and instance spellings; a handler's names a
+// function that constructs one per event.
 export function rejectClassCall(cx, call, at = call[2]) {
   const member = thisField(at);
   const name = member ?? wordOf(at);
   if (name === undefined || (member === null && renderVarKind(cx, name) !== null)) return;
-  const kind = (member !== null ? thisComponentFrame(cx) : frameOwning(cx, name, 'ctors'))?.ctors.get(name);
-  if (kind === undefined) return;
-  const callee = member !== null ? `@${name}` : name;
+  const f = member !== null ? thisComponentFrame(cx) : frameOwning(cx, name, 'ctors');
+  const kind = f?.ctors.get(name);
+  if (kind === undefined || f.reactive.has(name) || f.memberReactive?.has(name)) return;
+  const callee = member === null ? name : cx.b.source.slice(...cx.stores.selfSpan(cx.stores.idOf(at)));
   const its = kind === 'class' ? 'the' : 'its';
   const fix = respelledCall(cx, call, `${callee}.new`, at);
   const make = fix === `${callee}.new` ? `${callee}.new()` : fix ?? `${callee}.new(…)`;
