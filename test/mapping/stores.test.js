@@ -340,6 +340,18 @@ describeExtended('parse scaling', () => {
     });
   });
 
+  test('tokenize op count grows linearly with a render line length', async () => {
+    // The render pass asks "am I in code?" at each `.` of an element's
+    // arguments; the open-group stack answers it without rescanning the
+    // line, so one long template line stays linear.
+    const { tokenize } = await import('../../src/lexer.js');
+    expectLinearOpsDoubling({
+      prepare: (n) => `C = component\n  render\n    p ${Array.from({ length: n }, (_, i) => `x${i}.y`).join(', ')}\n`,
+      run: (src) => tokenize(src),
+      sizes: [2000, 4000, 8000],
+    });
+  });
+
   test('tokenize op count grows linearly with ONE long type body', async () => {
     // A single pathological alias body of n generic-tail lines: every
     // line-end consults the tail classifier. The scanner's type-body

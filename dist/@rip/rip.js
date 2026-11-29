@@ -5045,7 +5045,8 @@ var SVG_ATTRS = new Set([
 var bracketKinds = (n) => new Set(Object.keys(NESTING).filter((k) => NESTING[k] === n && k !== "INDENT" && k !== "OUTDENT"));
 var OPENERS = bracketKinds(1);
 var CLOSERS = bracketKinds(-1);
-var GROUP_OPENER = { __proto__: null, ")": "(", CALL_END: "CALL_START", "]": "[", INDEX_END: "INDEX_START", "}": "{" };
+var PROBED_CLOSERS = new Set([")", "CALL_END", "]", "INDEX_END", "}"]);
+var SKIPPED_GROUPS = new Set(["OUTDENT", "CALL_END", ")", "STRING_END", "INTERPOLATION_END"]);
 var LINE_BREAKS = new Set(["INDENT", "OUTDENT", "TERMINATOR"]);
 var HEAD_BOUNDS = new Set(["INDENT", "TERMINATOR", "RENDER", "THEN", "ELSE"]);
 var LINE_STARTS = new Set(["INDENT", "TERMINATOR", "RENDER"]);
@@ -5126,8 +5127,6 @@ function rewriteRender(tokens, mintId, fail) {
   const memberFrames = [];
   const renderScopes = [];
   const codeLevels = [];
-  const frames = [];
-  let pendingFrame;
   let lineHead = null;
   let valueLine = null;
   let textLine = null;
@@ -5138,116 +5137,108 @@ function rewriteRender(tokens, mintId, fail) {
     valueLine = null;
     textLine = null;
   };
-  const tokAt = (j, current) => j < out.length ? out[j] : current;
-  const skipBalancedPair = (from, closer, opener, current) => {
-    let depth = 1;
-    let k = from;
-    while (k >= 0 && depth > 0) {
-      if (counter.on)
-        counter.n++;
-      const kt = tokAt(k, current)?.kind;
-      if (kt === closer)
-        depth++;
-      else if (kt === opener)
-        depth--;
-      if (depth > 0)
-        k--;
+  const entry = (at, code) => ({ at, code, arrow: -1, semi: -1, sep: null, assign: -1, valueHead: -1 });
+  const groups = [entry(-1, undefined)];
+  let top = groups[0];
+  const openerOf = [];
+  const ownedSemis = new Set;
+  let lastBreak = -1;
+  let lastBound = -1;
+  let lastRender = -1;
+  let input = null;
+  let inputCode;
+  const emit = (tok) => {
+    const k = out.length;
+    const kind = tok.kind;
+    out.push(tok);
+    if (endsPhysicalLine(tok))
+      lastBreak = k;
+    if (LINE_BOUNDS.has(kind))
+      lastBound = k;
+    const nest = NESTING[kind];
+    if (nest === 1) {
+      groups.push(top = entry(k, tok === input ? inputCode : top.code));
+      return;
     }
-    return k;
-  };
-  const arrowOwning = (k) => {
-    let depth = 0;
-    for (let i = k - 1;i >= 0; i--) {
-      if (counter.on)
-        counter.n++;
-      const t = out[i];
-      if (CLOSERS.has(t.kind))
-        depth++;
-      else if (OPENERS.has(t.kind)) {
-        if (depth === 0)
-          return null;
-        depth--;
-      } else if (isArrow(t) && depth === 0)
-        return t;
-      else if (endsPhysicalLine(t))
-        return null;
+    if (nest === -1) {
+      openerOf[k] = groups.pop().at;
+      top = groups[groups.length - 1];
     }
-    return null;
+    switch (kind) {
+      case "->":
+      case "=>":
+        top.arrow = k;
+        break;
+      case ",":
+      case "OUTDENT":
+        top.sep = kind;
+        break;
+      case ":":
+      case "=":
+        top.sep = kind;
+        top.assign = k;
+        break;
+      case "COMPOUND_ASSIGN":
+        top.assign = k;
+        break;
+      case "RENDER":
+        top.sep = kind;
+        lastRender = k;
+        break;
+      case "TERMINATOR":
+        top.sep = kind;
+        if (tok.value === ";" && top.arrow > lastBreak) {
+          top.semi = k;
+          ownedSemis.add(k);
+        }
+        break;
+      case "IF":
+      case "UNLESS":
+      case "TRY":
+      case "SWITCH": {
+        const before = out[k - 1]?.kind;
+        const markup = before === undefined || LINE_BOUNDS.has(before) || before === "THEN" || before === "ELSE" || before === ",";
+        top.valueHead = top.assign > lastBound || !markup ? k : -1;
+        break;
+      }
+    }
   };
-  const semicolonInArrowBody = (k) => arrowOwning(k) !== null;
   const constructStart = (current) => {
-    let j = out.length;
-    while (j > 0 && tokAt(j, current)?.kind === "OUTDENT") {
-      j = skipBalancedPair(j - 1, "OUTDENT", "INDENT", current);
-    }
-    const opener = GROUP_OPENER[current?.kind];
-    if (opener && j === out.length)
-      j = skipBalancedPair(j - 1, current.kind, opener, current);
+    let j = PROBED_CLOSERS.has(current?.kind) ? top.at : out.length;
     while (j > 0) {
       if (counter.on)
         counter.n++;
       const pt = out[j - 1].kind;
-      if (pt === "TERMINATOR" && out[j - 1].value === ";" && semicolonInArrowBody(j - 1)) {
+      if (ownedSemis.has(j - 1))
         j--;
-        continue;
-      }
-      if (pt === "TERMINATOR" || pt === "RENDER" || pt === "THEN" || pt === "ELSE")
+      else if (pt === "TERMINATOR" || pt === "RENDER" || pt === "THEN" || pt === "ELSE")
         break;
-      if (pt === "OUTDENT") {
-        j = skipBalancedPair(j - 2, "OUTDENT", "INDENT", current);
-        continue;
-      }
-      if (pt === "INDENT") {
-        const jt = tokAt(j, current)?.kind;
-        if (jt === "CALL_END" || jt === ")") {
-          j = skipBalancedPair(j - 1, jt, GROUP_OPENER[jt], current);
-          continue;
-        }
-        break;
-      }
-      if (pt === "CALL_END" || pt === ")") {
-        j = skipBalancedPair(j - 2, pt, GROUP_OPENER[pt], current);
-        continue;
-      }
-      if (pt === "INTERPOLATION_END") {
-        j = skipBalancedPair(j - 2, "INTERPOLATION_END", "INTERPOLATION_START", current);
-        continue;
-      }
-      if (pt === "STRING_END") {
-        j = skipBalancedPair(j - 2, "STRING_END", "STRING_START", current);
-        continue;
-      }
-      j--;
+      else if (pt === "INDENT") {
+        if (out[j]?.kind !== "CALL_END" && out[j]?.kind !== ")")
+          break;
+        j = openerOf[j];
+      } else
+        j = SKIPPED_GROUPS.has(pt) ? openerOf[j - 1] : j - 1;
     }
     return j;
   };
   const startsWithTag = (current) => {
     const j = constructStart(current);
-    const head = tokAt(j, current);
+    const head = j < out.length ? out[j] : current;
     return head?.kind === "IDENTIFIER" && (isTemplateTag(head.value) || j === 0 || HEAD_BOUNDS.has(out[j - 1].kind));
   };
-  const explicitDepthAt = () => {
-    let depth = 0;
-    for (let k = out.length - 1;k >= 0; k--) {
+  const inExplicitGroup = () => {
+    for (let g = groups.length - 1;; g--) {
       if (counter.on)
         counter.n++;
-      const t = out[k].kind;
-      if (CLOSERS.has(t))
-        depth++;
-      else if (OPENERS.has(t)) {
-        if (depth === 0 && !(t === "CALL_START" && isHeadCall(k)))
-          return 1;
-        if (depth > 0)
-          depth--;
-      } else if (t === "TERMINATOR" && out[k].value === ";") {
-        if (depth === 0 && semicolonInArrowBody(k))
-          return 1;
-        continue;
-      } else if (t === "TERMINATOR" || t === "RENDER" || t === "INDENT" || t === "OUTDENT") {
-        break;
-      }
+      const { at, semi } = groups[g];
+      if (semi > lastBreak)
+        return true;
+      if (at <= lastBreak)
+        return false;
+      if (!(out[at].kind === "CALL_START" && isHeadCall(at)))
+        return true;
     }
-    return 0;
   };
   const isHeadCall = (k) => {
     const j = chainStart(k - 1);
@@ -5288,44 +5279,7 @@ function rewriteRender(tokens, mintId, fail) {
       return isHeadCall(j - 1);
     return p.kind === "INDENT" || p.kind === "TERMINATOR";
   };
-  const inHeadCallBlock = () => {
-    let depth = 0;
-    for (let k = out.length - 1;k > 0; k--) {
-      if (counter.on)
-        counter.n++;
-      const kind = out[k].kind;
-      if (CLOSERS.has(kind) || kind === "OUTDENT")
-        depth++;
-      else if (OPENERS.has(kind) || kind === "INDENT") {
-        if (depth > 0) {
-          depth--;
-          continue;
-        }
-        return kind === "INDENT" && out[k - 1].kind === "CALL_START" && isHeadCall(k - 1);
-      } else if (kind === "RENDER")
-        return false;
-    }
-    return false;
-  };
-  const argumentStart = (j) => {
-    let depth = 0;
-    for (let k = j;k >= 0; k--) {
-      const kind = out[k].kind;
-      if (CLOSERS.has(kind))
-        depth++;
-      else if (OPENERS.has(kind)) {
-        if (depth === 0)
-          return -1;
-        depth--;
-      } else if (depth > 0)
-        continue;
-      else if (kind === "," || kind === ":" || kind === "=")
-        return k;
-      else if (LINE_BOUNDS.has(kind))
-        return -1;
-    }
-    return -1;
-  };
+  const inHeadCallBlock = () => top.at > 0 && top.at > lastRender && out[top.at].kind === "INDENT" && out[top.at - 1].kind === "CALL_START" && isHeadCall(top.at - 1);
   const opensCall = (from, to) => {
     for (let k = from, depth = 0;k < to; k++) {
       const a = out[k];
@@ -5351,8 +5305,7 @@ function rewriteRender(tokens, mintId, fail) {
       return "function";
     if (end === k - 1 || prev.transitionValue)
       return "children";
-    const s = argumentStart(k - 1);
-    if (s >= 0 && out[s].kind !== "," || opensCall(end + 1, k - 1))
+    if (top.sep === ":" || top.sep === "=" || opensCall(end + 1, k - 1))
       return "function";
     if (prev.kind === "," || ARROW_COMMA_AFTER.has(prev.kind))
       return "children";
@@ -5360,23 +5313,14 @@ function rewriteRender(tokens, mintId, fail) {
       return "function";
     return namesElement(out[chainStart(k - 1)]) ? "children" : block ? "separated" : "function";
   };
-  const inArrowBodyOnLine = () => {
-    const arrow = arrowOwning(out.length);
-    return arrow !== null && !arrow.children;
-  };
-  const inCode = () => frames[frames.length - 1] === true || valueLine !== null || codeLevels.length > 0 || textLine !== null || explicitDepthAt() !== 0 || inArrowBodyOnLine();
+  const inArrowBodyOnLine = () => top.arrow > lastBreak && !out[top.arrow].children;
+  const inCode = () => top.code === true || valueLine !== null || codeLevels.length > 0 || textLine !== null || inExplicitGroup() || inArrowBodyOnLine();
   const continuesValue = () => {
-    let k = out.length - 1;
+    const k = out.length - 1;
     if (out[k]?.kind !== "OUTDENT")
       return false;
-    for (let depth = 0;k >= 0; k--) {
-      if (out[k].kind === "OUTDENT")
-        depth++;
-      else if (out[k].kind === "INDENT" && --depth === 0)
-        break;
-    }
     let owner = -1;
-    for (let j = k - 1;j >= 0 && !LINE_BOUNDS.has(out[j].kind); j--) {
+    for (let j = openerOf[k] - 1;j >= 0 && !LINE_BOUNDS.has(out[j].kind); j--) {
       if (BLOCK_VALUE_HEADS.has(out[j].kind))
         owner = j;
     }
@@ -5385,66 +5329,18 @@ function rewriteRender(tokens, mintId, fail) {
     const before = out[owner - 1].kind;
     return !LINE_BOUNDS.has(before) && before !== "ELSE";
   };
-  const opensValueBlock = () => {
-    let depth = 0;
-    let head = -1;
-    for (let k = out.length - 1;k >= 0; k--) {
-      const kind = out[k].kind;
-      if (CLOSERS.has(kind)) {
-        depth++;
-        continue;
-      }
-      if (OPENERS.has(kind)) {
-        if (depth === 0)
-          return head >= 0 ? valueHead(head) : false;
-        depth--;
-        continue;
-      }
-      if (LINE_BOUNDS.has(kind))
-        break;
-      if (depth !== 0)
-        continue;
-      if (head < 0 && BLOCK_VALUE_HEADS.has(kind))
-        head = k;
-      else if (head >= 0 && (kind === ":" || kind === "=" || kind === "COMPOUND_ASSIGN"))
-        return true;
-    }
-    return head >= 0 && valueHead(head);
-  };
-  const valueHead = (k) => {
-    const before = out[k - 1]?.kind;
-    return !(before === undefined || LINE_BOUNDS.has(before) || before === "THEN" || before === "ELSE" || before === ",");
-  };
   const opensCode = (i, t) => {
-    if (frames[frames.length - 1] === true || valueLine !== null || textLine !== null)
+    if (top.code === true || valueLine !== null || textLine !== null)
       return true;
     if (t.kind === "INDENT") {
       const p = tokens[i - 1];
       if (p && isArrow(p))
         return out[out.length - 1] === p && !p.children;
-      return p?.kind === ":" || p?.kind === "=" || p?.kind === "COMPOUND_ASSIGN" || opensValueBlock();
+      return p?.kind === ":" || p?.kind === "=" || p?.kind === "COMPOUND_ASSIGN" || top.valueHead > lastBound;
     }
     return !(t.kind === "CALL_START" && isHeadCall(out.length));
   };
-  const blockInCode = (t) => {
-    if (codeLevels.length > 0 || textLine !== null)
-      return true;
-    let depth = CLOSERS.has(t.kind) ? 1 : OPENERS.has(t.kind) ? -1 : 0;
-    for (let k = out.length - 1;k >= 0; k--) {
-      if (counter.on)
-        counter.n++;
-      const kind = out[k].kind;
-      if (CLOSERS.has(kind))
-        depth++;
-      else if (OPENERS.has(kind)) {
-        if (depth === 0)
-          return true;
-        depth--;
-      } else if (endsPhysicalLine(out[k]))
-        break;
-    }
-    return depth < 0;
-  };
+  const blockInCode = (t) => codeLevels.length > 0 || textLine !== null || groups[groups.length - (CLOSERS.has(t.kind) ? 2 : 1)].at > lastBreak;
   const atElementArgument = (current) => {
     const prev = out[out.length - 1];
     if (!prev)
@@ -5458,38 +5354,7 @@ function rewriteRender(tokens, mintId, fail) {
       return isHeadCall(out.length - 1);
     return (pt === "INDENT" || pt === "TERMINATOR") && (inHeadCallBlock() || elementBodyLevels.includes(currentIndent));
   };
-  const retagMatchingParen = (from) => {
-    let depth = 1;
-    for (let j = from + 1;j < tokens.length && depth > 0; j++) {
-      if (counter.on)
-        counter.n++;
-      const k = tokens[j].kind;
-      if (k === "(" || k === "CALL_START")
-        depth++;
-      else if (k === ")") {
-        depth--;
-        if (depth === 0)
-          tokens[j].kind = "CALL_END";
-      } else if (k === "CALL_END")
-        depth--;
-    }
-  };
-  const isClsxCallEnd = () => {
-    let depth = 1;
-    for (let j = out.length - 1;j >= 0 && depth > 0; j--) {
-      if (counter.on)
-        counter.n++;
-      if (out[j].kind === "CALL_END")
-        depth++;
-      else if (out[j].kind === "CALL_START") {
-        depth--;
-        if (depth === 0 && j > 0 && out[j - 1].kind === "PROPERTY" && out[j - 1].value === "__clsx") {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
+  const isClsxCallEnd = () => top.at > 0 && out[top.at - 1].kind === "PROPERTY" && out[top.at - 1].value === "__clsx";
   const startsLine = (j) => j === 0 || LINE_BREAKS.has(tokens[j - 1].kind);
   const declares = (j, kinds) => {
     const after = tokens[j + 1]?.kind === "TYPE" ? tokens[j + 2] : tokens[j + 1];
@@ -5620,17 +5485,10 @@ function rewriteRender(tokens, mintId, fail) {
       counter.n++;
     let t = tokens[i];
     let next = tokens[i + 1] ?? null;
-    if (pendingFrame === null)
-      frames.pop();
-    else if (pendingFrame !== undefined)
-      frames.push(pendingFrame);
-    pendingFrame = undefined;
-    if (inRender) {
-      if (OPENERS.has(t.kind) || t.kind === "INDENT")
-        pendingFrame = opensCode(i, t);
-      else if ((CLOSERS.has(t.kind) || t.kind === "OUTDENT") && frames.length > 0)
-        pendingFrame = null;
-    }
+    if (t.kind === ")" && out[top.at]?.kind === "CALL_START")
+      t.kind = "CALL_END";
+    input = t;
+    inputCode = inRender && NESTING[t.kind] === 1 ? opensCode(i, t) : undefined;
     if (!LINE_BREAKS.has(t.kind) && startsLine(i)) {
       lineHead = t.kind;
       const ends = (level) => level !== null && (currentIndent < level || currentIndent === level && !VALUE_CONTINUATIONS.has(t.kind));
@@ -5646,11 +5504,12 @@ function rewriteRender(tokens, mintId, fail) {
       memberFrames.push({ level: currentIndent + 1, names: memberNames(i) });
     if (t.kind === "RENDER") {
       inRender = true;
-      frames.length = 0;
+      for (const g of groups)
+        g.code = undefined;
       inlineRender = next !== null && next.kind !== "INDENT";
       renderIndentLevel = currentIndent + 1;
       renderScopes.push({ level: renderIndentLevel, names: new Set });
-      out.push(t);
+      emit(t);
       continue;
     }
     if (t.kind === "INDENT") {
@@ -5669,7 +5528,7 @@ function rewriteRender(tokens, mintId, fail) {
         }
       }
       loopVars = null;
-      out.push(t);
+      emit(t);
       continue;
     }
     if (t.kind === "OUTDENT") {
@@ -5683,20 +5542,20 @@ function rewriteRender(tokens, mintId, fail) {
       while (elementBodyLevels.length > 0 && elementBodyLevels[elementBodyLevels.length - 1] > currentIndent) {
         elementBodyLevels.pop();
       }
-      out.push(t);
+      emit(t);
       while (pendingCallEnds.length > 0 && pendingCallEnds[pendingCallEnds.length - 1] > currentIndent) {
-        out.push(gen("CALL_END", ")", t));
+        emit(gen("CALL_END", ")", t));
         pendingCallEnds.pop();
       }
       if (inRender && currentIndent < renderIndentLevel)
         leaveRender();
       continue;
     }
-    if (inRender && inlineRender && (t.kind === "TERMINATOR" && t.value !== ";") && currentIndent < renderIndentLevel && explicitDepthAt() === 0) {
+    if (inRender && inlineRender && (t.kind === "TERMINATOR" && t.value !== ";") && currentIndent < renderIndentLevel && !inExplicitGroup()) {
       leaveRender();
     }
     if (!inRender) {
-      out.push(t);
+      emit(t);
       continue;
     }
     if (t.kind === "IDENTIFIER" && !t.generated && String(t.value).includes("-") && inCode()) {
@@ -5739,28 +5598,28 @@ function rewriteRender(tokens, mintId, fail) {
           fail("a spread has no render reading — `= expr` renders ONE value", next.start, next.end);
         t.kind = "TEXT";
         textLine = currentIndent;
-        out.push(t);
+        emit(t);
         continue;
       }
     }
     if (t.kind === "UNARY_MATH" && t.value === "~" && next?.kind === "IDENTIFIER" && atElementArgument(t) && argumentStarts(out.length)) {
-      out.push(gen("PROPERTY", "__transition__", t, { spaced: t.spaced, newLine: t.newLine }));
-      out.push(gen(":", ":", t));
+      emit(gen("PROPERTY", "__transition__", t, { spaced: t.spaced, newLine: t.newLine }));
+      emit(gen(":", ":", t));
       next.kind = "STRING";
       next.value = `"${next.value}"`;
       next.transitionValue = true;
       continue;
     }
     if (t.transitionValue && next !== null && INLINE_CONTENT.has(next.kind)) {
-      out.push(t);
-      out.push(gen(",", ",", t, { at: next.start }));
+      emit(t);
+      emit(gen(",", ",", t, { at: next.start }));
       continue;
     }
     if (t.kind === "BIND" && !inCode()) {
       const prev = out[out.length - 1];
       if (prev !== undefined && (prev.kind === "IDENTIFIER" || prev.kind === "PROPERTY") && argumentStarts(out.length - 1) && next !== null && (next.kind === "IDENTIFIER" || next.kind === "@")) {
         prev.value = `__bind_${prev.value}__`;
-        out.push(gen(":", ":", t));
+        emit(gen(":", ":", t));
         continue;
       }
     }
@@ -5778,7 +5637,7 @@ function rewriteRender(tokens, mintId, fail) {
       }
       if (parts.length > 1 && tokens[j - 1].kind === "PROPERTY") {
         const joined = parts.join("-");
-        out.push({ ...t, kind: "STRING", value: `"${joined}"`, end });
+        emit({ ...t, kind: "STRING", value: `"${joined}"`, end });
         i = j - 1;
         continue;
       }
@@ -5791,8 +5650,8 @@ function rewriteRender(tokens, mintId, fail) {
         if (next?.kind === "PROPERTY") {
           const nn = tokens[i + 2];
           if (!nn || nn.kind !== ":") {
-            out.push(gen("IDENTIFIER", "div", t, { spaced: t.spaced, newLine: t.newLine }));
-            out.push(t);
+            emit(gen("IDENTIFIER", "div", t, { spaced: t.spaced, newLine: t.newLine }));
+            emit(t);
             continue;
           }
           t = { ...t, kind: "IDENTIFIER", value: "div" };
@@ -5804,16 +5663,15 @@ function rewriteRender(tokens, mintId, fail) {
     if (t.kind === "." && next?.kind === "(" && !inCode()) {
       const pt = out[out.length - 1]?.kind;
       next.kind = "CALL_START";
-      retagMatchingParen(i + 1);
       if (LINE_STARTS.has(pt)) {
-        out.push(gen("IDENTIFIER", "div", t, { spaced: t.spaced, newLine: t.newLine }));
-        out.push(t);
-        out.push(gen("PROPERTY", "__clsx", t));
+        emit(gen("IDENTIFIER", "div", t, { spaced: t.spaced, newLine: t.newLine }));
+        emit(t);
+        emit(gen("PROPERTY", "__clsx", t));
       } else if (pt === ":") {
-        out.push(gen("IDENTIFIER", "__clsx", t, { spaced: t.spaced, newLine: t.newLine }));
+        emit(gen("IDENTIFIER", "__clsx", t, { spaced: t.spaced, newLine: t.newLine }));
       } else {
-        out.push(t);
-        out.push(gen("PROPERTY", "__clsx", t));
+        emit(t);
+        emit(gen("PROPERTY", "__clsx", t));
       }
       continue;
     }
@@ -5848,7 +5706,7 @@ function rewriteRender(tokens, mintId, fail) {
         }
       }
     }
-    if (next?.kind === "INDENT" && !blockInCode(t) && !isArrow(t) && t.kind !== "CALL_START" && t.kind !== "(") {
+    if (next?.kind === "INDENT" && !isArrow(t) && !OPENERS.has(t.kind) && !blockInCode(t)) {
       const pt = out[out.length - 1]?.kind;
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === "IDENTIFIER" && LINE_STARTS.has(pt);
@@ -5875,14 +5733,14 @@ function rewriteRender(tokens, mintId, fail) {
           }
         }
         const isBareTag = clsxEnd || isTagWord || atLineStart || isClassOrIdTail;
-        out.push(t);
+        emit(t);
         if (isBareTag) {
-          out.push(gen("CALL_START", "(", t, { at: next.start }));
+          emit(gen("CALL_START", "(", t, { at: next.start }));
           pendingCallEnds.push(currentIndent + 1);
         } else {
-          out.push(gen(",", ",", t, { at: next.start }));
+          emit(gen(",", ",", t, { at: next.start }));
         }
-        out.push(gen("->", "->", t, { at: next.start, newLine: true, children: true }));
+        emit(gen("->", "->", t, { at: next.start, newLine: true, children: true }));
         elementBodyLevels.push(currentIndent + 1);
         continue;
       }
@@ -5892,17 +5750,17 @@ function rewriteRender(tokens, mintId, fail) {
       if (reading !== "function")
         t.children = true;
       if (reading === "separated")
-        out.push(gen(",", ",", out[out.length - 1], { at: t.start }));
-      out.push(t);
+        emit(gen(",", ",", out[out.length - 1], { at: t.start }));
+      emit(t);
       continue;
     }
     if (t.kind === "IDENTIFIER" && isComponentName(t.value) && !inCode() && (next?.kind === "OUTDENT" || next?.kind === "TERMINATOR")) {
-      out.push(t);
-      out.push(gen("CALL_START", "(", t));
-      out.push(gen("CALL_END", ")", t));
+      emit(t);
+      emit(gen("CALL_START", "(", t));
+      emit(gen("CALL_END", ")", t));
       continue;
     }
-    out.push(t);
+    emit(t);
   }
   tokens.length = out.length;
   for (let i = 0;i < out.length; i++)
@@ -34544,7 +34402,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "5e7a363621f8e505";
+var compilerBuild = () => "06fca48f348981d1";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
