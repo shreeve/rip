@@ -12348,7 +12348,7 @@ class Analysis {
         continue;
       names.add(m.name);
       this.bindable(m.name, m.kind === "accept" ? m.node[2] : m.node);
-      this.fold(entry, m.name, this.storedClass(m.name, m.node));
+      this.fold(entry, m.name, !m.isPublic && m.offer === null && this.storedClass(m.name, m.node));
       if (m.kind === "readonly")
         ro.push(m.value);
       else if (m.kind === "plain")
@@ -13114,7 +13114,9 @@ class Analysis {
     }
   }
   storedClass(name, node) {
-    let v = isNode(node) && node[0] === "class" ? node : isNode(node) && wordOf(node[2]) === name ? node[3] : undefined;
+    if (!isNode(node) || node[0] === "computed")
+      return false;
+    let v = node[0] === "class" ? node : wordOf(node[2]) === name ? node[3] : undefined;
     while (isNode(v) && v[0] === "=" && v.length === 4)
       v = v[3];
     return isNode(v) && (v[0] === "class" ? "class" : this.isComponentDecl(v) && "component");
@@ -14785,6 +14787,8 @@ class Analysis {
       const spec = st[2];
       if (isStruct(spec))
         this.noteDeclared(scope, spec);
+      if (isNode(spec) && spec[0] === "state")
+        this.fold(scope, wordOf(spec[2]), false);
       if (isNode(spec)) {
         const hv = headOf2(spec);
         if ((hv === "=" || hv === "void-assign") && spec.length === 4 && wordOf(spec[2]) !== undefined) {
@@ -19393,9 +19397,8 @@ function rejectClassCall(cx, call, at = call[2]) {
   const name = member ?? wordOf(at);
   if (name === undefined || member === null && renderVarKind(cx, name) !== null)
     return;
-  const f = member !== null ? thisComponentFrame(cx) : frameOwning(cx, name, "ctors");
-  const kind = f?.ctors.get(name);
-  if (kind === undefined || f.reactive.has(name) || f.memberReactive?.has(name))
+  const kind = (member !== null ? thisComponentFrame(cx) : frameOwning(cx, name, "ctors"))?.ctors.get(name);
+  if (kind === undefined)
     return;
   const callee = member === null ? name : cx.b.source.slice(...cx.stores.selfSpan(cx.stores.idOf(at)));
   const its = kind === "class" ? "the" : "its";
@@ -33784,7 +33787,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "931a3d5f2bcafb9b";
+var compilerBuild = () => "f12fea9ec9c089d6";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
