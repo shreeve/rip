@@ -998,32 +998,52 @@ describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {
     });
   }, 30000);
 
-  test('a derived schema\'s member defines and renames through the field it copies', async () => {
-    // The derivation's companion restates the source schema's members;
-    // each is a copy of the field, so a use typed by the derivation
-    // reaches the field, and a rename from either end edits both.
-    const src = [
+  test('a derived schema\'s member defines and renames through the field it copies, across modules', async () => {
+    // A derivation's companion restates its source's members; each is a
+    // copy of the field, so a use typed by a derivation reaches the field,
+    // and a rename from any end edits every use, whichever schema types it
+    // and whichever module holds it.
+    const models = [
       'export Order = schema :model',
       '  total! integer, 0..',
       '  note? string',
       '',
       "export Brief = Order.pick('total').partial()",
+      "export Tiny = Brief.required('total')",
       '',
-      'sum = (b: Brief) -> b.total',
+      'export sum = (b: Brief, o: Order) -> b.total + o.total',
       '',
     ].join('\n');
-    const use = { line: 6, character: src.split('\n')[6].indexOf('b.total') + 2 };
-    const field = { start: { line: 1, character: 2 }, end: { line: 1, character: 7 } };
+    const app = "import { Order, Brief, Tiny } from './models.rip'\nf = (t: Tiny, b: Brief, o: Order) -> [t.total, b.total, o.total]\n";
+    const uses = (text, line) => [...text.split('\n')[line].matchAll(/\.total/g)].map((m) => [line, m.index + 1]);
+    const expected = {
+      'models.rip': [[1, 2], ...uses(models, 7)],
+      'app.rip': uses(app, 1),
+    };
+    const edited = (edit) => Object.fromEntries(Object.entries(edit.changes).map(([uri, edits]) => [
+      uri.split('/').pop(),
+      edits.map((e) => (expect(e.newText).toBe('amount'), [e.range.start.line, e.range.start.character])).sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+    ]));
+    await inWorkspace({ 'models.rip': models }, async (api) => {
+      await api.open('app.rip', app);
+      const [t, b] = uses(app, 1);
+      const defs = await api.definition('app.rip', ...t);
+      expect(defs.map((d) => [d.uri, d.range.start])).toEqual([[api.uriOf('models.rip'), { line: 1, character: 2 }]]);
+      expect(edited(await api.rename('app.rip', ...t, 'amount'))).toEqual(expected);
+      expect(edited(await api.rename('app.rip', ...b, 'amount'))).toEqual(expected);
+      await api.open('models.rip', models);
+      expect(edited(await api.rename('models.rip', 1, 2, 'amount'))).toEqual(expected);
+    });
+  }, 30000);
+
+  test('a name with more copies than a request asks at refuses the rename', async () => {
+    // Each derivation's member is one more symbol to ask at; past the
+    // limit an answer would be a partial rename.
+    const lines = ['export Order = schema :model', '  total! integer', ''];
+    for (let i = 0; i < 40; i++) lines.push(`export D${i} = Order.pick('total')`, `f${i} = (d: D${i}) -> d.total`);
     await inWorkspace({}, async (api) => {
-      await api.open('models.rip', src);
-      const defs = await api.definition('models.rip', use.line, use.character);
-      expect(defs.map((d) => d.range)).toEqual([field]);
-      for (const [line, character] of [[use.line, use.character], [1, 2]]) {
-        const edit = await api.rename('models.rip', line, character, 'amount');
-        const edits = edit.changes[api.uriOf('models.rip')];
-        const at = edits.map((e) => [e.range.start.line, e.range.start.character, e.newText]).sort((a, b) => a[0] - b[0]);
-        expect(at).toEqual([[1, 2, 'amount'], [6, use.character, 'amount']]);
-      }
+      await api.open('models.rip', lines.join('\n') + '\n');
+      await expect(api.rename('models.rip', 1, 2, 'amount')).rejects.toThrow(/generated copies/);
     });
   }, 30000);
 
