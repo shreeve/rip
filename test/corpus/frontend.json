@@ -33307,15 +33307,15 @@
  },
  "row types.rip › fail const leads no alias's type variable": {
   "tokens": "25mornn0rs2ec",
-  "tree": "3bqspdvawy0jg",
-  "tolerant": "ra6fsfqwu3ym",
-  "complete": "331esszt23qqe"
+  "tree": "x65oafrqw4cm",
+  "tolerant": "1t8sray54u264",
+  "complete": "3a748f0ihv13f"
  },
  "row types.rip › fail const leads no interface's type variable": {
   "tokens": "3fw7bw0e3bu5q",
-  "tree": "3fhoth5a51ghi",
-  "tolerant": "10kg2h46wunvf",
-  "complete": "8xhcya2kcbbz"
+  "tree": "15wejh6vabwwv",
+  "tolerant": "1jue1m8rxxoz4",
+  "complete": "1ohx27g0n7yof"
  },
  "row types.rip › type const leads a signature's type variable": {
   "tokens": "3jwxgnke24d6o",
@@ -33325,33 +33325,33 @@
  },
  "row types.rip › fail a def's type variable takes no variance": {
   "tokens": "y612oisfq1hq",
-  "tree": "pq4s4zrvyheb",
-  "tolerant": "oexycj89t5ya",
-  "complete": "2fze10a6pyybf"
+  "tree": "3jjr0ue5vuxjj",
+  "tolerant": "2s5wn1mmhlg2f",
+  "complete": "3e62cnfahsjch"
  },
  "row types.rip › fail a class method's type variable takes no variance": {
   "tokens": "toud108wtr33",
-  "tree": "2pizdhqr8swo5",
-  "tolerant": "243qhjl80opul",
-  "complete": "34f3pqbr5hs00"
+  "tree": "37qdcwy9mulph",
+  "tolerant": "2dneh0svaxp4x",
+  "complete": "ps1wikkhmym4"
  },
  "row types.rip › fail a function type's type variable takes no variance": {
   "tokens": "9n09sq7vusjk",
-  "tree": "zhm22w2s8kj1",
-  "tolerant": "x5f0la5rwc8z",
-  "complete": "10iqfup9827fa"
+  "tree": "3na2mc57hhme4",
+  "tolerant": "1kyi9nue97s5y",
+  "complete": "18kp4jctvcrgj"
  },
  "row types.rip › fail a method signature's type variable takes no variance": {
   "tokens": "3g36zrpb6et2y",
-  "tree": "1crknpwljq11u",
-  "tolerant": "3njio2cz3aa0p",
-  "complete": "2fze10a6pyybf"
+  "tree": "1tfv6wxlqkrry",
+  "tolerant": "3hgi3cmkrwi8f",
+  "complete": "s3g1mx5b0yik"
  },
  "row types.rip › fail a construct signature's type variable takes no variance": {
   "tokens": "3c7j8nliw3r0h",
-  "tree": "3ctp6lolhzhw7",
-  "tolerant": "3au2983h7vyop",
-  "complete": "tkapp56ro9on"
+  "tree": "3ft5r8xraydms",
+  "tolerant": "3bmqxlbt35s1f",
+  "complete": "3q1m0fax13h80"
  },
  "row types.rip › type a variance leads an alias's type variable": {
   "tokens": "1ji86554hz0f9",
@@ -33361,15 +33361,15 @@
  },
  "row types.rip › fail a component's type variable takes no const": {
   "tokens": "2snccztq97cfm",
-  "tree": "3qhaf34pwfs4i",
-  "tolerant": "2wbwghrsp99c7",
-  "complete": "3jintgubwqedb"
+  "tree": "o9hv2fua7rtk",
+  "tolerant": "1wd1hjlvcykys",
+  "complete": "3992yrgtqt762"
  },
  "row types.rip › fail a component's type variable takes no variance": {
   "tokens": "1bbkk2o197rp",
-  "tree": "3dkj2uaaephix",
-  "tolerant": "18lr5pssv3w7c",
-  "complete": "1a28d2w6mgkoo"
+  "tree": "3qndpzemfyrf9",
+  "tolerant": "38l05ft36k0ox",
+  "complete": "1gwbkz3382gev"
  },
  "row types.rip › type a component's type variables take constraints, defaults and a trailing comma": {
   "tokens": "2jl15setzudak",
@@ -33379,51 +33379,51 @@
  },
  "row types.rip › fail unique symbol is no plain declaration's type": {
   "tokens": "38jon891kjoag",
-  "tree": "3v8yeoelufd19",
-  "tolerant": "2zkgfk1lml8tm",
-  "complete": "1gb5m3rgjwtxf"
+  "tree": "rvwvg568qwgy",
+  "tolerant": "2wsqmvwhcrzzt",
+  "complete": "trel9eqyk752"
  },
  "row types.rip › fail unique symbol is no alias's type": {
   "tokens": "231ufck8vg14g",
-  "tree": "2mdu8m7c9s1ra",
-  "tolerant": "52cm7amp9mwn",
-  "complete": "1zyueke0j7lja"
+  "tree": "3kglx57hrjp5s",
+  "tolerant": "8byhgmbkuept",
+  "complete": "81m0c61isbql"
  },
  "row types.rip › fail unique symbol is no writable member's type": {
   "tokens": "1bm708ewwzyjm",
-  "tree": "3pb1ac7iooph2",
-  "tolerant": "2udks8ku2d8dm",
-  "complete": "2115iq208dv3"
+  "tree": "2dz0252ilaj2k",
+  "tolerant": "3bcuu4sm7csy9",
+  "complete": "1nl0qylpofvfn"
  },
  "row types.rip › fail unique symbol is no parameter's type": {
   "tokens": "2hv7ztyifxxag",
-  "tree": "2jr7g9a0cah9q",
-  "tolerant": "3ahuqbsb75azt",
-  "complete": "1zyueke0j7lja"
+  "tree": "6ke5ab7ey77a",
+  "tolerant": "4lyusilcqnpg",
+  "complete": "81m0c61isbql"
  },
  "row types.rip › fail unique symbol is no part of a union": {
   "tokens": "331iv2bnz53xu",
-  "tree": "fo6nqo8oxwxm",
-  "tolerant": "slranlyfellx",
-  "complete": "28j5e3w1kuwr8"
+  "tree": "3bd7b1et181js",
+  "tolerant": "24hf42y00f7sn",
+  "complete": "3bb3lwcdo2nmr"
  },
  "row types.rip › fail unique symbol is no index signature's type": {
   "tokens": "2wrzt187zwr7w",
-  "tree": "57clqnaaolkt",
-  "tolerant": "3bc112nfv6enp",
-  "complete": "dkj51ixke92e"
+  "tree": "1ddyvom412ffl",
+  "tolerant": "51xd6vhprh0j",
+  "complete": "27gj258srwgmn"
  },
  "row types.rip › fail unique symbol is no class field's type": {
   "tokens": "2tuf8somw7uqt",
-  "tree": "179q6hfmfdi6w",
-  "tolerant": "120kk5eud9wpc",
-  "complete": "2o568yo6j5pvz"
+  "tree": "28xs4eteyywdy",
+  "tolerant": "1ktwwtrd1mw97",
+  "complete": "onipk5szt1cy"
  },
  "row types.rip › fail unique symbol is no component member's type": {
   "tokens": "jsjg753yy189",
-  "tree": "26xf761968ly6",
-  "tolerant": "3cq7nisrgjnyi",
-  "complete": "2115iq208dv3"
+  "tree": "10l4rjafo3gks",
+  "tolerant": "17kagounv95yi",
+  "complete": "1nl0qylpofvfn"
  },
  "row types.rip › type unique symbol types a constant or a readonly member, parenthesized or not": {
   "tokens": "t05oo8q3qood",
@@ -33445,21 +33445,21 @@
  },
  "row types.rip › fail a getter returns no type predicate": {
   "tokens": "3f3mmqro20uj8",
-  "tree": "3o4w4n5asp603",
-  "tolerant": "3mre1ryyopz6q",
-  "complete": "2u3nez5s9hpp8"
+  "tree": "d197ywkkyulf",
+  "tolerant": "2om70n43ll6r8",
+  "complete": "8j58ao8enc6w"
  },
  "row types.rip › fail a getter returns no assertion": {
   "tokens": "355u00thwqir",
-  "tree": "vxt9fv4emq91",
-  "tolerant": "2on06kqgn9mtm",
-  "complete": "2u3nez5s9hpp8"
+  "tree": "jcr88zfl7ul1",
+  "tolerant": "1qh8ejz5njvzn",
+  "complete": "8j58ao8enc6w"
  },
  "row types.rip › fail a computed-key getter returns no type predicate": {
   "tokens": "9zo1blx4sss4",
-  "tree": "4ptqp3n70cog",
-  "tolerant": "lhd8wo7z7vyy",
-  "complete": "1czf5ibxve1s2"
+  "tree": "39xjk72t7gtxq",
+  "tolerant": "22uyn38ounuq",
+  "complete": "ykoekrx2tomz"
  },
  "row types.rip › fail a class getter returns no type predicate": {
   "tokens": "k1yvnmq9egng",

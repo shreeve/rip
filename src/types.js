@@ -229,9 +229,8 @@ const predicateIs = (tokens, j, from) => {
 const PREDEFINED_TYPES = new Set(['any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string', 'symbol', 'void', 'object', 'undefined']);
 const RESERVED_TYPE_NAMES = new Set(['in', 'const', 'let', 'var', 'function', 'new', 'with', 'case', 'default', 'enum', 'implements',
   'interface', 'package', 'private', 'protected', 'public', 'static', 'yield', 'keyof', 'readonly', 'infer', 'unique']);
-export const typeNameReason = (name) =>
-  PREDEFINED_TYPES.has(name) ? `'${name}' is a predefined type, never a declared type's name`
-    : RESERVED_TYPE_NAMES.has(name) ? `'${name}' is a reserved word, never a type's name` : null;
+export const typeNameReason = (name) => PREDEFINED_TYPES.has(name) || RESERVED_TYPE_NAMES.has(name)
+  ? `'${name}' is ${PREDEFINED_TYPES.has(name) ? 'a predefined type' : 'a reserved word'}, never a type's name` : null;
 
 const TYPE_OPERATOR_WORDS = new Set(['abstract', 'new', 'const', 'keyof', 'typeof', 'infer', 'readonly', 'unique', 'asserts']);
 const typeShaped = (tokens, a, b) => {
@@ -608,7 +607,7 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
       const startsType = after != null && TAPE_TYPE_STARTERS.has(after.kind);
       // The scanner reads `this:` as a key; opening a parameter list it is
       // the `this` parameter (`m(this: W)`).
-      if (word === 'this' && (lastKind() === 'CALL_START' || lastKind() === '(' || lastKind() === 'PARAM_START')) {
+      if (word === 'this' && ['CALL_START', '(', 'PARAM_START'].includes(lastKind())) {
         push('THIS', t);
         continue;
       }
@@ -1236,10 +1235,9 @@ export const bareParamsAt = (text, token, payload) => {
 // the parser's own message, for the mistakes that message would mislead
 // on: an arrow's return written as a bare function type, an interpolated
 // string, a predicate outside a return type or on a getter, an accessor's
-// `this` parameter, a signed readonly outside a mapped row, a type
-// variable's modifier where it does not belong, a `unique symbol` that is
-// not a constant's or readonly member's whole type, a trailing comma in
-// type arguments, a generic left unclosed, and in a declaration an alias
+// `this` parameter, a signed readonly outside a mapped row, `in` as a
+// type variable's name, a `unique symbol` that is not a constant's or
+// readonly member's whole type, a trailing comma in type arguments, a generic left unclosed, and in a declaration an alias
 // with no type, a member written where an alias takes its type
 // (`type T = a: number`) or a block opened from a member annotated with
 // the bare word `type`.
@@ -1254,23 +1252,14 @@ export const explainTypeReject = (text, token, payload, at) => {
   if ((t?.kind === 'IS' && (p1?.kind === 'IDENTIFIER' || p1?.kind === 'THIS')) || t?.kind === 'ASSERTS') {
     let row = at - 1;
     while (row >= 0 && !['GET', 'TERMINATOR', 'INDENT', '{', ','].includes(payload[row].kind)) row--;
-    if (payload[row]?.kind === 'GET') return fix("a getter's return is never a type predicate", t.kind === 'IS' ? p1 : t);
+    if (payload[row]?.kind === 'GET') return fix('a getter returns no type predicate', t.kind === 'IS' ? p1 : t);
     return fix("a type predicate ('v is T') is only a return type");
   }
-  // A type variable's modifier, or `in` written as its name (`<in>`).
-  const names = (k) => ['>', ',', '=', 'EXTENDS'].includes(payload[k]?.kind);
-  const varStart = (k) => payload[k - 1]?.kind === '<' || payload[k - 1]?.kind === ',';
-  if (t?.kind === 'IN' && varStart(at) && names(at + 1)) return fix(typeNameReason('in'));
-  if (p1?.kind === 'IN' && varStart(at - 1) && names(at)) return fix(typeNameReason('in'), p1);
-  if (['CONST', 'IN', 'OUT'].includes(t?.kind) && varStart(at) && payload[0].kind === 'COMPONENT_GENERICS') {
-    return fix("a component's type parameter takes no modifier");
-  }
-  if (t?.kind === 'CONST' && varStart(at)) return fix("'const' marks only a function's or method's type parameter");
-  if ((t?.kind === 'IN' || t?.kind === 'OUT') && (varStart(at) || (t.kind === 'OUT' && p1?.kind === 'IN'))) {
-    return fix("'in'/'out' mark only a type alias's or interface's own type parameter");
-  }
+  // `in` written as a type variable's name (`<in>`).
+  const inName = (k) => payload[k]?.kind === 'IN' && ['<', ','].includes(payload[k - 1]?.kind) && ['>', ',', '=', 'EXTENDS'].includes(payload[k + 1]?.kind);
+  if (inName(at) || inName(at - 1)) return fix(typeNameReason('in'), payload[inName(at) ? at : at - 1]);
   const unique = t?.kind === 'UNIQUE' ? t : p2?.kind === 'UNIQUE' ? p2 : null;
-  if (unique) return fix("'unique symbol' is only a readonly member's or a constant's whole type", unique, payload[payload.indexOf(unique) + 1]);
+  if (unique) return fix("'unique symbol' types only a readonly member or a constant", unique, payload[payload.indexOf(unique) + 1]);
   if (t?.kind === '>' && p1?.kind === ',') return fix('type arguments take no trailing comma', p1);
   // Inside an accessor's parameter list: a getter takes none, a setter one.
   let open = at - 1;

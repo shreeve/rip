@@ -119,9 +119,9 @@ structure: a payload the entry cannot read rejects at its offending token
 with the parser's own message, and the lexer's `explain` names the fix
 for the few shapes that message would mislead on (a bare function type
 as an arrow's return, an interpolated string, a predicate outside a
-return type, a signed `readonly` outside a mapped row, a misplaced type
-variable modifier or `unique symbol`, a trailing comma in type
-arguments, an unclosed generic, an alias with no type or a member where
+return type or on a getter, a signed `readonly` outside a mapped row,
+`in` as a type variable's name, a misplaced `unique symbol`, a trailing
+comma in type arguments, an unclosed generic, an alias with no type or a member where
 it takes a type). Each payload kind is its own start: a return
 position's payload opens with a zero-width `RETURNS` (only a return type
 may be a predicate, `v is T`), a readonly declaration's annotation with
