@@ -613,8 +613,9 @@ class Generator
 
     # The rule -> case table ships fresh-coded: case numbers follow first
     # use in rule order, so a rule's first use of its body is written 0 and
-    # decoded as the next number; a repeat is written as its case number,
-    # and a rule without an action as -1, which no case matches.
+    # decoded as the next number; a repeat is written as its case number.
+    # A rule without an action is written -1, or not at all past the last
+    # rule with one (the entry accept rules); no case matches either.
     seen = 0
     codes = for k in ruleAction
       if not k? then -1 else if k > seen then (seen++; 0) else k
@@ -2127,13 +2128,15 @@ class Generator
     #   S  key sets, [count, Δkey…]: a set reference 0 defines the next set
     #      here, and j > 0 names the j-th set defined
     #   X  per miss: Δkey, cell
-    # Walking a decoded row in key order, a miss written FRESH is one past
-    # the highest state seen so far. buildLRAutomaton numbers states in the
+    # Walking a decoded row in key order, a miss written FRESH (stored as
+    # the state count, which no cell equals) is a new state: one past the
+    # highest state seen so far. buildLRAutomaton numbers states in the
     # order they first appear that way, so most new targets need no id.
     # Integer keys enumerate ascending, so a decoded row equals the
-    # original's key order however its keys were inserted. Every cell is
-    # copied, never computed by arithmetic: one -0 or other double makes the
-    # engine store a row's cells as doubles (parsing measured 1.6× slower).
+    # original's key order however its keys were inserted. A cell is copied
+    # from a stream or, when FRESH, is an int32 plus one; never negated or
+    # otherwise computed: one -0 or other double makes the engine store a
+    # row's cells as doubles (parsing measured 1.6× slower).
     # A table action is [type, target] (type 1 SHIFT, 2 REDUCE, 3 ACCEPT) or
     # a bare GOTO target.
     rows = for state in stateTable
