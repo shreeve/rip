@@ -148,8 +148,11 @@ const parserInstance = {
         at = source[eq] === "=" ? { start: eq, end: eq + 1 } : { start: from, end: shared.roleSpan(value, "value").start };
       }
       const op = source.slice(at.start, at.end), key = source.slice(keyAt.start, keyAt.end);
-      const typed = declares ? op : "=";
-      shared.reject("this line reads as an object, with the " + (declares ? "declaration" : "assignment") + " `" + op + "` as key `" + key + "`'s value — for a typed " + (declares ? "declaration" : "assignment") + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + typed + " v` indented below)" + (declares ? "" : ", or write explicit braces for an object (`{" + key + ": x " + op + " v}`)"), at.start, at.end);
+      const what = declares ? "declaration" : "assignment", target = pair[2][0];
+      const remedies = [];
+      if (target === "name" || target === ".") remedies.push("for a typed " + what + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + (declares ? op : "=") + " v` indented below)");
+      if (!declares && target !== "." && (/^["']/.test(key) || !key.includes("::"))) remedies.push("write explicit braces for an object (`{" + key + ": x " + op + " v}`)");
+      shared.reject("this line reads as an object, with the " + what + " `" + op + "` as key `" + key + "`'s value" + (remedies.length > 0 ? " — " + remedies.join(", or ") : ""), at.start, at.end);
       }
       return ["object", {}, ...$[$0-2]];
       }
