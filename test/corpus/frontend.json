@@ -9449,18 +9449,6 @@
   "tolerant": "2r8j8vyo8npbb",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a module binding spelled like a tag is a value, and the block stays the line element's": {
-  "tokens": "2a4apz4e3giw9",
-  "tree": "22oz8vdovyqvw",
-  "tolerant": "1zccvnb10q7gz",
-  "complete": "6j7t1thlgyju"
- },
- "row components.rip › code an import spelled like a tag is a value, and the block stays the line element's": {
-  "tokens": "29puihi9dw10l",
-  "tree": "3tct2vw2o9xcz",
-  "tolerant": "19q6a0jhv3w8l",
-  "complete": "6j7t1thlgyju"
- },
  "row components.rip › code a word before a children arrow is a text child, never a call of the children": {
   "tokens": "34jij7lfa709u",
   "tree": "14afx7le9tknm",

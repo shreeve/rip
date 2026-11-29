@@ -492,7 +492,6 @@ export function rewriteRender(tokens, mintId, fail) {
   // the element the line starts. Every binding form is a line-start
   // token shape, read off the tape:
   //   module   `name :=` / `name ~=` at depth 0, anywhere in the file
-  //            (every module binding, for the block after a trailing word)
   //   member   the first name of each component-body line, anywhere
   //            in the body (every body line declares a member)
   //   loop     `for item, index in …` — bound for the loop's block
@@ -913,9 +912,7 @@ export function rewriteRender(tokens, mintId, fail) {
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === 'IDENTIFIER' && LINE_STARTS.has(pt);
 
-      // A trailing tag word any module binding names is a value (the
-      // emitter reads it as text), so the block stays the line's.
-      const isTagWord = (atLineStart && isTemplateTag(t.value)) || (namesElement(t) && !(isHtmlTag(t.value) && moduleBindings.has(t.value)));
+      const isTagWord = (atLineStart && isTemplateTag(t.value)) || namesElement(t);
 
       const clsxEnd = t.kind === 'CALL_END' && isClsxCallEnd();
       let isTemplateElement = false;

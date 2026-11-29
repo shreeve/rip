@@ -6299,14 +6299,6 @@
   "js": "rmnsg8li0l0k",
   "ts": "rmnsg8li0l0k"
  },
- "row components.rip › code a module binding spelled like a tag is a value, and the block stays the line element's": {
-  "js": "34gskx0uosvtl",
-  "ts": "b4865k2huh6t"
- },
- "row components.rip › code an import spelled like a tag is a value, and the block stays the line element's": {
-  "js": "jdwnwwtwll1w",
-  "ts": "1i2w6jo4d5mt8"
- },
  "row components.rip › code a word before a children arrow is a text child, never a call of the children": {
   "js": "2n7kshcuf08nh",
   "ts": "ujlctw1f1fc9"
