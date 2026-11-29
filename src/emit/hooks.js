@@ -450,6 +450,10 @@ export class JsFace {
   // A schema code site's face-only annotation, emitted into its context.
   tsSchemaInsert(cx) {}
 
+  // A schema callable parameter's declared annotation, emitted after its
+  // name into the site's context.
+  tsSchemaParamType(cx) {}
+
   // The face a schema code site's context emits under.
   tsBodyFace() { return this; }
 

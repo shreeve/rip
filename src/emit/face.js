@@ -1433,6 +1433,16 @@ export class TsFace extends JsFace {
     cx.b.tsOnly(() => this.emitNamedCopies(cx, text, story.decl.name, bind?.id ?? null, bind?.span ?? null));
   }
 
+  // A declared parameter's annotation, each word at its own bytes in
+  // the annotation the author wrote.
+  tsSchemaParamType(cx, p) {
+    const typeId = cx.stores.idOf(p.param[3]);
+    cx.b.tsOnly(() => {
+      cx.b.emit(': ');
+      cx.face.emitTypeTextAt(cx, typeId, typeId === null ? null : cx.stores.node(typeId), p.type);
+    });
+  }
+
   tsBodyFace() {
     return new SchemaBodyFace(this);
   }
@@ -3283,7 +3293,7 @@ class SchemaBodyFace extends JsFace {
     for (const k of BODY_SPAN_RECORDS) this[k] = [];
   }
 }
-for (const name of ['tsMappedLeafSpan', 'tsReadName', 'tsNoteNameSpan', 'tsNoteNameKind', 'leafSpan', 'tsSchemaSegments', 'tsSchemaWord', 'tsBodyFace', 'tsSpliceBody']) {
+for (const name of ['tsMappedLeafSpan', 'tsReadName', 'tsNoteNameSpan', 'tsNoteNameKind', 'leafSpan', 'emitTypeTextAt', 'tsSchemaSegments', 'tsSchemaWord', 'tsBodyFace', 'tsSpliceBody']) {
   SchemaBodyFace.prototype[name] = TsFace.prototype[name];
 }
 

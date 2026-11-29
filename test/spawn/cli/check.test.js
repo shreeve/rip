@@ -1231,6 +1231,24 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
+  // A schema callable's parameter list maps apart from its body: an
+  // unknown annotation type reports at the annotation's own word.
+  test('a schema callable parameter annotation reports at its own word', async () => {
+    const dir = workspace({
+      'm.rip': [
+        'Money = schema :shape',
+        '  amount! number',
+        '  add: (other: Monee, k: number) ->',
+        '    @amount + k',
+      ].join('\n') + '\n',
+    });
+    try {
+      const diags = JSON.parse((await check(dir, ['--json'])).stdout);
+      expect(diags.filter((d) => d.file === 'm.rip')
+        .map((d) => [d.code, d.line, d.column, d.endColumn])).toEqual([[2552, 3, 16, 21]]);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   test('repeated face manifestations publish one identical source diagnostic', async () => {
     const dir = workspace({
       'list.rip': [

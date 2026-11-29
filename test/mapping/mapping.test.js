@@ -51,6 +51,10 @@ describe('TS face: a word read owns its own exact row', () => {
     ['type Ω = Ξ\nx: Ω = 1\n', 'Ω', 1],                        // Unicode annotation
     ['nums = [1]\nd = (n * 2 for n in nums)', 'nums', 1],      // comprehension source
     ['Alpha = schema :shape\n  units!  number\n', 'units', 0], // inside a collapsed schema body
+    ['M = schema :shape\n  add: (other: M, k: number) -> k\n', 'other', 0], // a schema callable's parameter
+    ['M = schema :shape\n  add: (other: M, k: number) -> k\n', 'M', 1],     // and its annotation's words
+    ['M = schema :shape\n  add: (other: M, k: number) -> k\n', 'number', 0],
+    ['M = schema :shape\n  add: (other: M, k: number) -> k\n', 'k', 1],     // a body read
     ['x = [null, undefined, this, true]', 'null', 0],          // literal words, each a leaf
     ['x = [null, undefined, this, true]', 'undefined', 0],
     ['x = [null, undefined, this, true]', 'this', 0],
@@ -65,6 +69,23 @@ describe('TS face: a word read owns its own exact row', () => {
     expect(row, `no exact row for ${name} at ${at}`).toBeDefined();
     expect(code.slice(row.generatedStart, row.generatedEnd)).toBe(name);
   });
+});
+
+// A schema callable's parameter list is its own: no row whose source
+// lies in the body covers the header, so a diagnostic on an annotation lands on
+// the annotation.
+test('TS face: a schema callable header maps apart from its body', () => {
+  const src = 'M = schema :shape\n  add: (other: Monee, k: number) ->\n    k\n';
+  const r = parser.parse(src);
+  const { code, mappings } = emit(r, { source: src, face: 'ts' });
+  const body = src.lastIndexOf('k');
+  const header = code.indexOf('other: Monee');
+  const covering = mappings.filter((m) => m.generatedStart <= header && m.generatedEnd > header);
+  expect(covering.some((m) => m.sourceStart >= body)).toBe(false);
+  const annotation = code.indexOf('Monee');
+  const tight = mappings.filter((m) => m.generatedStart <= annotation && m.generatedEnd > annotation)
+    .sort((a, b) => (a.generatedEnd - a.generatedStart) - (b.generatedEnd - b.generatedStart))[0];
+  expect([tight.mappingKind, src.slice(tight.sourceStart, tight.sourceEnd)]).toEqual(['exact', 'Monee']);
 });
 
 // A bare word on its own line under an element reads as the inline spelling

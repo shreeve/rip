@@ -186,8 +186,8 @@ function readSchema(descriptor, dsl, ctx) {
   };
   // A callable's `(a, b)` list as the types entry read it (its PARAMS
   // row): each a plain identifier, optionally typed (`other: Money`).
-  // The name (its leaf, `node`, which the emitter maps) is what the
-  // runtime spelling emits; the annotation is type surface only,
+  // The name is what the runtime spelling emits; the annotation is type
+  // surface only (each maps from its own node in `param`),
   // rendered as every other annotation is. JS ARITY, the rule an
   // ordinary function's parameters follow (emitParams): a
   // TRAILING run the author never annotated is optional, because calling
@@ -203,7 +203,7 @@ function readSchema(descriptor, dsl, ctx) {
       if (p[1].optional || p[1].rest || p[2][0] !== 'name' || p[2][2] === 'this') {
         fail(`${what}: parameters must be plain identifiers, optionally typed ('name' or 'name: Type')`, at(p));
       }
-      return { name: p[2][2], node: p[2], type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
+      return { name: p[2][2], param: p, type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
     });
     for (let i = params.length - 1; i >= 0 && params[i].type === null; i--) params[i].optional = true;
     return { params, paramTokens };

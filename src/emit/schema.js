@@ -133,14 +133,16 @@ function schemaBodies(cx, descriptor, dsl) {
   });
 }
 
-// Compile a code site to a parenthesized function expression, in its
-// own context, as the site's program: single-statement bodies compact
-// to one line (`(function() { return X; })`), multi-statement bodies
-// take the ordinary block form at indent 0. The face's annotations for
-// the parameter list — the calling convention's `this`, each declared
-// parameter's type or JS-arity `?`, a transform's `it: any`, an
-// ensure predicate's data type — are TypeScript the runtime spelling
-// never holds, emitted TS-only where they belong (tsSchemaInsert).
+// Compile a code site to a parenthesized function expression in its
+// own context: single-statement bodies compact to one line
+// (`(function() { return X; })`), multi-statement bodies take the
+// ordinary block form at indent 0. Each declared parameter emits under
+// its own node — its name, and on the face its annotation
+// (tsSchemaParamType), each mapping to its own bytes — and the body
+// under the site's program. The face's other annotations — the
+// calling convention's `this`, the JS-arity `?`, a transform's
+// `it: any`, an ensure predicate's data type — are TypeScript no source
+// spells, emitted TS-only where they belong (tsSchemaInsert).
 function schemaFnCode(cx, site, story) {
   const { entry: e, index, stmts } = site;
   const params = stmts.length === 0 ? [] : site.params;
@@ -158,20 +160,25 @@ function schemaFnCode(cx, site, story) {
   sub.scopes.push(scoped);
   const thisType = story?.thisTypes.get(index) ?? null;
   const ensureType = e.tag === 'ensure' ? story?.ensureTypes?.get(index) ?? null : null;
-  const paramType = (p, k) => (e.tag === 'field' ? ': any'
+  const insertAfter = (p, k) => (e.tag === 'field' ? ': any'
     : e.tag === 'ensure' ? (k === 0 && ensureType !== null ? `: ${ensureType}` : null)
-      : p.type !== null ? `: ${p.type}` : p.optional ? '?' : null);
+      : p.type === null && p.optional ? '?' : null);
+  sub.b.emit(`(${isAsync ? 'async ' : ''}function${isGen ? '*' : ''}(`);
+  if (thisType !== null) cx.face.tsSchemaInsert(sub, `this: ${thisType}${params.length ? ', ' : ''}`, story);
+  params.forEach((p, k) => {
+    if (k > 0) sub.b.emit(', ');
+    if (p.param === undefined) sub.b.emit(p.name);
+    else {
+      mark(sub, p.param, '$self', () => {
+        withDeclaredName(sub, () => emitLeaf(sub, p.param[2], p.name));
+        if (p.type !== null && e.tag !== 'ensure') cx.face.tsSchemaParamType(sub, p);
+      });
+    }
+    const t = insertAfter(p, k);
+    if (t !== null) cx.face.tsSchemaInsert(sub, t, story);
+  });
+  sub.b.emit(') ');
   mark(sub, site.program, '$self', () => {
-    sub.b.emit(`(${isAsync ? 'async ' : ''}function${isGen ? '*' : ''}(`);
-    if (thisType !== null) cx.face.tsSchemaInsert(sub, `this: ${thisType}${params.length ? ', ' : ''}`, story);
-    params.forEach((p, k) => {
-      if (k > 0) sub.b.emit(', ');
-      if (p.node === undefined) sub.b.emit(p.name);
-      else withDeclaredName(sub, () => emitLeaf(sub, p.node, p.name));
-      const t = paramType(p, k);
-      if (t !== null) cx.face.tsSchemaInsert(sub, t, story);
-    });
-    sub.b.emit(') ');
     if (stmts.length === 0) sub.b.emit('{}');
     else if (stmts.length === 1) {
       const stmt = stmts[0];
@@ -198,8 +205,8 @@ function schemaFnCode(cx, site, story) {
       });
       sub.b.emit('}');
     }
-    sub.b.emit(')');
   });
+  sub.b.emit(')');
   return { sub, isAsync };
 }
 

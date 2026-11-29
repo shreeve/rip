@@ -1471,7 +1471,7 @@ describe('the schema entry', () => {
       expect(word(d.kindAt, 'shape')).toBe('shape');
       expect(word(d.entries[0].start, 'name')).toBe('name');
       expect(word(d.entries[0].typeSpan[0], 'string')).toBe('string');
-      expect(d.entries[1].params.map((p) => p.node)).toEqual([['name', {}, 'a'], ['name', {}, 'b']]);
+      expect(d.entries[1].params.map((p) => p.param[2])).toEqual([['name', {}, 'a'], ['name', {}, 'b']]);
     });
   });
 
