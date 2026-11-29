@@ -931,7 +931,8 @@ var parserInstance = {
               }
               const op = source.slice(at.start, at.end), key = source.slice(keyAt.start, keyAt.end);
               const typed = declares ? op : "=";
-              shared.reject("this line reads as an object, with the " + (declares ? "declaration" : "assignment") + " `" + op + "` as key `" + key + "`'s value — for a typed " + (declares ? "declaration" : "assignment") + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + typed + " v` indented below)" + (declares ? "" : ", or write explicit braces for an object (`{" + key + ": x " + op + " v}`)"), at.start, at.end);
+              const braces = !declares && (/^["']/.test(key) || !/^@|::/.test(key));
+              shared.reject("this line reads as an object, with the " + (declares ? "declaration" : "assignment") + " `" + op + "` as key `" + key + "`'s value — for a typed " + (declares ? "declaration" : "assignment") + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + typed + " v` indented below)" + (braces ? ", or write explicit braces for an object (`{" + key + ": x " + op + " v}`)" : ""), at.start, at.end);
             }
           return ["object", {}, ...$[$0 - 2]];
         }
@@ -16252,11 +16253,7 @@ function emitFunc(cx, node) {
       mark(cx, node, "kind", () => cx.b.emit("=>"));
       cx.b.emit(" ");
       const gap = params.some((p) => isNode(p) && p[0] === "expansion");
-      let inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
-      if (inline && laysOutTail(stmts[0])) {
-        rejectEscapes(cx, stmts[0]);
-        inline = false;
-      }
+      const inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !laysOutTail(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
       if (inline) {
         mark(cx, node, "body", () => {
           const wrap = needsGrouping(stmts[0], "operand") || isObjectShape(stmts[0]);
@@ -19958,13 +19955,14 @@ function renderExpr(cx, value) {
 function renderSpreadError(cx, spread, component = null) {
   return positionedError(cx, spread, component !== null ? "emitter: a spread has no reading on a child component — pass each prop as a named pair; to forward the " + `caller's undeclared props onto '${component}', declare the wrapper \`component extends ${component}\` and ` + "construct it in the render" : "emitter: a spread has no render reading — an element takes named attribute pairs, and `= expr` renders ONE value", cx.rstate.node);
 }
-function wordReading(cx, word, leaf) {
+function wordReading(cx, leaf, scoped = true) {
+  const word = wordOf(leaf);
   if (isNothing(word))
     return "nothing";
   const base = word.split("#")[0];
   if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base)))
     return "literal";
-  const kind = base === word ? renderVarKind(cx, word, leaf) : null;
+  const kind = base === word ? renderVarKind(cx, word, scoped ? leaf : undefined) : null;
   if (kind !== null)
     return kind;
   const r = resolveBareRead(cx, word);
@@ -19972,8 +19970,12 @@ function wordReading(cx, word, leaf) {
     return "reactive";
   if (r === "member")
     return "member";
-  if (isComponentName(word))
-    return "component";
+  if (isComponentName(word)) {
+    if (!leaf.parenthesized)
+      return "component";
+    if (!valueBound(cx, word))
+      throw unboundWordError(cx, leaf, word, true);
+  }
   if (valueBound(cx, word))
     return "value";
   if (word === "slot")
@@ -20035,7 +20037,7 @@ function renderNode(cx, sexpr, probe = false) {
   }
   const word = wordOf(sexpr);
   if (word !== undefined) {
-    const reading = wordReading(cx, word, sexpr);
+    const reading = wordReading(cx, sexpr);
     if (probe) {
       if (reading === "unbound")
         throw unboundWordError(cx, sexpr, word, true);
@@ -20081,7 +20083,7 @@ function renderNode(cx, sexpr, probe = false) {
   if (field !== null) {
     throw positionedError(cx, sexpr, `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
   }
-  const memberTag = componentPathText(sexpr);
+  const memberTag = sexpr.parenthesized ? null : componentPathText(sexpr);
   if (memberTag !== null)
     return probe || renderChildComponent(cx, sexpr, { text: memberTag, node: sexpr }, []);
   const memberHead = callee !== null ? componentPathText(callee) : null;
@@ -20499,7 +20501,7 @@ function renderBareAttribute(cx, el, name, siblings, k, owner) {
 function renderElementWord(cx, el, siblings, k, owner) {
   const leaf = siblings[k];
   const word = wordOf(leaf);
-  const reading = wordReading(cx, word, leaf);
+  const reading = wordReading(cx, leaf);
   if (reading === "unbound")
     renderBareAttribute(cx, el, word, siblings, k, owner);
   else if (reading !== "nothing")
@@ -21165,7 +21167,7 @@ function renderChildComponent(cx, node, name, args) {
   let forwardSlot = false;
   const isTextChild = (arg) => {
     const word = wordOf(arg);
-    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, word));
+    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, arg, false));
   };
   const classifyChild = (arg) => {
     if (arg == null)
@@ -21173,7 +21175,7 @@ function renderChildComponent(cx, node, name, args) {
     if (isSpread(arg))
       throw renderSpreadError(cx, arg, name);
     const word = wordOf(arg);
-    const reading = word === undefined ? null : wordReading(cx, word);
+    const reading = word === undefined ? null : wordReading(cx, arg, false);
     if (reading === "nothing")
       return;
     if (reading === "slot") {
@@ -21213,7 +21215,13 @@ function renderChildComponent(cx, node, name, args) {
       return renderNode(cx, arg);
     checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
     const emitValue = () => renderExpr(cx, arg);
-    return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
+    if (renderReactive(cx, arg))
+      return renderLiveText(cx, markNode, emitValue, arg);
+    return renderStaticText(cx, markNode, () => {
+      cx.face.tsEmit(cx, "String(");
+      emitValue();
+      cx.face.tsEmit(cx, ")");
+    });
   };
   let projection = null;
   const renderables = domItems.filter((a) => !isRenderBinding(a));
@@ -24546,7 +24554,7 @@ class Context {
       tolerant,
       script,
       browserModule,
-      hmr: hmr === true,
+      hmr,
       modulePath: typeof modulePath === "string" && modulePath.length > 0 ? modulePath : null
     };
     this.replResultName = null;
@@ -25710,13 +25718,18 @@ function faceClass(face) {
     throw new Error(`emitter: the ${face.toUpperCase()} face is unavailable in this build`);
   return FACES[face];
 }
+function requireSwitches(owner, switches) {
+  for (const [name, value] of Object.entries(switches)) {
+    if (typeof value !== "boolean") {
+      throw new Error(`${owner}: ${name} must be true or false; got ${value === null ? "null" : typeof value}`);
+    }
+  }
+}
 function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "none", face = "js", pins = null, strict = false, script = false, browserModule = false, dataPayload = null, dataLine = null, ambientBindings = null, repl = false, hmr = false, tolerant = false, modulePath = null, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
   if (!parseResult.sexpr) {
     throw new Error("emitter: cannot emit a failed parse");
   }
-  if (typeof mappings !== "boolean") {
-    throw new Error(`emitter: mappings must be true or false; got ${typeof mappings}`);
-  }
+  requireSwitches("emitter", { mappings, strict, script, browserModule, repl, hmr, tolerant });
   const Face = faceClass(face);
   if (runtimeDelivery !== "none" && runtimeDelivery !== "import" && runtimeDelivery !== "inline") {
     throw new Error(`emitter: unknown runtimeDelivery '${runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
@@ -26008,6 +26021,7 @@ function parseSource(source, { path = "<anonymous>", face = "js", tolerant = fal
     throw new CompileError(`compile: source must be a string; got ${kind}`, { path });
   }
   try {
+    requireSwitches("compile", { tolerant, foldProjections });
     faceClass(face);
   } catch (err) {
     throw new CompileError(`${path}: ${err.message}`, { path });
@@ -34533,7 +34547,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "030d940cb5345587";
+var compilerBuild = () => "03b3b1b5e34b25cb";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
