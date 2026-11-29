@@ -480,8 +480,7 @@ class Analysis {
   positioned(message, ...nodes) {
     const err = new Error(message);
     for (const n of nodes) {
-      const id = this.idOf(n);
-      const span = id !== null ? this.stores.selfSpan(id) : null;
+      const span = this.spanOf(n);
       if (span) {
         err.start = span[0];
         err.end = span[1];
@@ -507,8 +506,7 @@ class Analysis {
   // The 1-based source line of a node's start, or null without a span or
   // source text.
   nodeLine(node) {
-    const id = this.idOf(node);
-    const span = id !== null ? this.stores.selfSpan(id) : null;
+    const span = this.spanOf(node);
     if (!span || typeof this.source !== 'string') return null;
     let line = 1;
     for (let i = 0; i < span[0] && i < this.source.length; i++) {
