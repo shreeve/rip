@@ -5500,25 +5500,6 @@ function rewriteRender(tokens, mintId, fail) {
         continue;
       }
     }
-    if (t.kind === "IDENTIFIER" && next?.kind === "-" && !next.spaced && !inCode()) {
-      const parts = [t.value];
-      let j = i + 1;
-      let end = t.end;
-      while (j + 1 < tokens.length && tokens[j].kind === "-" && !tokens[j].spaced && (tokens[j + 1].kind === "IDENTIFIER" || tokens[j + 1].kind === "PROPERTY") && !tokens[j + 1].spaced) {
-        parts.push(tokens[j + 1].value);
-        end = tokens[j + 1].end;
-        const wasProperty = tokens[j + 1].kind === "PROPERTY";
-        j += 2;
-        if (wasProperty)
-          break;
-      }
-      if (parts.length > 1 && tokens[j - 1].kind === "PROPERTY") {
-        const joined = parts.join("-");
-        emit({ ...t, kind: "STRING", value: `"${joined}"`, end });
-        i = j - 1;
-        continue;
-      }
-    }
     if (t.kind === "." && textLine !== null && (out[out.length - 1]?.kind === "INDENT" || out[out.length - 1]?.kind === "TERMINATOR")) {
       fail("the `= expr` text form takes ONE expression — an indented continuation under the `=` line has no " + "render reading (inside render a leading `.` starts a NEW element, so the continuation cannot be a method " + "chain; put the whole expression on the `=` line, or bind it in a method)", t.start);
     }
@@ -33710,7 +33691,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "dc1e02216eff260c";
+var compilerBuild = () => "219e5d1015ce6530";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
