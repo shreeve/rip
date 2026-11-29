@@ -11057,49 +11057,57 @@ var memberTarget = (t) => {
   const field = thisField(t);
   return field === null ? null : { name: field, isPublic: true };
 };
+var COMPONENT_ARITY = { component: 4, render: 3, offer: 3, accept: 4 };
+var isComponentKind = (stores, x, kind) => isNode(x) && x[0] === kind && x.length === COMPONENT_ARITY[kind] && semanticKindIn(stores, x) === kind;
 function componentMembers(stores, body) {
   const out = [];
-  const add = (kind, node, t = null, more = {}) => out.push({ kind, name: t?.name, isPublic: t?.isPublic ?? false, node, line: node, value: undefined, func: null, isVoid: false, offer: null, ...more });
+  const add = (kind, node, t = null, more = {}) => out.push({ kind, name: t?.name, isPublic: t?.isPublic ?? false, node, line: node, value: undefined, func: null, isVoid: false, offer: null, reject: null, ...more });
   const classify = (s, offer) => {
     if (!isNode(s))
-      return add("line", s);
+      return add("line", s, null, { reject: "line" });
     const h = s[0];
     const kinded = semanticKindIn(stores, s) === h;
-    if (kinded && h === "render" && s.length === 3)
+    if (isComponentKind(stores, s, "render"))
       return add("render", s);
     if (kinded && h === "effect")
-      return add("effect", s);
-    if (kinded && h === "offer" && s.length === 3) {
+      return add("effect", s, null, { reject: isNone(s[2]) ? null : "bound" });
+    if (isComponentKind(stores, s, "offer")) {
       const payload = s[2];
       if (!isNode(payload) || payload[0] !== "state" || semanticKindIn(stores, payload) !== "state")
-        add("offer", s);
+        add("offer", s, null, { reject: "offer" });
       return classify(payload, s);
     }
-    if (kinded && h === "accept" && s.length === 4)
+    if (isComponentKind(stores, s, "accept"))
       return add("accept", s, { name: wordOf(s[2]), isPublic: false });
-    if (kinded && h === "gate")
-      return add("gate", s, memberTarget(s[2]));
-    if (kinded && (h === "state" || h === "computed" || h === "readonly"))
-      return add(h, s, memberTarget(s[2]), { value: s[3], offer });
-    if (h === "?" && s.length === 3 || isTypedWrapper(s))
-      return add("prop", s, memberTarget(s[2]));
-    if (thisField(s) !== null)
-      return add("prop", s, memberTarget(s));
+    if (kinded && h === "gate") {
+      const t = memberTarget(s[2]);
+      return add("gate", s, t, { reject: t === null ? "gate-target" : t.isPublic ? "gate-public" : null });
+    }
+    if (kinded && (h === "state" || h === "computed" || h === "readonly")) {
+      const t = memberTarget(s[2]);
+      return add(h, s, t, { value: s[3], offer, reject: t === null ? "target" : null });
+    }
+    if (h === "?" && s.length === 3 || isTypedWrapper(s) || thisField(s) !== null) {
+      const t = memberTarget(thisField(s) !== null ? s : s[2]);
+      return add("prop", s, t, { reject: t?.isPublic ? null : "line" });
+    }
     if (h === "=" && s.length === 4) {
       const t = memberTarget(s[2]);
       if (t === null)
-        return add("line", s);
+        return add("line", s, null, { reject: "line" });
       const func = isFunc(s[3]) ? s[3] : null;
+      const isVoid = s[1].void === true;
       const kind = COMPONENT_HOOKS.has(t.name) ? "hook" : func !== null ? "method" : "plain";
-      return add(kind, s, t, { value: s[3], func, isVoid: s[1].void === true });
+      const reject = kind === "hook" && func === null ? "hook" : kind === "plain" && isVoid ? "void" : null;
+      return add(kind, s, t, { value: s[3], func, isVoid, reject });
     }
     if (h !== "object")
-      return add("line", s);
+      return add("line", s, null, { reject: "line" });
     for (let i = 2;i < s.length; i++) {
       const p = s[i];
       const name = isNode(p) ? wordOf(p[2]) : undefined;
       const method = isNode(p) && p[0] === ":" && p[1].shorthand !== true && name !== undefined && isFunc(p[3]);
-      add(COMPONENT_HOOKS.has(name) ? "hook" : "method", p, { name, isPublic: false }, { line: s, func: method ? p[3] : null, isVoid: method && p[1].void === true });
+      add(COMPONENT_HOOKS.has(name) ? "hook" : "method", p, { name, isPublic: false }, { line: s, func: method ? p[3] : null, isVoid: method && p[1].void === true, reject: method ? null : "line" });
     }
   };
   if (isBlock(body))
@@ -21912,23 +21920,10 @@ function emitFactory(cx, rec, ind, renderStmt) {
 
 // src/emit/components.js
 var SVG_NS = "http://www.w3.org/2000/svg";
-function componentKindOf(cx, x, kind, len) {
-  if (!isNode(x) || x[0] !== kind || x.length !== len)
-    return false;
-  return semanticKindIn(cx.stores, x) === kind;
-}
-function isComponentDecl(cx, x) {
-  return componentKindOf(cx, x, "component", 4);
-}
-function isRenderNode(cx, x) {
-  return componentKindOf(cx, x, "render", 3);
-}
-function isOfferNode(cx, x) {
-  return componentKindOf(cx, x, "offer", 3);
-}
-function isAcceptNode(cx, x) {
-  return componentKindOf(cx, x, "accept", 4);
-}
+var isComponentDecl = (cx, x) => isComponentKind(cx.stores, x, "component");
+var isRenderNode = (cx, x) => isComponentKind(cx.stores, x, "render");
+var isOfferNode = (cx, x) => isComponentKind(cx.stores, x, "offer");
+var isAcceptNode = (cx, x) => isComponentKind(cx.stores, x, "accept");
 function gateChain(node) {
   const words = chainLeaves(node).map(wordOf);
   return words[0] === undefined ? null : words;
@@ -22140,7 +22135,29 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
     }
     throw positionedError(cx, at, message, stmt, node);
   };
+  const rejectShape = ({ kind, name, reject, line: stmt }) => {
+    switch (reject) {
+      case "line":
+        return rejectBody(stmt);
+      case "offer":
+        throw positionedError(cx, stmt, "emitter: offer takes a state declaration — `offer theme := v` — so every offered value is a " + "container an accept reads and writes", node);
+      case "target":
+        throw positionedError(cx, stmt, `emitter: a component ${kind} member takes a plain name or '@name' — ` + "patterns and member chains have no member reading", node);
+      case "gate-target":
+        return gateError(stmt, "target", stmt[2], "emitter: a render gate ('<~') target must be one private component name — patterns and member chains cannot name a gate");
+      case "gate-public":
+        return gateError(stmt, "target", stmt[2], `emitter: render gate '${name}' must be private — '@${name} <~ …' would expose route-prefetched state as a caller prop; remove '@' and pass an explicit prop where public input is intended`);
+      case "hook":
+        throw positionedError(cx, stmt, `emitter: the lifecycle hook '${name}' takes a function value — \`${name} = -> …\``, node);
+      case "void":
+        throw positionedError(cx, stmt, "emitter: the void marker (a trailing '!' on the defined name) requires a function value — `save! = ->`", node);
+      default:
+        throw positionedError(cx, stmt, `emitter: a bound effect ('${wordOf(stmt[2]) ?? "…"} ~> …') has no component-body reading — ` + "the handle would bind nothing; use a bare `~> …` effect, or bind the handle inside a method", node);
+    }
+  };
   for (const m of entries) {
+    if (m.reject !== null)
+      rejectShape(m);
     const { kind, name, line: stmt } = m;
     switch (kind) {
       case "render":
@@ -22149,8 +22166,6 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         }
         model.renderNode = stmt;
         break;
-      case "offer":
-        throw positionedError(cx, stmt, "emitter: offer takes a state declaration — `offer theme := v` — so every offered value is a " + "container an accept reads and writes", node);
       case "accept": {
         cx.face.tsNoteHeadKeyword(cx, "context-channel", "accept", stmt);
         if (isNone(stmt[3])) {
@@ -22168,12 +22183,6 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         break;
       }
       case "gate": {
-        if (name === undefined) {
-          gateError(stmt, "target", stmt[2], "emitter: a render gate ('<~') target must be one private component name — patterns and member chains cannot name a gate");
-        }
-        if (m.isPublic) {
-          gateError(stmt, "target", stmt[2], `emitter: render gate '${name}' must be private — '@${name} <~ …' would expose route-prefetched state as a caller prop; remove '@' and pass an explicit prop where public input is intended`);
-        }
         const source = gateSource(stmt);
         if (source.error === "arity") {
           gateError(stmt, "key", source.node, "emitter: a keyed render gate takes exactly one key argument — use @stash.name(params.id)");
@@ -22190,9 +22199,6 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
       }
       case "state":
       case "computed":
-        if (name === undefined) {
-          throw positionedError(cx, stmt, `emitter: a component ${kind} member takes a plain name or '@name' — ` + "patterns and member chains have no member reading", node);
-        }
         if (kind === "state")
           rejectInitAwait(stmt, m.value, "state");
         else if (containsAwait(cx, m.value)) {
@@ -22205,43 +22211,20 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
           cx.face.tsNoteHeadKeyword(cx, "context-channel", "offer", m.offer);
         break;
       case "readonly":
-        if (name === undefined) {
-          throw positionedError(cx, stmt, "emitter: a component readonly member takes a plain name or '@name' — patterns and member chains have no member reading", node);
-        }
         rejectInitAwait(stmt, m.value, "readonly");
         declare(name, "readonly", stmt, false);
         break;
       case "effect":
-        if (!isNone(stmt[2])) {
-          throw positionedError(cx, stmt, `emitter: a bound effect ('${wordOf(stmt[2]) ?? "…"} ~> …') has no component-body reading — ` + "the handle would bind nothing; use a bare `~> …` effect, or bind the handle inside a method", node);
-        }
         if (effectBodyYields(cx, stmt[3])) {
           throw positionedError(cx, stmt, "emitter: an effect ('~>') body cannot yield — the runtime calls the effect function (make the generator a named function the effect calls)", stmt);
         }
         break;
-      case "prop":
-        if (name === undefined || !m.isPublic)
-          rejectBody(stmt);
-        declare(name, "prop", stmt, true);
-        break;
-      case "method":
-      case "hook":
-        if (m.func === null) {
-          if (m.node !== stmt)
-            rejectBody(stmt);
-          throw positionedError(cx, stmt, `emitter: the lifecycle hook '${name}' takes a function value — \`${name} = -> …\``, node);
-        }
-        declare(name, kind, stmt, false);
-        break;
       case "plain":
-        if (m.isVoid) {
-          throw positionedError(cx, stmt, "emitter: the void marker (a trailing '!' on the defined name) requires a function value — `save! = ->`", node);
-        }
         rejectInitAwait(stmt, m.value, "member");
         declare(name, "plain", stmt, false);
         break;
       default:
-        rejectBody(stmt);
+        declare(name, kind, stmt, kind === "prop");
     }
   }
   const publicNames = (...kinds) => entries.filter((m) => m.isPublic && kinds.includes(m.kind)).map((m) => m.name);
@@ -34369,7 +34352,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "2ebe3e396dbbdd67";
+var compilerBuild = () => "3fd80d9d1368fd6c";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
