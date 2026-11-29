@@ -66,6 +66,7 @@ __export(exports_reactive, {
   __effect: () => __effect,
   __handleError: () => __handleError,
   __ownerFrame: () => __ownerFrame,
+  __pendingResidue: () => __pendingResidue,
   __popOwner: () => __popOwner,
   __pushOwner: () => __pushOwner,
   __readonly: () => __readonly,
@@ -2164,6 +2165,228 @@ var isAwaitedCall = (x) => isCall(x) && (x[1].await === true || isDammit(x[2]));
 // rip-ide-stub:ts/types.js
 var renderType = (stores, source, value) => value[2];
 
+// src/counter.js
+var counter = { on: false, n: 0 };
+var syncCounterFlag = () => {
+  counter.on = typeof process !== "undefined" && !!process.env.RIP_COUNT_OPS;
+  if (counter.on)
+    counter.n = 0;
+  return counter.on;
+};
+
+// src/stores.js
+var commentsOf = (trivia) => (trivia ?? []).filter((t) => t.kind === "comment").sort((a, b) => a.start - b.start);
+
+class Stores {
+  constructor({ nodes, roles, nodeIds = null, entryValues = [] }, trivia = null) {
+    this.nodes = nodes;
+    this.comments = commentsOf(trivia);
+    this.roles = roles;
+    this.nodeIds = nodeIds;
+    this.entryValues = entryValues;
+    this.byId = new Map(nodes.map((n) => [n.nodeId, n]));
+    this.entryValuesById = new Map(entryValues.map((v) => [nodeIds?.get(v), v]));
+    this.rolesByNode = new Map;
+    for (const r of roles) {
+      let forNode = this.rolesByNode.get(r.nodeId);
+      if (!forNode) {
+        forNode = { list: [], byName: new Map };
+        this.rolesByNode.set(r.nodeId, forNode);
+      }
+      forNode.list.push(r);
+      forNode.byName.set(r.role, r);
+    }
+  }
+  idOf(node) {
+    return this.nodeIds?.get(node) ?? null;
+  }
+  alias(clone, original) {
+    const id = this.nodeIds?.get(original);
+    if (id != null)
+      this.nodeIds.set(clone, id);
+    return clone;
+  }
+  node(nodeId) {
+    return this.byId.get(nodeId) ?? null;
+  }
+  entryValue(nodeId) {
+    return this.entryValuesById.get(nodeId) ?? null;
+  }
+  roleValue(node, role) {
+    const id = this.idOf(node);
+    const row = id === null ? null : this.role(id, role);
+    return row?.childNodeId == null ? null : this.entryValue(row.childNodeId);
+  }
+  nodesByKind(kind) {
+    return this.nodes.filter((n) => n.semanticKind === kind);
+  }
+  rolesOf(nodeId) {
+    return this.rolesByNode.get(nodeId)?.list ?? [];
+  }
+  role(nodeId, name) {
+    return this.rolesByNode.get(nodeId)?.byName.get(name) ?? null;
+  }
+  selfSpan(nodeId) {
+    const n = this.byId.get(nodeId);
+    return n ? [n.sourceStart, n.sourceEnd] : null;
+  }
+}
+var buildIntervalTree = (entries) => {
+  if (entries.length === 0)
+    return null;
+  const center = entries[entries.length >> 1].start;
+  const here = [], left = [], right = [];
+  for (const e of entries) {
+    if (counter.on)
+      counter.n++;
+    if (e.end <= center)
+      left.push(e);
+    else if (e.start > center)
+      right.push(e);
+    else
+      here.push(e);
+  }
+  return {
+    center,
+    byStart: here,
+    byEnd: [...here].sort((a, b) => b.end - a.end),
+    left: buildIntervalTree(left),
+    right: buildIntervalTree(right)
+  };
+};
+var stabIntervalTree = (root, x, out) => {
+  let node = root;
+  while (node !== null) {
+    if (counter.on)
+      counter.n++;
+    if (x < node.center) {
+      for (const e of node.byStart) {
+        if (counter.on)
+          counter.n++;
+        if (e.start > x)
+          break;
+        out.push(e);
+      }
+      node = node.left;
+    } else if (x > node.center) {
+      for (const e of node.byEnd) {
+        if (counter.on)
+          counter.n++;
+        if (e.end <= x)
+          break;
+        out.push(e);
+      }
+      node = node.right;
+    } else {
+      for (const e of node.byStart) {
+        if (counter.on)
+          counter.n++;
+        out.push(e);
+      }
+      break;
+    }
+  }
+  return out;
+};
+var CALLER_SPAN_ROLES = new Set(["tsDirective", "shorthandProp", "identifier", "literal"]);
+
+class Mappings {
+  constructor(rows) {
+    this.rows = rows;
+    this._genTree = null;
+    this._srcTree = null;
+    this._genCount = -1;
+    this._srcCount = -1;
+  }
+  _tree(side) {
+    const gen = side === "generated";
+    if ((gen ? this._genCount : this._srcCount) !== this.rows.length) {
+      const entries = [];
+      this.rows.forEach((r, i) => {
+        if (counter.on)
+          counter.n++;
+        const start = gen ? r.generatedStart : r.sourceStart;
+        const end = gen ? r.generatedEnd : r.sourceEnd;
+        if (start != null && start < end)
+          entries.push({ start, end, width: end - start, i });
+      });
+      entries.sort((a, b) => a.start - b.start || a.i - b.i);
+      if (gen) {
+        this._genTree = buildIntervalTree(entries);
+        this._genCount = this.rows.length;
+      } else {
+        this._srcTree = buildIntervalTree(entries);
+        this._srcCount = this.rows.length;
+      }
+    }
+    return gen ? this._genTree : this._srcTree;
+  }
+  _stab(side, offset) {
+    const hits = stabIntervalTree(this._tree(side), offset, []);
+    hits.sort((a, b) => a.width - b.width || a.i - b.i);
+    return hits.map((e) => this.rows[e.i]);
+  }
+  of(nodeId, role) {
+    return this.rows.filter((r) => r.nodeId === nodeId && r.role === role).sort((a, b) => a.generatedStart - b.generatedStart);
+  }
+  atGenerated(offset) {
+    return this._stab("generated", offset);
+  }
+  atSource(offset) {
+    return this._stab("source", offset);
+  }
+  static isDirect(row) {
+    return row.mappingKind === "exact" || row.mappingKind === "synthetic";
+  }
+  directAtGenerated(offset) {
+    return this.atGenerated(offset).find(Mappings.isDirect) ?? null;
+  }
+  directAtSource(offset) {
+    const direct = this.atSource(offset).filter(Mappings.isDirect);
+    if (direct.length === 0)
+      return null;
+    const width = (r) => r.sourceEnd - r.sourceStart;
+    const innermost = direct.filter((r) => width(r) === width(direct[0]));
+    return innermost.find((r) => !CALLER_SPAN_ROLES.has(r.role)) ?? direct[0];
+  }
+  zeroWidthExactAtSource(offset) {
+    if (this._zeroSrcCount !== this.rows.length) {
+      this._zeroSrc = new Map;
+      for (const r of this.rows) {
+        if (r.mappingKind !== "exact" || r.sourceStart !== r.sourceEnd)
+          continue;
+        const held = this._zeroSrc.get(r.sourceStart);
+        if (held === undefined || r.generatedStart < held.generatedStart)
+          this._zeroSrc.set(r.sourceStart, r);
+      }
+      this._zeroSrcCount = this.rows.length;
+    }
+    return this._zeroSrc.get(offset) ?? null;
+  }
+  bestAtGenerated(offset) {
+    return this.directAtGenerated(offset) ?? this.atGenerated(offset)[0] ?? null;
+  }
+  bestAtSource(offset) {
+    return this.directAtSource(offset) ?? this.atSource(offset)[0] ?? null;
+  }
+  serializableRows() {
+    const serializes = (m) => m.mappingKind === "exact" || m.mappingKind === "cover" && m.role === "$self" && m.generatedStart !== m.generatedEnd;
+    const exactness = (r) => r.mappingKind === "exact" ? 0 : 1;
+    const size = (r) => r.generatedEnd - r.generatedStart;
+    const srcSize = (r) => r.sourceEnd - r.sourceStart;
+    const byStart = new Map;
+    for (const m of this.rows) {
+      if (!serializes(m))
+        continue;
+      const cur = byStart.get(m.generatedStart);
+      if (!cur || exactness(m) < exactness(cur) || exactness(m) === exactness(cur) && (size(m) < size(cur) || size(m) === size(cur) && srcSize(m) < srcSize(cur))) {
+        byStart.set(m.generatedStart, m);
+      }
+    }
+    return [...byStart.values()].sort((a, b) => a.generatedStart - b.generatedStart);
+  }
+}
+
 // src/runtime/vocab.js
 function snakeCase(name) {
   return String(name).replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
@@ -2374,7 +2597,7 @@ function finishSchemas(result, source, tolerant = false) {
     return row ? [row.sourceStart, row.sourceEnd] : [0, 0];
   };
   const tolerate = tolerant ? (err) => result.diagnostics.push({ message: err.reason, start: err.start, end: err.end, expected: [], got: "" }) : null;
-  const rows = { idOf: (n) => stores.nodeIds.get(n) ?? null, node: (id) => stores.nodes[id - 1] };
+  const rows = { idOf: (n) => stores.nodeIds.get(n) ?? null, node: (id) => stores.nodes[id - 1], comments: commentsOf(result.trivia) };
   bodies.sort((a, b) => a[2].start - b[2].start);
   for (const v of bodies)
     readSchema(v[2], v[3], { fail, span, at: (n) => span(n)[0], tolerate, rows, text: source.text });
@@ -2397,7 +2620,7 @@ function readSchema(descriptor, dsl, ctx) {
     if (list === null || isNone(list))
       return { params: [], paramTokens };
     const params = list.slice(2).map((p) => {
-      if (p[1].optional || p[1].rest || p[2][0] !== "name") {
+      if (p[1].optional || p[1].rest || p[2][0] !== "name" || p[2][2] === "this") {
         fail(`${what}: parameters must be plain identifiers, optionally typed ('name' or 'name: Type')`, at(p));
       }
       return { name: p[2][2], type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
@@ -4437,15 +4660,6 @@ var SVG_ATTRS = new Set([
   "min",
   "max"
 ]);
-
-// src/counter.js
-var counter = { on: false, n: 0 };
-var syncCounterFlag = () => {
-  counter.on = typeof process !== "undefined" && !!process.env.RIP_COUNT_OPS;
-  if (counter.on)
-    counter.n = 0;
-  return counter.on;
-};
 
 // src/implicit.js
 function applyInsertions(tokens, collect, mintId, opened) {
@@ -10317,216 +10531,6 @@ function makeParserLexer(path = "<anonymous>", { tolerant = false } = {}) {
   };
 }
 
-// src/stores.js
-class Stores {
-  constructor({ nodes, roles, nodeIds = null, entryValues = [] }) {
-    this.nodes = nodes;
-    this.roles = roles;
-    this.nodeIds = nodeIds;
-    this.entryValues = entryValues;
-    this.byId = new Map(nodes.map((n) => [n.nodeId, n]));
-    this.entryValuesById = new Map(entryValues.map((v) => [nodeIds?.get(v), v]));
-    this.rolesByNode = new Map;
-    for (const r of roles) {
-      let forNode = this.rolesByNode.get(r.nodeId);
-      if (!forNode) {
-        forNode = { list: [], byName: new Map };
-        this.rolesByNode.set(r.nodeId, forNode);
-      }
-      forNode.list.push(r);
-      forNode.byName.set(r.role, r);
-    }
-  }
-  idOf(node) {
-    return this.nodeIds?.get(node) ?? null;
-  }
-  alias(clone, original) {
-    const id = this.nodeIds?.get(original);
-    if (id != null)
-      this.nodeIds.set(clone, id);
-    return clone;
-  }
-  node(nodeId) {
-    return this.byId.get(nodeId) ?? null;
-  }
-  entryValue(nodeId) {
-    return this.entryValuesById.get(nodeId) ?? null;
-  }
-  roleValue(node, role) {
-    const id = this.idOf(node);
-    const row = id === null ? null : this.role(id, role);
-    return row?.childNodeId == null ? null : this.entryValue(row.childNodeId);
-  }
-  nodesByKind(kind) {
-    return this.nodes.filter((n) => n.semanticKind === kind);
-  }
-  rolesOf(nodeId) {
-    return this.rolesByNode.get(nodeId)?.list ?? [];
-  }
-  role(nodeId, name) {
-    return this.rolesByNode.get(nodeId)?.byName.get(name) ?? null;
-  }
-  selfSpan(nodeId) {
-    const n = this.byId.get(nodeId);
-    return n ? [n.sourceStart, n.sourceEnd] : null;
-  }
-}
-var buildIntervalTree = (entries) => {
-  if (entries.length === 0)
-    return null;
-  const center = entries[entries.length >> 1].start;
-  const here = [], left = [], right = [];
-  for (const e of entries) {
-    if (counter.on)
-      counter.n++;
-    if (e.end <= center)
-      left.push(e);
-    else if (e.start > center)
-      right.push(e);
-    else
-      here.push(e);
-  }
-  return {
-    center,
-    byStart: here,
-    byEnd: [...here].sort((a, b) => b.end - a.end),
-    left: buildIntervalTree(left),
-    right: buildIntervalTree(right)
-  };
-};
-var stabIntervalTree = (root, x, out) => {
-  let node = root;
-  while (node !== null) {
-    if (counter.on)
-      counter.n++;
-    if (x < node.center) {
-      for (const e of node.byStart) {
-        if (counter.on)
-          counter.n++;
-        if (e.start > x)
-          break;
-        out.push(e);
-      }
-      node = node.left;
-    } else if (x > node.center) {
-      for (const e of node.byEnd) {
-        if (counter.on)
-          counter.n++;
-        if (e.end <= x)
-          break;
-        out.push(e);
-      }
-      node = node.right;
-    } else {
-      for (const e of node.byStart) {
-        if (counter.on)
-          counter.n++;
-        out.push(e);
-      }
-      break;
-    }
-  }
-  return out;
-};
-var CALLER_SPAN_ROLES = new Set(["tsDirective", "shorthandProp", "identifier", "literal"]);
-
-class Mappings {
-  constructor(rows) {
-    this.rows = rows;
-    this._genTree = null;
-    this._srcTree = null;
-    this._genCount = -1;
-    this._srcCount = -1;
-  }
-  _tree(side) {
-    const gen = side === "generated";
-    if ((gen ? this._genCount : this._srcCount) !== this.rows.length) {
-      const entries = [];
-      this.rows.forEach((r, i) => {
-        if (counter.on)
-          counter.n++;
-        const start = gen ? r.generatedStart : r.sourceStart;
-        const end = gen ? r.generatedEnd : r.sourceEnd;
-        if (start != null && start < end)
-          entries.push({ start, end, width: end - start, i });
-      });
-      entries.sort((a, b) => a.start - b.start || a.i - b.i);
-      if (gen) {
-        this._genTree = buildIntervalTree(entries);
-        this._genCount = this.rows.length;
-      } else {
-        this._srcTree = buildIntervalTree(entries);
-        this._srcCount = this.rows.length;
-      }
-    }
-    return gen ? this._genTree : this._srcTree;
-  }
-  _stab(side, offset) {
-    const hits = stabIntervalTree(this._tree(side), offset, []);
-    hits.sort((a, b) => a.width - b.width || a.i - b.i);
-    return hits.map((e) => this.rows[e.i]);
-  }
-  of(nodeId, role) {
-    return this.rows.filter((r) => r.nodeId === nodeId && r.role === role).sort((a, b) => a.generatedStart - b.generatedStart);
-  }
-  atGenerated(offset) {
-    return this._stab("generated", offset);
-  }
-  atSource(offset) {
-    return this._stab("source", offset);
-  }
-  static isDirect(row) {
-    return row.mappingKind === "exact" || row.mappingKind === "synthetic";
-  }
-  directAtGenerated(offset) {
-    return this.atGenerated(offset).find(Mappings.isDirect) ?? null;
-  }
-  directAtSource(offset) {
-    const direct = this.atSource(offset).filter(Mappings.isDirect);
-    if (direct.length === 0)
-      return null;
-    const width = (r) => r.sourceEnd - r.sourceStart;
-    const innermost = direct.filter((r) => width(r) === width(direct[0]));
-    return innermost.find((r) => !CALLER_SPAN_ROLES.has(r.role)) ?? direct[0];
-  }
-  zeroWidthExactAtSource(offset) {
-    if (this._zeroSrcCount !== this.rows.length) {
-      this._zeroSrc = new Map;
-      for (const r of this.rows) {
-        if (r.mappingKind !== "exact" || r.sourceStart !== r.sourceEnd)
-          continue;
-        const held = this._zeroSrc.get(r.sourceStart);
-        if (held === undefined || r.generatedStart < held.generatedStart)
-          this._zeroSrc.set(r.sourceStart, r);
-      }
-      this._zeroSrcCount = this.rows.length;
-    }
-    return this._zeroSrc.get(offset) ?? null;
-  }
-  bestAtGenerated(offset) {
-    return this.directAtGenerated(offset) ?? this.atGenerated(offset)[0] ?? null;
-  }
-  bestAtSource(offset) {
-    return this.directAtSource(offset) ?? this.atSource(offset)[0] ?? null;
-  }
-  serializableRows() {
-    const serializes = (m) => m.mappingKind === "exact" || m.mappingKind === "cover" && m.role === "$self" && m.generatedStart !== m.generatedEnd;
-    const exactness = (r) => r.mappingKind === "exact" ? 0 : 1;
-    const size = (r) => r.generatedEnd - r.generatedStart;
-    const srcSize = (r) => r.sourceEnd - r.sourceStart;
-    const byStart = new Map;
-    for (const m of this.rows) {
-      if (!serializes(m))
-        continue;
-      const cur = byStart.get(m.generatedStart);
-      if (!cur || exactness(m) < exactness(cur) || exactness(m) === exactness(cur) && (size(m) < size(cur) || size(m) === size(cur) && srcSize(m) < srcSize(cur))) {
-        byStart.set(m.generatedStart, m);
-      }
-    }
-    return [...byStart.values()].sort((a, b) => a.generatedStart - b.generatedStart);
-  }
-}
-
 // src/emit/mapping.js
 var NORMALIZED_ROLES = new Set(["annotation", "returnType"]);
 
@@ -11651,7 +11655,7 @@ function headOf2(x) {
 function analyze(parseResult, { source = "", face = "js", ambientBindings = null, repl = false, stores = null, dataLine = null, reserved = [] } = {}) {
   if (!parseResult.sexpr)
     throw new Error("analyze: cannot analyze a failed parse");
-  const st = stores ?? new Stores(parseResult.stores);
+  const st = stores ?? new Stores(parseResult.stores, parseResult.trivia);
   const ambient = normalizeAmbient(ambientBindings);
   const a = new Analysis(st, { source, face, ambient, repl, dataLine, reserved });
   a.run(parseResult.sexpr);
@@ -15354,9 +15358,10 @@ class Analysis {
         for (const c of t)
           names(c);
     };
-    for (const v of this.stores.entryValues)
+    for (const v of this.stores.entryValues) {
       if (v[0] === "type")
-        names(v[3]);
+        names(v[3][0] === "type-params" ? v[3].slice(2).map((p) => p[3]) : v[3]);
+    }
     for (const name of unused)
       if (inTypes.has(name))
         out.add(name);
@@ -22069,8 +22074,10 @@ function boundComponentRoot(cx, path) {
   if (path === null)
     return null;
   const root = componentPathRoot(path);
-  return isComponentName(path.slice(path.lastIndexOf(".") + 1)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
+  return isComponentName(leafOf(path)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
 }
+var leafOf = (path) => path.slice(path.lastIndexOf(".") + 1);
+var nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? "")) ? " (needs a lowercase letter)" : "";
 function componentHost(cx, node, parent) {
   if (isNone(parent))
     return { extendsTag: null, extendsComponent: null };
@@ -22079,7 +22086,7 @@ function componentHost(cx, node, parent) {
     return { extendsTag: p, extendsComponent: null };
   const root = boundComponentRoot(cx, p);
   if (root === null) {
-    throw positionedError(cx, node, `emitter: 'component extends' takes an HTML tag or a component bound in this module — rest props forward ` + `onto the first one the render creates; '${p ?? "…"}' is neither`);
+    throw positionedError(cx, node, `emitter: 'component extends' takes an HTML tag or a component bound in this module — rest props forward ` + `onto the first one the render creates; '${p ?? "…"}' is neither${nameSpellingNote(p)}`);
   }
   if (p === cx.componentBinding) {
     throw positionedError(cx, node, `emitter: component '${p}' cannot extend itself — the render would construct it without end`);
@@ -22202,7 +22209,7 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         const provider = wordOf(stmt[3]) ?? memberPathText(stmt[3]);
         const root = boundComponentRoot(cx, provider);
         if (root === null) {
-          throw positionedError(cx, stmt, `emitter: accept reads from a component bound in this module — '${provider ?? "…"}' is not one`, node);
+          throw positionedError(cx, stmt, `emitter: accept reads from a component bound in this module — '${provider ?? "…"}' is not one${nameSpellingNote(provider)}`, node);
         }
         if (root !== provider && importSpecOf(cx, root) === null) {
           throw positionedError(cx, stmt, `emitter: accept reads from '${provider}', which roots at '${root}', a binding of this module — a provider ` + "named through a path must root at an import (`import * as Ns …`), since a declaration file spells the " + "member through it", node);
@@ -25518,7 +25525,7 @@ function emit(parseResult, options) {
   const Face = faceClass(face);
   const ambient = normalizeAmbient(ambientBindings);
   const tree = parseResult.sexpr;
-  const stores = new Stores(parseResult.stores);
+  const stores = new Stores(parseResult.stores, parseResult.trivia);
   const programId = stores.idOf(tree);
   const builder = new MappingBuilder(stores, source, { record: mappings || face === "ts" });
   const cx = new Context(stores, builder, new Face({ pins, strict, appStashSpec, routesUnion, routeParams }), { source, script, browserModule, repl, hmr, tolerant, modulePath, dataPayload });
@@ -27648,6 +27655,18 @@ function __setEffectErrorReporter(reporter) {
   const prev = __effectErrorReporter;
   __effectErrorReporter = reporter;
   return prev;
+}
+function __pendingResidue() {
+  let held = 0, length = 0;
+  for (const q of __pendingEffects.queues) {
+    if (q === undefined)
+      continue;
+    length += q.length;
+    for (const e of q)
+      if (e !== null)
+        held++;
+  }
+  return { held, length };
 }
 function __flushEffects() {
   try {
@@ -34375,7 +34394,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "68542ba11c7f1e2a";
+var compilerBuild = () => "b93486c3aef1a2c2";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

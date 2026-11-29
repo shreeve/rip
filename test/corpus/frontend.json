@@ -27569,6 +27569,36 @@
   "tolerant": "2a9ulf76qhu94",
   "complete": "2dmbcealxo9oj"
  },
+ "row schema.rip › fail a this callable parameter rejects": {
+  "tokens": "4wyy0la4m4b7",
+  "tree": "3fwbegoai8o03",
+  "tolerant": "1ui8lo7ardx66",
+  "complete": "2dmbcealxo9oj"
+ },
+ "row schema.rip › fail a callable parameter takes no default": {
+  "tokens": "13tdirlxe46nh",
+  "tree": "1q19zxj1w27t5",
+  "tolerant": "3tcenmxy165q3",
+  "complete": "1nid9b52jtnxa"
+ },
+ "row schema.rip › fail a callable parameter list has no empty slot": {
+  "tokens": "3bdldyjj6hevo",
+  "tree": "19jt82esov7pp",
+  "tolerant": "e66gk8bsx9xh",
+  "complete": "3ipr67e7dq18l"
+ },
+ "row schema.rip › code a callable parameter named like an unused import keeps the import": {
+  "tokens": "28jmn0z3j1hjd",
+  "tree": "3037lp6q5whyn",
+  "tolerant": "2jkiww39o1sc4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › code an import only a parameter annotation uses elides": {
+  "tokens": "542x2ze42dp",
+  "tree": "ucic1p3a7i7o",
+  "tolerant": "237m09l9xdjnk",
+  "complete": "6j7t1thlgyju"
+ },
  "row schema.rip › type a parameter annotation renders as every annotation does": {
   "tokens": "1yh8nfsv3jn79",
   "tree": "11fp1v450ovru",
@@ -32854,6 +32884,42 @@
   "tree": "18m8d816o9a7y",
   "tolerant": "253xex909fmte",
   "complete": "1rq1vp3hep5xk"
+ },
+ "row types.rip › type block comments inside a type drop": {
+  "tokens": "2kcyz24omxc99",
+  "tree": "1nlp5x7uqnrdh",
+  "tolerant": "2iol19zrcl09t",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type an async return that is no Promise application wraps whole": {
+  "tokens": "1chlll5civ40",
+  "tree": "3g5q83p4p33vo",
+  "tolerant": "2a1v806d7bwo2",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type a parenthesized Promise return is not wrapped again": {
+  "tokens": "3aepthl7oynta",
+  "tree": "bdzyzmmy1u51",
+  "tolerant": "2lpwm6x96qzyc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type a generic list spells its string literals double-quoted": {
+  "tokens": "1tkyujq9bupyt",
+  "tree": "9x4p74qessxx",
+  "tolerant": "3plyd3ijw4d8h",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type a template literal type keeps its spelling": {
+  "tokens": "36bvl5ey2leu8",
+  "tree": "sa39ttp8crwm",
+  "tolerant": "1g1r72f0uj44n",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type a rest parameter may be a parenthesized or readonly array type": {
+  "tokens": "38vggc7fd8uiz",
+  "tree": "2wgxajpjdk8vm",
+  "tolerant": "170stgr8n0c4o",
+  "complete": "6j7t1thlgyju"
  },
  "row types.rip › code a tuple wrapped inside an object type renders without separators": {
   "tokens": "374w60e6ooaih",

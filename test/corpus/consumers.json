@@ -18379,6 +18379,26 @@
   "js": "oup7t9b7o1wu",
   "ts": "oup7t9b7o1wu"
  },
+ "row schema.rip › fail a this callable parameter rejects": {
+  "js": "oup7t9b7o1wu",
+  "ts": "oup7t9b7o1wu"
+ },
+ "row schema.rip › fail a callable parameter takes no default": {
+  "js": "ole37298feou",
+  "ts": "ole37298feou"
+ },
+ "row schema.rip › fail a callable parameter list has no empty slot": {
+  "js": "10dem2jutwid7",
+  "ts": "10dem2jutwid7"
+ },
+ "row schema.rip › code a callable parameter named like an unused import keeps the import": {
+  "js": "1edw1asc90rvc",
+  "ts": "w1pdp5w7zcnx"
+ },
+ "row schema.rip › code an import only a parameter annotation uses elides": {
+  "js": "lba2tk0jndgt",
+  "ts": "2znjxi5vun73p"
+ },
  "row schema.rip › type a parameter annotation renders as every annotation does": {
   "js": "1n8m6mzxsa63q",
   "ts": "1zghl4ap2ykxe"
@@ -21902,6 +21922,30 @@
  "row types.rip › fail a `|` line under an alias whose type began on its head rejects": {
   "js": "257dab3xrfxxt",
   "ts": "257dab3xrfxxt"
+ },
+ "row types.rip › type block comments inside a type drop": {
+  "js": "3rt50f1tp8unr",
+  "ts": "2gu2tobnvsorn"
+ },
+ "row types.rip › type an async return that is no Promise application wraps whole": {
+  "js": "2zjqimu37v8nw",
+  "ts": "2r286t63gwvq5"
+ },
+ "row types.rip › type a parenthesized Promise return is not wrapped again": {
+  "js": "5u4wbi6ubavq",
+  "ts": "38w5816qk5u2c"
+ },
+ "row types.rip › type a generic list spells its string literals double-quoted": {
+  "js": "29jvpj9d3kepc",
+  "ts": "1lu9a1owe90l7"
+ },
+ "row types.rip › type a template literal type keeps its spelling": {
+  "js": "1dvy6e0e7m4vw",
+  "ts": "3cngau1in8gl1"
+ },
+ "row types.rip › type a rest parameter may be a parenthesized or readonly array type": {
+  "js": "3togvyzmuuc6j",
+  "ts": "vqbm77rfno8i"
  },
  "row types.rip › code a tuple wrapped inside an object type renders without separators": {
   "js": "j89pdpxk2cq1",
