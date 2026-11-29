@@ -20663,6 +20663,18 @@
   "js": "27k1wwwhf13t",
   "ts": "25n4d3ddav364"
  },
+ "row types.rip › type members on one line separate with a comma": {
+  "js": "27k1wwwhf13t",
+  "ts": "mrv718f7xeg1"
+ },
+ "row types.rip › type members on their own lines need no comma": {
+  "js": "27k1wwwhf13t",
+  "ts": "3hpgovq0q0hyn"
+ },
+ "row types.rip › code a comma separates annotation members on one line": {
+  "js": "a35l0s7c3i0r",
+  "ts": "2n6uv0i6cwi75"
+ },
  "row types.rip › fail an unclosed nested generic in an interface body rejects at the outer opener": {
   "js": "h68uo940z12w",
   "ts": "h68uo940z12w"

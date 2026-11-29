@@ -30995,6 +30995,24 @@
   "tolerant": "nkd4er8ohyzy",
   "complete": "6j7t1thlgyju"
  },
+ "row types.rip › type members on one line separate with a comma": {
+  "tokens": "svfxgbdv1q9j",
+  "tree": "2ukg7jqgnzffp",
+  "tolerant": "1qjwys3atb1lb",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type members on their own lines need no comma": {
+  "tokens": "1rk59gywn7y31",
+  "tree": "29c8oa34vhona",
+  "tolerant": "5j5u553twhct",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a comma separates annotation members on one line": {
+  "tokens": "11ssry7rto0ni",
+  "tree": "3p6io9z5m7w97",
+  "tolerant": "1khwlaiubmufe",
+  "complete": "6j7t1thlgyju"
+ },
  "row types.rip › fail an unclosed nested generic in an interface body rejects at the outer opener": {
   "tokens": "nar6duhmgol5",
   "tree": "3rdtsm9nn9pui",

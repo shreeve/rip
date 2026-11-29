@@ -1300,6 +1300,16 @@ fail 'members of a nested object type on one line separate with a comma', "type 
 type 'a member opening a line needs no comma', "type X = {a: Foo<B>\n  b: string}", '''
   type X = {a: Foo<B>; b: string};
 '''
+type 'members on one line separate with a comma', 'type X = {a: number, b: string}', '''
+  type X = {a: number, b: string};
+'''
+type 'members on their own lines need no comma', "type X = {\n  a: number\n  b: string\n}", '''
+  type X = { a: number; b: string };
+'''
+code 'a comma separates annotation members on one line', 'x = {}\ny = x as {a: number, b: string}', '''
+  let x = {};
+  let y = x;
+'''
 fail 'an unclosed nested generic in an interface body rejects at the outer opener', "interface I\n  a: A<B<C>", "2:7: unclosed '<' in a type body"
 fail 'arithmetic after a generic close rejects', 'type X = Foo<B> - 1', "code expression ('-')"
 fail 'arithmetic after a double generic close rejects', 'type X = A<B<C>> - 1', "code expression ('-')"
