@@ -351,11 +351,6 @@ export function colorizeLastLine(source, theme) {
   return out + source.slice(cursor);
 }
 
-// Removes SGR color sequences (ESC [ … m) only — the one escape family
-// this module paints.
-const ANSI_RE = /\x1b\[[0-9;]*m/g;
-export const stripAnsi = (s) => s.replace(ANSI_RE, '');
-
 // ---------------------------------------------------------------------------
 // The persistence wrapper — generated ONLY from reported binding
 // names (the compile result's inventory), never from scanning

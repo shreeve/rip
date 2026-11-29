@@ -101,7 +101,7 @@ export const isPostfixTernary = (stores, x) => isTernary(x) && semanticKindIn(st
 export const thisField = (x) => (isNode(x) && x[0] === '.' && x.length === 4 && wordOf(x[2]) === 'this' ? wordOf(x[3]) ?? null : null);
 // A member target: `x` (private) or `@x` (public), as { name, isPublic };
 // null for anything else.
-export const memberTarget = (t) => {
+const memberTarget = (t) => {
   const word = wordOf(t);
   if (word !== undefined) return { name: word, isPublic: false };
   const field = thisField(t);

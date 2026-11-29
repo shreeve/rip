@@ -175,7 +175,6 @@ function isCustomElementName(value) {
   return typeof value === "string" && value.includes("-") && value.split("-").every(isIdentifierName);
 }
 var IDENT_SOURCE = `${IDENT_START.source}${IDENT_PART.source}*`;
-var IDENT_RE = new RegExp(IDENT_SOURCE);
 var IDENT_RUN_RE = new RegExp(IDENT_SOURCE, "g");
 function identifierRunAt(text, start) {
   if (typeof text !== "string" || !Number.isInteger(start) || start < 0 || start >= text.length)
@@ -6518,29 +6517,17 @@ var closesTypeGeneric = (tokens, inTypeBody, memo) => {
   return memo.answers.get(memo.level) ?? false;
 };
 var typedDeclEq = (tokens, i) => {
-  let depth = 0, sawFatArrow = false;
-  for (let j = i + 1;j < tokens.length; j++) {
-    if (counter.on)
-      counter.n++;
-    const kd = tokens[j].kind;
-    if (RUN_OPENERS.has(kd))
-      depth++;
-    else if (RUN_CLOSERS.has(kd)) {
-      if (depth === 0)
-        return -1;
-      depth--;
-    } else if (depth === 0) {
-      if (kd === "TERMINATOR" || kd === "INDENT" || kd === "OUTDENT" || kd === "->")
-        return -1;
-      if (kd === "=>")
-        sawFatArrow = true;
-      else if (kd === "=" || kd === "REACTIVE_ASSIGN" || kd === "COMPUTED_ASSIGN" || kd === "READONLY_ASSIGN" || kd === "GATE" || kd === "EFFECT") {
-        if (!sawFatArrow || typeShaped(tokens, i + 1, j))
-          return j;
-      }
+  let sawFatArrow = false;
+  return scanDepth0(tokens, i + 1, -1, (kd, j) => {
+    if (kd === "TERMINATOR" || kd === "INDENT" || kd === "OUTDENT" || kd === "->")
+      return -1;
+    if (kd === "=>")
+      sawFatArrow = true;
+    else if (kd === "=" || kd === "REACTIVE_ASSIGN" || kd === "COMPUTED_ASSIGN" || kd === "READONLY_ASSIGN" || kd === "GATE" || kd === "EFFECT") {
+      if (!sawFatArrow || typeShaped(tokens, i + 1, j))
+        return j;
     }
-  }
-  return -1;
+  });
 };
 var patternBindingTokens = (tokens, open, close, bind) => {
   const levels = [{ value: false, object: tokens[open].kind === "{" }];
@@ -6620,9 +6607,9 @@ var buildAssignIndex = (tokens) => {
   return { blockMaps, blockIdAt };
 };
 var BARE_LITERALS = new Set(["NUMBER", "STRING", "BOOL", "NULL", "UNDEFINED"]);
-var methodValueAhead = (tokens, j) => {
+var scanDepth0 = (tokens, from, miss, visit) => {
   let depth = 0;
-  for (;j < tokens.length; j++) {
+  for (let j = from;j < tokens.length; j++) {
     if (counter.on)
       counter.n++;
     const kd = tokens[j].kind;
@@ -6630,38 +6617,28 @@ var methodValueAhead = (tokens, j) => {
       depth++;
     else if (RUN_CLOSERS.has(kd)) {
       if (depth === 0)
-        return false;
+        return miss;
       depth--;
     } else if (depth === 0) {
-      if (kd === "->" || kd === "=>")
-        return true;
-      if (kd === "TERMINATOR" || kd === "INDENT" || kd === "OUTDENT")
-        return false;
+      const verdict = visit(kd, j);
+      if (verdict !== undefined)
+        return verdict;
     }
   }
-  return false;
+  return miss;
 };
-var bareDeclLineEnd = (tokens, i, outdentEnds = false) => {
-  let depth = 0;
-  for (let j = i + 1;j < tokens.length; j++) {
-    if (counter.on)
-      counter.n++;
-    const kd = tokens[j].kind;
-    if (RUN_OPENERS.has(kd))
-      depth++;
-    else if (RUN_CLOSERS.has(kd)) {
-      if (depth === 0)
-        return -1;
-      depth--;
-    } else if (depth === 0) {
-      if (kd === "TERMINATOR" || outdentEnds && kd === "OUTDENT")
-        return j;
-      if (BIND_STOPS.has(kd))
-        return -1;
-    }
-  }
-  return -1;
-};
+var methodValueAhead = (tokens, j) => scanDepth0(tokens, j, false, (kd) => {
+  if (kd === "->" || kd === "=>")
+    return true;
+  if (kd === "TERMINATOR" || kd === "INDENT" || kd === "OUTDENT")
+    return false;
+});
+var bareDeclLineEnd = (tokens, i, outdentEnds = false) => scanDepth0(tokens, i + 1, -1, (kd, j) => {
+  if (kd === "TERMINATOR" || outdentEnds && kd === "OUTDENT")
+    return j;
+  if (BIND_STOPS.has(kd))
+    return -1;
+});
 var POSTFIX_CLAUSES = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "FOR"]);
 var clauseInLine = (tokens, a, b) => {
   let depth = 0;
@@ -33724,7 +33701,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "c8f1c7cc09ed76e5";
+var compilerBuild = () => "4015810b2044910f";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

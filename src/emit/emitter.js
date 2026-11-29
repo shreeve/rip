@@ -76,7 +76,7 @@ const SWITCHES = ['mappings', 'strict', 'script', 'browserModule', 'repl', 'hmr'
 
 // `options` over EMIT_DEFAULTS, validated; keys that are not emit options
 // (a caller's compile options) drop.
-export function normalizeEmitOptions(options = {}) {
+function normalizeEmitOptions(options = {}) {
   const o = {};
   for (const key of Object.keys(EMIT_DEFAULTS)) o[key] = options[key] === undefined ? EMIT_DEFAULTS[key] : options[key];
   requireSwitches('emitter', Object.fromEntries(SWITCHES.map((name) => [name, o[name]])));
