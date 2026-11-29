@@ -13,9 +13,11 @@
 // otherwise. Serializing rows into a source map is src/sourcemap.js's.
 //
 // The open frames keep their spans whether or not rows are recorded:
-// a positioned rejection reads the innermost one (currentMark), and on
-// the TS face a schema's descriptor word claims its own source
-// occurrence inside it (claimWord).
+// a positioned rejection reads the innermost one (currentMark).
+//
+// A schema code site emits through a builder of its own, whose rows and
+// regions splice into the parent's where the site's function goes
+// (splice): shifted, never re-derived.
 //
 // TS-only regions and face echoes are recorded either way: the strip
 // gate and the diagnostic mapper read them on every TS-face compile.
@@ -24,7 +26,6 @@
 // at a chunk boundary, so a recording builder compares a frame's text
 // chunk by chunk and never joins the growing buffer.
 
-import { IDENT_PART, isIdentifierName } from '../ident.js';
 import { counter } from '../counter.js';
 import { CALLER_SPAN_ROLES } from '../stores.js';
 
@@ -37,10 +38,8 @@ const NORMALIZED_ROLES = new Set(['annotation', 'returnType']);
 
 export class MappingBuilder {
   // `record`: record the rows (a builder that records none still keeps
-  // each frame's spans, which a positioned rejection reads). `leaves`:
-  // record a row for each leaf a lowering emits (the TS face, whose
-  // editor reads a name's own occurrence).
-  constructor(stores, source = null, { record = true, leaves = false } = {}) {
+  // each frame's spans, which a positioned rejection reads).
+  constructor(stores, source = null, { record = true } = {}) {
     this.chunks = [];
     this.length = 0;
     // Open frames, innermost last: objects holding the mark's spans, kind,
@@ -52,15 +51,9 @@ export class MappingBuilder {
     this.stores = stores;
     this.source = source;
     this.record = record;
-    this.leaves = leaves;
     this.rows = [];
-    // The source spans that own an exact row, which claimWord consults:
-    // indexed from `rows` on demand (exactIndexed rows so far), so a
-    // module whose words are never claimed never builds it.
-    this.exactSourceSpans = new Set();
-    this.exactIndexed = 0;
-    // An echo emission (a replayed line) maps nothing.
-    this.suppressClaims = false;
+    // An echo emission (a replayed line) maps no leaf.
+    this.echoing = false;
     // Exactness memo by alignment delta (sourceStart − generatedStart):
     // the last generated range verified against the source at that
     // delta, with its chunk bounds. Nested exact frames share a delta, so
@@ -172,82 +165,6 @@ export class MappingBuilder {
     });
   }
 
-  // Does an exact row own this source span, or was it reserved for one?
-  ownsExactRow(sourceStart, sourceEnd) {
-    const rows = this.rows;
-    for (let i = this.exactIndexed; i < rows.length; i++) {
-      const r = rows[i];
-      if (r.mappingKind === 'exact') this.exactSourceSpans.add(`${r.sourceStart}:${r.sourceEnd}`);
-    }
-    this.exactIndexed = rows.length;
-    return this.exactSourceSpans.has(`${sourceStart}:${sourceEnd}`);
-  }
-
-  // Speak for a source span before its row exists.
-  reserveExactSpan(sourceStart, sourceEnd) {
-    this.exactSourceSpans.add(`${sourceStart}:${sourceEnd}`);
-  }
-
-  // Claim the next occurrence of a word inside the current mark, from
-  // `occurrences` (the source spans the lexer recorded for that spelling,
-  // in source order): a schema's descriptor text is generated, and its
-  // words are no leaves. A fresh mark frame restarts the cursor, which is
-  // what one source role emitted into several generated regions needs. No
-  // generated text is searched: emission order chooses among repeats.
-  claimWord(value, occurrences) {
-    const f = this.currentMark;
-    if (f === null || this.suppressClaims || occurrences === undefined) return null;
-    const candidates = occurrences.filter((p) => p.sourceStart >= f.sourceStart && p.sourceEnd <= f.sourceEnd);
-    if (candidates.length === 0) return null;
-    // An occurrence that already owns an exact row was placed by a
-    // narrower role, so a broad frame must not re-place it; one this frame
-    // already handed out must not go twice. What survives is taken in
-    // source order. The frame's record is a SET: the eligible list shrinks
-    // as claims register their rows, so a call count would walk off it.
-    const claims = f.wordClaims ?? (f.wordClaims = new Map());
-    let taken = claims.get(value);
-    if (taken === undefined) claims.set(value, taken = new Set());
-    const free = candidates.filter((c) => !taken.has(c.sourceStart));
-    const unplaced = free.filter((c) => !this.ownsExactRow(c.sourceStart, c.sourceEnd));
-    let p = (unplaced.length > 0 ? unplaced : free)[0];
-    // Every occurrence in this frame is spoken for: a further emission of
-    // the word re-reads the bytes it already placed, and maps to the
-    // occurrence most recently placed — in this frame, else by an earlier
-    // one. A frame that placed nothing declines.
-    if (p === undefined) {
-      const last = [...taken].pop();
-      p = last === undefined ? undefined : candidates.find((c) => c.sourceStart === last);
-      if (p === undefined) {
-        const placed = candidates.filter((c) => this.ownsExactRow(c.sourceStart, c.sourceEnd));
-        p = placed[placed.length - 1];
-      }
-      if (p === undefined) return null;
-    }
-    taken.add(p.sourceStart);
-    return [p.sourceStart, p.sourceEnd];
-  }
-
-  // A leaf's row, under the innermost frame's node: 'identifier' for a
-  // name, 'literal' for any other spelling. A token that carries a sigil
-  // (the symbol `:alpha`) spans the sigil too; the name's own bytes are
-  // the span's tail. Outside every frame, on a builder that maps no
-  // leaves, or with no source text, a leaf is plain text.
-  leaf(leafId, text) {
-    if (!this.leaves || this.frames.length === 0 || this.source === null) {
-      this.emit(text);
-      return;
-    }
-    const n = this.stores.node(leafId);
-    let { sourceStart, sourceEnd } = n;
-    const spelled = this.source.slice(sourceStart, sourceEnd);
-    if (spelled !== text && spelled.endsWith(text) && !IDENT_PART.test(spelled[spelled.length - text.length - 1] ?? '')) {
-      sourceStart = sourceEnd - text.length;
-    }
-    this.beginSpan(this.frameNode, isIdentifierName(text) ? 'identifier' : 'literal', sourceStart, sourceEnd);
-    this.emit(text);
-    this.endMark();
-  }
-
   // Does the text emitted during frame `f` equal its source span? The
   // length gate answers most covers at once, the chunk walk stops at the
   // first mismatching chunk, and the memo lets an enclosing frame skip
@@ -337,6 +254,20 @@ export class MappingBuilder {
       });
       si += len; gi += len;
     }
+  }
+
+  // Append the output of `sub`, a builder over the same stores and
+  // source that a nested context emitted through, with its rows,
+  // TS-only regions and echo spans shifted to this offset.
+  splice(sub) {
+    const at = this.length;
+    const shift = ([start, end]) => [start + at, end + at];
+    if (this.record) {
+      for (const r of sub.rows) this.rows.push({ ...r, generatedStart: r.generatedStart + at, generatedEnd: r.generatedEnd + at });
+    }
+    if (this.tsDepth === 0) this.tsRegions.push(...sub.tsRegions.map(shift));
+    this.echoSpans.push(...sub.echoSpans.map(shift));
+    this.emit(sub.code);
   }
 
   // Run `fn`; what it emits is TS-face-only text, recorded as one

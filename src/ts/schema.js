@@ -104,13 +104,13 @@ const isNaturalKey = (descriptor) => {
 const throughWriters = (rel, acc, isKnown) => {
   if (!rel.through) return [];
   const Acc = acc[0].toUpperCase() + acc.slice(1);
-  const one = isKnown ? rel.target : 'unknown';
-  const items = `items: ${one} | number | string | Array<${one} | number | string>`;
+  const one = isKnown ? named(rel.target) : 'unknown';
+  const items = ['items: ', one, ' | number | string | Array<', one, ' | number | string>'];
   const attrs = 'attrs?: Record<string, unknown>';
   return [
-    `add${Acc}(${items}, ${attrs}): Promise<number>`,
-    `remove${Acc}(${items}): Promise<number>`,
-    `set${Acc}(${items}, ${attrs}): Promise<{ added: number; removed: number }>`,
+    [`add${Acc}(`, ...items, `, ${attrs}): Promise<number>`],
+    [`remove${Acc}(`, ...items, '): Promise<number>'],
+    [`set${Acc}(`, ...items, `, ${attrs}): Promise<{ added: number; removed: number }>`],
   ];
 };
 
@@ -461,6 +461,23 @@ export function isModuleShaped(programSexpr, isModuleImport) {
 
 // ── field/property rendering ─────────────────────────────────────────
 
+// Alias text is built as SEGMENTS: plain strings, and the pieces the
+// face maps, each tagged with what it copies —
+//   {text, member, optional}  a body entry's own member name (and
+//                             whether a `?` follows it)
+//   {text, typeOf}            the head of a field member's type
+//   {text, ref}               a schema an entry names: a union
+//                             constituent, a mixin or relation target
+//   {text, name}              a type name
+//   {text, types}             type text the author wrote
+// so the face places each row as it emits, never by reading the text
+// back. The `.d.ts` reads the text alone.
+export const aliasText = (segs) => segs.map((s) => (typeof s === 'string' ? s : s.text)).join('');
+const named = (text) => ({ text, name: text });
+const joined = (lists, sep) => lists.flatMap((l, i) => (i > 0 ? [sep, ...l] : l));
+const braced = (props) => (props.length ? ['{ ', ...joined(props, '; '), ' }'] : ['{}']);
+const intersect = (base, refs) => [...base, ...refs.flatMap((r) => [' & ', r])];
+
 // A field entry's TS type: literal unions verbatim, the intrinsic
 // vocabulary through the table, a KNOWN name as itself (a same-module
 // schema alias, or an imported binding), anything else `unknown` —
@@ -476,15 +493,20 @@ export function isModuleShaped(programSexpr, isModuleImport) {
 // default-satisfies relation keeps the unwidened type, so a `[null]`
 // default on a required field publishes at the literal instead of
 // landing as a runtime error on every default-taking parse.
-const fieldType = (entry, known) => {
+const fieldTypeSegs = (entry, known) => {
   const nullable = entry.constraints?.default === null && !entry.modifiers?.includes('!') ? ' | null' : '';
   if (entry.typeName === 'literal-union' && entry.literals?.length) {
-    return entry.literals.map((l) => JSON.stringify(l)).join(' | ') + nullable;
+    return [{ text: entry.literals.map((l) => JSON.stringify(l)).join(' | '), typeOf: entry }, nullable];
   }
-  let base = intrinsicType(entry.typeName) ??
-    (known && known.has(entry.typeName) ? entry.typeName : 'unknown');
-  return (entry.array ? `${base}[]` : base) + nullable;
+  const isKnown = intrinsicType(entry.typeName) === undefined && known && known.has(entry.typeName);
+  const base = intrinsicType(entry.typeName) ?? (isKnown ? entry.typeName : 'unknown');
+  return [{ text: base, typeOf: entry, name: isKnown ? base : undefined }, entry.array ? '[]' : '', nullable];
 };
+const fieldType = (entry, known) => aliasText(fieldTypeSegs(entry, known));
+
+// A field's member: its name, a `?` when `optional`, and its type with
+// `suffix` after it.
+const fieldMember = (e, optional, type, suffix = '') => [{ text: e.name, member: e, optional }, optional ? '?: ' : ': ', ...type, suffix];
 
 // A field a projection folded from a :model (`column`, set by the
 // fold) is a row column: optional, it admits the `null` a loaded row
@@ -495,9 +517,8 @@ const fieldProps = (descriptor, known) => {
   for (const e of descriptor.entries) {
     if (e.tag !== 'field') continue;
     const required = e.modifiers.includes('!');
-    const type = fieldType(e, known);
-    const nullable = !required && e.column === true && !type.endsWith(' | null') ? `${type} | null` : type;
-    props.push(`${e.name}${required ? '' : '?'}: ${nullable}`);
+    const type = fieldTypeSegs(e, known);
+    props.push(fieldMember(e, !required, type, !required && e.column === true && !aliasText(type).endsWith(' | null') ? ' | null' : ''));
   }
   return props;
 };
@@ -514,9 +535,8 @@ const modelFieldProps = (descriptor, known, absent) => {
   for (const e of descriptor.entries) {
     if (e.tag !== 'field') continue;
     const required = e.modifiers.includes('!');
-    const type = fieldType(e, known);
-    const nullable = required || type.endsWith(' | null') ? type : `${type} | null`;
-    props.push(`${e.name}${!required && absent ? '?' : ''}: ${nullable}`);
+    const type = fieldTypeSegs(e, known);
+    props.push(fieldMember(e, !required && absent, type, required || aliasText(type).endsWith(' | null') ? '' : ' | null'));
   }
   return props;
 };
@@ -530,14 +550,16 @@ const mixinRefs = (descriptor, byName) => {
   for (const e of descriptor.entries) {
     if (e.tag !== 'directive' || e.name !== 'mixin') continue;
     const target = e.args?.[0]?.target;
-    if (target && byName.get(target)?.descriptor.kind === 'mixin') refs.push(target);
+    if (target && byName.get(target)?.descriptor.kind === 'mixin') refs.push({ text: target, ref: e });
   }
   return refs;
 };
 
-const intersect = (base, refs) => (refs.length ? `${base} & ${refs.join(' & ')}` : base);
-
-const relationsOf = (descriptor) => descriptor.entries.map(relationOf).filter((rel) => rel !== null);
+// Each relation a descriptor declares, with the entry declaring it.
+const relationsOf = (descriptor) => descriptor.entries.flatMap((e) => {
+  const rel = relationOf(e);
+  return rel === null ? [] : [{ ...rel, entry: e }];
+});
 
 // A :model's implicitly-managed columns as Data properties: the `id`
 // pk, belongsTo FK columns, and the @times/@softDelete columns.
@@ -556,7 +578,7 @@ const modelImplicitProps = (descriptor) => {
   const has = (n) => descriptor.entries.some((e) => e.tag === 'directive' && e.name === n);
   if (has('times')) props.push('createdAt: Date', 'updatedAt: Date');
   if (has('softDelete')) props.push('deletedAt: Date | null');
-  return props;
+  return props.map((p) => [p]);
 };
 
 // The create-input shape: a declared field is required iff marked `!`
@@ -577,11 +599,11 @@ const modelCreateProps = (descriptor, known) => {
     // An optional field takes null as absent, the way its column stores
     // it; a null default already puts null in the field's own type.
     const nullable = e.name !== pkName && !e.modifiers.includes('!') && e.constraints?.default !== null;
-    props.push(`${e.name}${required ? '' : '?'}: ${fieldType(e, known)}${nullable ? ' | null' : ''}`);
+    props.push(fieldMember(e, !required, fieldTypeSegs(e, known), nullable ? ' | null' : ''));
   }
   for (const rel of relationsOf(descriptor)) {
     if (rel.kind !== 'belongsTo') continue;
-    props.push(`${fkProp(rel)}${rel.optional ? '?' : ''}: number${rel.optional ? ' | null' : ''}`);
+    props.push([`${fkProp(rel)}${rel.optional ? '?' : ''}: number${rel.optional ? ' | null' : ''}`]);
   }
   return props;
 };
@@ -596,20 +618,19 @@ const relationAccessors = (descriptor, known) => {
   const OPTS = 'opts?: { reload?: boolean }';
   for (const rel of relationsOf(descriptor)) {
     const isKnown = known.has(rel.target);
-    if (rel.kind === 'hasMany') out.push(`${rel.accessor}(${OPTS}): Promise<${isKnown ? `${rel.target}[]` : 'unknown[]'}>`);
-    else out.push(`${rel.accessor}(${OPTS}): Promise<${isKnown ? `${rel.target} | null` : 'unknown'}>`);
+    const target = { text: rel.target, ref: rel.entry };
+    if (rel.kind === 'hasMany') out.push([`${rel.accessor}(${OPTS}): Promise<`, ...(isKnown ? [target, '[]'] : ['unknown[]']), '>']);
+    else out.push([`${rel.accessor}(${OPTS}): Promise<`, ...(isKnown ? [target, ' | null'] : ['unknown']), '>']);
     out.push(...throughWriters(rel, rel.accessor, isKnown));
   }
   return out;
 };
 
-const braced = (props) => (props.length ? `{ ${props.join('; ')} }` : '{}');
-
 // ── the per-schema story ─────────────────────────────────────────────
 
 // One schema's type story:
-//   aliasLines — the `type …` lines (may be empty for a kind that
-//                needs none beyond the const)
+//   aliasLines — the `type …` lines, as segments (may be empty for a
+//                kind that needs none beyond the const)
 //   constType  — the declared type of the binding (every kind casts;
 //                :mixin's is MixinSchema — the parse surface absent,
 //                the projection algebra present)
@@ -631,7 +652,7 @@ function schemaTypeStory(decl, byName, known) {
     // name, which is outside the value union, so the guard would lie.
     const bare = descriptor.entries.every((e) => e.tag !== 'enum-member' || e.value === undefined || e.value === e.name);
     return {
-      aliasLines: [`type ${name} = ${union};`],
+      aliasLines: [['type ', named(name), ` = ${union};`]],
       constType: `{ parse(data: unknown): ${name}; safe(data: unknown): SchemaSafeResult<${name}>; ` +
         `ok(data: unknown): ${bare ? `data is ${name}` : 'boolean'}; ` +
         `parseAsync(data: unknown): Promise<${name}>; safeAsync(data: unknown): Promise<SchemaSafeResult<${name}>>; ` +
@@ -642,13 +663,13 @@ function schemaTypeStory(decl, byName, known) {
   }
 
   if (kind === 'union') {
-    const members = descriptor.entries.filter((e) => e.tag === 'union-member').map((e) => e.name);
+    const members = descriptor.entries.filter((e) => e.tag === 'union-member');
     // Constituents outside the module degrade the WHOLE union to
     // unknown-armed honesty per member, like field types do.
-    const armed = members.map((m) => (known.has(m) ? m : 'unknown'));
-    const union = armed.length ? armed.join(' | ') : 'never';
+    const armed = members.map((e) => [known.has(e.name) ? { text: e.name, ref: e } : 'unknown']);
+    const union = armed.length ? joined(armed, ' | ') : ['never'];
     return {
-      aliasLines: [`type ${name} = ${union};`],
+      aliasLines: [['type ', named(name), ' = ', ...union, ';']],
       constType: `{ parse(data: unknown): ${name}; safe(data: unknown): SchemaSafeResult<${name}>; ` +
         `ok(data: unknown): boolean; ` +
         `parseAsync(data: unknown): Promise<${name}>; safeAsync(data: unknown): Promise<SchemaSafeResult<${name}>>; ` +
@@ -660,7 +681,7 @@ function schemaTypeStory(decl, byName, known) {
 
   if (kind === 'mixin') {
     return {
-      aliasLines: [`type ${name} = ${intersect(braced(fieldProps(descriptor, known)), mixinRefs(descriptor, byName))};`],
+      aliasLines: [['type ', named(name), ' = ', ...intersect(braced(fieldProps(descriptor, known)), mixinRefs(descriptor, byName)), ';']],
       constType: `MixinSchema<${name}>`,
       thisTypes: new Map(),
       typeNames: [name],
@@ -693,13 +714,15 @@ function schemaTypeStory(decl, byName, known) {
   // keeps `unknown` for the output. An unannotated parameter is `any`
   // outright — a bare name in a type position would be implicitly `any`
   // anyway, and saying so keeps arity checkable on both roads.
-  const sig = (e) => e.params
-    .map((p) => (p.type === null ? `${p.name}${p.optional ? '?' : ''}: any` : `${p.name}: ${p.type}`)).join(', ');
-  const member = (e, face) =>
-    e.tag === 'derived' ? `${e.name}: ${out(e, face)}`
-      : e.tag === 'computed' ? `readonly ${e.name}: ${out(e, face)}`
-        : face ? `${e.name}: typeof ${bname}.${e.name}`
-          : `${e.name}: (${sig(e)}) => unknown`;
+  const sig = (e) => joined(e.params
+    .map((p) => (p.type === null ? [`${p.name}${p.optional ? '?' : ''}: any`] : [`${p.name}: `, { text: p.type, types: true }])), ', ');
+  const member = (e, face) => {
+    const own = { text: e.name, member: e, optional: false };
+    return e.tag === 'derived' ? [own, `: ${out(e, face)}`]
+      : e.tag === 'computed' ? ['readonly ', own, `: ${out(e, face)}`]
+        : face ? [own, `: typeof ${bname}.${e.name}`]
+          : [own, ': (', ...sig(e), ') => unknown'];
+  };
   descriptor.entries.forEach((e, i) => {
     if (e.tag === 'derived') { derived.push(e); instanceIdx.push(i); }
     else if (e.tag === 'computed') { computed.push(e); instanceIdx.push(i); }
@@ -727,15 +750,15 @@ function schemaTypeStory(decl, byName, known) {
     const instanceExtras = (face) => [
       ...behaviorFor(face),
       ...relationAccessors(descriptor, known),
-      `save(): Promise<${name}>`,
-      `set(attrs: Partial<${dataName}>): Promise<${name}>`,
-      `destroy(opts?: { hard?: boolean }): Promise<${name}>`,
-      ...(softDelete ? [`restore(): Promise<${name}>`] : []),
-      `ok(): boolean`,
-      `errors(): SchemaIssue[]`,
-      `markDirty(name: string): ${name}`,
-      `savedChanges: Map<string, [unknown, unknown]>`,
-      `toJSON(): ${dataName}`,
+      ['save(): Promise<', named(name), '>'],
+      ['set(attrs: Partial<', named(dataName), '>): Promise<', named(name), '>'],
+      ['destroy(opts?: { hard?: boolean }): Promise<', named(name), '>'],
+      ...(softDelete ? [['restore(): Promise<', named(name), '>']] : []),
+      ['ok(): boolean'],
+      ['errors(): SchemaIssue[]'],
+      ['markDirty(name: string): ', named(name)],
+      ['savedChanges: Map<string, [unknown, unknown]>'],
+      ['toJSON(): ', named(dataName)],
     ];
     // The ensure predicate's shape is its OWN alias, not ${dataName}:
     // ensures run on BOTH validation paths, and the create path hands
@@ -750,10 +773,10 @@ function schemaTypeStory(decl, byName, known) {
     const rowType = intersect(braced(modelFieldProps(descriptor, known, false)), mixinRefs(descriptor, byName));
     const ensureType = intersect(braced(modelFieldProps(descriptor, known, true)), mixinRefs(descriptor, byName));
     const linesFor = (face) => [
-      `type ${dataName} = ${rowType} & ${braced(modelImplicitProps(descriptor))};`,
-      `type ${createName} = ${intersect(braced(modelCreateProps(descriptor, known)), mixinRefs(descriptor, byName))};`,
-      ...(hasEnsures ? [`type ${ensureName} = ${ensureType} & Partial<${braced(modelImplicitProps(descriptor))}>;`] : []),
-      `type ${name} = ${dataName} & ${braced(instanceExtras(face))};`,
+      ['type ', named(dataName), ' = ', ...rowType, ' & ', ...braced(modelImplicitProps(descriptor)), ';'],
+      ['type ', named(createName), ' = ', ...intersect(braced(modelCreateProps(descriptor, known)), mixinRefs(descriptor, byName)), ';'],
+      ...(hasEnsures ? [['type ', named(ensureName), ' = ', ...ensureType, ' & Partial<', ...braced(modelImplicitProps(descriptor)), '>;']] : []),
+      ['type ', named(name), ' = ', named(dataName), ' & ', ...braced(instanceExtras(face)), ';'],
     ];
     const aliasLines = linesFor(false);
     const faceAliasLines = linesFor(true);
@@ -766,11 +789,12 @@ function schemaTypeStory(decl, byName, known) {
     const idType = pkEntry ? fieldType(pkEntry, known) : 'number';
     let constType = `ModelSchema<${name}, ${dataName}, ${idType}, ${createName}${scopes.length ? `, ${queryName}` : ''}>`;
     if (scopes.length) {
-      const scopeSigs = scopes.map((e) => `${e.name}(${sig(e)}): ${queryName}`);
-      aliasLines.push(`type ${queryName} = SchemaQuery<${name}, ${dataName}> & ${braced(scopeSigs)};`);
-      faceAliasLines.push(`type ${queryName} = SchemaQuery<${name}, ${dataName}> & ${braced(scopeSigs)};`);
+      const scopeSigs = scopes.map((e) => [`${e.name}(`, ...sig(e), '): ', named(queryName)]);
+      const queryLine = ['type ', named(queryName), ' = SchemaQuery<', named(name), ', ', named(dataName), '> & ', ...braced(scopeSigs), ';'];
+      aliasLines.push(queryLine);
+      faceAliasLines.push(queryLine);
       typeNames.push(queryName);
-      constType += ` & ${braced(scopeSigs)}`;
+      constType += ` & ${aliasText(braced(scopeSigs))}`;
     }
     const thisTypes = new Map();
     for (const i of instanceIdx) thisTypes.set(i, name);
@@ -785,8 +809,8 @@ function schemaTypeStory(decl, byName, known) {
   if (behavior.length) {
     const dataName = `${name}Data`;
     const linesFor = (face) => [
-      `type ${dataName} = ${dataType};`,
-      `type ${name} = ${dataName} & ${braced(behaviorFor(face))};`,
+      ['type ', named(dataName), ' = ', ...dataType, ';'],
+      ['type ', named(name), ' = ', named(dataName), ' & ', ...braced(behaviorFor(face)), ';'],
     ];
     return {
       aliasLines: linesFor(false),
@@ -799,7 +823,7 @@ function schemaTypeStory(decl, byName, known) {
     };
   }
   return {
-    aliasLines: [`type ${name} = ${dataType};`],
+    aliasLines: [['type ', named(name), ' = ', ...dataType, ';']],
     constType: `Schema<${name}, ${name}>`,
     thisTypes,
     typeNames: [name],

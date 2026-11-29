@@ -28,7 +28,7 @@ minted: Date = stamped.at
 console.log('datetime:', minted.toISOString())
 
 # ── A callable body is sub-compiled rip and runs: the getter derives, the method interpolates, and both reach the caller ──
-# The method call rides a cast, and no negative pairs this row: a type error inside a callable body publishes on the schema's HEAD line rather than the offending one (FINDINGS.md).
+# The method call rides a cast; a type error inside a callable body publishes on the offending line, which the body's own rows map.
 
 Parcel = schema :shape
   label! string

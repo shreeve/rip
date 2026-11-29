@@ -430,7 +430,6 @@ class Analysis {
     this.scopes = [];
     this.program = null;
     this.rabErr = null;
-    this.schemaErr = null;
     this.itScope = null;
     // The function that takes parameters whose bare `it` reads the walk
     // is checking (null outside one, and inside a parameterless function).
@@ -2310,23 +2309,8 @@ class Analysis {
       if (program === undefined) throw new Error('emitter: a schema code site has no parsed body — the parse owns every SCHEMA_CODE payload');
       const stmts = program.slice(2);
       if (stmts.length === 0) continue;
-      let names = [];
-      if (!site.value) {
-        try {
-          names = this.schemaBodyParams(site.entry).map((p) => p.name);
-        } catch (err) {
-          if (this.schemaErr === null) this.schemaErr = err;
-        }
-      }
-      this.visitSchemaBody(stmts, names, site.value, site.tokens);
+      this.visitSchemaBody(stmts, site.params.map((p) => p.name), site.value, site.tokens);
     }
-  }
-
-  // A schema entry's callable parameters: none for an adapter, `it` for a field, else its own.
-  schemaBodyParams(entry) {
-    if (entry.tag === 'adapter') return [];
-    if (entry.tag === 'field') return [{ name: 'it', type: null }];
-    return entry.params;
   }
 
   // A schema callable body: its own delivery tree, and (when it is a
@@ -3682,12 +3666,11 @@ class Analysis {
 
   // ── the result ─────────────────────────────────────────────────────
 
-  // The rejections in the order the emitter would meet them: the delivery
-  // walk's schema parameters, the alias-binding walk's patterns, the
-  // program hoist, then each scope in emission order (its collectors, then
-  // its redeclaration check), with the checks that land between scopes.
+  // The rejections in the order the emitter would meet them: the
+  // alias-binding walk's patterns, the program hoist, then each scope in
+  // emission order (its collectors, then its redeclaration check), with
+  // the checks that land between scopes.
   *rejections() {
-    if (this.schemaErr !== null) yield this.schemaErr;
     if (this.rabErr !== null) yield this.rabErr.err;
     const program = this.program;
     if (program.hoistErr !== null) yield program.hoistErr;

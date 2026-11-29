@@ -51,7 +51,7 @@ const hasBehavior = (descriptor) => {
 
 const emitSchemaRip = (name, descriptor) => {
   const segs = descriptorSegments(descriptor, name, new Map());
-  const literal = segs.map((s) => (typeof s === 'string' ? s : '')).join('');
+  const literal = segs.map((s) => (typeof s === 'string' ? s : s.word)).join('');
   return `export ${name} = __schema(${literal})`;
 };
 

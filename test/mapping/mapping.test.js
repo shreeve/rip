@@ -1485,27 +1485,32 @@ describe('MappingBuilder', () => {
     return { stores, program: stores.idOf(parsed.result.sexpr), id: stores.idOf(leaf), source: parsed.source };
   };
 
-  test("a leaf records its own node's span under the innermost frame's node", () => {
-    const { stores, program, id, source } = leafOf('y = 1\nlog x', 'x');
-    const b = new MappingBuilder(stores, source, { leaves: true });
-    b.mark(program, '$self', () => b.leaf(id, 'x'));
-    expect(b.rows[0]).toEqual({ nodeId: program, role: 'identifier', mappingKind: 'exact', sourceStart: 10, sourceEnd: 11, generatedStart: 0, generatedEnd: 1, fileId: 0 });
+  test('a spliced builder lands its rows, TS-only regions and echo spans at the splice offset', () => {
+    const { stores, program, source } = leafOf('log x', 'x');
+    const sub = new MappingBuilder(stores, source);
+    sub.mark(program, '$self', () => sub.emit('log x'));
+    sub.tsOnly(() => sub.emit(': T'));
+    sub.echo(() => sub.emit(';'));
+    const b = new MappingBuilder(stores, source);
+    b.emit('(');
+    b.splice(sub);
+    expect([b.code, b.rows, b.tsRegions, b.echoSpans]).toEqual([
+      '(log x: T;',
+      [{ nodeId: program, role: '$self', mappingKind: 'exact', sourceStart: 0, sourceEnd: 5, generatedStart: 1, generatedEnd: 6, fileId: 0 }],
+      [[6, 9]],
+      [[9, 10]],
+    ]);
   });
 
-  test('a leaf that is no name records a literal row', () => {
-    const { stores, program, id, source } = leafOf('log "a"', '"a"');
-    const b = new MappingBuilder(stores, source, { leaves: true });
-    b.mark(program, '$self', () => b.leaf(id, '"a"'));
-    expect(b.rows[0]).toMatchObject({ role: 'literal', mappingKind: 'exact', sourceStart: 4, sourceEnd: 7 });
-  });
-
-  test('a leaf records no row outside every frame, or where the recorder maps no leaves', () => {
-    const { stores, program, id, source } = leafOf('log x', 'x');
-    const outside = new MappingBuilder(stores, source, { leaves: true });
-    outside.leaf(id, 'x');
-    const js = new MappingBuilder(stores, source);
-    js.mark(program, '$self', () => js.leaf(id, 'x'));
-    expect([outside.rows.length, outside.code, js.rows.map((r) => r.role)]).toEqual([0, 'x', ['$self']]);
+  test('a builder that records no row splices none, and a TS-only region holds a spliced one whole', () => {
+    const { stores, program, source } = leafOf('log x', 'x');
+    const sub = new MappingBuilder(stores, source);
+    sub.mark(program, '$self', () => sub.tsOnly(() => sub.emit('log x')));
+    const quiet = new MappingBuilder(stores, source, { record: false });
+    quiet.splice(sub);
+    const b = new MappingBuilder(stores, source);
+    b.tsOnly(() => { b.emit('<'); b.splice(sub); });
+    expect([quiet.rows, b.tsRegions]).toEqual([[], [[0, 6]]]);
   });
 
   test('a mark with a caller span takes only a caller-span role, recording or not', () => {
@@ -1516,11 +1521,11 @@ describe('MappingBuilder', () => {
     }
   });
 
-  test('with no source text a mark is a cover and a leaf is plain text', () => {
-    const { stores, program, id } = leafOf('log x', 'x');
-    const b = new MappingBuilder(stores, null, { leaves: true });
-    b.mark(program, '$self', () => b.leaf(id, 'x'));
-    expect([b.code, b.rows.map((r) => r.mappingKind)]).toEqual(['x', ['cover']]);
+  test('with no source text a mark is a cover', () => {
+    const { stores, program } = leafOf('log x', 'x');
+    const b = new MappingBuilder(stores, null);
+    b.mark(program, '$self', () => b.emit('log x'));
+    expect([b.code, b.rows.map((r) => r.mappingKind)]).toEqual(['log x', ['cover']]);
   });
 
   test('mappings: false records no row; a value that is no boolean rejects', () => {

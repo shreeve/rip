@@ -33,7 +33,7 @@ import { TEMPLATE_TAGS } from './dom.js';
 import { counter, syncCounterFlag } from './counter.js';
 // The identifier character classes; the scanner walks characters, so it
 // takes the classes rather than the helpers built on them.
-import { IDENT_START, IDENT_PART, isIdentifierName, identifierMatches, identifierRunAt } from './ident.js';
+import { IDENT_START, IDENT_PART, isIdentifierName, identifierRunAt } from './ident.js';
 
 // `is not` and a `get`/`set` accessor head, bounded by the identifier
 // classes so a word that merely starts with `not` or a name stays a word.
@@ -1475,41 +1475,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     payloads.set(token, [{ kind: 'PARAMS', value: '', start, end: start }, ...typeTape(listed, 0, listed.length, recover)]);
   };
 
-  // The identifier-named words a schema region carries, with their source
-  // spans: SCHEMA_BODY collapses the region into one token, and the TS face
-  // maps each word its descriptor text spells back to one of these. A
-  // symbol, kind or directive token's word starts after its sigil.
-  const schemaWords = (payload, f) => {
-    const out = [];
-    const add = (value, sourceStart, sourceEnd) => {
-      if (typeof value === 'string' && isIdentifierName(value)) out.push({ value, sourceStart, sourceEnd });
-    };
-    const walk = (list) => {
-      for (const t of list) {
-        switch (t.kind) {
-          case 'SCHEMA_CODE': walk(f.islands.get(t.start) ?? []); break;
-          case 'S_PARAMS': walk(f.params.get(t.start) ?? []); break;
-          case 'SCHEMA_BODY': out.push(...t.value.wordSpans); break;
-          case 'S_KIND': case 'S_SYMBOL': case 'SYMBOL': case 'S_DIRECTIVE':
-          case 'S_ENSURE': case 'S_SCOPE': case 'S_DEFAULT_SCOPE':
-            add(t.value, t.start + 1, t.end); break;
-          default: if (!t.generated) add(t.value, t.start, t.end);
-        }
-      }
-    };
-    // The header's adapter is no part of the body: its words belong to
-    // its own island's tree.
-    const body = payload.findIndex((t) => t.kind === 'INDENT' || t.kind === 'TERMINATOR');
-    walk(payload[0]?.kind === 'S_KIND' ? [payload[0], ...payload.slice(body)] : payload.slice(body));
-    out.push(...f.droppedWords);
-    return out.sort((a, b) => a.sourceStart - b.sourceStart);
-  };
-
   const openSchema = (start, end) => {
     push('SCHEMA', 'schema', start, end);
     openMode('schema', {
       tapeAt: tokens.length, start, bodyDepth: null, inline: false, markerAt: -1, lineStart: null, lineHead: null,
-      lines: 0, kindText: null, enumByFirstLine: false, droppedWords: [], islands: new Map(), params: new Map(),
+      lines: 0, kindText: null, enumByFirstLine: false, islands: new Map(), params: new Map(),
       defaultMaxString: schemaState.defaultMaxString,
     });
   };
@@ -1553,7 +1523,6 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       toJSON() { return this.kind; },
       start,
       end,
-      wordSpans: schemaWords(payload, f),
     };
     Object.defineProperty(descriptor, SCHEMA_SCAN, {
       value: { islands: f.islands, params: f.params, defaultMaxString: f.defaultMaxString, schemaStart: f.start },
@@ -1708,11 +1677,6 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     let end = pos;
     while (end > at && (text[end - 1] === ' ' || text[end - 1] === '\t')) end--;
     f.droppedEnd = end;
-    // The dropped line's words stay the schema's word occurrences, as
-    // every word of its region is.
-    for (const m of identifierMatches(text.slice(lineStart, end))) {
-      f.droppedWords.push({ value: m[0], sourceStart: lineStart + m.index, sourceEnd: lineStart + m.index + m[0].length });
-    }
     pendingSpaced = false;
   };
 

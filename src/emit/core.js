@@ -9,7 +9,6 @@
 // context's face (src/emit/hooks.js).
 
 import { MappingBuilder } from './mapping.js';
-import { JsFace } from './hooks.js';
 import { isIdentifierName } from '../ident.js';
 import { mintName, wordSafety } from './names.js';
 import { roleType } from '../ts/types.js';
@@ -37,9 +36,10 @@ import { func } from './functions.js';
 // one temp allocator per module (both emit into the same output module,
 // so chain temps draw from one name pool); the minted runtime aliases,
 // which a callable body must spell rather than the public helper names a
-// parameter or local may shadow; and the side tables and analysis facts
-// a nested schema inside the body reads.
-const SUB_SHARED = ['source', 'temps', 'runtimeAliases', 'schemaCode', 'facts', 'declaresInPlace', 'inlineOwners', 'splitDeclares', 'pinWrites'];
+// parameter or local may shadow; the names delivery injected, which
+// the face's runtime-reference channel reads at each word; and the side
+// tables and analysis facts a nested schema inside the body reads.
+const SUB_SHARED = ['source', 'injected', 'temps', 'runtimeAliases', 'schemaCode', 'facts', 'declaresInPlace', 'inlineOwners', 'splitDeclares', 'pinWrites'];
 
 // One compile's emission state, which every lowering takes first.
 export class Context {
@@ -135,11 +135,6 @@ export class Context {
     // subtree's own, and a nested chain of ternary-shaped ifs asks it
     // again of each inner arm at every level.
     this.valueChecked = new WeakSet();
-    // While a compiled schema callable's text re-emits here, the names
-    // that callable binds (its parameters, its locals): a word among
-    // them is the callable's own, whatever the enclosing scopes say.
-    this.schemaBodyBound = null;
-    this.schemaBodyDeep = null;
     // TS directive comments: statement node → the directives governing
     // it (collectTsDirectives' attachment pre-pass, which runs on both
     // faces), and the file-level `@ts-nocheck` record.
@@ -199,16 +194,14 @@ export class Context {
     // top statement (program), the statement being emitted as a
     // function body's last, the replay pad and render state of the open
     // render body, the type parameters of the component binding being
-    // emitted, the schema pin channel, and the switch-chain mark node
-    // and pending narrowing conjuncts of a render conditional.
+    // emitted, and the switch-chain mark node and pending narrowing
+    // conjuncts of a render conditional.
     this.moduleClassNames = undefined;
     this.moduleTopStmt = undefined;
     this.funcBodyStmt = undefined;
     this.replayPad = undefined;
     this.rstate = undefined;
     this.componentTypeParams = undefined;
-    this.schemaPins = undefined;
-    this.schemaPinNode = undefined;
     this.chainMarkNode = undefined;
     this.narrowNext = undefined;
     // The class-method name being emitted — bare super calls resolve
@@ -269,8 +262,6 @@ export class Context {
     this.postfixGuardDepth = 0;
     // The binding name a schema value takes (assignment threading).
     this.schemaBinding = null;
-    // The descriptor words of the schema emitting now, by spelling.
-    this.schemaWords = null;
     // Each schema code site's program, keyed by the token array the
     // descriptor holds for it (schemaBodies records it): a projection
     // folded from a schema reads its source's.
@@ -487,7 +478,7 @@ export function positionedErrorInMark(cx, node, message, ...fallbacks) {
 // Emit a leaf's text at its own token: the leaf's NodeStore span, the
 // sigil narrowed off (the symbol `alpha` is lexed as `:alpha`, so the
 // name's bytes are the span's tail). A leaf a lowering built has no row
-// and emits plain, and so does an echo (suppressClaims). TS face only,
+// and emits plain, and so does an echo (echoing). TS face only,
 // like every word row.
 export function emitLeaf(cx, x, text = wordOf(x), within = null) {
   return emitWordAt(cx, text, cx.face.tsMappedLeafSpan(cx, x, text, within));
@@ -981,21 +972,24 @@ const STATEMENT_FORMS = {
   'export-from': (cx, node, ind) => (exportStatement(cx, node, ind), true),
 };
 
-// THE construction seam for nested contexts (schema callable
-// bodies). Everything the parent threads into a sub-context goes
-// through here: the stores (a body's nodes are the parse's own, with
-// the semanticKinds the kind-checked paths dispatch on), the enclosing
-// scope chain, and the reactive frames — a body reading or writing
-// an outer reactive name unwraps to `n.value` exactly like any
-// other function body; its params shadow like any other params.
-// The sub-context's builder has no source, so a body maps nowhere:
-// the schema node's cover rows are the construct's mapping story.
+// THE construction seam for nested contexts (schema code sites).
+// Everything the parent threads into a sub-context goes through here:
+// the stores (a body's nodes are the parse's own, with the
+// semanticKinds the kind-checked paths dispatch on), the enclosing
+// scope chain, and the reactive frames — a body reading or writing an
+// outer reactive name unwraps to `n.value` exactly like any other
+// function body; its params shadow like any other params. The
+// sub-context's builder records as the parent's does, over the same
+// source, and its face is the parent face's body face (tsBodyFace), so
+// a body's rows and the face's records of it land as it emits; the
+// parent splices them in where the function goes (tsSpliceBody).
 // Runtime delivery needs NO reporting seam: emit() walks every code
 // site's statements before any code emits, so the sub-context's
 // output can reference only runtimes the parent already delivered.
 // A new parent↔sub concern belongs in this function, not at a call site.
 export function subContext(cx) {
-  const sub = new Context(cx.stores, new MappingBuilder(cx.stores, null, { record: false }), new JsFace());
+  const { source, record } = cx.b;
+  const sub = new Context(cx.stores, new MappingBuilder(cx.stores, source, { record }), cx.face.tsBodyFace());
   sub.scopes = [...cx.scopes];
   sub.rframes = [...cx.rframes];
   for (const k of SUB_SHARED) sub[k] = cx[k];

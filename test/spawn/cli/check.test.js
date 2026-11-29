@@ -1223,11 +1223,11 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
       // mapped at the offending line — and only from it.
       expect(diags.filter((d) => d.file === 'comp.rip')
         .map((d) => [d.code, d.line, d.column, d.endColumn])).toEqual([[2322, 9, 5, 10]]);
-      // The schema callable's real (descriptor) copy carries no interior
-      // marks either, so its one report cover-maps onto the head — but
-      // it is ONE report, not the pre-echo pair.
+      // The schema callable's real (descriptor) copy carries its body's
+      // own rows, so its one report lands on the offending line — ONE
+      // report, not the pre-echo pair.
       expect(diags.filter((d) => d.file === 'sch.rip')
-        .map((d) => [d.code, d.line])).toEqual([[2363, 1]]);
+        .map((d) => [d.code, d.line])).toEqual([[2363, 3]]);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
