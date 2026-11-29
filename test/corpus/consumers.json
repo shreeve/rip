@@ -4223,6 +4223,62 @@
   "js": "7u45hcgnxd7d",
   "ts": "7u45hcgnxd7d"
  },
+ "row classes.rip › fail a getter with parameters rejects before its body is checked": {
+  "js": "295ce4xw34vmi",
+  "ts": "295ce4xw34vmi"
+ },
+ "row classes.rip › fail an awaiting constructor rejects before its body is checked": {
+  "js": "2eqlsicdebm2b",
+  "ts": "2eqlsicdebm2b"
+ },
+ "row classes.rip › fail a bound accessor rejects before an earlier method body is checked": {
+  "js": "2jko2fhyyvllw",
+  "ts": "2jko2fhyyvllw"
+ },
+ "row classes.rip › fail a bound method needs a constructor before an earlier method body is checked": {
+  "js": "t40z0aqsr6pw",
+  "ts": "t40z0aqsr6pw"
+ },
+ "row classes.rip › fail a rejected class answers before a bare it after it": {
+  "js": "7u45hcgnxd7d",
+  "ts": "7u45hcgnxd7d"
+ },
+ "row classes.rip › fail a getter with parameters answers before a bare it after its class": {
+  "js": "295ce4xw34vmi",
+  "ts": "295ce4xw34vmi"
+ },
+ "row classes.rip › fail a nested class verdict answers before a bare it after it": {
+  "js": "2l5l5deoflee1",
+  "ts": "2l5l5deoflee1"
+ },
+ "row classes.rip › fail a rejected class answers before a redeclaration after it": {
+  "js": "295ce4xw34vmi",
+  "ts": "295ce4xw34vmi"
+ },
+ "row classes.rip › fail a duplicate parameter in a rejected class answers first": {
+  "js": "rrogt3ao7gou",
+  "ts": "rrogt3ao7gou"
+ },
+ "row classes.rip › fail a redeclaration in a rejected class answers first": {
+  "js": "1w4hwmbr6a98d",
+  "ts": "1w4hwmbr6a98d"
+ },
+ "row classes.rip › fail an earlier class member rejection answers before a later class verdict": {
+  "js": "2709kqwf7pe9",
+  "ts": "2709kqwf7pe9"
+ },
+ "row classes.rip › fail the class verdict answers before a member rejection above it": {
+  "js": "2op0vdxg7488j",
+  "ts": "2op0vdxg7488j"
+ },
+ "row classes.rip › fail the first broken class rule is the verdict": {
+  "js": "295ce4xw34vmi",
+  "ts": "295ce4xw34vmi"
+ },
+ "row classes.rip › fail a bound method without a constructor rejects before a field shadows an accessor": {
+  "js": "z1nzosqwc6hv",
+  "ts": "z1nzosqwc6hv"
+ },
  "row classes.rip › test a parameter default reads a field": {
   "js": "btyb1f1i0c8b",
   "ts": "3ezubq3q9un61"
@@ -4986,6 +5042,42 @@
  "row components.rip › fail a def in a component body rejects as a body line before its bare it": {
   "js": "1z0zvgzm8aiak",
   "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a member chain line rejects before its function body is checked": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a hook valued otherwise rejects before its value is checked": {
+  "js": "29ttdtn4cu9db",
+  "ts": "29ttdtn4cu9db"
+ },
+ "row components.rip › fail a colon group with a bad pair rejects before a method body is checked": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a call line rejects before its argument is checked": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a bare it above a rejected line answers first": {
+  "js": "18n0825x4idd4",
+  "ts": "18n0825x4idd4"
+ },
+ "row components.rip › fail a rejected line answers before a bare it below it": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a rejected call line answers before a bare it in a later method": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a rejected primitive line answers before a bare it below it": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail an offered member chain rejects before its value is checked": {
+  "js": "l2ich1ewi7fm",
+  "ts": "l2ich1ewi7fm"
  },
  "row components.rip › fail an annotated offer is still a state declaration, not a readonly": {
   "js": "2cay4e1lqpjhv",

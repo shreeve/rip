@@ -1,8 +1,8 @@
 // Classes: class statements and expressions, members, fields, method
 // bodies and super calls.
 
-import { isSuperCall, isPlainCall, isNode, isNone, isStruct, wordOf, mkNode } from '../sexpr.js';
-import { atParamName, isFunc, isTypedWrapper, isObjectShape, isBlock } from './tree.js';
+import { isSuperCall, isNode, isNone, isStruct, wordOf, mkNode } from '../sexpr.js';
+import { atParamName, isFunc, isTypedWrapper, isObjectShape, isBlock, isStaticKey, memberName } from './tree.js';
 import { aliasCopy, containsAwait, containsYield, emitLeaf, expr, grouped, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, roleRow, statement, withDeclaredName, withExpression } from './core.js';
 import { pushReactiveFrame, withThisBoundary } from './reactive.js';
 import { bodyHoistLine, factNodes, freshCtrl, hoistLine, liveStmts, pushPlanTemps, scopedHoist } from './scope.js';
@@ -10,11 +10,6 @@ import { callArg } from './chains.js';
 import { symbolKey } from './literals.js';
 import { emitGapExtractions, emitParams, implicitReturn, voidTailReturn, withVoidBody } from './functions.js';
 
-// A class body's `@name` key: a static member.
-const isStaticKey = (key) => isNode(key) && key[0] === '.' && key.length === 4 && wordOf(key[2]) === 'this';
-// A member's name: a static key's property, or the key's own word. A
-// computed or symbol key is itself.
-const memberName = (key) => (isStaticKey(key) ? wordOf(key[3]) : wordOf(key) ?? key);
 // The leaf that spells a member's name.
 const memberLeaf = (key) => (isStaticKey(key) ? key[3] : key);
 
@@ -56,30 +51,6 @@ function classCode(cx, node, ind) {
   cx.b.emit('  '.repeat(ind) + '}');
 }
 
-// A class body's method forms beyond `name: -> …`: a `def` (its
-// `def @m` spelling static, `def m!` void) and the `get`/`set`
-// accessors (`get x: -> …`, which parse as a call of `get` on a
-// one-pair object). Each reads as the equivalent pair — the pair
-// and its function alias the original node, so their marks resolve
-// to its rows (a def's `name` role stands in for the pair's `key`).
-// Returns { form: 'def'|'get'|'set', pair }, or null for any other statement.
-function classMethodForm(cx, stmt) {
-  if (!isStruct(stmt)) return null;
-  if (stmt[0] === 'def' && stmt.length === 5) {
-    const fn = cx.stores.alias(mkNode('->', stmt[3], stmt[4]), stmt);
-    const pair = cx.stores.alias([':', stmt[1].void === true ? { void: true } : {}, stmt[2], fn], stmt);
-    return { form: 'def', pair };
-  }
-  const accessor = isPlainCall(stmt) ? wordOf(stmt[2]) : undefined;
-  if ((accessor === 'get' || accessor === 'set') && stmt.length === 4 && isObjectShape(stmt[3]) && stmt[3].length === 3) {
-    const pair = stmt[3][2];
-    if (isNode(pair) && pair[0] === ':' && pair[1].void !== true && pair[1].shorthand !== true && isFunc(pair[3])) {
-      return { form: accessor, pair };
-    }
-  }
-  return null;
-}
-
 // Whether a class member carries the `private` modifier — the
 // visibility side-band role, which the lexer admits only at the head
 // of a class body's member row, so a node that carries it is a class
@@ -97,10 +68,9 @@ export function isPrivateMember(cx, node) {
 // Fields and methods emit interleaved in source order. Anything else
 // rejects loudly.
 function classMembers(cx, body, ind) {
-  const stmts = isBlock(body) ? body.slice(2) : [body];
-  const forms = new Map(stmts.map((stmt) => [stmt, classMethodForm(cx, stmt)]));
+  const { stmts, forms, bound, declared, ctorParams, ctorBody, methodBodies, reject } = cx.facts.classes.get(body);
+  if (reject !== null) throw positionedError(cx, reject.node, reject.message, reject.anchor);
   const pad = '  '.repeat(ind + 1);
-  const { bound, declared, ctorParams, ctorBody, methodBodies } = classBodyFacts(cx, body, stmts, forms);
   if (ctorParams !== null) cx.face.tsDeclarePromotedFields(cx, body, ctorParams, declared, pad);
   cx.face.tsDeclareAssignedFields(cx, [ctorBody, ...methodBodies], declared, pad);
   // Each member row runs through the place-or-decline probe:
@@ -110,125 +80,8 @@ function classMembers(cx, body, ind) {
   // branch's emission, so the directive line takes pad-first layout.
   for (const stmt of stmts) {
     cx.face.tsWithDirectives(cx, stmt, pad, () => classMember(cx, stmt, body, ind, pad, {
-      bound, form: forms.get(stmt) ?? null,
+      bound, form: forms.get(stmt),
     }), true);
-  }
-}
-
-// One walk over the whole body: the checks that span members (one
-// constructor, bound methods need it, accessor arity, a field
-// shadowing an accessor) and the facts the TS face's declarations
-// need.
-function classBodyFacts(cx, body, stmts, forms) {
-  // The bound-method audit spans EVERY method object in the body —
-  // fields between two method groups must not hide an unbound `=>`.
-  const bound = [];
-  let firstBound = null;
-  let hasConstructor = false;
-  // The instance members the body itself names — every field form and
-  // every method key, statics excluded (a static shares no name space
-  // with an instance property). Collected over the WHOLE body: a
-  // declaration reads to TypeScript wherever it sits, before the
-  // constructor or after it.
-  const declared = new Set();
-  let ctorParams = null;
-  let ctorBody = null;
-  // Instance method bodies, for tsDeclareAssignedFields.
-  const methodBodies = [];
-  // Every field key and every accessor, statics keyed apart: a field
-  // and an accessor of one name is a JS class where the field wins
-  // silently (the instance's own property shadows the prototype's
-  // accessor), so the pair rejects.
-  const memberKey = (key) => (isStaticKey(key) ? `static ${wordOf(key[3])}` : memberName(key));
-  const fieldKeys = new Set();
-  const accessors = [];
-  for (const stmt of stmts) {
-    const form = forms.get(stmt) ?? null;
-    const pairs = form !== null ? [form.pair] : isObjectShape(stmt) ? stmt.slice(2) : null;
-    if (pairs === null) {
-      const isField = (key) => wordOf(key) !== undefined || isStaticKey(key);
-      const fieldKey = isField(stmt) ? stmt
-        : isTypedWrapper(stmt) && isField(stmt[2]) ? stmt[2]
-        : isNode(stmt) && stmt[0] === '=' && stmt[1].void !== true && stmt.length === 4 && isField(stmt[2]) ? stmt[2]
-        : null;
-      if (fieldKey !== null) {
-        fieldKeys.add(memberKey(fieldKey));
-        if (!isStaticKey(fieldKey)) declared.add(memberName(fieldKey));
-      }
-      continue;
-    }
-    const accessor = form !== null && form.form !== 'def' ? form.form : null;
-    for (const pair of pairs) {
-      if (pair[0] !== ':' || pair[1].shorthand === true) {
-        throw positionedError(cx, pair, 'emitter: class bodies support methods and fields only', stmt);
-      }
-      const [, , key, value] = pair;
-      if (accessor !== null) checkAccessor(cx, pair, stmt, accessor);
-      if (isNode(key) && (key[0] === 'dynamicKey' || key[0] === '[]')) {
-        throw positionedError(cx, pair, 'emitter: computed class members are not supported yet', stmt);
-      }
-      const mName = memberName(key);
-      const instance = !isStaticKey(key);
-      if (accessor !== null) {
-        if (mName === 'constructor') {
-          throw positionedError(cx, pair, `emitter: a class constructor cannot be a ${accessor} accessor`, stmt);
-        }
-        accessors.push({ pair, stmt, key: memberKey(key), form: accessor });
-      }
-      // A STATIC member named `constructor` is an ordinary static
-      // method; only the instance one is the class constructor.
-      if (mName === 'constructor' && instance) {
-        if (hasConstructor) {
-          throw positionedError(cx, pair, 'emitter: a class has one constructor — JavaScript refuses a second at load', stmt);
-        }
-        if (isFunc(value) && (containsAwait(cx, value[3]) || containsYield(cx, value[3]))) {
-          throw positionedError(cx, pair, 'emitter: a constructor cannot await or yield — JavaScript has no async or generator constructors (await in a static factory method instead)', stmt);
-        }
-        hasConstructor = true;
-        if (isFunc(value)) { ctorParams = value[2]; ctorBody = value[3]; }
-        continue;
-      }
-      if (instance && typeof mName === 'string') declared.add(mName);
-      // A STATIC method is excluded: its `this` is the class, so what
-      // it assigns is not an instance property.
-      if (!isFunc(value) || !instance) continue;
-      methodBodies.push(value[3]);
-      if (value[0] === '=>') {
-        if (typeof mName !== 'string') {
-          throw positionedError(cx, pair, "emitter: a symbol-keyed method cannot be bound ('=>') — the constructor binds members by name; use '->'", stmt);
-        }
-        bound.push(mName);
-        firstBound ??= pair;
-      }
-    }
-  }
-  if (bound.length > 0 && !hasConstructor) {
-    throw positionedError(cx, firstBound, "emitter: bound ('=>') class methods require an explicit constructor", body);
-  }
-  for (const a of accessors) {
-    if (fieldKeys.has(a.key)) {
-      throw positionedError(cx, a.pair, `emitter: field and ${a.form} accessor '${memberName(a.pair[2])}' share a name — the field would shadow the accessor on every instance; drop one`, a.stmt);
-    }
-  }
-  return { bound, declared, ctorParams, ctorBody, methodBodies };
-}
-
-// A `get`/`set` accessor's shape: a thin arrow that neither awaits nor
-// yields, a getter taking nothing and a setter one parameter.
-function checkAccessor(cx, pair, stmt, accessor) {
-  const value = pair[3];
-  const arity = value[2].length;
-  if (value[0] === '=>') {
-    throw positionedError(cx, pair, `emitter: a ${accessor} accessor takes '->' — accessors are looked up on the instance, never bound`, stmt);
-  }
-  if (containsAwait(cx, value[3]) || containsYield(cx, value[3])) {
-    throw positionedError(cx, pair, `emitter: a ${accessor} accessor cannot await or yield — JavaScript has no async or generator accessors`, stmt);
-  }
-  if (accessor === 'get' && arity !== 0) {
-    throw positionedError(cx, pair, 'emitter: a getter takes no parameters (`get x: -> …`)', stmt);
-  }
-  if (accessor === 'set' && arity !== 1) {
-    throw positionedError(cx, pair, 'emitter: a setter takes exactly one parameter (`set x: (v) -> …`)', stmt);
   }
 }
 
