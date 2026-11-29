@@ -20,7 +20,7 @@ import { IDENT_SOURCE } from './ident.js';
 import { SourceFile } from './source.js';
 import { makeParserLexer } from './lexer.js';
 import { Parser } from './parser.js';
-import { emit, faceClass } from './emit/emitter.js';
+import { emit, faceClass, requireSwitches } from './emit/emitter.js';
 import { toSourceMap } from './sourcemap.js';
 import { Mappings } from './stores.js';
 // Declaration emission is IDE/CLI weight. The getter below stays sync
@@ -183,6 +183,14 @@ const diagnosticError = (file, path, d) => {
 // byte after it means; the editor rides out those keystrokes on the
 // last good face instead.
 export function compile(source, options = {}) {
+  // Every switch rejects before the parse, so a bad option never hides
+  // behind a syntax error.
+  const { path = '<anonymous>', mappings, strict, script, browserModule, repl, hmr } = options;
+  try {
+    requireSwitches('compile', { mappings, strict, script, browserModule, repl, hmr });
+  } catch (err) {
+    throw new CompileError(`${path}: ${err.message}`, { path });
+  }
   return emitSource(parseSource(source, options), options);
 }
 
@@ -203,9 +211,10 @@ export function parseSource(source, { path = '<anonymous>', face = 'js', toleran
     const kind = source === null ? 'null' : Array.isArray(source) ? 'an array' : `a ${typeof source}`;
     throw new CompileError(`compile: source must be a string; got ${kind}`, { path });
   }
-  // A face this build lacks (the browser bundle has no TS face) rejects
-  // before the parse, whatever the source.
+  // A non-boolean switch, or a face this build lacks (the browser bundle
+  // has no TS face), rejects before the parse, whatever the source.
   try {
+    requireSwitches('compile', { tolerant, foldProjections });
     faceClass(face);
   } catch (err) {
     throw new CompileError(`${path}: ${err.message}`, { path });

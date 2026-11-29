@@ -80,6 +80,8 @@ function hostLine(stmts, host, isComponent) {
   // on the way down; a construct (if/for/switch) is not descended.
   const walk = (items) => {
     for (const item of items) {
+      // A parenthesized component name or path is a value, never a mount.
+      if (isComponent && item.parenthesized) continue;
       // A bare member path is its own head; a call's head is its callee.
       // A bare tag word is a line with nothing on it.
       const call = isPlainCall(item);

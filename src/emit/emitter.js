@@ -39,6 +39,17 @@ export function faceClass(face) {
   return FACES[face];
 }
 
+// An on/off switch is exactly true or false: a truthy stand-in would turn
+// its mode half on wherever one site tests truthiness and another `true`.
+// An absent switch (undefined) takes its default.
+export function requireSwitches(owner, switches) {
+  for (const [name, value] of Object.entries(switches)) {
+    if (value !== undefined && typeof value !== 'boolean') {
+      throw new Error(`${owner}: ${name} must be true or false; got ${value === null ? 'null' : typeof value}`);
+    }
+  }
+}
+
 // parseResult: the generated parser's {sexpr, stores, diagnostics}.
 // Returns {code, mappings, stores, …} — mappings are plain MappingStore
 // rows (src/stores.js Mappings is the query layer).
@@ -55,15 +66,13 @@ export function faceClass(face) {
 //   ambientBindings    prior REPL lines' bindings, seeded below the program
 //   pins, strict, appStashSpec, routesUnion, routeParams
 //                      TS-face inputs (see TsFace's constructor)
-// Throws on a failed parse, a non-boolean `mappings`, or an unknown
+// Throws on a failed parse, a non-boolean switch, or an unknown
 // runtimeDelivery or face.
 export function emit(parseResult, { source = '', mappings = true, runtimeDelivery = 'none', face = 'js', pins = null, strict = false, script = false, browserModule = false, dataPayload = null, dataLine = null, ambientBindings = null, repl = false, hmr = false, tolerant = false, modulePath = null, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
   if (!parseResult.sexpr) {
     throw new Error('emitter: cannot emit a failed parse');
   }
-  if (typeof mappings !== 'boolean') {
-    throw new Error(`emitter: mappings must be true or false; got ${typeof mappings}`);
-  }
+  requireSwitches('emitter', { mappings, strict, script, browserModule, repl, hmr, tolerant });
   const Face = faceClass(face);
   if (runtimeDelivery !== 'none' && runtimeDelivery !== 'import' && runtimeDelivery !== 'inline') {
     throw new Error(`emitter: unknown runtimeDelivery '${runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
@@ -73,7 +82,7 @@ export function emit(parseResult, { source = '', mappings = true, runtimeDeliver
   const stores = new Stores(parseResult.stores);
   const programId = stores.idOf(tree);
   // The editor face always maps: its consumers read the rows.
-  const builder = new MappingBuilder(stores, source, { record: mappings || face === 'ts', claims: face === 'ts' });
+  const builder = new MappingBuilder(stores, source, { record: mappings || face === 'ts' });
   const cx = new Context(stores, builder, new Face({ pins, strict, appStashSpec, routesUnion, routeParams }), { script, browserModule, repl, hmr, tolerant, modulePath, dataPayload });
   // The program's binding facts, its delivery decision and its scope
   // rejections, from one walk of the parser's tree. An hmr build exports

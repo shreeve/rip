@@ -80,7 +80,11 @@ RHS = '(Expression[value] | TERMINATOR Expression[value] | INDENT Expression[val
 # object holding `string = 2` where a typed assignment was meant.
 # Explicit braces (`{a: x = v}`) and a parenthesized value
 # (`a: (x = v)`) state the object on purpose and stay legal. A tolerant
-# parse records the rejection and keeps the object.
+# parse records the rejection and keeps the object. The message offers
+# only the remedies the key admits: the typed line takes a name or an `@`
+# member as its target, and braces take any key but an `@` member (a class
+# body's alone) or a prototype chain (`{String::m: v}` keys the string
+# "String.prototype.m").
 IMPLICIT_PAIR_ASSIGN = '''
   const open = locs[locs.length - 4];
   if (open.start === open.end) for (const pair of $2) {
@@ -99,8 +103,11 @@ IMPLICIT_PAIR_ASSIGN = '''
       at = source[eq] === "=" ? { start: eq, end: eq + 1 } : { start: from, end: shared.roleSpan(value, "value").start };
     }
     const op = source.slice(at.start, at.end), key = source.slice(keyAt.start, keyAt.end);
-    const typed = declares ? op : "=";
-    shared.reject("this line reads as an object, with the " + (declares ? "declaration" : "assignment") + " `" + op + "` as key `" + key + "`'s value — for a typed " + (declares ? "declaration" : "assignment") + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + typed + " v` indented below)" + (declares ? "" : ", or write explicit braces for an object (`{" + key + ": x " + op + " v}`)"), at.start, at.end);
+    const what = declares ? "declaration" : "assignment", target = pair[2][0];
+    const remedies = [];
+    if (target === "name" || target === ".") remedies.push("for a typed " + what + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + (declares ? op : "=") + " v` indented below)");
+    if (!declares && target !== "." && (/^["']/.test(key) || !key.includes("::"))) remedies.push("write explicit braces for an object (`{" + key + ": x " + op + " v}`)");
+    shared.reject("this line reads as an object, with the " + what + " `" + op + "` as key `" + key + "`'s value" + (remedies.length > 0 ? " — " + remedies.join(", or ") : ""), at.start, at.end);
   }
 '''
 

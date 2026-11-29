@@ -669,6 +669,17 @@ class SchemaDef {
     // as a TypeError deep in a query instead. A rejected model must
     // keep rejecting, with the same message, forever.
     if (this.kind === 'model') persistence.finishModelNorm(this, norm);
+    // The fields each preparation stage acts on, in declaration order,
+    // so a stage no field asks for costs nothing per validation. Like
+    // the rest of the norm, the lists are fixed at first normalize: a
+    // field record is never edited after it.
+    const entries = [...fields];
+    norm.stages = {
+      transform: entries.filter(([, f]) => f.transform),
+      coerce: entries.filter(([, f]) => f.coerce),
+      default: entries.filter(([, f]) => f.constraints?.default !== undefined),
+      date: entries.filter(([, f]) => f.typeName === 'date' || f.typeName === 'datetime'),
+    };
     this._norm = norm;
     return this._norm;
   }
@@ -950,7 +961,8 @@ class SchemaDef {
   // `new Date("5")` would let bad input slip through as a bogus
   // Date). Array fields coerce element-wise.
   _coerceDates(working) {
-    const norm = this._normalize();
+    const dates = this._normalize().stages.date;
+    if (dates.length === 0) return;
     const isoShaped = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(s);
     // A day that does not exist leaves the string in place for the
     // type check to reject.
@@ -959,8 +971,7 @@ class SchemaDef {
       const d = new Date(s);
       return Number.isNaN(d.getTime()) ? s : d;
     };
-    for (const [n, f] of norm.fields) {
-      if (f.typeName !== 'date' && f.typeName !== 'datetime') continue;
+    for (const [n, f] of dates) {
       const v = working[n];
       if (f.array && Array.isArray(v)) {
         working[n] = v.map((el) => (isoShaped(el) ? toDate(el) : el));
@@ -1037,9 +1048,8 @@ class SchemaDef {
   }
 
   _applyDefaults(data) {
-    const norm = this._normalize();
-    for (const [n, f] of norm.fields) {
-      if ((data[n] === undefined || data[n] === null) && f.constraints?.default !== undefined) {
+    for (const [n, f] of this._normalize().stages.default) {
+      if (data[n] === undefined || data[n] === null) {
         const d = f.constraints.default;
         data[n] = (typeof d === 'object' && d !== null && !(d instanceof RegExp))
           ? structuredClone(d) : d;
@@ -1052,10 +1062,8 @@ class SchemaDef {
   // receives the whole raw input as `it`; its return becomes the
   // field's candidate value before default + validation.
   _applyTransforms(raw, working) {
-    const norm = this._normalize();
     const errors = [];
-    for (const [n, f] of norm.fields) {
-      if (!f.transform) continue;
+    for (const [n, f] of this._normalize().stages.transform) {
       try {
         working[n] = f.transform(raw);
       } catch (e) {
@@ -1070,10 +1078,8 @@ class SchemaDef {
   // Failed coercions land in `failed` so per-field validation doesn't
   // double-report. Mutually exclusive with transforms at compile time.
   _applyCoercions(working, failed) {
-    const norm = this._normalize();
     const errors = [];
-    for (const [n, f] of norm.fields) {
-      if (!f.coerce) continue;
+    for (const [n, f] of this._normalize().stages.coerce) {
       const v = working[n];
       if (v === undefined || v === null) continue;
       if (f.coercer) {
@@ -1105,11 +1111,14 @@ class SchemaDef {
     return errors;
   }
 
-  _orderFieldErrors(...groups) {
+  // Issues ranked by their root field's declaration position, stable
+  // within a rank; unknown roots rank last. Valid input has none to rank.
+  _orderFieldErrors(early, fieldErrors) {
+    if (early.length === 0 && fieldErrors.length === 0) return fieldErrors;
     const order = new Map();
     let index = 0;
     for (const [name] of this._normalize().fields) order.set(name, index++);
-    return groups.flat().map((issue, seq) => {
+    return early.concat(fieldErrors).map((issue, seq) => {
       const root = String(issue.field || '').split(/[.[]/, 1)[0];
       return { issue, seq, rank: order.has(root) ? order.get(root) : index };
     }).sort((a, b) => a.rank - b.rank || a.seq - b.seq).map((entry) => entry.issue);

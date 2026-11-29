@@ -6139,9 +6139,41 @@
   "js": "3d2y0u1dc7k73",
   "ts": "11jme2402zbiu"
  },
- "row components.rip › code a parenthesized component name mounts the component at every word site": {
-  "js": "3e880jabvjumj",
-  "ts": "1ajxmxf9m44mj"
+ "row components.rip › code a parenthesized component name is its value at every word site, never a mount": {
+  "js": "1ptwshbehmpu1",
+  "ts": "35hhpsgp6smz2"
+ },
+ "row components.rip › code a parenthesized name or member path renders its value; the bare forms mount": {
+  "js": "2gyd3c3nx83xv",
+  "ts": "ybowkh9ad28u"
+ },
+ "row components.rip › fail a parenthesized component name that binds nothing rejects at the word, never mounts or becomes an attribute": {
+  "js": "2jv5kwablo0em",
+  "ts": "2jv5kwablo0em"
+ },
+ "row components.rip › code a parenthesized component name in an inline branch body is its value, never a mount": {
+  "js": "2y5s2800ns8t7",
+  "ts": "32jjkua5ucpra"
+ },
+ "row components.rip › code a parenthesized lowercase or one-letter word keeps its attribute reading, and (globalThis.X) reads a global": {
+  "js": "tt9xn6v8zzkf",
+  "ts": "1hygkfxlzatyw"
+ },
+ "row components.rip › code a parenthesized component name is never the extends host: the bare line after it is": {
+  "js": "2w321c350ir3j",
+  "ts": "3puv9ywbarw9p"
+ },
+ "row components.rip › fail a parenthesized component path with an unbound root rejects, as the mounted path does": {
+  "js": "pm1jt8bzw491",
+  "ts": "pm1jt8bzw491"
+ },
+ "row components.rip › fail a component path with an unbound root rejects": {
+  "js": "3ftiqlfnm6pfz",
+  "ts": "3ftiqlfnm6pfz"
+ },
+ "row components.rip › fail a parenthesized type-only import names no value": {
+  "js": "3lman4whc6xbk",
+  "ts": "3lman4whc6xbk"
  },
  "row components.rip › code true and false are text at the root and under an element, never a bare attribute": {
   "js": "ztuuxgotpgbm",
@@ -8311,9 +8343,41 @@
   "js": "1swzl9ec5rs71",
   "ts": "3oir6bbvshigt"
  },
- "row control.rip › fail a return in a concise arrow try still rejects": {
-  "js": "2n2tobbtrc7ys",
-  "ts": "2n2tobbtrc7ys"
+ "row control.rip › code a return in a fat-arrow tail try returns from the arrow, as in a thin arrow": {
+  "js": "1tafwaf6uqury",
+  "ts": "2vnnfevf3n8fr"
+ },
+ "row control.rip › code a return in a fat-arrow tail if returns from the arrow, as in a thin arrow": {
+  "js": "x56nbdn7384d",
+  "ts": "2y3xr3p7mg7nc"
+ },
+ "row control.rip › code a return in a fat-arrow tail switch returns from the arrow, as in a thin arrow": {
+  "js": "36afd0pk8vhic",
+  "ts": "6nruf6dt9v1w"
+ },
+ "row control.rip › test a fat-arrow tail try returns from either arm": {
+  "js": "1fi9oxtdxphud",
+  "ts": "3aodvu8oyleqo"
+ },
+ "row control.rip › test a fat-arrow tail switch returns from a when or falls to else": {
+  "js": "128raqm7k5zuv",
+  "ts": "1peo392v4e3jf"
+ },
+ "row control.rip › test a fat-arrow tail loop returns from the arrow, as in a thin arrow": {
+  "js": "1cmi64jpno975",
+  "ts": "3eppyewr12kkp"
+ },
+ "row control.rip › fail a return in a parenthesized try written inside a fat arrow still rejects": {
+  "js": "2v73hqdm9icwc",
+  "ts": "2v73hqdm9icwc"
+ },
+ "row control.rip › fail a return in a try passed as an argument from a fat-arrow tail still rejects": {
+  "js": "2yi3ndclkn645",
+  "ts": "2yi3ndclkn645"
+ },
+ "row control.rip › fail a return in a parenthesized try in value position still rejects": {
+  "js": "1dod0t596cml8",
+  "ts": "1dod0t596cml8"
  },
  "row control.rip › test a final comprehension is the program value": {
   "js": "myw8vbdt8tsc",
@@ -11882,6 +11946,18 @@
  "row objects.rip › fail an implicit object rejects an assignment value at the =": {
   "js": "2qn6je5zfux4p",
   "ts": "2qn6je5zfux4p"
+ },
+ "row objects.rip › fail a compound key is offered braces alone": {
+  "js": "26bnxo853ccap",
+  "ts": "26bnxo853ccap"
+ },
+ "row objects.rip › fail a compound key takes no typed line, so it is no remedy": {
+  "js": "1pv0donhi7dam",
+  "ts": "1pv0donhi7dam"
+ },
+ "row objects.rip › test the braces a compound key is offered compile": {
+  "js": "1yrwm7q19715n",
+  "ts": "ojrt0wafn57a"
  },
  "row objects.rip › fail an implicit call argument rejects an assignment value": {
   "js": "hy3dibai1h1k",
@@ -20388,8 +20464,8 @@
   "ts": "jdza26nqlh17"
  },
  "row types.rip › fail a numeric key with an assigned value reads as an object": {
-  "js": "2jh4wj7p9fsu5",
-  "ts": "2jh4wj7p9fsu5"
+  "js": "1wgev0zkqga3z",
+  "ts": "1wgev0zkqga3z"
  },
  "row types.rip › fail an annotated soak prototype write rejects after a statement": {
   "js": "1ecadar8luymi",
@@ -20407,9 +20483,37 @@
   "js": "25ogzwediqhw1",
   "ts": "25ogzwediqhw1"
  },
- "row types.rip › fail a prototype chain inside an implicit call is an object key": {
-  "js": "1mbx7zyn8psex",
-  "ts": "1mbx7zyn8psex"
+ "row types.rip › fail a prototype chain inside an implicit call is an object key, offered no remedy": {
+  "js": "1gf3ijc5v4m1u",
+  "ts": "1gf3ijc5v4m1u"
+ },
+ "row types.rip › fail a typed prototype member inside a function rejects, so it is no remedy": {
+  "js": "8u3bu5yhm3q3",
+  "ts": "8u3bu5yhm3q3"
+ },
+ "row types.rip › fail an @ key inside an implicit call is offered the typed line alone": {
+  "js": "2tbr83vpi6b2x",
+  "ts": "2tbr83vpi6b2x"
+ },
+ "row types.rip › test the typed line an @ key is offered compiles": {
+  "js": "2ngqhx44zy5x5",
+  "ts": "1ckpgt8q3upka"
+ },
+ "row types.rip › fail braces around an @ key reject, so they are no remedy": {
+  "js": "2vke5ebo1icw0",
+  "ts": "2vke5ebo1icw0"
+ },
+ "row types.rip › fail a quoted key spelled with :: is offered braces alone": {
+  "js": "2cnfrtvfbc0xw",
+  "ts": "2cnfrtvfbc0xw"
+ },
+ "row types.rip › test the braces a quoted key is offered compile": {
+  "js": "98dovra80zx3",
+  "ts": "2eerivxtu8aer"
+ },
+ "row types.rip › fail a quoted key takes no typed line, so it is no remedy": {
+  "js": "1nuiwwpqg8bgs",
+  "ts": "1nuiwwpqg8bgs"
  },
  "row types.rip › test a static class method with a typed parameter returning a name": {
   "js": "vxds5amt1cu4",

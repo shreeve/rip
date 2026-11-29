@@ -71,7 +71,7 @@ export class Context {
       browserModule,
       // HMR metadata on module-scope named components. Off by default —
       // production emission must stay byte-identical when hmr is false.
-      hmr: hmr === true,
+      hmr,
       modulePath: typeof modulePath === 'string' && modulePath.length > 0 ? modulePath : null,
     };
     this.replResultName = null;
