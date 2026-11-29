@@ -930,6 +930,42 @@ describe.concurrent.skipIf(!tsgoAvailable)('references', () => {
       )).toBe(true);
     });
   }, 30000);
+
+  // A member that does not compile has an older face in tsgo's program, or
+  // none, so every answer would miss its sites: the symbol requests refuse,
+  // naming it, until it compiles. A broken file outside the program does not count.
+  test('a program member that does not compile refuses symbol requests until it compiles', async () => {
+    const BROKEN = 'export answer = 42\nexport def twice(n: number) n * 2\n';
+    const FIXED = 'export answer = 42\nexport def twice(n: number)\n  n * 2\n';
+    const refused = (what) => new RegExp(`^${what} refused: util\\.rip does not compile`);
+    await inWorkspace({ ...THREE_FILES, 'util.rip': BROKEN, 'stray.rip': BROKEN }, async (api) => {
+      await api.open('app.rip', 'import { answer } from "./util.rip"\nimport { aa } from "./a.rip"\nz = answer + aa\n');
+      await expect(api.references('app.rip', 2, 5)).rejects.toThrow(refused('references'));
+      await expect(api.definition('app.rip', 2, 5)).rejects.toThrow(refused('definition'));
+      await expect(api.rename('app.rip', 2, 5, 'total')).rejects.toThrow(refused('rename'));
+
+      // A rebuilt mirror refuses its first ask once (staleness); the retry answers.
+      const ask = async () => (await api.references('app.rip', 2, 5)).map((r) => `${r.uri.split('/').pop()}:${r.range.start.line}:${r.range.start.character}`).sort();
+      const sites = () => ask().catch((e) => { if (/— retry$/.test(e.message)) return ask(); throw e; });
+      const whole = ['a.rip:0:9', 'a.rip:1:12', 'app.rip:0:9', 'app.rip:2:4', 'util.rip:0:7'];
+      fs.writeFileSync(path.join(api.ws, 'util.rip'), FIXED);
+      api.watched([['util.rip', 2]]);
+      expect(await sites()).toEqual(whole);
+
+      // Broken again before its watch event: the answer touching util.rip
+      // learns it and refuses; fixed again, it answers whole.
+      fs.writeFileSync(path.join(api.ws, 'util.rip'), BROKEN);
+      await expect(api.references('app.rip', 2, 5)).rejects.toThrow(refused('references'));
+      fs.writeFileSync(path.join(api.ws, 'util.rip'), FIXED);
+      expect(await sites()).toEqual(whole);
+
+      // An open buffer no compile has succeeded on refuses the same way.
+      await api.open('c.rip', 'import { answer } from "./util.rip"\ncc = new Thing(answer)\n');
+      await expect(api.references('app.rip', 2, 5)).rejects.toThrow(/^references refused: c\.rip does not compile/);
+      api.close('c.rip');
+      expect(await sites()).toEqual(whole);
+    });
+  }, 30000);
 });
 
 describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {

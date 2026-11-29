@@ -180,9 +180,10 @@ let compilerDir = null;          // where the compiler resolved from (in-repo vs
 const states = new Map();
 
 // The demand-driven closure: which disk .rip files are materialized
-// this session (fsPath → { sourceHash }), and which import targets were
-// missing from disk when an importer compiled — a watched Created event
-// for one of those pulls it into the program.
+// this session (fsPath → { sourceHash, failed }, `failed` while the
+// source does not compile), and which import targets were missing from
+// disk when an importer compiled — a watched Created event for one of
+// those pulls it into the program.
 const materializedMirrors = new Map();
 const pendingImports = new Set();
 
@@ -752,6 +753,7 @@ function stateOf(uri) {
       tsOpen: false,
       tsVersion: 0,
       lastGood: null,        // { source, code, mappings, srcLineStarts, genLineStarts }
+      firstCompileFailed: false, // a compile threw before any succeeded: with no lastGood, tsgo has no face of this buffer
       imports: null,         // this buffer's .rip import targets (closure roots)
       lastCompletion: null,  // tsgo's raw items from the newest completion (resolve reads them)
       hoverEnrich: new Map(), // version-keyed evolving-any enrichment memo
@@ -908,6 +910,11 @@ function isClosureMember(fsPath) {
 // was walked, so every drifted file it touched is already rewritten and
 // the next ask answers. A handler with no `what` (code actions) instead
 // drops whatever touched one.
+//
+// A program member whose source does not compile refuses every such
+// request until it does: tsgo holds an older face of it or none, so any
+// symbol's sites, declaration, or edits there are missing from the
+// answer, whichever file asked. That outranks staleness, which a retry heals.
 const requestScope = new AsyncLocalStorage();
 const mapsTsgoAnswers = (what, handler) => (...args) => {
   const scope = { askedAt: null, stale: new Set() };
@@ -915,15 +922,36 @@ const mapsTsgoAnswers = (what, handler) => (...args) => {
     try {
       return await handler(...args);
     } finally {
-      // A stale file outranks whatever the handler made of its dropped mappings.
+      // A refusal outranks whatever the handler made of its dropped mappings.
+      const broken = what ? uncompiledMembers() : [];
+      if (broken.length > 0) {
+        throw new ResponseError(ErrorCodes.InvalidRequest, `${what} refused: ${fileNames(broken)} ${broken.length === 1 ? 'does' : 'do'} not compile, and an answer would miss whatever ${broken.length === 1 ? 'it holds' : 'they hold'}`);
+      }
       if (what && scope.stale.size > 0) {
-        const names = [...scope.stale].map((f) => path.basename(f));
-        const files = names.length > 5 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ');
-        throw new ResponseError(ErrorCodes.InvalidRequest, `${what} refused: the generated file for ${files} was out of date and has been rebuilt — retry`);
+        throw new ResponseError(ErrorCodes.InvalidRequest, `${what} refused: the generated file for ${fileNames(scope.stale)} was out of date and has been rebuilt — retry`);
       }
     }
   });
 };
+
+function fileNames(files) {
+  const names = [...files].map((f) => path.basename(f));
+  return names.length > 5 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ');
+}
+
+// The program members tsgo cannot see as they stand: open buffers that
+// never compiled, and closed closure members whose source does not.
+function uncompiledMembers() {
+  const files = [];
+  for (const [uri, state] of states) {
+    if (state.firstCompileFailed && !state.lastGood && uri.startsWith('file://')) files.push(fileURLToPath(uri));
+  }
+  let active = null;
+  for (const [file, { failed }] of materializedMirrors) {
+    if (failed && !documents.get('file://' + file) && (active ??= computeActiveClosure()).has(file)) files.push(file);
+  }
+  return files;
+}
 
 function faceOf(fsPath) {
   const face = diskFaceOf(fsPath);
@@ -947,12 +975,16 @@ function diskFaceOf(fsPath) {
     return cached;
   }
   faceCache.delete(fsPath);
+  // A source changed on disk before its watch event is judged here first.
+  const member = materializedMirrors.get(fsPath);
   let result;
   try {
     result = rawCompile(fsPath, source, sourceHash);
   } catch {
+    if (member) member.failed = true;
     return null; // the mirror serves a LAST-GOOD face this source no longer produces
   }
+  if (member) member.failed = false;
   if (mirrorBytesOf(fsPath) !== result.code) {
     // A file outside the closure has an auto-import stub, not a drifted
     // face: nothing maps into it, and it stays a stub (a face written over
@@ -1042,8 +1074,8 @@ function sourcePathOfMirror(mirrorFsPath) {
 // Compile one on-disk .rip into its mirror and record its cache entry
 // (source hash for change detection, code hash so a crash-partial
 // mirror can never pass revalidation). A compile failure leaves the
-// previous mirror in place (the last-compiled face serves — the
-// the staleness posture at project scale).
+// previous mirror in place: the last-compiled face serves tsgo's
+// diagnostics, and symbol requests refuse (mapsTsgoAnswers).
 function mirrorFromDisk(fsPath, source) {
   faceCache.delete(fsPath);
   if (!mirrorRootIsFallback) linkNestedNodeModules(workspaceRoot, mirrorRoot, fsPath);
@@ -1170,6 +1202,7 @@ function materializeClosure(seeds) {
       queue.push(...imports);
     } catch {
       failed++; // CompileError: the last-compiled mirror (if any) keeps serving
+      materializedMirrors.get(file).failed = true;
       // A file with NO cache entry has no last-compiled face, so the only
       // bytes on disk are its auto-import stub — which would answer `any`
       // for every use and swallow the unresolved-module error the importer
@@ -1589,17 +1622,18 @@ async function revalidateCache() {
       continue;
     }
     const sourceHash = hashText(source);
+    let failed = false;
     if (sourceHash === entry.sourceHash && mirrorIntact(file, entry)) {
       fresh++;
     } else {
       try { rewritten.push(mirrorFromDisk(file, source).mirrorPath); recompiled++; }
-      catch { failedQuietly(file); }
+      catch { failedQuietly(file); failed = true; }
     }
     // Fresh or recompiled, the file's project needs its wrapper THIS
     // session: wrapperDirs starts empty on every start, and the root
     // config's exclusions are rebuilt from it.
     ensureProjectWrapper(file);
-    materializedMirrors.set(file, { sourceHash });
+    materializedMirrors.set(file, { sourceHash, failed });
     // Keep the message loop responsive over large closures.
     if (++processed % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
   }
@@ -1938,6 +1972,7 @@ async function refresh(document) {
   } catch (err) {
     if (err?.name !== 'CompileError') throw err;
     // staleness: lastGood (and the overlay/mirror) stay as they are.
+    if (!state.lastGood) state.firstCompileFailed = true;
     connection.sendDiagnostics({
       uri: document.uri,
       diagnostics: [compileErrorDiagnostic(err, text, srcLineStarts)],
