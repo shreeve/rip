@@ -798,6 +798,47 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
+  // The face's own helpers take names minted against the program's
+  // bindings: a module that binds `__ripText` or `__ripNarrow` gets no
+  // duplicate identifier, and a function-level `__ripText` cannot stand
+  // in for the face's check, so the object below it still reports.
+  test('a program binding the face helpers\' names keeps the text rule and narrowing', async () => {
+    const dir = workspace({
+      'mod.rip': [
+        '__ripText = (x: unknown): string -> "h"',
+        '__ripNarrow = 1',
+        'o = { x: 1 }',
+        'export A = component',
+        '  nc: string | null := null',
+        '  render',
+        '    div',
+        '      p o',
+        '      if nc',
+        '        = nc.length',
+        'console.log __ripText, __ripNarrow',
+        '',
+      ].join('\n'),
+      'fn.rip': [
+        'o = { x: 1 }',
+        'make = ->',
+        '  __ripText = (x: unknown): string -> "h"',
+        '  console.log __ripText',
+        '  component',
+        '    render',
+        '      div',
+        '        p o',
+        'export B = make()',
+        '',
+      ].join('\n'),
+    }, { strict: true });
+    try {
+      const { stdout, status } = await check(dir);
+      expect(status).toBe(1);
+      const errors = stdout.split('\n').filter((l) => /^\w+\.rip:\d+:\d+ - error/.test(l)).map((l) => l.replace(/ - error (TS\d+):.*/, ' $1'));
+      expect(errors).toEqual(['fn.rip:8:11 TS2345', 'mod.rip:8:9 TS2345']);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   // An indexed loop over a record ran zero times and checked clean: the
   // lowering reads `.length`, which the index signature types as a
   // number. The face's `__ripIndexed(…)` wrap refuses it, and the report

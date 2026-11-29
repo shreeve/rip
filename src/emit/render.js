@@ -876,7 +876,7 @@ function emitTextValue(cx, emitValue, convert) {
 // How a text conversion spells String: the global, unless a source
 // binding claims the name here, which the intrinsic's minted alias dodges.
 function stringName(cx) {
-  return lexicallyBound(cx, 'String') || renderVarKind(cx, 'String') !== null ? runtimeName(cx, '__string') : 'String';
+  return lexicallyBound(cx, 'String') ? runtimeName(cx, '__string') : 'String';
 }
 
 // A text node written once: `t = document.createTextNode(<value>)`.

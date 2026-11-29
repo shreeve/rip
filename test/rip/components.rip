@@ -960,12 +960,12 @@ code 'a render loop variable named like a node head is typed on the TS face', ''
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
 
-  declare function __ripText(value: string | number | bigint | boolean): string;
+  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
 ''', { face: 'ts' }
 
 # Every text child is typed by one rule on the TS face: its value passes
 # through the face-only `__ripText`, whose parameter admits a string,
-# number, bigint or boolean. A converting site keeps its String call
+# number, bigint, boolean, null or undefined. A converting site keeps its String call
 # around the check; live text and a child component's children take the
 # same check. The JS face never sees it.
 code 'every text child site passes its value through __ripText on the TS face', '''
@@ -1137,7 +1137,7 @@ code 'every text child site passes its value through __ripText on the TS face', 
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
 
-  declare function __ripText(value: string | number | bigint | boolean): string;
+  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
 ''', { face: 'ts' }
 
 # A component's effects, computeds and render body bind no implicit `it`:
@@ -3633,6 +3633,90 @@ test 'a String binding in an enclosing function cannot capture a text child', ''
   finally
     globalThis.document = prior
 ''', '5'
+
+# A render loop variable or render local named `String` claims the name
+# for the render below it; the class `slot` converts a non-node child
+# through the same spelling.
+test 'a render loop variable named String cannot capture a text child', '''
+  prior = [globalThis.document, globalThis.Node]
+  globalThis.Node = class
+  mk = (tag) ->
+    el = Object.create(globalThis.Node.prototype)
+    el.kids = []
+    el.setAttribute = ->
+    el.appendChild = (c) -> el.kids.push(c); c.parentNode = el; c
+    el.insertBefore = (c, a) ->
+      i = el.kids.indexOf(a)
+      if i < 0 then el.kids.push(c) else el.kids.splice(i, 0, c)
+      c.parentNode = el
+      c
+    el
+  globalThis.document =
+    createElement: mk
+    createTextNode: (data) -> { data }
+    createComment: -> mk '#comment'
+    createDocumentFragment: -> mk 'frag'
+  try
+    C = component
+      items := ["a", "b"]
+      render
+        div
+          for String in items
+            li
+              = String
+            li
+              = 9
+    root = mk 'root'
+    C.new().mount(root)
+    texts = []
+    walk = (x) ->
+      if x.kids then walk k for k in x.kids
+      else if x.data? then texts.push x.data
+    walk root
+    texts.join("|")
+  finally
+    [globalThis.document, globalThis.Node] = prior
+''', 'a|9|b|9'
+
+test 'a render local named String cannot capture a text child above it', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    C = component
+      render
+        p
+          = 7
+          String = (x) -> "hijacked"
+          = String(1)
+    root = { appendChild: (c) -> root.el = c }
+    C.new().mount(root)
+    root.el.kids.map((k) -> k.data).join("|")
+  finally
+    globalThis.document = prior
+''', '7|hijacked'
+
+test 'a module-level String binding cannot capture a slot\'s text', '''
+  String = -> "hijacked"
+  prior = [globalThis.document, globalThis.Node]
+  globalThis.Node = class
+  globalThis.document =
+    createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    Kid = component
+      render
+        div
+          slot
+    root = { appendChild: (c) -> root.el = c }
+    Kid.new(children: 42).mount(root)
+    root.el.kids[0].data
+  finally
+    [globalThis.document, globalThis.Node] = prior
+''', '42'
 
 code 'render: property access attr value with children', '''
   export Test = component

@@ -8219,6 +8219,24 @@
   "tolerant": "28keb8kisbf48",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a render loop variable named String cannot capture a text child": {
+  "tokens": "f8awog2tn5i9",
+  "tree": "z6xb2lem3epc",
+  "tolerant": "1uzyawx073z2d",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a render local named String cannot capture a text child above it": {
+  "tokens": "14ly133w4bpcv",
+  "tree": "ahab7ujtd4rb",
+  "tolerant": "1rh136vftsaq3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a module-level String binding cannot capture a slot's text": {
+  "tokens": "poxg1mu6s5a7",
+  "tree": "mslq0mqn4sud",
+  "tolerant": "pt7wocrndx11",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code render: property access attr value with children": {
   "tokens": "ets5pgzesd4t",
   "tree": "njuwbg4g0i98",

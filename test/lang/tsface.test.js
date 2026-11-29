@@ -94,14 +94,14 @@ const REGION_SHAPES = [
   /^stash = __ripAmbientStash\(0 as any as .*\);$/su,           // the stash ambience member (class road)
   /^declare function __ripAmbientStash<T>\(v: T\): T;$/u, // the ambience helper declare
   /^declare function __ripSourceKey<const T extends \(.*\)>\(s: T\): T;$/su, // the stash-key helper declare
-  /^__ripNarrow\(.*\);$/su,                                // branch-narrowing assertions (statement form) a block's c() and effects open with
-  /^\(__ripNarrow\(.*\),$/su,                              // the expression form's opener (a loop's batched reconcile)
+  /^__ripNarrow_*\(.*\);$/su,                               // branch-narrowing assertions (statement form) a block's c() and effects open with
+  /^\(__ripNarrow_*\(.*\),$/su,                             // the expression form's opener (a loop's batched reconcile)
   /^\)+$/u,                                                // the expression form's closers
   /^create_block_\d+_iter\(ctx: this.*\) \{ return .*; \}$/su, // a render loop's iterable thunk (the element type a call iterable reaches through)
-  /^declare function __ripNarrow\(c: unknown\): asserts c;$/u, // the narrowing helper declare
+  /^declare function __ripNarrow_*\(c: unknown\): asserts c;$/u, // the narrowing helper declare
   /^__ripIndexed\($/u,                                     // indexed-loop wrap opener (an iterable `for k, v in` / `by` reads by index)
-  /^__ripText\($/u,                                        // text-child check opener (the one text rule)
-  /^declare function __ripText\(value: string \| number \| bigint \| boolean\): string;$/u, // the text-check helper declare
+  /^__ripText_*\($/u,                                      // text-child check opener (the one text rule; the name minted against source bindings)
+  /^declare function __ripText_*\(value: string \| number \| bigint \| boolean \| null \| undefined\): string;$/u, // the text-check helper declare
   /^declare function __ripIndexed<T>\(xs: T & __RipIndexed<T>\): .*;\ntype __RipIndexed<T> = .*;$/su, // the indexed-loop helper declare and its constraint
 ];
 

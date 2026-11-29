@@ -138,6 +138,7 @@ export function emit(parseResult, options) {
       cx.runtimeAliases.set(name, mintName(name, aliasUsed));
     }
   }
+  cx.face.tsMintHelpers(cx, aliasUsed);
   if (runtimeDelivery !== 'none') {
     // A seeded name counts as bound: a free reference to a runtime name a
     // prior line bound neither triggers an injection nor is shadowed by one.
