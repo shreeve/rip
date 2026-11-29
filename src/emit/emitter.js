@@ -50,11 +50,9 @@ export function requireSwitches(owner, switches) {
   }
 }
 
-// parseResult: the generated parser's {sexpr, stores, diagnostics}.
-// Returns {code, mappings, stores, …} — mappings are plain MappingStore
-// rows (src/stores.js Mappings is the query layer).
-//
-// Options (all optional):
+// The emit option set and its defaults, spelled once: emit() normalizes
+// through it and emitSource() reads its own defaults from it. An absent or
+// undefined option takes the default here.
 //   source, mappings   the text the offsets index; false skips MappingStore rows
 //                      (the TS face always records them)
 //   runtimeDelivery    'none' | 'import' | 'inline' — how the delivered
@@ -66,17 +64,40 @@ export function requireSwitches(owner, switches) {
 //   ambientBindings    prior REPL lines' bindings, seeded below the program
 //   pins, strict, appStashSpec, routesUnion, routeParams
 //                      TS-face inputs (see TsFace's constructor)
+export const EMIT_DEFAULTS = Object.freeze({
+  source: '', mappings: true, runtimeDelivery: 'none', face: 'js',
+  pins: null, strict: false, script: false, browserModule: false,
+  dataPayload: null, dataLine: null, ambientBindings: null,
+  repl: false, hmr: false, tolerant: false, modulePath: null,
+  appStashSpec: null, routesUnion: null, routeParams: null,
+});
+
+const SWITCHES = ['mappings', 'strict', 'script', 'browserModule', 'repl', 'hmr', 'tolerant'];
+
+// `options` over EMIT_DEFAULTS, validated; keys that are not emit options
+// (a caller's compile options) drop.
+export function normalizeEmitOptions(options = {}) {
+  const o = {};
+  for (const key of Object.keys(EMIT_DEFAULTS)) o[key] = options[key] === undefined ? EMIT_DEFAULTS[key] : options[key];
+  requireSwitches('emitter', Object.fromEntries(SWITCHES.map((name) => [name, o[name]])));
+  if (o.runtimeDelivery !== 'none' && o.runtimeDelivery !== 'import' && o.runtimeDelivery !== 'inline') {
+    throw new Error(`emitter: unknown runtimeDelivery '${o.runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
+  }
+  return o;
+}
+
+// parseResult: the generated parser's {sexpr, stores, diagnostics}.
+// Returns {code, mappings, stores, …} — mappings are plain MappingStore
+// rows (src/stores.js Mappings is the query layer); the result's groups
+// are laid out at emitResult. Options: EMIT_DEFAULTS.
 // Throws on a failed parse, a non-boolean switch, or an unknown
 // runtimeDelivery or face.
-export function emit(parseResult, { source = '', mappings = true, runtimeDelivery = 'none', face = 'js', pins = null, strict = false, script = false, browserModule = false, dataPayload = null, dataLine = null, ambientBindings = null, repl = false, hmr = false, tolerant = false, modulePath = null, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
+export function emit(parseResult, options) {
   if (!parseResult.sexpr) {
     throw new Error('emitter: cannot emit a failed parse');
   }
-  requireSwitches('emitter', { mappings, strict, script, browserModule, repl, hmr, tolerant });
+  const { source, mappings, runtimeDelivery, face, pins, strict, script, browserModule, dataPayload, dataLine, repl, hmr, tolerant, modulePath, appStashSpec, routesUnion, routeParams, ambientBindings } = normalizeEmitOptions(options);
   const Face = faceClass(face);
-  if (runtimeDelivery !== 'none' && runtimeDelivery !== 'import' && runtimeDelivery !== 'inline') {
-    throw new Error(`emitter: unknown runtimeDelivery '${runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
-  }
   const ambient = normalizeAmbient(ambientBindings);
   const tree = parseResult.sexpr;
   const stores = new Stores(parseResult.stores);
@@ -160,7 +181,96 @@ export function emit(parseResult, { source = '', mappings = true, runtimeDeliver
     .filter(([, values]) => values.every((value) => cx.componentNames.includes(value)))
     .map(([name]) => name);
   const pinnables = pinnableRecords(cx);
-  return { code: builder.code, mappings: builder.rows, runtimeImports: cx.runtimeImports, vocabulary: cx.vocabulary, silences: cx.silences, memberDecls: cx.face.memberDecls, narrowedDecls: cx.face.narrowedDecls, importedRefs: cx.face.importedRefs, runtimeRefs: cx.face.runtimeRefs, stores, runtimes, runtimeAliases: [...cx.runtimeAliases].filter(([name, local]) => name !== local).map(([name, local]) => ({ name, local })), bindings, bindingNames, replResultName: cx.replResultName, replImportResolver: cx.replImportResolver, tsRegions: builder.tsRegions, echoSpans: builder.echoSpans, globalDecls, pinnables, mutables: cx.face.mutables, classDecls: cx.face.classDecls, pinSpans: cx.face.pinSpans, loopVars: cx.loopVars, readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span), attrNames: cx.face.attrNames, routeWraps: cx.face.routeWrapSpans, sourceKeys: cx.face.sourceKeySpans, stashMembers: cx.face.stashMemberSpans, stashKeys: cx.face.stashKeys, memberInits: cx.face.memberInitSites, imports: cx.importSpans, intrinsics: cx.face.intrinsics, indexedLoops: cx.face.indexedLoops, componentUses: cx.face.componentUses, componentProps: cx.face.componentProps, namespaceExports: cx.namespaceExports, componentNames: cx.componentNames, partNames, renderPairs: cx.face.renderPairs, kinds: cx.face.kinds };
+  return emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, globalDecls, pinnables, partNames });
+}
+
+// The emit result, grouped by who reads it. compile() spreads it into
+// its result unchanged: a field keeps its name from here to the caller.
+function emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, globalDecls, pinnables, partNames }) {
+  return {
+    // Output: the JS text and its parse stores. Read by every consumer.
+    code: builder.code,
+    stores,
+
+    // Mapping rows and generated-span records (source maps, the editor's
+    // position joins). tsRegions and echoSpans are the TS face's.
+    mappings: builder.rows,
+    tsRegions: builder.tsRegions,
+    // echoSpans: generated spans of TS-only re-carries of bodies the real
+    // lowering already emitted; the diagnostic mapper drops a diagnostic
+    // born there, since the real copy publishes the same claim.
+    echoSpans: builder.echoSpans,
+    // Emitted module-specifier spans: the browser loader splices resolved
+    // specifiers by offset.
+    imports: cx.importSpans,
+    // The runtime import statements' spans: a diagnostic there reports at
+    // the file head.
+    runtimeImports: cx.runtimeImports,
+
+    // Runtime delivery and the program's bindings: the loader, the REPL
+    // (`.vars`, the next line's ambient seed) and audit populations.
+    runtimes,
+    // runtimeAliases: names generated code spells under a minted alias
+    // because a source binding claims the public name. Delivery binds them;
+    // a caller supplying runtimes (delivery 'none') binds each `local` to
+    // the runtime's `name`.
+    runtimeAliases: [...cx.runtimeAliases].filter(([name, local]) => name !== local).map(([name, local]) => ({ name, local })),
+    // bindings: top-level [{name, kind}], unconditional on every compile.
+    // bindingNames: every name in every emitted scope (parameters and
+    // destructuring included), for spelling-based audit exclusions.
+    bindings,
+    bindingNames,
+    // repl mode's minted result slot and dynamic-import resolver; null when
+    // nothing captured or imported, or repl is off.
+    replResultName: cx.replResultName,
+    replImportResolver: cx.replImportResolver,
+
+    // Module shape: what an importer's tags and the editor resolve through.
+    namespaceExports: cx.namespaceExports,
+    componentNames: cx.componentNames,
+    // partNames: exported object literals whose every value is a component
+    // of this module (`export Controls = { Panel, Row }`).
+    partNames,
+    componentUses: cx.face.componentUses,
+    componentProps: cx.face.componentProps,
+    importedRefs: cx.face.importedRefs,
+    runtimeRefs: cx.face.runtimeRefs,
+
+    // The editor's source-span records: the words the compiler consumed,
+    // the member and render records, and the diagnostics road's anchors.
+    // The face fills them; the JS face leaves them empty.
+    // vocabulary: spans the compiler consumed as its own syntax, each
+    // tagged with why. silences: real reads the editor stays quiet about
+    // because they are a channel's target (a ref cell's name, a bind's
+    // right-hand name) the lowering writes through.
+    vocabulary: cx.vocabulary,
+    silences: cx.silences,
+    memberDecls: cx.face.memberDecls,
+    narrowedDecls: cx.face.narrowedDecls,
+    memberInits: cx.face.memberInits,
+    attrNames: cx.face.attrNames,
+    intrinsics: cx.face.intrinsics,
+    kinds: cx.face.kinds,
+    renderPairs: cx.face.renderPairs,
+    indexedLoops: cx.face.indexedLoops,
+    // loopVars: a render loop's item/index binding names, repainted as the
+    // construct the author wrote. readLoopVarDecls: every copy of a read
+    // loop variable's declaring parameters, where no unused hint belongs.
+    loopVars: cx.loopVars,
+    readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span),
+    routeWraps: cx.face.routeWraps,
+    sourceKeys: cx.face.sourceKeys,
+    stashMembers: cx.face.stashMembers,
+    stashKeys: cx.face.stashKeys,
+
+    // Editor classification corrections and type pins.
+    // globalDecls: declarations the face adds after the program. pinnables: the bindings a pin may type.
+    globalDecls,
+    pinnables,
+    pinSpans: cx.face.pinSpans,
+    mutables: cx.face.mutables,
+    classDecls: cx.face.classDecls,
+  };
 }
 
 // Import delivery: one unit per runtime. The specifier is the module's
