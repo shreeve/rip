@@ -5019,6 +5019,50 @@
   "js": "2cay4e1lqpjhv",
   "ts": "2cay4e1lqpjhv"
  },
+ "row components.rip › fail an offer around a readonly rejects before its name duplicates": {
+  "js": "1i8mexdaq4r7",
+  "ts": "1i8mexdaq4r7"
+ },
+ "row components.rip › fail an offered state with a pattern target rejects at the payload": {
+  "js": "l2ich1ewi7fm",
+  "ts": "l2ich1ewi7fm"
+ },
+ "row components.rip › fail a member after an offer duplicates the offered name": {
+  "js": "2rqzsxtr3taaj",
+  "ts": "2rqzsxtr3taaj"
+ },
+ "row components.rip › fail a colon method duplicates before a later pair in its group rejects": {
+  "js": "2dfxalkrha6y7",
+  "ts": "2dfxalkrha6y7"
+ },
+ "row components.rip › fail a colon pair that is no method rejects before a later pair duplicates": {
+  "js": "2k1petoisr450",
+  "ts": "2k1petoisr450"
+ },
+ "row components.rip › fail a colon pair that is no method rejects as a body line": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a colon pair named like a hook that is no method rejects as a body line, not as the hook": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a private typed line is no prop": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a private typed line named like a hook is no prop": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a hook valued otherwise names the hook": {
+  "js": "29ttdtn4cu9db",
+  "ts": "29ttdtn4cu9db"
+ },
+ "row components.rip › fail a private optional is no prop": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
  "row components.rip › test component multiple computed chain": {
   "js": "rypkc16181yn",
   "ts": "wcwkwrhogee7"
