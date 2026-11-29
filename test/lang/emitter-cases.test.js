@@ -631,6 +631,29 @@ describe('parseSource and emitSource', () => {
       expect(() => emitSource(parsed, { path: 'a.rip', face: 'ts', tolerant: true })).toThrow('must match the parse');
       expect(() => emitSource(parsed, { path: 'b.rip', face: 'ts' })).toThrow('must match the parse');
     });
+
+    test('every on/off switch takes true or false and nothing else', () => {
+      const { result } = parseSource('x = 1');
+      for (const name of ['mappings', 'strict', 'script', 'browserModule', 'repl', 'hmr', 'tolerant']) {
+        for (const [value, kind] of [[1, 'number'], [null, 'null'], ['yes', 'string']]) {
+          expect(() => emit(result, { [name]: value })).toThrow(`emitter: ${name} must be true or false; got ${kind}`);
+        }
+      }
+      for (const name of ['tolerant', 'foldProjections']) {
+        expect(() => compile('x = (', { [name]: 1 })).toThrow(`<anonymous>: compile: ${name} must be true or false; got number`);
+      }
+      // compile() checks every switch before the parse, so a bad switch
+      // never hides behind a syntax error.
+      for (const name of ['mappings', 'strict', 'script', 'browserModule', 'repl', 'hmr']) {
+        expect(() => compile('x = (', { [name]: 1 })).toThrow(`<anonymous>: compile: ${name} must be true or false; got number`);
+      }
+      // A truthy stand-in turns no mode half on: `hmr: 1` reserves no
+      // component table, it rejects.
+      expect(() => compile('__hmrComponents = 1', { path: 'a.rip', hmr: 1 })).toThrow('a.rip: compile: hmr must be true or false; got number');
+      const parsed = parseSource('__hmrComponents = 1', { path: 'a.rip' });
+      expect(() => emitSource(parsed, { path: 'a.rip', hmr: 1 })).toThrow('a.rip: emitter: hmr must be true or false; got number');
+      expect(compile('__hmrComponents = 1', { path: 'a.rip', hmr: false }).code).toContain('__hmrComponents = 1');
+    });
   });
 });
 

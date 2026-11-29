@@ -2302,7 +2302,64 @@ code 'a concise arrow over a comprehension takes a braced body', "f = (xs) => (x
     return _result;
   };
   '''
-fail 'a return in a concise arrow try still rejects', "f = => try return 1 catch then 2", "emitter: 'return' cannot leave a construct used as a value"
+# A fat arrow's lone tail construct is a function tail, as a thin arrow's
+# is: a `return` inside it returns from the arrow. Only the tail tunnels.
+code 'a return in a fat-arrow tail try returns from the arrow, as in a thin arrow', "f = => try return 1 catch then 2\ng = -> try return 1 catch then 2", '''
+  let f = () => {
+    try {
+      return 1;
+    } catch {
+      return 2;
+    }
+  };
+  let g = function() {
+    try {
+      return 1;
+    } catch {
+      return 2;
+    }
+  };
+  '''
+code 'a return in a fat-arrow tail if returns from the arrow, as in a thin arrow', "f = (c) => if c then return 1 else 2\ng = (c) -> if c then return 1 else 2", '''
+  let f = c => {
+    if (c) {
+      return 1;
+    } else {
+      return 2;
+    }
+  };
+  let g = function(c) {
+    if (c) {
+      return 1;
+    } else {
+      return 2;
+    }
+  };
+  '''
+code 'a return in a fat-arrow tail switch returns from the arrow, as in a thin arrow', "f = (n) => switch n\n  when 1 then return 1\n  else 2\ng = (n) -> switch n\n  when 1 then return 1\n  else 2", '''
+  let f = n => {
+    switch (n) {
+      case 1:
+        return 1;
+      default:
+        return 2;
+    }
+  };
+  let g = function(n) {
+    switch (n) {
+      case 1:
+        return 1;
+      default:
+        return 2;
+    }
+  };
+  '''
+test 'a fat-arrow tail try returns from either arm', "f = (s) => try return JSON.parse(s) catch then 0\n[f('1'), f('x')]", [1, 0]
+test 'a fat-arrow tail switch returns from a when or falls to else', "f = (n) => switch n\n  when 1 then return 'one'\n  else 'other'\n[f(1), f(2)]", ['one', 'other']
+test 'a fat-arrow tail loop returns from the arrow, as in a thin arrow', "f = (xs) => for x in xs\n  return x if x > 1\ng = (xs) -> for x in xs\n  return x if x > 1\n[f([1, 2, 3]), g([1, 2, 3])]", [2, 2]
+fail 'a return in a parenthesized try written inside a fat arrow still rejects', "f = => y = (try return 1 catch then 2)", ":1:17: emitter: 'return' cannot leave a construct used as a value"
+fail 'a return in a try passed as an argument from a fat-arrow tail still rejects', "f = (g) => g(try return 1 catch then 2)", ":1:18: emitter: 'return' cannot leave a construct used as a value"
+fail 'a return in a parenthesized try in value position still rejects', "f = ->\n  y = (try return 1 catch then 2)\n  y", ":2:12: emitter: 'return' cannot leave a construct used as a value"
 # A program's final comprehension collects in place and ends on the
 # collection, its value.
 test 'a final comprehension is the program value', "(x + 1 for x in [1, 2])", [2, 3]

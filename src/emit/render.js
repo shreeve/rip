@@ -541,7 +541,7 @@ function renderSpreadError(cx, spread, component = null) {
 //   'reactive'   a reactive name or reactive member: live text
 //   'member'     a plain member: text
 //   'component'  a component name: it mounts (a render line spells one
-//                as a call, so only a parenthesized word meets it here)
+//                as a call; an inline branch body leaves it a word)
 //   'value'      any other value binding: text, even one spelled like
 //                a tag or `slot` — a name the program binds means its
 //                value
@@ -555,17 +555,23 @@ function renderSpreadError(cx, spread, component = null) {
 // rejects (renderNode), an element's child becomes its boolean
 // attribute (renderBareAttribute), and a child component's identifier
 // child reading 'unbound', 'tag' or 'literal' becomes a boolean prop.
-// With `leaf`, a render local of an enclosing scope rejects there.
-function wordReading(cx, word, leaf) {
+// Source parentheses make a component name a value: it reads its binding,
+// never a mount, and rejects when it binds nothing.
+// `scoped`: a render local of an enclosing scope rejects at `leaf`.
+function wordReading(cx, leaf, scoped = true) {
+  const word = wordOf(leaf);
   if (isNothing(word)) return 'nothing';
   const base = word.split('#')[0];
   if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base))) return 'literal';
-  const kind = base === word ? renderVarKind(cx, word, leaf) : null;
+  const kind = base === word ? renderVarKind(cx, word, scoped ? leaf : undefined) : null;
   if (kind !== null) return kind;
   const r = resolveBareRead(cx, word);
   if (r === 'reactive' || r === 'member-reactive') return 'reactive';
   if (r === 'member') return 'member';
-  if (isComponentName(word)) return 'component';
+  if (isComponentName(word)) {
+    if (!leaf.parenthesized) return 'component';
+    if (!valueBound(cx, word)) throw unboundWordError(cx, leaf, word, `(globalThis.${word})`);
+  }
   if (valueBound(cx, word)) return 'value';
   if (word === 'slot') return 'slot';
   return isHtmlTag(base) ? 'tag' : 'unbound';
@@ -575,6 +581,13 @@ function wordReading(cx, word, leaf) {
 // type: the import is erased, so a read of it would throw.
 function valueBound(cx, name) {
   return lexicallyBound(cx, name) && importSpecOf(cx, name)?.typeOnly !== true;
+}
+
+// Does a member path's root name something here: a render local or loop
+// variable, a component member, or a binding in scope or at module level?
+function pathRootBound(cx, root) {
+  return renderVarKind(cx, root) !== null || resolveBareRead(cx, root) !== null || inScope(cx, root) ||
+    cx.facts.moduleBound.has(root);
 }
 
 // The readings that build markup rather than text.
@@ -620,13 +633,15 @@ function renderWord(cx, leaf, word, reading) {
   }
 }
 
-// An unbound word reads nothing, as markup or as a value. `inValue`:
-// the word is a parenthesized value's branch, where `= expr` is no
-// form and a global reads through `globalThis`.
-function unboundWordError(cx, leaf, word, inValue = false) {
+// An unbound word reads nothing, as markup or as a value. `read` is the
+// form that reads the global at the word's site: `= word` on a render
+// line, `globalThis.word` inside a parenthesized value, and
+// `(globalThis.Word)` for a parenthesized component name, whose bare
+// path would read as a component.
+function unboundWordError(cx, leaf, word, read = `= ${word}`) {
   return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` +
     `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` +
-    `\`${inValue ? 'globalThis.' : '= '}${word}\` to read a global`);
+    `\`${read}\` to read a global`);
 }
 
 // A rejection at a render word: positioned at the word's own NodeStore
@@ -653,9 +668,9 @@ function renderNode(cx, sexpr, probe = false) {
   }
   const word = wordOf(sexpr);
   if (word !== undefined) {
-    const reading = wordReading(cx, word, sexpr);
+    const reading = wordReading(cx, sexpr);
     if (probe) {
-      if (reading === 'unbound') throw unboundWordError(cx, sexpr, word, true);
+      if (reading === 'unbound') throw unboundWordError(cx, sexpr, word, `globalThis.${word}`);
       return MARKUP_READINGS.has(reading);
     }
     return renderWord(cx, sexpr, word, reading);
@@ -715,8 +730,17 @@ function renderNode(cx, sexpr, probe = false) {
       `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
   }
 
+  // A parenthesized component path is a value, like a parenthesized
+  // component name; its root must name something, as a mounted path's
+  // does, or be `globalThis`, the spelling of a global read.
   const memberTag = componentPathText(sexpr);
-  if (memberTag !== null) return probe || renderChildComponent(cx, sexpr, { text: memberTag, node: sexpr }, []);
+  if (memberTag !== null && sexpr.parenthesized) {
+    const root = componentPathRoot(memberTag);
+    if (root !== 'globalThis' && !pathRootBound(cx, root)) {
+      throw positionedError(cx, sexpr, `emitter: '${root}' names nothing in scope, so \`(${memberTag})\` reads no value — ` +
+        `write \`(globalThis.${memberTag})\` to read a global`, cx.rstate.node);
+    }
+  } else if (memberTag !== null) return probe || renderChildComponent(cx, sexpr, { text: memberTag, node: sexpr }, []);
   const memberHead = callee !== null ? componentPathText(callee) : null;
   if (memberHead !== null) return probe || renderChildComponent(cx, sexpr, { text: memberHead, node: callee }, args);
 
@@ -1274,7 +1298,7 @@ function renderBareAttribute(cx, el, name, siblings, k, owner) {
 function renderElementWord(cx, el, siblings, k, owner) {
   const leaf = siblings[k];
   const word = wordOf(leaf);
-  const reading = wordReading(cx, word, leaf);
+  const reading = wordReading(cx, leaf);
   if (reading === 'unbound') renderBareAttribute(cx, el, word, siblings, k, owner);
   else if (reading !== 'nothing') renderAppend(cx, el, renderWord(cx, leaf, word, reading));
 }
@@ -2114,8 +2138,7 @@ function renderChildComponent(cx, node, name, args) {
   // (presentComponentSignatureHover; RULINGS.md, the component-use row).
   let ctorRef;
   if (ref !== null) {
-    if (renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null &&
-        !inScope(cx, root) && !cx.facts.moduleBound.has(root)) {
+    if (!pathRootBound(cx, root)) {
       throw positionedError(cx, markNode ?? node,
         `emitter: component '${name}' is not defined in this module — a child component's path starts at a module ` +
         `binding, an import, or a component member, and '${root}' is none of these`, cx.rstate.node);
@@ -2333,13 +2356,13 @@ function renderChildComponent(cx, node, name, args) {
   // A word reading as text here: no element, slot or component.
   const isTextChild = (arg) => {
     const word = wordOf(arg);
-    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, word));
+    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, arg, false));
   };
   const classifyChild = (arg) => {
     if (arg == null) return;
     if (isSpread(arg)) throw renderSpreadError(cx, arg, name);
     const word = wordOf(arg);
-    const reading = word === undefined ? null : wordReading(cx, word);
+    const reading = word === undefined ? null : wordReading(cx, arg, false);
     if (reading === 'nothing') return;
     // A nested `slot` is the received children, forwarded — never
     // a boolean-shorthand prop named `slot`. Alone, it passes the

@@ -120,7 +120,10 @@ fail 'a default inside a value-position object literal rejects', 'o = {a = 1}', 
 # assignment or declaration rejects at the operator: `f = -> a: string =
 # 2` reads as an object holding `string = 2`, not the typed assignment
 # it looks like. Braces, or parens around the value, state the object.
-fail 'an implicit object rejects an assignment value at the =', 'f = -> a: string = 2', ":1:18: this line reads as an object, with the assignment `=` as key `a`'s value — for a typed assignment, put it on its own indented line (`f = ->`, then `a: T = v` indented below), or write explicit braces for an object (`{a: x = v}`)"
+fail 'an implicit object rejects an assignment value at the =', 'f = -> a: string = 2', ":1:18: this line reads as an object, with the assignment `=` as key `a`'s value — for a typed assignment, put it on its own indented line (`f = ->`, then `a: T = v` indented below), or write explicit braces for an object (`{a: x = v}`)\n"
+fail 'a compound key is offered braces alone', 'f = -> a.b: string = 2', ":1:20: this line reads as an object, with the assignment `=` as key `a.b`'s value — write explicit braces for an object (`{a.b: x = v}`)\n"
+fail 'a compound key takes no typed line, so it is no remedy', "f = ->\n  a.b: number = 1", ":2:15: this line reads as an object, with the assignment `=` as key `a.b`'s value"
+test 'the braces a compound key is offered compile', 'x = 0\no = {a.b: x = 1}\n[o["a.b"], x]', [1, 1]
 fail 'an implicit call argument rejects an assignment value', 'f a: y = 2', ":1:8: this line reads as an object, with the assignment `=` as key `a`'s value"
 fail 'a later pair of an implicit object rejects an assignment value', 'x = a: 1, b: y = 2', ":1:16: this line reads as an object, with the assignment `=` as key `b`'s value"
 fail 'a multi-line implicit object rejects an assignment value', 'x =\n  a: 1\n  b: y += 2', ":3:8: this line reads as an object, with the assignment `+=` as key `b`'s value"
