@@ -5495,6 +5495,12 @@
   "tolerant": "vyponbwo99yh",
   "complete": "6j7t1thlgyju"
  },
+ "row cast.rip › code a cast and a satisfies render their types (TS face)": {
+  "tokens": "2ht5ihkrm97d4",
+  "tree": "1pwd5lbcsz6x6",
+  "tolerant": "16ugf6c5m8yzr",
+  "complete": "6j7t1thlgyju"
+ },
  "row classes.rip › test class methods": {
   "tokens": "30dyaec5kg42n",
   "tree": "qumsp2tj32tu",
@@ -18363,6 +18369,24 @@
   "tokens": "3e0see33at2uu",
   "tree": "2xcupbytpjae6",
   "tolerant": "2oszbvu4i4vlx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row modules.rip › code a member key alone makes an import type-only": {
+  "tokens": "3ci1rblkj4bl9",
+  "tree": "1b04k4gkebq72",
+  "tolerant": "36okfv7v37vio",
+  "complete": "6j7t1thlgyju"
+ },
+ "row modules.rip › code labels, key variables and a predicate's subject make imports type-only": {
+  "tokens": "25qclo35pxu3e",
+  "tree": "2jhxz04iuy7ck",
+  "tolerant": "2cfxn40wfnham",
+  "complete": "6j7t1thlgyju"
+ },
+ "row modules.rip › code a computed member key uses its import": {
+  "tokens": "zxqhpjos96q1",
+  "tree": "1u77nh8regip1",
+  "tolerant": "1ed1p81oms083",
   "complete": "6j7t1thlgyju"
  },
  "row modules.rip › code an all-type clause keeps the module's side effect": {
@@ -34101,6 +34125,18 @@
   "tokens": "10k2cfhu9yx0c",
   "tree": "18apirs0eso2z",
   "tolerant": "17p1gmwakeao3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code an indexed loop's face helpers dodge a binding and a type of their names (TS face)": {
+  "tokens": "nlravrsonqvb",
+  "tree": "10eqb2sx9m4sd",
+  "tolerant": "17rbl509l018u",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a declared global's face alias dodges a type of its name (TS face)": {
+  "tokens": "3dppn9dt26eyz",
+  "tree": "23i1ydxoxeede",
+  "tolerant": "14d9decsmzzbc",
   "complete": "6j7t1thlgyju"
  },
  "row value-words.rip › fail annotated declaration": {

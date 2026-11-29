@@ -42,7 +42,7 @@ import { attributeNamesFor, BOOLEAN_ATTRS, SVG_ONLY_TAGS } from '../dom.js';
 import { componentPathText, restReadKeys } from '../render.js';
 import { isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { isBlock, isChildren, isObjectShape, thisField, awaitsWithin, yieldsWithin } from '../emit/tree.js';
-import { CAMEL, CLASS_TYPE, STYLE_TYPE, CSS_PROPERTIES_TEXT, hostText } from './dom-types.js';
+import { CAMEL, classType, styleType, CSS_PROPERTIES_TEXT, hostText } from './dom-types.js';
 
 // A render item's head: a tag word (selector included), a component
 // path, or the tag under a `.( … )` dynamic class.
@@ -674,7 +674,9 @@ export const propsParamOptional = (info) => info.extendsComponent === null && !p
 // through globalThis: the author may declare a `Node` of their own, and a
 // bare name would resolve to theirs.
 const CHILDREN_UNION = 'globalThis.Node | string | number | boolean | null';
-const childrenType = (road) => (road === 'face' ? '__RipChildren' : CHILDREN_UNION);
+// The face road passes `helper` (TsFace.helper), which spells each name
+// the face declares in the author's module; the .d.ts road passes none.
+const childrenType = (helper) => (helper ? helper('__RipChildren') : CHILDREN_UNION);
 
 // The passthrough object an `extends` component admits beyond what it
 // declares — the same object on two surfaces: the props ctor spells it
@@ -694,7 +696,7 @@ const childrenType = (road) => (road === 'face' ? '__RipChildren' : CHILDREN_UNI
 // misspelled DECLARED prop must draw the excess-property did-you-mean
 // instead of falling through a catch-all, so there is no string index.
 const REST_TEMPLATES = '[key: `data-${string}`]: any; [key: `aria-${string}`]: any';
-function restPassthroughEntries(tag, road = 'dts') {
+function restPassthroughEntries(tag, helper = null) {
   const tagMap = `HTMLElementTagNameMap[${JSON.stringify(tag)}]`;
   // A property's type is the attribute's only when it is a primitive: a
   // property that reflects an ELEMENT (`form`, `list`, the popover and
@@ -716,12 +718,12 @@ function restPassthroughEntries(tag, road = 'dts') {
     // the object is the declaration vocabulary (dom-types.js): the face
     // names its alias, the declaration road spells it inline.
     if (attr === 'class') {
-      const t = road === 'face' ? CLASS_TYPE : 'any';
+      const t = helper ? classType(helper) : 'any';
       put('class', t); put('className', t);
       continue;
     }
     const prop = CAMEL[attr] ?? attr;
-    const t = !isHtmlTag ? 'any' : attr === 'style' ? (road === 'face' ? STYLE_TYPE : `${CSS_PROPERTIES_TEXT} | string`)
+    const t = !isHtmlTag ? 'any' : attr === 'style' ? (helper ? styleType(helper) : `${CSS_PROPERTIES_TEXT} | string`)
       : guarded(prop, BOOLEAN_ATTRS.has(attr) ? 'boolean' : 'string');
     put(attr, t);
   }
@@ -730,8 +732,8 @@ function restPassthroughEntries(tag, road = 'dts') {
 // The `rest` view's value type, spelled whole: what the face names through
 // the per-tag `__RipRest_<tag>` alias (the editor shows it as `Rest<tag>`),
 // and what the shipped declarations spell inline.
-export const restPassthroughText = (tag, road = 'dts') =>
-  `{ ${restPassthroughEntries(tag, road).map(([k, t]) => `${keyText(k)}?: ${t}`).join('; ')}; ${REST_TEMPLATES} }`;
+export const restPassthroughText = (tag, helper = null) =>
+  `{ ${restPassthroughEntries(tag, helper).map(([k, t]) => `${keyText(k)}?: ${t}`).join('; ')}; ${REST_TEMPLATES} }`;
 export const restAliasName = (tag) => `__RipRest_${tag.replace(/[^A-Za-z0-9_]/g, '_')}`;
 // The passthrough object under `extends <Component>`: the host's own
 // props surface less the keys this component declares, the projection
@@ -792,7 +794,7 @@ export const restViewOfComponentText = (info) =>
 // this list or the consumer's TS2304 is the only gate that sees it.
 export const DOM_LIB_GLOBALS = ['Node', 'HTMLElementTagNameMap', 'SVGElementTagNameMap', 'CSSStyleProperties', 'CSSStyleDeclarationBase'];
 
-export function propsTypeSegments(info, { road = 'dts' } = {}) {
+export function propsTypeSegments(info, { helper = null } = {}) {
   const props = publicProps(info);
   const segs = [{ text: '{ ' }];
   const used = new Set();
@@ -834,13 +836,13 @@ export function propsTypeSegments(info, { road = 'dts' } = {}) {
   // same member-wide suppression instanceTypeLines carries).
   if (!info.members.some((m) => m.name === 'children')) {
     sep();
-    segs.push({ text: `children?: ${childrenType(road)}` });
+    segs.push({ text: `children?: ${childrenType(helper)}` });
   }
   used.add('children');
   if (info.extendsTag !== null) {
     // The passthrough object (restPassthroughEntries), less any key a
     // declared prop already owns.
-    for (const [key, t] of restPassthroughEntries(info.extendsTag, road)) {
+    for (const [key, t] of restPassthroughEntries(info.extendsTag, helper)) {
       if (used.has(key)) continue;
       // `class`, `className`, and `style` merge with the line's, so the
       // line setting one never leaves it out. A literal line style takes
@@ -852,7 +854,7 @@ export function propsTypeSegments(info, { road = 'dts' } = {}) {
       let type = t;
       if (key === 'style' && info.lineStyle != null) {
         if (info.lineStyle.kind === 'string') continue;
-        const props = road === 'face' ? '__RipCSSProperties' : CSS_PROPERTIES_TEXT;
+        const props = helper ? helper('__RipCSSProperties') : CSS_PROPERTIES_TEXT;
         type = info.lineStyle.keys.length === 0 ? props : `Omit<${props}, ${info.lineStyle.keys.map((k) => `'${k}'`).join(' | ')}>`;
       }
       segs.push({ text: `; ${keyText(key)}?: ${valueOrContainer(type)}` });
@@ -983,7 +985,7 @@ export const runtimeApiDeclares = (self) =>
 // the interface. Without a discovered stash the members are `any` on
 // both roads: the runtime base declares them `unknown`, which no read of
 // an app's undiscovered stash could pass.
-export const ambientClassDeclares = (info) => {
+export const ambientClassDeclares = (info, stashHelper) => {
   const taken = new Set(info.members.map((m) => m.name));
   if (!info.appStashSpec) return AMBIENT_FIELDS.filter((name) => !taken.has(name)).map((name) => `declare ${name}: any;`);
   const lines = [];
@@ -995,7 +997,7 @@ export const ambientClassDeclares = (info) => {
     // tail), the member's type is INSTANTIATED and prints resolved.
     // TS-only like every line here; the runtime's injection remains the
     // only real assignment.
-    if (name === 'stash') lines.push(`stash = __ripAmbientStash(0 as any as ${stashAmbienceType(info.appStashSpec)});`);
+    if (name === 'stash') lines.push(`stash = ${stashHelper}(0 as any as ${stashAmbienceType(info.appStashSpec)});`);
     else lines.push(`declare ${name}: ${ambientFieldType(info, name)};`);
   }
   return lines;
@@ -1124,7 +1126,7 @@ export const hookParamTypes = (name) =>
     : name === 'load' ? ['Record<string, string>', 'Record<string, string>']
     : null;
 
-export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
+export function instanceTypeLines(info, selfType, { helper = null } = {}) {
   const lines = [];
   let hasChildren = false;
   const memberNames = new Set();
@@ -1201,13 +1203,13 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
     }
     lines.push({ segs: [{ text: `${name}?: any;` }] });
   }
-  if (!hasChildren) lines.push({ segs: [{ text: `children?: ${childrenType(road)};` }] });
+  if (!hasChildren) lines.push({ segs: [{ text: `children?: ${childrenType(helper)};` }] });
   // Optional, like the ambience: a hand-built value assigned to the
   // interface owes no record.
   lines.push({ segs: [{ text: `${OFFERS}?: ${offersRecordText(info)};` }] });
   // The rest view: the passthrough object, named on the face and inline
   // in the declarations (a .d.ts owes its reader a self-contained type).
-  if (info.extendsTag !== null) lines.push({ segs: [{ text: `rest: ${restContainerType(road === 'face' ? restAliasName(info.extendsTag) : restPassthroughText(info.extendsTag))};` }] });
+  if (info.extendsTag !== null) lines.push({ segs: [{ text: `rest: ${restContainerType(helper ? helper(restAliasName(info.extendsTag)) : restPassthroughText(info.extendsTag))};` }] });
   else if (info.extendsComponent !== null) lines.push({ segs: [{ text: `rest: ${restContainerType(restViewOfComponentText(info))};` }] });
   lines.push({ segs: [{ text: `${HOST}?: ${hostTypeText(info)};` }] });
   for (const text of runtimeApiMembers(selfType)) lines.push({ segs: [{ text }] });

@@ -11,7 +11,7 @@
 import path from 'node:path';
 import {
   offsetToPosition, positionToOffset, generatedSpanToSource,
-  SUPPRESSED_TS_CODES, collapseCellArms, diagnosticTagsFor, prettifyRouteUnion, scrubFaceArtifacts, nearestSpelling,
+  SUPPRESSED_TS_CODES, collapseCellArms, diagnosticTagsFor, prettifyRouteUnion, scrubFaceArtifacts, unmintFaceNames, nearestSpelling,
 } from './translate.js';
 import { alwaysReported, isSyntaxClass } from './scopes.js';
 import { declaredButUninstalled } from './mirror.js';
@@ -278,7 +278,7 @@ export function mapTsDiagnostic(good, d) {
   // member's source name, so when the mapped span IS a single
   // identifier, the message requotes it: same claim, author's words.
   // A cycle in the user's own bytes requotes its own name — identity.
-  let message = d.message;
+  let message = unmintFaceNames(d.message, good.faceNames);
   if (d.code === 2502 || d.code === 7022) {
     const spanText = good.source.slice(span[0], span[1]);
     if (/^[A-Za-z_$][\w$]*$/.test(spanText)) message = message.replace(/^'[^']*'/, `'${spanText}'`);
