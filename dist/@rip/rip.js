@@ -113,6 +113,7 @@ __export(exports_components, {
   __setChildFailureReporter: () => __setChildFailureReporter,
   __setupChild: () => __setupChild,
   __style: () => __style,
+  __text: () => __text,
   __transition: () => __transition,
   getContext: () => getContext,
   hasContext: () => hasContext,
@@ -10997,6 +10998,7 @@ var RUNTIMES = [
       "__gateBind",
       "__detach",
       "__heldSlot",
+      "__text",
       "__mountChild",
       "__setupChild",
       "__reportChildFailure",
@@ -11019,6 +11021,7 @@ var RUNTIMES = [
       "__gateBind",
       "__detach",
       "__heldSlot",
+      "__text",
       "__hostOf",
       "__ownerFrame",
       "__pushOwner",
@@ -19955,9 +19958,9 @@ function renderWord(cx, leaf, word, reading) {
     case "loop-reactive":
       return renderLiveText(cx, null, () => emitLeaf(cx, leaf, word));
     case "reactive":
-      return renderLiveText(cx, null, () => expr(cx, leaf));
+      return renderLiveText(cx, null, () => emitWordRead(cx, leaf));
     case "member":
-      return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, leaf)));
+      return renderStaticText(cx, null, () => emitWordRead(cx, leaf), true);
     case "value":
       return renderStaticText(cx, null, () => expr(cx, leaf));
     case "component":
@@ -19971,6 +19974,12 @@ function renderWord(cx, leaf, word, reading) {
     case "unbound":
       throw unboundWordError(cx, leaf, word);
   }
+}
+function emitWordRead(cx, leaf) {
+  const id = cx.stores.idOf(leaf);
+  if (id === null)
+    return expr(cx, leaf);
+  cx.b.mark(id, "$self", () => expr(cx, leaf));
 }
 function unboundWordError(cx, leaf, word, read = `= ${word}`) {
   return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` + `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` + `\`${read}\` to read a global`);
@@ -20142,29 +20151,31 @@ function renderChildBlock(cx, body) {
     return walkChildStmts(cx, body.slice(2));
   return renderNode(cx, body) ?? renderPlaceholder(cx);
 }
-function renderStaticText(cx, node, emitValue) {
+function emitTextValue(cx, emitValue, convert) {
+  if (!convert)
+    return cx.face.tsTextValue(cx, emitValue);
+  cx.b.emit(`${runtimeName(cx, "__text")}(`);
+  emitValue();
+  cx.b.emit(")");
+}
+function renderStaticText(cx, node, emitValue, convert = false) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => {
     cx.b.emit(`${t} = document.createTextNode(`);
-    emitValue();
+    emitTextValue(cx, emitValue, convert);
     cx.b.emit(")");
   });
   return t;
 }
-function renderLiveText(cx, node, emitValue, checkExpr) {
+function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => cx.b.emit(`${t} = document.createTextNode('')`));
   renderEffect(cx, node, () => {
     cx.b.emit(`${t}.data = `);
-    emitValue();
+    emitTextValue(cx, emitValue, convert);
     cx.b.emit(";");
   }, checkExpr);
   return t;
-}
-function emitString(cx, emitValue) {
-  cx.b.emit("String(");
-  emitValue();
-  cx.b.emit(")");
 }
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
@@ -20176,14 +20187,9 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
       fn();
   };
   if (renderReactive(cx, value)) {
-    return renderLiveText(cx, node, () => {
-      if (stringify)
-        emitString(cx, () => exprMark(() => renderExpr(cx, value)));
-      else
-        renderExpr(cx, value);
-    }, value);
+    return renderLiveText(cx, node, () => exprMark(() => renderExpr(cx, value)), value, stringify);
   }
-  return renderStaticText(cx, node, () => emitString(cx, () => exprMark(() => withExpression(cx, () => expr(cx, value)))));
+  return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
 }
 function isInheritedTarget(cx, tag) {
   const R = cx.rstate;
@@ -20959,7 +20965,7 @@ function renderSlot(cx, node, args) {
     const c = childrenReadText(cx);
     cx.b.emit(`${v} = `);
     emitChildrenRead(cx, slotSpan);
-    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(String(${c})) : document.createComment(''))`);
+    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(${runtimeName(cx, "__text")}(${c})) : document.createComment(''))`);
   });
   return v;
 }
@@ -21168,7 +21174,7 @@ function renderChildComponent(cx, node, name, args) {
     if (!isTextChild(arg))
       return renderNode(cx, arg);
     checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
-    const emitValue = () => renderExpr(cx, arg);
+    const emitValue = () => emitWordRead(cx, arg);
     return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
   };
   let projection = null;
@@ -24141,6 +24147,9 @@ class JsFace {
   }
   tsScratchType(cx) {}
   tsCheckBoolean(cx, site, grouped, fn) {
+    fn();
+  }
+  tsTextValue(cx, fn) {
     fn();
   }
   tsAttrValue(cx, recv, routeWrap, keySpan, fn) {
@@ -28804,6 +28813,7 @@ function __detach(node) {
       node.parentNode.removeChild(node);
   });
 }
+var __text = String;
 function __heldSlot(children) {
   if (!(children instanceof Node))
     return children != null ? document.createTextNode(String(children)) : document.createComment("");
@@ -34544,7 +34554,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "5e7a363621f8e505";
+var compilerBuild = () => "52555071b63b978f";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
