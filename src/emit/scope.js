@@ -136,6 +136,7 @@ export function useAnalysis(cx, facts) {
   cx.facts.moduleBound = facts.moduleBound;
   cx.facts.typeOnlyImports = facts.typeOnlyImports;
   cx.facts.appAccessors = facts.appAccessors;
+  cx.facts.components = facts.components;
   for (const h of facts.hoists) {
     if (h.list === null) cx.facts.programHoist = h;
     else if (h.key !== null) {

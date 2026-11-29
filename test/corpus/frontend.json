@@ -7529,6 +7529,54 @@
   "tolerant": "13hgopjefmus4",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail an offer around a readonly rejects before its name duplicates": {
+  "tokens": "2bimrn0uf6bhc",
+  "tree": "kkmle9shvjfe",
+  "tolerant": "1uqw1xp24710p",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an offered state with a pattern target rejects at the payload": {
+  "tokens": "2ij27f0be9psq",
+  "tree": "3hrupd3pxvlwd",
+  "tolerant": "144od8yyb57fc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a member after an offer duplicates the offered name": {
+  "tokens": "1014pd6nm9u3r",
+  "tree": "2yjrc9i31lxo3",
+  "tolerant": "3lxt9c5pr75b0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a colon method duplicates before a later pair rejects": {
+  "tokens": "2y7iv6tfxilkm",
+  "tree": "1q3a5rjt8eb8b",
+  "tolerant": "ymcrhrgqyqa3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a colon pair that is no method rejects before a later pair duplicates": {
+  "tokens": "2715hm6h46qs3",
+  "tree": "poyb0p95mmn3",
+  "tolerant": "51db5ehrind4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a colon pair named like a hook that is no method rejects as a body line": {
+  "tokens": "3cnfgd3w5oksp",
+  "tree": "xbimb2873k14",
+  "tolerant": "1dzkr1brgu0mz",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a hook valued otherwise names the hook": {
+  "tokens": "jtxh6v5zv1uo",
+  "tree": "220rzfuxyd4gt",
+  "tolerant": "3np1vvplnr9lw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a private optional is no prop": {
+  "tokens": "18q42xpnogk0r",
+  "tree": "2qsn6f0yncrjb",
+  "tolerant": "1p60lfvnyo5wp",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test component multiple computed chain": {
   "tokens": "1jb8fauc7w15i",
   "tree": "2znhjaznehor4",

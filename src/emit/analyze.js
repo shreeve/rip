@@ -58,9 +58,9 @@ import { schemaCodeSites, paramsOf, SCHEMA_TREES } from '../schema.js';
 import { identifierMatches, isIdentifierName } from '../ident.js';
 import { componentPathText, isComponentName } from '../render.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { clsxTagExpr, isTagHead, templateClasses, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, testedRanges, rereadsPickSource, isSymbol, optionalGuard } from './tree.js';
+import { clsxTagExpr, isTagHead, templateClasses, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard } from './tree.js';
 import { CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, RENDER_BINDING_HEADS, SPINE_HEADS } from './helpers.js';
-import { COMPONENT_HOOKS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
+import { MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
 // ── the mode word ────────────────────────────────────────────────────
 // RN: the free-reference walk's position (off, expression, binding
@@ -420,6 +420,7 @@ class Analysis {
     this.curTop = null;      // the statement of `hs` being walked
     this.hscopes = [];       // every scope that hoists, in walk order
     this.fieldScopes = [];   // every class field value the planner reads
+    this.components = new Map(); // component node → { members, initValues }
     this.hoistAt = new Map(); // a value walked by another scope's hoist
     // Node id → predicate bits.
     this.preds = new Uint8Array(stores.nodes.length + 1);
@@ -1459,7 +1460,7 @@ class Analysis {
     // Every member name binds for the whole lowering; the member
     // initializers hoist into `_init`, where the body's effects emit.
     const env = this.env;
-    const { names, initValues, state } = this.componentMembers(body);
+    const { names, initValues, state } = this.memberModel(x);
     // Under `extends`, `rest` is the component's view of the undeclared
     // caller props: a member no bare write declares over.
     if (parent !== null) names.add('rest');
@@ -1509,58 +1510,26 @@ class Analysis {
     this.env = env;
   }
 
-  // A component body's member names and its `_init` hoist list: the
-  // readonly, plain and state initializers, then the computed values
-  // that are no multi-statement block, in the emitter's order; and the
-  // state initializers alone.
-  componentMembers(body) {
+  // A component's member model (componentMembers), recorded for the
+  // emitter and the face; its member names (a hook names none); its
+  // `_init` hoist list — the readonly, plain and state initializers, then
+  // the computed values that are no multi-statement block, in the
+  // emitter's order; and the state initializers alone.
+  memberModel(x) {
+    const members = componentMembers(this.stores, x[3]);
     const names = new Set();
     const ro = [], plain = [], state = [], derived = [];
-    const target = (t) => {
-      const w = wordOf(t);
-      if (w !== undefined) return w;
-      if (isNode(t) && t[0] === '.' && t.length === 4 && wordOf(t[2]) === 'this') return wordOf(t[3]);
-      return undefined;
-    };
-    const member = (s) => {
-      if (!isNode(s)) return;
-      const kind = this.kindOf(s);
-      const h = s[0];
-      if (h === 'offer' && kind === 'offer') return member(s[2]);
-      if (h === 'accept' && kind === 'accept') { const w = wordOf(s[2]); if (w !== undefined) names.add(w); return; }
-      if (h === 'gate' && kind === 'gate') { const w = target(s[2]); if (w !== undefined) names.add(w); return; }
-      if (this.isReactiveDecl(s)) {
-        const w = target(s[2]);
-        if (w === undefined) return;
-        names.add(w);
-        if (h === 'state') state.push(s[3]);
-        else if (!isComputedBlock(s)) derived.push(s[3]);
-        return;
-      }
-      if (this.isReadonlyDecl(s)) {
-        const w = target(s[2]);
-        if (w !== undefined) { names.add(w); ro.push(s[3]); }
-        return;
-      }
-      if (h === '?' && s.length === 3) { const w = target(s[2]); if (w !== undefined) names.add(w); return; }
-      if (h === 'typed-var') { const w = target(s[2]); if (w !== undefined) names.add(w); return; }
-      if (h === '.' && s.length === 4 && wordOf(s[2]) === 'this' && wordOf(s[3]) !== undefined) { names.add(wordOf(s[3])); return; }
-      if (h === '=' && s.length === 4) {
-        const w = target(s[2]);
-        if (w === undefined || COMPONENT_HOOKS.has(w)) return;
-        names.add(w);
-        if (!isFuncNode(s[3])) plain.push(s[3]);
-        return;
-      }
-      if (h === 'object') {
-        for (let j = 2; j < s.length; j++) {
-          const k = isNode(s[j]) ? wordOf(s[j][2]) : undefined;
-          if (k !== undefined && !COMPONENT_HOOKS.has(k)) names.add(k);
-        }
-      }
-    };
-    for (let i = 2; i < body.length; i++) member(body[i]);
-    return { names, initValues: [...ro, ...plain, ...state, ...derived], state };
+    for (const m of members) {
+      if (m.name === undefined || m.kind === 'hook') continue;
+      names.add(m.name);
+      if (m.kind === 'readonly') ro.push(m.value);
+      else if (m.kind === 'plain') plain.push(m.value);
+      else if (m.kind === 'state') state.push(m.value);
+      else if (m.kind === 'computed' && !isComputedBlock(m.node)) derived.push(m.value);
+    }
+    const initValues = [...ro, ...plain, ...state, ...derived];
+    this.components.set(x, { members, initValues });
+    return { names, initValues, state };
   }
 
   // ── declarations ───────────────────────────────────────────────────
@@ -3883,6 +3852,7 @@ class Analysis {
       hoists: this.hscopes.map((s) => this.hoistFacts(s)),
       schemaBound: this.schemaBound,
       fieldPlans: this.fieldScopes.filter((f) => f.plans.length !== 0).map((f) => ({ value: f.value, plans: f.plans })),
+      components: this.components,
       predicateBits: predicateReader(this.preds, this.predsFar),
     });
   }

@@ -1315,6 +1315,54 @@ fail 'offer takes a state declaration, not a method', '''
     offer save = (e) ->
 ''', 'emitter: offer takes a state declaration'
 
+# The member model's rules apply in source order: the first broken one
+# in the body is the error, whatever kinds of rule follow it.
+fail 'an offer around a readonly rejects before its name duplicates', '''
+  Root = component
+    x := 1
+    offer x =! 2
+''', ':3:3: emitter: offer takes a state declaration'
+
+fail 'an offered state with a pattern target rejects at the payload', '''
+  Root = component
+    offer [a] := [1]
+''', ":2:9: emitter: a component state member takes a plain name or '@name'"
+
+fail 'a member after an offer duplicates the offered name', '''
+  Root = component
+    offer theme := 1
+    theme = 2
+''', ":3:3: emitter: duplicate component member 'theme'"
+
+fail 'a colon method duplicates before a later pair rejects', '''
+  A = component
+    go = -> 1
+    go: -> 2
+    bad: 1
+''', ":3:3: emitter: duplicate component member 'go'"
+
+fail 'a colon pair that is no method rejects before a later pair duplicates', '''
+  A = component
+    go = -> 1
+    bad: 1
+    go: -> 2
+''', ':3:3: emitter: a component body line must be a member declaration'
+
+fail 'a colon pair named like a hook that is no method rejects as a body line', '''
+  A = component
+    mounted: 5
+''', ':2:3: emitter: a component body line must be a member declaration'
+
+fail 'a hook valued otherwise names the hook', '''
+  A = component
+    mounted = 5
+''', ":2:3: emitter: the lifecycle hook 'mounted' takes a function value"
+
+fail 'a private optional is no prop', '''
+  A = component
+    y?
+''', ':2:3: emitter: a component body line must be a member declaration'
+
 test 'component multiple computed chain', '''
   A = component
     x := 2

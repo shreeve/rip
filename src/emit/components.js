@@ -1,22 +1,22 @@
 // Components: the declaration and its member model.
 //
 // A component declaration lowers to an anonymous class extending the
-// runtime's __Component: members categorize into the declaration
-// model; value members initialize in SOURCE ORDER inside
+// runtime's __Component: analysis classifies the body into the member
+// model (componentMembers), which the emitter checks here; value
+// members initialize in SOURCE ORDER inside
 // _init(<props>), offers register next, and effects start last (a
 // reaction never fires against a half-built instance); methods and the
 // lifecycle hooks emit as class methods; the render block lowers to
-// _create()/_setup() (src/emit/render.js). The categorization is TOTAL
+// _create()/_setup() (src/emit/render.js). The classification is TOTAL
 // — a body statement matching no category REJECTS positioned, duplicate
 // members and render blocks reject, and `offer` takes a state
 // declaration only.
 
 import { isComponentName, memberPathText, componentPathRoot, restReadKeys } from '../render.js';
-import { COMPONENT_HOOKS } from './names.js';
 import { isNode, isNone, wordOf } from '../sexpr.js';
 import { COMPONENT_RUNTIME_FIELDS, isHtmlTag } from './helpers.js';
-import { isFunc, thisField, memberTarget, chainLeaves, isTypedWrapper, semanticKindIn, isObjectShape, isBlock } from './tree.js';
-import { capturedExprText, containsAwait, containsYield, emitLeaf, emitQuotedWord, expr, isEffectDecl, isGateDecl, isReactiveDecl, isReadonlyDecl, mark, noteSilence, noteVocabulary, positionedError, positionedErrorAt, roleRow, rowIdOf, withExpression } from './core.js';
+import { isFunc, chainLeaves, semanticKindIn, isBlock } from './tree.js';
+import { capturedExprText, containsAwait, containsYield, emitLeaf, emitQuotedWord, expr, mark, noteSilence, noteVocabulary, positionedError, positionedErrorAt, roleRow, rowIdOf, withExpression } from './core.js';
 import { blockFunctionBody, computedBody, effectBodyYields, effectExpressionBody, effectValue, firstAwaitIn, importSpecOf, operandExpr } from './reactive.js';
 import { hoistLine, hoistOf, inScope, loopTempName, runtimeName, scopedHoist } from './scope.js';
 import { renderBody } from './render.js';
@@ -132,10 +132,11 @@ export function emitMemberName(cx, stmt, name, role = 'target') {
 function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
   const sortNames = (names) => [...names].sort();
   const props = sortNames(model.declaredProps);
-  const state = sortNames(model.stateVars.map((m) => m.name));
-  const computed = sortNames(model.derivedVars.map((m) => m.name));
-  const methodNames = sortNames(model.methods.map((m) => m.name));
-  const hookNames = sortNames(model.hooks.map((h) => h.name));
+  const names = (...kinds) => sortNames(membersOf(model, ...kinds).map((m) => m.name));
+  const state = names('state', 'prop');
+  const computed = names('computed');
+  const methodNames = names('method');
+  const hookNames = names('hook');
   const gates = model.gateVars.length;
   const shape = hmrFingerprint({ props, state, computed, gates, extends: extendsHost });
   const impl = hmrFingerprint({ methods: methodNames, hooks: hookNames, render: model.renderNode !== null });
@@ -145,8 +146,7 @@ function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
   // style never reset a slot. Source order, which is reset order.
   const inits = {};
   inInitScope(cx, initNames, () => {
-    for (const m of model.stateVars) {
-      if (m.value === undefined) continue;
+    for (const m of membersOf(model, 'state')) {
       inits[m.name] = hmrFingerprint(capturedExprText(cx, () => operandExpr(cx, m.value)));
     }
   });
@@ -166,7 +166,6 @@ function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
 function emitComponentHmrInit(cx, pad, stateVars, initNames, initFacts) {
   const slots = [];
   for (const m of stateVars) {
-    if (m.value === undefined) continue;
     const slot = initFacts?.slots?.get(rowIdOf(cx, m.value)) ?? null;
     slots.push({ m, entries: scopedHoist(cx, [m.value], [], slot).entries });
   }
@@ -225,17 +224,16 @@ function componentHost(cx, node, parent) {
   return { extendsTag: null, extendsComponent: p };
 }
 
-// ── Categorization: the member model, total by construction ──
-function categorizeComponent(cx, node, body, stmts, extendsHost) {
+// ── Checking: the member model analysis recorded, rule by rule ──
+// The entries arrive in source order, so the first broken rule in the
+// body is the error.
+function checkComponent(cx, node, body, stmts, extendsHost) {
+  const { members: entries, initValues } = cx.facts.components.get(node);
   const model = {
-    readonlyVars: [], plainVars: [], stateVars: [], derivedVars: [], gateVars: [],
-    methods: [], hooks: [], effects: [], offeredVars: [], acceptedVars: [],
-    acceptProviders: new Map(),
-    renderNode: null,
+    entries, initValues, gateVars: [], renderNode: null,
     members: new Map(),          // name → kind (the frame's map)
     memberReactive: new Set(),
     seen: new Map(),             // name → first-declaring stmt (dup detection, hooks included)
-    declaredProps: [],
   };
   const { members, memberReactive, seen } = model;
   const declare = (name, kind, stmt, reactive) => {
@@ -306,11 +304,6 @@ function categorizeComponent(cx, node, body, stmts, extendsHost) {
     }
     throw positionedError(cx, stmt, msg, node);
   };
-  const rejectOffer = (stmt) => {
-    throw positionedError(cx, stmt,
-      'emitter: offer takes a state declaration — `offer theme := v` — so every offered value is a ' +
-      'container an accept reads and writes', node);
-  };
   const rejectInitAwait = (stmt, value, what) => {
     if (firstAwaitIn(cx, value) !== null) {
       throw positionedError(cx, stmt, `emitter: a component ${what} initializer cannot await or yield — _init runs synchronously during construction`, node);
@@ -323,194 +316,136 @@ function categorizeComponent(cx, node, body, stmts, extendsHost) {
     }
     throw positionedError(cx, at, message, stmt, node);
   };
-  // A bare prop `@name`, an optional `@name?` or a typed `@name: T`.
-  const declareProp = (stmt, name, required) => {
-    declare(name, 'prop', stmt, true);
-    model.stateVars.push({ name, value: undefined, isPublic: true, required, node: stmt });
-  };
-  const declareCallable = (name, func, isVoid, stmt, owner) => {
-    const hook = COMPONENT_HOOKS.has(name);
-    declare(name, hook ? 'hook' : 'method', stmt, false);
-    (hook ? model.hooks : model.methods).push({ name, func, isVoid, node: owner });
-  };
 
-  const categorize = (stmt) => {
-    if (isRenderNode(cx, stmt)) {
-      if (model.renderNode !== null) {
-        throw positionedError(cx, stmt,
-          'emitter: duplicate render block — a component takes exactly one', node);
-      }
-      model.renderNode = stmt;
-      return;
-    }
-    if (isAcceptNode(cx, stmt)) {
-      cx.face.tsNoteHeadKeyword(cx, 'context-channel', 'accept', stmt);
-      const name = wordOf(stmt[2]);
-      if (isNone(stmt[3])) {
-        throw positionedError(cx, stmt,
-          `emitter: accept names its provider — \`accept ${name} from <Component>\` reads the nearest ` +
-          'ancestor instance of that component', node);
-      }
-      const provider = wordOf(stmt[3]) ?? memberPathText(stmt[3]);
-      const root = boundComponentRoot(cx, provider);
-      if (root === null) {
-        throw positionedError(cx, stmt,
-          `emitter: accept reads from a component bound in this module — '${provider ?? '…'}' is not one`, node);
-      }
-      // As a host's: the declaration file spells the member through the path.
-      if (root !== provider && importSpecOf(cx, root) === null) {
-        throw positionedError(cx, stmt,
-          `emitter: accept reads from '${provider}', which roots at '${root}', a binding of this module — a provider ` +
-          'named through a path must root at an import (`import * as Ns …`), since a declaration file spells the ' +
-          'member through it', node);
-      }
-      declare(name, 'accept', stmt, true);
-      model.acceptedVars.push(name);
-      model.acceptProviders.set(name, stmt[3]);
-      return;
-    }
-    if (isGateDecl(cx, stmt)) {
-      const target = memberTarget(stmt[2]);
-      if (target === null) {
-        gateError(stmt, 'target', stmt[2],
-          "emitter: a render gate ('<~') target must be one private component name — patterns and member chains cannot name a gate");
-      }
-      if (target.isPublic) {
-        gateError(stmt, 'target', stmt[2],
-          `emitter: render gate '${target.name}' must be private — '@${target.name} <~ …' would expose route-prefetched state as a caller prop; remove '@' and pass an explicit prop where public input is intended`);
-      }
-      const source = gateSource(stmt);
-      if (source.error === 'arity') {
-        gateError(stmt, 'key', source.node,
-          "emitter: a keyed render gate takes exactly one key argument — use @stash.name(params.id)");
-      }
-      if (source.error === 'path') {
-        gateError(stmt, 'rhs', source.node,
-          "emitter: '<~' requires a literal @stash.<path> on the right-hand side, optionally called with one key");
-      }
-      if (source.error === 'key') {
-        gateError(stmt, 'key', source.node,
-          "emitter: a keyed render gate key may only be a literal, params, query, or a path into one (for example params.id or @query.tab)");
-      }
-      declare(target.name, 'gate', stmt, true);
-      model.gateVars.push({ name: target.name, ...source, node: stmt });
-      return;
-    }
-    if (isReactiveDecl(cx, stmt)) {
-      const t = memberTarget(stmt[2]);
-      if (t === null) {
-        throw positionedError(cx, stmt,
-          `emitter: a component ${stmt[0] === 'state' ? 'state' : 'computed'} member takes a plain name or '@name' — ` +
-          'patterns and member chains have no member reading', node);
-      }
-      if (stmt[0] === 'state') {
-        rejectInitAwait(stmt, stmt[3], 'state');
-        declare(t.name, 'state', stmt, true);
-        model.stateVars.push({ name: t.name, value: stmt[3], isPublic: t.isPublic, required: false, node: stmt });
-      } else {
-        if (containsAwait(cx, stmt[3])) {
-          throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)", node);
+  for (const m of entries) {
+    const { kind, name, line: stmt } = m;
+    switch (kind) {
+      case 'render':
+        if (model.renderNode !== null) {
+          throw positionedError(cx, stmt,
+            'emitter: duplicate render block — a component takes exactly one', node);
         }
-        if (containsYield(cx, stmt[3])) {
+        model.renderNode = stmt;
+        break;
+      case 'offer':
+        throw positionedError(cx, stmt,
+          'emitter: offer takes a state declaration — `offer theme := v` — so every offered value is a ' +
+          'container an accept reads and writes', node);
+      case 'accept': {
+        cx.face.tsNoteHeadKeyword(cx, 'context-channel', 'accept', stmt);
+        if (isNone(stmt[3])) {
+          throw positionedError(cx, stmt,
+            `emitter: accept names its provider — \`accept ${name} from <Component>\` reads the nearest ` +
+            'ancestor instance of that component', node);
+        }
+        const provider = wordOf(stmt[3]) ?? memberPathText(stmt[3]);
+        const root = boundComponentRoot(cx, provider);
+        if (root === null) {
+          throw positionedError(cx, stmt,
+            `emitter: accept reads from a component bound in this module — '${provider ?? '…'}' is not one`, node);
+        }
+        // As a host's: the declaration file spells the member through the path.
+        if (root !== provider && importSpecOf(cx, root) === null) {
+          throw positionedError(cx, stmt,
+            `emitter: accept reads from '${provider}', which roots at '${root}', a binding of this module — a provider ` +
+            'named through a path must root at an import (`import * as Ns …`), since a declaration file spells the ' +
+            'member through it', node);
+        }
+        declare(name, 'accept', stmt, true);
+        break;
+      }
+      case 'gate': {
+        if (name === undefined) {
+          gateError(stmt, 'target', stmt[2],
+            "emitter: a render gate ('<~') target must be one private component name — patterns and member chains cannot name a gate");
+        }
+        if (m.isPublic) {
+          gateError(stmt, 'target', stmt[2],
+            `emitter: render gate '${name}' must be private — '@${name} <~ …' would expose route-prefetched state as a caller prop; remove '@' and pass an explicit prop where public input is intended`);
+        }
+        const source = gateSource(stmt);
+        if (source.error === 'arity') {
+          gateError(stmt, 'key', source.node,
+            "emitter: a keyed render gate takes exactly one key argument — use @stash.name(params.id)");
+        }
+        if (source.error === 'path') {
+          gateError(stmt, 'rhs', source.node,
+            "emitter: '<~' requires a literal @stash.<path> on the right-hand side, optionally called with one key");
+        }
+        if (source.error === 'key') {
+          gateError(stmt, 'key', source.node,
+            "emitter: a keyed render gate key may only be a literal, params, query, or a path into one (for example params.id or @query.tab)");
+        }
+        declare(name, 'gate', stmt, true);
+        model.gateVars.push({ name, ...source, node: stmt });
+        break;
+      }
+      case 'state':
+      case 'computed':
+        if (name === undefined) {
+          throw positionedError(cx, stmt,
+            `emitter: a component ${kind} member takes a plain name or '@name' — ` +
+            'patterns and member chains have no member reading', node);
+        }
+        if (kind === 'state') rejectInitAwait(stmt, m.value, 'state');
+        else if (containsAwait(cx, m.value)) {
+          throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)", node);
+        } else if (containsYield(cx, m.value)) {
           throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot yield — computeds evaluate synchronously", node);
         }
-        declare(t.name, 'computed', stmt, true);
-        model.derivedVars.push({ name: t.name, value: stmt[3], node: stmt });
-      }
-      return;
-    }
-    if (isReadonlyDecl(cx, stmt)) {
-      const t = memberTarget(stmt[2]);
-      if (t === null) {
-        throw positionedError(cx, stmt,
-          "emitter: a component readonly member takes a plain name or '@name' — patterns and member chains have no member reading", node);
-      }
-      rejectInitAwait(stmt, stmt[3], 'readonly');
-      declare(t.name, 'readonly', stmt, false);
-      model.readonlyVars.push({ name: t.name, value: stmt[3], isPublic: t.isPublic, node: stmt });
-      return;
-    }
-    if (isEffectDecl(cx, stmt)) {
-      if (!isNone(stmt[2])) {
-        throw positionedError(cx, stmt,
-          `emitter: a bound effect ('${wordOf(stmt[2]) ?? '…'} ~> …') has no component-body reading — ` +
-          'the handle would bind nothing; use a bare `~> …` effect, or bind the handle inside a method', node);
-      }
-      // The runtime calls the effect function, so a generator body
-      // would never run. Component effects emit outside effectValue,
-      // which makes the same check for every other effect position.
-      if (effectBodyYields(cx, stmt[3])) {
-        throw positionedError(cx, stmt, "emitter: an effect ('~>') body cannot yield — the runtime calls the effect function (make the generator a named function the effect calls)", stmt);
-      }
-      model.effects.push(stmt);
-      return;
-    }
-    const optional = isNode(stmt) && stmt[0] === '?' && stmt.length === 3;
-    if (optional || isTypedWrapper(stmt)) {
-      const t = memberTarget(stmt[2]);
-      if (t === null || !t.isPublic) rejectBody(stmt);
-      declareProp(stmt, t.name, !optional);
-      return;
-    }
-    const field = thisField(stmt);
-    if (field !== null) {
-      declareProp(stmt, field, true);
-      return;
-    }
-    // Plain assigns: fields, methods, lifecycle hooks.
-    if (isNode(stmt) && stmt[0] === '=' && stmt.length === 4) {
-      const t = memberTarget(stmt[2]);
-      if (t === null) rejectBody(stmt);
-      const isVoid = stmt[1].void === true;
-      if (COMPONENT_HOOKS.has(t.name)) {
-        if (!isFunc(stmt[3])) {
+        declare(name, kind, stmt, true);
+        if (m.offer !== null) cx.face.tsNoteHeadKeyword(cx, 'context-channel', 'offer', m.offer);
+        break;
+      case 'readonly':
+        if (name === undefined) {
           throw positionedError(cx, stmt,
-            `emitter: the lifecycle hook '${t.name}' takes a function value — \`${t.name} = -> …\``, node);
+            "emitter: a component readonly member takes a plain name or '@name' — patterns and member chains have no member reading", node);
         }
-      }
-      if (isFunc(stmt[3])) {
-        declareCallable(t.name, stmt[3], isVoid, stmt, stmt);
-        return;
-      }
-      if (isVoid) {
-        throw positionedError(cx, stmt, "emitter: the void marker (a trailing '!' on the defined name) requires a function value — `save! = ->`", node);
-      }
-      rejectInitAwait(stmt, stmt[3], 'member');
-      declare(t.name, 'plain', stmt, false);
-      model.plainVars.push({ name: t.name, value: stmt[3], isPublic: t.isPublic, node: stmt });
-      return;
+        rejectInitAwait(stmt, m.value, 'readonly');
+        declare(name, 'readonly', stmt, false);
+        break;
+      case 'effect':
+        if (!isNone(stmt[2])) {
+          throw positionedError(cx, stmt,
+            `emitter: a bound effect ('${wordOf(stmt[2]) ?? '…'} ~> …') has no component-body reading — ` +
+            'the handle would bind nothing; use a bare `~> …` effect, or bind the handle inside a method', node);
+        }
+        // The runtime calls the effect function, so a generator body
+        // would never run. Component effects emit outside effectValue,
+        // which makes the same check for every other effect position.
+        if (effectBodyYields(cx, stmt[3])) {
+          throw positionedError(cx, stmt, "emitter: an effect ('~>') body cannot yield — the runtime calls the effect function (make the generator a named function the effect calls)", stmt);
+        }
+        break;
+      case 'prop':
+        if (name === undefined || !m.isPublic) rejectBody(stmt);
+        declare(name, 'prop', stmt, true);
+        break;
+      case 'method':
+      case 'hook':
+        if (m.func === null) {
+          if (m.node !== stmt) rejectBody(stmt);
+          throw positionedError(cx, stmt,
+            `emitter: the lifecycle hook '${name}' takes a function value — \`${name} = -> …\``, node);
+        }
+        declare(name, kind, stmt, false);
+        break;
+      case 'plain':
+        if (m.isVoid) {
+          throw positionedError(cx, stmt, "emitter: the void marker (a trailing '!' on the defined name) requires a function value — `save! = ->`", node);
+        }
+        rejectInitAwait(stmt, m.value, 'member');
+        declare(name, 'plain', stmt, false);
+        break;
+      default:
+        rejectBody(stmt);
     }
-    // Colon-method groups (`save: (e) -> …` lines wrap into one
-    // implicit object statement).
-    if (isObjectShape(stmt)) {
-      for (let i = 2; i < stmt.length; i++) {
-        const pair = stmt[i];
-        const name = wordOf(pair[2]);
-        if (pair[0] !== ':' || pair[1].shorthand === true || name === undefined || !isFunc(pair[3])) rejectBody(stmt);
-        declareCallable(name, pair[3], pair[1].void === true, stmt, pair);
-      }
-      return;
-    }
-    rejectBody(stmt);
-  };
-
-  for (const stmt of stmts) {
-    if (isOfferNode(cx, stmt)) {
-      const payload = stmt[2];
-      if (!(isReactiveDecl(cx, payload) && payload[0] === 'state')) rejectOffer(stmt);
-      cx.face.tsNoteHeadKeyword(cx, 'context-channel', 'offer', stmt);
-      categorize(payload);
-      model.offeredVars.push(memberTarget(payload[2]).name);
-      continue;
-    }
-    categorize(stmt);
   }
   // Declared props — the names a parent may pass; the runtime's
   // constructor validates incoming keys against this set (the
   // compile half of that validation).
-  for (const { name, isPublic } of [...model.stateVars, ...model.readonlyVars, ...model.plainVars]) {
-    if (isPublic) model.declaredProps.push(name);
-  }
+  const publicNames = (...kinds) => entries.filter((m) => m.isPublic && kinds.includes(m.kind)).map((m) => m.name);
+  model.declaredProps = [...publicNames('state', 'prop'), ...publicNames('readonly'), ...publicNames('plain')];
 
   // Under `extends`, `rest` is the runtime-owned reactive view of
   // the undeclared caller props — a user member of that name would
@@ -535,6 +470,9 @@ function categorizeComponent(cx, node, body, stmts, extendsHost) {
   return model;
 }
 
+// The model's members of the given kinds, in source order.
+const membersOf = (model, ...kinds) => model.entries.filter((m) => kinds.includes(m.kind));
+
 // ["component", {}, parent|none, ["block", {}, …]] — the declaration.
 // Expression position (the value of `Card = component …`); statement
 // position groups like a class expression.
@@ -544,8 +482,10 @@ export function componentExpr(cx, node) {
   const extendsHost = extendsTag ?? extendsComponent;
   const host = cx.face.tsComponentHeadSpans(cx, node, extendsTag, extendsComponent);
   const stmts = isBlock(body) ? body.slice(2) : [];
-  const model = categorizeComponent(cx, node, body, stmts, extendsHost);
-  const { members, memberReactive, renderNode } = model;
+  const model = checkComponent(cx, node, body, stmts, extendsHost);
+  const { members, memberReactive, renderNode, initValues } = model;
+  const effects = membersOf(model, 'effect');
+  const computeds = membersOf(model, 'computed');
 
   // A MODULE-SCOPE component binding claims its name once: rebinding
   // would compile silently (the second class wins; instances of the
@@ -582,17 +522,12 @@ export function componentExpr(cx, node) {
   cx.methodName = null;
 
   // _init hoists inner assignment targets of member initializers at
-  // its own top (each is a real function scope). Multi-statement
-  // computed (`~=`) bodies are excluded — they open their own
-  // funcBlock hoist via computedBody; parenthetical blocks on
-  // readonly/plain/state still emit inline here and must keep
-  // collecting (otherwise `this.x = (a = 1, a)` throws undeclared).
-  const initValues = [
-    ...[...model.readonlyVars, ...model.plainVars, ...model.stateVars].map((m) => m.value),
-    ...model.derivedVars
-      .map((m) => m.value)
-      .filter((v) => !(isBlock(v) && v.length > 3)),
-  ].filter((v) => v !== undefined);
+  // its own top (each is a real function scope); analysis lists them
+  // (`initValues`). Multi-statement computed (`~=`) bodies are excluded
+  // — they open their own funcBlock hoist via computedBody;
+  // parenthetical blocks on readonly/plain/state still emit inline here
+  // and must keep collecting (otherwise `this.x = (a = 1, a)` throws
+  // undeclared).
   const initFacts = hoistOf(cx, initValues);
   const { entries: initHoist, names: initNames } = scopedHoist(cx, initValues, [], initFacts);
 
@@ -629,25 +564,25 @@ export function componentExpr(cx, node) {
     const hmrMeta = cx.options.hmr && cx.options.modulePath && moduleNamed;
     if (hmrMeta) emitComponentHmrMeta(cx, pad, model, extendsHost, initNames);
     cx.face.tsComponentCtor(cx, tsInfo, pad);
-    emitComponentInit(cx, model, stmts, ind, tsInfo, { names: initNames, entries: initHoist });
+    emitComponentInit(cx, model, effects, ind, tsInfo, { names: initNames, entries: initHoist });
 
     // Under hmr, effects live in `_hmrBindEffects` so `_hmrRerender`
     // can recreate them after disposing the owner frame without
     // re-running `_init` (which would duplicate state containers).
-    if (cx.options.hmr && model.effects.length > 0) {
+    if (cx.options.hmr && effects.length > 0) {
       cx.b.emit(`${pad}_hmrBindEffects() {\n`);
-      inInitScope(cx, initNames, () => emitComponentEffects(cx, model.effects, ipad, ind));
+      inInitScope(cx, initNames, () => emitComponentEffects(cx, effects, ipad, ind));
       cx.b.emit(`${pad}}\n`);
     }
 
-    if (hmrMeta) emitComponentHmrInit(cx, pad, model.stateVars, initNames, initFacts);
+    if (hmrMeta) emitComponentHmrInit(cx, pad, membersOf(model, 'state'), initNames, initFacts);
 
     // Refresh computed bodies on patch without re-running `_init`
     // (which would mint duplicate state containers).
-    if (cx.options.hmr && model.derivedVars.length > 0) {
+    if (cx.options.hmr && computeds.length > 0) {
       cx.b.emit(`${pad}_hmrRefreshComputeds() {\n`);
       inInitScope(cx, initNames, () => {
-        for (const m of model.derivedVars) {
+        for (const m of computeds) {
           // Kill the prior computed before replacing it — frame
           // dispose owns effects, not computed containers, so a bare
           // reassignment would leave the old body subscribed to state.
@@ -664,8 +599,7 @@ export function componentExpr(cx, node) {
 
     // Methods, then lifecycle hooks.
     const paramTypes = cx.face.tsCallableParamTypes(cx, renderNode, members);
-    for (const m of model.methods) emitComponentCallable(cx, m, paramTypes, pad, ind);
-    for (const h of model.hooks) emitComponentCallable(cx, h, paramTypes, pad, ind);
+    for (const m of [...membersOf(model, 'method'), ...membersOf(model, 'hook')]) emitComponentCallable(cx, m, paramTypes, pad, ind);
 
     if (renderNode !== null) renderBody(cx, renderNode, ind, frame);
     // Rest props forward onto the FIRST class-scope element whose
@@ -773,7 +707,7 @@ function emitComponentGates(cx, gateVars, tsInfo, pad) {
 // logs in the written order); offers then register, and effects
 // start last: an effect is a reaction, not a value — it must not fire
 // against a half-built instance.
-function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
+function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
   const pad = '  '.repeat(ind + 1);
   const ipad = pad + '  ';
   // `_init` overrides the base's public member, so it carries no
@@ -815,8 +749,7 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
       });
       cx.face.tsCaptureBehavior(cx, tsInfo, m, 'plain');
     };
-    const emitAccept = (name) => {
-      const stmt = model.seen.get(name);
+    const emitAccept = ({ name, node: stmt }) => {
       initLine(stmt, () => {
         emitMemberName(cx, stmt, name, 'name');
         // The provider is a real reference, marked on the bytes the author
@@ -824,7 +757,7 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
         // and colors as the component it names.
         cx.b.emit(` = ${runtimeName(cx, 'getContext')}(`);
         mark(cx, stmt, 'provider', () => {
-          const provider = model.acceptProviders.get(name);
+          const provider = stmt[3];
           const word = wordOf(provider);
           if (word !== undefined) cx.face.tsNoteNameSpan(cx, word);
           else expr(cx, provider);
@@ -836,7 +769,7 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
       initLine(m.node, () => {
         emitMemberName(cx, m.node, m.name, m.value === undefined ? 'property' : 'target');
         cx.b.emit(` = ${runtimeName(cx, '__state')}(`);
-        if (m.isPublic && (m.required || m.value === undefined)) {
+        if (m.kind === 'prop') {
           cx.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name}`);
           // A REQUIRED prop's props type is an intersection with a
           // two-arm union (`{name: …} | {__bind_name__: …}`), so one
@@ -845,7 +778,7 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
           // other's key. The TS-only assertion states it; the
           // optional spellings carry `| undefined` honestly and get
           // none.
-          if (m.required) cx.face.tsNonNull(cx);
+          if (m.node[0] !== '?') cx.face.tsNonNull(cx);
         } else {
           if (m.isPublic) cx.b.emit(`${given}.__bind_${m.name}__ ?? ${given}.${m.name} ?? `);
           emitMemberValue(cx, m.node, m.value);
@@ -881,32 +814,20 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
         cx.b.emit(')');
       });
     };
-    const orderAt = new Map();
-    stmts.forEach((s, i) => {
-      orderAt.set(s, i);
-      // An offered declaration's member node is the offer's PAYLOAD —
-      // it takes the offer statement's own position.
-      if (isOfferNode(cx, s)) orderAt.set(s[2], i);
-    });
-    const valueMembers = [
-      ...model.readonlyVars.map((m) => ({ at: orderAt.get(m.node) ?? 0, run: () => emitPlainish(m, true) })),
-      ...model.plainVars.map((m) => ({ at: orderAt.get(m.node) ?? 0, run: () => emitPlainish(m, false) })),
-      ...model.acceptedVars.map((name) => ({ at: orderAt.get(model.seen.get(name)) ?? 0, run: () => emitAccept(name) })),
-      ...model.stateVars.map((m) => ({ at: orderAt.get(m.node) ?? 0, run: () => emitState(m) })),
-      ...model.derivedVars.map((m) => ({ at: orderAt.get(m.node) ?? 0, run: () => emitComputed(m) })),
-    ].sort((a, b) => a.at - b.at);
+    const emitters = { readonly: (m) => emitPlainish(m, true), plain: (m) => emitPlainish(m, false), accept: emitAccept, state: emitState, prop: emitState, computed: emitComputed };
     // Gates are route-prefetched prerequisites: every gate binds
     // first, in its own source order, before any ordinary member
     // initializer can consume the loaded values.
     for (const [index, gate] of model.gateVars.entries()) emitGate(gate, index);
-    for (const vm of valueMembers) vm.run();
-    for (const name of model.offeredVars) {
-      initLine(model.seen.get(name), () => cx.b.emit(`${runtimeName(cx, 'setContext')}('${name}', this.${name})`));
+    // Value members, then offers, in the model's source order.
+    for (const m of model.entries) emitters[m.kind]?.(m);
+    for (const m of model.entries) {
+      if (m.offer !== null) initLine(m.node, () => cx.b.emit(`${runtimeName(cx, 'setContext')}('${m.name}', this.${m.name})`));
     }
-    if (cx.options.hmr && model.effects.length > 0) {
+    if (cx.options.hmr && effects.length > 0) {
       cx.b.emit(`${ipad}this._hmrBindEffects();\n`);
     } else {
-      emitComponentEffects(cx, model.effects, ipad, ind);
+      emitComponentEffects(cx, effects, ipad, ind);
     }
   });
   cx.b.emit(`${pad}}\n`);
@@ -918,7 +839,7 @@ function emitComponentInit(cx, model, stmts, ind, tsInfo, init) {
 // as every effect does; a single-statement block reads as its
 // statement.
 function emitComponentEffects(cx, effects, bodyPad, ind) {
-  for (const eff of effects) {
+  for (const { node: eff } of effects) {
     const bodyNode = eff[3];
     // An arrow-valued body is the effect function itself, as at
     // module level.
