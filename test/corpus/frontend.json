@@ -5735,6 +5735,84 @@
   "tolerant": "1y4s71fjyyg67",
   "complete": "6j7t1thlgyju"
  },
+ "row classes.rip › fail a class called without new rejects": {
+  "tokens": "cc1cocu4cqhy",
+  "tree": "8qghom3pdsci",
+  "tolerant": "1b6o26xg9o2th",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a class value called in a function rejects": {
+  "tokens": "1ujh23rgoyo5",
+  "tree": "2bv206s6780sa",
+  "tolerant": "2jr61g64zeref",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a class called in its own method rejects": {
+  "tokens": "1ucy6yxdsm4ek",
+  "tree": "11e56kzffjtwe",
+  "tolerant": "1zbxpp6fyaj1t",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail an awaited class call rejects": {
+  "tokens": "1uzg98pjtwmw8",
+  "tree": "30shfj1its8w1",
+  "tolerant": "1avgmc98ha64e",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail an optional class call rejects": {
+  "tokens": "1u3gd00oc1lsw",
+  "tree": "220o65cblfhhy",
+  "tolerant": "3oq9w8stxrxqo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › test a reassigned class is called": {
+  "tokens": "142l9t4674jdi",
+  "tree": "10066v1rjp1vu",
+  "tolerant": "22f1og2uwj4d3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › test an updated class binding is no class": {
+  "tokens": "2ny3o5eekqcay",
+  "tree": "285hjtbviv98e",
+  "tolerant": "iz6wyx36iuk1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › test a class value reassigned to a function is called": {
+  "tokens": "bau4loygdo3k",
+  "tree": "2njj9rctmbkca",
+  "tolerant": "1w0suhkwysuv",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › test a parameter shadowing a class is called": {
+  "tokens": "1y4sxmtutjn1y",
+  "tree": "22af1bhqi92ye",
+  "tolerant": "18yydwysgbjzq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › test a comprehension variable shadowing a class is called": {
+  "tokens": "pvp8zbgtx7zd",
+  "tree": "1nfveb8pxltck",
+  "tolerant": "2mhl20mhkffts",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › test a factory named like a class is called": {
+  "tokens": "2so4q0spys2gf",
+  "tree": "u0jgij10tcdf",
+  "tolerant": "12rof35e44so8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › test a class's statics and Function methods are calls": {
+  "tokens": "19lyxidonjo1v",
+  "tree": "1790o3khb0ggm",
+  "tolerant": "334issc65iaqa",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › code an imported class call compiles unchanged": {
+  "tokens": "2uzams85fca1z",
+  "tree": "a06ls2c8p84z",
+  "tolerant": "2bwfzioa42kkh",
+  "complete": "6j7t1thlgyju"
+ },
  "row classes.rip › fail class with member-access name does not parse": {
   "tokens": "2r6g0a8tcc5r7",
   "tree": "1uon9gw9nukju",
@@ -7551,6 +7629,72 @@
   "tokens": "2fu5yreppek08",
   "tree": "3d2dzcbppenca",
   "tolerant": "2k0wvuogxstu2",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a handler function names the construction spelling": {
+  "tokens": "1zo79z6y7vf6h",
+  "tree": "21pcwo8app0wt",
+  "tolerant": "1ogfvw1textrw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component word as a handler names a constructing function": {
+  "tokens": "2yl3c34p1pgdt",
+  "tree": "1ablj6t56bdq4",
+  "tolerant": "51qyrjwg9075",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component call as a handler names a constructing function": {
+  "tokens": "1ps0ef2hrgv4o",
+  "tree": "14yszezhs4ewd",
+  "tolerant": "1txc4bv0ona0a",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component word as a child component handler names a constructing function": {
+  "tokens": "2doxzfj77dtkm",
+  "tree": "ch550igvapvi",
+  "tolerant": "3uzne9cnkfaie",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a method names the construction spelling": {
+  "tokens": "226s42z6uaevr",
+  "tree": "1te0qktz4ufma",
+  "tolerant": "3nnqsw3hlmodd",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in a computed names the construction spelling": {
+  "tokens": "berf4gnhv729",
+  "tree": "309ndyybt2azk",
+  "tolerant": "28tzrcvhykuki",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in an effect names the construction spelling": {
+  "tokens": "3dveemhuurl3k",
+  "tree": "3ckc4y39yyml",
+  "tolerant": "128oo3x6mhudk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called in module code names the construction spelling": {
+  "tokens": "297t04bo8edrr",
+  "tree": "1f3ahbhw8ylw7",
+  "tolerant": "3e8ac5a4kw9ry",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component member called through this names the construction spelling": {
+  "tokens": "abz544sln48j",
+  "tree": "171kx5hk0shxu",
+  "tolerant": "e7m0y738zs0l",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component member called by name names the construction spelling": {
+  "tokens": "16gakez7hr526",
+  "tree": "2f0tt7sdqasgu",
+  "tolerant": "3vbahikd59wdu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a call through this of a non-member, a shadowing parameter and constructing handlers compile": {
+  "tokens": "37jlkoox7fz9x",
+  "tree": "2m1mzn08n0mg1",
+  "tolerant": "2xkec7h6e8xh0",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {

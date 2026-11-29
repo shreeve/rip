@@ -47,7 +47,7 @@ export function pushReactiveFrame(cx, stmts, bound, owner = null) {
     handles: f.handles,
     bound: new Set([...bound, ...f.own.keys()]),
     classes: f.classes,
-    components: f.components,
+    ctors: f.ctors,
     importSpecs: f.importSpecs,
     exportedConst: f.exportedConst,
   });
@@ -135,7 +135,7 @@ export function bindsName(cx, name) {
   return binderOf(cx, name) !== null;
 }
 
-// The innermost frame whose `own` set (`classes`, `components`,
+// The innermost frame whose `own` table (`classes`, `ctors`,
 // `loopVars`, `importSpecs`) holds `name`, or null when another binding of the
 // spelling answers first: an inner binding that re-uses the spelling
 // is not the outer class, loop variable or import. The frame's own set
@@ -215,11 +215,13 @@ function memberKindOf(cx, name) {
 // The kind of `this.<name>` against the INNERMOST component — a
 // `this.`/`@` spelling never shadows (the receiver is explicit).
 export function thisMemberKindOf(cx, name) {
+  return thisComponentFrame(cx)?.members.get(name) ?? null;
+}
+
+// The frame of the component `this` names here, or null.
+export function thisComponentFrame(cx) {
   if (thisRebound(cx)) return null;
-  for (let i = cx.rframes.length - 1; i >= 0; i--) {
-    const f = cx.rframes[i];
-    if (f.members !== undefined) return f.members.has(name) ? f.members.get(name) : null;
-  }
+  for (let i = cx.rframes.length - 1; i >= 0; i--) if (cx.rframes[i].members !== undefined) return cx.rframes[i];
   return null;
 }
 
