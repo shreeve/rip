@@ -5331,6 +5331,14 @@
   "js": "29o25jzhecik7",
   "ts": "29o25jzhecik7"
  },
+ "row components.rip › fail a render local named like a tag takes no hyphenated class": {
+  "js": "18ei8jpdd52ao",
+  "ts": "18ei8jpdd52ao"
+ },
+ "row components.rip › fail a loop variable named like a tag takes no hyphenated class": {
+  "js": "3z701f06y74q",
+  "ts": "3z701f06y74q"
+ },
  "row components.rip › code an unbound tag-named chain is the tag": {
   "js": "1ev8x6fcev8hy",
   "ts": "llbpzeshl58z"

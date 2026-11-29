@@ -7997,6 +7997,18 @@
   "tolerant": "2veioqe2xtbve",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a render local named like a tag takes no hyphenated class": {
+  "tokens": "2d9cpq7zpnbwk",
+  "tree": "2d4ar6ff0z4yn",
+  "tolerant": "3dvpwzxdfnee0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a loop variable named like a tag takes no hyphenated class": {
+  "tokens": "13omqwg5edpwl",
+  "tree": "3oqt5xy3yik5k",
+  "tolerant": "275u7iuqz7rqk",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code an unbound tag-named chain is the tag": {
   "tokens": "3iaxv6cjio3sp",
   "tree": "2foyop254y78o",

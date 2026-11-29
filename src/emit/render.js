@@ -692,10 +692,21 @@ function renderNode(cx, sexpr, probe = false) {
     case 'slot': return probe || renderSlot(cx, sexpr, r.args);
     case 'component': return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case 'element':
-      // A render local, loop variable, member or binding shadows the
-      // tag reading (`code "hi"` after `code = fn` is a call, and
-      // `summary.total` after `summary := {…}` reads the member).
-      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null) break;
+      // A render local or loop variable shadows the tag reading (`code "hi"`
+      // after `code = fn` is a call); a member or module binding rooting a
+      // chain rejects as ambiguous (rejectBoundTagRoot). A hyphenated class
+      // the scanner joined names no property of the shadowing value.
+      const shadow = r.shadow === null ? null : renderVarKind(cx, r.shadow);
+      if (shadow !== null) {
+        const glued = r.classes?.find((c) => !isIdentifierName(c));
+        if (glued) {
+          const span = cx.stores.selfSpan(cx.stores.idOf(isCall(sexpr) ? sexpr[2] : sexpr));
+          const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split('-').join(' - ')}`);
+          const what = shadow === 'local' ? 'render local' : 'loop variable';
+          throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
+        }
+        break;
+      }
       if (r.rooted) rejectBoundTagRoot(cx, sexpr, r.tag);
       return probe || renderElement(cx, sexpr, r);
   }

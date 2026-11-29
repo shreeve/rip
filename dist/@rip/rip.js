@@ -5508,25 +5508,6 @@ function rewriteRender(tokens, mintId, fail) {
         continue;
       }
     }
-    if (t.kind === "IDENTIFIER" && next?.kind === "-" && !next.spaced && !inCode()) {
-      const parts = [t.value];
-      let j = i + 1;
-      let end = t.end;
-      while (j + 1 < tokens.length && tokens[j].kind === "-" && !tokens[j].spaced && (tokens[j + 1].kind === "IDENTIFIER" || tokens[j + 1].kind === "PROPERTY") && !tokens[j + 1].spaced) {
-        parts.push(tokens[j + 1].value);
-        end = tokens[j + 1].end;
-        const wasProperty = tokens[j + 1].kind === "PROPERTY";
-        j += 2;
-        if (wasProperty)
-          break;
-      }
-      if (parts.length > 1 && tokens[j - 1].kind === "PROPERTY") {
-        const joined = parts.join("-");
-        emit({ ...t, kind: "STRING", value: `"${joined}"`, end });
-        i = j - 1;
-        continue;
-      }
-    }
     if (t.kind === "." && textLine !== null && (out[out.length - 1]?.kind === "INDENT" || out[out.length - 1]?.kind === "TERMINATOR")) {
       fail("the `= expr` text form takes ONE expression — an indented continuation under the `=` line has no " + "render reading (inside render a leading `.` starts a NEW element, so the continuation cannot be a method " + "chain; put the whole expression on the `=` line, or bind it in a method)", t.start);
     }
@@ -5595,7 +5576,7 @@ function rewriteRender(tokens, mintId, fail) {
       const pt = out[out.length - 1]?.kind;
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === "IDENTIFIER" && LINE_STARTS.has(pt);
-      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t);
+      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t) && !(isHtmlTag(t.value) && moduleBindings.has(t.value));
       const clsxEnd = t.kind === "CALL_END" && isClsxCallEnd();
       let isTemplateElement = false;
       if (clsxEnd || isTagWord && !isAfterControlFlow) {
@@ -19439,8 +19420,17 @@ function renderNode(cx, sexpr, probe = false) {
     case "component":
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case "element":
-      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null)
+      const shadow = r.shadow === null ? null : renderVarKind(cx, r.shadow);
+      if (shadow !== null) {
+        const glued = r.classes?.find((c) => !isIdentifierName(c));
+        if (glued) {
+          const span = cx.stores.selfSpan(cx.stores.idOf(isCall(sexpr) ? sexpr[2] : sexpr));
+          const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split("-").join(" - ")}`);
+          const what = shadow === "local" ? "render local" : "loop variable";
+          throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
+        }
         break;
+      }
       if (r.rooted)
         rejectBoundTagRoot(cx, sexpr, r.tag);
       return probe || renderElement(cx, sexpr, r);
@@ -19553,6 +19543,7 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 }
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
+  rejectValueDirective(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   const exprMark = (fn) => {
     if (stringify && owner !== null)
@@ -19564,6 +19555,20 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
     return renderLiveText(cx, node, () => exprMark(() => renderExpr(cx, value)), value, stringify);
   }
   return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
+}
+function rejectValueDirective(cx, value, node) {
+  if (!Array.isArray(value))
+    return;
+  const key = value[0] === ":" && value.length === 4 ? wordOf(value[2]) : undefined;
+  if (key === "__transition__") {
+    const span = cx.stores.selfSpan(cx.stores.idOf(value[3]));
+    throw positionedError(cx, value, `emitter: \`~${cx.b.source.slice(span[0], span[1])}\` is a transition, and this line reads a value — write it as \`= …\` for a bitwise not`, node);
+  }
+  if (key !== undefined && bindTarget(key) !== null) {
+    throw positionedError(cx, value, `emitter: the two-way binding of \`${bindTarget(key)}\` has no reading in a value — it goes on an element or a component`, node);
+  }
+  for (const c of value)
+    rejectValueDirective(cx, c, node);
 }
 function isInheritedTarget(cx, tag) {
   const R = cx.rstate;
@@ -21016,7 +21021,7 @@ function renderLoop(cx, node) {
     const used = new Set(loopVarNames(cx));
     used.add(itemVar);
     collectLeafNames(body, used, "every-word");
-    indexVar = ["i", "j", "k", "l", "m", "n"].find((c) => !used.has(c)) ?? `__rip_idx${cx.rstate.sink.loopStack.length}`;
+    indexVar = ["i", "j", "k", "l", "m", "n"].find((c) => !used.has(c)) ?? mintName("__rip_idx", used);
   }
   const anchorVar = newRenderVar(cx, "anchor");
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('for')`));
@@ -33722,7 +33727,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "6e83c64b12e25430";
+var compilerBuild = () => "8d5bc7d0022b5ee6";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

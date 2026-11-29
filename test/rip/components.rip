@@ -2125,6 +2125,22 @@ fail 'a module binding named like a tag in a chain rejects as ambiguous', '''
       i.fa.fa-check
   ''', "'i' names both an element and a binding here"
 
+# A render local or loop variable reads its value, so a hyphenated class
+# glued to it names no property: it rejects rather than subtract.
+fail 'a render local named like a tag takes no hyphenated class', '''
+  A = component
+    render
+      label = "z"
+      label.foo-bar
+  ''', ":4:5: emitter: `label` is a render local here, so `foo-bar` names no property of it — write `= label.foo - bar` for the value, or rename the render local to build the element"
+
+fail 'a loop variable named like a tag takes no hyphenated class', '''
+  A = component
+    render
+      for label in ["z"]
+        label.foo-bar "t"
+  ''', ":4:7: emitter: `label` is a loop variable here, so `foo-bar` names no property of it — write `= label.foo - bar` for the value, or rename the loop variable to build the element"
+
 code 'an unbound tag-named chain is the tag', '''
   A = component
     render
