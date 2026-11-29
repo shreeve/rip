@@ -16639,6 +16639,26 @@
   "js": "27tkblw1so1k8",
   "ts": "1z8ch3l5rcmqy"
  },
+ "row schema.rip › test regex: a class may hold a slash": {
+  "js": "8rzwh41y23ws",
+  "ts": "286tniau7cxm8"
+ },
+ "row schema.rip › test regex: an escaped slash and the flags": {
+  "js": "3acm9a7xssj8r",
+  "ts": "ec8f433kmsvx"
+ },
+ "row schema.rip › test regex: the u and s flags reach the pattern": {
+  "js": "1weasfxurbgb7",
+  "ts": "21dyxmxl4pg3h"
+ },
+ "row schema.rip › code regex: the compiled constraint keeps the lexer's pattern and flags": {
+  "js": "rterzx24op61",
+  "ts": "246000okyr4fv"
+ },
+ "row schema.rip › fail regex: a flag the lexer rejects is rejected": {
+  "js": "36e90ugjl0oqo",
+  "ts": "36e90ugjl0oqo"
+ },
  "row schema.rip › fail regex: old bracket form [/.../] is rejected": {
   "js": "2z9n5ss2813gu",
   "ts": "2z9n5ss2813gu"
