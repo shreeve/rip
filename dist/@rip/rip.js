@@ -22212,7 +22212,7 @@ function protoAugmentation(cx, node) {
   } else if (!cx.scopes[0].has(proto.head)) {
     const params = PROTO_GENERIC_PARAMS[proto.head] ?? "";
     cx.face.tsAugment(cx, node, id, proto, `declare global { interface ${proto.head}${params} { `, ` } }
-`);
+`, true);
   } else {
     throw protoError(`emitter: the annotation on \`${proto.head}::${proto.member}\` cannot augment — ` + `\`${proto.head}\` is a module binding, not a class declaration, so the interface has ` + `nothing to merge with; declare \`class ${proto.head}\`, drop the annotation, or ` + "describe the member in a workspace .d.ts");
   }
@@ -24475,6 +24475,7 @@ class JsFace {
     this.mutables = [];
     this.classDecls = [];
     this.pinSpans = [];
+    this.augments = false;
     this.attrNames = [];
     this.importedRefs = [];
     this.runtimeRefs = [];
@@ -24907,6 +24908,7 @@ function emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, glo
     stashMembers: cx.face.stashMembers,
     stashKeys: cx.face.stashKeys,
     globalDecls,
+    augments: cx.face.augments,
     pinnables,
     pinSpans: cx.face.pinSpans,
     mutables: cx.face.mutables,
@@ -33679,7 +33681,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "c8079c64f156e55b";
+var compilerBuild = () => "017efc9679aef906";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
