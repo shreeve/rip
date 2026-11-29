@@ -9497,6 +9497,24 @@
   "tolerant": "1pq5eilwkomzy",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code a state member spelled like a tag renders its value and keeps the block on the line": {
+  "tokens": "21o0tdlfshizm",
+  "tree": "si41tisdgcx",
+  "tolerant": "rkcdo18diip6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a render local spelled like a tag renders its value and keeps the block on the line": {
+  "tokens": "jjzgtzmyvhfw",
+  "tree": "306lb16rcwf6b",
+  "tolerant": "32fq2mou514ku",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a loop variable spelled like a tag renders its value and keeps the block on the line": {
+  "tokens": "2axi7vsoww4m5",
+  "tree": "2juyok42f7i8t",
+  "tolerant": "9fjylc4n0sxz",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code a word before a children arrow is a text child, never a call of the children": {
   "tokens": "34jij7lfa709u",
   "tree": "14afx7le9tknm",

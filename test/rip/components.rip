@@ -8224,6 +8224,110 @@ code 'a name read in a destructuring default or computed key stays a tag', '''
   };
   '''
 
+code 'a state member spelled like a tag renders its value and keeps the block on the line', '''
+  export A = component
+    menu := 5
+    render
+      p menu
+        b "x"
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+      this.menu = __state(5);
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      this._el1 = document.createElement('b');
+      this._t1 = document.createTextNode("x");
+      this._el1.appendChild(this._t1);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = this.menu.value; });
+    }
+  };
+  '''
+
+code 'a render local spelled like a tag renders its value and keeps the block on the line', '''
+  export A = component
+    render
+      menu = 5
+      p menu
+        b "x"
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      let menu;
+      menu = 5;
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(menu);
+      this._el0.appendChild(this._t0);
+      this._el1 = document.createElement('b');
+      this._t1 = document.createTextNode("x");
+      this._el1.appendChild(this._t1);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a loop variable spelled like a tag renders its value and keeps the block on the line', '''
+  export A = component
+    render
+      for menu in [1]
+        p menu
+          b "x"
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._anchor0 = document.createComment('for');
+      return this._anchor0;
+    }
+    _setup() {
+      {
+        const __s = { blocks: [], keys: [] };
+        __effect(() => {
+          __reconcile(this._anchor0, __s, [1], this, this.create_block_0, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+    }
+    create_block_0(ctx, menu, i) {
+      let _el1, _t0, _el2, _t1;
+      return {
+        _s: true,
+        c() {
+          _el1 = document.createElement('p');
+          _t0 = document.createTextNode(menu);
+          _el1.appendChild(_t0);
+          _el2 = document.createElement('b');
+          _t1 = document.createTextNode("x");
+          _el2.appendChild(_t1);
+          _el1.appendChild(_el2);
+          this._first = _el1;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el1, anchor);
+        },
+        p() {
+        },
+        d(detaching) {
+          if (detaching) __detach(_el1);
+        }
+      };
+    }
+  };
+  '''
+
 code 'a word before a children arrow is a text child, never a call of the children', '''
   export A = component
     hidden := false

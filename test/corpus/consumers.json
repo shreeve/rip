@@ -6331,6 +6331,18 @@
   "js": "efekrl475pwu",
   "ts": "2bqyyntb40g7c"
  },
+ "row components.rip › code a state member spelled like a tag renders its value and keeps the block on the line": {
+  "js": "1owau178ba35a",
+  "ts": "3s25yzatpqbj4"
+ },
+ "row components.rip › code a render local spelled like a tag renders its value and keeps the block on the line": {
+  "js": "3epd59hmgaeg0",
+  "ts": "14zzcmbwowy00"
+ },
+ "row components.rip › code a loop variable spelled like a tag renders its value and keeps the block on the line": {
+  "js": "b2li74407t3f",
+  "ts": "1lk5yp4o32v9m"
+ },
  "row components.rip › code a word before a children arrow is a text child, never a call of the children": {
   "js": "2n7kshcuf08nh",
   "ts": "ujlctw1f1fc9"
