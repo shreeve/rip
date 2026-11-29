@@ -20156,7 +20156,7 @@ function emitTextValue(cx, emitValue, convert) {
     cx.b.emit(")");
 }
 function stringName(cx) {
-  return lexicallyBound(cx, "String") || renderVarKind(cx, "String") !== null ? runtimeName(cx, "__string") : "String";
+  return lexicallyBound(cx, "String") ? runtimeName(cx, "__string") : "String";
 }
 function renderStaticText(cx, node, emitValue, convert = false) {
   const t = newRenderText(cx);
@@ -24155,6 +24155,7 @@ class JsFace {
   tsWordRead(cx, leaf, fn) {
     fn();
   }
+  tsMintHelpers(cx) {}
   tsAttrValue(cx, recv, routeWrap, keySpan, fn) {
     fn();
   }
@@ -25745,6 +25746,7 @@ function emit(parseResult, options) {
       cx.runtimeAliases.set(name, mintName(name, aliasUsed));
     }
   }
+  cx.face.tsMintHelpers(cx, aliasUsed);
   if (runtimeDelivery !== "none") {
     const bound = new Set(facts.bound);
     for (const { name } of ambient)
@@ -34593,7 +34595,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "3b338aa2bc800be9";
+var compilerBuild = () => "0cff560bd5a594df";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
