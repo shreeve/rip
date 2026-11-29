@@ -22099,8 +22099,10 @@ function boundComponentRoot(cx, path) {
   if (path === null)
     return null;
   const root = componentPathRoot(path);
-  return isComponentName(path.slice(path.lastIndexOf(".") + 1)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
+  return isComponentName(leafOf(path)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
 }
+var leafOf = (path) => path.slice(path.lastIndexOf(".") + 1);
+var nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? "")) ? " (needs a lowercase letter)" : "";
 function componentHost(cx, node, parent) {
   if (isNone(parent))
     return { extendsTag: null, extendsComponent: null };
@@ -22109,7 +22111,7 @@ function componentHost(cx, node, parent) {
     return { extendsTag: p, extendsComponent: null };
   const root = boundComponentRoot(cx, p);
   if (root === null) {
-    throw positionedError(cx, node, `emitter: 'component extends' takes an HTML tag or a component bound in this module — rest props forward ` + `onto the first one the render creates; '${p ?? "…"}' is neither`);
+    throw positionedError(cx, node, `emitter: 'component extends' takes an HTML tag or a component bound in this module — rest props forward ` + `onto the first one the render creates; '${p ?? "…"}' is neither${nameSpellingNote(p)}`);
   }
   if (p === cx.componentBinding) {
     throw positionedError(cx, node, `emitter: component '${p}' cannot extend itself — the render would construct it without end`);
@@ -22232,7 +22234,7 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         const provider = wordOf(stmt[3]) ?? memberPathText(stmt[3]);
         const root = boundComponentRoot(cx, provider);
         if (root === null) {
-          throw positionedError(cx, stmt, `emitter: accept reads from a component bound in this module — '${provider ?? "…"}' is not one`, node);
+          throw positionedError(cx, stmt, `emitter: accept reads from a component bound in this module — '${provider ?? "…"}' is not one${nameSpellingNote(provider)}`, node);
         }
         if (root !== provider && importSpecOf(cx, root) === null) {
           throw positionedError(cx, stmt, `emitter: accept reads from '${provider}', which roots at '${root}', a binding of this module — a provider ` + "named through a path must root at an import (`import * as Ns …`), since a declaration file spells the " + "member through it", node);
@@ -34409,7 +34411,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "086f00dca752aa94";
+var compilerBuild = () => "61988a3cf286e087";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

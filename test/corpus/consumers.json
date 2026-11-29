@@ -4847,6 +4847,30 @@
   "js": "womc04v70bua",
   "ts": "3vvllsyivpf5a"
  },
+ "row components.rip › fail accept from a one-letter provider names the spelling rule": {
+  "js": "13bnaxtdimuwn",
+  "ts": "13bnaxtdimuwn"
+ },
+ "row components.rip › fail accept from an ALLCAPS provider names the spelling rule": {
+  "js": "2no6k3dnw054c",
+  "ts": "2no6k3dnw054c"
+ },
+ "row components.rip › fail extends a one-letter host names the spelling rule": {
+  "js": "j7ifsm712ulz",
+  "ts": "j7ifsm712ulz"
+ },
+ "row components.rip › test a two-letter provider is read by accept": {
+  "js": "2jdpe6vgl1m2n",
+  "ts": "1h8z11e2fqrp7"
+ },
+ "row components.rip › test a two-letter component mounts in a render": {
+  "js": "1e0m3pzh5lrcd",
+  "ts": "1y7k4la4bibeq"
+ },
+ "row components.rip › test a two-letter host receives the rest props of an extender": {
+  "js": "c4ru9dta6oci",
+  "ts": "1c2ezdcac7jy0"
+ },
  "row components.rip › test offer and accept share the same signal": {
   "js": "fwdiohzlpk3p",
   "ts": "3o1b4uft7r0lp"
