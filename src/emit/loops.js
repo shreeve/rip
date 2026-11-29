@@ -307,8 +307,8 @@ function markLoopVar(cx, node, v) {
 // emitters — the hasOwn continue (own for-of), the value binding
 // (two-variable for-of, indexed or stepped for-in) — one line each,
 // indentation owned by the caller. `node` supplies role marks: the
-// loop itself, or a comprehension, whose clause carries no roles, so
-// its marks fall back to plain emission.
+// loop itself, or a comprehension, which carries no loop roles, so its
+// marks fall back to plain emission.
 export function clauseHeader(cx, node, clause, pad = null) {
   const { over } = clause[1];
   if (over === 'of') return ofHeader(cx, node, clause, pad);
@@ -403,7 +403,7 @@ function inHeader(cx, node, clause) {
     rangedHeader(cx, node, (v) => markLoopVar(cx, node, v), vars, iter, step);
     return [];
   }
-  if (step !== null || vars.length === 2) return [indexedHeader(cx, node, vars, iter, step)];
+  if (step !== null || vars.length === 2) return [indexedHeader(cx, node, clause, step)];
   return forOfHeader(cx, node, vars[0], iter);
 }
 
@@ -479,7 +479,8 @@ function rangedHeader(cx, node, markVar, vars, iter, step) {
 // it never advances the loop. Every OTHER step expression has runtime
 // sign: it evaluates ONCE into `_step` and the header tests that sign,
 // so both directions terminate and a zero step iterates nothing.
-function indexedHeader(cx, node, vars, iter, step) {
+function indexedHeader(cx, node, clause, step) {
+  const [, , vars, iter] = clause;
   const idx = vars.length === 2 ? wordOf(vars[1]) : liveTemp(cx, '_i');
   // The index name's DECLARING occurrence is a source variable only when the
   // loop spells one; every later `${idx}` in the header is emitter
@@ -493,7 +494,7 @@ function indexedHeader(cx, node, vars, iter, step) {
   // An impure iterable binds ONCE in the init; every later read
   // (bounds, element) uses the binding.
   const it = singleReadIterable(cx, iter) ? null : liveTemp(cx, '_ref');
-  const read = indexedReader(cx, node, vars, iter);
+  const read = indexedReader(cx, node, clause);
   const bind = () => { if (it) { cx.b.emit(`${it} = `); read(); cx.b.emit(', '); } };
   const ref = () => { if (it) cx.b.emit(it); else read(); };
   if (step === null || posLit !== null) {
@@ -555,8 +556,8 @@ function indexedHeader(cx, node, vars, iter, step) {
 
 // The emitter for one read of an indexing header's iterable (`for k,
 // v in xs`, `for x in xs by n`).
-function indexedReader(cx, node, vars, iter) {
-  return cx.face.tsIndexedReader(cx, node, vars, iter) ?? (() => expr(cx, iter));
+function indexedReader(cx, node, clause) {
+  return cx.face.tsIndexedReader(cx, node, clause) ?? (() => expr(cx, clause[3]));
 }
 
 // A loop or a ["comprehension", {}, value, clause] as a value: an IIFE

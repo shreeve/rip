@@ -36,6 +36,8 @@ const ROWS = [
   ['a: number = 1\nexport { a }', 'declare let a: number;\nexport { a };\n'],
   ['a: number = 1\nb = 2\nexport { a, b }', 'declare let a: number;\nexport { a };\n'],
   ['b = 1\nexport { b }', ''],
+  // a name the pass declared survives whatever it spells, `$` included
+  ['total$: number = 1\nexport default total$\nexport { total$ as sum }', 'declare let total$: number;\nexport default total$;\nexport { total$ as sum };\n'],
   ['export default -> 42', ''],
   ['export x: number = 5', 'export declare let x: number;\n'],
   ['flags: {a: number, b?: string} = {a: 1}', 'declare let flags: {a: number, b?: string};\nexport {};\n'],
