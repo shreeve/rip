@@ -124,7 +124,7 @@ describe('scope boundaries', () => {
   });
 
   test('a render children block is inlined, never a scope; a callback is one', () => {
-    const src = 'A = component\n  render\n    code = (f) -> "x"\n    div\n      code -> load!\n      span -> "y"\n';
+    const src = 'A = component\n  render\n    code = (f) -> "x"\n    div\n      = code(-> load!)\n      span -> "y"\n';
     const parsed = parseSource(src);
     const a = analyze(parsed.result, { source: src });
     const scoped = new Set(a.scopes.map((s) => s.ownerId));
@@ -132,7 +132,7 @@ describe('scope boundaries', () => {
       .sort((x, y) => x.sourceStart - y.sourceStart || y.sourceEnd - x.sourceEnd)
       .map((n) => [src.slice(n.sourceStart, n.sourceEnd).trim().split('\n')[0], scoped.has(n.nodeId)]);
     expect(read('func')).toEqual([['(f) -> "x"', true], ['-> load!', true]]);
-    expect(read('children')).toEqual([['code -> load!', false], ['-> "y"', false]]);
+    expect(read('children')).toEqual([['= code(-> load!)', false], ['-> "y"', false]]);
   });
 
   test('a component member effect with one statement has no scope; a module one is checked alone', () => {

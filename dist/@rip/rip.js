@@ -4938,14 +4938,9 @@ var MODIFIERS = new Set(["prevent", "stop", "once", "self", "capture", "passive"
 var MODIFIER_CALLS = { __proto__: null, prevent: "e.preventDefault(); ", stop: "e.stopPropagation(); " };
 var VALUE_CONTINUATIONS = new Set(["ELSE", "CATCH", "FINALLY"]);
 var BLOCK_VALUE_HEADS = new Set(["IF", "UNLESS", "TRY", "SWITCH"]);
-var REACTIVE_DECLS = new Set(["REACTIVE_ASSIGN", "COMPUTED_ASSIGN"]);
-var PLAIN_ASSIGN = new Set(["="]);
-var CONTROL_HEADS = new Set(["IF", "UNLESS", "ELSE", "FOR", "SWITCH", "WHEN"]);
-var FOR_SOURCES = new Set(["FORIN", "FOROF", "FORAS", "FORASAWAIT"]);
 var CONTROL_FLOW_TAILS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "WHEN", "FORIN", "FOROF", "FORAS", "FORASAWAIT", "BY"]);
 var ELEMENT_TAILS = new Set(["PROPERTY", "STRING", "STRING_END", "NUMBER", "BOOL", "CALL_END", ")", "]", "INDEX_END", "}", "MAYBE_DAMMIT"]);
 var isArrow = (t) => t.kind === "->" || t.kind === "=>";
-var isAssignKind = (kind) => kind !== undefined && /ASSIGN$|^=$/.test(kind);
 var isHtmlTag = (name) => {
   const tag = String(name).split("#")[0];
   return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag);
@@ -4987,13 +4982,9 @@ function rewriteRender(tokens, mintId, fail) {
   let currentIndent = 0;
   const pendingCallEnds = [];
   const elementBodyLevels = [];
-  const memberFrames = [];
-  const renderScopes = [];
   const codeLevels = [];
-  let lineHead = null;
   let valueLine = null;
   let textLine = null;
-  let loopVars = null;
   const leaveRender = () => {
     inRender = false;
     inlineRender = false;
@@ -5120,7 +5111,7 @@ function rewriteRender(tokens, mintId, fail) {
   const isHeadCall = (k) => {
     const j = chainStart(k - 1);
     const head = out[j];
-    return head?.kind === "IDENTIFIER" && !head.generated && isTemplateTag(head.value) && !readsAsValue(head.value) && headsTemplateLine(out, j);
+    return head?.kind === "IDENTIFIER" && !head.generated && isTemplateTag(head.value) && headsTemplateLine(out, j);
   };
   const chainStart = (j) => {
     while (j >= 2 && out[j].kind === "PROPERTY" && out[j - 1].kind === ".")
@@ -5136,14 +5127,7 @@ function rewriteRender(tokens, mintId, fail) {
       j += 2;
     return j;
   };
-  const headIsElement = (from, to) => {
-    if (isComponentName(out[to].value))
-      return true;
-    const root = String(out[from].value).split("#")[0];
-    const scope = renderScopes[renderScopes.length - 1];
-    return isHtmlTag(root) && !scope?.names.has(root) && !renderScopes.some((s) => s.loops?.has(root));
-  };
-  const namesElement = (tok) => tok.kind === "IDENTIFIER" && isTemplateTag(tok.value) && !readsAsValue(tok.value);
+  const headIsElement = (from, to) => isComponentName(out[to].value) || isHtmlTag(String(out[from].value).split("#")[0]);
   const argumentStarts = (j) => {
     const p = out[j - 1];
     if (p.kind === ",")
@@ -5164,7 +5148,7 @@ function rewriteRender(tokens, mintId, fail) {
         depth--;
       else if (OPENERS.has(a.kind))
         depth++;
-      else if (depth === 0 && (a.kind === "IDENTIFIER" || a.kind === "PROPERTY") && a.spaced && !namesElement(a) && VALUE_STARTS.has(out[k + 1].kind))
+      else if (depth === 0 && (a.kind === "IDENTIFIER" || a.kind === "PROPERTY") && a.spaced && VALUE_STARTS.has(out[k + 1].kind))
         return true;
     }
     return false;
@@ -5188,7 +5172,7 @@ function rewriteRender(tokens, mintId, fail) {
       return "children";
     if (prev.kind !== "IDENTIFIER" && prev.kind !== "PROPERTY")
       return "function";
-    return namesElement(out[chainStart(k - 1)]) ? "children" : block ? "separated" : "function";
+    return block ? "separated" : "function";
   };
   const inArrowBodyOnLine = () => top.arrow > lastBreak && !out[top.arrow].children;
   const inCode = () => top.code === true || valueLine !== null || codeLevels.length > 0 || textLine !== null || inExplicitGroup() || inArrowBodyOnLine();
@@ -5233,82 +5217,6 @@ function rewriteRender(tokens, mintId, fail) {
   };
   const isClsxCallEnd = () => top.at > 0 && out[top.at - 1].kind === "PROPERTY" && out[top.at - 1].value === "__clsx";
   const startsLine = (j) => j === 0 || LINE_BREAKS.has(tokens[j - 1].kind);
-  const declares = (j, kinds) => {
-    const after = tokens[j + 1]?.kind === "TYPE" ? tokens[j + 2] : tokens[j + 1];
-    return after !== undefined && kinds.has(after.kind);
-  };
-  const memberNames = (from) => {
-    const names = new Set;
-    let j = from + 1;
-    while (j < tokens.length && !LINE_BREAKS.has(tokens[j].kind))
-      j++;
-    if (tokens[j]?.kind !== "INDENT")
-      return names;
-    for (let depth = 0;j < tokens.length; j++) {
-      if (counter.on)
-        counter.n++;
-      const k = tokens[j].kind;
-      if (k === "INDENT")
-        depth++;
-      else if (k === "OUTDENT" && --depth === 0)
-        break;
-      if (depth !== 1 || !LINE_BREAKS.has(k))
-        continue;
-      let h = j + 1;
-      if (tokens[h]?.kind === "OFFER" || tokens[h]?.kind === "ACCEPT")
-        h++;
-      if (tokens[h]?.kind === "@")
-        h++;
-      if (tokens[h]?.kind === "IDENTIFIER" || tokens[h]?.kind === "PROPERTY")
-        names.add(tokens[h].value);
-    }
-    return names;
-  };
-  const readsAsValue = (name) => renderScopes.some((s) => s.names.has(name)) || memberFrames.length > 0 && memberFrames[memberFrames.length - 1].names.has(name) || moduleValues.has(name);
-  const moduleValues = new Set;
-  const moduleBindings = new Set;
-  for (let j = 0, depth = 0, importLine = false;j < tokens.length; j++) {
-    if (counter.on)
-      counter.n++;
-    const k = tokens[j].kind;
-    if (k === "INDENT")
-      depth++;
-    else if (k === "OUTDENT")
-      depth--;
-    if (LINE_BREAKS.has(k)) {
-      importLine = false;
-      continue;
-    }
-    if (depth !== 0)
-      continue;
-    if (k === "IDENTIFIER" && (startsLine(j) || tokens[j - 1].kind === "EXPORT") && declares(j, REACTIVE_DECLS)) {
-      moduleValues.add(tokens[j].value);
-      moduleBindings.add(tokens[j].value);
-    }
-    if (k === "IMPORT" && startsLine(j))
-      importLine = true;
-    else if (importLine && k === "IDENTIFIER")
-      moduleBindings.add(tokens[j].value);
-    else if ((k === "DEF" || k === "CLASS") && tokens[j + 1]?.kind === "IDENTIFIER")
-      moduleBindings.add(tokens[j + 1].value);
-    else if ((k === "{" || k === "[") && startsLine(j)) {
-      let m = j;
-      for (let d = 0;m < tokens.length; m++) {
-        if (OPENERS.has(tokens[m].kind))
-          d++;
-        else if (CLOSERS.has(tokens[m].kind) && --d === 0)
-          break;
-      }
-      if (isAssignKind(tokens[m + 1]?.kind)) {
-        for (let n = j;n < m; n++)
-          if (tokens[n].kind === "IDENTIFIER")
-            moduleBindings.add(tokens[n].value);
-      }
-    } else if (k === "IDENTIFIER" && (startsLine(j) || tokens[j - 1]?.kind === "EXPORT") && isAssignKind(tokens[j + 1]?.kind)) {
-      moduleBindings.add(tokens[j].value);
-    }
-  }
-  const boundHere = (name) => readsAsValue(name) || moduleBindings.has(name);
   const hyphenRun = (j, name) => {
     while (isHyphen(tokens[j]) && !tokens[j].spaced && (tokens[j + 1]?.kind === "IDENTIFIER" || tokens[j + 1]?.kind === "PROPERTY") && !tokens[j + 1].spaced) {
       name += "-" + String(tokens[j + 1].value);
@@ -5350,7 +5258,7 @@ function rewriteRender(tokens, mintId, fail) {
         for (let m = k;touches(tokens[m - 1], tokens[m]) && !LINE_BREAKS.has(tokens[m].kind) && tokens[m].kind !== "STRING"; m++) {
           written += String(tokens[m].value);
         }
-        fail(`a class shorthand is letters, digits, \`-\` and \`_\` — write \`class: '${written}'\``, cls.start);
+        fail(`a class shorthand is letters, digits, \`-\` and \`_\` — write \`class: '${written}'\`, or \`= …\` to render a value`, cls.start);
       }
       if (k > j + 2)
         tokens.splice(j + 1, k - (j + 1), { ...cls, value: name, end: tokens[k - 1].end });
@@ -5367,7 +5275,6 @@ function rewriteRender(tokens, mintId, fail) {
     input = t;
     inputCode = inRender && NESTING[t.kind] === 1 ? opensCode(i, t) : undefined;
     if (!LINE_BREAKS.has(t.kind) && startsLine(i)) {
-      lineHead = t.kind;
       const ends = (level) => level !== null && (currentIndent < level || currentIndent === level && !VALUE_CONTINUATIONS.has(t.kind));
       if (ends(valueLine))
         valueLine = null;
@@ -5377,15 +5284,12 @@ function rewriteRender(tokens, mintId, fail) {
         valueLine = currentIndent;
       }
     }
-    if (t.kind === "COMPONENT")
-      memberFrames.push({ level: currentIndent + 1, names: memberNames(i) });
     if (t.kind === "RENDER") {
       inRender = true;
       for (const g of groups)
         g.code = undefined;
       inlineRender = next !== null && next.kind !== "INDENT";
       renderIndentLevel = currentIndent + 1;
-      renderScopes.push({ level: renderIndentLevel, names: new Set });
       emit(t);
       continue;
     }
@@ -5399,21 +5303,13 @@ function rewriteRender(tokens, mintId, fail) {
             elementBodyLevels.push(currentIndent);
           else
             codeLevels.push(currentIndent);
-        } else if (codeLevels.length === 0 && CONTROL_HEADS.has(lineHead)) {
-          const vars = lineHead === "FOR" ? loopVars ?? [] : [];
-          renderScopes.push({ level: currentIndent, names: new Set(vars), loops: new Set(vars) });
         }
       }
-      loopVars = null;
       emit(t);
       continue;
     }
     if (t.kind === "OUTDENT") {
       currentIndent--;
-      for (const stack of [memberFrames, renderScopes]) {
-        while (stack.length > 0 && stack[stack.length - 1].level > currentIndent)
-          stack.pop();
-      }
       while (codeLevels.length > 0 && codeLevels[codeLevels.length - 1] > currentIndent)
         codeLevels.pop();
       while (elementBodyLevels.length > 0 && elementBodyLevels[elementBodyLevels.length - 1] > currentIndent) {
@@ -5441,7 +5337,7 @@ function rewriteRender(tokens, mintId, fail) {
     }
     if (headsTemplateLine(out, out.length) && !inCode()) {
       const head = String(t.value ?? "").split("#")[0];
-      if (t.kind === "IDENTIFIER" && !t.generated && isHtmlTag(head) && !boundHere(head))
+      if (t.kind === "IDENTIFIER" && !t.generated && isHtmlTag(head))
         joinSelectorClasses(i + 1);
       else if (t.kind === "." && tokens[i + 1]?.kind === "PROPERTY" && !tokens[i + 1].spaced)
         joinSelectorClasses(i);
@@ -5456,17 +5352,6 @@ function rewriteRender(tokens, mintId, fail) {
         tokens.splice(i, j - i, { ...t, value: name, end: tokens[j - 1].end });
         t = tokens[i];
         next = tokens[i + 1] ?? null;
-      }
-    }
-    if (codeLevels.length === 0 && startsLine(i)) {
-      if (t.kind === "FOR") {
-        loopVars = [];
-        for (let j = i + 1;j < tokens.length && !FOR_SOURCES.has(tokens[j].kind) && !LINE_BREAKS.has(tokens[j].kind); j++) {
-          if (tokens[j].kind === "IDENTIFIER")
-            loopVars.push(tokens[j].value);
-        }
-      } else if (t.kind === "IDENTIFIER" && declares(i, PLAIN_ASSIGN)) {
-        renderScopes[renderScopes.length - 1]?.names.add(t.value);
       }
     }
     if (t.kind === "=" && out.length > 0 && !inCode()) {
@@ -5550,9 +5435,9 @@ function rewriteRender(tokens, mintId, fail) {
           const call = MODIFIER_CALLS[tokens[i + 3].value] ?? "";
           fail(`event modifiers are not supported — handle it in the listener: \`@${ev}: (e) -> ${call}…\``, after.start);
         }
-        if (after?.kind === "." && MODIFIERS.has(tokens[i + 3]?.value) && !readsAsValue(ev)) {
-          const call = MODIFIER_CALLS[tokens[i + 3].value] ?? "";
-          fail(`\`@${ev}.${tokens[i + 3].value}\` reads \`${ev}\`, which is no member here; event modifiers are not supported — handle it in the listener: \`@${ev}: (e) -> ${call}…\``, after.start);
+        if (after?.kind === "." && MODIFIERS.has(tokens[i + 3]?.value)) {
+          const mod = tokens[i + 3].value;
+          fail(`event modifiers are not supported — handle it in the listener: \`@${ev}: (e) -> ${MODIFIER_CALLS[mod] ?? ""}…\`, or write \`= @${ev}.${mod}\` on its own line to show the member`, after.start);
         }
         if (j === i + 2 && isHyphen(after)) {
           fail("an event name after `@` is words joined by tight hyphens, like `@sl-change: handler`", t.start);
@@ -5568,7 +5453,7 @@ function rewriteRender(tokens, mintId, fail) {
       const pt = out[out.length - 1]?.kind;
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === "IDENTIFIER" && LINE_STARTS.has(pt);
-      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t);
+      const isTagWord = atLineStart && isTemplateTag(t.value);
       const clsxEnd = t.kind === "CALL_END" && isClsxCallEnd();
       let isTemplateElement = false;
       if (clsxEnd || isTagWord && !isAfterControlFlow) {
@@ -19412,8 +19297,16 @@ function renderNode(cx, sexpr, probe = false) {
     case "component":
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case "element":
-      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null)
+      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null) {
+        const what = renderVarKind(cx, r.shadow) === "local" ? "render local" : "loop variable";
+        const children = r.args.find(isChildren);
+        if (children)
+          throw positionedError(cx, children, `emitter: \`${r.shadow}\` is a ${what} here, which takes no children — render its call as text: \`= ${r.shadow}(-> …)\``, cx.rstate.node);
+        const glued = r.classes?.find((c) => !isIdentifierName(c));
+        if (glued)
+          throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` would name a property of it — write it with spaces (\`${glued.split("-").join(" - ")}\`) for subtraction, or rename the ${what} to build the element`, cx.rstate.node);
         break;
+      }
       if (r.rooted)
         rejectBoundTagRoot(cx, sexpr, r.tag);
       return probe || renderElement(cx, sexpr, r);
@@ -19748,7 +19641,18 @@ function renderAppend(cx, el, v) {
     cx.b.emit(`${guard}${el}.appendChild(${v})`);
   });
 }
+function rejectTrailingOwner(cx, args) {
+  args.forEach((a, k) => {
+    const word = wordOf(a);
+    const owns = word !== undefined ? isChildren(args[k + 1]) && MARKUP_READINGS.has(wordReading(cx, a, false)) : isPlainCall(a) && a.slice(3).some((x) => isChildren(x) || isFunc(x)) && renderNode(cx, a, true);
+    if (owns) {
+      const leaf = word !== undefined ? a : a[2];
+      throw wordError(cx, leaf, `emitter: a block or \`->\` belongs to its line's first element — put \`${wordOf(leaf) ?? memberPathText(leaf)}\` on its own line`);
+    }
+  });
+}
 function renderChildrenOf(cx, el, args, owner) {
+  rejectTrailingOwner(cx, args);
   for (let k = 0;k < args.length; k++) {
     const arg = args[k];
     if (isFunc(arg)) {
@@ -20497,6 +20401,7 @@ function renderChildComponent(cx, node, name, args) {
     }
     domItems.push(arg);
   };
+  rejectTrailingOwner(cx, args);
   for (const arg of args) {
     if (isObjectShape(arg)) {
       rehomeObjectDirectives(arg);
@@ -33691,7 +33596,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "219e5d1015ce6530";
+var compilerBuild = () => "d743e544a4d7d70d";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

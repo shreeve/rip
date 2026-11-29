@@ -16,7 +16,7 @@
 // dropped.
 
 import { isIdentifierName, isCustomElementName } from '../ident.js';
-import { isComponentName, componentPathText, componentPathRoot, COMPONENT_NAME_HINT } from '../render.js';
+import { isComponentName, componentPathText, componentPathRoot, memberPathText, COMPONENT_NAME_HINT } from '../render.js';
 import { SVG_ONLY_TAGS, BOOLEAN_ATTRS } from '../dom.js';
 import { mintName, RENDER_FUNC_CHILD, RENDER_LOCAL_HIDDEN } from './names.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, mkNode, wordOf } from '../sexpr.js';
@@ -695,7 +695,15 @@ function renderNode(cx, sexpr, probe = false) {
       // A render local, loop variable, member or binding shadows the
       // tag reading (`code "hi"` after `code = fn` is a call, and
       // `summary.total` after `summary := {…}` reads the member).
-      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null) break;
+      // Its value takes no children, and a joined class names no property.
+      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null) {
+        const what = renderVarKind(cx, r.shadow) === 'local' ? 'render local' : 'loop variable';
+        const children = r.args.find(isChildren);
+        if (children) throw positionedError(cx, children, `emitter: \`${r.shadow}\` is a ${what} here, which takes no children — render its call as text: \`= ${r.shadow}(-> …)\``, cx.rstate.node);
+        const glued = r.classes?.find((c) => !isIdentifierName(c));
+        if (glued) throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` would name a property of it — write it with spaces (\`${glued.split('-').join(' - ')}\`) for subtraction, or rename the ${what} to build the element`, cx.rstate.node);
+        break;
+      }
       if (r.rooted) rejectBoundTagRoot(cx, sexpr, r.tag);
       return probe || renderElement(cx, sexpr, r);
   }
@@ -1132,8 +1140,26 @@ function renderAppend(cx, el, v) {
   });
 }
 
+// A line's children — its block or its `->` — belong to the line's first
+// element. A word after it that reads as markup would own them in no
+// reading the line shows (`li a` + block, `li a -> b`, `li a "t" ->`), so
+// it rejects.
+function rejectTrailingOwner(cx, args) {
+  args.forEach((a, k) => {
+    const word = wordOf(a);
+    const owns = word !== undefined
+      ? isChildren(args[k + 1]) && MARKUP_READINGS.has(wordReading(cx, a, false))
+      : isPlainCall(a) && a.slice(3).some((x) => isChildren(x) || isFunc(x)) && renderNode(cx, a, true);
+    if (owns) {
+      const leaf = word !== undefined ? a : a[2];
+      throw wordError(cx, leaf, `emitter: a block or \`->\` belongs to its line's first element — put \`${wordOf(leaf) ?? memberPathText(leaf)}\` on its own line`);
+    }
+  });
+}
+
 // The shared child/attribute walk for element argument lists.
 function renderChildrenOf(cx, el, args, owner) {
+  rejectTrailingOwner(cx, args);
   for (let k = 0; k < args.length; k++) {
     const arg = args[k];
     if (isFunc(arg)) {
@@ -2331,6 +2357,7 @@ function renderChildComponent(cx, node, name, args) {
     }
     domItems.push(arg);
   };
+  rejectTrailingOwner(cx, args);
   for (const arg of args) {
     if (isObjectShape(arg)) {
       rehomeObjectDirectives(arg);

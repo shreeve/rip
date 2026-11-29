@@ -4,8 +4,8 @@ This document plans the cleanup of Rip's template language (the `render`
 block of a component): what it means after the cleanup, which layer owns
 each decision, and the phases that get there. It is a plan, not a
 contract. Status: **in progress** — owner decisions are recorded in
-[Owner decisions](#owner-decisions); P0, P1 and P3 are done, and P2's
-selector half (decisions 1 and 2) is done; its scanner half is next.
+[Owner decisions](#owner-decisions); P0, P1, P3 and P4 are done, and
+P2's selector half (decisions 1 and 2) is done; its scanner half is next.
 
 The evidence comes from a review of `main` (2026-10-10, after `d00d26b5`):
 an implementation map of every place that decides what a template token
@@ -27,7 +27,9 @@ sites, email).
 - **Block attachment guesses bindings without scope.** `readsAsValue`
   (src/render.js ~337) sees only `:=`/`~=` names, so a module constant
   or an import takes the next indented block as a call argument
-  (`link(() => "go")`). The emitter has the real resolver.
+  (`link(() => "go")`). The emitter has the real resolver. (P4: the
+  render pass reads no bindings; a line's children belong to its first
+  element, and the emitter rejects a word after it that reads as markup.)
 - **Most scanner rules serve constructs nobody writes.** The `#id`
   merge, `.a-b` hyphen absorption, custom-element runs, the `else-x`
   exception and the disabled `.` continuation exist only for spellings
@@ -35,7 +37,8 @@ sites, email).
 - **Hyphenated keys are joined twice** (src/render.js and
   `tagCompoundKeys`); only the second consults the ternary tracker, so
   the render copy is right only because the scanner no longer key-tags
-  a word before a ternary's colon.
+  a word before a ternary's colon. (Done: `tagCompoundKeys` alone joins
+  them.)
 - **Compiler sentinels live in the user namespace.** `__clsx`,
   `__transition__` and `__bind_x__` are minted by the rewriter and
   re-detected by spelling (and one by a zero-width span).

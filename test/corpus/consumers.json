@@ -5327,6 +5327,22 @@
   "js": "29o25jzhecik7",
   "ts": "29o25jzhecik7"
  },
+ "row components.rip › fail a member named like a tag rejects a hyphenated class too": {
+  "js": "gnp14xu46vk3",
+  "ts": "gnp14xu46vk3"
+ },
+ "row components.rip › fail a render local named like a tag takes no hyphenated class": {
+  "js": "1nchfzs1dkxkt",
+  "ts": "1nchfzs1dkxkt"
+ },
+ "row components.rip › fail a loop variable named like a tag takes no hyphenated class": {
+  "js": "27nyc1nm016dr",
+  "ts": "27nyc1nm016dr"
+ },
+ "row components.rip › fail a bound tag word heading a line takes no index on its chain": {
+  "js": "6if2qe4gv57u",
+  "ts": "6if2qe4gv57u"
+ },
  "row components.rip › code an unbound tag-named chain is the tag": {
   "js": "1ev8x6fcev8hy",
   "ts": "llbpzeshl58z"
@@ -5486,6 +5502,10 @@
  "row components.rip › fail an event modifier rejects with the handler form": {
   "js": "9mq6g2gomit2",
   "ts": "9mq6g2gomit2"
+ },
+ "row components.rip › fail an event modifier without a colon rejects even on a member": {
+  "js": "3iwvg7utslzcm",
+  "ts": "3iwvg7utslzcm"
  },
  "row components.rip › code explicit @event: handler binds to the element": {
   "js": "3ojjjsh5iezg6",
@@ -6275,13 +6295,45 @@
   "js": "3slgipifh2xmf",
   "ts": "3slgipifh2xmf"
  },
- "row components.rip › fail an inline nested element with a children block cannot await": {
-  "js": "30ybpkq593lln",
-  "ts": "30ybpkq593lln"
+ "row components.rip › fail an element nested inline owns no block": {
+  "js": "mo4e03nkefqy",
+  "ts": "mo4e03nkefqy"
  },
- "row components.rip › fail an inline nested arrow cannot await": {
-  "js": "rmnsg8li0l0k",
-  "ts": "rmnsg8li0l0k"
+ "row components.rip › fail an element nested inline owns no arrow": {
+  "js": "mo4e03nkefqy",
+  "ts": "mo4e03nkefqy"
+ },
+ "row components.rip › fail a trailing tag word owns no block": {
+  "js": "x5w52q79wrks",
+  "ts": "x5w52q79wrks"
+ },
+ "row components.rip › fail a trailing tag word before a written comma owns no block either": {
+  "js": "x5w52q79wrks",
+  "ts": "x5w52q79wrks"
+ },
+ "row components.rip › fail a trailing component owns no block": {
+  "js": "19swj8yqkv8e2",
+  "ts": "19swj8yqkv8e2"
+ },
+ "row components.rip › fail a trailing slot owns no block": {
+  "js": "7cprepgxhzgm",
+  "ts": "7cprepgxhzgm"
+ },
+ "row components.rip › fail a tag word after a component owns no block": {
+  "js": "1w5lxy60tqqk8",
+  "ts": "1w5lxy60tqqk8"
+ },
+ "row components.rip › fail an unbound tag word owns no one-line arrow": {
+  "js": "u9ifclsc2av",
+  "ts": "u9ifclsc2av"
+ },
+ "row components.rip › code a module binding spelled like a tag is a value, and the block stays the line element's": {
+  "js": "34gskx0uosvtl",
+  "ts": "x1ewv79no8fj"
+ },
+ "row components.rip › code an import spelled like a tag is a value, and the block stays the line element's": {
+  "js": "jdwnwwtwll1w",
+  "ts": "1q59cvowkrly"
  },
  "row components.rip › code a word before a children arrow is a text child, never a call of the children": {
   "js": "2n7kshcuf08nh",
@@ -6323,9 +6375,9 @@
   "js": "vyzwb0ok6twx",
   "ts": "jgwqfun66twr"
  },
- "row components.rip › code a written arrow after a nested tag word opens that element's children": {
-  "js": "vxpowy44ao20",
-  "ts": "y3gch7eg3tg5"
+ "row components.rip › fail a written arrow after a nested tag word rejects": {
+  "js": "x5w52q79wrks",
+  "ts": "x5w52q79wrks"
  },
  "row components.rip › code an arrow in a render loop head is a function": {
   "js": "235jz3a2pexn",
@@ -6359,13 +6411,13 @@
   "js": "2f0718xqsl10l",
   "ts": "2f0718xqsl10l"
  },
- "row components.rip › code a nested tag word takes its own argument before the children arrow": {
-  "js": "1j7dd16hyry5b",
-  "ts": "bd8hsbwyicuf"
+ "row components.rip › fail a nested tag word with its own argument owns no children arrow": {
+  "js": "2c0nxu417ejnu",
+  "ts": "2c0nxu417ejnu"
  },
- "row components.rip › code a nested tag word heads the next nested element before a one-line arrow": {
-  "js": "1odcvij2qf2vk",
-  "ts": "14zb7b4a1y7ow"
+ "row components.rip › fail the tag word before a one-line arrow rejects, however many precede it": {
+  "js": "2xro06iii7hin",
+  "ts": "2xro06iii7hin"
  },
  "row components.rip › code a literal standing as a render child is text, never a tag": {
   "js": "3re033wdxas9h",
@@ -6559,9 +6611,9 @@
   "js": "10jz4sdrz9rir",
   "ts": "10jz4sdrz9rir"
  },
- "row components.rip › test a render local declared in an earlier sibling block still takes a callback": {
-  "js": "1bc62ms2o8syu",
-  "ts": "1s1b1vtaxz6ud"
+ "row components.rip › fail a render local declared in an earlier sibling block takes no children arrow": {
+  "js": "160nz6svfzdgv",
+  "ts": "160nz6svfzdgv"
  },
  "row components.rip › test an element under a postfix condition keeps its handler function": {
   "js": "7zd15yvv1paj",
@@ -6583,7 +6635,11 @@
   "js": "2um8g23fstu3a",
   "ts": "17oa76up5rnis"
  },
- "row components.rip › test a render local that shadows a tag name is a call, and its callback awaits": {
+ "row components.rip › fail a render local spelled like a tag takes no children arrow": {
+  "js": "jbkyaln38jz5",
+  "ts": "jbkyaln38jz5"
+ },
+ "row components.rip › test a render local spelled like a tag renders its call with a callback as text": {
   "js": "ag3nf7aqmpe6",
   "ts": "62si4foem6fs"
  },

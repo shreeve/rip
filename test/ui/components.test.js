@@ -1383,7 +1383,7 @@ describe('render locals: \'s scope rules plus the structural loudness edges', ()
   });
 });
 
-describe('a word ending a render line: bound is a value, unbound is an element', () => {
+describe('a bound word ending a render line is a value, and the block stays the line element\'s', () => {
   const mounted = (source) => {
     const { code } = compile(source, { runtimeDelivery: 'none' });
     const names = Object.keys(RT);
@@ -1425,28 +1425,9 @@ describe('a word ending a render line: bound is a value, unbound is an element',
     expect(code).not.toContain("createElement('s')");
   });
 
-  test('an unbound word names an element, and the block is that element\'s', () => {
-    expect(mounted('App = component\n  render\n    ul\n      li span\n        b "kid"\n      li title: "t", a\n        "link"\n')).toBe(
-      '<main><ul data-part="App"><li><span><b>kid</b></span></li><li title="t"><a>link</a></li></ul></main>');
-  });
-
-  test('a name binds from its declaration on, and only as a render name', () => {
-    // Above its declaration the word is still the element.
-    expect(mounted('App = component\n  render\n    ul\n      li code\n        b "kid"\n      code = 1\n')).toBe(
-      '<main><ul data-part="App"><li><code><b>kid</b></code></li></ul></main>');
-    // A loop variable ends with its loop.
-    expect(mounted('App = component\n  rows := ["x"]\n  render\n    ul\n      for p in rows\n        li p\n      li p\n        b "kid"\n')).toBe(
-      '<main><ul data-part="App"><li>x</li><!--for--><li><p><b>kid</b></p></li></ul></main>');
-    // A local of one arm is no name in the next; one declared in an
-    // element's block lasts to the end of its factory.
-    expect(mounted('App = component\n  kind := "b"\n  render\n    ul\n      switch kind\n        when "a"\n          em = 2\n          li em\n' +
-      '        else\n          li em\n            b "kid"\n')).toBe(
-      '<main><ul data-part="App"><!--if--><li><em><b>kid</b></em></li></ul></main>');
+  test('a local declared in an element\'s block lasts to the end of its factory', () => {
     expect(mounted('App = component\n  render\n    ul\n      li\n        code = 1\n      li code\n        b "kid"\n')).toBe(
       '<main><ul data-part="App"><li></li><li>1<b>kid</b></li></ul></main>');
-    // A function body inside render declares JavaScript locals, never render names.
-    expect(mounted('App = component\n  render\n    ul\n      button @click: ->\n        code = 1\n        code\n      li code\n        b "kid"\n')).toBe(
-      '<main><ul data-part="App"><button></button><li><code><b>kid</b></code></li></ul></main>');
   });
 
   test('a local read from a nested block rejects with or without a block beneath the line', () => {
@@ -2999,10 +2980,9 @@ describe('the template gate', () => {
     }
   });
 
-  test('`@click.prevent` with no `:` on a non-member rejects as a modifier', () => {
+  test('`@click.prevent` with no `:` rejects as a modifier, on a member too', () => {
     lexFails('A = component\n  render\n    button @click.prevent\n', /event modifiers are not supported — handle it in the listener: `@click: \(e\) -> e\.preventDefault\(\); …`/);
-    const chain = js('A = component\n  click := {prevent: 1}\n  render\n    p @click.prevent\n');
-    expect(chain).toContain('this.click.value.prevent');
+    expect(js('A = component\n  click := {prevent: 1}\n  render\n    = @click.prevent\n')).toContain('this.click.value.prevent');
   });
 
   test('a render local is code through its whole value: blocks and `else` lines included', () => {
@@ -3152,12 +3132,16 @@ describe('selector shorthands', () => {
     expect(js(at('. role: "note"'))).toContain("setAttribute('role', \"note\")");
   });
 
-  test('a bound name heading a line is a value: its chain stays code, exactly as on any other line', () => {
+  // The selector rules read a tag word heading a line by its spelling:
+  // a chain they cannot hold rejects whatever the word binds, and `= …`
+  // renders the value.
+  test('a bound name heading a line is a value: a plain chain stays code', () => {
     const loop = (body) => `Foo = component\n  items := [{w: 3, title: 't', parts: [1, 2]}]\n  render\n    div\n      for a in items\n        ${body}\n`;
-    expect(js(loop('a.w-1.toFixed(2)'))).toContain('a.w - (1).toFixed(2)');
-    expect(js(loop('a.parts[1]'))).toContain('_t0.data = a.parts[1]');
+    expect(js(loop('a.w - 1'))).toContain('a.w - 1');
+    expect(js(loop('= a.parts[1]'))).toContain('_t0.data = String(a.parts[1])');
+    lexFails(loop('a.parts[1]'), /write `class: 'parts\[1\]'`, or `= …` to render a value/);
     expect(js(loop('a.title'))).toContain('_t0.data = a.title');
-    expect(js(loop('a.w/2'))).toContain('a.w / 2');
+    expect(js(loop('= a.w/2'))).toContain('a.w / 2');
     expect(js(loop('p a.title'))).toContain('_t0.data = a.title');
     // A loop variable named like a tag, on its own line (packages/email's preview layout).
     const layout = js(`Foo = component\n  templates := [{path: 'x'}]\n  render\n    for template in templates\n      a\n        href: "/x"\n        template.path\n`);
@@ -3166,7 +3150,7 @@ describe('selector shorthands', () => {
     const member = `Foo = component\n  label := {w: 3, parts: [1]}\n  ok := true\n  render\n    div\n`;
     expect(js(member + '      span\n        title:\n          label.w-1.toFixed(2)\n')).toContain('this.label.value.w - (1).toFixed(2)');
     expect(js(member + '      x = if ok\n        label.w-1.toFixed(2)\n      else 0\n      p x\n')).toContain('this.label.value.w - (1).toFixed(2)');
-    expect(js(`import { label } from './x.js'\nFoo = component\n  render\n    div\n      label.parts[1]\n`)).toContain('label.parts[1]');
+    expect(js(`import { label } from './x.js'\nFoo = component\n  render\n    div\n      = label.parts[1]\n`)).toContain('label.parts[1]');
   });
 
   test('an id after a digit class is kept, with what follows it', () => {
@@ -3193,7 +3177,7 @@ describe('selector shorthands', () => {
   });
 
   test('an id glued to a digit run on a value line rejects; a value block after an operator is code', () => {
-    lexFails(`Foo = component\n  items := [{w: 3}]\n  render\n    div\n      for a in items\n        a.w-4#x\n`, /`#x` is no element id here/);
+    emitFails(`Foo = component\n  items := [{w: 3}]\n  render\n    div\n      for a in items\n        a.w-4#x\n`, /`a` is a loop variable here, so `w-4` would name a property of it/);
     expect(js(`Foo = component\n  ok := true\n  render\n    div\n      span title: "p" + if ok\n        label.w-1.toFixed(2)\n      else\n        "n"\n`)).toContain('label.w - (1).toFixed(2)');
     lexFails(at('div.p-4#x.p-6#z "y"'), /an element has one id/);
     // A `key:` before a branch makes its block a value's, however nested.
