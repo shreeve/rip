@@ -123,9 +123,19 @@ export class TsFace extends JsFace {
     this.domSurfaces = new Map();
     this._restTags = new Set();
     this.needs = new Set();
-    // The face-only helpers' names, minted against every source binding
-    // (tsMintHelpers): a program may bind `__ripText` or `__ripNarrow`.
-    this.helpers = null;
+    // The spelling of the face's own name `name` (a helper, an alias, a
+    // surface) in this module, minted on first spelling against every
+    // source binding (tsMintHelpers): a program may bind any `__rip…`/
+    // `__Rip…` name the face declares, and every spelling and declaration
+    // goes through here, so the binding neither collides with the
+    // declaration (TS2300) nor captures a use.
+    this.helpers = new Map();
+    this.helperUsed = null;
+    this.helper = (name) => {
+      let minted = this.helpers.get(name);
+      if (minted === undefined) this.helpers.set(name, minted = mintName(name, this.helperUsed));
+      return minted;
+    };
     // Bodiless overload signatures (def-sig) keyed by the implementing
     // def node: the def's emission prints each signature immediately
     // above itself — TypeScript requires overload signatures adjacent
@@ -296,7 +306,7 @@ export class TsFace extends JsFace {
     if (stashLocal !== null) emitStashType(cx, program, stashLocal);
     emitHelperDecls(cx);
     const globals = globalInstalls(program);
-    if (globals.length) emitGlobalDecls(cx.b, globals);
+    if (globals.length) emitGlobalDecls(cx.b, this, globals);
     // The module marker: the loader runs every .rip file as a Bun
     // ES module, so a face whose own syntax carries no import/export
     // must not present as a global SCRIPT — script-ness misrepresents
@@ -569,7 +579,7 @@ export class TsFace extends JsFace {
       info.appStashSpec = this.appStashSpec;
       info.routesUnion = this.routesUnion;
       info.routeParams = this.routeParams;
-      kept.componentTypes.set(name, `{ ${componentCtorMembers(info, name, '', name, { road: 'face' }).join(' ')} }`);
+      kept.componentTypes.set(name, `{ ${componentCtorMembers(info, name, '', name, { helper: this.helper }).join(' ')} }`);
       (kept.componentInfos ??= new Map()).set(name, info);
     }
   }
@@ -847,7 +857,7 @@ export class TsFace extends JsFace {
   // assignment forms whose JS-mode bytes emit bare here (`(a && b) as
   // T`, never `a && b as T`, which TS reads as `a && (b as T)`).
   tsPostfixType(cx, node) {
-    const spelled = postfixTypeSpelling(cx, node);
+    const spelled = `${node[0] === 'cast' ? 'as' : 'satisfies'} ${renderType(cx.stores, cx.source, node[3])}`;
     mark(cx, node, '$self', () => {
       cx.b.tsOnly(() => cx.b.emit('('));
       const wrapValue = jsTier(node[2]) !== 'primary';
@@ -1170,7 +1180,7 @@ export class TsFace extends JsFace {
   tsCheckedArg(cx, arg) {
     if (this._sourceKeyArgs?.has(arg)) {
       this._sourceKeyArgs.delete(arg);
-      this.tsEmit(cx, '__ripSourceKey(');
+      this.tsEmit(cx, `${this.helper('__ripSourceKey')}(`);
       const valStart = cx.b.offset;
       expr(cx, arg);
       this.sourceKeys.push([valStart, cx.b.offset]);
@@ -1180,7 +1190,7 @@ export class TsFace extends JsFace {
     const wrap = this._routerArgs?.get(arg);
     if (wrap === undefined) return false;
     this._routerArgs.delete(arg);
-    if (wrap) this.tsEmit(cx, '__ripRoute(');
+    if (wrap) this.tsEmit(cx, `${this.helper('__ripRoute')}(`);
     const valStart = cx.b.offset;
     expr(cx, arg);
     this.routeWraps.push({ key: null, value: [valStart, cx.b.offset] });
@@ -1249,7 +1259,7 @@ export class TsFace extends JsFace {
     return () => {
       this.needs.add('indexed');
       const wrapStart = cx.b.offset;
-      this.tsEmit(cx, '__ripIndexed(');
+      this.tsEmit(cx, `${this.helper('__ripIndexed')}(`);
       const start = cx.b.offset;
       expr(cx, iter);
       const value = [start, cx.b.offset];
@@ -1676,7 +1686,7 @@ export class TsFace extends JsFace {
       const narrowed = activeNarrowed(cx).some(({ node }) => wordOf(node) === name || thisField(node) === name);
       if (!narrowed) return emitRef();
       this.needs.add('narrowed');
-      cx.b.tsOnly(() => cx.b.emit('__ripNarrowed('));
+      cx.b.tsOnly(() => cx.b.emit(`${this.helper('__ripNarrowed')}(`));
       const span = emitRef();
       cx.b.tsOnly(() => cx.b.emit(')'));
       if (span != null) this.narrowedDecls.push({ start: span[0], end: span[1] });
@@ -1697,7 +1707,7 @@ export class TsFace extends JsFace {
     const tag = cx.rstate?.tags?.get(el);
     const svg = cx.rstate?.svgEls?.has(el) === true;
     if (typeof tag !== 'string' || !surfaceableTag(tag, svg)) return super.tsElReceiver(cx, el);
-    const name = elSurfaceName(tag, svg);
+    const name = this.helper(elSurfaceName(tag, svg));
     this.domSurfaces.set(name, { tag, svg });
     return {
       surfaced: true,
@@ -1706,7 +1716,7 @@ export class TsFace extends JsFace {
         cx.b.emit(el);
         cx.b.tsOnly(() => cx.b.emit(` as ${name})`));
       },
-      valsName: attrValsName(tag, svg),
+      valsName: this.helper(attrValsName(tag, svg)),
       hostText: hostText(tag, svg),
     };
   }
@@ -1815,13 +1825,20 @@ export class TsFace extends JsFace {
 
   tsTextValue(cx, fn) {
     this.needs.add('text');
-    this.tsEmit(cx, `${this.helpers.get('__ripText')}(`);
+    this.tsEmit(cx, `${this.helper('__ripText')}(`);
     fn();
     this.tsEmit(cx, ')');
   }
 
+  // Against every word the module's trees spell (cx.temps.used: binding
+  // and member names alike), every name its type payloads spell (a
+  // declared type shares the face's type namespace), every ambient name
+  // and every runtime alias.
   tsMintHelpers(cx, used) {
-    this.helpers = new Map(['__ripText', '__ripNarrow'].map((name) => [name, mintName(name, used)]));
+    const names = new Set([...used, ...cx.temps.used]);
+    const walk = (t) => Array.isArray(t) && (t[0] === 'name' ? names.add(t[2]) : t.forEach(walk));
+    for (const v of cx.stores.entryValues) if (v[0] === 'type') walk(v[3]);
+    this.helperUsed = names;
   }
 
   tsWordRead(cx, leaf, fn) {
@@ -1840,7 +1857,7 @@ export class TsFace extends JsFace {
   // UNSURFACED receiver keeps the quieting cast (the lib's string-only
   // setAttribute view is scaffold noise there).
   tsAttrValue(cx, recv, routeWrap, keySpan, fn) {
-    if (routeWrap) this.tsEmit(cx, '__ripRoute(');
+    if (routeWrap) this.tsEmit(cx, `${this.helper('__ripRoute')}(`);
     const valStart = cx.b.offset;
     fn();
     const valEnd = cx.b.offset;
@@ -2111,7 +2128,7 @@ export class TsFace extends JsFace {
     if (!this.tsArmRoute(cx, value)) return null;
     const rec = { pair, key, routeKey: null };
     rec.fn = () => {
-      this.tsEmit(cx, '__ripRoute(');
+      this.tsEmit(cx, `${this.helper('__ripRoute')}(`);
       const valStart = cx.b.offset;
       renderExpr(cx, value);
       const valEnd = cx.b.offset;
@@ -2205,7 +2222,7 @@ export class TsFace extends JsFace {
   // on the same span.
   tsRefWrite(cx, typed, site, elVar, cell) {
     if (typed === null) return super.tsRefWrite(cx, typed, site, elVar, cell);
-    this.tsEmit(cx, `${typed.svg ? '__ripRefCellSvg' : '__ripRefCell'}('${typed.tag}', `);
+    this.tsEmit(cx, `${this.helper(typed.svg ? '__ripRefCellSvg' : '__ripRefCell')}('${typed.tag}', `);
     const cellStart = cx.b.offset;
     cell();
     site([cellStart, cx.b.offset]);
@@ -2301,7 +2318,7 @@ export class TsFace extends JsFace {
         // of a member's type anchors at the member the author wrote
         // rather than across the whole component. Scaffolding segments
         // have no source span and stay under the cover.
-        for (const l of instanceTypeLines(info, `${name}${selfArgs}`, { road: 'face' })) {
+        for (const l of instanceTypeLines(info, `${name}${selfArgs}`, { helper: this.helper })) {
           cx.b.emit('\n' + pad + '  ');
           const segs = () => {
             for (const s of l.segs) {
@@ -2613,7 +2630,7 @@ export class TsFace extends JsFace {
         }
         // Text segments repeating the name (`): Name;`) mark the
         // binding's own span, copy by copy.
-        for (const seg of componentCtorSegments(info, name, '', name, { road: 'face' })) {
+        for (const seg of componentCtorSegments(info, name, '', name, { helper: this.helper })) {
           if (seg.node !== undefined) mark(cx, seg.node, seg.role, () => cx.b.emit(seg.text));
           else this.emitNamedCopies(cx, seg.text, name, bindId, bindSpan);
         }
@@ -2766,7 +2783,7 @@ export class TsFace extends JsFace {
     // The projection channel, typed as what the runtime delivers — the
     // `__RipChildren` alias (declared once per module, below the
     // surfaces) that the editor shows as `Children`.
-    if (!hasChildren) line(() => cx.b.emit('declare children?: __RipChildren;'));
+    if (!hasChildren) line(() => cx.b.emit(`declare children?: ${this.helper('__RipChildren')};`));
     this.needs.add('children');
     line(() => cx.b.emit(`declare ${OFFERS}: ${offersRecordText(info)};`));
     // The host record spells the host component's name as the rest line
@@ -2780,15 +2797,16 @@ export class TsFace extends JsFace {
     // the companion road would strand them (no companion, or a declare
     // at an illegal function-scope position). Declares hoist, so the
     // tail position serves every class in the module.
-    const ambientLines = ambientClassDeclares(info);
-    if (ambientLines.some((t) => t.includes('__ripAmbientStash('))) this.needs.add('ambience');
+    const stash = this.helper('__ripAmbientStash');
+    const ambientLines = ambientClassDeclares(info, stash);
+    if (ambientLines.some((t) => t.startsWith(`stash = ${stash}(`))) this.needs.add('ambience');
     for (const text of ambientLines) line(() => cx.b.emit(text));
     if (info.extendsTag !== null) {
       // The rest view holds the passthrough object, named through the
       // per-tag alias the module declares once (restAliasName).
       this._restTags.add(info.extendsTag);
       this.needs.add('classValue'); // the alias types the view's `class`
-      line(() => cx.b.emit(`declare rest: ${restContainerType(restAliasName(info.extendsTag))};`));
+      line(() => cx.b.emit(`declare rest: ${restContainerType(this.helper(restAliasName(info.extendsTag)))};`));
     } else if (info.extendsComponent !== null) {
       // `_rest` is the object the rest view holds, which the lowering
       // spreads into the host's construction.
@@ -2803,7 +2821,7 @@ export class TsFace extends JsFace {
       // on a host bound later in the module; and `null!` is never, so a
       // required props parameter draws no arity error.
       line(() => {
-        cx.b.emit('private static __ripHost() { return new ');
+        cx.b.emit(`private static ${this.helper('__ripHost')}() { return new `);
         if (info.hostSpan !== null && info.hostNodeId !== null) {
           let at = info.hostSpan[0];
           info.extendsComponent.split('.').forEach((seg, i) => {
@@ -2913,7 +2931,7 @@ export class TsFace extends JsFace {
     }
     cx.b.tsOnly(() => {
       cx.b.emit(`${pad}constructor(props${optional ? '?' : ''}: `);
-      this.emitSegments(cx, propsTypeSegments(info, { road: 'face' }));
+      this.emitSegments(cx, propsTypeSegments(info, { helper: this.helper }));
       cx.b.emit(') { super(props); }\n');
     });
   }
@@ -2948,7 +2966,7 @@ export class TsFace extends JsFace {
 
   // `_init`'s props parameter type.
   initPropsType(cx, info) {
-    cx.b.tsOnly(() => { cx.b.emit(': '); this.emitDeclaredTypeCopies(cx, propsTypeText(info, { road: 'face' })); });
+    cx.b.tsOnly(() => { cx.b.emit(': '); this.emitDeclaredTypeCopies(cx, propsTypeText(info, { helper: this.helper })); });
   }
 
 
@@ -2989,7 +3007,7 @@ export class TsFace extends JsFace {
       cx.b.tsOnly(() => cx.b.echo(() => {
         chains.forEach((c, i) => {
           if (i > 0) cx.b.emit(' ');
-          cx.b.emit(`${form === 'statement' ? '' : '('}${this.helpers.get('__ripNarrow')}(`);
+          cx.b.emit(`${form === 'statement' ? '' : '('}${this.helper('__ripNarrow')}(`);
           renderExpr(cx, c.node);
           cx.b.emit(form === 'statement' ? ');' : '),');
         });
@@ -3131,17 +3149,6 @@ function hoistDirectives(cx, forwards) {
 // The type text a typed form carries, else `missing`.
 function typedText(cx, node, missing = '') {
   return isNone(node[3]) ? missing : renderType(cx.stores, cx.source, node[3]);
-}
-
-// A postfix type's spelling: the recorded source bytes (`as T` /
-// `satisfies T`, the token's span) — byte-equal emission lets the
-// builder classify the annotation row exact, the mapping contract's
-// spelling at exact positions — else the rendered type.
-function postfixTypeSpelling(cx, node) {
-  const row = roleRow(cx, node, 'annotation');
-  return row && row.sourceStart != null && cx.b.source !== null && !isNone(node[3][3])
-    ? cx.b.source.slice(row.sourceStart, row.sourceEnd)
-    : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${renderType(cx.stores, cx.source, node[3])}`;
 }
 
 // ── names, kinds and spans, face-only helpers ──────────────────────
@@ -3856,7 +3863,7 @@ function emitHelperDecls(cx) {
   // runtime's `globalThis.__ripStash` so the face never shadows the
   // launch global's name.
   if (face.needs.has('ambience')) {
-    builder.tsOnly(() => builder.emit('\ndeclare function __ripAmbientStash<T>(v: T): T;\n'));
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripAmbientStash')}<T>(v: T): T;\n`));
   }
   // The route helper, for every `__ripRoute(...)` wrap. The parameter
   // type is the router surface's (routeArgType), the union INLINED, not
@@ -3865,7 +3872,7 @@ function emitHelperDecls(cx) {
   // argument literal, so a typo reports against the union rather than
   // widening to `string` and passing.
   if (face.needs.has('route')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function __ripRoute<const T extends string>(s: ${routeArgType(face.routesUnion, 'T')}): T;\n`));
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripRoute')}<const T extends string>(s: ${routeArgType(face.routesUnion, 'T')}): T;\n`));
   }
   // The intrinsic-element surfaces (src/ts/dom-types.js): exactly the
   // per-tag interfaces this module's receiver casts named, plus the
@@ -3878,8 +3885,9 @@ function emitHelperDecls(cx) {
       needsCssProperties: face.needs.has('cssProperties'),
       needsRefCell: face.needs.has('refCell'),
       needsChildren: face.needs.has('children'),
+      helper: face.helper,
       // One `__RipRest_<tag>` alias per extends tag the module uses.
-      extra: [...face._restTags].sort().map((t) => `type ${restAliasName(t)} = ${restPassthroughText(t, 'face')};`),
+      extra: [...face._restTags].sort().map((t) => `type ${face.helper(restAliasName(t))} = ${restPassthroughText(t, face.helper)};`),
     });
     if (surfaceText !== '') builder.tsOnly(() => builder.emit(surfaceText));
   }
@@ -3889,7 +3897,7 @@ function emitHelperDecls(cx) {
   // reference, never by copied text.
   if (face.needs.has('sourceKey')) {
     const stashKeys = `keyof import(${JSON.stringify(face.appStashSpec)}).__RipStash & string`;
-    builder.tsOnly(() => builder.emit(`\ndeclare function __ripSourceKey<const T extends ((${stashKeys}) | \`\${${stashKeys}}.\${string}\`)>(s: T): T;\n`));
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripSourceKey')}<const T extends ((${stashKeys}) | \`\${${stashKeys}}.\${string}\`)>(s: T): T;\n`));
   }
   if (face.validatorRegistrations.length > 0) {
     const entries = face.validatorRegistrations
@@ -3906,7 +3914,8 @@ function emitHelperDecls(cx) {
   // argument yields `ArrayLike<any>`, so the header's `.length` and the
   // body's `[i]` draw no second complaint about the same loop.
   if (face.needs.has('indexed')) {
-    builder.tsOnly(() => builder.emit('\ndeclare function __ripIndexed<T>(xs: T & __RipIndexed<T>): [T] extends [never] ? T : [__RipIndexed<T>] extends [never] ? ArrayLike<any> : T;\ntype __RipIndexed<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;\n'));
+    const indexed = face.helper('__RipIndexed');
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripIndexed')}<T>(xs: T & ${indexed}<T>): [T] extends [never] ? T : [${indexed}<T>] extends [never] ? ArrayLike<any> : T;\ntype ${indexed}<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;\n`));
   }
   // The narrowing assertion — an assertion signature over the condition
   // itself, so each `__ripNarrow(claim)` a block's function body opens
@@ -3919,10 +3928,10 @@ function emitHelperDecls(cx) {
   // closure narrows only some conditions) may have excluded. A symbol, an
   // object or a function renders as no intended text.
   if (face.needs.has('text')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helpers.get('__ripText')}(value: string | number | bigint | boolean | null | undefined): string;\n`));
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripText')}(value: string | number | bigint | boolean | null | undefined): string;\n`));
   }
   if (face.needs.has('narrow')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helpers.get('__ripNarrow')}(c: unknown): asserts c;\n`));
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripNarrow')}(c: unknown): asserts c;\n`));
   }
   // The narrowed-container helper: a cell with the null dropped from its
   // value — what a child's required prop admits under a branch that
@@ -3930,7 +3939,7 @@ function emitHelperDecls(cx) {
   // argument: the editor's presenters collapse a cell to its value and
   // pass any other shape through raw.
   if (face.needs.has('narrowed')) {
-    builder.tsOnly(() => builder.emit('\ndeclare function __ripNarrowed<T extends { value: unknown }>(c: T): { readonly value: NonNullable<T[\'value\']>; read(): NonNullable<T[\'value\']> };\n'));
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripNarrowed')}<T extends { value: unknown }>(c: T): { readonly value: NonNullable<T['value']>; read(): NonNullable<T['value']> };\n`));
   }
 }
 
@@ -3966,14 +3975,14 @@ function globalInstalls(program) {
 // global` the bare name resolves to the global being declared (TS2502),
 // so `typeof sh` must be taken where `sh` still means the module binding
 // and carried in by alias.
-function emitGlobalDecls(builder, installs) {
+function emitGlobalDecls(builder, face, installs) {
   builder.tsOnly(() => {
     for (const g of installs) {
-      if (g.anchor !== null) builder.emit(`\ntype __ripGlobal_${g.name} = typeof ${g.anchor};`);
+      if (g.anchor !== null) builder.emit(`\ntype ${face.helper(`__ripGlobal_${g.name}`)} = typeof ${g.anchor};`);
     }
     builder.emit('\ndeclare global {');
     for (const g of installs) {
-      builder.emit(`\n  var ${g.name}: ${g.anchor === null ? 'any' : `__ripGlobal_${g.name}`};`);
+      builder.emit(`\n  var ${g.name}: ${g.anchor === null ? 'any' : face.helper(`__ripGlobal_${g.name}`)};`);
     }
     builder.emit('\n}\n');
   });

@@ -3975,3 +3975,50 @@ type "TypeScript coverage: predicates, assertions, casts, satisfies and unique s
   export declare const s: unique symbol;
   '''
 
+
+# ==============================================================================
+# The TS face's own names dodge the program's
+# ==============================================================================
+
+# Every helper, alias and surface the face declares in the module is
+# minted against the program's bindings and declared types: a program
+# that takes one of those names neither collides with the declaration
+# (TS2300) nor captures a use.
+code "an indexed loop's face helpers dodge a binding and a type of their names (TS face)", '''
+  type __RipIndexed = number
+  __ripIndexed = 1
+  export f = (xs: number[]) ->
+    for x, i in xs by 2
+      x
+''', '''
+  type __RipIndexed = number;
+  let __ripIndexed = 1;
+  export const f = function(xs: number[]) {
+    const _result = [];
+    for (let i = 0; i < __ripIndexed_(xs).length; i += 2) {
+      let x = __ripIndexed_(xs)[i];
+      _result.push(x);
+    }
+    return _result;
+  };
+  declare function __ripIndexed_<T>(xs: T & __RipIndexed_<T>): [T] extends [never] ? T : [__RipIndexed_<T>] extends [never] ? ArrayLike<any> : T;
+  type __RipIndexed_<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;
+''', { face: 'ts' }
+
+code "a declared global's face alias dodges a type of its name (TS face)", '''
+  type __ripGlobal_sh = number
+  sh = (x: number) -> x
+  globalThis.sh ??= sh
+''', '''
+  type __ripGlobal_sh = number;
+  let sh = function(x: number) {
+    return x;
+  };
+  globalThis.sh ??= sh;
+  type __ripGlobal_sh_ = typeof sh;
+  declare global {
+    var sh: __ripGlobal_sh_;
+  }
+
+  export {};
+''', { face: 'ts' }

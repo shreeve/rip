@@ -560,8 +560,8 @@ export class JsFace {
   // word.
   tsWordRead(cx, leaf, fn) { fn(); }
 
-  // The face-only helpers' names, minted against `used` (every source
-  // binding and runtime alias).
+  // The face's own names, minted against `used` (every source binding
+  // and runtime alias) and the module's own words.
   tsMintHelpers(cx) {}
 
   // An attribute value (`fn`), emitted; the override wraps a route or

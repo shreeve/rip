@@ -11580,6 +11580,7 @@ var PLAN = 512;
 var BLOCK_HEADS = new Set(["if", "while", "loop", "for-in", "for-of", "for-as", "switch", "when", "try", "block", "comprehension"]);
 var ASSIGNS2 = new Set(["void-assign", ...ASSIGNS]);
 var DECLARES_TYPE = new Set(["type-alias", "type-interface", "type-var", "type-mapped", "type-infer"]);
+var NAMES_TYPE = new Set([...DECLARES_TYPE, "type-prop", "type-method", "type-param", "type-element", "type-index-signature", "type-predicate"]);
 var AMBIENT_KINDS = new Set(["plain", "state", "computed", "effect", "readonly", "import", "class", "def"]);
 var atRn = (m, rn) => (m & RN) === 0 ? m : m & ~RN | rn;
 var childMode = (m, hv) => {
@@ -15389,13 +15390,11 @@ class Analysis {
       if (t[0] === "name")
         inTypes.add(t[2]);
       else
-        for (const c of t)
-          names(c);
+        t.forEach((c, i) => c[0] === "name" && (i === 2 ? NAMES_TYPE.has(t[0]) : i === 3 && t[0] === "type-member") || names(c));
     };
-    for (const v of this.stores.entryValues) {
+    for (const v of this.stores.entryValues)
       if (v[0] === "type")
-        names(v[3][0] === "type-params" ? v[3].slice(2).map((p) => p[3]) : v[3]);
-    }
+        names(v[3]);
     for (const name of unused)
       if (inTypes.has(name))
         out.add(name);
@@ -34250,7 +34249,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "26e9d8703e758223";
+var compilerBuild = () => "ef141e9733e6e693";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -839,6 +839,67 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
+  // Every other name the face declares in the module — the render
+  // surfaces and their aliases, the ref and narrowing helpers — is minted
+  // the same way, against declared types as well as bindings: the module
+  // below gets no duplicate identifier and keeps every check, and a
+  // function-level `__ripRefCell` cannot stand in for the ref check.
+  test('a program binding the face\'s other names keeps every surface and helper', async () => {
+    const dir = workspace({
+      'mod.rip': [
+        'type __RipChildren = number',
+        'type __RipClassValue = number',
+        'type __RipCSSProperties = number',
+        'type __RipAV = number',
+        'type __RipProp = number',
+        'type __RipEl_div = number',
+        'type __RipAttrVals_div = number',
+        'type __RipGlobalAttrVals = number',
+        'type __RipRefOk = number',
+        'type __RipRest_button = number',
+        '__ripRefCell = 1',
+        '__ripNarrowed = 1',
+        'o = { x: 1 }',
+        'console.log __ripRefCell, __ripNarrowed',
+        'export Kid = component',
+        '  @item: { n: number }',
+        '  render',
+        '    p item.n',
+        'export Btn = component extends button',
+        '  render',
+        '    button',
+        '      slot',
+        'export A = component',
+        '  el: HTMLDivElement | null := null',
+        '  found: { n: number } | null := null',
+        '  render',
+        '    div.x ref: el, style: { opacity: 1 }, title: "t"',
+        '      p o',
+        '      if found',
+        '        Kid item: found',
+        '      Btn type: "submit"',
+        '',
+      ].join('\n'),
+      'fn.rip': [
+        'make = ->',
+        '  __ripRefCell = (tag: unknown, cell: unknown) -> cell',
+        '  console.log __ripRefCell',
+        '  component',
+        '    el: number | null := null',
+        '    render',
+        '      div ref: el',
+        'export B = make()',
+        '',
+      ].join('\n'),
+    }, { strict: true });
+    try {
+      const { stdout, status } = await check(dir);
+      expect(status).toBe(1);
+      const errors = stdout.split('\n').filter((l) => /^\w+\.rip:\d+:\d+ - error/.test(l)).map((l) => l.replace(/ - error (TS\d+):.*/, ' $1'));
+      expect(errors).toEqual(['fn.rip:7:11 TS2345', 'mod.rip:28:9 TS2345']);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   // An indexed loop over a record ran zero times and checked clean: the
   // lowering reads `.length`, which the index signature types as a
   // number. The face's `__ripIndexed(…)` wrap refuses it, and the report

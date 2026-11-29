@@ -125,7 +125,7 @@
  },
  "pkg packages/barcodes/dom.rip": {
   "js": "1qm3l5eatjw5z",
-  "ts": "1ops4epbb20tu"
+  "ts": "2y66hb4gq23ga"
  },
  "pkg packages/barcodes/eci.rip": {
   "js": "172x6xxl9k5sl",
@@ -3521,11 +3521,11 @@
  },
  "row cast.rip › test cast union continues past a trailing |": {
   "js": "1td8eklxjxr8o",
-  "ts": "2mcfp0ojticp9"
+  "ts": "963lx2guibjk"
  },
  "row cast.rip › test cast intersection continues past a trailing &": {
   "js": "1td8eklxjxr8o",
-  "ts": "32w8f289fh6qb"
+  "ts": "5cun1h9benoe"
  },
  "row cast.rip › code chained casts erased": {
   "js": "2nqmjjicf2ga1",
@@ -3662,6 +3662,10 @@
  "row cast.rip › code a cast inside an exported array's object": {
   "js": "1f04xrh37m248",
   "ts": "12l2u69revg1k"
+ },
+ "row cast.rip › code a cast and a satisfies render their types (TS face)": {
+  "js": "3squx4k3o9nh3",
+  "ts": "3vk0srxbry1fy"
  },
  "row classes.rip › test class methods": {
   "js": "2yzpjukhmwe9b",
@@ -12094,6 +12098,38 @@
  "row modules.rip › code a name passed to a function named cast keeps its import": {
   "js": "257amy5a9qmgx",
   "ts": "335zdw3x1ile0"
+ },
+ "row modules.rip › code an object type's member key is no use of an import": {
+  "js": "2f5e1wim5w1vz",
+  "ts": "3rg2rkxe1vpwt"
+ },
+ "row modules.rip › code a function type's parameter name is no use of an import": {
+  "js": "34sr1youiovrx",
+  "ts": "123lz9rau8shz"
+ },
+ "row modules.rip › code a tuple label is no use of an import": {
+  "js": "1ydf0loaf7u7t",
+  "ts": "334c5q7jgkxy6"
+ },
+ "row modules.rip › code a method key and its parameter are no use of an import": {
+  "js": "35rcg2191ay3s",
+  "ts": "poohtb7atj0i"
+ },
+ "row modules.rip › code index and mapped key variables are no use of an import": {
+  "js": "325lh7fpa4a6s",
+  "ts": "2dbn8mzhdj4g5"
+ },
+ "row modules.rip › code a predicate's subject is no use of an import": {
+  "js": "3ijzs2xwnq7yh",
+  "ts": "32tk58e7506mt"
+ },
+ "row modules.rip › code a member type uses its object alone": {
+  "js": "3semk5iynpqjo",
+  "ts": "cr476f65bi4y"
+ },
+ "row modules.rip › code a computed member key uses its import": {
+  "js": "4wvud2az5mt1",
+  "ts": "3dyq5cbejuw0c"
  },
  "row modules.rip › code an all-type clause keeps the module's side effect": {
   "js": "24g9xodx9nyjq",
@@ -21261,7 +21297,7 @@
  },
  "row types.rip › test a cast to a multi-line object type": {
   "js": "325er90o1uhoh",
-  "ts": "3o503ytvoyml7"
+  "ts": "35zuzdf31rz0x"
  },
  "row types.rip › test a cast to a double generic close": {
   "js": "325er90o1uhoh",
@@ -22586,6 +22622,14 @@
  "row types.rip › type TypeScript coverage: predicates, assertions, casts, satisfies and unique symbol": {
   "js": "27fkzt2i31tom",
   "ts": "3a0xgb6rx6k2q"
+ },
+ "row types.rip › code an indexed loop's face helpers dodge a binding and a type of their names (TS face)": {
+  "js": "2dmeeeknqdzfn",
+  "ts": "2bdyq5uvzcye7"
+ },
+ "row types.rip › code a declared global's face alias dodges a type of its name (TS face)": {
+  "js": "16dru93zgmcbg",
+  "ts": "jz69k18uz72c"
  },
  "row value-words.rip › fail annotated declaration": {
   "js": "2i32mgajydlkm",
