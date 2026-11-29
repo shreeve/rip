@@ -2245,8 +2245,10 @@ type "a rest parameter may be a parenthesized or readonly array type", '''
 # escape.
 type "a string type with an escaped quote stays one string", "export type Q = 'x\\\"y' | 'it\\'s \"q\"' | 'a\\\\'", "export type Q = \"x\\\"y\" | \"it's \\\"q\\\"\" | \"a\\\\\";"
 
-fail "a heredoc string type rejects", "def f(x: '''\n  a\n  ''')\n  x", "1:10: a heredoc is no type — write a string literal type on one line"
-fail "a double-quoted heredoc alias rejects", 'type T = """\n  b\n  """', "1:10: a heredoc is no type — write a string literal type on one line"
+# A heredoc string type is the string literal of its cooked value, the
+# same string the JS face gives the heredoc.
+type "a heredoc string type renders as its cooked string literal", "export def f(x: '''\n  a \"q\"\n    b `t`\n  ''', y: \"\"\"\n  c 'd'\n  \"\"\", z: '''one''', w: \"\"\"two\"\"\")\n  x\nexport type T = '''\n  multi\n  line\n  '''\n", "export declare function f(x: \"a \\\"q\\\"\\n  b `t`\", y: \"c 'd'\", z: \"one\", w: \"two\"): any;\nexport type T = \"multi\\nline\";"
+code "a heredoc string type renders on the TS face", "export def f(x: '''\n  a \"q\"\n    b `t`\n  ''', y: \"\"\"\n  c 'd'\n  \"\"\", z: '''one''', w: \"\"\"two\"\"\")\n  x\nexport type T = '''\n  multi\n  line\n  '''\n", "export type T = \"multi\\nline\";\nexport function f(x: \"a \\\"q\\\"\\n  b `t`\", y: \"c 'd'\", z: \"one\", w: \"two\") {\n  return x;\n};", { face: 'ts' }
 
 # Member separators come from the tree: a tuple wrapped inside braces is
 # one member, never split by the braces' line breaks.

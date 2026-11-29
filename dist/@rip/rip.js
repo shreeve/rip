@@ -6646,8 +6646,6 @@ var typeTape = (tokens, from, to, fail, layout = false) => {
       }
       continue;
     }
-    if (kd === "STRING" && t.value[0] === "`")
-      fail("a heredoc is no type — write a string literal type on one line", t.start, t.end);
     const members = groups.length === 0 ? layout : groups[groups.length - 1] === "{";
     const keywordName = members && !TAPE_NAME_KINDS.has(kd) && spelledName(t) && namesMemberAt(k) && !((kd === "DYNAMIC_IMPORT" || kd === "IMPORT") && next(nextAt(k))?.kind === "STRING");
     if (keywordName && t.newLine && TAPE_TYPE_ENDS.has(lastKind())) {
@@ -34398,7 +34396,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "5efc1baa25923763";
+var compilerBuild = () => "b33977ef106dd5a5";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

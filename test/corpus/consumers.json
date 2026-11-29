@@ -21951,13 +21951,13 @@
   "js": "27k1wwwhf13t",
   "ts": "2aw2jgv2xxg7"
  },
- "row types.rip › fail a heredoc string type rejects": {
-  "js": "1l7lkgqza21br",
-  "ts": "1l7lkgqza21br"
+ "row types.rip › type a heredoc string type renders as its cooked string literal": {
+  "js": "bc74ochb9xn7",
+  "ts": "1wph0s2hlxfpd"
  },
- "row types.rip › fail a double-quoted heredoc alias rejects": {
-  "js": "1l7lkgqza21br",
-  "ts": "1l7lkgqza21br"
+ "row types.rip › code a heredoc string type renders on the TS face": {
+  "js": "bc74ochb9xn7",
+  "ts": "1wph0s2hlxfpd"
  },
  "row types.rip › code a tuple wrapped inside an object type renders without separators": {
   "js": "j89pdpxk2cq1",

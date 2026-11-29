@@ -46,6 +46,13 @@ const childrenOf = (n) => {
 const doubleQuoted = (text) =>
   text[0] === "'" ? `"${text.slice(1, -1).replace(/\\[^]|"/g, (m) => (m === '"' ? '\\"' : m === "\\'" ? "'" : m))}"` : text;
 
+// A heredoc's value (a template spelling with no substitutions) respelled
+// as the double-quoted literal of the same string: a line break escapes as
+// `\n`, a `"` gains a backslash, a line continuation drops, and the
+// template's own escapes (`` \` `` and `\${`) lose theirs.
+const HEREDOC_ESCAPES = { '"': '\\"', '\n': '\\n', '\r': '\\r', '\\`': '`', '\\$': '$', '\\\n': '' };
+const heredocString = (value) => `"${value.slice(1, -1).replace(/\\[^]|["\n\r]/g, (m) => HEREDOC_ESCAPES[m] ?? m)}"`;
+
 class TypeRenderer {
   constructor(stores, source) {
     this.stores = stores;
@@ -109,7 +116,10 @@ class TypeRenderer {
     const r = this.row(n);
     switch (n[0]) {
       case 'lit': return n[2];
-      case 'string': return doubleQuoted(this.source.slice(r.sourceStart, r.sourceEnd));
+      case 'string': {
+        const text = this.source.slice(r.sourceStart, r.sourceEnd);
+        return text.startsWith("'''") || text.startsWith('"""') ? heredocString(n[2]) : doubleQuoted(text);
+      }
       case 'name': case 'num': case 'this': return this.source.slice(r.sourceStart, r.sourceEnd);
     }
     const kids = childrenOf(n);

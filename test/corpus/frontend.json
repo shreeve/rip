@@ -32927,17 +32927,17 @@
   "tolerant": "227chibx2h58f",
   "complete": "6j7t1thlgyju"
  },
- "row types.rip › fail a heredoc string type rejects": {
-  "tokens": "nar6duhmgol5",
-  "tree": "228sgfnkhgdjw",
-  "tolerant": "1cl7jgr6c6v2v",
-  "complete": "3btzjjrt3ypor"
+ "row types.rip › type a heredoc string type renders as its cooked string literal": {
+  "tokens": "34so9pyzfqdwe",
+  "tree": "1t3sncmimhdg9",
+  "tolerant": "2463kyl06rble",
+  "complete": "6j7t1thlgyju"
  },
- "row types.rip › fail a double-quoted heredoc alias rejects": {
-  "tokens": "nar6duhmgol5",
-  "tree": "228sgfnkhgdjw",
-  "tolerant": "3i1t0gkkuol5q",
-  "complete": "3btzjjrt3ypor"
+ "row types.rip › code a heredoc string type renders on the TS face": {
+  "tokens": "34so9pyzfqdwe",
+  "tree": "1t3sncmimhdg9",
+  "tolerant": "2463kyl06rble",
+  "complete": "6j7t1thlgyju"
  },
  "row types.rip › code a tuple wrapped inside an object type renders without separators": {
   "tokens": "374w60e6ooaih",

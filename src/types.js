@@ -469,8 +469,8 @@ const opensMethodParams = (t) =>
 // The flat token records (kind, value, start, end) of tokens[from, to) that
 // a collapsed TYPE/CAST/SATISFIES/TYPE_DECL/TYPE_PARAMS token carries for
 // the grammar's types entry; `fail` rejects an unseparated member row (a
-// tolerant scan records it, and the tape separates the row anyway), an
-// `infer` outside a conditional's extends clause, and a heredoc.
+// tolerant scan records it, and the tape separates the row anyway) and an
+// `infer` outside a conditional's extends clause.
 // Layout tokens drop unless `layout` keeps a
 // declaration's block layout; `>>`/`>>>` split into single `>`, bracket
 // and optional kinds rename to their plain spellings (TAPE_RENAMES), and
@@ -538,9 +538,6 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
       }
       continue;
     }
-    // A heredoc's value is a template (a backtick spelling), and a type
-    // has no form for one.
-    if (kd === 'STRING' && t.value[0] === '`') fail('a heredoc is no type — write a string literal type on one line', t.start, t.end);
     const members = groups.length === 0 ? layout : groups[groups.length - 1] === '{';
     const keywordName = members && !TAPE_NAME_KINDS.has(kd) && spelledName(t) && namesMemberAt(k) &&
       !((kd === 'DYNAMIC_IMPORT' || kd === 'IMPORT') && next(nextAt(k))?.kind === 'STRING');
