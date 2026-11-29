@@ -19923,6 +19923,46 @@
   "js": "27k1wwwhf13t",
   "ts": "ynnx3tpoukcf"
  },
+ "row types.rip › type a bare first row may be a conditional whose true branch is parenthesized": {
+  "js": "27k1wwwhf13t",
+  "ts": "3n0mqe31halpk"
+ },
+ "row types.rip › type keyword-named methods on any row: PromiseLike": {
+  "js": "27k1wwwhf13t",
+  "ts": "sl3rn9vfl5c2"
+ },
+ "row types.rip › type keyword-named optional members": {
+  "js": "27k1wwwhf13t",
+  "ts": "3becjfek3es7k"
+ },
+ "row types.rip › type a class field typed by a query": {
+  "js": "3esl1auo37lr6",
+  "ts": "hzpap7x8z5bz"
+ },
+ "row types.rip › code a forward declaration typed by a query": {
+  "js": "3gi1jpv76u3cl",
+  "ts": "2lamxoqeulm06"
+ },
+ "row types.rip › fail infer outside a conditional's extends clause rejects": {
+  "js": "lk7h8ycm91k2",
+  "ts": "lk7h8ycm91k2"
+ },
+ "row types.rip › fail infer in a constraint rejects": {
+  "js": "1599u34jez3xe",
+  "ts": "1599u34jez3xe"
+ },
+ "row types.rip › fail a variance modifier before extends leads no variable": {
+  "js": "1b4m86ifov39c",
+  "ts": "1b4m86ifov39c"
+ },
+ "row types.rip › type out may name a type variable": {
+  "js": "27k1wwwhf13t",
+  "ts": "2luivo2ywkir5"
+ },
+ "row types.rip › fail an unclosed backtick in a value is no template type": {
+  "js": "1975tr8kt0x59",
+  "ts": "1975tr8kt0x59"
+ },
  "row types.rip › type a block union line holds a union": {
   "js": "27k1wwwhf13t",
   "ts": "nw3rpl5ra03y"
@@ -21733,43 +21773,43 @@
  },
  "row types.rip › type TypeScript coverage: every type form as an inline alias": {
   "js": "27k1wwwhf13t",
-  "ts": "1hiwabsauzmbt"
+  "ts": "4zeazyz3j5dv"
  },
  "row types.rip › type TypeScript coverage: every type form as a block alias member": {
   "js": "27k1wwwhf13t",
-  "ts": "2k868bkpbjirz"
+  "ts": "26ctuc9kutzwf"
  },
  "row types.rip › type TypeScript coverage: every type form as an interface member": {
   "js": "27k1wwwhf13t",
-  "ts": "uiv1iz2cltk8"
+  "ts": "1ctyi06tdscfq"
  },
  "row types.rip › type TypeScript coverage: every member form in an interface": {
   "js": "27k1wwwhf13t",
-  "ts": "ezkf8s5vhurz"
+  "ts": "380hccy1g6vd"
  },
  "row types.rip › type TypeScript coverage: every member form in a block alias": {
   "js": "27k1wwwhf13t",
-  "ts": "1tnfzot5u8rab"
+  "ts": "al0821f2oa2c"
  },
  "row types.rip › code TypeScript coverage: every member form in an annotation object type": {
-  "js": "31g7z2aa7pppt",
-  "ts": "heav75famcqb"
+  "js": "36tt7efpkw4jj",
+  "ts": "7alrs85qnmuu"
  },
  "row types.rip › code TypeScript coverage: every type form as a typed declaration": {
-  "js": "eb52xk1wjz1u",
-  "ts": "swk7xtuo1q3m"
+  "js": "35dj8t24u2tta",
+  "ts": "cm6hsqn50rv7"
  },
  "row types.rip › type TypeScript coverage: every type form as a parameter type": {
-  "js": "6tw62b9j733v",
-  "ts": "2it37pd37a4js"
+  "js": "3jtg4n8agunyw",
+  "ts": "1pl33m0nqj3t7"
  },
  "row types.rip › type TypeScript coverage: generic heads, variance and const type parameters": {
   "js": "1zb6df3j7cmcp",
   "ts": "12etfiiixk8h4"
  },
- "row types.rip › type TypeScript coverage: predicates, assertions, casts and satisfies": {
-  "js": "383tpcqov8o9s",
-  "ts": "3vrzgyj4v3m0w"
+ "row types.rip › type TypeScript coverage: predicates, assertions, casts, satisfies and unique symbol": {
+  "js": "27fkzt2i31tom",
+  "ts": "3a0xgb6rx6k2q"
  },
  "row value-words.rip › fail annotated declaration": {
   "js": "2i32mgajydlkm",
