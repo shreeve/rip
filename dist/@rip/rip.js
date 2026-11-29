@@ -3464,7 +3464,13 @@ function readField(line, entries, ctx) {
     } else if (head === "regex") {
       if (regex)
         fail(`field '${name}' has more than one regex constraint`, at(part));
-      regex = readRegex(part[2], at(part), fail);
+      const text = part[2];
+      const close = text.lastIndexOf("/");
+      try {
+        regex = new RegExp(text.slice(1, close), text.slice(close + 1));
+      } catch (e) {
+        fail(`invalid regex '${text}': ${e.message}`, at(part));
+      }
     } else if (head === "schema-attr") {
       const attrName = part[2][2];
       if (kind !== "model" && kind !== "mixin") {
@@ -3715,16 +3721,6 @@ function readRange(node, fieldName, ctx) {
   if (max !== undefined)
     out.max = max;
   return out;
-}
-function readRegex(text, at, fail) {
-  const m = /^\/((?:\\.|[^\\/])+)\/([a-z]*)$/.exec(text);
-  if (!m)
-    fail(`invalid regex literal ${JSON.stringify(text)}`, at);
-  try {
-    return new RegExp(m[1], m[2]);
-  } catch (e) {
-    fail(`invalid regex '${text}': ${e.message}`, at);
-  }
 }
 function numberOf(raw, what, at, fail) {
   const text = raw.replace(/_/g, "");
@@ -34413,7 +34409,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "1cd283f6cc946edf";
+var compilerBuild = () => "086f00dca752aa94";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
