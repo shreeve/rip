@@ -1705,6 +1705,8 @@ function assignExpr(cx, node) {
 // directly and never reaches here. String literals carry their
 // delimiters in their own text and emit verbatim.
 function leafExpr(cx, node, word) {
+  // `key: .( … )` mints a `__clsx` call (zero-width): the runtime's, by its alias.
+  if (word === '__clsx' && cx.stores.selfSpan(cx.stores.idOf(node))?.every((o, i, s) => o === s[0])) return emitLeafAs(cx, node, runtimeName(cx, word));
   const rewrite = bareRewrite(cx, word);
   if (rewrite === 'reactive') return reactiveRead(cx, word, node);
   if (rewrite !== null) {
