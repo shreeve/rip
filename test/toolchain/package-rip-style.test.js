@@ -46,4 +46,6 @@ test('authored Rip uses dammit calls and awaits only stored promises', () => {
 
   expect(files.length).toBeGreaterThan(150);
   expect(violations, violations.join('\n')).toEqual([]);
-});
+// It compiles every package module: about a second idle, past the
+// runner's 5 s default under a loaded machine.
+}, 60000);
