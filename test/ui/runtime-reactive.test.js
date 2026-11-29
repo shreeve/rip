@@ -717,9 +717,13 @@ describe('effect scheduling, batching, disposal', () => {
     disposeA();
     disposeA = null;
     const keeper = __effect(() => { s.value; });       // the state's last-read link moves off A
-    await new Promise((r) => setTimeout(r, 0));
-    Bun.gc(true);
-    Bun.gc(true);
+    // JSC scans the stack conservatively, so a stale register or stack
+    // slot can keep the payload alive through one collection. A leak
+    // survives every round; residue clears within a few ticks.
+    for (let round = 0; round < 10 && ref.deref() !== undefined; round++) {
+      await new Promise((r) => setTimeout(r, 0));
+      Bun.gc(true);
+    }
     expect(ref.deref()).toBeUndefined();
     keeper();
   });
