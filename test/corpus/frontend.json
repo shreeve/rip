@@ -300,9 +300,9 @@
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/db/test.rip": {
-  "tokens": "3g8gsncm4ydhu",
-  "tree": "3pe982ui2yyrx",
-  "tolerant": "1t255i693cfhv",
+  "tokens": "jyoi7dg7cciu",
+  "tree": "3v4evn3hzwrm6",
+  "tolerant": "34gzpzldoipob",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/decimal/decimal.rip": {
@@ -312,9 +312,9 @@
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/decimal/test.rip": {
-  "tokens": "scmshvgzpx1p",
-  "tree": "3tkcaj3t50m33",
-  "tolerant": "umsek7vt1b78",
+  "tokens": "3psdac4vut3o1",
+  "tree": "1ghwj3lx9hytt",
+  "tolerant": "38k232lmkun8p",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/email/cli.rip": {
@@ -372,9 +372,9 @@
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/email/preview/app/stash.rip": {
-  "tokens": "10op1s3nknmq9",
-  "tree": "3cs3es9wqv1te",
-  "tolerant": "1pdi7rrlo016j",
+  "tokens": "3mgka04o2u7xn",
+  "tree": "1vlltg1o7k44v",
+  "tolerant": "3mjor2n3nzfci",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/email/preview/index.rip": {
@@ -426,9 +426,9 @@
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/fake/test.rip": {
-  "tokens": "3slx0zjc9h5hx",
-  "tree": "1gv368altxjj4",
-  "tolerant": "3d0h3a5rc2iof",
+  "tokens": "3nf22z6l7qqdq",
+  "tree": "31ydihw9du6bc",
+  "tolerant": "nk1o51sorhtg",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/googlesheets/googlesheets.rip": {
@@ -582,9 +582,9 @@
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/sites/demos/cart/api/models.rip": {
-  "tokens": "22jyltbnld4zr",
-  "tree": "7wfmeil3hxke",
-  "tolerant": "3m3yofpadieyw",
+  "tokens": "2t921m9jx5ubr",
+  "tree": "f98ihhb01x5t",
+  "tolerant": "fcwk4g6gzhu7",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/sites/demos/cart/api/seed.rip": {
@@ -594,9 +594,9 @@
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/sites/demos/cart/app/api-client.rip": {
-  "tokens": "1efy2k8dvo60j",
-  "tree": "1gw1dmei9cn77",
-  "tolerant": "2b9xyb8kqmszq",
+  "tokens": "3bqf9i03q3roh",
+  "tree": "2vjq94114mdv8",
+  "tolerant": "2phm46tstekej",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/sites/demos/cart/app/components/button.rip": {
@@ -882,9 +882,9 @@
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/sites/test/framework/test.rip": {
-  "tokens": "2g09vh4sj3ph4",
-  "tree": "1074iua2qdsgy",
-  "tolerant": "3w2yy0n003ytk",
+  "tokens": "70aivgd5a1r2",
+  "tree": "1zcp5i4md7413",
+  "tolerant": "17bk40c85hjts",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/sites/test/hello-api/entry.rip": {
@@ -2052,9 +2052,9 @@
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/validate/test.rip": {
-  "tokens": "1bfsqgjxg4gdd",
-  "tree": "10hgr05xul955",
-  "tolerant": "1f89utdx9m0tb",
+  "tokens": "2qg3m4oy1haos",
+  "tree": "21iqaqtv5mjs4",
+  "tolerant": "87m5g7rmce0n",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/validate/validate.rip": {
@@ -12336,45 +12336,45 @@
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › code a schema body read keeps the hoist": {
-  "tokens": "36nito44u632b",
-  "tree": "216neqdj5rfyu",
-  "tolerant": "18r55hnhrm99a",
+  "tokens": "29d20yp2443qk",
+  "tree": "3fmmlpbkvaqow",
+  "tolerant": "224swrmgmcutg",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › test a schema computed reads a module block write": {
-  "tokens": "3oesigxjvqfze",
-  "tree": "2993qxtla7vij",
-  "tolerant": "1sqml8qfkrtop",
+  "tokens": "3qghxmbfy6ns1",
+  "tree": "1d80h6z9vlcyj",
+  "tolerant": "31d8jrs0rubme",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › test a schema method reads a function block write": {
-  "tokens": "1zg35dsw2dgnt",
-  "tree": "2xq0qf9kjm2e1",
-  "tolerant": "389vxbrvzf9zl",
+  "tokens": "n567f3umyr69",
+  "tree": "1tyr7289c9rye",
+  "tolerant": "1832xg7v18ff8",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › test schemas made in a loop share one hoisted binding": {
-  "tokens": "33iod1oeyyenp",
-  "tree": "18jgdee9nmeay",
-  "tolerant": "oslf6q88j3o4",
+  "tokens": "yzokkpoeqi0j",
+  "tree": "3djtmcr9l3sty",
+  "tolerant": "2r2wyizkaubxl",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › test a schema body read before a scope-level write meets its dead zone": {
-  "tokens": "2lnbr8bgwwo1w",
-  "tree": "fdc4ub083kz4",
-  "tolerant": "ibhpln7mweas",
+  "tokens": "2eqmga15ltp4q",
+  "tree": "32e1upl92otq7",
+  "tolerant": "3mstvgj9dmsm9",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › test a schema body write before a scope-level write meets its dead zone": {
-  "tokens": "a1p9c942adw4",
-  "tree": "39o75iq60rzk4",
-  "tolerant": "qmxts5lrn1bv",
+  "tokens": "j9ozkoy8ahpd",
+  "tree": "3hcdw8ts3mfik",
+  "tolerant": "15725xtqjxz1j",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › test a schema in a block reading the name before its write keeps the hoist": {
-  "tokens": "166rypoov7nq8",
-  "tree": "32ai057hnrml4",
-  "tolerant": "j50ktvbd0jm0",
+  "tokens": "28vo1fu7cut2j",
+  "tree": "228zjlsxdfb29",
+  "tolerant": "20jaxsmtm80ff",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › code try, catch and finally writes declare in their blocks": {
@@ -13116,9 +13116,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row data.rip › test data marker closes an open schema body": {
-  "tokens": "2dw9qff32o52y",
-  "tree": "1v6efz705frwh",
-  "tolerant": "2gx8r6opi3rau",
+  "tokens": "3dgs0ryor6l6n",
+  "tree": "3b01o41aabanq",
+  "tolerant": "to4k88dqcmpj",
   "complete": "6j7t1thlgyju"
  },
  "row email.rip › test Email renders html tag with lang and dir": {
@@ -24534,87 +24534,87 @@
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code input default kind": {
-  "tokens": "lorm53zxlw2x",
-  "tree": "181ifzmfe5hix",
-  "tolerant": "2un82xlrrni3j",
+  "tokens": "1946a2r1vnty",
+  "tree": "1wx0wqtbm5voa",
+  "tolerant": "1es63zenva4q1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code explicit :input kind": {
-  "tokens": "3qpgv26h2lywc",
-  "tree": "1oq2s8kn6lg12",
-  "tolerant": "81talzj16ibc",
+  "tokens": "18ych3avvq8oh",
+  "tree": "3sw1sj8vpjfxn",
+  "tolerant": "ax6a4mpcgb3m",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code shape with fields": {
-  "tokens": "vikmqkfczzwx",
-  "tree": "3a2wzvk3ng89k",
-  "tolerant": "e5lijvhuiqjk",
+  "tokens": "3367qak0cyz4y",
+  "tree": "2p8vemtxzxk9x",
+  "tolerant": "3nrc8y7brpogc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code shape with method and computed": {
-  "tokens": "jm8w8kycp1o6",
-  "tree": "x4q9zx43z2ph",
-  "tolerant": "1b0mb7la48ewn",
+  "tokens": "218bmctor0h7n",
+  "tree": "341ur0taub3dl",
+  "tolerant": "svrmzfpqhx4r",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code bare :symbol enum": {
-  "tokens": "8zxcapqt5wc6",
-  "tree": "1r8k7yuygazvv",
-  "tolerant": "cqhxvptduo8o",
+  "tokens": "1nvvcnz4dswrv",
+  "tree": "3jhcn4k46quia",
+  "tolerant": "2tuukv4aea6kc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail bare identifier enum members are rejected": {
-  "tokens": "1bs6xx3ckcg2v",
+  "tokens": "212p1lar74n46",
   "tree": "2wt17no6ji5xj",
-  "tolerant": "39d7nepwtm1tu",
+  "tolerant": "1qosiokqwvsly",
   "complete": "a6q6vnqlff4h"
  },
  "row schema.rip › code valued enum": {
-  "tokens": "3spomjubty62p",
-  "tree": "2oiv5vd7k95qy",
-  "tolerant": "e7dv9rj7oujt",
+  "tokens": "242gp3bb0pj92",
+  "tree": "1rsg1cncmtino",
+  "tolerant": "1x04qqpwdwais",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code string-valued enum": {
-  "tokens": "1toqkea7onmhe",
-  "tree": "3du4se2k4mwqd",
-  "tolerant": "340kgpd1u5y6p",
+  "tokens": "3phl4p4eqtsll",
+  "tree": "u5vlmmq69bin",
+  "tolerant": "3r4s8olxa8kzv",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code mixin with fields only": {
-  "tokens": "f8bfay9fc0dt",
-  "tree": "b59ab51e2yyf",
-  "tolerant": "2nw7tsq08nrrs",
+  "tokens": "1koan4fmum3u7",
+  "tree": "x6095cg7ysgw",
+  "tolerant": "2iqvsqc1vf79x",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code model with modifiers and directives": {
-  "tokens": "1hhys89vfdxlo",
-  "tree": "14gi8g54uw72o",
-  "tolerant": "3j8e6c29r8qeo",
+  "tokens": "28wjck79wg25d",
+  "tree": "1lmpo7y2d1ue8",
+  "tolerant": "3g5s2lq81wegy",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code model recognizes known hook names": {
-  "tokens": "1o5pffljp949h",
-  "tree": "1q21eqix9w4vv",
-  "tolerant": "175fz912e3214",
+  "tokens": "3am11zgvybobz",
+  "tree": "23x6vyyx99dv9",
+  "tolerant": "1w36e0fqw5x0f",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code shape does not classify hook names as hooks": {
-  "tokens": "o98sa00q46wy",
-  "tree": "3u7ry66b7jeyn",
-  "tolerant": "124qbtf25dgb0",
+  "tokens": "2oux8z93g3fex",
+  "tree": "2r03vvat3cy3j",
+  "tolerant": "1kto4yy3ezd54",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code array field type": {
-  "tokens": "3eq8d02yyzgn7",
-  "tree": "pgul723n56kd",
-  "tolerant": "2zyuy6yxc1spq",
+  "tokens": "qtzf4slumi25",
+  "tree": "39y1br4c9ms9o",
+  "tolerant": "1a3w6dqtqffpz",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code exported schema": {
-  "tokens": "39d6whr67jxjs",
-  "tree": "194ic1k1h5b7f",
-  "tolerant": "p7fi72hbiuz4",
+  "tokens": "3q8mqcb70la3m",
+  "tree": "cauctpedbytb",
+  "tolerant": "5gl7hgr55zr1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code schema.member access": {
@@ -24624,51 +24624,51 @@
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: three bare fields": {
-  "tokens": "ljwlzzb0b2tl",
-  "tree": "ejpbfaohfrgd",
-  "tolerant": "1suq0otx3wub4",
+  "tokens": "cxxsw9h07mx0",
+  "tree": "1a87hgdmxqptc",
+  "tolerant": "2vc48j9y6ntjs",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: fields with ranges": {
-  "tokens": "3jf2xg9wxe1km",
-  "tree": "avzgpdew3nrt",
-  "tolerant": "sbd875tjef8t",
+  "tokens": "k0ctekixmgy4",
+  "tree": "2g0krkey4p4qh",
+  "tolerant": "2l0jnqs6d2zk3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: required + email type": {
-  "tokens": "2rfnbzb3sq8rw",
-  "tree": "119ik32qevr1p",
-  "tolerant": "2h74l0ukdiq6i",
+  "tokens": "yudu0zbsq0d5",
+  "tree": "1umrkgxydpfr3",
+  "tolerant": "1vjm3djom2617",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: enum members": {
-  "tokens": "1m9egmh32dp50",
-  "tree": "a6173myh7arw",
-  "tolerant": "3q8gyvifwdj2s",
+  "tokens": "2rmy63qdc6lm5",
+  "tree": "1n4lt11hbxjnj",
+  "tolerant": "1yfkg5a3t41g0",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: bare schema infers :enum from :symbol members": {
-  "tokens": "1s9el4msylsdi",
-  "tree": "320uwgiv0q4a7",
-  "tolerant": "2xgiismseun9j",
+  "tokens": "jgzw7gym0l6e",
+  "tree": "2kcjunhngmfwq",
+  "tolerant": "2nuru8v813ik9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: directive + field": {
-  "tokens": "26m6hfrljcvo5",
-  "tree": "3l3dcuu33p6s8",
-  "tolerant": "2ru0tviij9szm",
+  "tokens": "tyyyp3vgh0kr",
+  "tree": "7fhtqwx4qi0e",
+  "tolerant": "314i30s9e291s",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: composes with schema.defaultMaxString pragma": {
-  "tokens": "2uloqkhx8dx2n",
-  "tree": "2ozpdhc82mdrh",
-  "tolerant": "2d81s129icv58",
+  "tokens": "289hfe4ym04sn",
+  "tree": "zyiyi0zbuc50",
+  "tolerant": "fjleexyu5nq9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: required implies min=1 with ..N shorthand": {
-  "tokens": "h39owugqlm3g",
-  "tree": "1niwjuzonby4n",
-  "tolerant": "3lyn42d9r5dsz",
+  "tokens": "1z9bxqzk87zbq",
+  "tree": "1f81absqwkqqh",
+  "tolerant": "bzptq5dmf7hb",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail inline: rejects `->` (method/hook/transform)": {
@@ -24696,15 +24696,15 @@
   "complete": "3acdfzorf41wl"
  },
  "row schema.rip › test inline: .parse validates fields": {
-  "tokens": "1h42nlyu2a2mj",
-  "tree": "2jmkdsq2u3b2f",
-  "tolerant": "2u53n0c44y4v3",
+  "tokens": "k156w30v6yf3",
+  "tree": "1zszf4g075d3o",
+  "tolerant": "319eeed66eil7",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test inline: rejects field over max": {
-  "tokens": "7x67ixflsu9l",
-  "tree": "3vzq7kz08jfuf",
-  "tolerant": "1xpc3rjg5d7xz",
+  "tokens": "3n3ryjr3ydahp",
+  "tree": "3evxn8sgbxx4v",
+  "tolerant": "1ns0yt69qb31t",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail inline: empty body rejected with :kind": {
@@ -24720,27 +24720,27 @@
   "complete": "3torhtha9l11r"
  },
  "row schema.rip › code inline: newline at depth 0 ends body, next statement survives": {
-  "tokens": "3gixt98wuo7cx",
-  "tree": "alsv8lw6ke6q",
-  "tolerant": "2x1atxtj9eape",
+  "tokens": "y5z5jdp67c5d",
+  "tree": "2ttokotwf7nlz",
+  "tolerant": "19t4pl5wa6eny",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: two inline schemas on consecutive lines": {
-  "tokens": "3sawutaqw6ail",
-  "tree": "1y2do7j9ikcut",
-  "tolerant": "23mozgf2nxijk",
+  "tokens": "3i8fj5765dtms",
+  "tree": "23xxffjxxmcep",
+  "tolerant": "gmcs5xc9pjfi",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test inline: literal-union + other fields parse in order": {
-  "tokens": "oso3p9eu5f7f",
-  "tree": "3l3hvliv31s95",
-  "tolerant": "3gcvlhqnnoepm",
+  "tokens": "2zxheqmyac30l",
+  "tree": "2bpto7l1gv7nv",
+  "tolerant": "9ucfg7ma669d",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: multiple directives + fields in one schema": {
-  "tokens": "28fa29fo7i0jh",
-  "tree": "1e7ljuzuz09uu",
-  "tolerant": "quxl8ujmr9h1",
+  "tokens": "22lt70gvox9lk",
+  "tree": "f59ng26q7ekb",
+  "tolerant": "38xkmyp0g6321",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code schema as variable still works": {
@@ -24752,61 +24752,61 @@
  "row schema.rip › fail field with colon before type": {
   "tokens": "nar6duhmgol5",
   "tree": "114q46don4bw2",
-  "tolerant": "18d3e01c30hzt",
+  "tolerant": "20a0zvk5cfjay",
   "complete": "1ht5evervjsl2"
  },
  "row schema.rip › fail bare value binding in non-enum": {
   "tokens": "nar6duhmgol5",
   "tree": "3ndhj74qej801",
-  "tolerant": "1h0ch3eaivwvx",
+  "tolerant": "1geiu55653nm0",
   "complete": "30febxsygp9n9"
  },
  "row schema.rip › fail unknown schema kind": {
-  "tokens": "3qhtkjprfc784",
+  "tokens": "248gbz2xbx924",
   "tree": "35go5sgqngs3c",
-  "tolerant": "xdy1aaky87gi",
+  "tolerant": "3blv3dy88ejht",
   "complete": "1eqsubrlbol0t"
  },
  "row schema.rip › fail bad arrow after colon": {
   "tokens": "nar6duhmgol5",
   "tree": "17ros2hitl70e",
-  "tolerant": "2tmvffed3540m",
+  "tolerant": "2fgrjvqridig9",
   "complete": "35j7fjv0ojbwq"
  },
  "row schema.rip › code multi-line method body (nested indent)": {
-  "tokens": "3f0e5qzc48hv6",
-  "tree": "5psbo9fvuw9d",
-  "tolerant": "1nczqhbbtmkp1",
+  "tokens": "3yncjnmwyo31",
+  "tree": "4ldctyn19wjb",
+  "tolerant": "3f8ft0j03n6uq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code multi-line computed body": {
-  "tokens": "lu7vmi4vebj7",
-  "tree": "18oon3aej3zkl",
-  "tolerant": "wc8m3a2vau2w",
+  "tokens": "2humqmzv8xq0v",
+  "tree": "32c984hmkbdgs",
+  "tolerant": "17v75r4pi6pa5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code field with constraints": {
-  "tokens": "sl3n88g5iobg",
-  "tree": "1pmj1ks0wt21s",
-  "tolerant": "1z4egiqo34ppa",
+  "tokens": "3psglyntm7eai",
+  "tree": "1us0toqekuoos",
+  "tolerant": "1du9tt60k4e69",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code comments between entries": {
-  "tokens": "17wd0pied9qc2",
-  "tree": "3l0tdvmuy8bex",
-  "tolerant": "1jqm8xq6juvzn",
+  "tokens": "3wjnvi0dgukh",
+  "tree": "39vtp2wcu8hzh",
+  "tolerant": "2lvua73cmy4uk",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code :admin 1 is a valued symbol member": {
-  "tokens": "214yhppr6rb57",
-  "tree": "37xmi5y320mq2",
-  "tolerant": "1crhne666p2m1",
+  "tokens": "mdujfzfdhw1f",
+  "tree": "286ui5cudbppa",
+  "tolerant": "2hfrs15d0zywy",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail admin: 1 in :model is not allowed (bare value binding)": {
   "tokens": "nar6duhmgol5",
   "tree": "3vstvux9k9fie",
-  "tolerant": "3bh6rd6v3hra9",
+  "tolerant": "3fe4ss7tps7ud",
   "complete": "2ggvzqmh2bxes"
  },
  "row schema.rip › fail valued enum with bare name: value form is rejected": {
@@ -24816,471 +24816,471 @@
   "complete": "ui4wmr1urszy"
  },
  "row schema.rip › fail :input rejects methods": {
-  "tokens": "2sdgx500ukt9v",
+  "tokens": "1m0c82s67skxk",
   "tree": "2u5dp1hbmoept",
-  "tolerant": "17h6viwesjs4u",
+  "tolerant": "mplvgfjkhiov",
   "complete": "39nhilq8hbd7i"
  },
  "row schema.rip › fail :input rejects computed getters": {
-  "tokens": "ns4qo3y5i2ux",
+  "tokens": "gbeli8mrq3yo",
   "tree": "qd7g1yb1itul",
-  "tolerant": "3ob9yr4036v9v",
+  "tolerant": "65o97ve0xedf",
   "complete": "2pqvvvw906lm3"
  },
  "row schema.rip › fail :input rejects non-@mixin directives": {
-  "tokens": "3gfaj2iri7vby",
+  "tokens": "2e0as3u1baxfp",
   "tree": "31nlhtbisbadw",
-  "tolerant": "952cnu8dp5u0",
+  "tolerant": "1euvk09j7jgxx",
   "complete": "1yocloz2zhzyr"
  },
  "row schema.rip › fail :shape rejects @times": {
-  "tokens": "4dd1iaqhjq86",
+  "tokens": "2e0as3u1baxfp",
   "tree": "3ar4cpykb2kvg",
-  "tolerant": "vp8qa83pi24q",
+  "tolerant": "1k8bybvv05ss0",
   "complete": "1symg9qes8s7y"
  },
  "row schema.rip › fail :shape rejects @belongsTo": {
-  "tokens": "3fr9u4v1aofm9",
+  "tokens": "2of2okl9farhs",
   "tree": "3ueyvn5geq99w",
-  "tolerant": "7ufjtxicmg1g",
+  "tolerant": "278zakuxnnd3n",
   "complete": "34495g0g7jizl"
  },
  "row schema.rip › fail inline @unique off :model/:mixin is rejected as persistence metadata": {
-  "tokens": "2f23t445q7c0e",
+  "tokens": "248gbz2xbx924",
   "tree": "20x9zhaxi0zhj",
-  "tolerant": "12pmvxukkw4mf",
+  "tolerant": "31sb59gw90xgm",
   "complete": "2kvafxue05ezr"
  },
  "row schema.rip › test diamond mixin inclusion dedupes": {
-  "tokens": "wndlaagx1nnr",
-  "tree": "29dw2fx6aamfc",
-  "tolerant": "1iesjfb3msmwt",
+  "tokens": "d9vozwm07o5s",
+  "tree": "2a2wibv3sps44",
+  "tolerant": "3ghdzqqg1rbae",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @unique survives mixin expansion into a :model": {
-  "tokens": "2j54u74m8ibxk",
-  "tree": "3ctubryfglhjt",
-  "tolerant": "3nbm2qt860yfq",
+  "tokens": "2v1va8838hpkg",
+  "tree": "3a7hccn55136q",
+  "tolerant": "1jylowykpijbt",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a mixin field carrying @unique rejects inclusion into a :shape": {
-  "tokens": "1ztvfmyrqu3m5",
-  "tree": "10wgaqu24oc26",
-  "tolerant": "3mdzmjp7chyrp",
+  "tokens": "3j2snxg5hcvz4",
+  "tree": "3hwlsnkmbvjqr",
+  "tolerant": "b7zn2ucw73qf",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code required @unique + ..N implies min=1": {
-  "tokens": "16yvs8m4a6et2",
-  "tree": "3u5ue55r1k7fv",
-  "tolerant": "25md88n4y2na5",
+  "tokens": "bieciflhjq37",
+  "tree": "2yii5557q4mh5",
+  "tolerant": "1iknaymgkbp3i",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code :input + @mixin is allowed (field sharing)": {
-  "tokens": "3arqve0ubun5q",
-  "tree": "3j267q4jxwjar",
-  "tolerant": "381gri8d1w02b",
+  "tokens": "1nc029vauwm0j",
+  "tree": "7mhjfhws0t3j",
+  "tolerant": "2vg6965sui3zk",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code :shape + @mixin is allowed (field sharing)": {
-  "tokens": "aoa9pcp2g76l",
-  "tree": "2yyxd76du9det",
-  "tolerant": "39rn1i2lro3c7",
+  "tokens": "3rzz7cnvk0sm6",
+  "tree": "1tu05ba6b5sf0",
+  "tolerant": "1eq6e560pm0go",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ~:name resolves through the registry; output validates and constrains": {
-  "tokens": "2bn4bntd22hh5",
-  "tree": "h1k6zxprtqde",
-  "tolerant": "2rbiemnznjrrp",
+  "tokens": "1qgxjfmicv4il",
+  "tree": "2bwvjvv9ehg0x",
+  "tolerant": "1rya90c23opbp",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ~:name failures use the coercer's name in the issue": {
-  "tokens": "r3hxdv815roe",
-  "tree": "2u80yk5bsjcug",
-  "tolerant": "2jsx2hgivr30w",
+  "tokens": "2q2uooat3z4jk",
+  "tree": "232q69m1fcq3v",
+  "tolerant": "g2f0tuu7p9t8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test custom ~:name coercers type as any — value-typed constraints still apply": {
-  "tokens": "26um4oxovepb8",
-  "tree": "5sio89nhf4e",
-  "tolerant": "2c1gb46rzzdyk",
+  "tokens": "1ku6t0inx48u8",
+  "tree": "v1zc6ciaqzh4",
+  "tolerant": "awhi2fsscue",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field vs computed collision in :model": {
-  "tokens": "edx7g9kk68rx",
-  "tree": "jvo5qwp0l9de",
-  "tolerant": "1xey27wpvlkdg",
+  "tokens": "3hy4skv2h840s",
+  "tree": "1esn402j448dp",
+  "tolerant": "1laf4edr87780",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail reserved instance method name collides as a field": {
-  "tokens": "2dbza5se0rt7s",
-  "tree": "2gqqu5h500sqe",
-  "tolerant": "mbseyye2xv55",
+  "tokens": "5jj6361wobd0",
+  "tree": "2vwpu5s88m2s3",
+  "tolerant": "1yfp69ni5b5s8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test algebra on :input returns :shape (kind transition)": {
-  "tokens": "idr060jppy3q",
-  "tree": "10w171kc26l4w",
-  "tolerant": "2v73mmkp92mk0",
+  "tokens": "301f65iup1loc",
+  "tree": "2e483m6l0um7a",
+  "tolerant": "1tveilvvl4ao3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code multi-line field constraints parse": {
-  "tokens": "2sknh5ftyeizp",
-  "tree": "3s3nt6tfiwr83",
-  "tolerant": "clvee1n0lyfh",
+  "tokens": "3dmve3jkp1fn4",
+  "tree": "1cr8hpbn9uero",
+  "tolerant": "3845i53mbolyu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code :symbol members work under explicit :enum": {
-  "tokens": "3sxiwa1kczmei",
-  "tree": "dszanwgfncu0",
-  "tolerant": "33b0yrh4yi969",
+  "tokens": "nyzqw7vskxa6",
+  "tree": "2q4grwf1slzug",
+  "tolerant": "1xvd4z0nn93y9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code bare schema with :symbol body infers :enum kind": {
-  "tokens": "ivxfa3s85a9t",
-  "tree": "bi6e7gf5ef1q",
-  "tolerant": "3mjmftqk4earh",
+  "tokens": "l6hwkqfvi1gh",
+  "tree": "3bdu46jv7d3f7",
+  "tolerant": "1g0fnpgci4fr6",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code :symbol with value drops the colon separator": {
-  "tokens": "ix7wfhuebvmr",
-  "tree": "isugaoxdlfh8",
-  "tolerant": "2yq6tm6bbp4of",
+  "tokens": "y4zqjg80quls",
+  "tree": "60x3gepo0ecx",
+  "tolerant": "2ydhyonabo8q1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail :symbol with trailing-colon separator is rejected": {
-  "tokens": "2uqrq7tf58za4",
+  "tokens": "29j0kryv42h9q",
   "tree": "3qvlw487rvs44",
-  "tolerant": "cgiemmm1eun9",
+  "tolerant": "1cen985knsuty",
   "complete": "my54q9m1bo0b"
  },
  "row schema.rip › test :symbol valued enum round-trip": {
-  "tokens": "28xp5u3aq2zwn",
-  "tree": "3b37a07n5mqit",
-  "tolerant": "34mv517evsjv3",
+  "tokens": "2zq9r8mtsvv2w",
+  "tree": "1a1m573vernjg",
+  "tolerant": "vaksdhplxiye",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code constraint :symbol compiles to its name string": {
-  "tokens": "3k4w1tktzu8yt",
-  "tree": "2y0q7p3chds5t",
-  "tolerant": "5bmp0vipc515",
+  "tokens": "3qyf5yrk9e5v9",
+  "tree": "34kbryihomxse",
+  "tolerant": "x6hwb60qa8ak",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :symbol enum round-trips the member name": {
-  "tokens": "303330zk3nv5k",
-  "tree": "1nyj1yfmucakl",
-  "tolerant": "vq83jbc04fz1",
+  "tokens": "2xiqemlctckdy",
+  "tree": "zcpd29mf5nk7",
+  "tolerant": "1mjxr5nrf8jdi",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail explicit :input prevents inference (:symbol is not a field)": {
-  "tokens": "zk1ocbcgbydc",
+  "tokens": "23lv377i32l8b",
   "tree": "3h6le98qf2ib0",
-  "tolerant": "2c788v3b8a6fu",
+  "tolerant": "aco1ptz66ww4",
   "complete": "tqg5qk3chxhh"
  },
  "row schema.rip › test :input .parse returns cleaned value": {
-  "tokens": "3n5unxw5xpp0w",
-  "tree": "gssjqi8a93ra",
-  "tolerant": "1ms7m507zxp20",
+  "tokens": "2ggs4dg2mtvwo",
+  "tree": "3yfvqnrarley",
+  "tolerant": "7as8vumodczh",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test email: trimmed and lower-cased before it validates": {
-  "tokens": "3akr8feqztg9n",
-  "tree": "26o6azww8fbd",
-  "tolerant": "25n827w9wgoz9",
+  "tokens": "wwg0mhk1n7ty",
+  "tree": "a0fiou2tssnx",
+  "tolerant": "1gci2q3antvat",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test email: constraints see the normalized value": {
-  "tokens": "1oppx2jr21q87",
-  "tree": "22wyhjalaf9jm",
-  "tolerant": "1vdci8cuiqbvw",
+  "tokens": "13zzbn0pn1oas",
+  "tree": "bgzyb2zaxulm",
+  "tolerant": "61n7j8wy38c7",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test email: still refuses what is not an email": {
-  "tokens": "2d40nn5l4g080",
-  "tree": "2y5j1bu0xk0mq",
-  "tolerant": "28jb4pqxjz59v",
+  "tokens": "2ngkkr2yea2yt",
+  "tree": "3s36xcy32fwl6",
+  "tolerant": "2zr0gm0aez3bz",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test default-string: bare required modifier": {
-  "tokens": "uqpq687v87dr",
-  "tree": "3ix6jud64ios",
-  "tolerant": "37uvwrlx4n5ac",
+  "tokens": "198bdbw0tuubs",
+  "tree": "211vr8azm9bsh",
+  "tolerant": "y42ombjcxuqq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test default-string: bare optional modifier accepts missing field": {
-  "tokens": "3lu5v7hx9mpfa",
-  "tree": "s6v4zjytyenf",
-  "tolerant": "l5t0qvtskojg",
+  "tokens": "ad5c47lay5wz",
+  "tree": "1xpn6c3weh9oo",
+  "tolerant": "2mleedp0828u5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test default-string: required+unique without explicit type": {
-  "tokens": "1u2cmrp8ifmwt",
-  "tree": "1ntvswrwffj0y",
-  "tolerant": "2a0qzdm6hbo1b",
+  "tokens": "3a5qx8ut5el0y",
+  "tree": "luwsfjxkfsxc",
+  "tolerant": "215g5wmikvzl",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test default-string: still validates the inferred string type": {
-  "tokens": "29pf243ews80y",
-  "tree": "242gxxgf59zlv",
-  "tolerant": "1ntcof45r9vw",
+  "tokens": "2bh9h09r4m06q",
+  "tree": "2z25n8t3wl0cl",
+  "tolerant": "3d4aytsvnf67i",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test default-string: constraint immediately after modifier": {
-  "tokens": "3gjo7ltwmq7ne",
-  "tree": "2p03u2cqykayq",
-  "tolerant": "13vx785zsbml3",
+  "tokens": "3ff2bbhd3i1lr",
+  "tree": "3gknyfzw3fiyi",
+  "tolerant": "13e1lbgoppil4",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test range: string length": {
-  "tokens": "1jt31vxnj5r3e",
-  "tree": "b5gz5bshw1lt",
-  "tolerant": "1lq5bb1idlwp5",
+  "tokens": "9dcrpxmsd4i7",
+  "tree": "2dguou977u01f",
+  "tolerant": "36nk2o60odkrr",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test range: integer value": {
-  "tokens": "q6084ucnkmul",
-  "tree": "mqtd9bwwlgy6",
-  "tolerant": "297kylf96r0b2",
+  "tokens": "2mxt0z0a3lxkc",
+  "tree": "1l1g1icvhmogj",
+  "tolerant": "33w4604jk2vit",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test range: exactly-N via n..n": {
-  "tokens": "295i9xchhx0gy",
-  "tree": "2v9pgf7xa3ef5",
-  "tolerant": "1rsh09vus5hij",
+  "tokens": "1x0flz1or12im",
+  "tree": "32vgmdy99239c",
+  "tolerant": "ffhya0638tfu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test range: combined with default in bracket": {
-  "tokens": "31gqhpc2adppl",
-  "tree": "13i3shwi7zkuz",
-  "tolerant": "29v4wfoqlleeg",
+  "tokens": "2v7f6xrsczht4",
+  "tree": "21ohe8mk44coo",
+  "tolerant": "2w5e0lws2j2j3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail range: old bracket form [n, n] is rejected": {
-  "tokens": "bebqgabohwg6",
+  "tokens": "35mz0ur83tzeb",
   "tree": "3r7xoejkzzuh9",
-  "tolerant": "q1aa7mb3xarz",
+  "tolerant": "3tmrnswfdylgk",
   "complete": "1rzgl7v58e3t5"
  },
  "row schema.rip › fail range: old triple bracket form [n, n, n] is rejected": {
-  "tokens": "31z8dgtuqbhpx",
+  "tokens": "2rlvfd9g8dl3m",
   "tree": "11s3jh75b7vyd",
-  "tolerant": "2mun7bdmsczah",
+  "tolerant": "3v61gyajx43f2",
   "complete": "200qcpr2vh26n"
  },
  "row schema.rip › fail range: reversed endpoints rejected": {
-  "tokens": "qw40z2n3ptqr",
+  "tokens": "2xov9wx996gs3",
   "tree": "1n6ltlzdwigtl",
-  "tolerant": "3gj9fihagefjh",
+  "tolerant": "2t2w72j1k62a9",
   "complete": "vmzo306fedyf"
  },
  "row schema.rip › fail range: duplicate ranges rejected": {
-  "tokens": "3p8bxr9c0nw8g",
+  "tokens": "3eum2h3zr16d0",
   "tree": "atjxc1ntqkca",
-  "tolerant": "1s4127yjzmafn",
+  "tolerant": "3maq3jkl6sji3",
   "complete": "1cluli41xc7ux"
  },
  "row schema.rip › code open-ended: max-only (..N) on optional field has no implicit min": {
-  "tokens": "1q24j9jexylr8",
-  "tree": "3ifektx6tagl9",
-  "tolerant": "3awso3ebdo4c8",
+  "tokens": "1k09t0c1d1ytt",
+  "tree": "mjue0m9cldk3",
+  "tolerant": "7u8juq7bz0nt",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code open-ended: max-only (..N) on required field implies min=1": {
-  "tokens": "16idhj2uq1iqh",
-  "tree": "3qngxauuudh14",
-  "tolerant": "1piadj4lsj1nn",
+  "tokens": "2f1rbyjehkg1i",
+  "tree": "2icqblq1cdb3x",
+  "tolerant": "1j6r0a5m2pwle",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code open-ended: min-only (N..) emits min without max": {
-  "tokens": "28jzs18c1lvnc",
-  "tree": "2ugmbm5dxgz6m",
-  "tolerant": "os90k0q5etdb",
+  "tokens": "2gyvz7rz7flrd",
+  "tree": "251fhl1txlofo",
+  "tolerant": "31zmnbfyvok6y",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test open-ended max-only on ? allows empty string": {
-  "tokens": "9fhs6bxhn609",
-  "tree": "34te9pxwqfmh2",
-  "tolerant": "1u3caevxq8rfe",
+  "tokens": "1x4weyuo8ygaw",
+  "tree": "2mnsef010flfq",
+  "tolerant": "e09xd2w92dxe",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test open-ended max-only on ! rejects empty string (implicit min=1)": {
-  "tokens": "2hbbksl7gsh71",
-  "tree": "272vlwd7u9xxw",
-  "tolerant": "1zg37zkv8yg55",
+  "tokens": "15w8yu8gwbg7k",
+  "tree": "106d0kb2reb5m",
+  "tolerant": "2b637q12d3az",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test open-ended min-only validates lower bound": {
-  "tokens": "2m91uflnqqfw",
-  "tree": "3nphoepyl8mi5",
-  "tolerant": "306zrynausbkl",
+  "tokens": "dvtxqos3p0tn",
+  "tree": "zyka1hj4c5ny",
+  "tolerant": "3h860viypnk15",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test open-ended range on integer field": {
-  "tokens": "3q7grui5t6u86",
-  "tree": "32i9nhbqb2xtm",
-  "tolerant": "bg5uvijj8rtm",
+  "tokens": "2ii5zjb0wn5jm",
+  "tree": "r3qb0xgjkfy9",
+  "tolerant": "3ich5uq7dhoo4",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test open-ended range composes with pragma (min from user, max from pragma)": {
-  "tokens": "11ibldq9oq7jn",
-  "tree": "2hoi0od3k6sh2",
-  "tolerant": "23xgltt46sebd",
+  "tokens": "2c92vv6no5vw2",
+  "tree": "2kkmzl7u6ul17",
+  "tolerant": "1dxs0bcyidpm8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test open-ended range with explicit max overrides pragma": {
-  "tokens": "34uxfk44w36bm",
-  "tree": "n27a0fvr32jl",
-  "tolerant": "19820zo163v84",
+  "tokens": "287hui65d9ei5",
+  "tree": "yv1qltujkzc8",
+  "tolerant": "2vf90rt1zh7nl",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code open-ended: max-only negative (..-1)": {
-  "tokens": "18sk4zpflk3ad",
-  "tree": "3tt6ul7pdm31",
-  "tolerant": "b8j2h9qlkttl",
+  "tokens": "3mloq0mrizxg8",
+  "tree": "13wcehrx0e2z7",
+  "tolerant": "2kgxah0n6tl4u",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail post-merge consistency catches sugar-induced min > max": {
-  "tokens": "uxljfrhasuug",
+  "tokens": "3uue9ed25nq9e",
   "tree": "2f1rhb3uhgkty",
-  "tolerant": "xq8n8bvktogq",
+  "tolerant": "15aqqwf4zeo2v",
   "complete": "2c30de1tjv7dk"
  },
  "row schema.rip › fail post-merge consistency catches sugar vs user-negative max": {
-  "tokens": "1dc0og58uk7bo",
+  "tokens": "c62q6x90sw2j",
   "tree": "16ft7b564ofuq",
-  "tolerant": "1i46u4kkfijmc",
+  "tolerant": "1usnirv9bb2bn",
   "complete": "1mlqo8p9qye6u"
  },
  "row schema.rip › code open-ended: min-only negative (-5..)": {
-  "tokens": "3m493zlt1h1kc",
-  "tree": "mqu2et5kcc8n",
-  "tolerant": "3apkgchj9155z",
+  "tokens": "1u9fdlo07yitc",
+  "tree": "1lvu6g5pwx33i",
+  "tolerant": "1e4m1m1r7sqcw",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code bounded: negative-to-negative range (-5..-1)": {
-  "tokens": "1o01euycaent5",
-  "tree": "dmzyd8iq7v8w",
-  "tolerant": "3dd8vf4i3gfbn",
+  "tokens": "12h1ea3zfokhq",
+  "tree": "1xahjkv78brxb",
+  "tolerant": "2uk2brn9ahnbs",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code emit-shape: ..N omits min key entirely": {
-  "tokens": "1rx71a8wgveur",
-  "tree": "g54rcye3a1n6",
-  "tolerant": "1fv3tc6pures5",
+  "tokens": "1s0qr8yiomaze",
+  "tree": "2e68sqsd4kcbh",
+  "tolerant": "1q8gx0ijjm2zl",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code emit-shape: N.. omits max key entirely": {
-  "tokens": "2u2jgqlz7t6sv",
-  "tree": "39yrzho107bq1",
-  "tolerant": "xwumbfecandd",
+  "tokens": "2ox0x4srrlm58",
+  "tree": "2jzzu45iumvye",
+  "tolerant": "2gpp1h52rvzfo",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail reversed check fires on closed range": {
-  "tokens": "c75vbwuq9u90",
+  "tokens": "av1e19cmtrcn",
   "tree": "1cojx4lfiq3ez",
-  "tolerant": "6tk87fuyxv6p",
+  "tolerant": "2smm4mt01wcx6",
   "complete": "1369m8awgwgld"
  },
  "row schema.rip › code reversed check does not fire on open-ended ..N": {
-  "tokens": "rsttmrupirxw",
-  "tree": "1d81qw53wfub2",
-  "tolerant": "31dqc709jqkps",
+  "tokens": "398zrgsysiaaf",
+  "tree": "kb3skbt9m2w4",
+  "tolerant": "2hfzp1ffe3yr7",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code reversed check does not fire on open-ended N..": {
-  "tokens": "2x1sonou7zwvv",
-  "tree": "3jf2chgthtdic",
-  "tolerant": "1wzkk6ljbne8z",
+  "tokens": "3lyopucjn4zsi",
+  "tree": "1bxjph5irwa5k",
+  "tolerant": "1r6zagjcb7rsg",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test pragma does not override explicit ..N on optional field": {
-  "tokens": "3n6whu5bitv9c",
-  "tree": "m996t2c0wcxh",
-  "tolerant": "37ezbrj9pevrb",
+  "tokens": "15kcwymgwpgcu",
+  "tree": "1uwdtkimkuzxv",
+  "tolerant": "1vlhsafq08dap",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code ! + ..N implies min=1": {
-  "tokens": "1n4horbwhu80g",
-  "tree": "ixvwihdps5g4",
-  "tolerant": "1e3rd0lnrk8mf",
+  "tokens": "31ukgmehb6xkp",
+  "tree": "mz9t88d39pg6",
+  "tolerant": "1qncimp9m9yzp",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code ? + ..N has no implicit min": {
-  "tokens": "2v5olanmdtied",
-  "tree": "vt81305que5s",
-  "tolerant": "2lv49o7jbyqnp",
+  "tokens": "26kxc9lteqy6u",
+  "tree": "1ezjot1qdnlkq",
+  "tolerant": "10633bpa3jv2",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code bare modifier (no ! no ?) has no implicit min": {
-  "tokens": "1our1wm0wxpb5",
-  "tree": "5csuddpqgiwt",
-  "tolerant": "2jx8eb5jf4g6s",
+  "tokens": "3hfh9his3xdce",
+  "tree": "1srodqy84f8xi",
+  "tolerant": "xi4cah1o1crb",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code ! + N..N (explicit min) does not override": {
-  "tokens": "2y2mohbnirmmb",
-  "tree": "3gnhq450mmc7f",
-  "tolerant": "2566aj26wea3",
+  "tokens": "10o6hougg2p5h",
+  "tree": "94v3ufmmkvb7",
+  "tolerant": "26w8hp4xdzobm",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code ! + N.. (explicit min, open max) does not trigger implicit": {
-  "tokens": "oukyh1pxlxu1",
-  "tree": "2oolsunm1a5pb",
-  "tolerant": "15erutus7ap4b",
+  "tokens": "3rdeqsbwgbub5",
+  "tree": "n1ohzmklglyx",
+  "tolerant": "3arkdtx8yn5p2",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code ! bare (no range) leaves min unset — existing semantics preserved": {
-  "tokens": "arayq5w82yk",
-  "tree": "1o053i1hj3xu6",
-  "tolerant": "263udk7wd0972",
+  "tokens": "numnhm2awa63",
+  "tree": "sxf3qb792547",
+  "tolerant": "x7p9brsb71i5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ! bare still accepts empty string (min unchanged)": {
-  "tokens": "36jcrfzsanumo",
-  "tree": "1115l8gtkw03z",
-  "tolerant": "2tf9u9bqr8m8l",
+  "tokens": "2aousysnzftr0",
+  "tree": "140ah87njdm6t",
+  "tolerant": "2khepsh50etw3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ! + pragma only (no ..N) does not imply min=1": {
-  "tokens": "2evol7xw8v83q",
-  "tree": "18hgh5y6zjtyu",
-  "tolerant": "3carhg6d7v5gn",
+  "tokens": "3g4k94b6g27ab",
+  "tree": "m28loq37n1lf",
+  "tolerant": "2pd2v79iybei7",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test regex: bare regex validates pattern": {
-  "tokens": "2yzuv310n47cy",
-  "tree": "1ood5c68et4ye",
-  "tolerant": "3obnhey130dvi",
+  "tokens": "1hmvmzh982ugf",
+  "tree": "3kq4cu5s0hgas",
+  "tolerant": "s5c97jgyp9as",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test regex: combined with range": {
-  "tokens": "1f3l9eoc4he98",
-  "tree": "3vufeksb069p5",
-  "tolerant": "90xpjfmosthw",
+  "tokens": "30qth9fba14lu",
+  "tree": "25ylxac5lpq14",
+  "tolerant": "2pd605uzs1vvo",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test regex: a class may hold a slash": {
-  "tokens": "1qdhwldo6655z",
-  "tree": "3cqly0vn3aqyb",
-  "tolerant": "31clyxyxdhufa",
+  "tokens": "3thbxtgws637q",
+  "tree": "32vmb8j7hbmcr",
+  "tolerant": "v1k7xw2emlvy",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test regex: an escaped slash and the flags": {
-  "tokens": "2u19j2ppowls3",
-  "tree": "1rwkvbpmjh9g3",
-  "tolerant": "3f5ny2ggftowg",
+  "tokens": "212u31h3uczxm",
+  "tree": "1k2scuillkntl",
+  "tolerant": "2suo3os3c0ir5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test regex: the u and s flags reach the pattern": {
-  "tokens": "3pt4op3myb1bb",
-  "tree": "1l09qw1zq6gtj",
-  "tolerant": "2m33x3yg0v9e8",
+  "tokens": "225duk5dw5is6",
+  "tree": "27rhw3kccozbs",
+  "tolerant": "3jhlfiqsl7zix",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code regex: the compiled constraint keeps the lexer's pattern and flags": {
-  "tokens": "rhqe0oqcju09",
-  "tree": "1bep138dphfel",
-  "tolerant": "ra9wixxh5gd7",
+  "tokens": "1c2h5ufph50fj",
+  "tree": "l9v4htdgwp32",
+  "tolerant": "25rc9ysr62o5f",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail regex: a flag the lexer rejects is rejected": {
@@ -25290,537 +25290,537 @@
   "complete": "2t00nugapzg3a"
  },
  "row schema.rip › fail regex: old bracket form [/.../] is rejected": {
-  "tokens": "3f2lvg5jiwu88",
+  "tokens": "1p3ujkrtefvar",
   "tree": "3iu6f5wle7zjg",
-  "tolerant": "1he6twhnwf8ie",
+  "tolerant": "1hpsjfgnz6zcr",
   "complete": "1bst4142d8cov"
  },
  "row schema.rip › fail regex: duplicate regex rejected": {
-  "tokens": "16jod85jk44wr",
+  "tokens": "1p3ujkrtefvar",
   "tree": "33sisebkp82sz",
-  "tolerant": "6eze0ac06s8z",
+  "tolerant": "2qrzbnuhb24he",
   "complete": "a9j92ur1bl96"
  },
  "row schema.rip › test literal union: accepts declared members": {
-  "tokens": "33gey5evlcmdi",
-  "tree": "dlm8ystxq5em",
-  "tolerant": "2od2mobpsrkkv",
+  "tokens": "3aj70n0nj18d",
+  "tree": "169txbh60e26d",
+  "tolerant": "1degcfoy7n4ht",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test literal union: rejects non-members": {
-  "tokens": "267rtbmw5zg5w",
-  "tree": "qx53ucgi2300",
-  "tolerant": "335ivo8xjml8g",
+  "tokens": "lz0bjuq4t3iq",
+  "tree": "29g94y0pxolyf",
+  "tolerant": "kczaiscb92qu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test literal union: works with default": {
-  "tokens": "x3v1i40biwlk",
-  "tree": "zivp1bf9o8fu",
-  "tolerant": "1myrl5adlrsgp",
+  "tokens": "389x2b8ncpvmx",
+  "tree": "3vkbi9la1tqi8",
+  "tolerant": "19ps8q23jg63z",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test literal union: SchemaError lists allowed members": {
-  "tokens": "3p9q0i7th67kg",
-  "tree": "8n3131dzb50k",
-  "tolerant": "1vvydyvdb150b",
+  "tokens": "1x9oo1olmbbtm",
+  "tree": "h4o1l12e57nn",
+  "tolerant": "2efh3tfy19ch8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail literal union: rejects mixing with identifier type": {
-  "tokens": "3jr01jpw68oip",
+  "tokens": "374rovp2abdgm",
   "tree": "ukoperos7ouc",
-  "tolerant": "2big1mhgau1o6",
+  "tolerant": "zuyb12w3lq2o",
   "complete": "sm3ptrhln09f"
  },
  "row schema.rip › test literal union: single literal is a constant field": {
-  "tokens": "2kq3o3zd19czc",
-  "tree": "akeimdhluh09",
-  "tolerant": "hgr390p1fcua",
+  "tokens": "9g28zsi92bkf",
+  "tree": "1j6s7g1nqdtm8",
+  "tolerant": "37ewamv6m9ckl",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail literal union: rejects array suffix": {
-  "tokens": "2gab1t6knvprd",
+  "tokens": "3oc5ajias1g0l",
   "tree": "1jrqg38f8qdum",
-  "tolerant": "t3rf1kvvjc7v",
+  "tolerant": "1jjdnnawmxgia",
   "complete": "12sbaptzm8eeq"
  },
  "row schema.rip › test transform: remaps input field name": {
-  "tokens": "35a95f7bw3pmh",
-  "tree": "2pcohmbvs0685",
-  "tolerant": "1dq36ev2ou0ib",
+  "tokens": "1pgjaw2ekoys8",
+  "tree": "399j219t2mndz",
+  "tolerant": "x3shnb4wusk1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transform: derives from other raw keys": {
-  "tokens": "n4q8kybqhr8",
-  "tree": "1je7xf9k39jfv",
-  "tolerant": "2kzofs8frks5k",
+  "tokens": "2vqhex855vrdq",
+  "tree": "c9au3n7imc4z",
+  "tolerant": "2xlc8nj0rflse",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transform: coerces wire string to Date via constructor": {
-  "tokens": "3cv7zeyud7ixp",
-  "tree": "mq577hn84304",
-  "tolerant": "gzlszg53fdzt",
+  "tokens": "9ah0v7h2evez",
+  "tree": "1m6ef8pj7o06e",
+  "tolerant": "22dpdntmnzrux",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test date coercion: ISO string coerces to Date; non-ISO junk is rejected": {
-  "tokens": "2bwvepoa1wxgd",
-  "tree": "3meuuul8althk",
-  "tolerant": "3tkwl20s2smso",
+  "tokens": "2q7zoh74ymbde",
+  "tree": "3tp4mt9u2zx96",
+  "tolerant": "14fpq5xtvhde1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test date coercion: array-of-date coerces each ISO element": {
-  "tokens": "3g6f36lifemn9",
-  "tree": "32wnn7xvhtdui",
-  "tolerant": "1cnkky2n1w3b4",
+  "tokens": "211dbbzkgshg3",
+  "tree": "z6tyoot9gpub",
+  "tolerant": "o32v2rz1dyit",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transform: combined with default for missing input": {
-  "tokens": "3tizpnqe6xku5",
-  "tree": "2qw76rqd1i09v",
-  "tolerant": "3j510v9xu0jaq",
+  "tokens": "211e5xkf4174",
+  "tree": "12xmeexs4tizm",
+  "tolerant": "b5qiis18zenk",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transform: output validated against declared type": {
-  "tokens": "183dvnvm5d09p",
-  "tree": "363uuhyf3ngty",
-  "tolerant": "31teead0lqnsz",
+  "tokens": "e7rprgbs72s1",
+  "tree": "1ctmgby5t96qd",
+  "tolerant": "1gfcl2ct90ask",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transform: thrown error surfaces as issue": {
-  "tokens": "3fipdiq1yjyg1",
-  "tree": "25kagv7kztnjq",
-  "tolerant": "azpnnfzm73x",
+  "tokens": "13bp3k7b4gutt",
+  "tree": "lwinq7gqvvd5",
+  "tolerant": "3usfa00e3z8mc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transform: survives algebra (.pick preserves transform)": {
-  "tokens": "27kojbsfg4gst",
-  "tree": "2u16ez3fdiwre",
-  "tolerant": "25jibyhgzb0ru",
+  "tokens": "3hbnu4o0g16m9",
+  "tree": "337wie8ejawjt",
+  "tolerant": "2fykmz62majbq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail transform: must be the last element on the line": {
-  "tokens": "20odseew5stk7",
+  "tokens": "1i9va1am7krbj",
   "tree": "38bun38yla4z7",
-  "tolerant": "2ifggxop2zcbh",
+  "tolerant": "h4ajlid9dhp0",
   "complete": "26l8zv56ipt26"
  },
  "row schema.rip › test transform: comma-less bare form (no type, no constraints)": {
-  "tokens": "148c9xm0hupmy",
-  "tree": "26t4y9w4gsj33",
-  "tolerant": "2vud37ipx6422",
+  "tokens": "2nf9bscm5hmf5",
+  "tree": "1nv7c7zo891pb",
+  "tolerant": "2kvw1fl88qnba",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transform: comma required after type": {
-  "tokens": "2586u9ollgk5b",
-  "tree": "1i3o553e4tbbg",
-  "tolerant": "1yoedo4561k6c",
+  "tokens": "1xuuy7t5hk4dm",
+  "tree": "7z4mxsjchhr",
+  "tolerant": "256w2hqo4b33r",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transform: comma required after range": {
-  "tokens": "3bf8srmvz6l54",
-  "tree": "3fxats4kfz2hi",
-  "tolerant": "24w5y4rvawmoz",
+  "tokens": "1h69mjhvqno0v",
+  "tree": "2uxfjyfgdyy71",
+  "tolerant": "2u3jv9b30lkfx",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail transform: missing comma after type is rejected": {
-  "tokens": "3biw3ck8otp5y",
+  "tokens": "1a7rheelfonr7",
   "tree": "u45y7718x2dg",
-  "tolerant": "1ftoze9sowo2a",
+  "tolerant": "2hpsrf9k1mwmp",
   "complete": "2ucqyd6qvbcdk"
  },
  "row schema.rip › fail transform: missing comma after range is rejected": {
-  "tokens": "340x5y0m9n94n",
+  "tokens": "1a7rheelfonr7",
   "tree": "fkek9jvurdve",
-  "tolerant": "3llm9nairahb9",
+  "tolerant": "1jx2lujf6ck7r",
   "complete": "10m2gvgtchyol"
  },
  "row schema.rip › fail transform: missing comma after regex is rejected": {
-  "tokens": "1ovgofzmuzgme",
+  "tokens": "1k4p6lhkptsqd",
   "tree": "3je7x8m50sb7x",
-  "tolerant": "1cdnooisbmifl",
+  "tolerant": "3p7n9taysllts",
   "complete": "ma808zuatdcy"
  },
  "row schema.rip › fail transform: missing comma after default is rejected": {
-  "tokens": "1tz3vaeksmw6r",
+  "tokens": "2rlvfd9g8dl3m",
   "tree": "33btbntfqi8yu",
-  "tolerant": "2cggfm31wlpai",
+  "tolerant": "211de7p9pdjqd",
   "complete": "26dkbrcrzhym"
  },
  "row schema.rip › test eager derived: computed at parse, stored as own property": {
-  "tokens": "2y3pb9vpdjb6r",
-  "tree": "3rkfw1ha9veob",
-  "tolerant": "2j6kq36snj6pb",
+  "tokens": "1rlldhzy32ca1",
+  "tree": "166qptciggjnk",
+  "tolerant": "23ux6h9be0cm4",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test eager derived: does NOT re-run on field mutation (stale by design)": {
-  "tokens": "2a321cksmotid",
-  "tree": "230swwjwwz9ne",
-  "tolerant": "32ngxs098y447",
+  "tokens": "213qlbarki8u8",
+  "tree": "ti25k0wvta5f",
+  "tolerant": "1lltsfxlqm15c",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test eager derived: different from ~> (lazy getter)": {
-  "tokens": "rxneeatsgo59",
-  "tree": "kfkhih53euwr",
-  "tolerant": "3qizj3v19dhd0",
+  "tokens": "2n63h5e67916j",
+  "tree": "3ss3n10nd8qrt",
+  "tolerant": "1krok8wn839cn",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test eager derived: runs in declaration order (can read earlier !>)": {
-  "tokens": "1bfcxttwfftsb",
-  "tree": "3ep9nahckzgxa",
-  "tolerant": "1ky5tr2dsfghd",
+  "tokens": "2og7h1d2nkn8v",
+  "tree": "2reiurwllo7h6",
+  "tolerant": "3gyhms9rjp28x",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test eager derived: collides with field name (runtime error)": {
-  "tokens": "1wn7rgthj1udt",
-  "tree": "rztz84go5yyr",
-  "tolerant": "4b06kebdeb00",
+  "tokens": "2i5hhkgomt4p5",
+  "tree": "1dsgqv6kvaea0",
+  "tolerant": "foyu0j86jm4v",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: inline form passes when predicate returns truthy": {
-  "tokens": "p36dk4jt5vu8",
-  "tree": "1lg37c4ip6eig",
-  "tolerant": "3eoyciqooh4qh",
+  "tokens": "3arw7ixyus2r",
+  "tree": "gyb6ltggtoch",
+  "tolerant": "3cf8mumyjtw7b",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: inline form fails when predicate returns false": {
-  "tokens": "10hfimz7ugd4q",
-  "tree": "1iqt7v8ju4u01",
-  "tolerant": "3qje4l671vjr2",
+  "tokens": "30d7n6odsr8yl",
+  "tree": "28so23b7y7a9z",
+  "tolerant": "2gs9d4xkxzpe9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: falsy values (null, 0, '') all fail": {
-  "tokens": "1cz1qp1kzzomk",
-  "tree": "3qx7oudd1ohzn",
-  "tolerant": "1urtafu64jlqf",
+  "tokens": "2f3hk6kc89xbf",
+  "tree": "22lu1s9xrub96",
+  "tolerant": "3uagxr7qvxl83",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: truthy non-boolean (object, array) pass": {
-  "tokens": "2ptwtjx60h7tx",
-  "tree": "2w2oh32rziz7d",
-  "tolerant": "2dwxc3o2pit5d",
+  "tokens": "3koneyhofp2m6",
+  "tree": "2g1dpfp6hv03s",
+  "tolerant": "329nsfsgm15t",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: thrown exception becomes ensure issue with user message": {
-  "tokens": "zkcm2h5yppwl",
-  "tree": "ktqxb8y7bep0",
-  "tolerant": "20r1qj03kthx5",
+  "tokens": "1r204qvxse8fd",
+  "tree": "2kudkos2a9c0a",
+  "tolerant": "skp6twvoqrhr",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: array form — multiple refinements collect all issues": {
-  "tokens": "32bf4w7acujvr",
-  "tree": "8luz4y7207bt",
-  "tolerant": "mw8yje0jlpbe",
+  "tokens": "ubonsbjgqbxk",
+  "tree": "2w0xs06c2gy8c",
+  "tolerant": "2arohhi3tn77w",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: array form — declaration order preserved": {
-  "tokens": "1bv9po2rf4q3d",
-  "tree": "my3zekv7ht4o",
-  "tolerant": "2fzec58r1ndld",
+  "tokens": "2omihd4qwoazj",
+  "tree": "3b5oa8emzbfgh",
+  "tolerant": "3q23jf2lfbxpl",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: multiple inline @ensure lines also collect all issues": {
-  "tokens": "2vnstb7af7jyj",
-  "tree": "3do8hpr2e1j97",
-  "tolerant": "uia68qdffs8n",
+  "tokens": "311sbftxbsz3c",
+  "tree": "37p827lm3fqd8",
+  "tolerant": "v453xr5uggqx",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: mixed inline and array forms in same schema": {
-  "tokens": "8oblirc77crv",
-  "tree": "y2v2uk9bg3x8",
-  "tolerant": "294u7z3qyjd7",
+  "tokens": "1xkxpowpbcxy2",
+  "tree": "yhgbhg2u4se5",
+  "tolerant": "13d127ied06kj",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: short-circuits when field validation fails": {
-  "tokens": "1kc9hbqh3z4yd",
-  "tree": "r5djaisvkft5",
-  "tolerant": "1kagyzm37y3g8",
+  "tokens": "2a37osapni2wm",
+  "tree": "25caalsrfgfqy",
+  "tolerant": "3ad5sd27m9vln",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: sees defaulted values": {
-  "tokens": "5lodh070xv7k",
-  "tree": "1xvzw02b0ofcp",
-  "tolerant": "fogecslro3dn",
+  "tokens": "149lf8bqq0gwz",
+  "tree": "2zfyuovb4176e",
+  "tolerant": "23gf4c8v2fbw1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: sees transformed values": {
-  "tokens": "35nrnd7lsx6n8",
-  "tree": "175ndfvru4eo5",
-  "tolerant": "1k85e1gwfqoz9",
+  "tokens": "3ufvlckh08nat",
+  "tree": "2vu81l8y7u6ck",
+  "tolerant": "ldlmicfb15nh",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: runs BEFORE eager-derived fields": {
-  "tokens": "30a0qb2w08k2j",
-  "tree": "3aaqra8vtuvfx",
-  "tolerant": "3byt08lj5j018",
+  "tokens": "32uo8cgs125r",
+  "tree": "f16g8ujl8c10",
+  "tolerant": "3r0118fx5soht",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: .ok() runs refinements": {
-  "tokens": "g8l0sf3wavdb",
-  "tree": "1cs15jb4f962i",
-  "tolerant": "10dmydlzqfsgm",
+  "tokens": "1nfonr26ry6is",
+  "tree": "1mhpuwf8cie8p",
+  "tolerant": "14zinisgftu34",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: multi-line fn body in array form": {
-  "tokens": "1i56hs24iwmsv",
-  "tree": "2tibfbyyk0qf5",
-  "tolerant": "8mydl529ei22",
+  "tokens": "2l0th2t119rg4",
+  "tree": "283a6pd04qccu",
+  "tolerant": "1ehkwfg94udc8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail ensure: rejected on :enum": {
-  "tokens": "20mndydoyg3n4",
+  "tokens": "micdqnaw07nj",
   "tree": "1jlq51epo44ig",
-  "tolerant": "1zo1tt97uqv69",
+  "tolerant": "11r9hbsy8tdna",
   "complete": "2gdlu964e0rym"
  },
  "row schema.rip › fail ensure: rejected on :mixin": {
-  "tokens": "24xv3id6016fn",
+  "tokens": "126evw1xr0y7x",
   "tree": "3424vpf6v481h",
-  "tolerant": "1jaymjczci1e4",
+  "tolerant": "3e9toz98bsdhj",
   "complete": "k9pc3msa26ci"
  },
  "row schema.rip › test pick, omit and required: an unknown field name throws": {
-  "tokens": "2iuaewglcqv6j",
-  "tree": "3ht8r41o4bctl",
-  "tolerant": "308kxfjv34eqy",
+  "tokens": "27mbay3jna4bj",
+  "tree": "35la87xrmncxv",
+  "tolerant": "fvt2p3j00owt",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: dropped on .pick": {
-  "tokens": "jd9z2atbyzzi",
-  "tree": "3xqtwohb0zgi",
-  "tolerant": "19hmebiczqlgl",
+  "tokens": "29ukz941b2us1",
+  "tree": "2tyw3l8pcbv16",
+  "tolerant": "3na1qnohj94a6",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: dropped on .omit": {
-  "tokens": "s3h9feugvrni",
-  "tree": "1h8qykloymn0p",
-  "tolerant": "2uz7oaqcvo0p5",
+  "tokens": "2gknhytpf6lbe",
+  "tree": "5dh7l02h6j8r",
+  "tolerant": "65modjcadkbj",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: dropped on .partial": {
-  "tokens": "1z5p8spa4zdcb",
-  "tree": "1mg9azo7l0qpx",
-  "tolerant": "1eejxa74y8pgd",
+  "tokens": "2kdo467oxhmvz",
+  "tree": "32c1kveo1z269",
+  "tolerant": "z43gnkut671c",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: dropped on .extend": {
-  "tokens": "3k0i1ocxzcguu",
-  "tree": "29xibghc7jir4",
-  "tolerant": "1qxm6ff5dti0w",
+  "tokens": "1u3qsde80jzc1",
+  "tree": "3f2oft74jsdh8",
+  "tolerant": "hxiug5buonn9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: works on :input schemas": {
-  "tokens": "23kexbjsyzbt5",
-  "tree": "g855jf5iz0z1",
-  "tolerant": "1wc2kxlu253zj",
+  "tokens": "2r0laupqgspkj",
+  "tree": "1n6af51zgzl30",
+  "tolerant": "u96phr3861pp",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ensure: hydrate skips refinements (trusted data)": {
-  "tokens": "2ohespgbyjal0",
-  "tree": "1bx2hwo2k36jv",
-  "tolerant": "87tjbtaxqpx5",
+  "tokens": "otfmr9hfge8p",
+  "tree": "1amzbhksgsyip",
+  "tolerant": "2h9kwf0953d7n",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :input .ok returns boolean true on valid": {
-  "tokens": "3eruoootay1qg",
-  "tree": "yy8bylyc412d",
-  "tolerant": "917d0mcb86eo",
+  "tokens": "1ci2h5qnrqcjq",
+  "tree": "2t1rhgq11pdfj",
+  "tolerant": "2ddjogai22ha",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :input .ok returns boolean false on invalid": {
-  "tokens": "2sduo822opmrg",
-  "tree": "1sclngrxn9nv7",
-  "tolerant": "1p69yzc8mmyx",
+  "tokens": "1jld5v3pvtp4a",
+  "tree": "1y698hqjnszmd",
+  "tolerant": "1jqd87m1gys1z",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :input .safe returns {ok, value, errors: null} on success": {
-  "tokens": "2f66cotsk3n10",
-  "tree": "2oc0z2wxlad5s",
-  "tolerant": "3eo94uqlff0xs",
+  "tokens": "3lldpgobs1im8",
+  "tree": "9j2y814omg9r",
+  "tolerant": "2hasd5r83qf5i",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :input .safe returns {ok: false, value: null, errors: [...]} on failure": {
-  "tokens": "10lt3k4odg31t",
-  "tree": "6eh8au6lm6qs",
-  "tolerant": "18rof9r8nafj7",
+  "tokens": "20x5uwme10ynb",
+  "tree": "3001yj0xe9mhp",
+  "tolerant": "1un72eronnnuj",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test zip type accepts US 5-digit form": {
-  "tokens": "38fe5x4z8beha",
-  "tree": "38zhsy83nytcq",
-  "tolerant": "1eqi0w95xjtca",
+  "tokens": "2fesuxto488xr",
+  "tree": "1kr4j5vfruix7",
+  "tolerant": "1a79m8w1sk5e0",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test zip type accepts ZIP+4 form": {
-  "tokens": "2glufg52sswsg",
-  "tree": "12vabzk693ue3",
-  "tolerant": "2xstouwj3l8m8",
+  "tokens": "2da1wh8butktt",
+  "tree": "28ry7fo5fmdk9",
+  "tolerant": "2y4o8yq9dbjt8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test zip type rejects non-matching strings": {
-  "tokens": "kp7h6241n6ab",
-  "tree": "vw1mu0llescy",
-  "tolerant": "w7ezxprizipw",
+  "tokens": "371j2vfcsd4hd",
+  "tree": "3eevbrcf5kbno",
+  "tolerant": "3i1pma7azskoq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test required field missing is an error": {
-  "tokens": "o7xou52r771i",
-  "tree": "2253ungwb1z0b",
-  "tolerant": "31f0r9ky2lxwv",
+  "tokens": "2bv34s6sh8dxo",
+  "tree": "1rj4l6a3tz7o1",
+  "tolerant": "2omxsr0a2n2al",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test optional field missing is fine": {
-  "tokens": "2kbt6rri8hixh",
-  "tree": "vqvywbe77py2",
-  "tolerant": "2c7lc7l2rgfj2",
+  "tokens": "20gz4oy2ud71a",
+  "tree": "ire0con4shmf",
+  "tolerant": "1x5g526jwxq2m",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :enum bare members": {
-  "tokens": "3l2n0vmv2p65q",
-  "tree": "1hqy9sn3jwgeo",
-  "tolerant": "17wuyzdu2xc1o",
+  "tokens": "1n89fas1mqflo",
+  "tree": "1xwqzfmkpo7sd",
+  "tolerant": "3ako8z858nxk0",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :enum valued members return value": {
-  "tokens": "juuk2if89fvr",
-  "tree": "3845el41xxdki",
-  "tolerant": "nqhoq6ima6l8",
+  "tokens": "23z4yuy36hhz",
+  "tree": "hviey89j3qak",
+  "tolerant": "23mffudivpqc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :shape .parse returns instance with getters and methods": {
-  "tokens": "2gi0puut1c6vw",
-  "tree": "3aprqhnok7j74",
-  "tolerant": "6mzz2p84ndd9",
+  "tokens": "psp8973arrbs",
+  "tree": "1xxeswkds473x",
+  "tolerant": "2o2l47td1qb0z",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a bare it in a schema method with parameters rejects": {
-  "tokens": "mr5w6aihs4kv",
-  "tree": "1rfp0si6tob8a",
-  "tolerant": "3ua2omjmq7u8n",
+  "tokens": "3s30qw2kcph23",
+  "tree": "339k00t2thlf4",
+  "tolerant": "3vf8yssy9ft6d",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a bare it in a schema method expression rejects": {
-  "tokens": "23df232uwt4ik",
-  "tree": "g8r1xo4szx0n",
-  "tolerant": "mii96miv8ysd",
+  "tokens": "1i4a7jyc2us6q",
+  "tree": "9p2ra222niar",
+  "tolerant": "2oj6f9o1vvvws",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a module it answers a schema method with parameters": {
-  "tokens": "mamk02bz3snt",
-  "tree": "23dnbgj606u6v",
-  "tolerant": "2ltw57i5man0k",
+  "tokens": "yss14ispszf9",
+  "tree": "39yx88udj3o3w",
+  "tolerant": "ryh3kn2mkmpl",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a schema method parameter named it answers": {
-  "tokens": "16ro5lvzimuxa",
-  "tree": "1fqplfwlz2xeh",
-  "tolerant": "1imdizxqzyek0",
+  "tokens": "206j147r5g76d",
+  "tree": "19d2hdhjdo7ou",
+  "tolerant": "su0vv5jtfz9i",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a bare it in a parameterless schema method rejects": {
-  "tokens": "2vnqqcmszcqsa",
-  "tree": "2ebnn103wyyng",
-  "tolerant": "x4bga0fmewcm",
+  "tokens": "3377u6ma4x97o",
+  "tree": "2giq8w4za7umz",
+  "tolerant": "28yki9gjmjafe",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a bare it in a schema computed rejects": {
-  "tokens": "m2ynpv5yp5jh",
-  "tree": "39kt4f7k8fio7",
-  "tolerant": "3atdaiiubs4hb",
+  "tokens": "14e31sntm849h",
+  "tree": "11teecxslj6ur",
+  "tolerant": "1y3e9gfy36zjn",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a module it answers a schema computed": {
-  "tokens": "9hv97mi49gvf",
-  "tree": "1c60ahzsldymx",
-  "tolerant": "2jgjd145jhcg3",
+  "tokens": "6q5gxpko4gp6",
+  "tree": "225970m77gr9o",
+  "tolerant": "2z0otw6vtnocv",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a schema computed's own it answers": {
-  "tokens": "1j9na1o9m5hx0",
-  "tree": "3m38123cecy9f",
-  "tolerant": "f39ntfj1xven",
+  "tokens": "17tnv78mzfg54",
+  "tree": "om6csomim3ms",
+  "tolerant": "izww1rrm0lbn",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :shape .parse throws SchemaError on invalid": {
-  "tokens": "qec4o7w9jfg4",
-  "tree": "2o81eyybants2",
-  "tolerant": "phnibnha9p7u",
+  "tokens": "1dfxxjp2az86m",
+  "tree": "3nuh6cdo9c1b0",
+  "tolerant": "15wtnroefa3ov",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .parse! (dammit) works for sync validators": {
-  "tokens": "37donzovf12k2",
-  "tree": "3stpdjgy2wwlc",
-  "tolerant": "k5564qyrhsru",
+  "tokens": "3j1e6r9j808vi",
+  "tree": "3jwimwdla8suq",
+  "tolerant": "1uwlamtesafrq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :shape generated class instance has enumerable own fields only": {
-  "tokens": "1b90g3gkauwdg",
-  "tree": "2m5zr0gqmc9m5",
-  "tolerant": "1hiz8wp3nqs9o",
+  "tokens": "32ie3icq3bun2",
+  "tree": "3i3ra9c997zlc",
+  "tolerant": "2rc3kdfb2vj7t",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :mixin is not instantiable": {
-  "tokens": "3odedzib5e8l3",
-  "tree": "342wv68gz0wvr",
-  "tolerant": "1lwp2ghq2kts5",
+  "tokens": "1azlmun57g1l5",
+  "tree": "2cle7yajrjcdv",
+  "tolerant": "1tjqvc8jzgeun",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :input field array validation": {
-  "tokens": "aodzhi0lr91k",
-  "tree": "2qunho92yf9qj",
-  "tolerant": "3gzt5oh7wsjg9",
+  "tokens": "tuutzk7wpfcc",
+  "tree": "1toz9yx1gpjqm",
+  "tolerant": "6xddv60znds5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma caps bare and explicit string types": {
-  "tokens": "347b3k2b60npx",
-  "tree": "w4w9g20ldoes",
-  "tolerant": "2qdd0kcevtcdy",
+  "tokens": "1p8i6lpapgt0s",
+  "tree": "2hz09ipalnps3",
+  "tolerant": "1ns7x3ty1p59a",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma does not touch text type (long-form opt-out)": {
-  "tokens": "g352lexhb19b",
-  "tree": "174svq7v212s",
-  "tolerant": "14hfffai0au3p",
+  "tokens": "y0i9s4lxwpia",
+  "tree": "2yyrdofjyvdsy",
+  "tolerant": "gkawh68n2y2s",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma does not touch explicit range": {
-  "tokens": "34vwuaooaqhoe",
-  "tree": "2kdw87k8u4tep",
-  "tolerant": "23ku75fiy50d4",
+  "tokens": "261ryx78nxik",
+  "tree": "1sx0rkn4kwf3h",
+  "tolerant": "16586u4prb6xe",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma does not touch regex-constrained field": {
-  "tokens": "2misl7dnq6ha3",
-  "tree": "3hjm4ozh029lx",
-  "tolerant": "1g7s4yzzb24iu",
+  "tokens": "2gr3lolnnzmzq",
+  "tree": "1y2rwq81c6ibi",
+  "tolerant": "20aals1fvliod",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma does not touch literal-union field": {
-  "tokens": "cqv46439xpif",
-  "tree": "53qr86f08zdn",
-  "tolerant": "2xi2pyh1bsjle",
+  "tokens": "24m45jwlp377p",
+  "tree": "36jtj408ogwtu",
+  "tolerant": "3laymdsm0bbn1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma does not touch integer/number/boolean/date types": {
-  "tokens": "2f09nhfsaejhj",
-  "tree": "3ur7pre12fuqv",
-  "tolerant": "mq4rkoqstp4e",
+  "tokens": "10qczy1q3tz8y",
+  "tree": "13n4mac57468c",
+  "tolerant": "1wqdw0w12rmzl",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma applies to later schemas only (snapshotted per decl)": {
-  "tokens": "21yut38szuwmp",
-  "tree": "xhhau1svmqbo",
-  "tolerant": "2okzyc98qhyux",
+  "tokens": "2sp2tpmc9v5pz",
+  "tree": "284pcq7u1bgve",
+  "tolerant": "1rbcq3xlmgdgx",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma = 0 disables previously-set default": {
-  "tokens": "3hzwatxodai40",
-  "tree": "3qa7w1jv55hdg",
-  "tolerant": "11p82b1s81vla",
+  "tokens": "35raq5zf0td41",
+  "tree": "2k0iybbmvtfla",
+  "tolerant": "2dsj9zwwumunp",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma composes with user-declared bracket default": {
-  "tokens": "283wju7ah4l8m",
-  "tree": "w61vqhb5etuq",
-  "tolerant": "1tu4qrvqsg5oa",
+  "tokens": "2fer2ensqe69j",
+  "tree": "3gybk5lvh0v9i",
+  "tolerant": "1zsn4yie5ig2v",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail pragma rejects unknown key": {
@@ -25872,525 +25872,525 @@
   "complete": "tzw7zvx3qm67"
  },
  "row schema.rip › code pragma accepted after nested INDENTED schema ends": {
-  "tokens": "209x4e71hja1e",
-  "tree": "3gh213quqwkwh",
-  "tolerant": "1m8jf6xwkzap6",
+  "tokens": "2x5ei7hxk8cac",
+  "tree": "3vi3wr9bf6xw8",
+  "tolerant": "230ui662j2gat",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma accepted after nested INLINE schema ends": {
-  "tokens": "2zv7jgsjfge5w",
-  "tree": "28bxme3le2x14",
-  "tolerant": "z7o6r721l92i",
+  "tokens": "1bwimdypjk6wn",
+  "tree": "29i7x9jqut1md",
+  "tolerant": "3uu4ivi0wzore",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma caps phone": {
-  "tokens": "rvamwkgke1tw",
-  "tree": "2qhvi61xu1rir",
-  "tolerant": "2pwll72olrvli",
+  "tokens": "vnkqhaooiw8b",
+  "tree": "27wbow3qt5jg7",
+  "tolerant": "1b0vx8j0k9ee0",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma caps zip": {
-  "tokens": "ywlpq1hg2vi0",
-  "tree": "90gpzq69o6kj",
-  "tolerant": "257bmftnq7rq6",
+  "tokens": "2rfizgjzci4vi",
+  "tree": "18gs3dh8qaofh",
+  "tolerant": "1w5a9t8f05afq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code pragma does NOT cap uuid (fixed-format)": {
-  "tokens": "1jjwz7i94tnnf",
-  "tree": "3rutw1a3pjhc5",
-  "tolerant": "gbi8diqs4vp1",
+  "tokens": "1p2aeyif0nn65",
+  "tree": "27xil1fr19yy",
+  "tolerant": "1wxxzz23xykvr",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code multiple pragma updates are snapshotted per declaration": {
-  "tokens": "2x17g6w3jor5r",
-  "tree": "xwk7133wxhno",
-  "tolerant": "1vdnt6bt476zo",
+  "tokens": "7h6cfkezlndg",
+  "tree": "2v0124tcxrxji",
+  "tolerant": "1pylrifjg2gj8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test pragma enforces cap at runtime": {
-  "tokens": "qdq5w49rj47r",
-  "tree": "wl8c2pth2ywe",
-  "tolerant": "6uwjioma67cs",
+  "tokens": "1y1tm9w6f57z0",
+  "tree": "36cp33ndbrpdw",
+  "tolerant": "g6n59lz7ux5t",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test pragma cap surfaces as max issue at runtime": {
-  "tokens": "gf5bwbqu3vrb",
-  "tree": "3ah2bdwodg9zk",
-  "tolerant": "7knanfx6io7h",
+  "tokens": "bwca1ddw7y9o",
+  "tree": "3i4626ztr3cvt",
+  "tolerant": "1ut6o72uk75ve",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test nested :shape field validates each property": {
-  "tokens": "2uh2zuli5xc7b",
-  "tree": "1gsqj7xzawrc7",
-  "tolerant": "2olubfj0rg05q",
+  "tokens": "34l31py48wgpg",
+  "tree": "1mu8p5xg8jqvz",
+  "tolerant": "1l5zvuyvzf8da",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test nested :shape field accepts valid nested value": {
-  "tokens": "3ecvffem3ez15",
-  "tree": "27lih15aei3tj",
-  "tolerant": "3jgcnqgg6oxni",
+  "tokens": "knmmyh4qsoqe",
+  "tree": "1ksrdxdv9tpma",
+  "tolerant": "3imzu9otqeqoj",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test nested :shape field rejects non-object value": {
-  "tokens": "1275f0e2ws6l3",
-  "tree": "2gicg2q5d9yn8",
-  "tolerant": "3upxe1n4venw6",
+  "tokens": "dzn30j6tv3m5",
+  "tree": "2dpxdixpnzst9",
+  "tolerant": "7du1pz4qgu52",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test nested :shape field validates missing nested required field": {
-  "tokens": "1jzk72k093pqm",
-  "tree": "1p4f3gy22na8q",
-  "tolerant": "3d00z5pl6yq06",
+  "tokens": "1dh9bo64cws5c",
+  "tree": "aaraz3l4i6y7",
+  "tolerant": "3d16znsawk6mo",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test array of nested :shape validates each element": {
-  "tokens": "22arndz941pbq",
-  "tree": "377zv6egpj93q",
-  "tolerant": "llvtdcs4sgtv",
+  "tokens": "3tvaz0rxofhtz",
+  "tree": "34e03jw945u6i",
+  "tolerant": "1jla6hedzu8ee",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test array of nested :shape accepts valid elements": {
-  "tokens": "32u9nesp1ggcp",
-  "tree": "2hanmj8ly1t36",
-  "tolerant": "3n1mq1deh488d",
+  "tokens": "32c0ls4w2p4iu",
+  "tree": "l6k44g0lknmv",
+  "tolerant": "2gamsgpg8aaro",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test nested :input field validates via registry": {
-  "tokens": "2a3jbgy1uoehq",
-  "tree": "yqkp0apakuzu",
-  "tolerant": "1cj9v8pcx18z1",
+  "tokens": "1xbw5apuxsw30",
+  "tree": "9uypsihled2a",
+  "tolerant": "i9x9f9au562k",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test enum-typed field accepts declared members": {
-  "tokens": "2w8s4bysuz5tg",
-  "tree": "f7hjykhcy31e",
-  "tolerant": "1fpmapfihlf3y",
+  "tokens": "2nibid4vonslo",
+  "tree": "28to92j2fhsq9",
+  "tolerant": "10oiuw620csh1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test enum-typed field rejects non-members": {
-  "tokens": "3sru28qbw4ow0",
-  "tree": "3su9r6v5mvt2x",
-  "tolerant": "305supsmoni4s",
+  "tokens": "2zthdsogns5iz",
+  "tree": "23fj76innj65u",
+  "tolerant": "1okyda17y197g",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test nested schemas survive .parse() (throws with prefixed path)": {
-  "tokens": "2imiscco8fmb4",
-  "tree": "8fq86b77kvj6",
-  "tolerant": "fohkiqokmj5k",
+  "tokens": "q589qxj36cil",
+  "tree": "no5qb1cfkdbg",
+  "tolerant": "1lyiexfixqkkx",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test unknown typename throws at first validation, naming field and type": {
-  "tokens": "kdq3rrxmbz1z",
-  "tree": "27klfsxt3rht9",
-  "tolerant": "2sz1k4b0ajbox",
+  "tokens": "1pxuvo3zc52eb",
+  "tree": "3o1hx7erzwf2l",
+  "tolerant": "1so97rfxhgb70",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test unknown typename throws even when the field is absent": {
-  "tokens": "23kw7zfqo6hf7",
-  "tree": "16domf1y13e3q",
-  "tolerant": "5pbz0sadfq3i",
+  "tokens": "179i9pcrhbrcd",
+  "tree": "a1co7he6m6ws",
+  "tolerant": "2iyziadaf5ikd",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test unknown array element typename throws": {
-  "tokens": "11e75unlp9kon",
-  "tree": "24wgljbpnaxs6",
-  "tolerant": "xjquynoka38n",
+  "tokens": "243q9vswjso0h",
+  "tree": "nwt49mthz2f5",
+  "tolerant": "mv0urs655o4v",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test unknown typename throws from the async path": {
-  "tokens": "2azl3jaemf3ja",
-  "tree": "zwa3e362adyr",
-  "tolerant": "1ijicqmb4vjna",
+  "tokens": "msxspwmu2wqa",
+  "tree": "f8jkdycvpe7g",
+  "tolerant": "1ccvyu73er22c",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a field that fails its type check reports no constraint issue, sync or async": {
-  "tokens": "2o98tz2qi22hd",
-  "tree": "3cbj6c2u735np",
-  "tolerant": "943p7lelos03",
+  "tokens": "3pzilgxlew78q",
+  "tree": "o86py1pi4b3h",
+  "tolerant": "25bvwp4yhc2b9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a nested model with an errors scope validates as a schema": {
-  "tokens": "2p7i6tsp9yyhu",
-  "tree": "7t8qnzzieusv",
-  "tolerant": "gv73942xpme2",
+  "tokens": "2w9v5q1bdfexv",
+  "tree": "yo5amkqywlme",
+  "tolerant": "1y42x4e67t5at",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test an ensure result whose then getter throws fails the ensure, sync or async": {
-  "tokens": "27wqplyznoic6",
-  "tree": "388amwd1tj4co",
-  "tolerant": "1sei5ifhp4cc1",
+  "tokens": "13zf1obshldll",
+  "tree": "1qau097wmv976",
+  "tolerant": "3vaxbhuonb0no",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test forward reference to a later schema resolves": {
-  "tokens": "1l2km0iah5qet",
-  "tree": "3rw20xkt2fl0l",
-  "tolerant": "2l4cjhccs9s8q",
+  "tokens": "1j4xsgj08z1uq",
+  "tree": "38ykpii2wtzsq",
+  "tolerant": "1ig2iqtab3c4d",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test nested :shape in optional field skips when missing": {
-  "tokens": "1sga8ige0v5s3",
-  "tree": "3p42ifxzlhddk",
-  "tolerant": "12ejiei4qo97w",
+  "tokens": "1s9n2l0uskzx7",
+  "tree": "34dm9yaqcgr3v",
+  "tolerant": "2uf0fpr045cnv",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test deeply nested (3 levels) propagates path": {
-  "tokens": "2157ashqhm1wf",
-  "tree": "2aip9eubu08uy",
-  "tolerant": "h40avfjjh58f",
+  "tokens": "78iyzydgnevp",
+  "tree": "124iawdh9sm5p",
+  "tolerant": "22on98v693g0z",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type :input emits a bare value type": {
-  "tokens": "3iwiiadu0cp88",
-  "tree": "h58nq0o59g28",
-  "tolerant": "3fp87ir5nd3vd",
+  "tokens": "37fr2rc6do7ey",
+  "tree": "zde84u57k4df",
+  "tolerant": "17rqwnaoedmp4",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type :shape emits Data + Instance types": {
-  "tokens": "34331gki788tq",
-  "tree": "g4oqgye6s5sx",
-  "tolerant": "g36a417zlo0g",
+  "tokens": "1ghxe47m2wo5z",
+  "tree": "37m59kzjz9tvv",
+  "tolerant": "8hhk4kk3k9hr",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type :shape eager-derived (!>) attaches to instance, not Data": {
-  "tokens": "et6ggu3xab30",
-  "tree": "2kgngibjnlr99",
-  "tolerant": "k28d699iczh5",
+  "tokens": "2dnoqecv8m5oh",
+  "tree": "2mp0hrwv2k60x",
+  "tolerant": "38cvkbi6o6sjk",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type :input eager-derived (!>) splits Data from the bare instance": {
-  "tokens": "2ozmb5qeoa4xq",
-  "tree": "2cqc3ioc4p3md",
-  "tolerant": "2rb8jx8lywxjr",
+  "tokens": "1ezu1hyrfagbe",
+  "tree": "2p05dwqyoyjau",
+  "tolerant": "2ol2o2cbn9qcb",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type :enum emits union + const with predicate ok()": {
-  "tokens": "34lhmdjkpxfz2",
-  "tree": "14wdjes7cpu5n",
-  "tolerant": "1ec7z8k1demh9",
+  "tokens": "2q38fodl2tyn7",
+  "tree": "vuq630sfo9qu",
+  "tolerant": "3kyl1hnhoqymm",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type valued :enum emits number union": {
-  "tokens": "31g4l5rxe9ec2",
-  "tree": "23v1ic7ptm0zj",
-  "tolerant": "dyq9ust7qhcl",
+  "tokens": "21uoktmdx84h6",
+  "tree": "31ljrrooqnbir",
+  "tolerant": "fb52kkvtlu8x",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type optional fields marked with ?": {
-  "tokens": "1wzqqtoncpcqx",
-  "tree": "1ea0vhv09xr6g",
-  "tolerant": "bljr0qg7v089",
+  "tokens": "3r0kj7md9k6xp",
+  "tree": "2ubiexfi01hzu",
+  "tolerant": "17xlwe8vef7lr",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type :model emits ModelSchema<Instance, Data> with relation accessors": {
-  "tokens": "miicrox037rm",
-  "tree": "nqmdrkcjhjyw",
-  "tolerant": "5rmo93zlthf",
+  "tokens": "2rjhjgl9b0x0",
+  "tree": "2w1w3b9rpeivu",
+  "tolerant": "34idmqu6wtlxy",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type :mixin emits field-type alias; host Data intersects mixins": {
-  "tokens": "36enbepmq2k62",
-  "tree": "129hdie6rjnm9",
-  "tolerant": "1xz86utd2hd49",
+  "tokens": "1t8dno7yuvxrl",
+  "tree": "16yqqkhixg1gf",
+  "tolerant": "3n6vet4o8ubk2",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type cross-file relation target degrades to unknown": {
-  "tokens": "2grbw5dkrb344",
-  "tree": "187uso061bczp",
-  "tolerant": "2ursn9wrtvzia",
+  "tokens": "njz0zcrlxg2u",
+  "tree": "n9mw8h4w2une",
+  "tolerant": "2ce298pf6lsn8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type derived schema emits a bare projection type": {
-  "tokens": "30oif64bcbqhn",
-  "tree": "2vbh0vyjie27h",
-  "tolerant": "3slj42bbh1a0z",
+  "tokens": "1ypl8iz3ojd1x",
+  "tree": "1087yikt0q9ya",
+  "tolerant": "3bub7bem3k287",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type chained + exported derived schema emits one bare type each": {
-  "tokens": "1uhskvfeb2q2a",
-  "tree": "32gfyccrk68fa",
-  "tolerant": "3dfmbmcjz2a42",
+  "tokens": "2c5iiq0fsx9qi",
+  "tree": "t21g5vhzlhha",
+  "tolerant": "4ftyol7dfs1p",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type non-schema algebra-shaped call is not given a schema type": {
-  "tokens": "3ljmij1yrp12g",
-  "tree": "zzh2jdny9k7",
-  "tolerant": "2s29i5k16vu9",
+  "tokens": "2hdsendezefmc",
+  "tree": "1p5un6p3qdpgp",
+  "tolerant": "33wc4i6iuf77p",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toSQL emits CREATE TABLE": {
-  "tokens": "37e5x0a3rrb62",
-  "tree": "20vxu7c4hdo5o",
-  "tolerant": "3skha4cxanhyr",
+  "tokens": "2xfdcrqff4g5",
+  "tree": "7nm79no0o88j",
+  "tolerant": "q2lm1zugf2ui",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toSQL emits the belongsTo FK column — no REFERENCES constraint": {
-  "tokens": "33fiauboduh9v",
-  "tree": "1enut1b27bs88",
-  "tolerant": "o9w3lc2o1fmk",
+  "tokens": "2k6wufbjzdgvs",
+  "tree": "305prak1ibekt",
+  "tolerant": "2rd83nkpfefbc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toSQL marks optional belongsTo as nullable": {
-  "tokens": "x85cit8ofo07",
-  "tree": "3crrwic5q7akh",
-  "tolerant": "35xdvh77n9yk1",
+  "tokens": "3hrbr56ux71yf",
+  "tree": "1n3w3qtdv2uzy",
+  "tolerant": "aikvhfax4zqu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toSQL defaults sequence to START 1": {
-  "tokens": "2o5e0vlv4buw1",
-  "tree": "1cxfz17qnzdl8",
-  "tolerant": "2w02tboikcnn9",
+  "tokens": "1alkqe307no6e",
+  "tree": "es2q49vobf9d",
+  "tolerant": "1lfy391s98x94",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toSQL honors @idStart directive": {
-  "tokens": "247qz8q8y385o",
-  "tree": "79x6wuq79za6",
-  "tolerant": "1r9zzomf8rnz9",
+  "tokens": "1d8f7ul7k9328",
+  "tree": "1ftcmfsfxtue4",
+  "tolerant": "14cm1ww28ur89",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toSQL option idStart overrides @idStart directive": {
-  "tokens": "2svq72gy59cpe",
-  "tree": "2u146bpz2yvgs",
-  "tolerant": "cb4hrppce3ue",
+  "tokens": "d2fmsoe0eyis",
+  "tree": "241pr5as5vzuy",
+  "tolerant": "2kewmvjxbzjc5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toSQL accepts negative @idStart": {
-  "tokens": "1zi3usbzlqucv",
-  "tree": "2kozkc78yl9sy",
-  "tolerant": "23ka3gomk0283",
+  "tokens": "oftvzhoan9vz",
+  "tree": "lufdqdy0ixke",
+  "tolerant": "291fydnpjemdv",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail @idStart rejects non-integer literal": {
-  "tokens": "23atqkb5idod7",
+  "tokens": "14bdl1m87yk7d",
   "tree": "8s7pi9kapze9",
-  "tolerant": "34ww8k6octl9f",
+  "tolerant": "1pmw3zqxai5hw",
   "complete": "1ts01kl5rdsmv"
  },
  "row schema.rip › fail @idStart rejects missing argument": {
-  "tokens": "2x74jk1bx5t7a",
+  "tokens": "17ltb6d9rrtq8",
   "tree": "12zxzsgtnol4o",
-  "tolerant": "13mkt5om9a0um",
+  "tolerant": "1rls2ku3j1x3h",
   "complete": "179mypb8dzkkr"
  },
  "row schema.rip › test :model.create inserts and hydrates": {
-  "tokens": "3mplr9ip4hu7t",
-  "tree": "3e0e7792oeltq",
-  "tolerant": "2xfr2q4wb4t9p",
+  "tokens": "63gxelrg5ikb",
+  "tree": "2gczjq8m1dbck",
+  "tolerant": "3irlsgrcndwgr",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model.find returns null when no row": {
-  "tokens": "cnijv5gufzyh",
-  "tree": "2pgqd25mvn6se",
-  "tolerant": "361bmeblv68ad",
+  "tokens": "2gqn9nsg1odag",
+  "tree": "356fh7u96v7qz",
+  "tolerant": "1b8v212g3j0p7",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model.where.all issues SELECT with WHERE clause": {
-  "tokens": "2zn4bpdsao0mg",
-  "tree": "d6rma92zopop",
-  "tolerant": "3ll1asg1l7rap",
+  "tokens": "1xe8ozjfubkxj",
+  "tree": "1s0e9fx53e9yh",
+  "tolerant": "1xxzzsvi4zp61",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test save() hook order: beforeValidation -> validate -> beforeSave -> INSERT -> afterCreate -> afterSave": {
-  "tokens": "1fufgflvlqted",
-  "tree": "38at7fpwwe7sk",
-  "tolerant": "1jhf14epd0yis",
+  "tokens": "2mdai15cfg8zb",
+  "tree": "yw45p9sf1q5v",
+  "tolerant": "3w0oudghoiozb",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test save() throws SchemaError on invalid without running beforeSave": {
-  "tokens": "2gdjkjrmnwpa9",
-  "tree": "14h39mmi2j98l",
-  "tolerant": "138kdyb741isc",
+  "tokens": "hg11e7qhw25p",
+  "tree": "1jm7sflnrhhr8",
+  "tolerant": "2hp0o64wtac2d",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .save() persists declared fields only (not computed getters)": {
-  "tokens": "ivvw1h5xt0j4",
-  "tree": "2vyvap65rkjyu",
-  "tolerant": "2pjh0cj5ikygt",
+  "tokens": "1xcznxwmubtvi",
+  "tree": "8nviuc9faasg",
+  "tolerant": "1qusipoktttgk",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .save() with no changes emits no UPDATE": {
-  "tokens": "21bspnlv1oz20",
-  "tree": "1x4zbt1im0gfk",
-  "tolerant": "21ymyl3d1qobt",
+  "tokens": "228cl8a8yzvg3",
+  "tree": "lifnsgm61v2n",
+  "tolerant": "3qg3c9ytpq1ad",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .save() with one field change emits UPDATE for only that column": {
-  "tokens": "2estxomptugmn",
-  "tree": "1joeokhmhlce6",
-  "tolerant": "3o6bszpk5oo63",
+  "tokens": "3ap7bg20nzsf4",
+  "tree": "1ny8h0t7z2s76",
+  "tolerant": "1we551fk7s3jc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .save() after a second mutation refreshes snapshot and writes only the new diff": {
-  "tokens": "2uxwt3ts8r6z",
-  "tree": "38qng9vttt0o5",
-  "tolerant": "2amm3bbn3pl89",
+  "tokens": "2aqq0wovrrld8",
+  "tree": "1kut4qmb66o7a",
+  "tolerant": "jqfyu1klf4qb",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test markDirty() forces an in-place-mutated json field into the next UPDATE": {
-  "tokens": "2pgm5b4cb55zw",
-  "tree": "uj5xc5hpexan",
-  "tolerant": "txsjj4zi20us",
+  "tokens": "r8zr02l43n4f",
+  "tree": "11alq7i0zrh0a",
+  "tolerant": "2o6r8rfld122c",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test markDirty() throws on unknown field name (typo guard)": {
-  "tokens": "39kr3dx5jovms",
-  "tree": "3hc8vqjud87ob",
-  "tolerant": "34wo7mvqti38o",
+  "tokens": "3up9pk4n4c7p1",
+  "tree": "38pwl19p921ei",
+  "tolerant": "31ha3d1fxnnx1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test markDirty() throws on non-persisted instance (INSERT writes every set field)": {
-  "tokens": "2w1rmdwqr1uwg",
-  "tree": "o7ujnxfb0rn9",
-  "tolerant": "3qehwjp21a6f8",
+  "tokens": "1ly2h85b8t4l3",
+  "tree": "3n1kxn1frjhot",
+  "tolerant": "2g760pxl7icby",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test markDirty() accepts snake_case alias and resolves to camelCase field": {
-  "tokens": "1mgrua8j0y44l",
-  "tree": "199kdjbpa3dgi",
-  "tolerant": "2snyes4a6khu9",
+  "tokens": "1bwhr2by6trd4",
+  "tree": "g1vdhvube9bp",
+  "tolerant": "1wamppih3zck6",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test NaN-valued field doesn't trigger forever-dirty UPDATE on no-op save": {
-  "tokens": "107uo10qyoywd",
-  "tree": "1h6ilrl3tpvm2",
-  "tolerant": "2anaqxnzvsps0",
+  "tokens": "3f91s0vagu2wv",
+  "tree": "3kv66xuq6zrar",
+  "tolerant": "1ndgmc2llysq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test snapshot built BEFORE await: concurrent mutation during save survives to next save": {
-  "tokens": "2dmelkzklmvyn",
-  "tree": "wqissl9dkyau",
-  "tolerant": "2etwfim1f78xo",
+  "tokens": "2yysogd4wywtm",
+  "tree": "356ppcffofkb4",
+  "tolerant": "2itxvqvbvjs19",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test savedChanges on INSERT records [null, newValue] for every declared field written": {
-  "tokens": "27n5kqqmj0iy3",
-  "tree": "2axrprq0mkcvy",
-  "tolerant": "17o7qu48omkeg",
+  "tokens": "385lrerp6fgs0",
+  "tree": "2jyyah4xhoole",
+  "tolerant": "1tvt86d85f1px",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test savedChanges on UPDATE records [oldValue, newValue] for changed fields only": {
-  "tokens": "2uy1xrcsz5jsy",
-  "tree": "mim9yp25xxzb",
-  "tolerant": "17inbxhzl1qxx",
+  "tokens": "1y8d0wlab2vqo",
+  "tree": "da0c7jq88yxn",
+  "tolerant": "3kh4irzvtgd2i",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test savedChanges is empty after a no-op save": {
-  "tokens": "1d4w20jn80ezg",
-  "tree": "2v3tpnpjvj3d2",
-  "tolerant": "2umvrcwklzd35",
+  "tokens": "23ltw3b9im5xo",
+  "tree": "8domz7epiioh",
+  "tolerant": "1jfgn5pq080va",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test savedChanges resets at the start of every save (no accumulation)": {
-  "tokens": "1uxjdhmlexbh1",
-  "tree": "2l0mj4imkr87j",
-  "tolerant": "3ue4gkcaahioa",
+  "tokens": "3cu03mtc3dwtd",
+  "tree": "lb6jj7btqdt7",
+  "tolerant": "1rffdt2yljtg7",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test afterUpdate hook can read savedChanges and observe the diff": {
-  "tokens": "37n9mnk63p9s9",
-  "tree": "13dya8igbk7gp",
-  "tolerant": "508ithg606al",
+  "tokens": "3va3oywjjvd6u",
+  "tree": "3okqk1eobc7v4",
+  "tolerant": "12g3agpsgrzlh",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test afterUpdate hook on a no-op save sees empty savedChanges (AR-compatible)": {
-  "tokens": "2t4rkpeic4wrf",
-  "tree": "ccgdxsjsjded",
-  "tolerant": "1i41whs67pgzl",
+  "tokens": "1m9iax99e34av",
+  "tree": "35mrju83tnj6r",
+  "tolerant": "1j6qwmxggbi7n",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .save() writes belongsTo FK column when reassigned": {
-  "tokens": "2kqgvugczo611",
-  "tree": "3h1llb30lgk61",
-  "tolerant": "37fxfo1eyr1nk",
+  "tokens": "342um37bphugl",
+  "tree": "ljixifuhqcxc",
+  "tolerant": "13r57yls9cl84",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .save() with no FK change emits no UPDATE": {
-  "tokens": "znh5mgpmonpd",
-  "tree": "25tqmhc58uxqq",
-  "tolerant": "q7ui1ua4nfmy",
+  "tokens": "2emsmsetxzhuj",
+  "tree": "35nvwe2zrh60n",
+  "tolerant": "2cdand2h6frnr",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .save() writes both a declared field and an FK column when both change": {
-  "tokens": "2teerdn19jdue",
-  "tree": "2lir007fuxxn",
-  "tolerant": "1ynag90qy9ws8",
+  "tokens": "3ih4u6k5cqxrd",
+  "tree": "d46ba5vd8z0j",
+  "tolerant": "9lm9jri7af16",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test markDirty() accepts belongsTo FK column name (camelCase or snake_case)": {
-  "tokens": "3dzkdlar135um",
-  "tree": "3kgx5zstcne1t",
-  "tolerant": "9nzqz6deq7vx",
+  "tokens": "4edfq54k5plw",
+  "tree": "2qgxkqazhp0mz",
+  "tolerant": "2bjgc81m0238w",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test Order.create! records FK column in savedChanges with [null, newValue]": {
-  "tokens": "3h2vayhux3oqw",
-  "tree": "2y4qvw97hou6x",
-  "tolerant": "3pcyjftf2f5h2",
+  "tokens": "16xp2pglkfjr8",
+  "tree": "27tn9lkbhhsyp",
+  "tolerant": "14ywro6epqcra",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @times INSERT records createdAt and updatedAt in savedChanges from RETURNING": {
-  "tokens": "353gxc8t6gub0",
-  "tree": "33enhtx5f4cpr",
-  "tolerant": "3mlavaxsoz4tf",
+  "tokens": "30d2dxl22agfi",
+  "tree": "2skwwp4ovhoa0",
+  "tolerant": "3oap2behvq97n",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @times UPDATE bumps updated_at when fields change": {
-  "tokens": "dk3ic99wvb9r",
-  "tree": "wkcuphuzxf7v",
-  "tolerant": "1u96pwz66knvl",
+  "tokens": "11cy4hj0yqw7c",
+  "tree": "25ful0gcr567p",
+  "tolerant": "v5yvsxek0919",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @times UPDATE on a no-op save does NOT bump updated_at (no SQL)": {
-  "tokens": "d47w4nujolht",
-  "tree": "27l7ylrztlwp7",
-  "tolerant": "216ufdv2zt1lo",
+  "tokens": "1snhameind1qp",
+  "tree": "2fsxdst2vli5m",
+  "tolerant": "2ezctulw9qz90",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @times UPDATE bumps updated_at when only an FK changes": {
-  "tokens": "1absp2ogzje0k",
-  "tree": "3biqwowq885e8",
-  "tolerant": "1m6csuxd34duw",
+  "tokens": "3n8abysyz6rog",
+  "tree": "8dwp2xwvhrpo",
+  "tolerant": "3b7g663xrvdpg",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @times schema without directive does NOT touch updated_at": {
-  "tokens": "3e04pj33yxp9",
-  "tree": "2idefngpdn0lz",
-  "tolerant": "30ed4mmcbfsnx",
+  "tokens": "61nmwqar887k",
+  "tree": "1pxfzfoa53e30",
+  "tolerant": "afy7vd5iy0x3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test save() throws on same-instance re-entry from a hook": {
-  "tokens": "1dw49om5y0t84",
-  "tree": "j6nffc3r8nkb",
-  "tolerant": "15gns72v3hkxe",
+  "tokens": "22x4ruybtylxm",
+  "tree": "1wnj361q7f3kc",
+  "tolerant": "h0teas838a76",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test save() guard clears in finally so a second save on the same instance works": {
-  "tokens": "tqeil3nbb40w",
-  "tree": "3moff7by4823g",
-  "tolerant": "3uwbhx5ge7n4z",
+  "tokens": "1d7sglvdkk0x8",
+  "tree": "1b2ma46lxil16",
+  "tolerant": "uczk4bchnpx3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test save() throws clear the re-entry guard (no leak on validation error)": {
-  "tokens": "r8ir4nqk02u9",
-  "tree": "2809bgtb0ci2f",
-  "tolerant": "3fee3higp71mq",
+  "tokens": "2trtgc2jdfx5s",
+  "tree": "4uwmv7faujee",
+  "tolerant": "m84dq6mzfpk2",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test save() guard is per-instance: parallel saves on different instances do not interfere": {
-  "tokens": "1r5s9svyiu949",
-  "tree": "12nngmpz0l7tg",
-  "tolerant": "12vkrle7bc9pr",
+  "tokens": "2v4gakxpgy9kz",
+  "tree": "3uwxnff19y6cs",
+  "tolerant": "1vur5ttbrbaxk",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test save() rejects a persisted instance with no snapshot identity": {
-  "tokens": "1tm8fvq3jsx9w",
-  "tree": "3qaphbmxbu5ew",
-  "tolerant": "94129klgxtai",
+  "tokens": "106etbagow52k",
+  "tree": "1vdoxtsg9j59y",
+  "tolerant": "hftbv828aaq5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test save() does NOT warn when _snapshot is present": {
-  "tokens": "33gx96socup3m",
-  "tree": "1vddvciv5x5s9",
-  "tolerant": "2oygb5mdla36",
+  "tokens": "2132d0037qk7a",
+  "tree": "1mhamhuejb1t7",
+  "tolerant": "3qngptg4jdyi5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @primary column disagreeing with the field's column is rejected": {
@@ -26400,861 +26400,861 @@
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test UPDATE WHERE uses original PK from snapshot, not the mutated in-memory id": {
-  "tokens": "1gkla3n5pj2nx",
-  "tree": "2w3zh1p6r9za0",
-  "tolerant": "1efl0yz0m9js1",
+  "tokens": "3ud8em3xtztgi",
+  "tree": "1njrbmbxjt0ac",
+  "tolerant": "34h4qo3vs7ylz",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test UPDATE WHERE PK survives multiple consecutive saves AND in-memory id mutation": {
-  "tokens": "2vaaj1lncpgev",
-  "tree": "3nwzrc1w5s2cy",
-  "tolerant": "1i7hp9zpj8dqw",
+  "tokens": "bgwf1zo5stf3",
+  "tree": "3i3crl9j4a32v",
+  "tolerant": "2694if09w4wio",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field name 'mdmID' (acronym style) is rejected at schema-definition time": {
-  "tokens": "b5o95oglitp8",
-  "tree": "1sm49767f2p1s",
-  "tolerant": "3ux04phhyu24d",
+  "tokens": "2rdv9i7vobajo",
+  "tree": "z45nmv97cp2c",
+  "tolerant": "9qdo5tqanz6p",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field name 'XMLPath' (leading acronym) is rejected": {
-  "tokens": "2e2fhkmekqier",
-  "tree": "1lonr9clopolc",
-  "tolerant": "vxa0c8g54h7g",
+  "tokens": "1wdpabarxzl3m",
+  "tree": "bu5cdsutpxvi",
+  "tolerant": "3q6c2abt9ovir",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field name '_dirty' (leading underscore, not lowercase letter) is rejected": {
-  "tokens": "2xm2nfgedf0s2",
-  "tree": "3mh9t5wv4jvuj",
-  "tolerant": "1rpgc545x5t7",
+  "tokens": "37jaqx4f6pr6j",
+  "tree": "25iguarnce1ig",
+  "tolerant": "4pnnf0dy879h",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field name '1stPlace' (leading digit) is rejected": {
-  "tokens": "wejjkax0arb7",
+  "tokens": "2zk3qtkavtv17",
   "tree": "covyshsignze",
-  "tolerant": "1frrqckhorhcv",
+  "tolerant": "3s4ykfyymdian",
   "complete": "20uf2967zoyd9"
  },
  "row schema.rip › test field name 'mdmId' (canonical camelCase) is accepted": {
-  "tokens": "3eka82hou28t7",
-  "tree": "1xb8di9ivqeq0",
-  "tolerant": "26igp1aywtttn",
+  "tokens": "uh31zchjnkd3",
+  "tree": "1qq1smxoksdcv",
+  "tolerant": "3givttm6t0yyp",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test field name with adjacent vowels and digits accepted": {
-  "tokens": "1ppkgyyqy2025",
-  "tree": "721kohyd0j0s",
-  "tolerant": "2q6lbc8jimgnn",
+  "tokens": "79oronl9tdsa",
+  "tree": "2561p9u72q72o",
+  "tolerant": "1kjx3iv0jngkz",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toJSON includes id and declared fields": {
-  "tokens": "2odcalvckf27c",
-  "tree": "2ja50kcnpr0p6",
-  "tolerant": "1r5vfd6jxb30w",
+  "tokens": "36orthxfh7ho3",
+  "tree": "3vakj0z90397h",
+  "tolerant": "3s2fnwtiih2u3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toJSON includes @times columns": {
-  "tokens": "liim692r9zux",
-  "tree": "3tsezjel3ztxt",
-  "tolerant": "jsfb8wy87s9b",
+  "tokens": "pw0dopcj9nm8",
+  "tree": "3dgj066kt6s6c",
+  "tolerant": "kb6dn3otdbow",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toJSON includes @belongsTo FK columns": {
-  "tokens": "1z054vwtwrti3",
-  "tree": "3a4rjv0ja615y",
-  "tolerant": "1e3l04habbgqt",
+  "tokens": "1cwgza0oz2stu",
+  "tree": "e5z7l3nan1ww",
+  "tolerant": "3tuslfjcpbfkm",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toJSON includes !> eager-derived fields": {
-  "tokens": "2pplg495pgalf",
-  "tree": "27bbyq4e1mp9t",
-  "tolerant": "1vvfze0w1gri8",
+  "tokens": "3ft22okg186eb",
+  "tree": "3g7z7shkq3da3",
+  "tolerant": "ajs9v713z78s",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model.create() runs !> eager-derived after RETURNING columns arrive": {
-  "tokens": "27vrolay6g99a",
-  "tree": "rfn50ruljfi5",
-  "tolerant": "1vyykimltlcwl",
+  "tokens": "qzcfrf4qcwa0",
+  "tree": "1mzlfiirhy1el",
+  "tolerant": "1kc6xbqfeu58b",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toJSON excludes methods, ~> computed getters, and internal state": {
-  "tokens": "14y9t677yj0i6",
-  "tree": "2c1glrrfpiyfn",
-  "tolerant": "1v3atkncnab1g",
+  "tokens": "2wnpfjuxc5ec9",
+  "tree": "20dx3do5ho0ue",
+  "tolerant": "ejr0wchdq996",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :model toJSON survives JSON.stringify round-trip with id preserved": {
-  "tokens": "2v2d44frauhte",
-  "tree": "14zf69pwai563",
-  "tolerant": "4o45zs71vpl8",
+  "tokens": "2onvoe934yk0g",
+  "tree": "38nnrvpahg7gf",
+  "tolerant": "1zlp3p4ehotjw",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test belongsTo relation resolves from registry": {
-  "tokens": "p9kf6qulpq07",
-  "tree": "2gfavwvko6ajd",
-  "tolerant": "1ek9m7cnc0vwm",
+  "tokens": "2k9eobyyzd1fu",
+  "tree": "ndk1lb21k1mf",
+  "tolerant": "3pxegb0ib9jrs",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test hasMany relation resolves from registry": {
-  "tokens": "n9pj2io2r8ig",
-  "tree": "3tue2cekmfah4",
-  "tolerant": "297x83kkprg59",
+  "tokens": "34epjmqh6dmmi",
+  "tree": "2xqunknp3of2t",
+  "tolerant": "2wk1xb8yzykzz",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test self-referential :model — Category @belongsTo Category?": {
-  "tokens": "2l4bh7xw0kjum",
-  "tree": "vhd2rwa9yhu7",
-  "tolerant": "7dast3jrymuz",
+  "tokens": "327zhmho5hwmv",
+  "tree": "2e9s7j85pughk",
+  "tolerant": "1rkfiyvio5opu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .toSQL() with circular @belongsTo / @hasMany doesn't loop": {
-  "tokens": "3f9cacxyqn32h",
-  "tree": "ez19h4ws621u",
-  "tolerant": "32sch2ii9gp9b",
+  "tokens": "36zz745h5ymo0",
+  "tree": "2eiavw9yi15x9",
+  "tolerant": "ubbt4zghnz5v",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field vs method collision in :model": {
-  "tokens": "34duef8lvmcwq",
-  "tree": "hcbxe0r2rccy",
-  "tolerant": "1cuuc0adjc5do",
+  "tokens": "2ky5il5rusguz",
+  "tree": "3qid33gqvqawn",
+  "tolerant": "cyh7u545qvxq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail reserved ORM name as field in :model": {
-  "tokens": "278gh2sesb2z8",
-  "tree": "2336who7d2jzw",
-  "tolerant": "2xp8zje7ugwop",
+  "tokens": "1ustg1q75blzc",
+  "tree": "12x4g1xaldjd5",
+  "tolerant": "ay4c1ly7t442",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a model named Schema is fine — it renders to `schemas`": {
-  "tokens": "1q11w399ak6jy",
-  "tree": "3gra4zkbin5tm",
-  "tolerant": "3lltn48jrphb9",
+  "tokens": "107r447cmhwc5",
+  "tree": "2yut1k9hwj6nd",
+  "tolerant": "3oe9cakqvdtrl",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail @table cannot claim `schema`": {
-  "tokens": "3t8fii7jjacnx",
-  "tree": "2gu379fjbpy7f",
-  "tolerant": "24bsdk4ivswj1",
+  "tokens": "2hju0okgln1er",
+  "tree": "1ufkly8ernkxv",
+  "tolerant": "1v5mdkp0svijg",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field 'updatedAt' as a field in :model is reserved (implicit timestamp column)": {
-  "tokens": "3ip1btw6z7iu5",
-  "tree": "1c4904ipkrhw1",
-  "tolerant": "drje0v0iaanq",
+  "tokens": "xq3szy8cmbd0",
+  "tree": "3vobaty2djvxi",
+  "tolerant": "15c0qr0zap8cb",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field 'createdAt' as a field in :model is reserved": {
-  "tokens": "3feoi7tq0x7s4",
-  "tree": "1yaw4cegkox75",
-  "tolerant": "quxl4h31lfm5",
+  "tokens": "3u38t6p9on9nx",
+  "tree": "ioosn800gnp0",
+  "tolerant": "2w7y8xf4nfxkc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field 'deletedAt' as a field in :model is reserved": {
-  "tokens": "29npep26glcte",
-  "tree": "1ybbyc8lxlbh1",
-  "tolerant": "14gmj5fgcltqa",
+  "tokens": "36b2teenf79ia",
+  "tree": "5guqr2t9kca6",
+  "tolerant": "255cr5t2s3c8v",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field 'savedChanges' as a field in :model is reserved (instance API)": {
-  "tokens": "36wv9fnr0s2yw",
-  "tree": "1gq0evjbx8vy",
-  "tolerant": "2pa9w785dir73",
+  "tokens": "2dc7kndg9wywq",
+  "tree": "1uhjcjrly665d",
+  "tolerant": "212pgaz2ck96p",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail field 'markDirty' as a field in :model is reserved (instance API)": {
-  "tokens": "agxhki8l801v",
-  "tree": "1f7a1xcntpfgy",
-  "tolerant": "1zyhro1vu5q94",
+  "tokens": "2z7sylvld1cb1",
+  "tree": "1kvcfcsxvg9z8",
+  "tolerant": "2e3xrbqx7v4ml",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test mixin expands fields into host :model": {
-  "tokens": "eofw7e045cz",
-  "tree": "12l0x6xjryprn",
-  "tolerant": "285449kugqbef",
+  "tokens": "1go4rl6jdfmm2",
+  "tree": "cfzkhkmccqv5",
+  "tolerant": "2bq4xcnxobbqf",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test mixin chains via nested @mixin": {
-  "tokens": "33g57y2xholac",
-  "tree": "icyk7xjdbn27",
-  "tolerant": "33ijm7sphh0t8",
+  "tokens": "ozeuqvqdv9e5",
+  "tree": "2ezwzx5b2a1qf",
+  "tolerant": "mfuelf79t8fe",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test mixin collision is a compile-time error": {
-  "tokens": "1j6nrey7i0nvt",
-  "tree": "j3f6kwbjr72w",
-  "tolerant": "2nvtbw7z4o0lm",
+  "tokens": "3l7o8m73zdrxp",
+  "tree": "3n51xm7mt3db1",
+  "tolerant": "qhhjj1erf281",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test mixin cycle throws with chain": {
-  "tokens": "336l39sjjwd8u",
-  "tree": "10y0pek8isxln",
-  "tolerant": "3k2usyamt3xan",
+  "tokens": "1831a8yb6i46l",
+  "tree": "35eazdj7haswp",
+  "tolerant": "1qt8h4e9az4au",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail :mixin rejects method entries at parse time": {
-  "tokens": "3pgrfnhwqand7",
+  "tokens": "2sn3x3avjrs32",
   "tree": "2jh5m6vrux1a0",
-  "tolerant": "zyvwhg12mr0e",
+  "tolerant": "1bglonddqjfyf",
   "complete": "1agb104h447fe"
  },
  "row schema.rip › fail :mixin rejects computed entries at parse time": {
-  "tokens": "3ga6m7rr5y06y",
+  "tokens": "1ythailwojt0s",
   "tree": "25ly06ks5f1pm",
-  "tolerant": "gv2935q62bl4",
+  "tolerant": "24ymo4zhgx7wi",
   "complete": "3n35sq81jzmaa"
  },
  "row schema.rip › fail :mixin rejects non-@mixin directives": {
-  "tokens": "3rdiu4ys86dru",
+  "tokens": "2lln7l7ki1jth",
   "tree": "131optwguja3v",
-  "tolerant": "n40rz5s1dmq",
+  "tolerant": "2s6kic68rlylh",
   "complete": "3ssnzj3zuyf3b"
  },
  "row schema.rip › test .pick returns a :shape with only named fields": {
-  "tokens": "vngj62gthhwk",
-  "tree": "3u1rrlo0d7fs",
-  "tolerant": "1vuj37ajen1c9",
+  "tokens": "2d1szwylirbws",
+  "tree": "33g06l314o9qv",
+  "tolerant": "ep9xk0clc1ti",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .omit returns a :shape without named fields": {
-  "tokens": "2rm1ibxsdt5x6",
-  "tree": "3idr54l36zkqe",
-  "tolerant": "2a2cj7lzut3nx",
+  "tokens": "2v76drsam5ba7",
+  "tree": "1l028qglhym8x",
+  "tolerant": "3oohets84jcyi",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .partial flips all fields to optional": {
-  "tokens": "2epuhomxue4i",
-  "tree": "h717u3y9vuyh",
-  "tolerant": "3qdmdyixwmhcz",
+  "tokens": "2v1oyk6bqbxkv",
+  "tree": "ynns7fzk2hb0",
+  "tolerant": "2vg3ghwo5e1cs",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .required(keys) forces required on listed fields": {
-  "tokens": "11uvf4jzfwuzb",
-  "tree": "3l176sn9xxi9o",
-  "tolerant": "trl8mqlbubha",
+  "tokens": "12dp50b4thtse",
+  "tree": "3n8uzwdefjmsa",
+  "tolerant": "2ut232xgylbbj",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test multi-line trailers split on commas (range + regex across lines)": {
-  "tokens": "1oy6jbk3jv5xg",
-  "tree": "3quxfzsbojdfi",
-  "tolerant": "jzfiy1mk1i9q",
+  "tokens": "1lld87jeaxm73",
+  "tree": "fahh6jvg34xb",
+  "tolerant": "3m58myvycvi6r",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test multi-line trailer ending in a transform still parses": {
-  "tokens": "25k35h2bl72r1",
-  "tree": "e9hlnyn8ms93",
-  "tolerant": "1chgfpp91wv15",
+  "tokens": "31q4ju1otgtsi",
+  "tree": "sm483amnd2vu",
+  "tolerant": "3mpcvww4vq9i9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .extend accepts an inline schema argument inside call parens": {
-  "tokens": "3gnhdpl4buhb8",
-  "tree": "2pvxypte54t52",
-  "tolerant": "xu6i0wb8khx0",
+  "tokens": "17y4y9k3lwn53",
+  "tree": "1anbyvvkrsv1i",
+  "tolerant": "3jzky9k02s0ms",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .extend accepts a parenthesized indented schema argument": {
-  "tokens": "zp2owu9iiek2",
-  "tree": "213puj57fgqik",
-  "tolerant": "3rv3ihmp63cr",
+  "tokens": "1sks7wzkekdku",
+  "tree": "1lea0zat43j76",
+  "tolerant": "3tq0j4lv86y0r",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .extend merges two schemas' fields": {
-  "tokens": "24axoq879ytw0",
-  "tree": "4omfi1trsve6",
-  "tolerant": "bmet9bjoqkv",
+  "tokens": "2hn160z1111ye",
+  "tree": "7zgckh2ascdv",
+  "tolerant": "3qsbjsdzujpuk",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .extend throws on field collision": {
-  "tokens": "1h9qgv3jengtt",
-  "tree": "1ogehbpks8a9q",
-  "tolerant": "1chxr1pdvtp9u",
+  "tokens": "6x8x4rtmuimq",
+  "tree": "ld0ywwhdi8dr",
+  "tolerant": "2hzh1uipzypu7",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test algebra on :model returns :shape; ORM methods throw": {
-  "tokens": "1bkqmnwrmqa5",
-  "tree": "26ckyobr5patb",
-  "tolerant": "2ho70vwuko0zn",
+  "tokens": "2v3ka2ym1zyjz",
+  "tree": "ob3flgbhwflw",
+  "tolerant": "2dhcy3ydoi7wq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test algebra drops behavior": {
-  "tokens": "38x75h3runkop",
-  "tree": "175mvjpgqp5tu",
-  "tolerant": "30joviu67em3f",
+  "tokens": "1zsthnekgtso6",
+  "tree": "31o0jc4gs27ng",
+  "tolerant": "1qtho01ocpw5z",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test methods accept parameters (typed and untyped) at runtime": {
-  "tokens": "12kbn7pfy4g02",
-  "tree": "2bum1be73qcy9",
-  "tolerant": "2yva18abcafdv",
+  "tokens": "n5tpoly1go5c",
+  "tree": "1ft1s0vrfly9n",
+  "tolerant": "128jp976viqu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test single-statement method body declares its match _": {
-  "tokens": "23ppi7dpx9lvf",
-  "tree": "2g2etc3t4oaq4",
-  "tolerant": "3q6p30x5qnyu5",
+  "tokens": "1ez1f0z331rrq",
+  "tree": "aqn4tsyilxku",
+  "tolerant": "1ei66bcovy6ek",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test single-statement method body declares its local": {
-  "tokens": "35eczcqxhur1p",
-  "tree": "2hnzxg8d6t5zn",
-  "tolerant": "xl9xcmu50p0c",
+  "tokens": "3smw8206eb5mf",
+  "tree": "8hkyvl0cehbl",
+  "tolerant": "1jclril14wix9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test multi-statement method body declares its match _": {
-  "tokens": "emiqv2zqkayp",
-  "tree": "2y6o2cezoe7eb",
-  "tolerant": "zkeqj1ta8s5h",
+  "tokens": "zl0m7ft9i4ln",
+  "tree": "1wmgjxmzmlu6e",
+  "tolerant": "sb1idd5fkto2",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test algebra preserves sourceModel through chain": {
-  "tokens": "gqhbktuczvny",
-  "tree": "4mvtjp9t5o0i",
-  "tolerant": "1vz2ak1edbqt0",
+  "tokens": "143jqzhnueznz",
+  "tree": "w4g7p5x5n46r",
+  "tolerant": "19onuvorskwwp",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code fold off by default: derived schema stays a runtime call": {
-  "tokens": "70wjjagwx9v",
-  "tree": "2l1anl9xi0gdb",
-  "tolerant": "3my6c8tzrfwl1",
+  "tokens": "apkq4ghl2ni1",
+  "tree": "2iraplqzfktc6",
+  "tolerant": "2389jla8uzbh1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code fold: pick emits a self-contained shape literal": {
-  "tokens": "70wjjagwx9v",
-  "tree": "2l1anl9xi0gdb",
-  "tolerant": "3my6c8tzrfwl1",
+  "tokens": "apkq4ghl2ni1",
+  "tree": "2iraplqzfktc6",
+  "tolerant": "2389jla8uzbh1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type exported schema emits export declare const": {
-  "tokens": "1ux8lpytk0qbm",
-  "tree": "1cm4ts5nssk17",
-  "tolerant": "9iwtmktyo9yb",
+  "tokens": "3eqixhtvhibk9",
+  "tree": "2tzqaq9qga9ot",
+  "tolerant": "2dzg26t55utih",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type recursive :shape emits a self-referencing type alias": {
-  "tokens": "2m29vzwifud2l",
-  "tree": "3uwsgjia5qi4z",
-  "tolerant": "3etk9lwk87op8",
+  "tokens": "37dcgqt03ivj4",
+  "tree": "390qoxy629sa3",
+  "tolerant": "3ilq3ageipqze",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type mutually recursive shapes resolve through bare-name aliases": {
-  "tokens": "oz2jwpmvlbnn",
-  "tree": "2y0z88xnj52ht",
-  "tolerant": "183i8whj15lzm",
+  "tokens": "2e0pdsld6ruf9",
+  "tree": "1u16naunc2niu",
+  "tolerant": "ofkfdq0pb1ew",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type nested same-file schema reference resolves to its bare type": {
-  "tokens": "32710jhoc2nu3",
-  "tree": "2w26rr2bozjab",
-  "tolerant": "3diw1exofyo1p",
+  "tokens": "32rm6nswkjor0",
+  "tree": "2wl3kajxnfelw",
+  "tolerant": "23xq1k9sz0kas",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test registry: different definition under same name throws collision": {
-  "tokens": "r72p6ob93gtj",
-  "tree": "4vx761v9tbf5",
-  "tolerant": "2wdudnmhbb7z6",
+  "tokens": "32k33isqqmudm",
+  "tree": "2q9rcuum7v5yz",
+  "tolerant": "2ccfsxistigc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test registry: identical redeclaration rebinds silently": {
-  "tokens": "13dh7r97hdgsb",
-  "tree": "1uqdt00zox1k",
-  "tolerant": "2ssi5ms73g048",
+  "tokens": "3bceh1vi5xz1t",
+  "tree": "2a1289du7dtsy",
+  "tolerant": "1k79fi4c1hhxy",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test registry: replace = true restores last-loaded-wins (dev/HMR)": {
-  "tokens": "1nvmvudhqid4k",
-  "tree": "1itlai63oduc0",
-  "tolerant": "3ppkfvjgw9x1",
+  "tokens": "haow9epj9ib0",
+  "tree": "19ocajze8cr0e",
+  "tolerant": "323f053wxz5ta",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test registry: scope() runs against a fresh registry and restores": {
-  "tokens": "26e6jchmmc3d0",
-  "tree": "1605xm7p3rl8p",
-  "tolerant": "md5co7xii9kg",
+  "tokens": "3n9fqzyh9ihj6",
+  "tree": "317um90ofn131",
+  "tolerant": "2gjyttbyo1p8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test findMany issues one IN query; [] short-circuits with no SQL": {
-  "tokens": "1pwwoq5cyfd8p",
-  "tree": "39gkhu9q0s5im",
-  "tolerant": "3t1naz5rnmnj0",
+  "tokens": "wyygat64xiv2",
+  "tree": "3qw2bx3dkgz1h",
+  "tolerant": "38yow95lurue4",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test find is pk-only; with is the exactly-one conditions lookup (LIMIT 2)": {
-  "tokens": "e70hwltf2age",
-  "tree": "20rt0p4fvqw79",
-  "tolerant": "2y2updpv3gahg",
+  "tokens": "1fi1nl0niiwr1",
+  "tree": "269t96ac1aann",
+  "tolerant": "1b5r4aj7olsoj",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test with refuses ambiguity — two matches throw, zero is a null miss": {
-  "tokens": "32x916rn6w3rt",
-  "tree": "apsqpeupnm7a",
-  "tolerant": "2vr451fvneo22",
+  "tokens": "nzlazvgfsc8o",
+  "tree": "2ggkgikxw0ru1",
+  "tolerant": "21mrjs3d5entu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test relation accessor memoizes; {reload: true} busts the memo": {
-  "tokens": "30foxhdq9cc8k",
-  "tree": "3dhk11h7nin7h",
-  "tolerant": "2p623kgy2xucg",
+  "tokens": "219ra5y8da0pk",
+  "tree": "3oslu33dhot08",
+  "tolerant": "1ctcgk75h3iqt",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test UNIQUE violation surfaces as SchemaError {field, error: 'unique'}": {
-  "tokens": "1f9a9zk88djr5",
-  "tree": "3sd5kh3gqx1yi",
-  "tolerant": "zgukq8y37yi4",
+  "tokens": "t1vtjzw39csa",
+  "tree": "3x2f1lmhv2eq",
+  "tolerant": "32j7bqc9v9sxa",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test NOT NULL violation surfaces as {field, error: 'required'}": {
-  "tokens": "1hsf45gtopxvr",
-  "tree": "34cbs4gye85gu",
-  "tolerant": "fogscznasdwd",
+  "tokens": "3qmj18vkk5dg7",
+  "tree": "2e7aduhk6vh0h",
+  "tolerant": "19l8lb0dtjqg5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test FK violation surfaces as {field, error: 'reference'}": {
-  "tokens": "2ehll4uo17mta",
-  "tree": "18dz69cfxp5v4",
-  "tolerant": "3gxw6oa1d03og",
+  "tokens": "3a1bs11d5h4l0",
+  "tree": "4inqfm8fn1wg",
+  "tolerant": "ncehjk5iywl3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test non-constraint DB errors propagate untouched": {
-  "tokens": "1bv5el3i5kx67",
-  "tree": "1mxprg82vsh4r",
-  "tolerant": "41bb8su6e5p6",
+  "tokens": "3dz49dgjvevwd",
+  "tree": "dcoeg1gob93m",
+  "tolerant": "2mgizpuukqrs2",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @softDelete: withDeleted / onlyDeleted control the filter": {
-  "tokens": "13y4fymr267am",
-  "tree": "3uun4bhjwj9da",
-  "tolerant": "1fz1lkh6pooxs",
+  "tokens": "1vvlpe4kr9kfy",
+  "tree": "364acbdyfl82f",
+  "tolerant": "2fy39s1ty4373",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @softDelete: restore() clears deleted_at; destroy(hard: true) DELETEs": {
-  "tokens": "33xo4l1wlofg4",
-  "tree": "1mln2hoo42doa",
-  "tolerant": "2vyt702gkkr7s",
+  "tokens": "1htcwke9wmbop",
+  "tree": "3qwhfkbzcxh22",
+  "tolerant": "er5hu1oaioh5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test restore() on a model without @softDelete throws": {
-  "tokens": "3aje2zzksmhhr",
-  "tree": "3jpdflmvv7uch",
-  "tolerant": "2rkt3t1dc3h66",
+  "tokens": "114wue8w05l3l",
+  "tree": "2wy6wej049th0",
+  "tolerant": "3o5y2ejpzvm24",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .where().updateAll! emits one UPDATE and bypasses hooks": {
-  "tokens": "2r8kq3xjmhuip",
-  "tree": "2g0of150ve6vn",
-  "tolerant": "20srnvvt8s3cr",
+  "tokens": "p0msgt9eips7",
+  "tree": "bcwls5478dj1",
+  "tolerant": "1s2zz4r5f5og6",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .deleteAll! is soft-delete aware": {
-  "tokens": "eqmca6kyotay",
-  "tree": "fx9tfphk427r",
-  "tolerant": "1xl3iiawzcp4b",
+  "tokens": "3603rahh9rmz1",
+  "tree": "3gwsyq12mdx9r",
+  "tolerant": "gya4b84c3f1v",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .insertMany! validates every row before any SQL, then one INSERT": {
-  "tokens": "2pao0pafkesvj",
-  "tree": "18vk2x1nq73aw",
-  "tolerant": "8ce6eob6c4kr",
+  "tokens": "19x4ns2wrl2f3",
+  "tree": "2ampdu3kkohms",
+  "tolerant": "383n93xgsmxcm",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .upsert! without a conflict target throws": {
-  "tokens": "pginlr64h72c",
-  "tree": "1ekrylkyukxyx",
-  "tolerant": "22b56rsukrgua",
+  "tokens": "1wbrvp9q5isis",
+  "tree": "3khwscuetkcc9",
+  "tolerant": "1w7pkpkxx6m",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @scope: composes on the model and the builder, in any order": {
-  "tokens": "2hauzsrz1sptc",
-  "tree": "1xeygs1jld33v",
-  "tolerant": "1kyt4z3w3njj",
+  "tokens": "22gt40iubshfu",
+  "tree": "1f9q8p4ae71hu",
+  "tolerant": "1vsp5lh96z9wu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @scope: chains with order/limit and terminates normally": {
-  "tokens": "3qeey39tutxwb",
-  "tree": "z1hnun6jffn",
-  "tolerant": "1n80tmhh2r6gq",
+  "tokens": "ow4idreiujqr",
+  "tree": "26jvll9iksdcz",
+  "tolerant": "1361el93tqkoj",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @defaultScope: applies to where/all/count/find; .unscoped() skips it": {
-  "tokens": "2d2ekr5pmmdre",
-  "tree": "2vyqw0d1tjcs5",
-  "tolerant": "16l1q2ngjlfei",
+  "tokens": "5q4fw6852eut",
+  "tree": "37adkhd9d2nb1",
+  "tolerant": "5rb34o29o1rh",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @defaultScope composes with @softDelete filtering": {
-  "tokens": "19r5jk3h7tdpa",
-  "tree": "8k8nf52bhk8n",
-  "tolerant": "1mp1ju4trq3p0",
+  "tokens": "2fjfjgfs7a02p",
+  "tree": "25cg51jnp7vu9",
+  "tolerant": "1fny8kfx1q3c2",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @scope: name colliding with the query API throws at normalize": {
-  "tokens": "unex9h91dn0v",
-  "tree": "1xyrnm13zlpxg",
-  "tolerant": "chr4yjjozq0k",
+  "tokens": "ghoeo6sz24ni",
+  "tree": "11sbatoy6k78w",
+  "tolerant": "8gilldiqc7bd",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @scope: duplicate scope names throw at normalize": {
-  "tokens": "39lrozo9j787w",
-  "tree": "1s8zrdy0dcx5",
-  "tolerant": "o5ardshiwn5b",
+  "tokens": "58ksereb035u",
+  "tree": "216gzs8ix7aow",
+  "tolerant": "3ippau7n811j7",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @defaultScope: more than one throws at normalize": {
-  "tokens": "6yyx2vsjkixu",
-  "tree": "2a6xvyy4ummo4",
-  "tolerant": "2o3127c5lvtki",
+  "tokens": "bn9xbj18ys03",
+  "tree": "2iepcu2895opw",
+  "tolerant": "ia7par4p3n3t",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @scope: a field and a scope may share a name (static vs instance)": {
-  "tokens": "jbz07dle79pl",
-  "tree": "12em42a0hy4bq",
-  "tolerant": "3q30loyiyoa1a",
+  "tokens": "2lsjp63mdxga6",
+  "tree": "3vqqvdgl3ikzo",
+  "tolerant": "2whoolpckl9jf",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail @scope on :shape is rejected at compile time": {
-  "tokens": "mu2s6lbq4j40",
+  "tokens": "hidyi1vvldop",
   "tree": "jurw3v72r4ae",
-  "tolerant": "ohwv1w7ijs6q",
+  "tolerant": "2y7e3um0eumsq",
   "complete": "pcou6arqb94f"
  },
  "row schema.rip › fail @defaultScope on :input is rejected at compile time": {
-  "tokens": "3qjb8isiw6ndi",
+  "tokens": "2ke9ky1tryx8o",
   "tree": "3f5d2t7w5d956",
-  "tolerant": "1qgtfukzpfcx9",
+  "tolerant": "20qgmezsqymzn",
   "complete": "3q81fceezz42o"
  },
  "row schema.rip › fail @scope requires a :symbol name": {
-  "tokens": "gh8engh6zhxg",
+  "tokens": "2nuy20notx5ll",
   "tree": "2i7v771gurkm4",
-  "tolerant": "34t8nr3txvprg",
+  "tolerant": "oso1w4r2pjxi",
   "complete": "mx4obmn5mkfg"
  },
  "row schema.rip › fail @defaultScope rejects parameters": {
-  "tokens": "1p53dqbsydxtf",
+  "tokens": "21yo4j471uv5c",
   "tree": "39dmivjzse540",
-  "tolerant": "2ean97wmj88zj",
+  "tolerant": "3ke2iq8dvlubk",
   "complete": "mdyztfxkbqky"
  },
  "row schema.rip › test @scope: multi-line body parses and runs": {
-  "tokens": "35exz4ddayoe8",
-  "tree": "27515g22d1exd",
-  "tolerant": "6oyh94t010mo",
+  "tokens": "2nskweawvkl7p",
+  "tree": "2efvafoa8lrbv",
+  "tolerant": "jnlckm31j4lo",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type @scope emits typed statics and a per-model query alias": {
-  "tokens": "g8e2oq3s1f2h",
-  "tree": "9d8vlfe2dy9e",
-  "tolerant": "s3winrupky3o",
+  "tokens": "3hnmwq4dgxolo",
+  "tree": "31naxetxlxqhg",
+  "tolerant": "204s8x4gstv7q",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ~integer: integral strings coerce; floats and junk fail with {error: 'coerce'}": {
-  "tokens": "rlbablihri7q",
-  "tree": "1uksy054ayoxm",
-  "tolerant": "9uywhxespgy5",
+  "tokens": "30w7sywt0medz",
+  "tree": "3dfjq9cxy9dvf",
+  "tolerant": "2f37qodovmd9q",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ~number / ~boolean coerce their strict token sets": {
-  "tokens": "37uxxeagin5fk",
-  "tree": "2t4ghfybqx362",
-  "tolerant": "9yyj5elle4dt",
+  "tokens": "2vq46xyq6kbls",
+  "tree": "35t8iv7r65lpj",
+  "tolerant": "dfj9usjeheq3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test ~date: ISO strings and epoch numbers become Dates; junk fails": {
-  "tokens": "2v8myihhyfjq4",
-  "tree": "3n7o2qf2toq1x",
-  "tolerant": "38tm7ppwlocrv",
+  "tokens": "3146ksvp774fq",
+  "tree": "2lslunq23byxc",
+  "tolerant": "3k7ji5e5krtt8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test coercion runs before constraints; missing values untouched": {
-  "tokens": "h0lnbzafrk2h",
-  "tree": "2csxurjx823lz",
-  "tolerant": "2q19cu79giekh",
+  "tokens": "3fpqujq51jgjq",
+  "tree": "l6ycliqjkay5",
+  "tolerant": "1a6qqu62wpri4",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test coercion survives algebra (field semantics carry through .pick)": {
-  "tokens": "1al9v3qkomlt",
-  "tree": "tq8e1of8wq6s",
-  "tolerant": "39zccsexekwvg",
+  "tokens": "1ajw28k6kh6ks",
+  "tree": "3bkr2np5dg4kb",
+  "tolerant": "x1dhqnof066s",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail ~ rejects non-coercible types": {
-  "tokens": "3bbxqhbr2rpp3",
+  "tokens": "zmc9zn24dhz4",
   "tree": "3lsfkjfanjr30",
-  "tolerant": "3dfql0d2nrbpu",
+  "tolerant": "2116lr61i4y97",
   "complete": "27i4zv57ct4bk"
  },
  "row schema.rip › fail ~ coercion cannot combine with a transform": {
-  "tokens": "1yrtuds68xean",
+  "tokens": "2qtullu558v8d",
   "tree": "12t5w9bk24vtn",
-  "tolerant": "12ac8wa1tto0k",
+  "tolerant": "33b8vt6objjn7",
   "complete": "4vdl2j6twfta"
  },
  "row schema.rip › fail ~ coercion does not apply to arrays": {
-  "tokens": "2cpk1rnw2xt62",
+  "tokens": "2xov9wx996gs3",
   "tree": "2pathldgc647u",
-  "tolerant": "1yy413fcjdx4c",
+  "tolerant": "38w9x82ofxpng",
   "complete": "3hjfv5jly326x"
  },
  "row schema.rip › test ~:name with an unregistered coercer fails loud at parse (config error)": {
-  "tokens": "3reejufvebys",
-  "tree": "3ig3s2vmara03",
-  "tolerant": "21acvk4uqtfao",
+  "tokens": "3j6b6v40ulbs0",
+  "tree": "mk24yrlfgy6f",
+  "tolerant": "qsktcvyxvv2y",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @ensure with :field attributes the failure to that field": {
-  "tokens": "2onhga8kwe8k8",
-  "tree": "2turixk4ehi4t",
-  "tolerant": "2e46zwj56c6c4",
+  "tokens": "ewsvsmuujb6r",
+  "tree": "hpnp1kdr7khc",
+  "tolerant": "h2dqfiw6z1oy",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @ensure array form accepts mixed attributed and bare tuples": {
-  "tokens": "3edeevxaud3kq",
-  "tree": "wl29q8ve1djy",
-  "tolerant": "3f4hw0km6334u",
+  "tokens": "3j6kykzq5ae0",
+  "tree": "1f1hdztivukck",
+  "tolerant": "3j84sadlcosl8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @ensure!: schema becomes async-validating; sync entry points throw": {
-  "tokens": "3txk29e6h15bq",
-  "tree": "aqr7qrr7zpjm",
-  "tolerant": "xt0yneyi41di",
+  "tokens": "1nri2ujknepoh",
+  "tree": "3nx91l6edw9q",
+  "tolerant": "fhigrl1iu4e5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @ensure!: async predicates run concurrently; all failures collect in order": {
-  "tokens": "1iqgi4wwdbzrn",
-  "tree": "1fyl90wni36xg",
-  "tolerant": "2zytln6gpn4d3",
+  "tokens": "2pc9hbh5tfunu",
+  "tree": "2yqbnuwymw7e7",
+  "tolerant": "21b0p6riaanzm",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @ensure!: rejected async predicate counts as failure with declared message": {
-  "tokens": "306plxxtapyti",
-  "tree": "1qkpno2tqfd87",
-  "tolerant": "xdrdmbbn2l3x",
+  "tokens": "3t3l15zkj6h4o",
+  "tree": "xq72csy4f8ct",
+  "tolerant": "1v6qhwhm8zceu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail @ensure: a check that awaits must be declared @ensure!": {
-  "tokens": "3rgtoekasuray",
-  "tree": "k26rp4wzv3tt",
-  "tolerant": "2y80vj7x088ie",
+  "tokens": "h4mwzf28z1gw",
+  "tree": "6he9pa4enjvo",
+  "tolerant": "osyld4lgh2wa",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @ensure: a plain check that returns a promise throws, never passes": {
-  "tokens": "4jyp4j2b1nv7",
-  "tree": "2es8hwljn4tzk",
-  "tolerant": "3j0r9e5xnrrl2",
+  "tokens": "1om3cfkki2bkq",
+  "tree": "ulm0l7vkggih",
+  "tolerant": "1ahr7heuw6coc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test parseAsync works on plain sync schemas too (uniform surface)": {
-  "tokens": "y4l477qqgmw",
-  "tree": "25cen9rujjjm4",
-  "tolerant": "2sk1v5ybrt3ov",
+  "tokens": "mjq1yyqju0e9",
+  "tree": "8gilxc1hen0z",
+  "tolerant": "134ovtct9mplw",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :union dispatches on the discriminator and returns constituent instances": {
-  "tokens": "1x7i99bkgazyq",
-  "tree": "38ulez3uwiwsw",
-  "tolerant": "qmslkzpjyazq",
+  "tokens": "3g8vsdsikaj8j",
+  "tree": "2n5veuis1jza3",
+  "tolerant": "oth7ogv2rxll",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :union: unknown discriminator value fails with the expected list": {
-  "tokens": "3ekjfjdho1bhy",
-  "tree": "1n1ww8wnfoflk",
-  "tolerant": "118j97g5bdau8",
+  "tokens": "uu7jyrmpjgmz",
+  "tree": "39j76w0b9sox",
+  "tolerant": "22ldzgftyui1n",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :union: non-object input and constituent validation errors surface": {
-  "tokens": "gvl6wy758xyi",
-  "tree": "3s7n538nwgvow",
-  "tolerant": "ul7zwsll5d70",
+  "tokens": "gmlj395gyk5",
+  "tree": "2k0attveqlr97",
+  "tolerant": "jaum4bf6vdka",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :union works as a field type, including arrays": {
-  "tokens": "1s4x8rcc3xazc",
-  "tree": "1t6xjr6vk2aho",
-  "tolerant": "2zrzjuyl96ide",
+  "tokens": "3v3lm1dg6i31z",
+  "tree": "1ce5zhlo1wzmv",
+  "tolerant": "1m90k0pl2urfj",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :union: algebra throws; ok() delegates": {
-  "tokens": "3psgiz8jzptp",
-  "tree": "1g7tju69b956m",
-  "tolerant": "19m64zc305xjc",
+  "tokens": "jgcpbhuedjnr",
+  "tree": "3lnsndlj0pyqx",
+  "tolerant": "l1asg6q76htz",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :union: duplicate discriminator values across constituents throw at first parse": {
-  "tokens": "2npss9t7ncfhf",
-  "tree": "2fgnazkk3hnou",
-  "tolerant": "xvcifgmm8kpd",
+  "tokens": "h0mi8jxonqny",
+  "tree": "3dqmxbmozb9kl",
+  "tolerant": "y1cy7zk03i7g",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test :union: constituent missing the discriminator literal throws at first parse": {
-  "tokens": "uhl39ds4vojd",
-  "tree": "3en1n648xi10",
-  "tolerant": "28p2us30mf8mh",
+  "tokens": "1gban5sdm6047",
+  "tree": "1l3blvq38ln8n",
+  "tolerant": "2c4qjfqn3f4y3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail :union requires @on": {
-  "tokens": "37asumx8dip8y",
+  "tokens": "21x53q7lb72g6",
   "tree": "3oo6oucfnym0o",
-  "tolerant": "2vcgjkbzr9use",
+  "tolerant": "104oao5okfct4",
   "complete": "3s8g055ljk5jo"
  },
  "row schema.rip › fail :union needs at least two constituents": {
-  "tokens": "3dqmaj342vu8v",
+  "tokens": "2ocdei4xdlwbo",
   "tree": "3jplsp74p831c",
-  "tolerant": "2cfhe1vo0yqca",
+  "tolerant": "3vywu7lzya57e",
   "complete": "2cvpaw418k07d"
  },
  "row schema.rip › fail :union rejects field declarations in the body": {
-  "tokens": "1yzpc85woyffz",
+  "tokens": "nzas1iden2fq",
   "tree": "1siu91yaa56ra",
-  "tolerant": "36wcpkomssqrh",
+  "tolerant": "2fcgnwyy7vv3d",
   "complete": "805497g31pxp"
  },
  "row schema.rip › type :union emits a TS union + validation-only const": {
-  "tokens": "2n9jd59ypvfyc",
-  "tree": "mu2ufhtlr962",
-  "tolerant": "d0n4neh2jri1",
+  "tokens": "biuvfs5djzuy",
+  "tree": "1xxvdsqpjlsw6",
+  "tolerant": "ob5ifbfncymr",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail computed getters reject parameters": {
-  "tokens": "3tn6ysh2ascln",
+  "tokens": "3bwxk13pi3rx3",
   "tree": "3rzzkrjt0092q",
-  "tolerant": "mzbl9pbm0g2d",
+  "tolerant": "wouvp5r8jkvc",
   "complete": "7ha1a3e8u1to"
  },
  "row schema.rip › fail hooks reject parameters": {
-  "tokens": "sxyxc9tj3l1l",
+  "tokens": "li6j6mqrlqcd",
   "tree": "1bvkvorrktz0q",
-  "tolerant": "1ja510hea9ycx",
+  "tolerant": "3u939ubzoguac",
   "complete": "54zk7647g2y3"
  },
  "row schema.rip › test on: routes a model's SQL to its own adapter; others use the global": {
-  "tokens": "3heagv51g3cax",
-  "tree": "2tzpszvn9ekpd",
-  "tolerant": "1090bksfexjw9",
+  "tokens": "3u5455ocq4uxi",
+  "tree": "2lzh6wrntoepd",
+  "tolerant": "12blr7wcp6kdb",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test cross-adapter @belongsTo: accessor still works across databases": {
-  "tokens": "ybr27pmyuld6",
-  "tree": "b40q0cu8mbw7",
-  "tolerant": "3phbmj4h7vfzr",
+  "tokens": "23btb2ercqlq4",
+  "tree": "3rccgojy6op8i",
+  "tolerant": "35716lmthcj1a",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail on: is :model-only": {
-  "tokens": "jqi8gi1r59do",
+  "tokens": "2sn3x3avjrs32",
   "tree": "1dvlbk93y12ez",
-  "tolerant": "36ai96123sr8j",
+  "tolerant": "gnt0j3y6xwf7",
   "complete": "1qht75ue6hjtw"
  },
  "row schema.rip › test toJSONSchema maps fields, constraints, formats, defaults, required": {
-  "tokens": "14o0tulhsgfov",
-  "tree": "2k8l5fn56p6ij",
-  "tolerant": "1a7sanp1curpw",
+  "tokens": "1f8vkrdg85ux7",
+  "tree": "1kh986cj6xfwr",
+  "tolerant": "9my01xc7benn",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test toJSONSchema: nested schemas become $refs; enums and unions map": {
-  "tokens": "2ks50jmoifstp",
-  "tree": "3mngg8qoaxf38",
-  "tolerant": "34zv4403gneyr",
+  "tokens": "3ieutksql2n6s",
+  "tree": "e7i4qlc1bbb0",
+  "tolerant": "2igshroyzu0ym",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test toJSONSchema: models include DB-managed columns; refinements annotate": {
-  "tokens": "1kid5xq357x9v",
-  "tree": "3m5w86qazpgje",
-  "tolerant": "dcn4upla4624",
+  "tokens": "3fp9ue5g1g1w0",
+  "tree": "2pqejt17h4r9h",
+  "tolerant": "2abjdk71gtqdh",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test toJSONSchema: recursive shapes are cycle-safe via $defs": {
-  "tokens": "37rvz7ndhjarj",
-  "tree": "kl6h7lr8vw8h",
-  "tolerant": "rp6opwhpfyzq",
+  "tokens": "1etrj3sqf3ml4",
+  "tree": "22dkf93u3c1tw",
+  "tolerant": "e8tw3b54vrgi",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test _tableSpec exposes the canonical table structure": {
-  "tokens": "3osmdkpml1nqy",
-  "tree": "336lpt6vvd3vf",
-  "tolerant": "3ls0gldiuob5f",
+  "tokens": "2s6wynk3wfi23",
+  "tree": "1g3l5uaq78o9b",
+  "tolerant": "13aev9mternlf",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test @unique directive: single + composite emit unique indexes": {
-  "tokens": "2gn1n8wlcr2xq",
-  "tree": "299gmx6skg3z1",
-  "tolerant": "1b2c2qej5xiqp",
+  "tokens": "kl63376hu64g",
+  "tree": "3v90xxnz1s2gl",
+  "tolerant": "3w1jhuog2m86i",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test duplicate index on the same columns is rejected": {
-  "tokens": "2bv2ipm336nm",
-  "tree": "307g7phv7jm7n",
-  "tolerant": "2vt20n6iwam60",
+  "tokens": "3hgx79nq5h95o",
+  "tree": "2m3e686ij6evt",
+  "tolerant": "2trgx6k2u2qf5",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transaction!: SQL routes through the tx handle; commit; block value returned": {
-  "tokens": "1i1uupo45nww3",
-  "tree": "26trpxicub9p5",
-  "tolerant": "2sdctv0z2zfse",
+  "tokens": "27nnlmm7m4eum",
+  "tree": "2shxyvut8kmp7",
+  "tolerant": "12srlnabg57bh",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transaction!: throw rolls back and the exception propagates": {
-  "tokens": "339wy4r0ssl8q",
-  "tree": "rqlftijcpgae",
-  "tolerant": "36t5srioyric0",
+  "tokens": "p92p590iam5h",
+  "tree": "t84um1z9wzfn",
+  "tolerant": "53pyqojla3r0",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transaction!: nested call joins the outer transaction": {
-  "tokens": "2zmvb2ttorzfk",
-  "tree": "3pfbgdosejy2v",
-  "tolerant": "ilw7z2crb8dl",
+  "tokens": "1dy8uty3wajsx",
+  "tree": "3su9h64q2lgtu",
+  "tolerant": "4ub2s02e9qny",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transaction!: ORM calls outside the block use the base adapter": {
-  "tokens": "mf246ex4aqb0",
-  "tree": "14r6xjr2afg7q",
-  "tolerant": "111jdwfnepofj",
+  "tokens": "2vbpcgss2md7o",
+  "tree": "v545chim4dkv",
+  "tolerant": "29gvp48yihc2g",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test afterCommit fires after COMMIT, exactly once per instance": {
-  "tokens": "1dv1m172yypom",
-  "tree": "2i9rhdeses59d",
-  "tolerant": "1p9y5tv173h8o",
+  "tokens": "3qh5n713g8fnm",
+  "tree": "vcjynm69arrr",
+  "tolerant": "q3vr6ueiwxsm",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test afterCommit fires immediately when no transaction is open": {
-  "tokens": "2qd05tgen6zmd",
-  "tree": "1q9vuybik31d6",
-  "tolerant": "qp86sqwk6fhy",
+  "tokens": "3e2cerai7hzc1",
+  "tree": "ztja05o1wwed",
+  "tolerant": "84eoq93g03te",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transaction! on an adapter without begin() throws a clear error": {
-  "tokens": "db2om7rq7jqm",
-  "tree": "x7sx3yed94uh",
-  "tolerant": "1q9c5qj549elc",
+  "tokens": "lacau65h8ft1",
+  "tree": "27ltju8r3qq21",
+  "tolerant": "30y9kjj615kha",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a /g constraint validates identically on repeat": {
-  "tokens": "1ksbe3u5uv9k0",
-  "tree": "sf8fvv8s5nbk",
-  "tolerant": "1mk45z3kb1h6r",
+  "tokens": "28ide7xignnox",
+  "tree": "34gg4ciw6w4g9",
+  "tolerant": "2bumzccppv8n4",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test an object schema rejects non-object input": {
-  "tokens": "100jw24zbs26y",
-  "tree": "3jtb032p249m9",
-  "tolerant": "920nz4aq4etr",
+  "tokens": "34wepub1wfkuv",
+  "tree": "1m31tthrk0fb0",
+  "tolerant": "1mcozbrnp6b6r",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test an impossible calendar date fails instead of normalizing": {
-  "tokens": "1dpu1p8tgbymp",
-  "tree": "1matx2eny0j3b",
-  "tolerant": "1yi3p1ds1libw",
+  "tokens": "628pversfwju",
+  "tree": "3r7v6xembcw6o",
+  "tolerant": "1hxqicivvb4jk",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test the coercing form rejects impossible dates too": {
-  "tokens": "14jjnlvd3vdyp",
-  "tree": "3c8cogv7ywu7d",
-  "tolerant": "3am1i1xb9g0mi",
+  "tokens": "395ozt2p8uvu9",
+  "tree": "3bbavd7ecp9hi",
+  "tolerant": "34ah4k8awm8so",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code fold: bails to the runtime call on dynamic keys": {
-  "tokens": "1xyijzk365h28",
-  "tree": "m3yhkjdav9pd",
-  "tolerant": "24xacq8cary05",
+  "tokens": "3ok38y9zzkj27",
+  "tree": "3ta9ozayckrz2",
+  "tolerant": "fpxgaahjscc1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail migration verbs are CLI-only in programs": {
@@ -27264,123 +27264,123 @@
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test transaction! on: pins one adapter; other-adapter calls run outside": {
-  "tokens": "1c952zxd45nws",
-  "tree": "26p932poabvi2",
-  "tolerant": "1vd97avb0z2q2",
+  "tokens": "318s6q7esjunt",
+  "tree": "asg04p691zz9",
+  "tolerant": "2zolo4xh3270e",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test afterRollback fires on rollback; afterCommit does not": {
-  "tokens": "1kakfpu3z41n7",
-  "tree": "1ah67hiv0urxc",
-  "tolerant": "2kvbjvgrpjdk3",
+  "tokens": "3ccgvr1q2hdnx",
+  "tree": "2o6s5qc9ec6nr",
+  "tolerant": "iz2l2k6l43gn",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test two parallel transactions use independent handles (no cross-talk)": {
-  "tokens": "1j71wuwhrh09p",
-  "tree": "3b7tkqh5bcdqf",
-  "tolerant": "sfwhhongic76",
+  "tokens": "2keuigztrn3c0",
+  "tree": "3rxhpqwl50zdx",
+  "tolerant": "1c0szrmm68cnl",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .includes(:orders) batches one IN query and fills the memo": {
-  "tokens": "1m9uw0a634qw1",
-  "tree": "26xzj24h8pbjq",
-  "tolerant": "183ij2lkvi4cd",
+  "tokens": "rro7gavsb9wp",
+  "tree": "1moxyj2epj0q",
+  "tolerant": "36onzx4yyai56",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .includes(:user) on belongsTo batches via findMany; instances shared": {
-  "tokens": "1q9b7zb3j7tre",
-  "tree": "3b5sy5ijleu3h",
-  "tolerant": "2pg7kabntk0rj",
+  "tokens": "7houzb7u3vku",
+  "tree": "39vwwb0dsiles",
+  "tolerant": "4xobf75yci2k",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test nested includes: {orders: :user} preloads two levels": {
-  "tokens": "3hf1bqukcudoh",
-  "tree": "3uw6sqhiiy733",
-  "tolerant": "2ol3s2ipjm6hk",
+  "tokens": "11govp5h7styy",
+  "tree": "d7i215heo49r",
+  "tolerant": "292kuxk9k1a71",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .includes with unknown relation throws a helpful error": {
-  "tokens": "3qs2tlmuk0nyh",
-  "tree": "3kvb8mg5gasli",
-  "tolerant": "1tn81fhhamdzc",
+  "tokens": "23upsru1zm62a",
+  "tree": "nxvqdty4598h",
+  "tolerant": "3w3kgr6z2v8qu",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test .upsert! emits ON CONFLICT DO UPDATE; branch hooks skipped": {
-  "tokens": "3asvy9qa8f20k",
-  "tree": "dm7iig0wshhh",
-  "tolerant": "drnu1ia7sio",
+  "tokens": "57ifte9q7jbg",
+  "tree": "1fst1xnbxaova",
+  "tolerant": "uwgb90nqlkqd",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code inline: trailing semicolon before newline": {
-  "tokens": "3u47o5umizc88",
-  "tree": "pzf0ax8r90co",
-  "tolerant": "10294lsus14ga",
+  "tokens": "2m4m414av30hu",
+  "tree": "36qd3kg5po9wo",
+  "tolerant": "15o1yesb9qokd",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail open-ended: bare '..' is rejected": {
-  "tokens": "1wbtgdar6x3cb",
+  "tokens": "av1e19cmtrcn",
   "tree": "hy69mgfgwbzl",
-  "tolerant": "20gqfrmoojknt",
+  "tolerant": "3eiqp5qm5br6r",
   "complete": "2e86tl7czofrp"
  },
  "row schema.rip › test suffixed symbols as enum members": {
-  "tokens": "3sm2byz3s3wr6",
-  "tree": "3v9xoiouy3d0v",
-  "tolerant": "92xxn4wv4w5g",
+  "tokens": "2k2wf3snc99qq",
+  "tree": "bhxx1e9yj7uk",
+  "tolerant": "o1t3qd0l9ot8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test suffixed symbol as a literal-union default": {
-  "tokens": "n02gmlejjdwk",
-  "tree": "3ewm387iw68bl",
-  "tolerant": "n41wyyp2tq9j",
+  "tokens": "sbkfjfnx30rm",
+  "tree": "n5tgucwgao5a",
+  "tolerant": "3cid7nmy5jlyv",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a suffixed @scope name rejects — scopes chain as builder methods": {
-  "tokens": "vfplte1xh8j0",
+  "tokens": "1mkzyodbowwmk",
   "tree": "19kxlj9grgnd3",
-  "tolerant": "22gcoylxyvrum",
+  "tolerant": "5pfad0otdsh1",
   "complete": "23rl5azjzvv19"
  },
  "row schema.rip › code symbols inside a method body stay symbols": {
-  "tokens": "vpvc1cvqowf1",
-  "tree": "1occc62limhnm",
-  "tolerant": "mtey4cuno3n0",
+  "tokens": "tm502l4xfavz",
+  "tree": "3pwyv9v1e9bbh",
+  "tolerant": "1j42ztxtn7fwo",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a symbol inside a method body is the symbol": {
-  "tokens": "hmuejar69n6c",
-  "tree": "2sj79p7cz54dg",
-  "tolerant": "2cbt6f0dalex5",
+  "tokens": "24xuklztshbmt",
+  "tree": "3qvcur2bnle0r",
+  "tolerant": "11mgturrzeytx",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a schema nested in a method body compiles": {
-  "tokens": "2huyxthkuhi91",
-  "tree": "1pzqbfl3hvzl7",
-  "tolerant": "15as8hqg6i4tt",
+  "tokens": "31f7rkl92fous",
+  "tree": "2bpq3vnqz7pps",
+  "tolerant": "20eu6bir1dff9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › test a schema nested in a method body validates": {
-  "tokens": "1zvx4j95rraiy",
-  "tree": "3c618zjszqe83",
-  "tolerant": "3pm6wpb6a6r84",
+  "tokens": "2dvma74n5vdim",
+  "tree": "2aadildhrebf1",
+  "tolerant": "8k5dhxoz3ig9",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a code body the program grammar rejects fails at its token": {
-  "tokens": "2lvhk7iraa2tp",
+  "tokens": "1yjbmxchxy9iw",
   "tree": "37acjzzx5w2ud",
-  "tolerant": "1z1iyw0zdh1ts",
+  "tolerant": "icvianko4y7t",
   "complete": "1wwep4va8i0sn"
  },
  "row schema.rip › code an adapter keeps a ';' inside its brackets": {
-  "tokens": "3h5di6tvw3xbp",
-  "tree": "2ee6nru2u3cbc",
-  "tolerant": "1fkzg8bxmwnxw",
+  "tokens": "1n1tjrr33w03h",
+  "tree": "1hw6rpj2b95u",
+  "tolerant": "17wmojgv8yrwh",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an adapter ends at the ';' that opens an inline body": {
-  "tokens": "25ub16h1moqvy",
-  "tree": "2f4mauh6g8khz",
-  "tolerant": "2jda2wmslmidq",
+  "tokens": "3lw79cj3hnr7",
+  "tree": "3p8hs3dkg6id7",
+  "tolerant": "1dfbxq19lskmt",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a do tail inside a callable body is the lexer rejection it is everywhere": {
@@ -27396,39 +27396,39 @@
   "complete": "2o60jm1lh3ppr"
  },
  "row schema.rip › test a nested schema reads the pragma in force where its enclosing schema sits": {
-  "tokens": "3s17bs47qj8wq",
-  "tree": "38zgow3fdqtwu",
-  "tolerant": "1oixkid7d0wem",
+  "tokens": "2phtgek4t8hds",
+  "tree": "3u68je997qz8h",
+  "tolerant": "c9nkg2l2nrjd",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an empty callable body is an empty function": {
-  "tokens": "2hwdeli38llp4",
-  "tree": "vs69b9vfbwi1",
-  "tolerant": "3s643hx0piff8",
+  "tokens": "2g880c6khznql",
+  "tree": "2syoovdwh9in1",
+  "tolerant": "1jmyral4vc7d3",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a symbol argument inside a method body is a symbol, not an object key": {
-  "tokens": "3fvnip5a4sa0o",
-  "tree": "15gyb79gd8xsc",
-  "tolerant": "12paa0o2ttj58",
+  "tokens": "3208a0iktyv8n",
+  "tree": "3o5ysyywhjlat",
+  "tolerant": "22dsway9skyuq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a compound key inside a method body is one key": {
-  "tokens": "90syyqz8qd7s",
-  "tree": "1ihbor0mh8xpf",
-  "tolerant": "19gkmorlpls1b",
+  "tokens": "1h0ohhj4psm89",
+  "tree": "uuidembf8dzz",
+  "tolerant": "1pwfyegzyipsg",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an inline schema nested in a method body is a schema": {
-  "tokens": "34yy2pq4wg9fw",
-  "tree": "2n31h7askn5yg",
-  "tolerant": "15k5yje2lr0wb",
+  "tokens": "9o5lcr00q4b3",
+  "tree": "3o1dqplsdi1ap",
+  "tolerant": "3fhvyy96yma3f",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a render attribute inside a method body is an attribute": {
-  "tokens": "9x1je8d5ok3d",
-  "tree": "34m0skiaqeyap",
-  "tolerant": "1o6opp8lasjb3",
+  "tokens": "22wd7k1v8v9hn",
+  "tree": "vgdkrq0wbaqw",
+  "tolerant": "33dx7odg9to4m",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail an inline schema nested in a method body takes no callables, as anywhere": {
@@ -27438,279 +27438,279 @@
   "complete": "2s73scmhja71p"
  },
  "row schema.rip › code a field named else is its own line": {
-  "tokens": "aqfzqla6ir79",
-  "tree": "1lxu0gsjncoj1",
-  "tolerant": "1ulyjuxf3krpq",
+  "tokens": "o75b19nu9gg",
+  "tree": "l5ji3mbnspm3",
+  "tolerant": "2kzcy7wklw7js",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code keyword-named fields take modifiers and types": {
-  "tokens": "11gp6rs7o2w4x",
-  "tree": "2aq05d8sz14or",
-  "tolerant": "1t5bddzvjhsxe",
+  "tokens": "ube3j634upjk",
+  "tree": "js7a4a6q1t38",
+  "tolerant": "1pt8rydskhgnn",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a tight bracket after a type or a name is the default": {
-  "tokens": "2dhepfzh4stoi",
-  "tree": "39gz15gfw931d",
-  "tolerant": "1vx1vfareu7ux",
+  "tokens": "3usd3ck9ee3kf",
+  "tree": "1m839yrq3n3pd",
+  "tolerant": "1v30snv6wad87",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a default of undefined is no default": {
-  "tokens": "3tgq4mou8h2is",
-  "tree": "2jaqj8g0eueil",
-  "tolerant": "11otwltiooeia",
+  "tokens": "277x5rhmrc5v5",
+  "tree": "tidn8pd5dj0x",
+  "tolerant": "9qu84odtb5mm",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code trailers continue on deeper lines": {
-  "tokens": "hijy5f1trg3c",
-  "tree": "1ei6m4iqfirb2",
-  "tolerant": "3jagzslwq4t1e",
+  "tokens": "11vv7i9liohlb",
+  "tree": "v8dzau6q400t",
+  "tolerant": "378mko2kw1l5q",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a line-ending comma closes the field": {
-  "tokens": "294np7xn2uv7d",
-  "tree": "1lrs6d7h7zznh",
-  "tolerant": "r3r73dwi22ly",
+  "tokens": "2pmr3zs6fnilv",
+  "tree": "o7y4e35x14xx",
+  "tolerant": "3m5lg9koot92c",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an @ensure line or list may end in a comma": {
-  "tokens": "zvkiegv3k0gm",
-  "tree": "2orinkzx29pmf",
-  "tolerant": "qd8ap4egiynf",
+  "tokens": "3k7n9pr9pil9y",
+  "tree": "ezttdblzq1h4",
+  "tolerant": "2r9mz7gup8kdj",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a trailing comma inside a default or an options bracket": {
-  "tokens": "2ns71tbzyzduv",
-  "tree": "3a2xbon89jrnp",
-  "tolerant": "1lw5qp3w9ipva",
+  "tokens": "3gtsqbzjewjbt",
+  "tree": "2r1k0npiqckpx",
+  "tolerant": "392jmz35w04tn",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an array suffix, spaced or not, and a spaced default": {
-  "tokens": "b06llkrbd1wx",
-  "tree": "a541dmqaxca6",
-  "tolerant": "zed6bjx34c1b",
+  "tokens": "ko6cd23vbge",
+  "tree": "3rslrvb3dy3ox",
+  "tolerant": "1sftnhz7pa59u",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a spaced first trailer, a trailing comma, and a block inside a block": {
-  "tokens": "2zundmabjaspc",
-  "tree": "1u9vssbct1x85",
-  "tolerant": "7bpxmf2h9wf6",
+  "tokens": "y4r9m873idmk",
+  "tree": "i7wyqkw4crjd",
+  "tolerant": "32qxyrlbs7c5j",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a continued line ends with an attribute and its comma-less transform": {
-  "tokens": "fqo08805squo",
-  "tree": "1i8xgobgy0nhd",
-  "tolerant": "i49iz0yqdgs",
+  "tokens": "1g1cx4nhs4qay",
+  "tree": "2i3q61bkuqgz8",
+  "tolerant": "1wqm1b6fbzixc",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a continued trailer line needs a comma before its transform": {
-  "tokens": "1ev84wmb8jvuv",
+  "tokens": "1ho6oadtagv4t",
   "tree": "17388nptgqkvn",
-  "tolerant": "38p6slooyzqkg",
+  "tolerant": "1b0wlgr0pssjw",
   "complete": "2rreso3xr2lfo"
  },
  "row schema.rip › fail a continued trailer line holds trailers only": {
-  "tokens": "3v90clzsy67na",
+  "tokens": "e26sgsijwh2f",
   "tree": "1lfc6hg25159b",
-  "tolerant": "3qo0z50pg66hp",
+  "tolerant": "3lzpdhk0mnn25",
   "complete": "33wlg2ktauyea"
  },
  "row schema.rip › code a schema as an implicit call argument": {
-  "tokens": "196ktx6gua1ng",
-  "tree": "2pvo1o8a3zvza",
-  "tolerant": "3t7al3dqsrs1u",
+  "tokens": "3p4c1d1tg66sl",
+  "tree": "1wibcjzlzf4qy",
+  "tolerant": "1k587523zep64",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a transform's comma ends it, and a trailer after it rejects": {
-  "tokens": "2fpnplli0obds",
+  "tokens": "1eyl5o4d1nik5",
   "tree": "24wdu0d8z2swz",
-  "tolerant": "5q7fvx8j21ps",
+  "tolerant": "x242mh45oxbi",
   "complete": "2trr3nuty3cyd"
  },
  "row schema.rip › fail an inline @ensure predicate's comma ends it": {
-  "tokens": "yvci1x2wbkn3",
+  "tokens": "1964uciebgwg6",
   "tree": "29n4k3tfyui9n",
-  "tolerant": "1f9g2k5jp5ulg",
+  "tolerant": "os2zh83ypk51",
   "complete": "17gz69xj32b9s"
  },
  "row schema.rip › code modifiers stack in the order written": {
-  "tokens": "3almiqot1gw4r",
-  "tree": "1rzabod9dh545",
-  "tolerant": "ys0f4mqncy3o",
+  "tokens": "2llj80h94equc",
+  "tree": "3ms9wvjgn3t29",
+  "tolerant": "4veklpzbeazd",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a bracketed first member marks a union's default": {
-  "tokens": "2rcb184fo9em1",
-  "tree": "36l6t2lbvjlnx",
-  "tolerant": "ojohwfqa9azf",
+  "tokens": "da6fmqlble3v",
+  "tree": "3hnngd5hl2g3x",
+  "tolerant": "2725go47xf64y",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a bracketed later member marks a union's default": {
-  "tokens": "hg5mgvqj1v3d",
-  "tree": "194iv4o1sxzcp",
-  "tolerant": "18jqwjw95im9j",
+  "tokens": "c546tml3u7yv",
+  "tree": "1r3wp5t17d0ik",
+  "tolerant": "1275wqb4u61uz",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code after an inline attribute the transform's comma is optional": {
-  "tokens": "2wpv80fheflpw",
-  "tree": "36996sl5atv22",
-  "tolerant": "2pnkij0puuahi",
+  "tokens": "1mjzseny1yru3",
+  "tree": "17mfzyx7c23h4",
+  "tolerant": "3rl8mkg10dtw8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code field attrs, keyed with or without a colon": {
-  "tokens": "1p0bp4rsx2rsy",
-  "tree": "13m9r4v12kmr0",
-  "tolerant": "1cxal9yhafgqe",
+  "tokens": "3ponfp893s5dt",
+  "tree": "2jw5j4dw57w46",
+  "tolerant": "24um177zjbh6",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code relation options continue on a deeper line": {
-  "tokens": "27mqyy55gciqk",
-  "tree": "3yopvhnxk3af",
-  "tolerant": "3j2a93jcolo77",
+  "tokens": "1uf18350564lj",
+  "tree": "17zc1xagbpq9z",
+  "tolerant": "2qd6vmo8otvno",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code relation options in an indented block": {
-  "tokens": "1j1x8ku8a1c0w",
-  "tree": "2flr2l3bg46j8",
-  "tolerant": "2k1se4dsrgedh",
+  "tokens": "1jhzduw96troz",
+  "tree": "3nlxa0ycwmjmn",
+  "tolerant": "2uah02dyknaxt",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code relation options continue after a trailing comma": {
-  "tokens": "36u4z6g2lob37",
-  "tree": "11la9g4km3lqm",
-  "tolerant": "3j0kdi00cv5x6",
+  "tokens": "2g624p450paub",
+  "tree": "2tgy78vifay9s",
+  "tolerant": "36c0koeo1xv8v",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code trailers continue on a deeper line": {
-  "tokens": "zcveydbebwb1",
-  "tree": "3cux2qxxzpvem",
-  "tolerant": "1uw0uwea2s7cs",
+  "tokens": "18nfr76oxgel1",
+  "tree": "zjtqkheq1df3",
+  "tolerant": "2qs7yvyrs3n1g",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an @ensure array on one line": {
-  "tokens": "22t6rut929fir",
-  "tree": "1fkne5ymed09l",
-  "tolerant": "3flky13stx4qe",
+  "tokens": "1ngbsx0utb4j9",
+  "tree": "j6s48zv27ti0",
+  "tolerant": "2dgpgivnmpd8l",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an @ensure array continues after a trailing comma": {
-  "tokens": "3ppyxdj5wv4tp",
-  "tree": "3bxbb1otbn6k1",
-  "tolerant": "3gm0l1ekbdjda",
+  "tokens": "fso3tqovi4db",
+  "tree": "2eslbq9s4rpzh",
+  "tolerant": "bn9n2jaeu4os",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an @ensure array continues on a deeper line": {
-  "tokens": "2rd8sw3ndcm7w",
-  "tree": "1zblzv5rbz9km",
-  "tolerant": "3tu0egg6ux095",
+  "tokens": "1xtx1nixdty9n",
+  "tree": "rtxma3zb8wm2",
+  "tolerant": "31vvvtufod75w",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a scope's comma before its function is optional": {
-  "tokens": "148e7xf7f010w",
-  "tree": "1j6fsiwr0kru9",
-  "tolerant": "3c2qd33xdlxrr",
+  "tokens": "3w4y6p4jy8ykd",
+  "tree": "3fnwzkfv6ju5s",
+  "tolerant": "25vpzvqnscon8",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a quoted table name is the literal table": {
-  "tokens": "24zslutbreqgz",
-  "tree": "1siehwdbnivdi",
-  "tolerant": "2udwd96mkc9vp",
+  "tokens": "3ucwge6ovbbau",
+  "tree": "nlbxq2tdl4df",
+  "tolerant": "1q32ng716b17b",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an enum member's value may be a literal word": {
-  "tokens": "25ykc0g4an89n",
-  "tree": "2bbij8v6kb5ic",
-  "tolerant": "taqrks6yp4cf",
+  "tokens": "2udbzdc2iln01",
+  "tree": "pczr0615jtwd",
+  "tolerant": "1m1l68k92vc0h",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail a bare @ensure names its two forms": {
-  "tokens": "tf0wapv9pow9",
+  "tokens": "1gjbq8tegl7eq",
   "tree": "2pbknqx77njjs",
-  "tolerant": "3r202ldqhxygz",
+  "tolerant": "23os4gxn9gwyx",
   "complete": "1l8pz7lm9ne6h"
  },
  "row schema.rip › fail a bare @ensure! names its two forms": {
-  "tokens": "57ukrxwen24h",
+  "tokens": "1eyl5o4d1nik5",
   "tree": "2pbknqx77njjs",
-  "tolerant": "2c80tbx5z523o",
+  "tolerant": "113tvoau5a0im",
   "complete": "1l8pz7lm9ne6h"
  },
  "row schema.rip › fail an @ensure message is a string literal, not a name": {
-  "tokens": "1q4rsdi24jy16",
+  "tokens": "1y5b3b42igwj7",
   "tree": "iurnmv6mv87c",
-  "tolerant": "3ug9a7v7s4o0k",
+  "tolerant": "1hyxph16akjtj",
   "complete": "s00vbnevbjhc"
  },
  "row schema.rip › fail an @ensure array's messages are string literals": {
-  "tokens": "xbqtid5eq34y",
+  "tokens": "rvwglhvyxn6r",
   "tree": "2tvkdkn6uotrz",
-  "tolerant": "3v2upgdg2apnd",
+  "tolerant": "2v0dcjzmbbev5",
   "complete": "fsdmj0k1ntwr"
  },
  "row schema.rip › fail an @ensure array's messages are not names": {
-  "tokens": "xzz50qoqitpw",
+  "tokens": "rvwglhvyxn6r",
   "tree": "2tvkdkn6uotrz",
-  "tolerant": "3rwzuvu8c12pb",
+  "tolerant": "2v0dcjzmbbev5",
   "complete": "fsdmj0k1ntwr"
  },
  "row schema.rip › fail a bare '..' range constrains nothing": {
-  "tokens": "2r7ew3nd013em",
+  "tokens": "2rm9odwnh46wn",
   "tree": "i6objm1zsb9z",
-  "tolerant": "1srl093l362j4",
+  "tolerant": "p4g85c5f2twb",
   "complete": "puw7gbq9q8yz"
  },
  "row schema.rip › fail an empty options bracket rejects": {
-  "tokens": "299zgh6wozbpa",
+  "tokens": "9z2akr9f8sk8",
   "tree": "3ttl3nywy902i",
-  "tolerant": "3uzw6ixocjo0j",
+  "tolerant": "1uins7yut4fm",
   "complete": "tdqvympqv9jw"
  },
  "row schema.rip › fail a nested array type rejects": {
-  "tokens": "3dcssz159a8ny",
+  "tokens": "nbahys387543",
   "tree": "11vqoyfdq2lpj",
-  "tolerant": "3olhl8os5iiaf",
+  "tolerant": "ns57oidqv83f",
   "complete": "2xvuhanyfc3o9"
  },
  "row schema.rip › fail a regex default is written bare": {
-  "tokens": "3pl7dw4880tht",
+  "tokens": "1yjbmxchxy9iw",
   "tree": "4iop47sj7j2c",
-  "tolerant": "xu2iqz7t9vw4",
+  "tolerant": "1z8v4budo8ej1",
   "complete": "1yyi0x2denqy1"
  },
  "row schema.rip › fail a dotted table name is two tokens, not one name": {
-  "tokens": "n66we4gq1s6k",
+  "tokens": "36u0kwc5ho4ye",
   "tree": "1bv0yvi7tnig5",
-  "tolerant": "3q0efxr7oekfx",
+  "tolerant": "30jez4o145951",
   "complete": "28qeej7ql8bip"
  },
  "row schema.rip › code an else line continues a member's body, as it does everywhere": {
-  "tokens": "w4mej5h5pqba",
-  "tree": "3mnmlrxsbop82",
-  "tolerant": "1nkgfqo1ec043",
+  "tokens": "2pgl2yfpp1ych",
+  "tree": "1ec7ymyzd65rx",
+  "tolerant": "20gffpna5mvf",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a finally line continues a member's body": {
-  "tokens": "3q9xrmhr97mmd",
-  "tree": "322uwi6f2c6fs",
-  "tolerant": "19v9cw8feh1bs",
+  "tokens": "2kz5qkql0is8v",
+  "tree": "1w2vk672qb3p0",
+  "tolerant": "38xogjsb5wgfx",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a column list continues on a deeper line": {
-  "tokens": "2hwmrfm7undpw",
-  "tree": "voq64xj8mqwa",
-  "tolerant": "3gyoof9tbb1ax",
+  "tokens": "cb89wc32pevg",
+  "tree": "3u2vxnu6ejlq4",
+  "tolerant": "1ry47t0eiwhf1",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a column list continues after a trailing comma": {
-  "tokens": "6gzthla2pyiv",
-  "tree": "3bduhqrnagk96",
-  "tolerant": "3eyhx9l8ddfqk",
+  "tokens": "2snvjxrnalfbq",
+  "tree": "hgx3jsz3luw5",
+  "tolerant": "4ce7m8rtfp0o",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a column list in an indented block": {
-  "tokens": "2rumvgn57a5br",
-  "tree": "1ejd75wtat8hf",
-  "tolerant": "1m1x0e318mjo7",
+  "tokens": "30a8li9ce1tf3",
+  "tree": "7ma967erb9jz",
+  "tolerant": "1eg5lbvjql3gv",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code a member line opening with '.' continues the line above, so it is no schema body": {
@@ -27720,15 +27720,15 @@
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail an @on discriminator names a field, never a modifier": {
-  "tokens": "2d98wx0z7tq8f",
+  "tokens": "2d3rxedltkkxn",
   "tree": "3udzz62vtqwh7",
-  "tolerant": "3hx7684kh5v8u",
+  "tolerant": "14bfgt92roymb",
   "complete": "2xsals8xdi1ii"
  },
  "row schema.rip › test a control character typed inside a schema string is its value": {
-  "tokens": "kbv8yh3eo0vj",
-  "tree": "2ubodei2wtwxa",
-  "tolerant": "2677vvr4dou60",
+  "tokens": "1g3wdrijl7fxu",
+  "tree": "nqv36tdry7xl",
+  "tolerant": "1ptvw0xfcqxwq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail an unknown pragma key with a non-ASCII letter is still unknown": {
@@ -27744,39 +27744,39 @@
   "complete": "hcfc90w5dina"
  },
  "row schema.rip › fail a trailer on a deeper line after a transform rejects": {
-  "tokens": "1wh16qczo1xu2",
+  "tokens": "2trhohyjlp849",
   "tree": "2dhbhtmiwvhen",
-  "tolerant": "31sm4fxgqi382",
+  "tolerant": "giplywncpb89",
   "complete": "2trr3nuty3cyd"
  },
  "row schema.rip › fail a two-value bracket continued on a deeper line is a range mistake": {
-  "tokens": "3ungdqcvqpa5r",
+  "tokens": "prnbzow2qxo1",
   "tree": "2gb0p6me9c9pi",
-  "tolerant": "30b0ux4b07n1r",
+  "tolerant": "mfayzgneh604",
   "complete": "1t4iwofxm324d"
  },
  "row schema.rip › fail a default is a literal, not code": {
-  "tokens": "1f6e5venteo7u",
+  "tokens": "2gmr33bv3f5fh",
   "tree": "3svcwirio2bzx",
-  "tolerant": "1ipikjk2dbfl2",
+  "tolerant": "1i0fmn6mjyn2g",
   "complete": "37p7lawmedwpv"
  },
  "row schema.rip › fail an option takes a single value, not code": {
-  "tokens": "3qxa9ygwjhqb9",
+  "tokens": "30ee0fddd3d05",
   "tree": "11170t5hkck5t",
-  "tolerant": "1l30rykx4tsy",
+  "tolerant": "3ts4juqe842dq",
   "complete": "3h5d0bo20aqae"
  },
  "row schema.rip › fail a trailer an inline body cannot read names its field": {
-  "tokens": "3qenj0x42a0ih",
+  "tokens": "2ggja8knl0815",
   "tree": "3ljt2rzhb2ffe",
-  "tolerant": "3mozxxn9k71qk",
+  "tolerant": "3f05jbyj8bzyq",
   "complete": "1u5bbxxbqw8kl"
  },
  "row schema.rip › fail a repeated modifier rejects": {
-  "tokens": "2o4hsgjn77tew",
+  "tokens": "zu24t99yi4af",
   "tree": "3h4gj4492twhz",
-  "tolerant": "33572i6xgxfn7",
+  "tolerant": "15n2khqvtiqw0",
   "complete": "1zodqtcj4ku8m"
  },
  "row schema.rip › fail an else line after a member's body closes no if, so it rejects rather than vanish into the body": {
@@ -27792,117 +27792,117 @@
   "complete": "2sn34e15syk8b"
  },
  "row schema.rip › fail a catch line after a member's body closes no try, so it names the field it cannot be": {
-  "tokens": "2oykj4gqfzbki",
+  "tokens": "28k3izfxgc3pe",
   "tree": "3gisg9g3pewym",
-  "tolerant": "3r48cad2wc4e2",
+  "tolerant": "2136i86dc4mgz",
   "complete": "2xnkl2rcl3lpo"
  },
  "row schema.rip › fail a finally line after a computed body closes no try either": {
-  "tokens": "ozmfro43ctlr",
+  "tokens": "11eu0n2yazdcw",
   "tree": "23m74f35s0p0c",
-  "tolerant": "4mpiilkz0bc4",
+  "tolerant": "ux2ovtew0umz",
   "complete": "30fs2vo2geqfn"
  },
  "row schema.rip › fail a catch line after a transform closes no try either": {
-  "tokens": "24yz8dsf79snp",
+  "tokens": "15irkpu8m0wo8",
   "tree": "2qqcfmpqznuti",
-  "tolerant": "24calwwnmubag",
+  "tolerant": "255drg9pu3d09",
   "complete": "1tumb4ccq345t"
  },
  "row schema.rip › fail a scope body must start with ->": {
-  "tokens": "4qhkaacn04h9",
+  "tokens": "2p8vgtia8bh17",
   "tree": "6lz7j2dhoryd",
-  "tolerant": "1pok9uzbvneac",
+  "tolerant": "1e0j7aaxa45vt",
   "complete": "1j4uafxii473k"
  },
  "row schema.rip › fail an enum member takes no colon before its value": {
-  "tokens": "3lfy9d1jsxv39",
+  "tokens": "2javwfayvp48",
   "tree": "3o3xhddwafz6p",
-  "tolerant": "17rdjqq4o655k",
+  "tolerant": "1s04dtnn9twh8",
   "complete": "2dy091avrtto8"
  },
  "row schema.rip › fail an @ensure with two messages keeps the parser message": {
-  "tokens": "ehbzauetucnv",
+  "tokens": "ldt08g9qsumc",
   "tree": "2kvqi1k6hbvw6",
-  "tolerant": "1s8ae06eqn583",
+  "tolerant": "qgryfhjc1wbd",
   "complete": "5ritiqsrxa1u"
  },
  "row schema.rip › fail an interpolated parameter annotation rejects": {
-  "tokens": "2it3zvu2esua8",
+  "tokens": "2ke9ky1tryx8o",
   "tree": "1cu5v220lfgd6",
-  "tolerant": "2n74vcc10akn7",
+  "tolerant": "3rkxchiwlijp2",
   "complete": "1xh2eq1mu02z8"
  },
  "row schema.rip › fail a call in a parameter annotation rejects": {
-  "tokens": "1y8ukj5n9453f",
+  "tokens": "2wb8m0skyt909",
   "tree": "291daannl14bq",
-  "tolerant": "qhmtod3sv8s2",
+  "tolerant": "1plhllte9lat1",
   "complete": "2mhgjxp8hwqjp"
  },
  "row schema.rip › fail a member read in a parameter annotation rejects": {
-  "tokens": "3fimhlgcobsk4",
+  "tokens": "45sm6h07ujwq",
   "tree": "39fmikfwbvao1",
-  "tolerant": "1mmunw3i8drw",
+  "tolerant": "2cipoocvi1fyq",
   "complete": "2l236kpjfsz8z"
  },
  "row schema.rip › fail arithmetic in a parameter annotation rejects": {
-  "tokens": "u8qfzzw7s03x",
+  "tokens": "5lk9t04ho8fz",
   "tree": "2alkhayate27n",
-  "tolerant": "1a7mqffy2sioc",
+  "tolerant": "39kqz8ywv26m0",
   "complete": "1999kvj5a208w"
  },
  "row schema.rip › fail a predicate in a parameter annotation rejects": {
-  "tokens": "38h7638ghgzoq",
+  "tokens": "2tqpiqq3iom3f",
   "tree": "16gwowwhxnshk",
-  "tolerant": "2wfxrytbqbtr5",
+  "tolerant": "68ql19a1offb",
   "complete": "37jmehj67p788"
  },
  "row schema.rip › fail an optional callable parameter rejects": {
-  "tokens": "3j5qhah1hniis",
+  "tokens": "1j0mzq6osq77f",
   "tree": "3fwbegoai8o03",
-  "tolerant": "37bnooir3ir2j",
+  "tolerant": "2khprxde3f4ea",
   "complete": "2dmbcealxo9oj"
  },
  "row schema.rip › fail a rest callable parameter rejects": {
-  "tokens": "3h0whmwh4v41",
+  "tokens": "2lln7l7ki1jth",
   "tree": "3fwbegoai8o03",
-  "tolerant": "2a9ulf76qhu94",
+  "tolerant": "1d1hcj2268ix1",
   "complete": "2dmbcealxo9oj"
  },
  "row schema.rip › fail a this callable parameter rejects": {
-  "tokens": "4wyy0la4m4b7",
+  "tokens": "6jixrm35kb70",
   "tree": "3fwbegoai8o03",
-  "tolerant": "1ui8lo7ardx66",
+  "tolerant": "34zcwgzmqplcm",
   "complete": "2dmbcealxo9oj"
  },
  "row schema.rip › fail a callable parameter takes no default": {
-  "tokens": "13tdirlxe46nh",
+  "tokens": "1mm45nlvlx0so",
   "tree": "1q19zxj1w27t5",
-  "tolerant": "3tcenmxy165q3",
+  "tolerant": "2n868f8ygbh9p",
   "complete": "1nid9b52jtnxa"
  },
  "row schema.rip › fail a callable parameter list has no empty slot": {
-  "tokens": "3bdldyjj6hevo",
+  "tokens": "2xnfr6ows68lb",
   "tree": "19jt82esov7pp",
-  "tolerant": "e66gk8bsx9xh",
+  "tolerant": "kmd0tjqltzzu",
   "complete": "3ipr67e7dq18l"
  },
  "row schema.rip › code a callable parameter named like an unused import keeps the import": {
-  "tokens": "28jmn0z3j1hjd",
-  "tree": "3037lp6q5whyn",
-  "tolerant": "2jkiww39o1sc4",
+  "tokens": "27dugif3t1i3k",
+  "tree": "160hfu3s8wy6h",
+  "tolerant": "3f0apgd9wj45r",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › code an import only a parameter annotation uses elides": {
-  "tokens": "542x2ze42dp",
-  "tree": "ucic1p3a7i7o",
-  "tolerant": "237m09l9xdjnk",
+  "tokens": "1ltcdo6awdvya",
+  "tree": "xptqd22qh4d0",
+  "tolerant": "3hjmn2rtuq2hq",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › type a parameter annotation renders as every annotation does": {
-  "tokens": "1yh8nfsv3jn79",
-  "tree": "11fp1v450ovru",
-  "tolerant": "yz67lyom4eja",
+  "tokens": "b3zgrusqpz6",
+  "tree": "oc42jnlfrcpj",
+  "tolerant": "a9lpxpg5adw1",
   "complete": "6j7t1thlgyju"
  },
  "row semicolons.rip › code function declaration": {
@@ -29640,9 +29640,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row sweep.rip › code a schema field may be named do": {
-  "tokens": "9zglndal43vi",
-  "tree": "aaoh835hctef",
-  "tolerant": "348ksjnsblu8m",
+  "tokens": "2rsc3e22da4ft",
+  "tree": "2gocnxg7m3z1t",
+  "tolerant": "10lpx6207473e",
   "complete": "6j7t1thlgyju"
  },
  "row sweep.rip › code await an indented object": {

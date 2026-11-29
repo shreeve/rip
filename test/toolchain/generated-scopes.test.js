@@ -237,6 +237,7 @@ const LITERAL_CLASSIFICATION = [
   excluded("'function* '", 1, 'source generator-def emission'),
   excluded("'function*'", 1, 'source generator-function emission'),
   excluded("'=>'", 1, 'source fat-arrow emission'),
+  excluded("`(${…}function${…}(`", 1, 'source schema code-site emission: the site is its own function, as a thin function is'),
   generated("` = ${…}(() => `", 2, 'component computed body (_init + hmr refresh) rejects await and yield'),
   generated("`((${…}) => ({`", 1, 'an unhoisted pick (a parameter default, a render read): its defaults reject await and yield before capture'),
   generated("`((${…}) => {\\n${…}\\nreturn { ${…} };\\n})()`", 1, 'repository runtime text is wrapped, not a source expression'),
@@ -308,9 +309,7 @@ describe('generated-scope inventory', () => {
     const unknown = [];
     for (const row of nonOutput) {
       const text = row.literal.slice(1, -1);
-      if (row.literal === "'function'" || row.literal === "'=>'" ||
-          row.literal === "'(function() {})'" || row.literal === "'(function('" ||
-          /^\`\(\$\{…\}function\$\{…\}\(\`$/.test(row.literal)) {
+      if (row.literal === "'function'" || row.literal === "'=>'") {
         categories.semantic += row.count;
       }
       else if (/emitter:|requires a function|function target|make the handler|into a member/.test(text)) {
@@ -325,7 +324,7 @@ describe('generated-scope inventory', () => {
       }
     }
     expect(unknown).toEqual([]);
-    // semantic 19: ctorAtFields' arrow-boundary propagation compares a
+    // semantic 16: ctorAtFields' arrow-boundary propagation compares a
     // node head against '=>' — whose `this` an assignment describes,
     // not an emission of one; classMethodForm spells '->' as the kind
     // of the method pair a class-body `def` reads as; analyze.js's
@@ -337,6 +336,6 @@ describe('generated-scope inventory', () => {
     // names.js keeps for analysis.
     // type 0: the runtime names' face signatures live in
     // src/ts/runtime-types.js, outside the emitter's sources.
-    expect(categories).toEqual({ diagnostic: 42, semantic: 19, type: 0 });
+    expect(categories).toEqual({ diagnostic: 42, semantic: 16, type: 0 });
   });
 });

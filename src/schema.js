@@ -61,7 +61,7 @@ export const SCHEMA_PRAGMA_KEYS = new Set(['defaultMaxString']);
 // spellings).
 const LITERAL_WORDS = { __proto__: null, true: true, yes: true, false: false, no: false, null: null, undefined: undefined };
 
-import { isIdentifierName, identifierRunAt } from './ident.js';
+import { isIdentifierName } from './ident.js';
 import { isNone, isPlainCall, leafValue } from './sexpr.js';
 import { renderType } from './ts/types.js';
 import { commentsOf } from './stores.js';
@@ -95,23 +95,28 @@ export const SCHEMA_SCAN = Symbol('schema scan');
 // holds for it (schemaCodeSites); the analysis and the emitter read it.
 export const SCHEMA_TREES = Symbol('schema code trees');
 
+// A field transform's one parameter: the DSL's own `it`, the whole raw
+// input.
+const TRANSFORM_PARAMS = [{ name: 'it', type: null, optional: false }];
+
 // The embedded Rip code a descriptor carries, in the one order the
 // emitter reads their trees: each callable, scope, @ensure predicate and
 // field transform in entry order, then the `on:` adapter. `key` names the
-// entry field holding the island's tokens; the adapter is a VALUE
-// expression, not a function body.
+// entry field holding the island's tokens; `params` is the parameter list
+// the site's function takes. The adapter is a VALUE expression, not a
+// function body, and takes none.
 export function schemaCodeSites(descriptor) {
   const out = [];
   descriptor.entries.forEach((entry, index) => {
     if (entry.tag === 'method' || entry.tag === 'computed' || entry.tag === 'derived' || entry.tag === 'ensure' ||
         entry.tag === 'hook' || entry.tag === 'scope' || entry.tag === 'defaultScope') {
-      out.push({ entry, index, key: 'bodyTokens', tokens: entry.bodyTokens, value: false });
+      out.push({ entry, index, key: 'bodyTokens', tokens: entry.bodyTokens, value: false, params: entry.params });
     } else if (entry.tag === 'field' && entry.transformTokens) {
-      out.push({ entry, index, key: 'transformTokens', tokens: entry.transformTokens, value: false });
+      out.push({ entry, index, key: 'transformTokens', tokens: entry.transformTokens, value: false, params: TRANSFORM_PARAMS });
     }
   });
   if (descriptor.adapterTokens) {
-    out.push({ entry: { tag: 'adapter' }, index: 'adapter', key: 'adapterTokens', tokens: descriptor.adapterTokens, value: true });
+    out.push({ entry: { tag: 'adapter' }, index: 'adapter', key: 'adapterTokens', tokens: descriptor.adapterTokens, value: true, params: [] });
   }
   return out;
 }
@@ -182,8 +187,9 @@ function readSchema(descriptor, dsl, ctx) {
   // A callable's `(a, b)` list as the types entry read it (its PARAMS
   // row): each a plain identifier, optionally typed (`other: Money`).
   // The name is what the runtime spelling emits; the annotation is type
-  // surface only, rendered as every other annotation is. JS ARITY, the
-  // rule an ordinary function's parameters follow (emitParams): a
+  // surface only (each maps from its own node in `param`),
+  // rendered as every other annotation is. JS ARITY, the rule an
+  // ordinary function's parameters follow (emitParams): a
   // TRAILING run the author never annotated is optional, because calling
   // with fewer arguments is legal in rip as in JavaScript. The run stops
   // at the first annotated one: TypeScript admits no required parameter
@@ -197,7 +203,7 @@ function readSchema(descriptor, dsl, ctx) {
       if (p[1].optional || p[1].rest || p[2][0] !== 'name' || p[2][2] === 'this') {
         fail(`${what}: parameters must be plain identifiers, optionally typed ('name' or 'name: Type')`, at(p));
       }
-      return { name: p[2][2], type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
+      return { name: p[2][2], param: p, type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
     });
     for (let i = params.length - 1; i >= 0 && params[i].type === null; i--) params[i].optional = true;
     return { params, paramTokens };
@@ -272,6 +278,8 @@ function readSchema(descriptor, dsl, ctx) {
     }
   }
   descriptor.kind = kind;
+  // The kind word the author wrote (`:model`), past its colon.
+  descriptor.kindAt = kindTok ? at(kindTok) + 1 : null;
   descriptor.entries = entries;
 }
 
@@ -370,7 +378,7 @@ function readFieldedLine(line, entries, ctx) {
       checkScopeName(name, at(sym) + 1, fail);
       const bodyTokens = ctx.island(code);
       if (!bodyTokens.length) fail(`@scope :${name}: function body is empty`, at(fn));
-      entries.push({ tag: 'scope', name, ...ctx.params(paramsNode, `'${name}'`), bodyTokens, start });
+      entries.push({ tag: 'scope', name, nameStart: at(sym) + 1, ...ctx.params(paramsNode, `'${name}'`), bodyTokens, start });
       return;
     }
     case 'schema-callable': {
@@ -797,7 +805,7 @@ function readUnionLine(line, entries, ctx) {
     if (args.length > 1) fail(`@on takes exactly one :field symbol`, at(args[1]));
     // A `!`/`?` suffix spells a modifier, never part of a field's name.
     if (!isIdentifierName(args[0][2])) fail(`@on takes exactly one :field symbol`, at(args[0]) + 1 + args[0][2].search(/[!?]/));
-    entries.push({ tag: 'directive', name: 'on', args: [{ field: args[0][2] }], start });
+    entries.push({ tag: 'directive', name: 'on', args: [{ field: args[0][2] }], start, nameStart: at(line[2]) + 1, fieldStart: at(args[0]) + 1 });
     return;
   }
   if (line[0] === 'schema-field' && isNone(line[3]) && isNone(line[4]) && isNone(line[5])) {
@@ -1382,117 +1390,94 @@ function readModelDirectiveArgs(e, shape, ctx) {
 
 // ── descriptor serialization (emission side) ─────────────────────────
 // The `__schema({...})` literal — the validation-surface shape is
-// pinned byte-for-byte by the tests. Callable/transform/ensure fn code is compiled by
-// the emitter and passed in through `fns` (entry index → {code,
-// thisAt}: the compiled function text plus the offset where a TS-face
-// `this` parameter inserts — right after the parameter list opens).
+// pinned byte-for-byte by the tests. Each code site's function is
+// compiled by the emitter and passed in through `fns` (entry index, or
+// 'adapter', → the compiled site).
 //
-// SEGMENTS are the one channel: descriptorSegments
-// returns the literal as an ordered list of plain strings and
-// `{ts: text}` face-only pieces — a callable whose entry index
-// appears in `thisTypes` gains a `this: T` parameter as a face-only
-// segment, and a field whose index appears in `defaultTypes` gains a
-// `satisfies T` on its default value, so the builder records each as a
-// TS-only region and the strip gate holds by construction. With both
-// absent every segment is plain — the JS emission joins them to the
-// pinned literal.
-
-export function descriptorSegments(descriptor, schemaName, fns, adapterCode = null, thisTypes = null, tsFace = false, defaultTypes = null, ensureTypes = null) {
+// SEGMENTS are the one channel: descriptorSegments returns the literal
+// as an ordered list of plain strings and tagged pieces:
+//   {word, at}   a word the author wrote, copied from source offset
+//                `at` (the reader's record of where it read it); the
+//                face maps the copy there when those bytes spell it
+//   {body}       a compiled code site, whose rows ride with it
+//   {ts, span}   face-only text — a field default's `satisfies T`
+//                (`defaultTypes`, entry index → T), anchored on the
+//                default the author wrote — which the builder records
+//                as a TS-only region, so the strip gate holds by
+//                construction
+// `nameAt` is where the schema's own name is declared. The JS emission
+// joins the pieces to the pinned literal.
+export function descriptorSegments(descriptor, schemaName, fns, { nameAt = null, defaultTypes = null } = {}) {
   const segs = [];
   const emit = (s) => {
-    if (segs.length && typeof segs[segs.length - 1] === 'string') segs[segs.length - 1] += s;
+    if (typeof segs[segs.length - 1] === 'string') segs[segs.length - 1] += s;
     else segs.push(s);
   };
-  const emitTs = (s, span = null) => segs.push({ ts: s, span });
-  // Compiled BODY text — a callable's function, the adapter's expression
-  // — rides its own segment kind: it is the author's code, where a `word:`
-  // is an object key or a ternary arm, never the descriptor's vocabulary.
-  // A callable's segments carry the names it binds (`bound`); the
-  // adapter expression evaluates in the enclosing scope and binds none.
-  const emitBody = (s, bound = null, deep = null) => segs.push({ body: s, bound, deep });
-  emit(`{kind: ${JSON.stringify(descriptor.kind)}`);
-  if (schemaName) emit(`, name: ${JSON.stringify(schemaName)}`);
+  const word = (value, at) => (typeof at === 'number' ? segs.push({ word: value, at }) : emit(value));
+  const out = {
+    emit,
+    word,
+    // A string-valued word: the copy sits inside its quotes, where JSON
+    // spells it as written.
+    quoted(value, at) {
+      const json = JSON.stringify(value);
+      if (typeof at !== 'number' || json !== `"${value}"`) return emit(json);
+      emit('"');
+      word(value, at);
+      emit('"');
+    },
+    body: (fn) => segs.push({ body: fn }),
+    ts: (ts, span) => segs.push({ ts, span }),
+  };
+  emit(`{kind: `);
+  out.quoted(descriptor.kind, descriptor.kindAt);
+  if (schemaName) { emit(', name: '); out.quoted(schemaName, nameAt); }
   emit(`, entries: [`);
   descriptor.entries.forEach((e, i) => {
     if (i > 0) emit(', ');
-    entrySegments(e, fns.get(i), thisTypes?.get(i) ?? null, emit, emitTs, tsFace, defaultTypes?.get(i) ?? null,
-      ensureTypes?.get(i) ?? null, emitBody);
+    entrySegments(e, fns.get(i), defaultTypes?.get(i) ?? null, out);
   });
   emit(']');
   // `schema :model, on: <expr>` — evaluated at declaration time in
   // the user's scope.
-  if (adapterCode) { emit(', adapter: '); emitBody(adapterCode); }
+  if (fns.has('adapter')) { emit(', adapter: '); out.body(fns.get('adapter')); }
   emit('}');
   return segs;
 }
 
-const fnText = (fnCode) => (typeof fnCode === 'string' ? fnCode : fnCode.code);
-
 // The face-only behavior object: `const __X__behavior = {total: function
 // (this: X) {…}, …};` — one property per callable entry, carrying the
-// SAME compiled body the descriptor carries, so tsgo infers each
+// SAME compiled function the descriptor carries (the face's annotations
+// included, since the whole line is TS-only), so tsgo infers each
 // callable's return type and the companion states it rather than
 // minting `unknown`. Emitted after the binding statement (the
-// companion-placement precedent); the whole line is a TS-only region,
-// so the JS face never sees it. Null when the schema has no callable.
-export function behaviorObjectText(descriptor, name, fns, thisTypes) {
+// companion-placement precedent); the JS face never sees it. Null when
+// the schema has no callable.
+export function behaviorObjectText(descriptor, name, fns) {
   const props = [];
   descriptor.entries.forEach((e, i) => {
     if (e.tag !== 'derived' && e.tag !== 'computed' && e.tag !== 'method') return;
-    const fnCode = fns.get(i);
-    if (fnCode === undefined) return;
-    const thisType = thisTypes?.get(i) ?? null;
-    let code = fnText(fnCode);
-    // The behavior object is a TS-only line whole, so the face-only
-    // annotations go in as plain text — spliced from the back so each
-    // recorded offset still addresses the code it was measured against.
-    for (const [at, text] of tsInserts(fnCode, thisType).reverse()) {
-      code = code.slice(0, at) + text + code.slice(at);
-    }
-    props.push(`${e.name}: ${code}`);
+    const fn = fns.get(i);
+    if (fn !== undefined) props.push(`${e.name}: ${fn.sub.b.code}`);
   });
   return props.length ? `const ${behaviorName(name)} = {${props.join(', ')}};` : null;
 }
 
-// Every face-only annotation a compiled callable carries, as
-// [offset, text] into its own code, ascending: the `this` parameter its
-// calling convention gives it, and each parameter type the author
-// declared. Both are TypeScript the runtime spelling must not contain,
-// so they are recorded rather than emitted, and spliced by whichever
-// road can carry them.
-function tsInserts(fnCode, thisType, annots = true) {
-  if (typeof fnCode === 'string') return [];
-  const inserts = annots ? (fnCode.annots ?? []).map(([at, text]) => [at, text]) : [];
-  if (thisType !== null) {
-    const { code, thisAt } = fnCode;
-    inserts.push([thisAt, `this: ${thisType}${code[thisAt] === ')' ? '' : ', '}`]);
+// Where a directive argument's word sits: its k-th identifier (or, with
+// `key`, the identifier valuing that option), when it spells `value`.
+function argAt(e, value, k = 0, key = null) {
+  const toks = e.argTokens ?? [];
+  let from = 0;
+  if (key !== null) {
+    from = toks.findIndex((t) => t.kind === 'PROPERTY' && t.value === key) + 1;
+    if (from === 0) return null;
   }
-  return inserts.sort((a, b) => a[0] - b[0]);
+  const t = toks.slice(from).filter((x) => x.kind === 'IDENTIFIER')[k];
+  return t !== undefined && t.value === value ? t.start : null;
 }
 
-// A compiled callable's code with its face-only annotations spliced in
-// as ts segments. Only the FACE produces them: `tsOnly` records a region
-// for the strip gate but still emits, so a segment produced on the JS
-// road would ship — the gate is a check on the face, not a filter.
-function fnSegments(fnCode, thisType, emitBody, emitTs, tsFace = false) {
-  const inserts = tsInserts(fnCode, thisType, tsFace);
-  const bound = typeof fnCode === 'string' ? null : fnCode.bound ?? null;
-  const deep = typeof fnCode === 'string' ? null : fnCode.deep ?? null;
-  if (inserts.length === 0) {
-    emitBody(fnText(fnCode), bound, deep);
-    return;
-  }
-  const { code } = fnCode;
-  let prev = 0;
-  for (const [at, text] of inserts) {
-    emitBody(code.slice(prev, at), bound, deep);
-    emitTs(text);
-    prev = at;
-  }
-  emitBody(code.slice(prev), bound, deep);
-}
-
-function entrySegments(e, fnCode, thisType, emit, emitTs, tsFace = false, defaultType = null, ensureType = null, emitBody = emit) {
+function entrySegments(e, fn, defaultType, out) {
+  const { emit, quoted } = out;
   switch (e.tag) {
     case 'computed':
     case 'method':
@@ -1500,145 +1485,125 @@ function entrySegments(e, fnCode, thisType, emit, emitTs, tsFace = false, defaul
     case 'hook':
     case 'scope':
     case 'defaultScope':
-      emit(`{tag: ${JSON.stringify(e.tag)}, name: ${JSON.stringify(e.name)}, fn: `);
-      fnSegments(fnCode, thisType, emitBody, emitTs, tsFace);
+      emit('{tag: ');
+      quoted(e.tag, e.tag === 'scope' || e.tag === 'defaultScope' ? e.start + 1 : null);
+      emit(', name: ');
+      quoted(e.name, e.tag === 'scope' ? e.nameStart : e.tag === 'defaultScope' ? e.start + 1 : e.start);
+      emit(', fn: ');
+      out.body(fn);
       emit('}');
       return;
-    default:
-      // A field transform's `it` — the whole RAW input, pre-validation
-      // — types face-only `any`, a declared boundary rather than an
-      // omission: the wire shape is what the transform exists to
-      // absorb, the DSL fixes the parameter list to `it` (nothing for
-      // an author to annotate), and `unknown` would reject the DSL's
-      // own idiom (`-> it.X`). The annotation splices as a ts segment
-      // so the strip gate holds by construction; the transform is the
-      // field literal's LAST property, so the splice offset is fixed
-      // arithmetic off thisAt (the params open right there, and a
-      // field's params are exactly `it` — schemaBodyParams).
-      const marks = {};
-      const whole = entryLiteral(e, fnCode, marks);
-      // Face-only splices into the field literal, in offset order: the
-      // default's `satisfies` (constraints come before the transform)
-      // and the transform's `it: any`.
-      const cuts = [];
-      if (tsFace && defaultType !== null && marks.defaultEnd !== undefined) {
-        cuts.push({ at: marks.defaultEnd, ts: ` satisfies ${defaultType}`, span: e.defaultSpan ?? null });
-      }
-      if (tsFace && e.tag === 'field' && fnCode !== undefined && typeof fnCode !== 'string' &&
-          fnText(fnCode).startsWith('it', fnCode.thisAt)) {
-        const fn = fnText(fnCode);
-        cuts.push({ at: whole.length - 1 - fn.length + fnCode.thisAt + 'it'.length, ts: ': any' });
-      }
-      // `@ensure`'s predicate parameter — the DSL fixes the parameter
-      // list to the author's own name with no annotation slot, so the
-      // data type splices in after it.
-      if (tsFace && e.tag === 'ensure' && ensureType !== null && marks.fnAt !== undefined &&
-          typeof fnCode !== 'string' && fnCode !== undefined) {
-        const p0 = identifierRunAt(fnText(fnCode), fnCode.thisAt)?.value;
-        if (p0) cuts.push({ at: marks.fnAt + fnCode.thisAt + p0.length, ts: `: ${ensureType}` });
-      }
-      let pos = 0;
-      for (const c of cuts) { emit(whole.slice(pos, c.at)); emitTs(c.ts, c.span ?? null); pos = c.at; }
-      emit(whole.slice(pos));
-  }
-}
-
-function entryLiteral(e, fnCode, marks = {}) {
-  if (fnCode !== undefined) fnCode = fnText(fnCode);
-  switch (e.tag) {
     case 'field': {
-      const obj = [
-        `tag: "field"`,
-        `name: ${JSON.stringify(e.name)}`,
-        `modifiers: ${JSON.stringify(e.modifiers)}`,
-        `typeName: ${JSON.stringify(e.typeName)}`,
-        `array: ${e.array ? 'true' : 'false'}`,
-      ];
-      if (e.unique) obj.push('unique: true');
-      if (e.primary) obj.push('primary: true');
-      if (e.literals) obj.push(`literals: ${JSON.stringify(e.literals)}`);
+      emit('{tag: "field", name: ');
+      quoted(e.name, e.start);
+      emit(`, modifiers: ${JSON.stringify(e.modifiers)}, typeName: `);
+      // The type slot's word (`Hop[]`, `~number`, a coercer's `~:json`
+      // past its colon); a literal union spells none.
+      const typeAt = e.typeSpan?.[0] ?? null;
+      const wordAt = typeAt === null || e.literals ? null : e.coercer ? typeAt + 1 : typeAt;
+      quoted(e.typeName, wordAt);
+      emit(`, array: ${e.array ? 'true' : 'false'}`);
+      if (e.unique) emit(', unique: true');
+      if (e.primary) emit(', primary: true');
+      if (e.literals) emit(`, literals: ${JSON.stringify(e.literals)}`);
       if (e.coerce) {
-        obj.push('coerce: true');
-        if (e.coercer) obj.push(`coercer: ${JSON.stringify(e.coercer)}`);
+        emit(', coerce: true');
+        if (e.coercer) { emit(', coercer: '); quoted(e.coercer, wordAt); }
       }
       if (e.constraints) {
-        const c = [];
-        if (e.constraints.min !== undefined) c.push(`min: ${serializeLiteral(e.constraints.min)}`);
-        if (e.constraints.max !== undefined) c.push(`max: ${serializeLiteral(e.constraints.max)}`);
-        // The default's END offset within the finished literal — the
-        // face splices `satisfies T` there, so the relation the
-        // runtime enforces at parse time is stated where the checker
-        // can read it.
-        let defaultInC = -1;
-        if (e.constraints.default !== undefined) {
-          defaultInC = c.length;
-          c.push(`default: ${serializeLiteral(e.constraints.default)}`);
+        const c = e.constraints;
+        const items = [];
+        if (c.min !== undefined) items.push(() => emit(`min: ${serializeLiteral(c.min)}`));
+        if (c.max !== undefined) items.push(() => emit(`max: ${serializeLiteral(c.max)}`));
+        if (c.default !== undefined) {
+          // The face states the default's relation to the field's type
+          // where the runtime enforces it: `satisfies T` right after it.
+          items.push(() => {
+            emit('default: ');
+            // A word default copies the author's word: bare (`true`), or
+            // inside its quotes, a string's or a symbol's past the sigil.
+            const at = e.defaultSpan?.[0] ?? null;
+            if (typeof c.default === 'string') quoted(c.default, at === null ? null : at + 1);
+            else if (typeof c.default === 'boolean' || c.default === null) out.word(String(c.default), at);
+            else emit(serializeLiteral(c.default));
+            if (defaultType !== null) out.ts(` satisfies ${defaultType}`, e.defaultSpan ?? null);
+          });
         }
-        if (e.constraints.regex !== undefined) c.push(`regex: ${e.constraints.regex.toString()}`);
-        if (c.length) {
-          if (defaultInC >= 0) {
-            const head = `{${obj.join(', ')}, constraints: {`;
-            marks.defaultEnd = head.length + c.slice(0, defaultInC + 1).join(', ').length;
-          }
-          obj.push(`constraints: {${c.join(', ')}}`);
-        }
+        if (c.regex !== undefined) items.push(() => emit(`regex: ${c.regex.toString()}`));
+        emit(', constraints: {');
+        items.forEach((item, k) => { if (k > 0) emit(', '); item(); });
+        emit('}');
       }
       if (e.attrs) {
         // Attr keys serialize in SORTED order, never source order —
         // descriptor diffs must reflect semantic change, not
         // key reordering. (Byte-neutral while `was` is the only key.)
-        obj.push(`attrs: {${Object.keys(e.attrs).sort().map((k) => `${k}: ${serializeLiteral(e.attrs[k])}`).join(', ')}}`);
+        emit(`, attrs: {${Object.keys(e.attrs).sort().map((k) => `${k}: ${serializeLiteral(e.attrs[k])}`).join(', ')}}`);
       }
-      if (fnCode) obj.push(`transform: ${fnCode}`);
-      return `{${obj.join(', ')}}`;
+      if (fn !== undefined) { emit(', transform: '); out.body(fn); }
+      emit('}');
+      return;
     }
-    case 'directive': {
-      const obj = [`tag: "directive"`, `name: ${JSON.stringify(e.name)}`];
-      if (e.args) {
-        if (e.name === 'mixin' || RELATION_DIRECTIVES.includes(e.name)) {
-          const a = e.args[0];
-          obj.push(`args: [{target: ${JSON.stringify(a.target)}${a.optional ? ', optional: true' : ''}` +
-            `${a.as ? `, as: ${JSON.stringify(a.as)}` : ''}` +
-            `${a.foreignKey ? `, foreignKey: ${JSON.stringify(a.foreignKey)}` : ''}` +
-            `${a.through ? `, through: ${JSON.stringify(a.through)}` : ''}` +
-            `${a.targetKey ? `, targetKey: ${JSON.stringify(a.targetKey)}` : ''}}]`);
-        } else if (e.name === 'primary') {
-          obj.push(`args: [{name: ${JSON.stringify(e.args[0].name)}` +
-            `${e.args[0].column ? `, column: ${JSON.stringify(e.args[0].column)}` : ''}}]`);
-        } else if (e.name === 'on') {
-          obj.push(`args: [{field: ${JSON.stringify(e.args[0].field)}}]`);
-        } else if (e.name === 'unique' || e.name === 'index') {
-          obj.push(`args: [{fields: ${JSON.stringify(e.args[0].fields)}}]`);
-        } else if (e.name === 'idStart') {
-          obj.push(`args: [{value: ${e.args[0].value}}]`);
-        } else if (e.name === 'table' || e.name === 'tableWas') {
-          obj.push(`args: [{name: ${JSON.stringify(e.args[0].name)}}]`);
-        }
-      }
-      return `{${obj.join(', ')}}`;
-    }
-    case 'ensure': {
-      const head = [
-        `tag: "ensure"`,
-        `message: ${JSON.stringify(e.message)}`,
-      ];
-      // The predicate's offset within the finished literal — the face
-      // splices its parameter annotation there.
-      marks.fnAt = `{${head.join(', ')}, fn: `.length;
-      const obj = [...head, `fn: ${fnCode}`];
-      if (e.field) obj.push(`field: ${JSON.stringify(e.field)}`);
-      if (e.async) obj.push('async: true');
-      return `{${obj.join(', ')}}`;
-    }
-    case 'enum-member': {
-      const obj = [`tag: "enum-member"`, `name: ${JSON.stringify(e.name)}`];
-      if (e.value !== undefined) obj.push(`value: ${JSON.stringify(e.value)}`);
-      return `{${obj.join(', ')}}`;
-    }
+    case 'directive':
+      emit('{tag: "directive", name: ');
+      quoted(e.name, e.nameStart);
+      if (e.args) directiveArgSegments(e, out);
+      emit('}');
+      return;
+    case 'ensure':
+      emit('{tag: ');
+      quoted('ensure', e.start + 1);
+      emit(`, message: ${JSON.stringify(e.message)}, fn: `);
+      out.body(fn);
+      if (e.field) { emit(', field: '); quoted(e.field, e.fieldStart); }
+      if (e.async) emit(', async: true');
+      emit('}');
+      return;
+    case 'enum-member':
+      emit('{tag: "enum-member", name: ');
+      quoted(e.name, e.start + 1);
+      if (e.value !== undefined) emit(`, value: ${JSON.stringify(e.value)}`);
+      emit('}');
+      return;
     case 'union-member':
-      return `{tag: "union-member", name: ${JSON.stringify(e.name)}}`;
+      emit('{tag: "union-member", name: ');
+      quoted(e.name, e.start);
+      emit('}');
+      return;
     default:
       throw new Error(`schema: unknown entry tag '${e.tag}'`);
+  }
+}
+
+function directiveArgSegments(e, { emit, quoted }) {
+  const a = e.args[0];
+  if (e.name === 'mixin' || RELATION_DIRECTIVES.includes(e.name)) {
+    emit(', args: [{target: ');
+    quoted(a.target, argAt(e, a.target));
+    if (a.optional) emit(', optional: true');
+    for (const key of ['as', 'foreignKey', 'through', 'targetKey']) {
+      if (a[key]) { emit(`, ${key}: `); quoted(a[key], argAt(e, a[key], 0, key)); }
+    }
+    emit('}]');
+  } else if (e.name === 'primary') {
+    emit(', args: [{name: ');
+    quoted(a.name, argAt(e, a.name));
+    if (a.column) { emit(', column: '); quoted(a.column, argAt(e, a.column, 0, 'column')); }
+    emit('}]');
+  } else if (e.name === 'on') {
+    emit(', args: [{field: ');
+    quoted(a.field, e.fieldStart ?? argAt(e, a.field));
+    emit('}]');
+  } else if (e.name === 'unique' || e.name === 'index') {
+    emit(', args: [{fields: [');
+    a.fields.forEach((f, k) => { if (k > 0) emit(','); quoted(f, argAt(e, f, k)); });
+    emit(']}]');
+  } else if (e.name === 'idStart') {
+    emit(`, args: [{value: ${a.value}}]`);
+  } else if (e.name === 'table' || e.name === 'tableWas') {
+    emit(', args: [{name: ');
+    quoted(a.name, argAt(e, a.name));
+    emit('}]');
   }
 }
 

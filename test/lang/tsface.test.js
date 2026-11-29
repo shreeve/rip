@@ -927,6 +927,26 @@ describe('TS-face emission pins', () => {
     expect(compile(src, { runtimeDelivery: 'inline' }).runtimeRefs).toEqual([]);
   });
 
+  // A runtime name a lowering spells inside a callable (a match's
+  // `toMatchable`, a nested schema's `__schema`) is no author's word: it
+  // records nothing, as at the top level.
+  test('runtime references: a name a callable lowering spells records none', () => {
+    const src = [
+      's = "a"',
+      'top = s =~ /a/',
+      'S = schema :shape',
+      '  cur! string',
+      '  m: -> @cur =~ /a/',
+      '  n: ->',
+      '    T = schema :shape',
+      '      x! string',
+      '    T',
+    ].join('\n') + '\n';
+    const r = compile(src, { runtimeDelivery: 'import', face: 'ts' });
+    expect(r.code).toContain('toMatchable');
+    expect(r.runtimeRefs.map(([, , name]) => name)).toEqual([]);
+  });
+
   test('runtime references: a nested schema binds its own locals, and a read beside it still records', () => {
     const src = [
       'S = schema :model',

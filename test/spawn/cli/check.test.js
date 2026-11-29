@@ -1223,11 +1223,29 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
       // mapped at the offending line — and only from it.
       expect(diags.filter((d) => d.file === 'comp.rip')
         .map((d) => [d.code, d.line, d.column, d.endColumn])).toEqual([[2322, 9, 5, 10]]);
-      // The schema callable's real (descriptor) copy carries no interior
-      // marks either, so its one report cover-maps onto the head — but
-      // it is ONE report, not the pre-echo pair.
+      // The schema callable's real (descriptor) copy carries its body's
+      // own rows, so its one report lands on the offending line — ONE
+      // report, not the pre-echo pair.
       expect(diags.filter((d) => d.file === 'sch.rip')
-        .map((d) => [d.code, d.line])).toEqual([[2363, 1]]);
+        .map((d) => [d.code, d.line])).toEqual([[2363, 3]]);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
+  // A schema callable's parameter list maps apart from its body: an
+  // unknown annotation type reports at the annotation's own word.
+  test('a schema callable parameter annotation reports at its own word', async () => {
+    const dir = workspace({
+      'm.rip': [
+        'Money = schema :shape',
+        '  amount! number',
+        '  add: (other: Monee, k: number) ->',
+        '    @amount + k',
+      ].join('\n') + '\n',
+    });
+    try {
+      const diags = JSON.parse((await check(dir, ['--json'])).stdout);
+      expect(diags.filter((d) => d.file === 'm.rip')
+        .map((d) => [d.code, d.line, d.column, d.endColumn])).toEqual([[2552, 3, 16, 21]]);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 

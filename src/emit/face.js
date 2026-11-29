@@ -20,7 +20,7 @@
 // JS alone, replaces this module with one whose TsFace is null.
 
 import { FOLD_ALGEBRA, behaviorObjectText, descriptorSegments } from '../schema.js';
-import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
+import { IDENT_PART, identifierMatches, isIdentifierName } from '../ident.js';
 import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, returnTypeText, typeVarNames, jsArityOptional, typeDeclName, unreadTypeDecl } from '../ts/types.js';
 import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute, BOOLEAN_ATTRS } from '../dom.js';
 import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag } from '../ts/dom-types.js';
@@ -61,8 +61,6 @@ const SCAFFOLD_TYPES = { any: 'any', list: 'any[]', index: 'number', route: 'Rec
 // The member kinds whose own name is their minted word (memberLabel).
 const LABELED_MEMBER_KINDS = new Set(['state', 'computed', 'readonly', 'gate', 'accept']);
 
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 // The start of the last whole-word occurrence of `name` in `src` that
 // begins before `from`, or -1.
 function wordStartBefore(src, name, from) {
@@ -73,178 +71,6 @@ function wordStartBefore(src, name, from) {
     from = i;
   }
   return -1;
-}
-
-// Where an entry's schema reference sits in the alias text `text`: a
-// union constituent or a mixin target follows its operator (`= A | B`,
-// `& M`), which keeps it apart from a same-named member; a relation
-// target is the accessor's return type (`partner(…): Promise<Partner |
-// null>`, `orders(…): Promise<Order[]>`), matched through the accessor
-// so two relations to one schema each find their own. Null when the
-// entry names no schema or the text carries no reference for it (an
-// unknown target renders `unknown`).
-function schemaReferenceIn(e, text) {
-  const ref = e.tag === 'union-member' && typeof e.start === 'number' ? { name: e.name, start: e.start, accessor: null } : schemaBodyReference(e);
-  if (ref === null) return null;
-  const pattern = ref.accessor === null
-    ? `(?:= |\\| |& )(${escapeRegExp(ref.name)})(?= \\||;| &)`
-    : `(?:\\{ |; )${escapeRegExp(ref.accessor)}\\([^)]*\\): Promise<(${escapeRegExp(ref.name)})(?=\\[\\]>| \\| null>)`;
-  const m = new RegExp(pattern, 'd').exec(text);
-  if (m === null) return null;
-  return { name: ref.name, start: ref.start, at: m.indices[1][0] };
-}
-
-// The alias text, emitted in slices so the names it declares MAP: the
-// alias head (`type Person =`) marks the schema's own declaration name,
-// and each member (`{ name: T`, `; name?: T`), on every line that
-// carries it, marks its entry's span — so a definition or a rename from
-// a use lands on the schema body rather than dropping on generated-only
-// bytes. The member's first slice position is the one recordSchemaFields
-// reads for the hover record, computed the same way, so the two never
-// disagree about where a name sits.
-function emitSchemaTextMarked(cx, block, text, nodeId) {
-  const marks = [];
-  for (const e of block.story?.decl?.descriptor?.entries ?? []) {
-    // A schema NAMED in the body — a union's constituent, an `@mixin`
-    // target, a relation's target — is a copy of that schema's name,
-    // and marks the word the author wrote for it.
-    const ref = schemaReferenceIn(e, text);
-    if (ref !== null) marks.push({ at: ref.at, len: ref.name.length, start: ref.start, end: ref.start + ref.name.length });
-    if ((SCHEMA_BODY_KINDS[e.tag] ?? null) === null || typeof e.start !== 'number') continue;
-    // A field whose type names another schema (`hops: [Hop]`) repeats
-    // that name in the member's type; the copy marks the author's type
-    // word.
-    const typeWord = e.tag === 'field' && Array.isArray(e.typeSpan) && cx.b.source !== null
-      ? IDENT_RE.exec(cx.b.source.slice(e.typeSpan[0], e.typeSpan[1]))
-      : null;
-    // The member recurs on every companion line (`ThingData`,
-    // `ThingCreate`): each copy marks the entry, so none is left for the
-    // module-wide copy pass below to answer with some other span of the
-    // same spelling.
-    for (const m of text.matchAll(new RegExp(`([{;] )((?:readonly )?)(${escapeRegExp(e.name)})(\\??: )`, 'g'))) {
-      marks.push({ at: m.index + m[1].length + m[2].length, len: e.name.length, start: e.start, end: e.start + e.name.length });
-      if (typeWord === null) continue;
-      const after = m.index + m[0].length;
-      const stop = text.indexOf(';', after) < 0 ? text.length : text.indexOf(';', after) + 1;
-      const tm = new RegExp(`(?<!${IDENT_PART.source})${escapeRegExp(typeWord[0])}(?!${IDENT_PART.source})`).exec(text.slice(after, stop));
-      if (tm !== null) marks.push({ at: after + tm.index, len: typeWord[0].length, start: e.typeSpan[0] + typeWord.index, end: e.typeSpan[0] + typeWord.index + typeWord[0].length });
-    }
-  }
-  const selfSpan = nodeId !== null ? cx.stores.selfSpan(nodeId) : null;
-  if (selfSpan !== null && cx.b.source !== null) {
-    const src = cx.b.source;
-    // Every DECLARED name these lines spell marks the bytes the author
-    // wrote for it — the block's own heads AND the other declarations the
-    // lines reach: a field's element type (`items: OrderItem[]`), a
-    // relation's target (`Promise<User | null>`), a derived alias's
-    // expansion. Each is a copy, so a rename of the declaration must
-    // reach it; unmarked, one such copy refuses the whole rename.
-    const named = cx.face.moduleTypeDeclarationSpans(cx);
-    // A function-local schema's own name declares at its binding, not at
-    // a line-start match — and a module declaration of the same spelling
-    // is the one it shadows, never its own.
-    if (block.story?.scope) {
-      const own = bindingNameSpan(cx, block.story.decl.node, 'target', block.story.decl.name);
-      if (own !== null) named.set(block.story.decl.name, own.span);
-    }
-    // The alias head names the schema's binding: its declaration bytes
-    // are the nearest whole-word occurrence of the name ahead of the
-    // schema expression (`Hop = schema …`). A story may declare several
-    // aliases (`type ParcelData = …; type Parcel = ParcelData & …`):
-    // each head whose name the source declares marks every whole-word
-    // copy of it — the head, a `Promise<Name>` return, a self-reference
-    // — to the one declaration span; a minted head (`ParcelData`) has no
-    // source occurrence and marks nothing, and a minted
-    // `__Name__behavior` is one word to the underscore, not a copy.
-    const heads = [...new Set([...text.matchAll(new RegExp(String.raw`(?:^|\n)[ \t]*(?:export )?type (${IDENT_SOURCE})`, 'g'))].map((m) => m[1]))];
-    for (const headName of heads) {
-      if (named.has(headName)) continue;
-      // `+ 1` admits an occurrence starting exactly AT the span (see
-      // bindingNameSpan); a MINTED head (`UserData`) has no source
-      // occurrence and contributes nothing.
-      const nameAt = wordStartBefore(src, headName, selfSpan[0] + 1);
-      if (nameAt >= 0) named.set(headName, [nameAt, nameAt + headName.length]);
-    }
-    // A copy fills in only where nothing already marks: an entry above
-    // mapped a USE SITE to the bytes the author wrote there (a field's
-    // type word, a union constituent, a mixin target), and that position
-    // answers about the use, not about the declaration it names.
-    const claimed = (at, len) => marks.some((mk) => at < mk.at + mk.len && mk.at < at + len);
-    for (const [name, span] of named) {
-      for (const m of text.matchAll(new RegExp(`(?<!${IDENT_PART.source})${escapeRegExp(name)}(?!${IDENT_PART.source})`, 'g'))) {
-        if (claimed(m.index, name.length)) continue;
-        marks.push({ at: m.index, len: name.length, start: span[0], end: span[1] });
-      }
-    }
-  }
-  marks.sort((a, b) => a.at - b.at);
-  let cursor = 0;
-  for (const mk of marks) {
-    if (mk.at < cursor) continue;
-    cx.b.emit(text.slice(cursor, mk.at));
-    if (nodeId !== null) cx.b.markSpan(nodeId, 'identifier', mk.start, mk.end, () => cx.b.emit(text.slice(mk.at, mk.at + mk.len)));
-    else cx.b.emit(text.slice(mk.at, mk.at + mk.len));
-    cursor = mk.at + mk.len;
-  }
-  cx.b.emit(text.slice(cursor));
-}
-
-// The hover records of the names an alias block declares. `text` is the
-// block's alias text as emitted, starting at generated offset `at` — the
-// caller hands over the string it just built rather than the face
-// re-joining its chunks (a mark is open here, so the builder's `code`
-// getter joins the whole output on every read).
-function recordSchemaFields(cx, block, text, at) {
-  const entries = block.story?.decl?.descriptor?.entries ?? null;
-  if (entries === null) return;
-  // A schema NAMED in the body — a union's constituent, an `@mixin`
-  // target, a relation's target — reaches the alias as a type
-  // reference, so the word answers what any use of the companion type
-  // answers: the structural type, expanded.
-  for (const e of entries) {
-    const ref = schemaReferenceIn(e, text);
-    if (ref === null) continue;
-    cx.face.intrinsics.push({
-      start: ref.start, end: ref.start + ref.name.length,
-      kind: 'schema', label: null, name: ref.name, gen: at + ref.at,
-    });
-  }
-  for (const e of entries) {
-    const label = SCHEMA_BODY_KINDS[e.tag] ?? null;
-    if (label === null || typeof e.start !== 'number') continue;
-    const name = escapeRegExp(e.name);
-    // A member is `{ name: T` or `; name?: T`, with `readonly` ahead of
-    // it on a computed one. Matching the opener keeps a field's own
-    // member apart from a same-named one in a neighboring alias.
-    const m = new RegExp(`([{;] )((?:readonly )?)(${name})(\\??: )`).exec(text);
-    if (m === null) continue;
-    const nameGen = at + m.index + m[1].length + m[2].length;
-    cx.face.intrinsics.push({
-      start: e.start, end: e.start + e.name.length,
-      kind: 'schema', label, name: e.name, gen: nameGen,
-      optional: m[4].startsWith('?'),
-    });
-    if (e.tag === 'field' && e.typeSpan !== null && e.typeSpan !== undefined) {
-      cx.face.intrinsics.push({
-        start: e.typeSpan[0], end: e.typeSpan[1],
-        kind: 'schema', label: null, name: e.name,
-        gen: nameGen + m[3].length + m[4].length,
-      });
-    }
-  }
-}
-
-// A descriptor's recorded word occurrences by spelling, each list in
-// source order.
-function schemaWordIndex(descriptor) {
-  const index = new Map();
-  for (const p of descriptor.wordSpans ?? []) {
-    const list = index.get(p.value);
-    if (list === undefined) index.set(p.value, [p]);
-    else list.push(p);
-  }
-  for (const list of index.values()) list.sort((a, b) => a.sourceStart - b.sourceStart);
-  return index;
 }
 
 // The TS face: every `ts…` hook of JsFace (src/emit/hooks.js) overridden to
@@ -1162,7 +988,7 @@ export class TsFace extends JsFace {
 
   // A leaf's span where its word maps: the TS face, outside an echo.
   tsMappedLeafSpan(cx, x, text, within = null) {
-    return cx.b.suppressClaims ? null : this.leafSpan(cx, x, text, within);
+    return cx.b.echoing ? null : this.leafSpan(cx, x, text, within);
   }
 
   // The source spans of the leaves under `x` that spell `word`, in source
@@ -1219,7 +1045,7 @@ export class TsFace extends JsFace {
       return;
     }
     const injected = cx.injected.get(value);
-    if (injected !== undefined && !inScope(cx, value) && !cx.schemaBodyBound?.has(value)) {
+    if (injected !== undefined && !inScope(cx, value)) {
       this.runtimeRefs.push([start, cx.b.offset, value, injected, runtimeNameTyped(injected, value)]);
     }
   }
@@ -1564,83 +1390,64 @@ export class TsFace extends JsFace {
     // statement places it (schemaBehaviorPending).
     if (story === null) return;
     this.schemaFns.set(node, fns);
-    if (behaviorObjectText(descriptor, story.decl.name, fns, story.thisTypes) !== null) this.schemaBehaviorPending.set(node, story);
+    if (behaviorObjectText(descriptor, story.decl.name, fns) !== null) this.schemaBehaviorPending.set(node, story);
   }
 
-  // The descriptor's word-valued strings that repeat a DECLARED name —
-  // a field's `name:`, an ensure's `field:`, a `typeName:` naming
-  // another schema, a union's constituent, a mixin target — are copies
-  // of the author's declaration bytes and pin there. Claimed instead,
-  // they would take the declaration's occurrence only while nothing
-  // else owned it; once the companion alias places the declaration, a
-  // claim slides to the next occurrence of the name, which is a body
-  // read (`@items` in a callable), and every later read shifts by one.
-  // Pins are keyed by the descriptor key the string sits under and
-  // queued in entry order — the order the literal serializes — so two
-  // copies of one name pin apart: the field's `name:` to its
-  // declaration, the ensure's `field:` to the symbol.
-  // Pins are TS-face rows (a caller-spanned `literal` row, like every
-  // markSpan row); the runtime face keeps the claim, where nothing
-  // else owns the declaration.
-  tsSchemaDeclarationPins(cx, node, descriptor, schemaName, story) {
-    const pins = new Map();
-    const pinSpan = (key, span, name) => {
-      if (span === null || span === undefined) return;
-      const k = `${key}:${name}`;
-      if (!pins.has(k)) pins.set(k, []);
-      pins.get(k).push([span[0], span[1]]);
-    };
-    const pin = (key, name, start) => {
-      if (typeof start !== 'number' || typeof name !== 'string') return;
-      pinSpan(key, [start, start + name.length], name);
-    };
-    // The descriptor's OWN `name:` — the schema's registered name — is a
-    // copy of the declaration, and queued first so the head's `name:`
-    // takes it ahead of any entry that shares the spelling.
-    if (schemaName !== null) {
-      // A function-local declaration is no top-level one; its name's
-      // bytes are the binding ahead of the schema expression.
-      const declared = story?.scope
-        ? bindingNameSpan(cx, node, 'target', schemaName)?.span ?? null
-        : this.moduleTypeDeclarationSpans(cx).get(schemaName) ?? null;
-      pinSpan('name', declared, schemaName);
-    }
-    for (const e of descriptor.entries) {
-      if (e.tag === 'union-member') pin('name', e.name, e.start);
-      else if (schemaBodyReference(e) !== null) pin('target', e.argTokens[0].value, e.argTokens[0].start);
-      else if (e.tag === 'ensure') pin('field', e.field, e.fieldStart);
-      else if (SCHEMA_BODY_KINDS[e.tag] !== undefined) {
-        pin('name', e.name, e.start);
-        if (e.tag === 'field' && Array.isArray(e.typeSpan) && cx.b.source !== null) {
-          const typeWord = IDENT_RE.exec(cx.b.source.slice(e.typeSpan[0], e.typeSpan[1]));
-          if (typeWord !== null && typeWord[0] === e.typeName) pin('typeName', typeWord[0], e.typeSpan[0] + typeWord.index);
-        }
-      }
-    }
-    return pins;
+  // The descriptor's own `name:` copies the schema's declaration — at
+  // its binding, for a function-local one (or one a code site holds,
+  // which has no story), which is no top-level declaration.
+  tsSchemaSegments(cx, node, descriptor, schemaName, fns, story) {
+    const declared = schemaName === null ? null
+      : story !== null && !story.scope ? this.moduleTypeDeclarationSpans(cx).get(schemaName) ?? null
+        : bindingNameSpan(cx, node, 'target', schemaName)?.span ?? null;
+    return descriptorSegments(descriptor, schemaName, fns, { nameAt: declared?.[0] ?? null, defaultTypes: story?.defaultTypes ?? null });
   }
 
-  tsSchemaWords(cx, descriptor) {
-    return schemaWordIndex(descriptor);
-  }
-
-  tsSchemaSegments(cx, descriptor, schemaName, fns, story) {
-    return descriptorSegments(descriptor, schemaName, fns, fns.get('adapter') ?? null, story?.thisTypes ?? null, true,
-      story?.defaultTypes ?? null, story?.ensureTypes ?? null);
+  // A descriptor word maps to the bytes the reader read it from — a
+  // `literal` row, since the copy sits in the literal — when those bytes
+  // spell it; a word the source spells otherwise copies nothing there.
+  tsSchemaWord(cx, seg, nodeId) {
+    const end = seg.at + seg.word.length;
+    if (nodeId !== null && cx.b.source?.slice(seg.at, end) === seg.word) cx.b.markSpan(nodeId, 'literal', seg.at, end, () => cx.b.emit(seg.word));
+    else cx.b.emit(seg.word);
   }
 
   tsSchemaSegment(cx, seg, nodeId, story) {
-    // A face segment carrying a source span marks there — a wrong-typed
-    // default's diagnostic anchors on the literal the author wrote, not
-    // on the entry list that encloses it.
-    if (seg.span !== null && seg.span !== undefined && nodeId !== null) {
+    // A wrong-typed default's diagnostic anchors on the literal the
+    // author wrote, not on the entry list that encloses it.
+    if (seg.span !== null && nodeId !== null) {
       cx.b.tsOnly(() => cx.b.markSpan(nodeId, 'literal', seg.span[0], seg.span[1], () => cx.b.emit(seg.ts)));
-    } else if (story !== null) {
-      // A TS-only insert repeating the schema's NAME (`this: Parcel` on a
-      // callable) marks the declaration, like every other copy.
-      const bind = bindingNameSpan(cx, story.decl.node, 'target', story.decl.name);
-      cx.b.tsOnly(() => this.emitNamedCopies(cx, seg.ts, story.decl.name, bind?.id ?? null, bind?.span ?? null));
-    } else this.tsEmit(cx, seg.ts);
+    } else this.tsSchemaInsert(cx, seg.ts, story);
+  }
+
+  // An annotation repeating the schema's NAME (`this: Parcel` on a
+  // callable) marks the declaration, like every other copy.
+  tsSchemaInsert(cx, text, story) {
+    if (story === null) return this.tsEmit(cx, text);
+    const bind = bindingNameSpan(cx, story.decl.node, 'target', story.decl.name);
+    cx.b.tsOnly(() => this.emitNamedCopies(cx, text, story.decl.name, bind?.id ?? null, bind?.span ?? null));
+  }
+
+  // A declared parameter's annotation, each word at its own bytes in
+  // the annotation the author wrote.
+  tsSchemaParamType(cx, p) {
+    const typeId = cx.stores.idOf(p.param[3]);
+    cx.b.tsOnly(() => {
+      cx.b.emit(': ');
+      cx.face.emitTypeTextAt(cx, typeId, typeId === null ? null : cx.stores.node(typeId), p.type);
+    });
+  }
+
+  tsBodyFace() {
+    return new SchemaBodyFace(this);
+  }
+
+  tsSpliceBody(cx, fn) {
+    const at = cx.b.offset;
+    cx.b.splice(fn.sub.b);
+    const shift = ([start, end, ...rest]) => [start + at, end + at, ...rest];
+    for (const k of BODY_SPAN_RECORDS) this[k].push(...fn.sub.face[k].map(shift));
+    cx.loopVars.push(...fn.sub.loopVars.map(shift));
   }
 
   tsSchemaValueCast(cx, story) {
@@ -2557,7 +2364,7 @@ export class TsFace extends JsFace {
     const story = this.schemaStories?.get(schemaNode) ?? null;
     const fns = this.schemaFns.get(schemaNode);
     if (story === null || fns === undefined) return;
-    const text = behaviorObjectText(schemaNode[2][2], story.decl.name, fns, story.thisTypes);
+    const text = behaviorObjectText(schemaNode[2][2], story.decl.name, fns);
     if (text === null) return;
     this.schemaBehaviorPending.delete(schemaNode);
     // The behavior const's name is face-only but not invisible: a user
@@ -3175,10 +2982,9 @@ export class TsFace extends JsFace {
     const chains = activeNarrowed(cx);
     if (chains.length === 0) return false;
     this.needs.add('narrow');
-    // An echo claims no occurrence: the chain's reads are the branch
-    // condition's, and a claim here would take the occurrence a later
-    // emission in the same frame maps to.
-    cx.b.suppressClaims = true;
+    // An echo maps no leaf: the chain's reads are the branch
+    // condition's, whose own emission holds their rows.
+    cx.b.echoing = true;
     try {
       cx.b.tsOnly(() => cx.b.echo(() => {
         chains.forEach((c, i) => {
@@ -3190,7 +2996,7 @@ export class TsFace extends JsFace {
         if (trailing) cx.b.emit(' ');
       }));
     } finally {
-      cx.b.suppressClaims = false;
+      cx.b.echoing = false;
     }
     return true;
   }
@@ -3414,6 +3220,30 @@ function isAccessorCall(cx, x, local) {
 
 // ── schema, face-only helpers ──────────────────────────────────────
 
+// The face records a schema code site's words fill with generated
+// offsets: kept apart while the site emits, landed shifted when it
+// splices (tsSpliceBody).
+const BODY_SPAN_RECORDS = ['mutables', 'classDecls', 'importedRefs', 'runtimeRefs'];
+
+// The face a schema code site emits under: the runtime spelling — a
+// JsFace, since the descriptor's function carries no TypeScript beyond
+// the annotations tsSchemaInsert places — with the TS face's word
+// hooks, so each word records its row, its kind and its correction
+// channels as it emits, resolved against the site's own scopes. A
+// nested schema's sites take a body face of their own.
+class SchemaBodyFace extends JsFace {
+  constructor(face) {
+    super();
+    // Source-spanned records go straight to the face's own.
+    this.kinds = face.kinds;
+    this.narrowedDecls = face.narrowedDecls;
+    for (const k of BODY_SPAN_RECORDS) this[k] = [];
+  }
+}
+for (const name of ['tsMappedLeafSpan', 'tsReadName', 'tsNoteNameSpan', 'tsNoteNameKind', 'leafSpan', 'emitTypeTextAt', 'tsSchemaSegments', 'tsSchemaWord', 'tsBodyFace', 'tsSpliceBody']) {
+  SchemaBodyFace.prototype[name] = TsFace.prototype[name];
+}
+
 // The scope-boundary classification the TS face's schema story
 // places each schema's type declarations by (buildSchemaTypeStory's
 // `boundary` hook): which scope owns a construct's names.
@@ -3451,20 +3281,117 @@ function scopeBoundary(cx, n) {
   return null;
 }
 
+// A schema's alias block: its lines, each a segment list
+// (src/ts/schema.js), emitted piece by piece so every name in them maps
+// as it emits — a definition or a rename from a use lands on the bytes
+// the author wrote rather than dropping on generated-only text — and
+// the names an entry declares record their hover facts at the offsets
+// they land on.
 function emitSchemaAliasBlock(cx, block, exp, pad, tail) {
   const nodeId = cx.stores.idOf(block.node);
   cx.b.tsOnly(() => {
     cx.b.emit(pad);
-    const lines = () => {
-      const at = cx.b.offset;
-      const text = block.lines.map((l) => `${exp}${l}`).join('\n' + pad);
-      emitSchemaTextMarked(cx, block, text, nodeId);
-      recordSchemaFields(cx, block, text, at);
-    };
+    const lines = () => block.lines.forEach((line, i) => {
+      cx.b.emit(`${i > 0 ? '\n' + pad : ''}${exp}`);
+      emitSchemaAliasLine(cx, block, line, nodeId);
+    });
     if (nodeId !== null) cx.b.mark(nodeId, '$self', lines);
     else lines();
     cx.b.emit(tail);
   });
+  recordSchemaAliasFacts(cx, block);
+}
+
+// Where each copy in an alias line maps, by what it copies:
+//   member  the entry's own name, on every line that carries it
+//   typeOf  the author's type word, where the member's type spells it
+//           (`hops: Hop[]`, `name: string`) — a use, not the declaration
+//   ref     the word the author wrote for the schema the entry names,
+//           at its first copy; a later copy is the name's
+//   name    the declaration of a DECLARED name: a type or interface, a
+//           schema or derivation, an import's first use, or the schema's
+//           own binding. Unmarked, one such copy refuses the whole
+//           rename of that declaration; a minted name marks nothing.
+//   types   type text the author wrote, whose declared names are copies
+// The first copy of each entry's member, type and reference also leaves
+// its hover record (recordSchemaAliasFacts).
+function emitSchemaAliasLine(cx, block, line, nodeId) {
+  const src = cx.b.source;
+  const facts = block.facts ??= { refs: new Map(), members: new Map(), types: new Map() };
+  const declared = block.declared ??= schemaDeclaredNames(cx, block);
+  const copy = (text, start) => {
+    if (nodeId !== null && start !== null) cx.b.markSpan(nodeId, 'identifier', start, start + text.length, () => cx.b.emit(text));
+    else cx.b.emit(text);
+  };
+  const nameCopy = (text) => copy(text, declared.get(text)?.[0] ?? null);
+  // A derivation's entries are its source schema's: its own block maps
+  // only the names it copies.
+  const own = block.story !== null;
+  for (const seg of line) {
+    if (typeof seg === 'string') { cx.b.emit(seg); continue; }
+    const gen = cx.b.offset;
+    if (!own && seg.types === undefined) {
+      if (seg.name !== undefined || seg.ref !== undefined) nameCopy(seg.text);
+      else cx.b.emit(seg.text);
+    } else if (seg.member !== undefined) {
+      const e = seg.member;
+      if (!facts.members.has(e)) facts.members.set(e, { gen, optional: seg.optional });
+      copy(seg.text, ownsSpans(e) ? e.start : null);
+    } else if (seg.typeOf !== undefined) {
+      const at = ownsSpans(seg.typeOf) ? seg.typeOf.typeSpan?.[0] : undefined;
+      if (!facts.types.has(seg.typeOf)) facts.types.set(seg.typeOf, gen);
+      // The type word the author wrote, when the member's type spells it.
+      if (typeof at === 'number' && src !== null && isIdentifierName(seg.text) && src.startsWith(seg.text, at) && !IDENT_PART.test(src[at + seg.text.length] ?? '')) copy(seg.text, at);
+      else if (seg.name !== undefined) nameCopy(seg.text);
+      else cx.b.emit(seg.text);
+    } else if (seg.ref !== undefined) {
+      const start = seg.ref.tag === 'union-member' ? seg.ref.start : schemaBodyReference(seg.ref)?.start;
+      if (typeof start === 'number' && !facts.refs.has(seg.ref)) {
+        facts.refs.set(seg.ref, { gen, start, name: seg.text });
+        copy(seg.text, start);
+      } else nameCopy(seg.text);
+    } else if (seg.name !== undefined) nameCopy(seg.text);
+    else emitCopiesOf(cx, seg.text, nodeId === null ? new Map() : declared, nodeId);
+  }
+}
+
+// A body entry whose own words carry source spans (a folded entry
+// carries none of its own).
+const ownsSpans = (e) => SCHEMA_BODY_KINDS[e.tag] !== undefined && typeof e.start === 'number';
+
+// The declared names an alias block's copies map to: the module's type
+// declarations, and the schema's own binding — for a function-local one,
+// over a module declaration of the same spelling, which it shadows.
+function schemaDeclaredNames(cx, block) {
+  if (cx.b.source === null || cx.stores.idOf(block.node) === null) return new Map();
+  const declared = cx.face.moduleTypeDeclarationSpans(cx);
+  const decl = block.story?.decl;
+  if (decl != null && (block.story.scope || !declared.has(decl.name))) {
+    const own = bindingNameSpan(cx, decl.node, 'target', decl.name);
+    if (own !== null) declared.set(decl.name, own.span);
+  }
+  return declared;
+}
+
+// The hover records of the names an alias block declares, in entry
+// order: each schema reference, then each member with its type.
+function recordSchemaAliasFacts(cx, block) {
+  const facts = block.facts;
+  const entries = block.story?.decl?.descriptor?.entries;
+  if (facts === undefined || entries === undefined) return;
+  for (const e of entries) {
+    const ref = facts.refs.get(e);
+    if (ref !== undefined) cx.face.intrinsics.push({ start: ref.start, end: ref.start + ref.name.length, kind: 'schema', label: null, name: ref.name, gen: ref.gen });
+  }
+  for (const e of entries) {
+    const member = facts.members.get(e);
+    if (!ownsSpans(e) || member === undefined) continue;
+    cx.face.intrinsics.push({ start: e.start, end: e.start + e.name.length, kind: 'schema', label: SCHEMA_BODY_KINDS[e.tag], name: e.name, gen: member.gen, optional: member.optional });
+    const type = facts.types.get(e);
+    if (e.tag === 'field' && e.typeSpan != null && type !== undefined) {
+      cx.face.intrinsics.push({ start: e.typeSpan[0], end: e.typeSpan[1], kind: 'schema', label: null, name: e.name, gen: type });
+    }
+  }
 }
 
 // ── components, face-only helpers ──────────────────────────────────

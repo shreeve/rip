@@ -205,7 +205,7 @@ describe('pass-through creates no identity', () => {
 // each with the NodeStore row of its token. The TS face maps a word through
 // that row. A schema body is one opaque parser token, so its descriptor keeps
 // the words of its region with their spans.
-describe('word identity: leaves and schema words', () => {
+describe('word identity: leaves', () => {
   test('each occurrence is its own leaf, spanning its own token', () => {
     const src = 'x = [a, a]\ny = a';
     const r = parser.parse(src);
@@ -221,17 +221,6 @@ describe('word identity: leaves and schema words', () => {
     expect(spans).toEqual([[5, 6], [8, 9], [15, 16]]);
   });
 
-  test('a schema descriptor keeps every word of its region', () => {
-    const src = 'Alpha = schema :shape\n  units!  number\n';
-    const r = parser.parse(src);
-    expect(r.diagnostics).toEqual([]);
-    const descriptor = r.sexpr[2][3][2][2];
-    for (const name of ['units', 'number']) {
-      const hits = descriptor.wordSpans.filter((p) => p.value === name);
-      expect(hits.length, name).toBeGreaterThan(0);
-      for (const h of hits) expect(src.slice(h.sourceStart, h.sourceEnd)).toBe(name);
-    }
-  });
 });
 
 describe('$self extent: spans cover exactly real content', () => {
