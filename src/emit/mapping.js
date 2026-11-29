@@ -157,12 +157,12 @@ export class MappingBuilder {
       kind = this.matches(f) ? 'exact' : 'cover';
       if (kind === 'cover' && NORMALIZED_ROLES.has(f.role)) this.layoutTwin(f);
     }
-    this.rows.push({
-      nodeId: f.nodeId, role: f.role, mappingKind: kind,
-      sourceStart: f.sourceStart, sourceEnd: f.sourceEnd,
-      generatedStart: f.generatedStart, generatedEnd: this.length,
-      fileId: 0,
-    });
+    this.row(f.nodeId, f.role, kind, f.sourceStart, f.sourceEnd, f.generatedStart, this.length);
+  }
+
+  // The one row shape every mapping fact records through.
+  row(nodeId, role, mappingKind, sourceStart, sourceEnd, generatedStart, generatedEnd) {
+    this.rows.push({ nodeId, role, mappingKind, sourceStart, sourceEnd, generatedStart, generatedEnd, fileId: 0 });
   }
 
   // Does the text emitted during frame `f` equal its source span? The
@@ -246,12 +246,7 @@ export class MappingBuilder {
       }
       let len = 0;
       while (si + len < src.length && !/\s/.test(src[si + len])) len++;
-      this.rows.push({
-        nodeId: f.nodeId, role: f.role, mappingKind: 'exact',
-        sourceStart: f.sourceStart + si, sourceEnd: f.sourceStart + si + len,
-        generatedStart: f.generatedStart + gi, generatedEnd: f.generatedStart + gi + len,
-        fileId: 0,
-      });
+      this.row(f.nodeId, f.role, 'exact', f.sourceStart + si, f.sourceStart + si + len, f.generatedStart + gi, f.generatedStart + gi + len);
       si += len; gi += len;
     }
   }
@@ -295,12 +290,7 @@ export class MappingBuilder {
   // see and the source map never serializes.
   syntheticRow(programId, role, generatedStart) {
     if (programId === null || !this.record) return;
-    this.rows.push({
-      nodeId: programId, role, mappingKind: 'synthetic',
-      sourceStart: 0, sourceEnd: 0,
-      generatedStart, generatedEnd: this.offset,
-      fileId: 0,
-    });
+    this.row(programId, role, 'synthetic', 0, 0, generatedStart, this.offset);
   }
 }
 
