@@ -8085,6 +8085,58 @@ fail 'an inline nested arrow cannot await', '''
         li a -> b title: fn!
   ''', 'render body evaluates synchronously'
 
+# A trailing tag word any module binding names (a plain declaration, an
+# import) is a value, and the block stays the line element's.
+code 'a module binding spelled like a tag is a value, and the block stays the line element\'s', '''
+  menu = 5
+  export A = component
+    render
+      p menu
+        b "x"
+  ''', '''
+  let menu = 5;
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(menu);
+      this._el0.appendChild(this._t0);
+      this._el1 = document.createElement('b');
+      this._t1 = document.createTextNode("x");
+      this._el1.appendChild(this._t1);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'an import spelled like a tag is a value, and the block stays the line element\'s', '''
+  import { menu } from './menu.js'
+  export A = component
+    render
+      p menu
+        b "x"
+  ''', '''
+  import { menu } from './menu.js';
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(menu);
+      this._el0.appendChild(this._t0);
+      this._el1 = document.createElement('b');
+      this._t1 = document.createTextNode("x");
+      this._el1.appendChild(this._t1);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+  };
+  '''
+
 code 'a word before a children arrow is a text child, never a call of the children', '''
   export A = component
     hidden := false
