@@ -1312,7 +1312,9 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
   // belong to the value.
   const frames = [];
   const defParamEnds = new WeakSet(); // CALL_END tokens that close a def param list
-  const frameTop = () => frames[frames.length - 1] ?? null;
+  // Length-guarded reads: indexing an empty array at -1 takes the engine's
+  // slow property path, and these run per token with the stacks mostly empty.
+  const frameTop = () => (frames.length ? frames[frames.length - 1] : null);
 
   // The frame depth each open block's statements sit at, one entry per
   // INDENT. A statement block (a function, class, or clause body)
@@ -1321,7 +1323,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
   // reads `x: T = v` as the typed declaration it is in the unbraced
   // `f: -> x: T = v`. A value block inherits its enclosing floor.
   const blockFloors = [];
-  const floor = () => blockFloors[blockFloors.length - 1] ?? 0;
+  const floor = () => (blockFloors.length ? blockFloors[blockFloors.length - 1] : 0);
   const atStatementLevel = () => frames.length === floor();
 
   // Class-body tracking, one entry per open INDENT: the body it opens,
@@ -1584,9 +1586,9 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     // types entry parses (TypeDeclaration); the grammar reduces the
     // token to an erased statement node carrying the span. An `export`
     // prefix folds in — the whole exported declaration erases.
-    if (atStatementLevel() &&
-        ((kd === 'IDENTIFIER' && tok.value === 'type') ||
+    if (((kd === 'IDENTIFIER' && tok.value === 'type') ||
          (kd === 'RESERVED' && tok.value === 'interface')) &&
+        atStatementLevel() &&
         (!prev || prev.kind === 'TERMINATOR' || prev.kind === 'INDENT' ||
          prev.kind === 'OUTDENT' || prev.kind === 'EXPORT')) {
       const last = kd === 'IDENTIFIER' ? typeAliasEnd(i) : interfaceEnd(i);
