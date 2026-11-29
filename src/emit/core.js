@@ -203,7 +203,6 @@ export class Context {
     this.rstate = undefined;
     this.componentTypeParams = undefined;
     this.chainMarkNode = undefined;
-    this.narrowNext = undefined;
     // The class-method name being emitted — bare super calls resolve
     // through it (super(...) in the constructor, super.<name>(...)
     // elsewhere); null outside class methods.

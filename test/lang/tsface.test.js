@@ -101,7 +101,7 @@ const REGION_SHAPES = [
   /^declare function __ripNarrow_*\(c: unknown\): asserts c;$/u, // the narrowing helper declare
   /^__ripIndexed\($/u,                                     // indexed-loop wrap opener (an iterable `for k, v in` / `by` reads by index)
   /^__ripText_*\($/u,                                      // text-child check opener (the one text rule; the name minted against source bindings)
-  /^declare function __ripText_*\(value: string \| number \| bigint \| boolean \| null \| undefined\): string;$/u, // the text-check helper declare
+  /^declare function __ripText_*\(value: string \| number \| bigint \| boolean\): string;$/u, // the text-check helper declare
   /^declare function __ripIndexed<T>\(xs: T & __RipIndexed<T>\): .*;\ntype __RipIndexed<T> = .*;$/su, // the indexed-loop helper declare and its constraint
 ];
 
@@ -2787,7 +2787,7 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
   ].join('\n');
   const opts = { path: 'narrow-fixture.rip', appStashSpec: './stash.rip' };
 
-  test('the tested chains and each `and` operand narrow; other chains, the else branch, and handler bodies stay bare', () => {
+  test('the tested chains and each `and` operand narrow, the else branch asserts the negation; other chains and handler bodies stay bare', () => {
     for (const runtimeDelivery of ['none', 'inline', 'import']) {
       const faced = ts(source, { ...opts, runtimeDelivery });
       const plain = js(source, { ...opts, runtimeDelivery });
@@ -2803,13 +2803,13 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
       expect(faced.code).toContain('(() => ctx.session.value.user.z)');
       expect(faced.code).toContain(`${guard.trim()}\n              const show = !!(ctx.session.value.user.address);`);
       expect(faced.code).toContain(`__effect(() => { ${guard}__ripNarrow(ctx.session.value.user.address); _t4.data = __ripText(ctx.session.value.user.address.city); })`);
-      expect(faced.code).toContain('__effect(() => { _t5.data = __ripText(ctx.session.value.user.email); })');
+      expect(faced.code).toContain('__effect(() => { __ripNarrow(!(ctx.session.value.user && ctx.store.value.flag)); _t5.data = __ripText(ctx.session.value.user.email); })');
       expect(faced.code).toContain('declare function __ripNarrow(c: unknown): asserts c;');
       expect(plain.code).not.toContain('__ripNarrow');
     }
   });
 
-  test('a bare member condition narrows its reads and wraps the container it passes to a child', () => {
+  test('a bare member condition, bare or by existence, narrows its reads and wraps the container it passes to a child', () => {
     const src = [
       'C = component',
       '  page: { item: any } := { item: null }',
@@ -2819,6 +2819,8 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
       '      span found.html',
       '      Child item: found, other: page',
       '    if @found',
+      '      Child item: found',
+      '    if found?',
       '      Child item: found',
       '    Child item: found',
       'Child = component',
@@ -2834,7 +2836,7 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     expect(faced.code).toContain('__effect(() => { __ripNarrow(ctx.found.value); _t0.data = __ripText(ctx.found.value.html); })');
     // The wrap is the branch's: the same pass outside any branch stays bare.
     expect(faced.code).toContain('new Child({ item: __ripNarrowed(ctx.found), other: ctx.page })');
-    expect(faced.code.match(/new Child\(\{ item: __ripNarrowed\(ctx\.found\) \}\)/g)).toHaveLength(1);
+    expect(faced.code.match(/new Child\(\{ item: __ripNarrowed\(ctx\.found\) \}\)/g)).toHaveLength(2);
     expect(faced.code).toContain('new Child({ item: this.found })');
     expect(faced.code).toContain("declare function __ripNarrowed<T extends { value: unknown }>(c: T): { readonly value: NonNullable<T['value']>; read(): NonNullable<T['value']> };");
     expect(plain.code).not.toContain('__ripNarrow');
@@ -2842,11 +2844,11 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     // never the condition itself or the unbranched pass.
     const lineOf = (d) => src.slice(0, d.start).split('\n').length;
     const at = new Set(faced.narrowedDecls.map((d) => `${lineOf(d)}:${src.slice(d.start, d.end)}`));
-    expect([...at].sort()).toEqual(['6:found', '7:found', '9:found']);
+    expect([...at].sort()).toEqual(['11:found', '6:found', '7:found', '9:found']);
     expect(plain.narrowedDecls).toEqual([]);
   });
 
-  test('a call, an index, an optional link, or a comparison the checker does not narrow on proves nothing', () => {
+  test('a call, an index, or a comparison the checker does not narrow on proves nothing', () => {
     const src = [
       'C = component',
       '  @store: any',
@@ -2856,8 +2858,6 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
       '      span @store.get().x',
       '    if @store.items[0]',
       '      span @store.items[0].x',
-      '    if @store.a?.b',
-      '      span @store.a?.b.c',
       '    if @store.n > 3',
       '      span @store.n',
       '    if @store.a == @store.b',
@@ -2901,7 +2901,7 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     expect(plain.code).not.toContain('__ripNarrow');
   });
 
-  test('a switch on a discriminant asserts each arm\'s test — an `or` of them for a test list — at the top of the arm\'s c() and effects; the default asserts nothing', () => {
+  test('a switch on a discriminant asserts each arm\'s test — an `or` of them for a test list — at the top of the arm\'s c() and effects; the default asserts every test\'s negation', () => {
     const src = [
       "type A = { kind: 'a', x: number }",
       "type B = { kind: 'b', y: string }",
@@ -2936,9 +2936,12 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     expect(faced.code).toContain('__effect(() => { __ripNarrow((it.kind === "b")); if (_inst5) _inst5._updateProp(\'item\', it); });');
     expect(faced.code).toContain('c() {\n        __ripNarrow(((it.kind === "c") || (it.kind === "d")));\n');
     expect(faced.code).toContain('__effect(() => { __ripNarrow(((it.kind === "c") || (it.kind === "d"))); _t0.data = __ripText(`${it.z}`); });');
-    // Three arms, each asserting in c() and in its one effect, and the two
-    // component arms in their construction thunks; the default arm held
-    // no test and asserts nothing.
+    // The default arm alone holds every test's negation, an `or` list's
+    // one per test; no link or middle arm repeats an earlier one.
+    expect(faced.code).toContain('c() {\n        __ripNarrow(!(it.kind === "a")); __ripNarrow(!(it.kind === "b")); __ripNarrow(!(it.kind === "c")); __ripNarrow(!(it.kind === "d"));\n');
+    expect(faced.code.match(/__ripNarrow\(!/g)).toHaveLength(4);
+    // Three arms, each asserting its test in c() and in its one effect, and
+    // the two component arms in their construction thunks.
     expect(faced.code.match(/__ripNarrow\(\(/g)).toHaveLength(8);
     expect(plain.code).not.toContain('__ripNarrow');
   });

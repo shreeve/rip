@@ -1201,7 +1201,7 @@ code 'a render loop variable named like a node head is typed on the TS face', ''
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
 
-  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
+  declare function __ripText(value: string | number | bigint | boolean): string;
 ''', { face: 'ts' }
 
 # Every text child is typed by one rule on the TS face: its value passes
@@ -1378,7 +1378,271 @@ code 'every text child site passes its value through __ripText on the TS face', 
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
 
-  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
+  declare function __ripText(value: string | number | bigint | boolean): string;
+''', { face: 'ts' }
+
+# A branch claim spells an existence test, an optional link, `unless`, and
+# the else branch's negation, so each guarded text read narrows on the TS
+# face; the JavaScript keeps its bytes.
+code 'existence, optional-link, unless and else claims narrow their branch on the TS face', '''
+  export A = component
+    @title?: string
+    error: { fields?: { name?: string } } := {}
+    render
+      div
+        if title?
+          p title
+        unless title
+          p "untitled"
+        else
+          p title
+        if error.fields?.name
+          small error.fields?.name
+''', '''
+  export const A = class extends __Component {
+    declare title: { value: string | undefined; read(): string | undefined; touch?(): void };
+    declare error: { value: { fields?: { name?: string } }; read(): { fields?: { name?: string } }; touch(): void };
+    declare children?: __RipChildren;
+    declare __offers: {};
+    declare __host: {};
+    declare stash: any;
+    declare router: any;
+    declare params: any;
+    declare query: any;
+    declare mount: (target?: globalThis.Node | string) => this;
+    declare unmount: (options?: { removeDOM?: boolean }) => void;
+    [key: `_${string}`]: any;
+    static __props = ['title'];
+    declare static mount: (target?: globalThis.Node | string) => InstanceType<typeof this>;
+    constructor(props?: { title?: string | { value: string | undefined; read(): string | undefined; touch?(): void }; __bind_title__?: { value: string | undefined; read(): string | undefined; touch?(): void }; children?: __RipChildren }) { super(props); }
+    _init(__given: { title?: string | { value: string | undefined; read(): string | undefined; touch?(): void }; __bind_title__?: { value: string | undefined; read(): string | undefined; touch?(): void }; children?: __RipChildren }) {
+      this.title = __state(__given.__bind_title__ ?? __given.title!);
+      this.error = __state({});
+    }
+    private _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._anchor1 = document.createComment('if');
+      this._el0.appendChild(this._anchor1);
+      this._anchor3 = document.createComment('if');
+      this._el0.appendChild(this._anchor3);
+      this._anchor6 = document.createComment('if');
+      this._el0.appendChild(this._anchor6);
+      return this._el0;
+    }
+    private _setup() {
+      {
+        const anchor = this._anchor1;
+        let currentBlock: any = null;
+        let showing: any = null;
+        __effect(() => {
+          const show = !!((this.title.value != null));
+          const want = show ? 'then' : null;
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_0(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+      {
+        const anchor = this._anchor3;
+        let currentBlock: any = null;
+        let showing: any = null;
+        __effect(() => {
+          const show = !!(!this.title.value);
+          const want = show ? 'then' : 'else';
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_1(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+          if (want === 'else') {
+            currentBlock = this.create_block_2(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+      {
+        const anchor = this._anchor6;
+        let currentBlock: any = null;
+        let showing: any = null;
+        __effect(() => {
+          const show = !!(this.error.value.fields?.name);
+          const want = show ? 'then' : null;
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_3(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+    }
+    create_block_0(ctx: this) {
+      type __Ctx = typeof ctx;
+      let _el2: any, _t0: any;
+      let __fr: any;
+      return {
+        c() {
+          __ripNarrow((ctx.title.value != null));
+          _el2 = document.createElement('p');
+          _t0 = document.createTextNode('');
+          _el2.appendChild(_t0);
+          (this as any)._first = _el2;
+        },
+        m(target: any, anchor: any) {
+          if (target) target.insertBefore(_el2, anchor);
+        },
+        p(ctx: __Ctx) {
+          if (__fr) __fr.dispose();
+          const __o = __pushOwner(__fr = __ownerFrame());
+          try {
+            __effect(() => { __ripNarrow((ctx.title.value != null)); _t0.data = __ripText(ctx.title.value); });
+          } finally { __popOwner(__o); }
+        },
+        f() { if (__fr) { __fr.dispose(); __fr = null; } },
+        d(detaching: any) {
+          if (__fr) { __fr.dispose(); __fr = null; }
+          if (detaching) __detach(_el2);
+        }
+      };
+    }
+    create_block_1(ctx: this) {
+      type __Ctx = typeof ctx;
+      let _el4: any, _t1: any;
+      return {
+        c() {
+          __ripNarrow(!ctx.title.value);
+          _el4 = document.createElement('p');
+          _t1 = document.createTextNode(__ripText("untitled"));
+          _el4.appendChild(_t1);
+          (this as any)._first = _el4;
+        },
+        m(target: any, anchor: any) {
+          if (target) target.insertBefore(_el4, anchor);
+        },
+        p(ctx: __Ctx) {
+        },
+        f() { },
+        d(detaching: any) {
+          if (detaching) __detach(_el4);
+        }
+      };
+    }
+    create_block_2(ctx: this) {
+      type __Ctx = typeof ctx;
+      let _el5: any, _t2: any;
+      let __fr: any;
+      return {
+        c() {
+          __ripNarrow(ctx.title.value);
+          _el5 = document.createElement('p');
+          _t2 = document.createTextNode('');
+          _el5.appendChild(_t2);
+          (this as any)._first = _el5;
+        },
+        m(target: any, anchor: any) {
+          if (target) target.insertBefore(_el5, anchor);
+        },
+        p(ctx: __Ctx) {
+          if (__fr) __fr.dispose();
+          const __o = __pushOwner(__fr = __ownerFrame());
+          try {
+            __effect(() => { __ripNarrow(ctx.title.value); _t2.data = __ripText(ctx.title.value); });
+          } finally { __popOwner(__o); }
+        },
+        f() { if (__fr) { __fr.dispose(); __fr = null; } },
+        d(detaching: any) {
+          if (__fr) { __fr.dispose(); __fr = null; }
+          if (detaching) __detach(_el5);
+        }
+      };
+    }
+    create_block_3(ctx: this) {
+      type __Ctx = typeof ctx;
+      let _el7: any, _t3: any;
+      let __fr: any;
+      return {
+        c() {
+          __ripNarrow(ctx.error.value.fields?.name);
+          _el7 = document.createElement('small');
+          _t3 = document.createTextNode('');
+          _el7.appendChild(_t3);
+          (this as any)._first = _el7;
+        },
+        m(target: any, anchor: any) {
+          if (target) target.insertBefore(_el7, anchor);
+        },
+        p(ctx: __Ctx) {
+          if (__fr) __fr.dispose();
+          const __o = __pushOwner(__fr = __ownerFrame());
+          try {
+            __effect(() => { __ripNarrow(ctx.error.value.fields?.name); _t3.data = __ripText(ctx.error.value.fields?.name); });
+          } finally { __popOwner(__o); }
+        },
+        f() { if (__fr) { __fr.dispose(); __fr = null; } },
+        d(detaching: any) {
+          if (__fr) { __fr.dispose(); __fr = null; }
+          if (detaching) __detach(_el7);
+        }
+      };
+    }
+  };
+  export interface A {
+    title: { value: string | undefined; read(): string | undefined; touch?(): void };
+    error: { value: { fields?: { name?: string } }; read(): { fields?: { name?: string } }; touch(): void };
+    stash?: any;
+    router?: any;
+    params?: any;
+    query?: any;
+    children?: __RipChildren;
+    __offers?: {};
+    __host?: {};
+    mount(target?: globalThis.Node | string): A;
+    unmount(options?: { removeDOM?: boolean }): void;
+  }
+  /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
+  type __RipChildren = globalThis.Node | string | number | boolean | null;
+
+  declare function __ripText(value: string | number | bigint | boolean): string;
+
+  declare function __ripNarrow(c: unknown): asserts c;
 ''', { face: 'ts' }
 
 # A component's effects, computeds and render body bind no implicit `it`:

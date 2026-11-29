@@ -798,6 +798,79 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
+  // A nullable text value checks clean wherever its branch's claim excludes
+  // null — an existence test, `unless`, an else branch, an optional link,
+  // a loop variable's guard — and reports where nothing does: an unguarded
+  // read, the else of an existence test (where it IS null), and a handler,
+  // which runs after the branch may have flipped and so carries no
+  // narrowing of a cell or a re-bound loop variable.
+  test('a guarded nullable text read checks clean under every claim form; an unguarded read and a handler stay flagged, and an else-if chain asserts its negations in its last else alone', async () => {
+    const dir = workspace({
+      'guard.rip': [
+        'export A = component',
+        '  @title?: string',
+        '  nc: string | null := null',
+        '  error: { fields?: { name?: string } } := {}',
+        '  items: (string | null)[] := []',
+        '  render',
+        '    div',
+        '      if nc?',
+        '        p nc',
+        '        button @click: (-> console.log nc.length), "y"',
+        '      else',
+        '        p nc',
+        '      unless nc is null',
+        '        p nc',
+        '      if title?',
+        '        p title',
+        '      if not nc',
+        '        p "none"',
+        '      else',
+        '        p nc',
+        '      unless nc?',
+        '        p "none"',
+        '      else',
+        '        p nc',
+        '      if error.fields?.name',
+        '        small error.fields?.name',
+        '      for s in items',
+        '        if s?',
+        '          li s',
+        '          button @click: (-> console.log s.length), "x"',
+        '      p nc',
+        '      p title',
+        '      p error.fields?.name',
+        '',
+      ].join('\n'),
+      // An else-if chain's negations reach its last else alone: the second
+      // link's case labels read `k` unnarrowed, as a plain switch does, and
+      // the last else knows `m` is neither null nor empty.
+      'chain.rip': [
+        'export C = component',
+        '  k: \'x\' | \'y\' := \'x\'',
+        '  m: string | null := null',
+        '  render',
+        '    div',
+        '      switch k',
+        '        when \'x\' then p "x"',
+        '        when \'x\', \'y\' then p "xy"',
+        '      if m == null',
+        '        p "none"',
+        '      else if m == ""',
+        '        p "empty"',
+        '      else',
+        '        p m',
+        '',
+      ].join('\n'),
+    }, { strict: true });
+    try {
+      const bad = JSON.parse((await check(dir, ['--json'])).stdout);
+      expect(bad.map((d) => [path.basename(d.file), d.code, d.line, d.column])).toEqual([
+        [18047, 10, 40], [2345, 12, 11], [18047, 30, 42], [2345, 31, 9], [2345, 32, 9], [2345, 33, 9],
+      ].map((at) => ['guard.rip', ...at]));
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   // The face's own helpers take names minted against the program's
   // bindings: a module that binds `__ripText` or `__ripNarrow` gets no
   // duplicate identifier, and a function-level `__ripText` cannot stand
