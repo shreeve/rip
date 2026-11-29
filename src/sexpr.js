@@ -28,9 +28,6 @@ export const leafValue = (x) => (isLeaf(x) ? (x[0] === 'this' ? 'this' : x[2]) :
 // string. Undefined for anything else. A type a tolerant parse could not
 // read (its body ["none", {}]) is `any`, so it degrades alone and every
 // face stays well-formed.
-export const unreadType = (x) => Array.isArray(x) && x[0] === 'type' && isNone(x[3]);
-// Does a role row name such a type (its childNodeId the entry value)?
-export const unreadRole = (stores, row) => row.childNodeId != null && unreadType(stores.entryValue(row.childNodeId));
 export const wordOf = (x) => {
   if (typeof x === 'string') return x;
   if (!Array.isArray(x) || !isAttrs(x[1])) return undefined;

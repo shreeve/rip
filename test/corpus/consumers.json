@@ -185,7 +185,7 @@
  },
  "pkg packages/csv/csv.rip": {
   "js": "1ia2bml756u1u",
-  "ts": "19fmtob1ogh4q"
+  "ts": "91nbrq241ows"
  },
  "pkg packages/csv/test.rip": {
   "js": "25b1n84chhso9",
@@ -193,7 +193,7 @@
  },
  "pkg packages/db/db.rip": {
   "js": "22fljyxagtt78",
-  "ts": "3x15ot7zeysk"
+  "ts": "us0qe0qlrqzz"
  },
  "pkg packages/db/example.rip": {
   "js": "28rj7k7pk9zb3",
@@ -281,7 +281,7 @@
  },
  "pkg packages/fake/fake.rip": {
   "js": "17mr743f06k4q",
-  "ts": "1pcvlwnt8cz06"
+  "ts": "22pmu4n4bc88t"
  },
  "pkg packages/fake/test.rip": {
   "js": "l6e4r68oh9j7",
@@ -557,7 +557,7 @@
  },
  "pkg packages/sites/site.rip": {
   "js": "ynou7bjouk1k",
-  "ts": "rv81jkwnfo3a"
+  "ts": "3qx0yd7nedrd5"
  },
  "pkg packages/sites/sites.rip": {
   "js": "17arscyrl0odj",
@@ -1289,7 +1289,7 @@
  },
  "pkg packages/ui/components/combobox.rip": {
   "js": "xj7glk0i2pv9",
-  "ts": "18g0mmx4338yk"
+  "ts": "34tmbocd5536l"
  },
  "pkg packages/ui/components/dialog.rip": {
   "js": "u525jrtscvz0",
@@ -1373,7 +1373,7 @@
  },
  "pkg packages/validate/validate.rip": {
   "js": "3ko3b94p60354",
-  "ts": "4lp4mc5qv7tm"
+  "ts": "2apd5jgpmou04"
  },
  "pkg packages/vim/test.rip": {
   "js": "1ll53pvgbpc6h",
@@ -18519,9 +18519,57 @@
   "js": "2o5l29iu4xfd2",
   "ts": "2o5l29iu4xfd2"
  },
- "row schema.rip › code a comma inside an interpolated parameter annotation does not split the list": {
-  "js": "qor0gs2al5qq",
-  "ts": "1tcrzv3gkkhrd"
+ "row schema.rip › fail an interpolated parameter annotation rejects": {
+  "js": "jxebtsdp7wp6",
+  "ts": "jxebtsdp7wp6"
+ },
+ "row schema.rip › fail a call in a parameter annotation rejects": {
+  "js": "1vfmf7zfty3h8",
+  "ts": "1vfmf7zfty3h8"
+ },
+ "row schema.rip › fail a member read in a parameter annotation rejects": {
+  "js": "vrbcy8hz9pfe",
+  "ts": "vrbcy8hz9pfe"
+ },
+ "row schema.rip › fail arithmetic in a parameter annotation rejects": {
+  "js": "35yww1pj4i862",
+  "ts": "35yww1pj4i862"
+ },
+ "row schema.rip › fail a predicate in a parameter annotation rejects": {
+  "js": "5sjn38rpcuw5",
+  "ts": "5sjn38rpcuw5"
+ },
+ "row schema.rip › fail an optional callable parameter rejects": {
+  "js": "oup7t9b7o1wu",
+  "ts": "oup7t9b7o1wu"
+ },
+ "row schema.rip › fail a rest callable parameter rejects": {
+  "js": "oup7t9b7o1wu",
+  "ts": "oup7t9b7o1wu"
+ },
+ "row schema.rip › fail a this callable parameter rejects": {
+  "js": "oup7t9b7o1wu",
+  "ts": "oup7t9b7o1wu"
+ },
+ "row schema.rip › fail a callable parameter takes no default": {
+  "js": "ole37298feou",
+  "ts": "ole37298feou"
+ },
+ "row schema.rip › fail a callable parameter list has no empty slot": {
+  "js": "10dem2jutwid7",
+  "ts": "10dem2jutwid7"
+ },
+ "row schema.rip › code a callable parameter named like an unused import keeps the import": {
+  "js": "1edw1asc90rvc",
+  "ts": "w1pdp5w7zcnx"
+ },
+ "row schema.rip › code an import only a parameter annotation uses elides": {
+  "js": "lba2tk0jndgt",
+  "ts": "2znjxi5vun73p"
+ },
+ "row schema.rip › type a parameter annotation renders as every annotation does": {
+  "js": "1n8m6mzxsa63q",
+  "ts": "1zghl4ap2ykxe"
  },
  "row semicolons.rip › code function declaration": {
   "js": "2ldduga4j5f4o",
@@ -22032,32 +22080,80 @@
   "ts": "2x5guivnfyqh4"
  },
  "row types.rip › fail a keyword name with generics and no parameter list rejects": {
-  "js": "1uh1ove6uhzvg",
-  "ts": "1uh1ove6uhzvg"
+  "js": "1fb1j8o3dore0",
+  "ts": "1fb1j8o3dore0"
+ },
+ "row types.rip › fail a member's generics in an object type need its parameter list": {
+  "js": "13sxdji2y8r1y",
+  "ts": "13sxdji2y8r1y"
+ },
+ "row types.rip › fail a `|` line under an alias whose type began on its head rejects": {
+  "js": "257dab3xrfxxt",
+  "ts": "257dab3xrfxxt"
+ },
+ "row types.rip › type block comments inside a type drop": {
+  "js": "3rt50f1tp8unr",
+  "ts": "2gu2tobnvsorn"
+ },
+ "row types.rip › type an async return that is no Promise application wraps whole": {
+  "js": "2zjqimu37v8nw",
+  "ts": "2r286t63gwvq5"
+ },
+ "row types.rip › type a parenthesized Promise return is not wrapped again": {
+  "js": "5u4wbi6ubavq",
+  "ts": "38w5816qk5u2c"
+ },
+ "row types.rip › type a generic list spells its string literals double-quoted": {
+  "js": "29jvpj9d3kepc",
+  "ts": "1lu9a1owe90l7"
+ },
+ "row types.rip › type a template literal type keeps its spelling": {
+  "js": "1dvy6e0e7m4vw",
+  "ts": "3cngau1in8gl1"
+ },
+ "row types.rip › type a rest parameter may be a parenthesized or readonly array type": {
+  "js": "3togvyzmuuc6j",
+  "ts": "vqbm77rfno8i"
+ },
+ "row types.rip › type a string type with an escaped quote stays one string": {
+  "js": "27k1wwwhf13t",
+  "ts": "2aw2jgv2xxg7"
+ },
+ "row types.rip › type a heredoc string type renders as its cooked string literal": {
+  "js": "bc74ochb9xn7",
+  "ts": "1wph0s2hlxfpd"
+ },
+ "row types.rip › code a heredoc string type renders on the TS face": {
+  "js": "bc74ochb9xn7",
+  "ts": "1wph0s2hlxfpd"
+ },
+ "row types.rip › code a tuple wrapped inside an object type renders without separators": {
+  "js": "j89pdpxk2cq1",
+  "ts": "2j68fp5big814"
  },
  "row types.rip › fail a setter with no parameter rejects": {
-  "js": "22rcdhvsze5n",
-  "ts": "22rcdhvsze5n"
+  "js": "j5ze7jv0h6eh",
+  "ts": "j5ze7jv0h6eh"
  },
  "row types.rip › fail a keyword-named setter with no parameter rejects": {
-  "js": "2kp6vxjb0pc7l",
-  "ts": "2kp6vxjb0pc7l"
+  "js": "3ughr0u39jsey",
+  "ts": "3ughr0u39jsey"
  },
  "row types.rip › fail a getter takes no parameter": {
-  "js": "2nggxxda2u7h1",
-  "ts": "2nggxxda2u7h1"
+  "js": "2ha2lgx4ihmfo",
+  "ts": "2ha2lgx4ihmfo"
  },
  "row types.rip › fail a setter takes exactly one parameter": {
-  "js": "u0hw9kmg9hwy",
-  "ts": "u0hw9kmg9hwy"
+  "js": "3cm35kml0408s",
+  "ts": "3cm35kml0408s"
  },
  "row types.rip › fail a setter's parameter is never optional": {
-  "js": "2v2y6hcn21njq",
-  "ts": "2v2y6hcn21njq"
+  "js": "k6tweg83x565",
+  "ts": "k6tweg83x565"
  },
  "row types.rip › fail a setter's parameter is never a rest": {
-  "js": "1xds3gzn134of",
-  "ts": "1xds3gzn134of"
+  "js": "j5ze7jv0h6eh",
+  "ts": "j5ze7jv0h6eh"
  },
  "row types.rip › fail only a mapped type's readonly takes a sign": {
   "js": "14vj41xvpl449",

@@ -857,7 +857,7 @@ describe('naming drift gates: the shared rules vs the runtime\'s installed names
 
 // ── 5. method parameter annotations ──────────────────────────────────
 // A schema method's parameter annotation is type text like any other
-// annotation: it lowers through normalizeTypeText on its way to BOTH
+// annotation: it renders through renderType on its way to BOTH
 // the face (the behavior object's spliced segment) and the `.d.ts` (the
 // member's respelled signature), so the rip spellings a type position
 // admits never reach tsgo verbatim.

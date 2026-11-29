@@ -51,7 +51,7 @@ import {
 // if it opened a type generic rather than a comparison, and only type
 // shape can say which.
 import {
-  rewriteTypes, explainTypeReject, bareParamsAt, RUN_OPENERS, RUN_CLOSERS,
+  rewriteTypes, typeTape, explainTypeReject, bareParamsAt, RUN_OPENERS, RUN_CLOSERS,
   typeAliasEq, atStatementBoundary, beforeAngleGroupBack, closesTypeGeneric,
 } from './types.js';
 
@@ -1414,7 +1414,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   //            the bracket's closer;
   //   head     the `on:` adapter: the head line's end or its `;`;
   //   params   a `(…)` parameter list: its matching `)`. Its tokens become
-  //            one S_PARAMS token, read at emission (paramsOf).
+  //            one S_PARAMS token, whose payload the types entry reads.
   // Positions where `schema` may begin an expression — the opener set,
   // gated against the parse table by test/schema/schema.test.js.
   const schemaState = { defaultMaxString: null };
@@ -1458,15 +1458,21 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     f.schema.islands.set(start, raw);
     islands.push({ code, raw });
   };
+  // The list's payload is its tokens with the layout dropped, which the
+  // types entry reads after the zero-width PARAMS.
   const closeParams = (f, end) => {
     const raw = tokens.splice(f.tapeAt);
     closeFrom(f);
     const start = raw[0].start;
-    f.schema.params.set(start, raw.slice(1));
-    tokens.push({
+    const list = raw.slice(1);
+    f.schema.params.set(start, list);
+    const token = {
       id: nextId++, kind: 'S_PARAMS', value: text.slice(start, end), start, end,
       spaced: raw[0].spaced, newLine: false, generated: false, origin: null,
-    });
+    };
+    tokens.push(token);
+    const listed = list.filter((t) => t.kind !== 'TERMINATOR' && t.kind !== 'INDENT' && t.kind !== 'OUTDENT');
+    payloads.set(token, [{ kind: 'PARAMS', value: '', start, end: start }, ...typeTape(listed, 0, listed.length, recover)]);
   };
 
   // The identifier-named words a schema region carries, with their source

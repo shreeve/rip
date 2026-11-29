@@ -242,7 +242,7 @@ const hoistOf = (src, options = {}) => {
   const face = options.face ?? 'js';
   const parsed = parseSource(src, { face });
   emitted(src, options);
-  const stores = new Stores(parsed.result.stores);
+  const stores = new Stores(parsed.result.stores, parsed.result.trivia);
   const a = analyze(parsed.result, { source: src, face, ambientBindings: options.ambientBindings ?? null, repl: options.repl ?? false, stores, dataLine: parsed.dataLine });
   const text = (x) => {
     const id = Array.isArray(x) ? stores.idOf(x) : null;
