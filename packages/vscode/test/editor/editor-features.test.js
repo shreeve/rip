@@ -620,6 +620,23 @@ describe.concurrent.skipIf(!tsgoAvailable)('definition', () => {
     });
   }, 30000);
 
+  // A change that leaves the generated code alone (a comment) rewrites
+  // nothing, so tsgo learns nothing new and the racing answer still holds.
+  test('a comment-only change racing its watch event still answers, at the moved position', async () => {
+    const models = 'export Order = schema :model\n  total! integer\n';
+    const app = "import { Order } from './models.rip'\nf = (o: Order) -> o.total\n";
+    await inWorkspace({ 'models.rip': models }, async (api) => {
+      await api.open('app.rip', app);
+      const use = app.split('\n')[1].indexOf('o.total') + 2;
+      const inModels = (refs) => refs.filter((r) => r.uri === api.uriOf('models.rip')).map((r) => r.range.start);
+      expect(inModels(await api.references('app.rip', 1, use))).toEqual([{ line: 1, character: 2 }]);
+      fs.writeFileSync(path.join(api.ws, 'models.rip'), '# a note\n' + models);
+      const racing = api.references('app.rip', 1, use);
+      api.watched([['models.rip', 2]]);
+      expect(inModels(await racing)).toEqual([{ line: 2, character: 2 }]);
+    });
+  }, 30000);
+
   // Every drifted file an answer touches is rewritten during the one walk,
   // so the request refuses once, naming them all, and the next ask answers.
   test('a request touching several drifted files refuses once, naming each', async () => {

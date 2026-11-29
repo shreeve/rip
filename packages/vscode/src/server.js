@@ -500,12 +500,16 @@ function mirrorPathOf(uri) {
 // mirror back to disk), not when they are written. Each mirror carries
 // the tick at which tsgo learned its current bytes, Infinity while they
 // are written and untold; faceOf compares it with the tick at which a
-// request first asked tsgo.
+// request first asked tsgo. Only new bytes move the tick: a rewrite with
+// identical bytes writes nothing, so its notice teaches tsgo nothing.
 let mirrorClock = 0;
 const mirrorToldAt = new Map(); // mirror path → tick
 
 function tellTsgo(changes) {
-  for (const { uri } of changes) mirrorToldAt.set(uri.slice('file://'.length), ++mirrorClock);
+  for (const { uri, type } of changes) {
+    const p = uri.slice('file://'.length);
+    if (type === FileChangeType.Deleted || mirrorToldAt.get(p) === Infinity) mirrorToldAt.set(p, ++mirrorClock);
+  }
   tsgo?.client.notify('workspace/didChangeWatchedFiles', { changes });
 }
 
@@ -518,6 +522,7 @@ const tellTouched = (paths) => paths.length && tellTsgo(paths.map((p) => ({
 // hash-keyed cache would later trust (the manifest's codeHash is the
 // second guard — revalidation verifies the bytes).
 function writeMirror(mirrorPath, code) {
+  try { if (fs.readFileSync(mirrorPath, 'utf8') === code) return; } catch { /* absent: write it */ }
   fs.mkdirSync(path.dirname(mirrorPath), { recursive: true });
   const tmp = mirrorPath + '.tmp-' + process.pid;
   fs.writeFileSync(tmp, code);
@@ -912,7 +917,8 @@ const mapsTsgoAnswers = (what, handler) => (...args) => {
     } finally {
       // A stale file outranks whatever the handler made of its dropped mappings.
       if (what && scope.stale.size > 0) {
-        const files = [...scope.stale].map((f) => path.basename(f)).join(', ');
+        const names = [...scope.stale].map((f) => path.basename(f));
+        const files = names.length > 5 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ');
         throw new ResponseError(ErrorCodes.InvalidRequest, `${what} refused: the generated file for ${files} was out of date and has been rebuilt — retry`);
       }
     }
