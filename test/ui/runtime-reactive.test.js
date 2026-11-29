@@ -675,6 +675,66 @@ describe('effect scheduling, batching, disposal', () => {
     })).toEqual(['A']);
   });
 
+  test('an effect re-notified while still pending keeps its place and runs once', () => {
+    expect(both((rt) => {
+      const s = rt.__state(0), t = rt.__state(0);
+      const order = [];
+      rt.__effect(() => { s.value; if (s.read() > 0) { order.push('A'); t.value = s.read(); } });
+      rt.__effect(() => { s.value; t.value; if (s.read() > 0) order.push('B'); });
+      rt.__effect(() => { s.value; if (s.read() > 0) order.push('C'); });
+      order.length = 0;
+      s.value = 1;
+      return order;
+    })).toEqual(['A', 'B', 'C']);
+  });
+
+  test('an effect disposed while queued in a batch never runs; the rest keep their order and the queue stays usable', () => {
+    expect(both((rt) => {
+      const s = rt.__state(0);
+      const order = [];
+      const dA = rt.__effect(() => { s.value; if (s.read() > 0) order.push('A' + s.read()); });
+      const dB = rt.__effect(() => { s.value; if (s.read() > 0) order.push('B' + s.read()); });
+      const dC = rt.__effect(() => { s.value; if (s.read() > 0) order.push('C' + s.read()); });
+      rt.__batch(() => { s.value = 1; dB(); });
+      rt.__batch(() => { s.value = 2; dA(); dC(); });   // every queued effect disposed
+      rt.__effect(() => { s.value; if (s.read() > 0) order.push('D' + s.read()); });
+      s.value = 3;
+      return order;
+    })).toEqual(['A1', 'C1', 'D2', 'D3']);
+  });
+
+  test('an effect that re-queues itself through a write it reads re-runs behind the siblings already pending', () => {
+    expect(both((rt) => {
+      const a = rt.__state(0), b = rt.__state(0);
+      const log = [];
+      rt.__effect(() => {
+        const av = a.value, bv = b.value;
+        if (av > 0) log.push(`E a${av} b${bv}`);
+        if (av > 0 && bv < av) b.value = av;
+      });
+      rt.__effect(() => { if (a.value > 0) log.push('F'); });
+      a.value = 1;
+      return log;
+    })).toEqual(['E a1 b0', 'F', 'E a1 b1']);
+  });
+
+  test('a shallower effect queued mid-flush runs before the deeper effects still pending', () => {
+    expect(both((rt) => {
+      const s = rt.__state(0), t = rt.__state(0);
+      const log = [];
+      rt.__effect(() => { if (t.value > 0) log.push('Z'); });                  // free: depth 0
+      const frame = rt.__ownerFrame({ nested: false });
+      const tok = rt.__pushOwner(frame);
+      try {                                                                     // owned: depth 1
+        rt.__effect(() => { if (s.value > 0) { log.push('X'); t.value = 1; } });
+        rt.__effect(() => { if (s.value > 0) log.push('Y'); });
+      } finally { rt.__popOwner(tok); }
+      s.value = 1;
+      frame.dispose();
+      return log;
+    })).toEqual(['X', 'Z', 'Y']);
+  });
+
   test('nested effects: the inner is a sibling, not owned — an outer re-run creates a SECOND live inner', () => {
     expect(both((rt) => {
       const outer = rt.__state(1), inner = rt.__state(10);
