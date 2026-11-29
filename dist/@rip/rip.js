@@ -20,6 +20,7 @@ __export(exports_intrinsics, {
   __in: () => __in,
   __mod: () => __mod,
   __range: () => __range,
+  __string: () => __string,
   __toPropertyKey: () => __toPropertyKey
 });
 
@@ -113,7 +114,6 @@ __export(exports_components, {
   __setChildFailureReporter: () => __setChildFailureReporter,
   __setupChild: () => __setupChild,
   __style: () => __style,
-  __text: () => __text,
   __transition: () => __transition,
   getContext: () => getContext,
   hasContext: () => hasContext,
@@ -10908,8 +10908,8 @@ var bareSpecifier = (s) => String(s).replace(/^['"`]|['"`]$/g, "");
 var RUNTIMES = [
   {
     key: "intrinsics",
-    names: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
-    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
+    names: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range", "__string"],
+    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range", "__string"],
     module: "intrinsics.js",
     trigger: "intrinsic"
   },
@@ -10998,7 +10998,6 @@ var RUNTIMES = [
       "__gateBind",
       "__detach",
       "__heldSlot",
-      "__text",
       "__mountChild",
       "__setupChild",
       "__reportChildFailure",
@@ -11021,7 +11020,6 @@ var RUNTIMES = [
       "__gateBind",
       "__detach",
       "__heldSlot",
-      "__text",
       "__hostOf",
       "__ownerFrame",
       "__pushOwner",
@@ -15112,6 +15110,8 @@ class Analysis {
     for (const { name } of ambient)
       this.flag(name, W_ATOM);
     const words = this.words;
+    if (this.trig.component && aliasUsed.has("String"))
+      this.trig.intrinsic = true;
     const deliveryBound = new Set(bound);
     for (const { name } of ambient)
       deliveryBound.add(name);
@@ -19976,10 +19976,7 @@ function renderWord(cx, leaf, word, reading) {
   }
 }
 function emitWordRead(cx, leaf) {
-  const id = cx.stores.idOf(leaf);
-  if (id === null)
-    return expr(cx, leaf);
-  cx.b.mark(id, "$self", () => expr(cx, leaf));
+  cx.face.tsWordRead(cx, leaf, () => expr(cx, leaf));
 }
 function unboundWordError(cx, leaf, word, read = `= ${word}`) {
   return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` + `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` + `\`${read}\` to read a global`);
@@ -20152,11 +20149,14 @@ function renderChildBlock(cx, body) {
   return renderNode(cx, body) ?? renderPlaceholder(cx);
 }
 function emitTextValue(cx, emitValue, convert) {
-  if (!convert)
-    return cx.face.tsTextValue(cx, emitValue);
-  cx.b.emit(`${runtimeName(cx, "__text")}(`);
-  emitValue();
-  cx.b.emit(")");
+  if (convert)
+    cx.b.emit(`${stringName(cx)}(`);
+  cx.face.tsTextValue(cx, emitValue);
+  if (convert)
+    cx.b.emit(")");
+}
+function stringName(cx) {
+  return lexicallyBound(cx, "String") || renderVarKind(cx, "String") !== null ? runtimeName(cx, "__string") : "String";
 }
 function renderStaticText(cx, node, emitValue, convert = false) {
   const t = newRenderText(cx);
@@ -20965,7 +20965,7 @@ function renderSlot(cx, node, args) {
     const c = childrenReadText(cx);
     cx.b.emit(`${v} = `);
     emitChildrenRead(cx, slotSpan);
-    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(${runtimeName(cx, "__text")}(${c})) : document.createComment(''))`);
+    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(${stringName(cx)}(${c})) : document.createComment(''))`);
   });
   return v;
 }
@@ -23932,10 +23932,10 @@ function exportAssign(cx, spec) {
 // src/emit/hooks.js
 class JsFace {
   constructor() {
-    this.routeWrapSpans = [];
-    this.memberInitSites = [];
-    this.sourceKeySpans = [];
-    this.stashMemberSpans = [];
+    this.routeWraps = [];
+    this.memberInits = [];
+    this.sourceKeys = [];
+    this.stashMembers = [];
     this.intrinsics = [];
     this.indexedLoops = [];
     this.componentUses = [];
@@ -24150,6 +24150,9 @@ class JsFace {
     fn();
   }
   tsTextValue(cx, fn) {
+    fn();
+  }
+  tsWordRead(cx, leaf, fn) {
     fn();
   }
   tsAttrValue(cx, recv, routeWrap, keySpan, fn) {
@@ -25682,15 +25685,43 @@ function requireSwitches(owner, switches) {
     }
   }
 }
-function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "none", face = "js", pins = null, strict = false, script = false, browserModule = false, dataPayload = null, dataLine = null, ambientBindings = null, repl = false, hmr = false, tolerant = false, modulePath = null, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
+var EMIT_DEFAULTS = Object.freeze({
+  source: "",
+  mappings: true,
+  runtimeDelivery: "none",
+  face: "js",
+  pins: null,
+  strict: false,
+  script: false,
+  browserModule: false,
+  dataPayload: null,
+  dataLine: null,
+  ambientBindings: null,
+  repl: false,
+  hmr: false,
+  tolerant: false,
+  modulePath: null,
+  appStashSpec: null,
+  routesUnion: null,
+  routeParams: null
+});
+var SWITCHES = ["mappings", "strict", "script", "browserModule", "repl", "hmr", "tolerant"];
+function normalizeEmitOptions(options = {}) {
+  const o = {};
+  for (const key of Object.keys(EMIT_DEFAULTS))
+    o[key] = options[key] === undefined ? EMIT_DEFAULTS[key] : options[key];
+  requireSwitches("emitter", Object.fromEntries(SWITCHES.map((name) => [name, o[name]])));
+  if (o.runtimeDelivery !== "none" && o.runtimeDelivery !== "import" && o.runtimeDelivery !== "inline") {
+    throw new Error(`emitter: unknown runtimeDelivery '${o.runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
+  }
+  return o;
+}
+function emit(parseResult, options) {
   if (!parseResult.sexpr) {
     throw new Error("emitter: cannot emit a failed parse");
   }
-  requireSwitches("emitter", { mappings, strict, script, browserModule, repl, hmr, tolerant });
+  const { source, mappings, runtimeDelivery, face, pins, strict, script, browserModule, dataPayload, dataLine, repl, hmr, tolerant, modulePath, appStashSpec, routesUnion, routeParams, ambientBindings } = normalizeEmitOptions(options);
   const Face = faceClass(face);
-  if (runtimeDelivery !== "none" && runtimeDelivery !== "import" && runtimeDelivery !== "inline") {
-    throw new Error(`emitter: unknown runtimeDelivery '${runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
-  }
   const ambient = normalizeAmbient(ambientBindings);
   const tree = parseResult.sexpr;
   const stores = new Stores(parseResult.stores);
@@ -25750,7 +25781,52 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   const globalDecls = cx.face.tsTail(cx, tree);
   const partNames = cx.exportedObjects.filter(([, values]) => values.every((value) => cx.componentNames.includes(value))).map(([name]) => name);
   const pinnables = pinnableRecords(cx);
-  return { code: builder.code, mappings: builder.rows, runtimeImports: cx.runtimeImports, vocabulary: cx.vocabulary, silences: cx.silences, memberDecls: cx.face.memberDecls, narrowedDecls: cx.face.narrowedDecls, importedRefs: cx.face.importedRefs, runtimeRefs: cx.face.runtimeRefs, stores, runtimes, runtimeAliases: [...cx.runtimeAliases].filter(([name, local]) => name !== local).map(([name, local]) => ({ name, local })), bindings, bindingNames, replResultName: cx.replResultName, replImportResolver: cx.replImportResolver, tsRegions: builder.tsRegions, echoSpans: builder.echoSpans, globalDecls, pinnables, mutables: cx.face.mutables, classDecls: cx.face.classDecls, pinSpans: cx.face.pinSpans, loopVars: cx.loopVars, readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span), attrNames: cx.face.attrNames, routeWraps: cx.face.routeWrapSpans, sourceKeys: cx.face.sourceKeySpans, stashMembers: cx.face.stashMemberSpans, stashKeys: cx.face.stashKeys, memberInits: cx.face.memberInitSites, imports: cx.importSpans, intrinsics: cx.face.intrinsics, indexedLoops: cx.face.indexedLoops, componentUses: cx.face.componentUses, componentProps: cx.face.componentProps, namespaceExports: cx.namespaceExports, componentNames: cx.componentNames, partNames, renderPairs: cx.face.renderPairs, kinds: cx.face.kinds };
+  return emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, globalDecls, pinnables, partNames });
+}
+function emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, globalDecls, pinnables, partNames }) {
+  return {
+    code: builder.code,
+    stores,
+    mappings: builder.rows,
+    tsRegions: builder.tsRegions,
+    echoSpans: builder.echoSpans,
+    imports: cx.importSpans,
+    runtimeImports: cx.runtimeImports,
+    runtimes,
+    runtimeAliases: [...cx.runtimeAliases].filter(([name, local]) => name !== local).map(([name, local]) => ({ name, local })),
+    bindings,
+    bindingNames,
+    replResultName: cx.replResultName,
+    replImportResolver: cx.replImportResolver,
+    namespaceExports: cx.namespaceExports,
+    componentNames: cx.componentNames,
+    partNames,
+    componentUses: cx.face.componentUses,
+    componentProps: cx.face.componentProps,
+    importedRefs: cx.face.importedRefs,
+    runtimeRefs: cx.face.runtimeRefs,
+    vocabulary: cx.vocabulary,
+    silences: cx.silences,
+    memberDecls: cx.face.memberDecls,
+    narrowedDecls: cx.face.narrowedDecls,
+    memberInits: cx.face.memberInits,
+    attrNames: cx.face.attrNames,
+    intrinsics: cx.face.intrinsics,
+    kinds: cx.face.kinds,
+    renderPairs: cx.face.renderPairs,
+    indexedLoops: cx.face.indexedLoops,
+    loopVars: cx.loopVars,
+    readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span),
+    routeWraps: cx.face.routeWraps,
+    sourceKeys: cx.face.sourceKeys,
+    stashMembers: cx.face.stashMembers,
+    stashKeys: cx.face.stashKeys,
+    globalDecls,
+    pinnables,
+    pinSpans: cx.face.pinSpans,
+    mutables: cx.face.mutables,
+    classDecls: cx.face.classDecls
+  };
 }
 var importUnits = (active) => active.map((rt) => ({ runtimes: [rt], names: rt.names, imp: decodeURIComponent(rt.url.pathname) }));
 function inlineUnits(active) {
@@ -26013,14 +26089,15 @@ function parseSource(source, { path = "<anonymous>", face = "js", tolerant = fal
   const dataLine = data === null ? null : file.lineColAt(data.start).line + 1;
   return { source, path, file, face, tolerant, dataPayload, dataLine, result };
 }
-function emitSource(parsed, { path = "<anonymous>", mappings = true, runtimeDelivery = "inline", face = "js", pins = null, strict = false, script = false, browserModule = false, ambientBindings = null, repl = false, tolerant = false, hmr = false, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
+function emitSource(parsed, options = {}) {
+  const { path = "<anonymous>", face = EMIT_DEFAULTS.face, tolerant = EMIT_DEFAULTS.tolerant, runtimeDelivery = "inline" } = options;
   if (face !== parsed.face || tolerant !== parsed.tolerant || path !== parsed.path) {
     throw new CompileError(`emitSource: emits the parse it was given — face ${JSON.stringify(face)}, tolerant ${tolerant}, path ${JSON.stringify(path)} must match the parse (face ${JSON.stringify(parsed.face)}, tolerant ${parsed.tolerant}, path ${JSON.stringify(parsed.path)})`, { path });
   }
   const { source, file, dataPayload, dataLine, result } = parsed;
   let emitted;
   try {
-    emitted = emit(result, { source, mappings, runtimeDelivery, face, pins, strict, script, browserModule, dataPayload, dataLine, ambientBindings, repl, hmr, tolerant, modulePath: path, appStashSpec, routesUnion, routeParams });
+    emitted = emit(result, { ...options, runtimeDelivery, source, dataPayload, dataLine, modulePath: path });
   } catch (err) {
     if (typeof err.start === "number") {
       throw positioned(file, path, err.message, err.start, err.end);
@@ -26038,47 +26115,9 @@ function emitSource(parsed, { path = "<anonymous>", mappings = true, runtimeDeli
     get map() {
       return map ??= toSourceMap(emitted, { source, sourcePath: path, file: `${path}.js` });
     },
-    stores: emitted.stores,
-    tokens: result.tokens ?? null,
+    ...emitted,
     mappings: new Mappings(emitted.mappings),
-    vocabulary: emitted.vocabulary ?? [],
-    silences: emitted.silences ?? [],
-    memberDecls: emitted.memberDecls ?? [],
-    narrowedDecls: emitted.narrowedDecls ?? [],
-    runtimes: emitted.runtimes,
-    runtimeAliases: emitted.runtimeAliases,
-    bindings: emitted.bindings,
-    bindingNames: emitted.bindingNames,
-    replResultName: emitted.replResultName,
-    replImportResolver: emitted.replImportResolver,
-    tsRegions: emitted.tsRegions,
-    echoSpans: emitted.echoSpans ?? [],
-    globalDecls: emitted.globalDecls ?? [],
-    pinnables: emitted.pinnables,
-    pinSpans: emitted.pinSpans ?? [],
-    mutables: emitted.mutables,
-    classDecls: emitted.classDecls,
-    loopVars: emitted.loopVars,
-    readLoopVarDecls: emitted.readLoopVarDecls,
-    attrNames: emitted.attrNames,
-    routeWraps: emitted.routeWraps,
-    memberInits: emitted.memberInits,
-    sourceKeys: emitted.sourceKeys,
-    stashMembers: emitted.stashMembers,
-    indexedLoops: emitted.indexedLoops,
-    runtimeImports: emitted.runtimeImports,
-    stashKeys: emitted.stashKeys,
-    renderPairs: emitted.renderPairs,
-    kinds: emitted.kinds,
-    intrinsics: emitted.intrinsics ?? [],
-    componentUses: emitted.componentUses ?? [],
-    componentProps: emitted.componentProps ?? {},
-    namespaceExports: emitted.namespaceExports ?? [],
-    componentNames: emitted.componentNames ?? [],
-    partNames: emitted.partNames ?? [],
-    importedRefs: emitted.importedRefs,
-    runtimeRefs: emitted.runtimeRefs,
-    imports: emitted.imports,
+    tokens: result.tokens ?? null,
     trivia: result.trivia ?? [],
     get declarations() {
       if (declarations === null) {
@@ -26100,6 +26139,7 @@ var {
   getOwnPropertySymbols: __getOwnPropertySymbolsIntrinsic
 } = {}.constructor;
 var { from: __arrayFromIntrinsic, isArray: __isArrayIntrinsic } = [].constructor;
+var __string = "".constructor;
 var __toPropertyKey = (value) => {
   const holder = { [value]: 0 };
   const names = __getOwnPropertyNamesIntrinsic(holder);
@@ -28813,7 +28853,6 @@ function __detach(node) {
       node.parentNode.removeChild(node);
   });
 }
-var __text = String;
 function __heldSlot(children) {
   if (!(children instanceof Node))
     return children != null ? document.createTextNode(String(children)) : document.createComment("");
@@ -34554,7 +34593,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "52555071b63b978f";
+var compilerBuild = () => "3b338aa2bc800be9";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
