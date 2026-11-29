@@ -597,19 +597,27 @@ function rejectUnmountable(cx, leaf, word, call = null) {
 }
 
 // A call of a word whose binding only ever stores a component of this
-// module runs the class without `new`, so it rejects in a render value
-// with the construction spelling. A function, comprehension, `def`,
-// class, `try` or schema binds names of its own, so the walk stops there.
-function rejectComponentCall(cx, x) {
-  if (!Array.isArray(x) || isFunc(x) || isComprehensionNode(x) || NAME_BINDERS.has(x[0])) return;
-  const name = isCall(x) && x[1].await !== true ? wordOf(x[2]) : undefined;
-  if (name !== undefined && renderVarKind(cx, name) === null && frameOwning(cx, name, 'components') !== null) {
-    throw wordError(cx, x[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` +
-      `write \`${respelledCall(cx, x, `${name}.new`) ?? `${name}.new(…)`}\` to construct one`);
+// module runs the class without `new`, so it rejects with the
+// construction spelling. The call emitter asks for every call a render
+// expression evaluates (text, attributes, props, conditions, loop
+// sources, render locals), so the scope that resolves the word is the
+// live one; a function nested in render is a value whose calls run
+// later, not the render's. A component word ending a render line is a
+// call the lexer wrote (no source parentheses), so its advice names the
+// class and instance spellings instead.
+export function rejectComponentCall(cx, call) {
+  const R = cx.rstate;
+  if (!R || cx.scopes.length !== R.scopeDepth || call[1].await === true) return;
+  const name = wordOf(call[2]);
+  if (name === undefined || renderVarKind(cx, name) !== null || frameOwning(cx, name, 'components') === null) return;
+  const fix = respelledCall(cx, call, `${name}.new`);
+  if (fix === `${name}.new`) {
+    throw wordError(cx, call[2], `emitter: '${name}' is a component, and a component word ending a render line reads as ` +
+      `a call of its class without \`new\` — write \`(${name})\` for the class, or \`${name}.new()\` for an instance`);
   }
-  for (const c of x) rejectComponentCall(cx, c);
+  throw wordError(cx, call[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` +
+    `write \`${fix ?? `${name}.new(…)`}\` to construct one`);
 }
-const NAME_BINDERS = new Set(['def', 'class', 'try', 'schema']);
 
 // A one-line call respelled with its callee `callee` and any optional
 // mark dropped (`Card? x: 1` → `Card x: 1`, `P(1)` → `P.new(1)`); null
@@ -911,7 +919,6 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
   rejectValueDirective(cx, value, node);
-  rejectComponentCall(cx, value);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   // The `= expr` path marks the text node's value role around the
   // expression — its span IS the expression, so a bare member/reactive
