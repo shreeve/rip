@@ -135,7 +135,7 @@ export class TsFace extends JsFace {
       let minted = this.helpers.get(name);
       if (minted === undefined) {
         this.helpers.set(name, minted = mintName(name, this.helperUsed));
-        if (minted !== name) this.faceNames.push([name, minted]);
+        if (minted !== name) (this.faceNames ??= []).push([name, minted]);
       }
       return minted;
     };

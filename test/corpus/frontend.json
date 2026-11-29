@@ -18149,46 +18149,16 @@
   "tolerant": "2oszbvu4i4vlx",
   "complete": "6j7t1thlgyju"
  },
- "row modules.rip › code an object type's member key is no use of an import": {
-  "tokens": "1bb5ulab3coba",
-  "tree": "3uie7d883nbyi",
-  "tolerant": "v2scu30iuoj3",
+ "row modules.rip › code a member key alone makes an import type-only": {
+  "tokens": "3ci1rblkj4bl9",
+  "tree": "1b04k4gkebq72",
+  "tolerant": "36okfv7v37vio",
   "complete": "6j7t1thlgyju"
  },
- "row modules.rip › code a function type's parameter name is no use of an import": {
-  "tokens": "2unmwz2feobrq",
-  "tree": "oqsovw3bcua",
-  "tolerant": "uujbn7z5yhq8",
-  "complete": "6j7t1thlgyju"
- },
- "row modules.rip › code a tuple label is no use of an import": {
-  "tokens": "jqku3l6bbaq0",
-  "tree": "21lufw3aq5y3h",
-  "tolerant": "14wpxfxo4yo0d",
-  "complete": "6j7t1thlgyju"
- },
- "row modules.rip › code a method key and its parameter are no use of an import": {
-  "tokens": "3fj4gxqqx7rs7",
-  "tree": "1ki1q4g0itmh1",
-  "tolerant": "1dt9ge8vu4wmg",
-  "complete": "6j7t1thlgyju"
- },
- "row modules.rip › code index and mapped key variables are no use of an import": {
-  "tokens": "3pjviocfdrb3l",
-  "tree": "czikvfoowxnc",
-  "tolerant": "3utvih3mwdzuf",
-  "complete": "6j7t1thlgyju"
- },
- "row modules.rip › code a predicate's subject is no use of an import": {
-  "tokens": "336b38jfd3z1e",
-  "tree": "2bpvbpsxua5x1",
-  "tolerant": "29it9xr4tezh9",
-  "complete": "6j7t1thlgyju"
- },
- "row modules.rip › code a member type uses its object alone": {
-  "tokens": "6mmsmykkqfen",
-  "tree": "194mhzia0o4zj",
-  "tolerant": "n9tw7e3rg1g4",
+ "row modules.rip › code labels, key variables and a predicate's subject make imports type-only": {
+  "tokens": "25qclo35pxu3e",
+  "tree": "2jhxz04iuy7ck",
+  "tolerant": "2cfxn40wfnham",
   "complete": "6j7t1thlgyju"
  },
  "row modules.rip › code a computed member key uses its import": {

@@ -292,7 +292,7 @@ function emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, glo
     // tag, its namespace, and for `ref` the cell's name.
     intrinsics: cx.face.intrinsics,
     // faceNames: [canonical, minted] per face name the program's own
-    // bindings pushed off its canonical spelling.
+    // bindings pushed off its canonical spelling; absent when none was.
     faceNames: cx.face.faceNames,
     // kinds: a declaration's name span and the word rip spells that
     // construct with; the lowering's `const`/`let` describes the cell, not

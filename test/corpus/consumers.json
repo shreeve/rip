@@ -12099,33 +12099,13 @@
   "js": "257amy5a9qmgx",
   "ts": "335zdw3x1ile0"
  },
- "row modules.rip › code an object type's member key is no use of an import": {
-  "js": "2f5e1wim5w1vz",
-  "ts": "3rg2rkxe1vpwt"
+ "row modules.rip › code a member key alone makes an import type-only": {
+  "js": "1xs5cux29c01f",
+  "ts": "ecrxck8f6wa2"
  },
- "row modules.rip › code a function type's parameter name is no use of an import": {
-  "js": "34sr1youiovrx",
-  "ts": "123lz9rau8shz"
- },
- "row modules.rip › code a tuple label is no use of an import": {
-  "js": "1ydf0loaf7u7t",
-  "ts": "334c5q7jgkxy6"
- },
- "row modules.rip › code a method key and its parameter are no use of an import": {
-  "js": "35rcg2191ay3s",
-  "ts": "poohtb7atj0i"
- },
- "row modules.rip › code index and mapped key variables are no use of an import": {
-  "js": "325lh7fpa4a6s",
-  "ts": "2dbn8mzhdj4g5"
- },
- "row modules.rip › code a predicate's subject is no use of an import": {
-  "js": "3ijzs2xwnq7yh",
-  "ts": "32tk58e7506mt"
- },
- "row modules.rip › code a member type uses its object alone": {
-  "js": "3semk5iynpqjo",
-  "ts": "cr476f65bi4y"
+ "row modules.rip › code labels, key variables and a predicate's subject make imports type-only": {
+  "js": "23hdvrxeq6b8f",
+  "ts": "2984mce9g2yzo"
  },
  "row modules.rip › code a computed member key uses its import": {
   "js": "4wvud2az5mt1",
