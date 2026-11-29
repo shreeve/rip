@@ -1464,9 +1464,14 @@ describe('the schema entry', () => {
       expect(JSON.stringify(code[3])).toContain(JSON.stringify(inner));
     });
 
-    test('the schema descriptor keeps the words of its region', () => {
-      const r = parse('S = schema :shape\n  name string\n  m: -> name');
-      expect(r.sexpr[2][3][2][2].wordSpans.map((p) => p.value)).toEqual(['shape', 'name', 'string', 'm', 'name']);
+    test('the schema descriptor records where it read each word it copies', () => {
+      const src = 'S = schema :shape\n  name string\n  m: (a, b) -> name\n';
+      const d = parse(src).sexpr[2][3][2][2];
+      const word = (at, w) => src.slice(at, at + w.length);
+      expect(word(d.kindAt, 'shape')).toBe('shape');
+      expect(word(d.entries[0].start, 'name')).toBe('name');
+      expect(word(d.entries[0].typeSpan[0], 'string')).toBe('string');
+      expect(d.entries[1].params.map((p) => p.param[2])).toEqual([['name', {}, 'a'], ['name', {}, 'b']]);
     });
   });
 

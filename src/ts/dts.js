@@ -38,7 +38,7 @@ import { IDENT_PART } from '../ident.js';
 import {
   TypeTextError, renderDecl, renderParams, paramTyped, signatureReader, returnTypeText, roleType, typeVarNames, unreadTypeDecl,
 } from './types.js';
-import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
+import { aliasText, buildSchemaTypeStory, SchemaTypeError } from './schema.js';
 import { awaitsWithin, classMethodForm, componentMembers, importBindings, importedNames, isBlock, isFunc, isObjectShape, isStaticKey, isTypedWrapper, memberName, yieldsWithin } from '../emit/tree.js';
 import { importSpecs, specifierLocal } from '../emit/modules.js';
 import { protoMemberTarget, PROTO_GENERIC_PARAMS, moduleSourceText, isModuleImportNode, ctorAtFields } from '../emit/emitter.js';
@@ -98,7 +98,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // user surface — parse/safe reject on it by design).
   const schemaDecl = (story, exported) => {
     const exp = exported ? 'export ' : '';
-    for (const line of story.aliasLines) pass.lines.push(`${exp}${line}`);
+    for (const line of story.aliasLines) pass.lines.push(`${exp}${aliasText(line)}`);
     if (story.constType !== null) {
       pass.lines.push(`${exp}declare const ${story.decl.name}: ${story.constType};`);
     }

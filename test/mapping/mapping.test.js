@@ -51,6 +51,10 @@ describe('TS face: a word read owns its own exact row', () => {
     ['type Ω = Ξ\nx: Ω = 1\n', 'Ω', 1],                        // Unicode annotation
     ['nums = [1]\nd = (n * 2 for n in nums)', 'nums', 1],      // comprehension source
     ['Alpha = schema :shape\n  units!  number\n', 'units', 0], // inside a collapsed schema body
+    ['M = schema :shape\n  add: (other: M, k: number) -> k\n', 'other', 0], // a schema callable's parameter
+    ['M = schema :shape\n  add: (other: M, k: number) -> k\n', 'M', 1],     // and its annotation's words
+    ['M = schema :shape\n  add: (other: M, k: number) -> k\n', 'number', 0],
+    ['M = schema :shape\n  add: (other: M, k: number) -> k\n', 'k', 1],     // a body read
     ['x = [null, undefined, this, true]', 'null', 0],          // literal words, each a leaf
     ['x = [null, undefined, this, true]', 'undefined', 0],
     ['x = [null, undefined, this, true]', 'this', 0],
@@ -65,6 +69,23 @@ describe('TS face: a word read owns its own exact row', () => {
     expect(row, `no exact row for ${name} at ${at}`).toBeDefined();
     expect(code.slice(row.generatedStart, row.generatedEnd)).toBe(name);
   });
+});
+
+// A schema callable's parameter list is its own: no row whose source
+// lies in the body covers the header, so a diagnostic on an annotation lands on
+// the annotation.
+test('TS face: a schema callable header maps apart from its body', () => {
+  const src = 'M = schema :shape\n  add: (other: Monee, k: number) ->\n    k\n';
+  const r = parser.parse(src);
+  const { code, mappings } = emit(r, { source: src, face: 'ts' });
+  const body = src.lastIndexOf('k');
+  const header = code.indexOf('other: Monee');
+  const covering = mappings.filter((m) => m.generatedStart <= header && m.generatedEnd > header);
+  expect(covering.some((m) => m.sourceStart >= body)).toBe(false);
+  const annotation = code.indexOf('Monee');
+  const tight = mappings.filter((m) => m.generatedStart <= annotation && m.generatedEnd > annotation)
+    .sort((a, b) => (a.generatedEnd - a.generatedStart) - (b.generatedEnd - b.generatedStart))[0];
+  expect([tight.mappingKind, src.slice(tight.sourceStart, tight.sourceEnd)]).toEqual(['exact', 'Monee']);
 });
 
 // A bare word on its own line under an element reads as the inline spelling
@@ -1485,27 +1506,32 @@ describe('MappingBuilder', () => {
     return { stores, program: stores.idOf(parsed.result.sexpr), id: stores.idOf(leaf), source: parsed.source };
   };
 
-  test("a leaf records its own node's span under the innermost frame's node", () => {
-    const { stores, program, id, source } = leafOf('y = 1\nlog x', 'x');
-    const b = new MappingBuilder(stores, source, { leaves: true });
-    b.mark(program, '$self', () => b.leaf(id, 'x'));
-    expect(b.rows[0]).toEqual({ nodeId: program, role: 'identifier', mappingKind: 'exact', sourceStart: 10, sourceEnd: 11, generatedStart: 0, generatedEnd: 1, fileId: 0 });
+  test('a spliced builder lands its rows, TS-only regions and echo spans at the splice offset', () => {
+    const { stores, program, source } = leafOf('log x', 'x');
+    const sub = new MappingBuilder(stores, source);
+    sub.mark(program, '$self', () => sub.emit('log x'));
+    sub.tsOnly(() => sub.emit(': T'));
+    sub.echo(() => sub.emit(';'));
+    const b = new MappingBuilder(stores, source);
+    b.emit('(');
+    b.splice(sub);
+    expect([b.code, b.rows, b.tsRegions, b.echoSpans]).toEqual([
+      '(log x: T;',
+      [{ nodeId: program, role: '$self', mappingKind: 'exact', sourceStart: 0, sourceEnd: 5, generatedStart: 1, generatedEnd: 6, fileId: 0 }],
+      [[6, 9]],
+      [[9, 10]],
+    ]);
   });
 
-  test('a leaf that is no name records a literal row', () => {
-    const { stores, program, id, source } = leafOf('log "a"', '"a"');
-    const b = new MappingBuilder(stores, source, { leaves: true });
-    b.mark(program, '$self', () => b.leaf(id, '"a"'));
-    expect(b.rows[0]).toMatchObject({ role: 'literal', mappingKind: 'exact', sourceStart: 4, sourceEnd: 7 });
-  });
-
-  test('a leaf records no row outside every frame, or where the recorder maps no leaves', () => {
-    const { stores, program, id, source } = leafOf('log x', 'x');
-    const outside = new MappingBuilder(stores, source, { leaves: true });
-    outside.leaf(id, 'x');
-    const js = new MappingBuilder(stores, source);
-    js.mark(program, '$self', () => js.leaf(id, 'x'));
-    expect([outside.rows.length, outside.code, js.rows.map((r) => r.role)]).toEqual([0, 'x', ['$self']]);
+  test('a builder that records no row splices none, and a TS-only region holds a spliced one whole', () => {
+    const { stores, program, source } = leafOf('log x', 'x');
+    const sub = new MappingBuilder(stores, source);
+    sub.mark(program, '$self', () => sub.tsOnly(() => sub.emit('log x')));
+    const quiet = new MappingBuilder(stores, source, { record: false });
+    quiet.splice(sub);
+    const b = new MappingBuilder(stores, source);
+    b.tsOnly(() => { b.emit('<'); b.splice(sub); });
+    expect([quiet.rows, b.tsRegions]).toEqual([[], [[0, 6]]]);
   });
 
   test('a mark with a caller span takes only a caller-span role, recording or not', () => {
@@ -1516,11 +1542,11 @@ describe('MappingBuilder', () => {
     }
   });
 
-  test('with no source text a mark is a cover and a leaf is plain text', () => {
-    const { stores, program, id } = leafOf('log x', 'x');
-    const b = new MappingBuilder(stores, null, { leaves: true });
-    b.mark(program, '$self', () => b.leaf(id, 'x'));
-    expect([b.code, b.rows.map((r) => r.mappingKind)]).toEqual(['x', ['cover']]);
+  test('with no source text a mark is a cover', () => {
+    const { stores, program } = leafOf('log x', 'x');
+    const b = new MappingBuilder(stores, null);
+    b.mark(program, '$self', () => b.emit('log x'));
+    expect([b.code, b.rows.map((r) => r.mappingKind)]).toEqual(['log x', ['cover']]);
   });
 
   test('mappings: false records no row; a value that is no boolean rejects', () => {

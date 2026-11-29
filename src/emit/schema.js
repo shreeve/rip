@@ -1,19 +1,21 @@
 // Schema emission.
 //
 // A schema node's value is the descriptor the lexer pass parsed
-// (src/schema.js). Emission is one `__schema({...})` call —
-// the byte-pinned descriptor literal — with callable/
-// transform/ensure bodies compiled from the trees the parse built for
-// them (the schema entry's code) through a nested emission (subContext). The
-// whole call is one generated manifestation of the schema node
-// ($self + the body role as cover rows); per-token mappings inside
-// compiled callables do not exist.
+// (src/schema.js). Emission is one `__schema({...})` call — the
+// byte-pinned descriptor literal — with callable/transform/ensure
+// bodies compiled from the trees the parse built for them (the schema
+// entry's code), each in a context of its own (subContext) whose
+// builder records the body's rows as it emits them. The parent splices
+// each body, rows and all, where the literal places it, and maps each
+// descriptor word to the source bytes the reader read it from: every
+// row is recorded at emission, none found by reading generated text.
+// The whole call is one generated manifestation of the schema node
+// ($self, with the body role as a cover row).
 
 import { relationOf, schemaCodeSites, SCHEMA_TREES } from '../schema.js';
-import { isIdentifierName, IDENT_START, IDENT_PART } from '../ident.js';
 import { isNode, isNone, mkNode } from '../sexpr.js';
 import { isComprehensionNode, isLoopNode } from './tree.js';
-import { containsAwait, containsYield, emitWordAt, expr, mark, positionedError, statement, subContext } from './core.js';
+import { containsAwait, containsYield, emitLeaf, expr, mark, positionedError, statement, subContext, withDeclaredName } from './core.js';
 import { pushReactiveFrame } from './reactive.js';
 import { hoistLine, scopedHoist } from './scope.js';
 import { implicitReturn } from './functions.js';
@@ -40,133 +42,6 @@ export function schemaBodyReference(e) {
   return { name: word, start: e.argTokens[0].start, accessor: rel.accessor };
 }
 
-// The offset past the `)` closing the call whose `(` sits at `open`:
-// brackets inside strings and template holes never count.
-function schemaCallEnd(text, open) {
-  let depth = 0, i = open;
-  const skipQuoted = (q) => {
-    for (i++; i < text.length && text[i] !== q; i++) {
-      if (text[i] === '\\') i++;
-      else if (q === '`' && text[i] === '$' && text[i + 1] === '{') { i++; skipHole(); }
-    }
-  };
-  const skipHole = () => {
-    for (let d = 0; i < text.length; i++) {
-      const c = text[i];
-      if (c === '"' || c === "'" || c === '`') skipQuoted(c);
-      else if (c === '{') d++;
-      else if (c === '}' && --d === 0) return;
-    }
-  };
-  for (; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"' || c === "'" || c === '`') skipQuoted(c);
-    else if (c === '(') depth++;
-    else if (c === ')' && --depth === 0) return i + 1;
-  }
-  return text.length;
-}
-
-// One schema word, claiming its next recorded source occurrence.
-function emitSchemaWord(cx, word) {
-  return emitWordAt(cx, word, cx.schemaWords !== null ? cx.b.claimWord(word, cx.schemaWords.get(word)) : null);
-}
-
-// Schema bodies are one opaque SCHEMA_BODY token, but the schema pass keeps
-// each source word occurrence on its descriptor. Serialize a descriptor
-// segment in place, marking word-valued JSON strings and expression
-// identifiers from those recorded occurrences. Object-literal keys are
-// generated descriptor vocabulary and stay unmarked. This consumes the text
-// before it reaches the builder; no generated output is searched afterward.
-// `body` marks COMPILED body text (a callable's function, the adapter's
-// expression): there a `word:` is the author's object key or a ternary
-// arm and claims its source occurrence like any other word; only the
-// descriptor's own text treats `word:` as generated vocabulary.
-function emitSchemaText(cx, text, body = false) {
-  let i = 0;
-  let lastKey = null;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === '`') {
-      i = emitSchemaTemplate(cx, text, i, body);
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== ch) j += text[j] === '\\' ? 2 : 1;
-      const str = text.slice(i + 1, j);
-      cx.b.emit(ch);
-      const pin = body ? undefined : cx.schemaPins?.get(`${lastKey}:${str}`)?.shift();
-      lastKey = null;
-      if (pin !== undefined && cx.schemaPinNode !== null) cx.b.markSpan(cx.schemaPinNode, 'literal', pin[0], pin[1], () => cx.b.emit(str));
-      else if (isIdentifierName(str)) emitSchemaWord(cx, str);
-      else cx.b.emit(str);
-      if (j < text.length) cx.b.emit(ch);
-      i = Math.min(j + 1, text.length);
-      continue;
-    }
-    if (IDENT_START.test(ch)) {
-      let j = i + 1;
-      while (j < text.length && IDENT_PART.test(text[j])) j++;
-      const word = text.slice(i, j);
-      let k = j;
-      while (k < text.length && /\s/.test(text[k])) k++;
-      // Descriptor object keys (`name:`, `typeName:`) are generated
-      // vocabulary. Expression/member identifiers and shorthand values are
-      // source-carried occurrences.
-      if (text[k] === ':' && !body) { cx.b.emit(word); lastKey = word; }
-      else if (body && word === '__schema' && text[j] === '(' && cx.schemaBodyDeep !== null) {
-        // A nested schema's callables bind names the enclosing text does
-        // not: its words resolve against the whole nested site.
-        const end = schemaCallEnd(text, j);
-        const bound = cx.schemaBodyBound;
-        emitSchemaWord(cx, word);
-        cx.schemaBodyBound = cx.schemaBodyDeep;
-        emitSchemaText(cx, text.slice(j, end), true);
-        cx.schemaBodyBound = bound;
-        i = end;
-        continue;
-      } else emitSchemaWord(cx, word);
-      i = j;
-      continue;
-    }
-    cx.b.emit(ch);
-    i++;
-  }
-}
-
-// The template literal opening at `text[i]`, returning the offset past
-// it. Its raw text is string content, not words the author read: it
-// emits verbatim, and only its `${…}` holes carry source occurrences
-// (`"#{@items.length} items"` reads `items` once, in the hole).
-function emitSchemaTemplate(cx, text, i, body) {
-  let j = i + 1;
-  cx.b.emit('`');
-  while (j < text.length && text[j] !== '`') {
-    if (text[j] === '\\') { cx.b.emit(text.slice(j, j + 2)); j += 2; continue; }
-    if (text[j] === '$' && text[j + 1] === '{') {
-      let depth = 1, k = j + 2, quote = null;
-      while (k < text.length && depth > 0) {
-        const c = text[k];
-        if (quote !== null) { if (c === '\\') k++; else if (c === quote) quote = null; }
-        else if (c === '"' || c === "'" || c === '`') quote = c;
-        else if (c === '{') depth++;
-        else if (c === '}') depth--;
-        k++;
-      }
-      cx.b.emit('${');
-      emitSchemaText(cx, text.slice(j + 2, depth === 0 ? k - 1 : k), body);
-      if (depth === 0) cx.b.emit('}');
-      j = k;
-      continue;
-    }
-    cx.b.emit(text[j]);
-    j++;
-  }
-  if (j < text.length) cx.b.emit('`');
-  return j + 1;
-}
-
 // ["schema", {}, ["schema-body", {}, descriptor, dsl]].
 export function schemaExpr(cx, node) {
   const body = node[2];
@@ -187,66 +62,42 @@ export function schemaExpr(cx, node) {
     );
   }
   const schemaName = cx.schemaBinding;
+  // The schema type story (face only): callable bodies gain TS-only
+  // `this` parameters per their real calling convention, and the
+  // binding's value gains a TS-only cast to its declared type —
+  // inference-independent, so the face types the binding identically
+  // under every runtimeDelivery.
+  const story = cx.face.tsSchemaStoryOf(cx, node);
   const fns = new Map();
-  for (const { entry: e, index: i, tokens, stmts, value } of schemaBodies(cx, descriptor, body[3])) {
-    if (value) {
-      fns.set(i, schemaValueCode(cx, stmts, tokens[0].start));
+  for (const site of schemaBodies(cx, descriptor, body[3])) {
+    if (site.value) {
+      fns.set(site.index, schemaValueCode(cx, site));
       continue;
     }
-    // Transforms see the whole raw input as the explicit `it`
-    // parameter.
-    const params = schemaBodyParams(cx, e);
-    // `it` is the DSL's own word — the grammar fixes a transform's
-    // parameter list, so there is nothing to annotate — and it reaches
-    // the face as the minted parameter carrying the declared `any`
-    // boundary. That IS its answer: `(parameter) it: any`, the boundary
-    // stated at the word.
-    const fn = schemaFnCode(cx, params, stmts);
+    const fn = schemaFnCode(cx, site, story);
     // A plain @ensure reads its check's result as truthy-or-not, so a
     // check that awaits — compiled async, answering with a Promise —
     // would always pass. Only @ensure! awaits.
-    if (e.tag === 'ensure' && !e.async && fn.code.startsWith('(async ')) {
-      schemaFail(`@ensure: this check awaits, so it answers with a promise a plain @ensure reads as passing — declare it '@ensure!' to await it`, tokens[0]?.start ?? e.start);
+    if (site.entry.tag === 'ensure' && !site.entry.async && fn.isAsync) {
+      schemaFail(`@ensure: this check awaits, so it answers with a promise a plain @ensure reads as passing — declare it '@ensure!' to await it`, site.tokens[0]?.start ?? site.entry.start);
     }
-    fns.set(i, fn);
+    fns.set(site.index, fn);
   }
-  // The schema type story (face only): callable bodies gain
-  // TS-only `this` parameters per their real calling convention,
-  // and the binding's value gains a TS-only cast to its
-  // declared type — inference-independent, so the face types the
-  // binding identically under every runtimeDelivery.
-  const story = cx.face.tsSchemaStoryOf(cx, node);
   const nodeId = cx.stores.idOf(node);
   cx.face.tsSchemaDeclaration(cx, node, descriptor, fns, schemaName, story);
-  cx.schemaPins = cx.face.tsSchemaDeclarationPins(cx, node, descriptor, schemaName, story);
-  cx.schemaPinNode = nodeId;
-  // A pinned occurrence is spoken for before the literal emits: a
-  // compiled body ahead of the pin in the literal (an ensure's
-  // predicate precedes its `field:`) must not claim it for a read.
-  for (const spans of cx.schemaPins?.values() ?? []) for (const [a, z] of spans) cx.b.reserveExactSpan(a, z);
-  const prevWords = cx.schemaWords;
-  cx.schemaWords = cx.face.tsSchemaWords(cx, descriptor);
   mark(cx, node, '$self', () => {
     cx.b.emit('__schema(');
     mark(cx, node, 'body', () => {
-      for (const seg of cx.face.tsSchemaSegments(cx, descriptor, schemaName, fns, story)) {
-        if (typeof seg === 'string') emitSchemaText(cx, seg);
-        // Compiled body text: the author's words, keys included.
-        else if (seg.body !== undefined) {
-          cx.schemaBodyBound = seg.bound ?? null;
-          cx.schemaBodyDeep = seg.deep ?? null;
-          emitSchemaText(cx, seg.body, true);
-          cx.schemaBodyBound = cx.schemaBodyDeep = null;
-        }
+      for (const seg of cx.face.tsSchemaSegments(cx, node, descriptor, schemaName, fns, story)) {
+        if (typeof seg === 'string') cx.b.emit(seg);
+        else if (seg.body !== undefined) cx.face.tsSpliceBody(cx, seg.body);
+        else if (seg.word !== undefined) cx.face.tsSchemaWord(cx, seg, nodeId);
         else cx.face.tsSchemaSegment(cx, seg, nodeId, story);
       }
     });
     cx.b.emit(')');
     cx.face.tsSchemaValueCast(cx, story);
   });
-  cx.schemaWords = prevWords;
-  cx.schemaPins = null;
-  cx.schemaPinNode = null;
 }
 
 // A schema rejection: throws `schema: <message>`, with the token offset
@@ -257,7 +108,7 @@ function schemaFail(message, at) {
   throw err;
 }
 
-// A schema descriptor's code sites with their parsed statements — ONE
+// A schema descriptor's code sites with their parsed programs — ONE
 // enumeration (schemaCodeSites) shared by emission (schemaExpr) and
 // analyze.js's delivery walk, so a new callable class can never join
 // one and silently miss the other. The `on:` adapter is a VALUE
@@ -278,43 +129,28 @@ function schemaBodies(cx, descriptor, dsl) {
     }
     const program = cx.schemaCode.get(site.tokens);
     if (!isNode(program)) throw new Error('emitter: a schema code site has no parsed body — the parse owns every SCHEMA_CODE payload');
-    return { ...site, stmts: program.slice(2) };
+    return { ...site, program, stmts: program.slice(2) };
   });
 }
 
-// The parameter list a code site's function takes: none for the `on:`
-// adapter, `it` for a field, else the entry's own declared parameters.
-function schemaBodyParams(cx, entry) {
-  if (entry.tag === 'adapter') return [];
-  if (entry.tag === 'field') return [{ name: 'it', type: null }];
-  return entry.params;
-}
-
-// Compile a schema code site's statements to a parenthesized
-// function expression. Single-statement bodies compact to one line
-// (`(function() { return X; })`); multi-statement bodies
-// take the ordinary block form at indent 0. Returns {code, thisAt,
-// annots}, where the two offsets are the face's own splice points into
-// `code`: thisAt sits right after the parameter list opens, where the
-// calling convention's `this` parameter goes, and annots carries each
-// declared parameter's type (or the JS-arity `?`) at the offset it
-// follows. The code itself is the runtime spelling and holds neither.
-// `bound` is every name the callable binds, parameters and locals at
-// any depth: the parent re-emits this text word by word under its own
-// scopes, which know none of them.
-function schemaFnCode(cx, params, stmts) {
+// Compile a code site to a parenthesized function expression in its
+// own context: single-statement bodies compact to one line
+// (`(function() { return X; })`), multi-statement bodies take the
+// ordinary block form at indent 0. Each declared parameter emits under
+// its own node — its name, and on the face its annotation
+// (tsSchemaParamType), each mapping to its own bytes — and the body
+// under the site's program. The face's other annotations — the
+// calling convention's `this`, the JS-arity `?`, a transform's
+// `it: any`, an ensure predicate's data type — are TypeScript no source
+// spells, emitted TS-only where they belong (tsSchemaInsert).
+function schemaFnCode(cx, site, story) {
+  const { entry: e, index, stmts } = site;
+  const params = stmts.length === 0 ? [] : site.params;
   const names = params.map((p) => p.name);
-  if (stmts.length === 0) {
-    const bound = new Set(names);
-    return { code: '(function() {})', thisAt: '(function('.length, annots: [], bound, deep: bound };
-  }
-  const site = cx.facts.schemaBound.get(stmts[0]);
-  if (site === undefined) throw new Error('emitter: a schema code site opens that analysis never met');
-  const { own: bound, deep } = site;
-  const bodyNode = stmts.length === 1 ? stmts[0] : mkNode('block', ...stmts);
-  const isAsync = containsAwait(cx, bodyNode);
-  const isGen = containsYield(cx, bodyNode);
   const sub = subContext(cx);
+  const bodyNode = stmts.length === 1 ? stmts[0] : mkNode('block', ...stmts);
+  const isAsync = stmts.length > 0 && containsAwait(cx, bodyNode);
+  const isGen = stmts.length > 0 && containsYield(cx, bodyNode);
   // The compact body hoists exactly like the block form — a single
   // statement can still assign (`(y = 5) and y`, a match write's `_`),
   // and the emitted function is a real (strict module) scope where an
@@ -322,56 +158,66 @@ function schemaFnCode(cx, params, stmts) {
   const { entries, names: scoped } = scopedHoist(sub, stmts, names);
   for (const n of pushReactiveFrame(sub, stmts, scoped)) scoped.add(n);
   sub.scopes.push(scoped);
-  let bodyText;
-  if (stmts.length === 1) {
-    const stmt = stmts[0];
-    if (entries.length) {
-      hoistLine(sub, entries);
-      sub.b.emit(' ');
+  const thisType = story?.thisTypes.get(index) ?? null;
+  const ensureType = e.tag === 'ensure' ? story?.ensureTypes?.get(index) ?? null : null;
+  const insertAfter = (p, k) => (e.tag === 'field' ? ': any'
+    : e.tag === 'ensure' ? (k === 0 && ensureType !== null ? `: ${ensureType}` : null)
+      : p.type === null && p.optional ? '?' : null);
+  sub.b.emit(`(${isAsync ? 'async ' : ''}function${isGen ? '*' : ''}(`);
+  if (thisType !== null) cx.face.tsSchemaInsert(sub, `this: ${thisType}${params.length ? ', ' : ''}`, story);
+  params.forEach((p, k) => {
+    if (k > 0) sub.b.emit(', ');
+    if (p.param === undefined) sub.b.emit(p.name);
+    else {
+      mark(sub, p.param, '$self', () => {
+        withDeclaredName(sub, () => emitLeaf(sub, p.param[2], p.name));
+        if (p.type !== null && e.tag !== 'ensure') cx.face.tsSchemaParamType(sub, p);
+      });
     }
-    if (isLoopNode(stmt) || isComprehensionNode(stmt)) statement(sub, stmt, 0);
-    else implicitReturn(sub, stmt, 0);
-    bodyText = `{ ${sub.b.code} }`;
-  } else {
-    sub.b.emit('{\n');
-    if (entries.length) {
-      sub.b.emit('  ');
-      hoistLine(sub, entries, '  ');
-      sub.b.emit('\n');
-    }
-    stmts.forEach((stmt, i) => {
-      sub.b.emit('  ');
-      if (i === stmts.length - 1) implicitReturn(sub, stmt, 1);
-      else statement(sub, stmt, 1, true);
-      sub.b.emit('\n');
-    });
-    sub.b.emit('}');
-    bodyText = sub.b.code;
-  }
-  const head = `(${isAsync ? 'async ' : ''}function${isGen ? '*' : ''}(`;
-  // A declared parameter type is TypeScript, so the emitted list holds
-  // NAMES and each annotation is recorded at the offset it belongs
-  // after — the same channel the `this` parameter rides.
-  const annots = [];
-  let at = head.length;
-  params.forEach((p, i) => {
-    at += p.name.length;
-    if (p.type !== null) annots.push([at, `: ${p.type}`]);
-    else if (p.optional) annots.push([at, '?']);
-    if (i < params.length - 1) at += ', '.length;
+    const t = insertAfter(p, k);
+    if (t !== null) cx.face.tsSchemaInsert(sub, t, story);
   });
-  return { code: `${head}${names.join(', ')}) ${bodyText})`, thisAt: head.length, annots, bound, deep };
+  sub.b.emit(') ');
+  mark(sub, site.program, '$self', () => {
+    if (stmts.length === 0) sub.b.emit('{}');
+    else if (stmts.length === 1) {
+      const stmt = stmts[0];
+      sub.b.emit('{ ');
+      if (entries.length) {
+        hoistLine(sub, entries);
+        sub.b.emit(' ');
+      }
+      if (isLoopNode(stmt) || isComprehensionNode(stmt)) statement(sub, stmt, 0);
+      else implicitReturn(sub, stmt, 0);
+      sub.b.emit(' }');
+    } else {
+      sub.b.emit('{\n');
+      if (entries.length) {
+        sub.b.emit('  ');
+        hoistLine(sub, entries, '  ');
+        sub.b.emit('\n');
+      }
+      stmts.forEach((stmt, i) => {
+        sub.b.emit('  ');
+        if (i === stmts.length - 1) implicitReturn(sub, stmt, 1);
+        else statement(sub, stmt, 1, true);
+        sub.b.emit('\n');
+      });
+      sub.b.emit('}');
+    }
+  });
+  sub.b.emit(')');
+  return { sub, isAsync };
 }
 
 // Compile a VALUE-expression code site (the `on:` adapter) — one
 // expression, emitted in value context in the enclosing scope (no
 // function wrapper, no fresh frame).
-function schemaValueCode(cx, stmts, at) {
-  if (stmts.length !== 1) {
-    schemaFail(`'on:' takes one adapter expression`, at);
+function schemaValueCode(cx, site) {
+  if (site.stmts.length !== 1) {
+    schemaFail(`'on:' takes one adapter expression`, site.tokens[0].start);
   }
   const sub = subContext(cx);
-  expr(sub, stmts[0]);
-  return sub.b.code;
+  mark(sub, site.program, '$self', () => expr(sub, site.stmts[0]));
+  return { sub, isAsync: false };
 }
-

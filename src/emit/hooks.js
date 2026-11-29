@@ -438,17 +438,28 @@ export class JsFace {
   // compiled bodies kept for the behavior object.
   tsSchemaDeclaration(cx) {}
 
-  // A schema declaration's pinned field types, or null.
-  tsSchemaDeclarationPins(cx) { return null; }
-
-  // A schema descriptor's recorded word occurrences by spelling, or null.
-  tsSchemaWords(cx) { return null; }
-
   // A schema literal's segments; the override adds the face's.
-  tsSchemaSegments(cx, descriptor, schemaName, fns) { return descriptorSegments(descriptor, schemaName, fns, fns.get('adapter') ?? null); }
+  tsSchemaSegments(cx, node, descriptor, schemaName, fns) { return descriptorSegments(descriptor, schemaName, fns); }
+
+  // A schema literal's word, emitted; the override maps it to its source.
+  tsSchemaWord(cx, seg) { cx.b.emit(seg.word); }
 
   // A schema literal's face segment, emitted.
   tsSchemaSegment(cx) {}
+
+  // A schema code site's face-only annotation, emitted into its context.
+  tsSchemaInsert(cx) {}
+
+  // A schema callable parameter's declared annotation, emitted after its
+  // name into the site's context.
+  tsSchemaParamType(cx) {}
+
+  // The face a schema code site's context emits under.
+  tsBodyFace() { return this; }
+
+  // A compiled schema code site, spliced into the output with its rows;
+  // the override also lands the records its body face kept.
+  tsSpliceBody(cx, fn) { cx.b.splice(fn.sub.b); }
 
   // A schema value's cast to its declared type, emitted.
   tsSchemaValueCast(cx) {}
