@@ -533,7 +533,8 @@ class Generator
         @operators[precedence[k]] = {precedence: i + 1, assoc: precedence[0]}
 
   _buildRules: (grammar) ->
-    actionGroups = {}
+    actionIds    = Map.new() # action body -> case number, numbered by first use
+    ruleAction   = []        # rule id -> case number
     ruleTable    = [0, 0] # Flat array: [typeId, count] pairs starting at index 0
     @symbolIds   = {"$accept": 0, "$end": 1, "error": 2}  # Add reserved symbols
     symbolId     = 3 # Next available symbol ID (after special symbols)
@@ -589,8 +590,8 @@ class Generator
         if action
           action = @_compileAction action, symbols, lhs, ruleId
           action = @_guardAction precedence.guard, action, symbols, lhs if precedence?.guard?
-          label = 'case ' + ruleId + ':'
-          actionGroups[action]?.push(label) or actionGroups[action] = [label]
+          actionIds.set action, actionIds.size + 1 unless actionIds.has action
+          ruleAction[ruleId] = actionIds.get action
 
         # Create rule
         rule = Rule.new lhs, symbols, ruleId
@@ -603,14 +604,21 @@ class Generator
         @nonterminals[lhs].rules.push rule
 
     # Generate parser components
-    actionsCode = @_generateActionSwitch actionGroups
+    actionsCode = @_generateActionSwitch actionIds
     @ruleTable = ruleTable
     @_buildTokenNames()
 
     parameters = "rule, vals, locs, shared"
     parameters += ', ' + @parseParams.join(', ') if @parseParams?.length
 
-    @ruleActions = "(#{parameters}) => {\n#{actionsCode}\n#{@indent}}"
+    # The rule -> case table ships fresh-coded: case numbers follow first
+    # use in rule order, so a rule's first use of its body is written 0 and
+    # decoded as the next number; a repeat is written as its case number,
+    # and a rule without an action as -1, which no case matches.
+    seen = 0
+    codes = for k in ruleAction
+      if not k? then -1 else if k > seen then (seen++; 0) else k
+    @ruleActions = "((caseOf) => (#{parameters}) => {\n#{actionsCode}\n#{@indent}})((()=>{let h=0;return [#{codes.join ','}].map(v=>v||++h)})())"
 
   # Pattern sugar — optional symbols and alternatives expand one rule
   # line into a family of rules:
@@ -1303,21 +1311,22 @@ class Generator
           rule.precedence = @operators[token].precedence
           break
 
-  # Build the switch statement that dispatches reductions to compiled actions.
-  _generateActionSwitch: (actionGroups) ->
+  # Build the switch that dispatches reductions to compiled actions: one
+  # case per distinct action body, reached through the rule -> case table.
+  _generateActionSwitch: (actionIds) ->
     actions = []
 
     # Add $0 variable for rule value references
     actions.push @double + 'const $ = vals;'
     actions.push @double + 'const $0 = vals.length - 1;'
 
-    actions.push @double + 'switch (rule) {'
-    for action, labels of actionGroups
+    actions.push @double + 'switch (caseOf[rule]) {'
+    for [action, k] as actionIds
       if '\n' in action
-        actions.push @triple + labels.join(' ')
+        actions.push @triple + "case #{k}:"
         actions.push @dedent action, @triple
       else
-        actions.push @triple + labels.concat(action).join(' ')
+        actions.push @triple + "case #{k}: #{action}"
       actions.push @triple + 'break;' unless action.trimStart().startsWith('return')
     actions.push @double + '}'
 
@@ -1426,8 +1435,11 @@ class Generator
             symbolItems.set(item.nextSymbol, items)
           items.push(item)
 
-        # Process each symbol with its pre-collected items
-        for [symbol, items] as symbolItems
+        # Successors are made in symbol-id order, so states are numbered in
+        # the order they first appear in the parse table (rows in order, keys
+        # ascending): _generateTableCode mints such a state instead of
+        # storing its number.
+        for [symbol, items] in [...symbolItems].sort (a, b) => @symbolIds[a[0]] - @symbolIds[b[0]]
           @_insertState symbol, items, itemSet, states, stateMap
     explore()
 
@@ -2067,9 +2079,12 @@ class Generator
 
   _generateModuleCore: ->
     tableCode = @_generateTableCode @parseTable
+    # Symbol ids are dense (addSymbol counts up), so the names by id rebuild the map.
+    names = []
+    names[id] = name for own name, id of @symbolIds
 
     """{
-      symbolIds: #{JSON.stringify @symbolIds},
+      symbolIds: Object.fromEntries(#{JSON.stringify names}.map((n, i) => [n, i])),
       tokenNames: #{JSON.stringify(@tokenNames).replace /"([0-9]+)":/g, "$1:"},
       semantics: #{@_generateSemanticsCode()},
       accumulators: #{JSON.stringify @accumulators},
@@ -2101,44 +2116,59 @@ class Generator
     """
 
   _generateTableCode: (stateTable) ->
-    # Per row: [count, Δkey₁, Δkey₂..., values...]. Actions: positive =
-    # SHIFT/GOTO, negative = REDUCE, zero = ACCEPT. A run of equal values
-    # (a reduction over many lookaheads) is written [ESC, length, value];
-    # ESC is one past the last state id, so no action ever equals it.
-    # Runs of two are escaped too, though that costs a number more: the
-    # bundle measured smaller under brotli (about 0.4 KB) than with runs
-    # of two written out.
+    # A cell is an integer: positive = SHIFT/GOTO target state, negative =
+    # REDUCE by that rule, zero = ACCEPT. Most cells are predicted, so a row
+    # stores only its misses. Streams, each read in order:
+    #   M  per symbol: the column's most common target (0 if none)
+    #   H  per row: reduce, reduce set (only when reduce isnt 0), mode set,
+    #      miss count. Every key of the reduce set holds `reduce`, the row's
+    #      most common REDUCE cell (0 when the row reduces nothing); every
+    #      key of the mode set holds its column's M.
+    #   S  key sets, [count, Δkey…]: a set reference 0 defines the next set
+    #      here, and j > 0 names the j-th set defined
+    #   X  per miss: Δkey, cell
+    # Walking a decoded row in key order, a miss written FRESH is one past
+    # the highest state seen so far. buildLRAutomaton numbers states in the
+    # order they first appear that way, so most new targets need no id.
     # Integer keys enumerate ascending, so a decoded row equals the
-    # original's key order.
-    esc = stateTable.length
-    data = []
-
-    for state in stateTable
-      entries = []
+    # original's key order however its keys were inserted. Every cell is
+    # copied, never computed by arithmetic: one -0 or other double makes the
+    # engine store a row's cells as doubles (parsing measured 1.6× slower).
+    # A table action is [type, target] (type 1 SHIFT, 2 REDUCE, 3 ACCEPT) or
+    # a bare GOTO target.
+    rows = for state in stateTable
       for own sym, act of state when act?
-        val = if Array.isArray act
-          switch act[0]
-            when 1 then act[1]    # SHIFT
-            when 2 then -act[1]   # REDUCE
-            when 3 then 0         # ACCEPT
-        else act  # GOTO
-        entries.push [+sym, val]
-      entries.sort (a, b) -> a[0] - b[0]
+        [+sym, if Array.isArray(act) then [0, act[1], -act[1], 0][act[0]] else act]
+    mostCommon = (cells) -> # the first seen of the most frequent; 0 for none
+      counts = Map.new()
+      counts.set v, (counts.get(v) ?? 0) + 1 for v in cells
+      [...counts].reduce(((a, b) -> if b[1] > a[1] then b else a), [0, 0])[0]
+    columns = []
+    for row in rows
+      (columns[k] ?= []).push v for [k, v] in row when v > 0
+    M = (mostCommon(c ?? []) for c in columns)
+    fresh = stateTable.length
+    [H, S, X, sets, h] = [[], [], [], Map.new(), 0]
+    keySet = (keys) ->
+      return sets.get(id) if sets.has id = keys.join()
+      sets.set id, sets.size + 1
+      S.push keys.length, ...keys.map (k, i) -> k - (keys[i - 1] ?? 0)
+      0
+    for row in rows
+      reduce = mostCommon(v for [, v] in row when v < 0)
+      predicted = (k, v) -> if v < 0 then v is reduce else v > 0 and v is M[k]
+      H.push reduce
+      H.push keySet(k for [k, v] in row when v < 0 and v is reduce) if reduce
+      H.push keySet(k for [k, v] in row when v > 0 and v is M[k])
+      misses = []
+      for [k, v] in row
+        misses.push [k, (if v is h + 1 then fresh else v)] unless predicted k, v
+        h = v if v > h
+      H.push misses.length
+      for [k, v], i in misses
+        X.push k - (misses[i - 1]?[0] ?? 0), v
 
-      data.push entries.length
-      k = 0
-      for [key] in entries
-        data.push key - k
-        k = key
-      i = 0
-      while i < entries.length
-        val = entries[i][1]
-        j = i + 1
-        j++ while j < entries.length and entries[j][1] is val
-        if j - i > 1 then data.push esc, j - i, val else data.push val
-        i = j
-
-    "(()=>{let d=[#{data.join ','}],t=[],p=0,n,o,k,a,i,c,v;while(p<d.length){n=d[p++];o={};k=0;a=[];while(n--)k+=d[p++],a.push(k);for(i=0;i<a.length;){v=d[p++];c=1;if(v===#{esc})c=d[p++],v=d[p++];while(c--)o[a[i++]]=v}t.push(o)}return t})()"
+    "(()=>{let M=[#{M.join ','}],H=[#{H.join ','}],S=[#{S.join ','}],X=[#{X.join ','}],K=[],t=[],h=0,p=0,q=0,x=0,o,v,k,n,m,i,set=j=>{if(!j){let a=[],k=0,n=S[q++];while(n--)a.push(k+=S[q++]);j=K.push(a)}return K[j-1]},put=(k,v)=>{if(v>h)h=v;o[k]=v};while(p<H.length){o={};if(v=H[p++])for(k of set(H[p++]))o[k]=v;m=set(H[p++]);i=0;n=H[p++];k=0;while(n--){k+=X[x++];v=X[x++];while(m[i]<k)put(m[i],M[m[i++]]);put(k,v===#{fresh}?h+1:v)}while(i<m.length)put(m[i],M[m[i++]]);t.push(o)}return t})()"
 
   # The semantics table as positional rows, decoded at load into the
   # objects JSON would have written, keys in the same order. A row is
