@@ -555,7 +555,7 @@ code 'for in keyed by a shorthand key pair', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = String(key); });
+            __effect(() => { _t0.data = __text(key); });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -927,7 +927,7 @@ code '@member read in text and interpolation', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(`count ${this.count}`));
+      this._t0 = document.createTextNode(__text(`count ${this.count}`));
       this._el0.appendChild(this._t0);
       return this._el0;
     }

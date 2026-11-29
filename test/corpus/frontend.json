@@ -7259,6 +7259,12 @@
   "tolerant": "1g9yi9sdyp2yi",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code every text child site passes its value through __text on the TS face": {
+  "tokens": "qaf07qjmkf2n",
+  "tree": "2v23gpjsdmucm",
+  "tolerant": "2lqt9mwfgzdd3",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a bare it in a component effect rejects": {
   "tokens": "3c718rg7rf00e",
   "tree": "2mqhct0bh6sb8",
@@ -8193,6 +8199,24 @@
   "tokens": "a0kgvgl5dodl",
   "tree": "2mp9tjurc8qvk",
   "tolerant": "28lgwbvuy3dl5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a String binding leaves a text child converting through the runtime": {
+  "tokens": "17cfb60qryirb",
+  "tree": "1dfe1ihx85vo4",
+  "tolerant": "3qooa1er0s9rn",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a module-level String binding cannot capture a text child": {
+  "tokens": "4pnrnnvmgnqm",
+  "tree": "2bmn4qd5z8p0l",
+  "tolerant": "lxmf6p05ijxj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a String binding in an enclosing function cannot capture a text child": {
+  "tokens": "2po8lvmztzg9g",
+  "tree": "2ta00lj65h3dy",
+  "tolerant": "28keb8kisbf48",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code render: property access attr value with children": {

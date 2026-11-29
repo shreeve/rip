@@ -514,6 +514,11 @@ function __detach(node) {
   });
 }
 
+// A render text child's string. Generated output reaches String through
+// this runtime name, minted against the module's bindings, so a program
+// that binds its own `String` cannot capture the conversion.
+const __text = String;
+
 // The node a `slot` under a conditional projects, which comes and goes
 // with its branch. Several root children, or a block's anchor, arrive as
 // one DocumentFragment, which empties into the DOM when inserted, and a
@@ -1876,7 +1881,7 @@ function __hostOf(inst, event) {
 // untouched.
 export {
   __Component, __pushComponent, __popComponent, setContext, getContext, hasContext,
-  __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot,
+  __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot, __text,
   __mountChild, __setupChild, __reportChildFailure, __setChildFailureReporter, __hostOf,
   __ownerFrame, __pushOwner, __popOwner, __detachRef, __claimGateConstructor,
   __hmrRegistry, __hmrLookup, __hmrEntries, __hmrRegisterDefinition, __hmrClassify, __hmrMigrateDiff, __hmrInitDiff,

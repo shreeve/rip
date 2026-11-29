@@ -690,7 +690,7 @@ code 'a render child calling a function named comprehension is a text child', ''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'C');
-      this._t0 = document.createTextNode(String(comprehension(1)));
+      this._t0 = document.createTextNode(__text(comprehension(1)));
       this._el0.appendChild(this._t0);
       return this._el0;
     }

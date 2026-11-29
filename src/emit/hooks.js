@@ -542,6 +542,11 @@ export class JsFace {
   // A boolean attribute's value (`fn`), emitted; the override checks it.
   tsCheckBoolean(cx, site, grouped, fn) { fn(); }
 
+  // A text child's value (`fn`) the JS face leaves to the DOM to
+  // convert, emitted; the override passes it through the runtime's
+  // `__text`, the one type rule for text.
+  tsTextValue(cx, fn) { fn(); }
+
   // An attribute value (`fn`), emitted; the override wraps a route or
   // quiets an unsurfaced receiver.
   tsAttrValue(cx, recv, routeWrap, keySpan, fn) { fn(); }

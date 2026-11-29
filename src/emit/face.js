@@ -38,7 +38,7 @@ import { bindTarget, unquote, renderTagOf, rehomeDirectives, renderExpr, withRec
 import { annotationText, capturedExprText, chainHeadSlot, containsAwait, containsYield, emitKeyLeaf, emitLeaf, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, jsTier, mark, positionedError, roleRow, rowIdOf, takeTsDirectives } from './core.js';
 import { JsFace } from './hooks.js';
 import { binderOf, computedBody, frameOwning, importSpecOf, isComputedName, isReactiveName, isRenderLoopName, noteLoopVarRead } from './reactive.js';
-import { hoistName, inScope } from './scope.js';
+import { hoistName, inScope, runtimeName } from './scope.js';
 import { mintName } from './names.js';
 import { emitImportAttributes, emitImportClause, emitModuleSource, emitSpecifiers, importSpecs, specifierLocal } from './modules.js';
 import { emitMemberValue, gateChain, gateSource, isComponentDecl } from './components.js';
@@ -2006,6 +2006,12 @@ export class TsFace extends JsFace {
     const satStart = cx.b.offset + 1;
     this.tsEmit(cx, grouped ? ' satisfies boolean | undefined)' : ' satisfies boolean | undefined');
     site([satStart, satStart + 'satisfies'.length]);
+  }
+
+  tsTextValue(cx, fn) {
+    this.tsEmit(cx, `${runtimeName(cx, '__text')}(`);
+    fn();
+    this.tsEmit(cx, ')');
   }
 
   // The value checks against the surface's widened `propertyType |

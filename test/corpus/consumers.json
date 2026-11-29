@@ -220,24 +220,24 @@
   "ts": "s2kfnm2anngu"
  },
  "pkg packages/email/email.rip": {
-  "js": "3npjt5694sfra",
-  "ts": "8s0pislktyo2"
+  "js": "51ic4ksanq1n",
+  "ts": "3k5tsjler1qqc"
  },
  "pkg packages/email/preview/app/components/notice.rip": {
   "js": "d3iz0bjngj0v",
-  "ts": "83z4qeymbyv7"
+  "ts": "2bu5g8v9s73n7"
  },
  "pkg packages/email/preview/app/dark.rip": {
   "js": "2ng5r4mmzimqt",
   "ts": "2estvlvwhdk77"
  },
  "pkg packages/email/preview/app/routes/[...rest].rip": {
-  "js": "3v8x0lme37oom",
-  "ts": "2qt0jsekn4ly9"
+  "js": "39x3mjxn41eds",
+  "ts": "ke6iti1udl3y"
  },
  "pkg packages/email/preview/app/routes/_layout.rip": {
   "js": "2lw1491zvw9z0",
-  "ts": "3buc8d9ft45g5"
+  "ts": "38bvorul9qkr1"
  },
  "pkg packages/email/preview/app/routes/index.rip": {
   "js": "tg4yn8enims3",
@@ -260,8 +260,8 @@
   "ts": "2g27lw4t9xs99"
  },
  "pkg packages/email/test/fixtures/basic-email.rip": {
-  "js": "mkjbdz5rx8lw",
-  "ts": "1rmvve5evennu"
+  "js": "8iv8d8ow960c",
+  "ts": "t5da33tvfu0f"
  },
  "pkg packages/email/test/fixtures/typed.rip": {
   "js": "imsb1tubzbbc",
@@ -400,8 +400,8 @@
   "ts": "1t540s1by6xvh"
  },
  "pkg packages/sites/demos/cart/app/components/button.rip": {
-  "js": "2edj8pzesl3b7",
-  "ts": "1zt7pobxg2xld"
+  "js": "1hy2a59yxtns7",
+  "ts": "36t5zvjz7zb75"
  },
  "pkg packages/sites/demos/cart/app/config.rip": {
   "js": "3i6posuok9eyi",
@@ -409,31 +409,31 @@
  },
  "pkg packages/sites/demos/cart/app/routes/_404.rip": {
   "js": "1t7pmx9ughbod",
-  "ts": "1swwqv6fm6mhp"
+  "ts": "3euefoptcg2qw"
  },
  "pkg packages/sites/demos/cart/app/routes/_layout.rip": {
   "js": "24te7zjzbjmsw",
-  "ts": "qi6bbl3vr7em"
+  "ts": "b5v7b0qv050l"
  },
  "pkg packages/sites/demos/cart/app/routes/cart.rip": {
   "js": "1mavjgjjynzyo",
-  "ts": "13186nvvc1cv7"
+  "ts": "2vh5c9s3mxrnf"
  },
  "pkg packages/sites/demos/cart/app/routes/index.rip": {
   "js": "mln5xkui5wwd",
-  "ts": "3pzrdf03r5swn"
+  "ts": "27nh7o6bbwg58"
  },
  "pkg packages/sites/demos/cart/app/routes/orders/[id].rip": {
   "js": "9brs2hdzhlr5",
-  "ts": "3s91brxzrkngb"
+  "ts": "gqquelvmh9ua"
  },
  "pkg packages/sites/demos/cart/app/routes/orders/index.rip": {
   "js": "3azlvpq8nb4zy",
-  "ts": "3b6p7vbuj60xh"
+  "ts": "38c2qxegdr4l7"
  },
  "pkg packages/sites/demos/cart/app/routes/profile.rip": {
   "js": "tqg4zk3njy9j",
-  "ts": "1ep17o06vw8xl"
+  "ts": "14xldj58onhb4"
  },
  "pkg packages/sites/demos/cart/app/stash.rip": {
   "js": "3nytc21isg7kr",
@@ -485,7 +485,7 @@
  },
  "pkg packages/sites/demos/hello/app/routes/index.rip": {
   "js": "c6fphlgx9kf1",
-  "ts": "fva21e5w983i"
+  "ts": "1p8kfno10enqi"
  },
  "pkg packages/sites/demos/hello/index.rip": {
   "js": "1jhcdhptxtws6",
@@ -496,12 +496,12 @@
   "ts": "2h22pp4621z5v"
  },
  "pkg packages/sites/demos/pulse/app/mood.rip": {
-  "js": "28e5xnbj8zzub",
-  "ts": "1lsfjvs1lk0ei"
+  "js": "2niv143vg1c9s",
+  "ts": "3katt50p7zh26"
  },
  "pkg packages/sites/demos/pulse/app/routes/index.rip": {
   "js": "1ltmhyagl3uum",
-  "ts": "3ihvfhan796ot"
+  "ts": "38qd9sxw4ily8"
  },
  "pkg packages/sites/demos/pulse/app/stash.rip": {
   "js": "2ql5etli5mkue",
@@ -517,7 +517,7 @@
  },
  "pkg packages/sites/demos/scan/app/routes/index.rip": {
   "js": "1itlmqmht22z2",
-  "ts": "ki8ybu7hjqds"
+  "ts": "3vwdxufxmpqyc"
  },
  "pkg packages/sites/demos/scan/index.rip": {
   "js": "2mci99k68q3jk",
@@ -605,7 +605,7 @@
  },
  "pkg packages/sites/test/hello-app/app/routes/index.rip": {
   "js": "s6vlszb38yfg",
-  "ts": "3skqxelnmv4hj"
+  "ts": "1zvtlxdp5ur9x"
  },
  "pkg packages/sites/test/hello-app/test.rip": {
   "js": "1q4fm57243ifg",
@@ -641,7 +641,7 @@
  },
  "pkg packages/sites/test/reloads/project/app/routes/index.rip": {
   "js": "a4x5b7biiesu",
-  "ts": "1ve2suke7xfcu"
+  "ts": "2t0fhi5tamr9g"
  },
  "pkg packages/sites/test/reloads/project/index.rip": {
   "js": "2lbr5y0roqfy2",
@@ -868,16 +868,16 @@
   "ts": "2xfpr3zw1w0t3"
  },
  "pkg packages/tui/bench/frame.rip": {
-  "js": "2gh9cbqjy2ltf",
-  "ts": "j209ok5m6uuk"
+  "js": "exbnnkpdu68p",
+  "ts": "wo6q2s257sqv"
  },
  "pkg packages/tui/bench/harness.rip": {
   "js": "336ys8d5xxe64",
   "ts": "xqkee49730nn"
  },
  "pkg packages/tui/bench/hit.rip": {
-  "js": "1q6j45wr4xnyp",
-  "ts": "2m8qymmae1yyz"
+  "js": "2n9efg9dz9fs3",
+  "ts": "m0jc417y7oj0"
  },
  "pkg packages/tui/bench/ink-startup.rip": {
   "js": "1f6jfva234w1",
@@ -889,7 +889,7 @@
  },
  "pkg packages/tui/bench/keys.rip": {
   "js": "1ngh232ncq6mr",
-  "ts": "174xjk26an2m8"
+  "ts": "2o7o4grke9n86"
  },
  "pkg packages/tui/bench/lines.rip": {
   "js": "1gu6z7y3a1r4h",
@@ -901,19 +901,19 @@
  },
  "pkg packages/tui/bench/tui-startup.rip": {
   "js": "uaiqvniyu0um",
-  "ts": "3qqxwcdqw780x"
+  "ts": "d3x8o4vqzusp"
  },
  "pkg packages/tui/bench/tui.rip": {
-  "js": "100r9eda5520c",
-  "ts": "10xqyme5hv6t9"
+  "js": "1us2aqcjzf9i7",
+  "ts": "z9zbwrqqho5v"
  },
  "pkg packages/tui/demo/counter.rip": {
   "js": "2v1sgvxo0xk6v",
-  "ts": "15o17scgrd7ln"
+  "ts": "tpkytpdutmni"
  },
  "pkg packages/tui/demo/files.rip": {
   "js": "2a1be3fyt1ba",
-  "ts": "2qhmxrc6cbuiw"
+  "ts": "3afh5n1k650wt"
  },
  "pkg packages/tui/demo/hn/api.rip": {
   "js": "a8zxoij2u9gw",
@@ -921,7 +921,7 @@
  },
  "pkg packages/tui/demo/hn/app.rip": {
   "js": "1sa4fw0yeoxy",
-  "ts": "15vx4p91o85jw"
+  "ts": "3fpg0u02nrbab"
  },
  "pkg packages/tui/demo/hn/fake.rip": {
   "js": "3j9zrg7kwj99o",
@@ -941,11 +941,11 @@
  },
  "pkg packages/tui/demo/hn/overlays.rip": {
   "js": "2hsfh4ggm1zdc",
-  "ts": "3sm3bt2cordn7"
+  "ts": "fjpmj5955jk2"
  },
  "pkg packages/tui/demo/hn/spinner.rip": {
   "js": "2mfogalvzd61k",
-  "ts": "cq2f0vnfj6rd"
+  "ts": "1gcqqd5tt1far"
  },
  "pkg packages/tui/demo/hn/store.rip": {
   "js": "167opqn73d16h",
@@ -956,8 +956,8 @@
   "ts": "3sxiblvg2o2n1"
  },
  "pkg packages/tui/demo/hn/views.rip": {
-  "js": "14usdegf70d34",
-  "ts": "2ewmqbf6lbmmm"
+  "js": "39hgmzpb0ok9u",
+  "ts": "jtbz07497mgz"
  },
  "pkg packages/tui/demo/hn/wipe.rip": {
   "js": "3t5wtr5z7tbgn",
@@ -965,31 +965,31 @@
  },
  "pkg packages/tui/demo/ink/borders.rip": {
   "js": "1hfxlm3271scw",
-  "ts": "2vd4uewcwuf42"
+  "ts": "101g3sfewkvg2"
  },
  "pkg packages/tui/demo/ink/counter.rip": {
   "js": "1r2x95iy8i8ty",
-  "ts": "2bfm3yrwarhw9"
+  "ts": "df790vt3fclv"
  },
  "pkg packages/tui/demo/ink/static.rip": {
   "js": "39xw3t7m1c29j",
-  "ts": "2u6y123v4k031"
+  "ts": "gqpu40n3mdt1"
  },
  "pkg packages/tui/demo/ink/use-focus.rip": {
   "js": "3elf5gygfgndt",
-  "ts": "1rbboiuhvj0hh"
+  "ts": "p82bae1mpw9h"
  },
  "pkg packages/tui/demo/input.rip": {
   "js": "hjua6hysqxh0",
-  "ts": "32cvs5emi20g4"
+  "ts": "3ah4pisxkbxdj"
  },
  "pkg packages/tui/demo/log.rip": {
   "js": "15v32xj683b8w",
-  "ts": "3bbjjto5zf9vz"
+  "ts": "qpv4li0hmxgt"
  },
  "pkg packages/tui/demo/panes.rip": {
   "js": "1o5e0qmipey2b",
-  "ts": "slcwrq4vcq62"
+  "ts": "29ycq0xu3diqs"
  },
  "pkg packages/tui/document.rip": {
   "js": "1obp9wmjimf3m",
@@ -1024,8 +1024,8 @@
   "ts": "1390pqnchl9p0"
  },
  "pkg packages/tui/test.rip": {
-  "js": "1nbhcmww8m9j9",
-  "ts": "3e91kqr40yrio"
+  "js": "1eg3i09pkf6dp",
+  "ts": "2ut8zvxnniaza"
  },
  "pkg packages/tui/test/cost.rip": {
   "js": "1gpbnz7a7x9cx",
@@ -1033,7 +1033,7 @@
  },
  "pkg packages/tui/test/damage.rip": {
   "js": "8vtgwyelrha4",
-  "ts": "2wz54ax892k30"
+  "ts": "1awph0fqy4w3y"
  },
  "pkg packages/tui/test/demo.rip": {
   "js": "36iyq97yjdqpp",
@@ -1044,8 +1044,8 @@
   "ts": "1la7m84fedk88"
  },
  "pkg packages/tui/test/events.rip": {
-  "js": "1ffjwuoa2cu0j",
-  "ts": "2xal5n4tookof"
+  "js": "18rviqtaz1lpp",
+  "ts": "1n611wgcxfps4"
  },
  "pkg packages/tui/test/events/harness.rip": {
   "js": "21cwv1nj10nff",
@@ -1053,7 +1053,7 @@
  },
  "pkg packages/tui/test/events/ink.rip": {
   "js": "2bj4lzhbcb4s",
-  "ts": "5dhpnzlw3539"
+  "ts": "25adu1p6e123l"
  },
  "pkg packages/tui/test/fuzz.rip": {
   "js": "2rgn2vsvlcmd6",
@@ -1069,19 +1069,19 @@
  },
  "pkg packages/tui/test/ink/absolute-truncation.rip": {
   "js": "1cuh7zdcc53bu",
-  "ts": "30wyezlcapa5b"
+  "ts": "i537yu1ouvsm"
  },
  "pkg packages/tui/test/ink/background.rip": {
   "js": "29s9u4rw89v8",
-  "ts": "128lqbyyopzbf"
+  "ts": "3gd27bzqtz29h"
  },
  "pkg packages/tui/test/ink/border-backgrounds.rip": {
   "js": "3px5pajfpzdvt",
-  "ts": "2tichw8g7ukj5"
+  "ts": "2cfhelzfsq3tz"
  },
  "pkg packages/tui/test/ink/borders.rip": {
   "js": "uieeecupffk",
-  "ts": "2qmhpcn7n5x14"
+  "ts": "2uqe3heawu92s"
  },
  "pkg packages/tui/test/ink/cells-check.rip": {
   "js": "vqrtsqpi8ay7",
@@ -1093,59 +1093,59 @@
  },
  "pkg packages/tui/test/ink/clip-wide-background.rip": {
   "js": "enmt70ax96u4",
-  "ts": "3efwfem5fexxa"
+  "ts": "1904sfvr0lczu"
  },
  "pkg packages/tui/test/ink/components.rip": {
   "js": "1cxys8rjjosjb",
-  "ts": "3m28cziapt4vb"
+  "ts": "16f9fvgr3630f"
  },
  "pkg packages/tui/test/ink/content-offset.rip": {
   "js": "110r7lgsunyy8",
-  "ts": "34vqhayvoy50a"
+  "ts": "1sl2ydgzms8m5"
  },
  "pkg packages/tui/test/ink/display.rip": {
   "js": "1wfopwa69on3e",
-  "ts": "221e1towhu13g"
+  "ts": "30xsltheu4xdo"
  },
  "pkg packages/tui/test/ink/flex-align-content.rip": {
   "js": "890oiz04pmxl",
-  "ts": "3skexjvyyli9i"
+  "ts": "cmqtpqze1h9k"
  },
  "pkg packages/tui/test/ink/flex-align-items.rip": {
   "js": "166ja4zm3spkd",
-  "ts": "1jklv3g8y23bz"
+  "ts": "17xl0pphngrsw"
  },
  "pkg packages/tui/test/ink/flex-align-self.rip": {
   "js": "19kr6gnrrl6fv",
-  "ts": "1i4b99hjde314"
+  "ts": "1o2gqoc5qg0bh"
  },
  "pkg packages/tui/test/ink/flex-direction.rip": {
   "js": "1zo46rxtrdvbt",
-  "ts": "1emcs7n466tck"
+  "ts": "16gwmt153kdnh"
  },
  "pkg packages/tui/test/ink/flex-justify-content.rip": {
   "js": "1n7dktqfogf1x",
-  "ts": "c10pllb3ge45"
+  "ts": "zd6uathda29k"
  },
  "pkg packages/tui/test/ink/flex-wrap.rip": {
   "js": "33i4m3vfhn5oj",
-  "ts": "3ffgtl6ff2wyp"
+  "ts": "y6nusc7m7llf"
  },
  "pkg packages/tui/test/ink/flex.rip": {
   "js": "e707wijgxfjn",
-  "ts": "3rbvibh3noo4e"
+  "ts": "2asad50xgu4jw"
  },
  "pkg packages/tui/test/ink/gap.rip": {
   "js": "3ueigoe0vurre",
-  "ts": "3sg6g2kvoa0cz"
+  "ts": "1mpf9zko7fg44"
  },
  "pkg packages/tui/test/ink/harness.rip": {
-  "js": "v7ul23wzh16a",
-  "ts": "1nx92gev8h93a"
+  "js": "3q2ndgqq9776e",
+  "ts": "1z2fi6a3cawyz"
  },
  "pkg packages/tui/test/ink/margin.rip": {
   "js": "1v39sc26so4l7",
-  "ts": "plakwfzkcpq9"
+  "ts": "ltxbrpgqf48s"
  },
  "pkg packages/tui/test/ink/oracle/draft.rip": {
   "js": "1p9vhp13dr3qk",
@@ -1153,67 +1153,67 @@
  },
  "pkg packages/tui/test/ink/overflow.rip": {
   "js": "12xqycrtp9tg9",
-  "ts": "3f48ank20gqt5"
+  "ts": "359nu3l62ylsd"
  },
  "pkg packages/tui/test/ink/overlap-wide-background.rip": {
   "js": "owerbe4jpuka",
-  "ts": "7eznv45qmv1l"
+  "ts": "1meuyie9pthdf"
  },
  "pkg packages/tui/test/ink/padding.rip": {
   "js": "1152uwwmj7p06",
-  "ts": "2m5l6wut4j9he"
+  "ts": "1347dqx12sws2"
  },
  "pkg packages/tui/test/ink/position.rip": {
   "js": "fybbx9xbyua6",
-  "ts": "1roy2i9n7o2km"
+  "ts": "1bahwe0bmmhh4"
  },
  "pkg packages/tui/test/ink/reconciler.rip": {
   "js": "1xi671s8wwdrv",
-  "ts": "24q7v9grxtptz"
+  "ts": "120dx53kwspq9"
  },
  "pkg packages/tui/test/ink/render-to-string.rip": {
   "js": "1jq8e0l8skrft",
-  "ts": "28nbrd0hsadaa"
+  "ts": "34yvxrlb5w7xb"
  },
  "pkg packages/tui/test/ink/rendering-regressions.rip": {
   "js": "3byhkj0zzjd9w",
-  "ts": "15i028k0gj3w7"
+  "ts": "3mdu1hnzkwxb7"
  },
  "pkg packages/tui/test/ink/static.rip": {
-  "js": "1wulr1bhw16j5",
-  "ts": "38omnsq2rie6a"
+  "js": "2na8osuf67w5p",
+  "ts": "rkwxrknfza0l"
  },
  "pkg packages/tui/test/ink/style-update-consistency.rip": {
   "js": "3vip2v6d19tb0",
-  "ts": "29i55bfhf1vg3"
+  "ts": "18n7ypxgf6skh"
  },
  "pkg packages/tui/test/ink/styled-combining-marks.rip": {
   "js": "1ogauuemzmgqt",
-  "ts": "1n0ixfivqcxyl"
+  "ts": "2xbk6m5pp0vfb"
  },
  "pkg packages/tui/test/ink/text-width.rip": {
   "js": "2fu5b5hfggua2",
-  "ts": "2eu5hahxbczo9"
+  "ts": "1rzmlkzf4xnbs"
  },
  "pkg packages/tui/test/ink/text.rip": {
   "js": "epw5a5ld49ym",
-  "ts": "1e6q4wcu0pwcb"
+  "ts": "2x8uy8znonyc8"
  },
  "pkg packages/tui/test/ink/truncate-width.rip": {
   "js": "b3ws4ihfu2vh",
-  "ts": "23nedqlz43str"
+  "ts": "3hg5qt0fyynsw"
  },
  "pkg packages/tui/test/ink/update.rip": {
   "js": "3seogpg2apqwc",
-  "ts": "13bqtrw9zcs3v"
+  "ts": "wffdrqb98g3t"
  },
  "pkg packages/tui/test/ink/width-height.rip": {
   "js": "oqwhwrui1wny",
-  "ts": "2u1eupoh4io7"
+  "ts": "oio9ziphc5ol"
  },
  "pkg packages/tui/test/ink/wrap-text.rip": {
   "js": "2ovrhxudtkrsi",
-  "ts": "167lpn5gk4inn"
+  "ts": "1rzr3nc4y771l"
  },
  "pkg packages/tui/test/input.rip": {
   "js": "28rl4ntt90fl4",
@@ -1244,16 +1244,16 @@
   "ts": "1rqgrle0828oa"
  },
  "pkg packages/tui/test/mouse.rip": {
-  "js": "3ai295gmhdhx",
-  "ts": "2aqfgctuaidrr"
+  "js": "11ywbekhcboml",
+  "ts": "xk672klcbe5t"
  },
  "pkg packages/tui/test/terminal.rip": {
   "js": "382cfa4b8f75n",
-  "ts": "5oc6lwx81ibt"
+  "ts": "3nt2wfbbuxew9"
  },
  "pkg packages/tui/test/terminal/child.rip": {
   "js": "a5a48ixfz53c",
-  "ts": "lypi8q3go4hq"
+  "ts": "2vseh0i24obyi"
  },
  "pkg packages/tui/test/text.rip": {
   "js": "hs5mgbb7j9k3",
@@ -1280,68 +1280,68 @@
   "ts": "2qt4bwhyx6r4v"
  },
  "pkg packages/tui/tui.rip": {
-  "js": "30bc5ald8ku5l",
-  "ts": "3ke1vgdybrjo3"
+  "js": "1e8a0nnenzw0i",
+  "ts": "6y0sa8i0czyy"
  },
  "pkg packages/ui/components/anchored.rip": {
   "js": "1dxb10mrd0iti",
   "ts": "3nfrxduka8ww2"
  },
  "pkg packages/ui/components/combobox.rip": {
-  "js": "xj7glk0i2pv9",
-  "ts": "18g0mmx4338yk"
+  "js": "108klq6urg0e3",
+  "ts": "3qxdxduslo80z"
  },
  "pkg packages/ui/components/dialog.rip": {
-  "js": "u525jrtscvz0",
-  "ts": "2yz2usjrvlq14"
+  "js": "1bke40e5w5kus",
+  "ts": "9mt6065xm8xj"
  },
  "pkg packages/ui/components/drawer.rip": {
   "js": "25qhgnzb282co",
   "ts": "367vfd5qmzvzo"
  },
  "pkg packages/ui/components/menu.rip": {
-  "js": "3j6gx1y2c4c2y",
-  "ts": "1eu0rqc4v22a2"
+  "js": "ywkrtfqbncth",
+  "ts": "2g51aujor89cb"
  },
  "pkg packages/ui/demo/app/components.rip": {
   "js": "1utg9ab44gu5k",
   "ts": "4sd55vh5jk2i"
  },
  "pkg packages/ui/demo/app/components/button.rip": {
-  "js": "b8892fy81ger",
-  "ts": "14gje6bpitvrb"
+  "js": "1bzhdgnz4rsrp",
+  "ts": "3kjutzu34dzsh"
  },
  "pkg packages/ui/demo/app/components/icon.rip": {
   "js": "r978p58t1vih",
   "ts": "quxfuol29t83"
  },
  "pkg packages/ui/demo/app/components/page.rip": {
-  "js": "2opz8melirb6o",
-  "ts": "1wt2ztv0423kq"
+  "js": "yk256ve24o11",
+  "ts": "2scztqtttzszp"
  },
  "pkg packages/ui/demo/app/routes/_layout.rip": {
-  "js": "1b7qkaywkfiej",
-  "ts": "1ribradoe2r76"
+  "js": "23yc0xh6c8rba",
+  "ts": "11k6suqntvs4e"
  },
  "pkg packages/ui/demo/app/routes/combobox.rip": {
-  "js": "21w1d54oku6gn",
-  "ts": "2oowpdk400sln"
+  "js": "1vpxv9s1hd7w6",
+  "ts": "pi7pobit7dxk"
  },
  "pkg packages/ui/demo/app/routes/dialog.rip": {
-  "js": "3r582w9e9r1cv",
-  "ts": "qxaa2k8kwy87"
+  "js": "21kdsw2x21j86",
+  "ts": "17sg2tyhy070k"
  },
  "pkg packages/ui/demo/app/routes/drawer.rip": {
-  "js": "37gd4uk66ati9",
-  "ts": "pkme6vubsjxx"
+  "js": "2m10b8l7l6hft",
+  "ts": "1g5yt8kjg0a2p"
  },
  "pkg packages/ui/demo/app/routes/index.rip": {
-  "js": "3oga1jx4kvodh",
-  "ts": "3mk1uue2uvlny"
+  "js": "3a6qg5p9vftt1",
+  "ts": "1oewmbyqnwxg6"
  },
  "pkg packages/ui/demo/app/routes/menu.rip": {
-  "js": "19gdm94kzvud4",
-  "ts": "kloeh88cpz7f"
+  "js": "3riny1egux6ks",
+  "ts": "ihymzfj6uasz"
  },
  "pkg packages/ui/demo/index.rip": {
   "js": "1biytczj9fs8c",
@@ -3372,12 +3372,12 @@
   "ts": "1wopmup0r9tjw"
  },
  "row basic.rip › code a render child calling a function named comprehension is a text child": {
-  "js": "2vb6jm5fcwjgj",
-  "ts": "18tixtg6vj4eo"
+  "js": "2q9r0q3jornm6",
+  "ts": "2jh7csot1gmt9"
  },
  "row basic.rip › type a member initialized by a call of a function named array is not an array literal": {
   "js": "20qmdil8ovsic",
-  "ts": "3jw423jxe1889"
+  "ts": "1pwiqskwzjb1k"
  },
  "row basic.rip › test a tight-paren satisfies after a value is a call argument": {
   "js": "djvk1zkm4xz2",
@@ -4608,24 +4608,24 @@
   "ts": "3ubm04z2mn3s0"
  },
  "row components.rip › test tag-named local passed as a child component prop compiles": {
-  "js": "m0ggnzd0qcph",
-  "ts": "16fyoer73s6e0"
+  "js": "2su1m2wqv39py",
+  "ts": "1253py6dk7j27"
  },
  "row components.rip › test duplicate render-local assignments don't double-declare": {
-  "js": "1qhbnd8sglv5",
-  "ts": "1f1lbk5ivek73"
+  "js": "25rke0cq0g7v",
+  "ts": "208wb7nq3kl6n"
  },
  "row components.rip › test function-typed render-local can be called with tag-call syntax": {
-  "js": "256f77y4brox1",
-  "ts": "1v84k314514rp"
+  "js": "rkw7b6qt4va5",
+  "ts": "qu10aqrtxm0r"
  },
  "row components.rip › test function-typed render-local supports chain-call (code.method args)": {
-  "js": "2uh1fm4nds40u",
-  "ts": "21nsq4vsj0wy3"
+  "js": "1o1j5k4eyonkp",
+  "ts": "2ykiztyv1g4z5"
  },
  "row components.rip › test compound assignment in render block executes (no double-declare)": {
-  "js": "77s4n2u9xgv",
-  "ts": "blakokijzkys"
+  "js": "1nkhh2er2hb6",
+  "ts": "wy7wm9ek2ngt"
  },
  "row components.rip › test content mutation of a =! array member is allowed": {
   "js": "2uga0oohmdbps",
@@ -4741,11 +4741,11 @@
  },
  "row components.rip › code component arrow-valued effect passes the arrow to __effect": {
   "js": "27x8d6hb6843a",
-  "ts": "3btjenpfp1po1"
+  "ts": "1vzt2gcb6lvw4"
  },
  "row components.rip › code component effect block holding an arrow returns it as the cleanup": {
   "js": "kzs2vlryruc0",
-  "ts": "36msricqmhni0"
+  "ts": "14tb6l5qefrxw"
  },
  "row components.rip › test component effect stops on unmount": {
   "js": "2vhj30l2khhbn",
@@ -4788,8 +4788,8 @@
   "ts": "fat0kvbmrs0b"
  },
  "row components.rip › test a part projected through slot accepts what the receiving root offers": {
-  "js": "womc04v70bua",
-  "ts": "3vvllsyivpf5a"
+  "js": "378n8zhw8g5t",
+  "ts": "2xk4e288qrrst"
  },
  "row components.rip › test offer and accept share the same signal": {
   "js": "fwdiohzlpk3p",
@@ -4832,12 +4832,16 @@
   "ts": "276nxy1asmpno"
  },
  "row components.rip › test a render local it answers a function with parameters in an interpolation": {
-  "js": "1a4hjmxgawa8g",
-  "ts": "3mjktg98sgkpg"
+  "js": "3cng3mcjf6428",
+  "ts": "2vrs7lmv66t6u"
  },
  "row components.rip › code a render loop variable named like a node head is typed on the TS face": {
   "js": "15i7t9g49afw3",
-  "ts": "3lz6aq8u9tjor"
+  "ts": "n62n1vf7uprs"
+ },
+ "row components.rip › code every text child site passes its value through __text on the TS face": {
+  "js": "nzgtmw6cn19l",
+  "ts": "n57tz8hhgdog"
  },
  "row components.rip › fail a bare it in a component effect rejects": {
   "js": "30g6qft6ylnfw",
@@ -4884,8 +4888,8 @@
   "ts": "30xi516cnlba2"
  },
  "row components.rip › test an enclosing render local named like a construct is no read of it": {
-  "js": "s1zxw1wwmvoq",
-  "ts": "ss9iskhprak0"
+  "js": "1hv12cvzi0vit",
+  "ts": "kg31mqx8ymvj"
  },
  "row components.rip › fail a dead render local named like a construct is still dead": {
   "js": "25ch0kb7zojwg",
@@ -4957,23 +4961,23 @@
  },
  "row components.rip › test a member it answers a component effect, computed and render": {
   "js": "39d3qp38rlpgv",
-  "ts": "9hwrbcma69zj"
+  "ts": "2hx48g6gbeved"
  },
  "row components.rip › test a render loop variable named it answers the render": {
-  "js": "3itnwpannpv0l",
-  "ts": "1l2m781c71iop"
+  "js": "ogfvlrrx9omd",
+  "ts": "2bfkfn0jkgyti"
  },
  "row components.rip › test a render loop variable named it answers a branch inside its loop": {
   "js": "2g9rx95xf96ok",
-  "ts": "35pvh542g3j9i"
+  "ts": "2e1q3nsosorgl"
  },
  "row components.rip › test a render local it answers its children blocks": {
-  "js": "16kvot8msp31f",
-  "ts": "1ehllzyn6anun"
+  "js": "1k6v7nkihuaoe",
+  "ts": "3i0oc7yrkvvy9"
  },
  "row components.rip › test a render local it answers the render": {
-  "js": "3u9xtfnidenju",
-  "ts": "hwv1ndos7eu8"
+  "js": "2dcsh6pphqcdb",
+  "ts": "2g2pt8hhdj9aw"
  },
  "row components.rip › test a parameterless handler in render keeps its implicit it": {
   "js": "3u5jvti6dqilv",
@@ -5105,15 +5109,15 @@
  },
  "row components.rip › code a hyphenated tag at a child line start is a custom element": {
   "js": "1y1qcsrlgwiqs",
-  "ts": "2fpqt1em83zck"
+  "ts": "ypqt0qc8hkr3"
  },
  "row components.rip › code a hyphenated word after a tag on its line nests a custom element": {
   "js": "kv578mrtclgn",
-  "ts": "1eqi0g8bgt2ru"
+  "ts": "7gi86uw0uvvt"
  },
  "row components.rip › code a keyword-led custom element is one tag, and do-iife stays the iife": {
   "js": "2sgxp36hcxxl5",
-  "ts": "11m037x0hipte"
+  "ts": "2h0t11tzehqd6"
  },
  "row components.rip › fail a custom element whose every part is bound rejects as ambiguous": {
   "js": "2n105xjeszajk",
@@ -5129,7 +5133,7 @@
  },
  "row components.rip › code a hyphenated word on a line inside a render bracket is arithmetic": {
   "js": "262asxfpk7xf",
-  "ts": "1ff4fnjegoli4"
+  "ts": "3hf928x15bvb3"
  },
  "row components.rip › code a hyphenated word indented under an attribute value is arithmetic": {
   "js": "3o5iyvgrpim2f",
@@ -5144,12 +5148,12 @@
   "ts": "3jrnpft6o036m"
  },
  "row components.rip › code a spaced hyphen at a child line start stays subtraction": {
-  "js": "11mmifotbcolo",
-  "ts": "316l1xzh8khak"
+  "js": "3b9mhi3pjj0m6",
+  "ts": "66y1c9ed51gm"
  },
  "row components.rip › code top-level `a` is an HTML anchor, not an SVG element": {
   "js": "13zsoi266gxl",
-  "ts": "2qrjh495flkeb"
+  "ts": "1qj6ufjceuwep"
  },
  "row components.rip › code inside an svg subtree, `a` takes the SVG namespace": {
   "js": "3p44ikuuq1e19",
@@ -5161,11 +5165,11 @@
  },
  "row components.rip › code element with text child": {
   "js": "1fiv0cugc9y0n",
-  "ts": "a67w7ty0m8kp"
+  "ts": "1bvcbp4jxmlpk"
  },
  "row components.rip › code nested elements": {
   "js": "3gnj40854rdzw",
-  "ts": "35wq7v5mkkqze"
+  "ts": "1s6snmttx572w"
  },
  "row components.rip › code element with id": {
   "js": "wadvaqxsz1fv",
@@ -5197,7 +5201,7 @@
  },
  "row components.rip › code reactive text node": {
   "js": "1w904ztoo4kpt",
-  "ts": "35m1ben5hu4qy"
+  "ts": "312nr26zme1x9"
  },
  "row components.rip › code event handler with method reference": {
   "js": "3uwjzypnzilux",
@@ -5209,7 +5213,7 @@
  },
  "row components.rip › code an @member call after a `;` inside a handler arrow is a call, never an event directive": {
   "js": "mt195ou78573",
-  "ts": "2e1skx5lghmri"
+  "ts": "3huekx6ceio04"
  },
  "row components.rip › code a one-line arrow body owns its `;`: the element keeps its children": {
   "js": "vnv52r0gmdz3",
@@ -5217,19 +5221,19 @@
  },
  "row components.rip › code an @member call after a `;` in a one-line arrow body is a call, never an event directive": {
   "js": "222ce7wskoxe",
-  "ts": "196unug4rbp24"
+  "ts": "3d4flm6v1muqf"
  },
  "row components.rip › code an explicit listener binds a method to its element": {
   "js": "2qbcchi2jm352",
-  "ts": "1rfg9tteb7rho"
+  "ts": "3vkou0u7k1vb2"
  },
  "row components.rip › code explicit listeners for several events on one element": {
   "js": "26zy92m8cqdqe",
-  "ts": "cr98fy2k56ud"
+  "ts": "2x5hm0qwhfasi"
  },
  "row components.rip › code a listener sits on the element it is written on, not the root": {
   "js": "1wqtbxfewi7fx",
-  "ts": "2csxz5beksf3j"
+  "ts": "xuz4yc7h521j"
  },
  "row components.rip › code a hyphenated event name in a listener key listens for that event; a hyphen in a value stays subtraction": {
   "js": "3cv4x1zmxknbz",
@@ -5245,7 +5249,7 @@
  },
  "row components.rip › test a member chain at an element-argument position stays text": {
   "js": "2olfprbyt2k3j",
-  "ts": "3qwsd5kt7x9ct"
+  "ts": "31hszr1xozq6b"
  },
  "row components.rip › fail a bare @event rejects, naming the explicit listener": {
   "js": "d0nfzzqiwjps",
@@ -5265,11 +5269,11 @@
  },
  "row components.rip › code defining onClick alone attaches no listener (no name-based magic)": {
   "js": "bfsrmguxddkc",
-  "ts": "lux9x4qmz5xy"
+  "ts": "f7okubgos1md"
  },
  "row components.rip › code onError is a lifecycle hook, never a DOM listener": {
   "js": "1x2hco5zx4vc",
-  "ts": "feww6j1fpenk"
+  "ts": "3ejmaj7noj5mm"
  },
  "row components.rip › code value: @event is a member read, not an event binding": {
   "js": "1f5lsc24ijrbo",
@@ -5281,7 +5285,7 @@
  },
  "row components.rip › code plain `=` member read + reassigned only in an effect is NOT a silent-freeze": {
   "js": "1frbet570ogii",
-  "ts": "2tgs53yv6klka"
+  "ts": "3t5k2t5jz28do"
  },
  "row components.rip › code two-way binding value (text input)": {
   "js": "1czxqk71hgwbc",
@@ -5305,7 +5309,7 @@
  },
  "row components.rip › code combined static + dynamic classes: .card.('flex-1')": {
   "js": "1p0ppqnk0ckjc",
-  "ts": "1nd7c46ntve6r"
+  "ts": "1ugimg97x6if1"
  },
  "row components.rip › code multiple static + dynamic: .card.primary.('flex', active && 'on')": {
   "js": "3geiwj8kvo785",
@@ -5317,7 +5321,7 @@
  },
  "row components.rip › code lifecycle hooks mounted and unmounted": {
   "js": "lkrlsj9dskko",
-  "ts": "39kqs80iq3d2j"
+  "ts": "1b4dhw2qoyvrl"
  },
  "row components.rip › code offer compiles to state + setContext": {
   "js": "2nylv2b2a1n3c",
@@ -5341,7 +5345,7 @@
  },
  "row components.rip › code svg with multiple element types": {
   "js": "1vav7c3h9kti1",
-  "ts": "3hmzohydx16lq"
+  "ts": "2273ap986t1h9"
  },
  "row components.rip › code svg with class uses setAttribute": {
   "js": "2ouehsr14nmk",
@@ -5365,15 +5369,15 @@
  },
  "row components.rip › code implicit div for .class selector": {
   "js": "1ed0subiwmc96",
-  "ts": "1nfwi1lj0r9j7"
+  "ts": "23nkfa5sg0898"
  },
  "row components.rip › code static style attribute": {
   "js": "6la4kglczo97",
-  "ts": "3b0y1am1cyjsj"
+  "ts": "11kym022h6izd"
  },
  "row components.rip › code static style object takes the style road": {
   "js": "1njf0sdx6vvvn",
-  "ts": "1s1kh742w8jmd"
+  "ts": "11957he8jsyn1"
  },
  "row components.rip › code reactive style object takes the style road in an effect": {
   "js": "1h6t7ol7sorwp",
@@ -5389,27 +5393,27 @@
  },
  "row components.rip › code mixed text and element children": {
   "js": "4w7l1hxvs2f",
-  "ts": "23etzwydfjkd2"
+  "ts": "31j6uhx02dgdd"
  },
  "row components.rip › code event handler with element children": {
   "js": "u3bm6kw7t7g3",
-  "ts": "2gly6g94ymiwc"
+  "ts": "1cv2r558zqpgt"
  },
  "row components.rip › code reactive boolean + reactive text combined": {
   "js": "2sn9kqqssmt8t",
-  "ts": "149rf7bquuhff"
+  "ts": "2tv2jaqu3cbgm"
  },
  "row components.rip › code multiple state and computed": {
   "js": "1z16mxgp159nu",
-  "ts": "21efgo0xmj0de"
+  "ts": "2shr7b5bu9vw5"
  },
  "row components.rip › code reactive expression as text (x + 1)": {
   "js": "1kfr7mjs1xaxm",
-  "ts": "37ayyqtaeqdsh"
+  "ts": "2r0jghoa6v9hn"
  },
  "row components.rip › code reactive binary op expression as text": {
   "js": "37xcboj9na7xw",
-  "ts": "11ciw1y6ds7c1"
+  "ts": "tt7gpbihz1ja"
  },
  "row components.rip › code inline arrow event handler": {
   "js": "3u199yv0mvgxl",
@@ -5421,7 +5425,7 @@
  },
  "row components.rip › code bare .() with children": {
   "js": "33z41kz745zl4",
-  "ts": "1glsvtv0p5fae"
+  "ts": "3cwndk83n9fsn"
  },
  "row components.rip › code static class: attribute": {
   "js": "3ukxbpx8lhypj",
@@ -5433,99 +5437,111 @@
  },
  "row components.rip › code inline class: array with child block": {
   "js": "2i8mw0epavp7y",
-  "ts": "2zmzr05wvtos1"
+  "ts": "3oa22eam7alm1"
  },
  "row components.rip › code inline class: array with conditional and child block": {
   "js": "244k8wfrre0n9",
-  "ts": "2o019uyyoathw"
+  "ts": "1cbufta53tzpg"
  },
  "row components.rip › code beforeMount and beforeUnmount hooks": {
   "js": "lqqohc6zsrih",
-  "ts": "1lq8swc1bxbco"
+  "ts": "28ikhhzkhx3oj"
  },
  "row components.rip › code computed with block body": {
   "js": "49uv665yu2t2",
-  "ts": "20n2bwovsrr1c"
+  "ts": "iqg6ckc30lyt"
  },
  "row components.rip › code effect with block body": {
   "js": "2mbqq7jt77fpt",
-  "ts": "3bn3c1r5tgy1u"
+  "ts": "jr7rd7p5w1yu"
  },
  "row components.rip › code render = prefix: property access": {
-  "js": "3z00xvquhqyy",
-  "ts": "13mvkcwhw7ex4"
+  "js": "27910bzeyo8cf",
+  "ts": "3i4gc23ne3b0a"
  },
  "row components.rip › code render = prefix: deep property (nav is HTML tag)": {
-  "js": "1x55axeten1e2",
-  "ts": "3gct3941rp10e"
+  "js": "2941q1jj0q65u",
+  "ts": "at7dlpmqomyr"
  },
  "row components.rip › code render = prefix: link.href (link is HTML tag)": {
-  "js": "2qp2pcqeei40r",
-  "ts": "11lrr97sgfd5n"
+  "js": "35jugomq7sgg2",
+  "ts": "tvv1wrbkscxv"
+ },
+ "row components.rip › code a String binding leaves a text child converting through the runtime": {
+  "js": "1by9dpx7sstar",
+  "ts": "25r2sabj6k5gi"
+ },
+ "row components.rip › test a module-level String binding cannot capture a text child": {
+  "js": "1u3x0mrcvl0eo",
+  "ts": "16y7vvm7cz0uq"
+ },
+ "row components.rip › test a String binding in an enclosing function cannot capture a text child": {
+  "js": "qw58avyz2g38",
+  "ts": "3u9bo9ckxxs4c"
  },
  "row components.rip › code render: property access attr value with children": {
   "js": "3s0y7mtcuvglp",
-  "ts": "eghjgulyv9mw"
+  "ts": "8e49mayzztmd"
  },
  "row components.rip › code render: deep property chain attr value with children": {
   "js": "39nzde7o6b30r",
-  "ts": "sofipv8ts154"
+  "ts": "3t4rs3rucdnj"
  },
  "row components.rip › code render: CSS class tail still works with children": {
   "js": "3vuccgxus415z",
-  "ts": "1lm4v47rlfwwj"
+  "ts": "3kmpt88xftkwn"
  },
  "row components.rip › code render: CSS class + property access attr coexist": {
   "js": "21hkav11ghgoq",
-  "ts": "1rt8rwcb7qgpj"
+  "ts": "34o9vpgivy8h5"
  },
  "row components.rip › code simple conditional": {
   "js": "35iv9gikza9sp",
-  "ts": "34e2fkao3muc0"
+  "ts": "3cg7vxh8gcqtu"
  },
  "row components.rip › code if-else conditional": {
   "js": "a8rd3hs8tobh",
-  "ts": "3oz9jm6wi4pw5"
+  "ts": "22rriusslniuf"
  },
  "row components.rip › code simple loop": {
   "js": "3aq5838juc29h",
-  "ts": "1e8uiufc9c4bm"
+  "ts": "68brvo8il2m0"
  },
  "row components.rip › code text output in loop with postfix if else": {
-  "js": "288011cquy7h4",
-  "ts": "3c2xzz88hykv9"
+  "js": "3udpzlwnr7hp4",
+  "ts": "15xp1rg16z80p"
  },
  "row components.rip › code conditional inside loop threads loop vars": {
   "js": "17wp2ojegyu95",
-  "ts": "o2o0v7kcqpvo"
+  "ts": "l5wble07y54u"
  },
  "row components.rip › code nested loops thread outer vars": {
   "js": "3404jz68mobzc",
-  "ts": "3dumzpup3i41j"
+  "ts": "2wqldp7bowpn8"
  },
  "row components.rip › code tag-named local (`code`) shadows the HTML tag name": {
   "js": "hp7ee1p4omb0",
-  "ts": "1fj4ey66bsk5s"
+  "ts": "3l9p95f2z2okz"
  },
  "row components.rip › code tag-named loop variable (`code`) shadows the HTML tag name": {
   "js": "1uhv9c57n03uc",
-  "ts": "1blmeywxs1yae"
+  "ts": "20shqvfqw4ba0"
  },
  "row components.rip › code tag-named local shadows the HTML tag in a property chain": {
-  "js": "1x1hoo6yo8rd2",
-  "ts": "zf9c3mg8upw8"
+  "js": "3gk6yjppksfy0",
+  "ts": "3qiw1ihl6suus"
  },
  "row components.rip › code tag-named loop variable (`p`) ending a line leaves the block to the line's element": {
   "js": "2l3zxt3v83bwx",
-  "ts": "37ihfgtqshl7z"
+  "ts": "e2zb1gwfj94y"
  },
  "row components.rip › code string containing 'this' in conditional factory": {
   "js": "2xzc9i5yqqd5m",
-  "ts": "3il9vvik5mlpg"
+  "ts": "2k10h8kb2yorc"
  },
  "row components.rip › code string containing 'this' in loop factory": {
   "js": "2plur0pi2e3kt",
-  "ts": "2ynsiysixwe79"
+  "ts": "3llwe8x68n1xh"
  },
  "row components.rip › code indented inline @event handler binds a listener": {
   "js": "41qs7ok1bjpo",
@@ -5533,7 +5549,7 @@
  },
  "row components.rip › code bare-ident — in-scope value is a text child, not an attribute": {
   "js": "xave9plb5ao2",
-  "ts": "2vssxmq4l0hau"
+  "ts": "2d2a1ai3xkmy6"
  },
  "row components.rip › code offer public prop with @": {
   "js": "1er4pfuy455b1",
@@ -5545,79 +5561,79 @@
  },
  "row components.rip › code conditional inside parent element": {
   "js": "pasrlgqdp2u",
-  "ts": "2ii7lnmdg4ne"
+  "ts": "13deotepk8g7m"
  },
  "row components.rip › code conditional with fragment (multiple then-children)": {
   "js": "2wl4mwivmbxu2",
-  "ts": "269269wdkhec1"
+  "ts": "1jaryq2dtqfuz"
  },
  "row components.rip › code reactive text inside conditional factory": {
   "js": "2tnl1j2ebokwx",
-  "ts": "zmibslwh5lt5"
+  "ts": "2i1qzch4rccnv"
  },
  "row components.rip › code loop inside parent element": {
   "js": "18msbdcon0k3x",
-  "ts": "hwmmt5aeharz"
+  "ts": "3fbt85cl0uh2f"
  },
  "row components.rip › code @children slot rendering": {
-  "js": "28gvnl27db8ma",
-  "ts": "3aodbbywr2akq"
+  "js": "2r7vv2ux66jxw",
+  "ts": "2t43fyhmos8ix"
  },
  "row components.rip › code slot under a child component forwards the received children": {
-  "js": "1sv6qz92nhz7n",
-  "ts": "vpamxcc7achr"
+  "js": "1m599rdos8fy",
+  "ts": "4g41ku67iwj7"
  },
  "row components.rip › fail slot beside an explicit children: prop is a compile error": {
   "js": "3khwbfixkc1rn",
   "ts": "3khwbfixkc1rn"
  },
  "row components.rip › code a member named slot under a child component keeps its text reading": {
-  "js": "r45421hhh6ft",
-  "ts": "1xhcm29g8kyjs"
+  "js": "30fafy6sa2aih",
+  "ts": "2b969qh5tg8rk"
  },
  "row components.rip › code slot reads a declared @children cell by value": {
-  "js": "2jc7ww4r860le",
-  "ts": "30vbp4uucvop5"
+  "js": "23jlbb717q7rv",
+  "ts": "d1yttqsx6ejo"
  },
  "row components.rip › code @prop rendered as text (readonly)": {
-  "js": "363o1f1bn9pkp",
-  "ts": "2gxq4nzkbxpt5"
+  "js": "1f3040zked8zx",
+  "ts": "3bd8ays7ohbsi"
  },
  "row components.rip › code static expression as text (2 + 3)": {
-  "js": "2ip4r281uyoqi",
-  "ts": "hw2wehsrpfwj"
+  "js": "1n9eni82eazbj",
+  "ts": "sfxt3zlar7x3"
  },
  "row components.rip › code transition sets _t on block factory": {
   "js": "36yg2mjdopx65",
-  "ts": "1864n5gemkp3j"
+  "ts": "165gg4tss4qqo"
  },
  "row components.rip › code no transition — no _t on block": {
   "js": "35iv9gikza9sp",
-  "ts": "34e2fkao3muc0"
+  "ts": "3cg7vxh8gcqtu"
  },
  "row components.rip › code component extends: inherits tag, rest props forwarded": {
   "js": "228y67b507ap2",
   "ts": "1hsdalbh8qsb"
  },
  "row components.rip › code component extends: the host line forks on asChild and the slot append is guarded": {
-  "js": "p2d0kgv5rjwc",
-  "ts": "1pw5dc8q09f83"
+  "js": "14aczgmzcwl51",
+  "ts": "cglld7td2yq2"
  },
  "row components.rip › code component extends: the host line merges class and style with the caller's": {
-  "js": "2m9mcz8z7p46u",
-  "ts": "1du62x538r0ya"
+  "js": "kakqi5m1zjkb",
+  "ts": "ju4ce7xgwd9i"
  },
  "row components.rip › code component extends: a static class pair and style on the host line become effects that merge": {
-  "js": "17cepdtd57lkc",
-  "ts": "lcspc3j6guyr"
+  "js": "1s2ce28rn1lxx",
+  "ts": "37ncu8swfc7sb"
  },
  "row components.rip › code component extends: a body that reads @rest.class owns the class list — no automatic append": {
-  "js": "2avhuny6ugrfd",
-  "ts": "39zeget7yo6vq"
+  "js": "2npz53lhkyax7",
+  "ts": "3jofbp3p70odw"
  },
  "row components.rip › code component extends: a body that reads @rest.style owns the style object — no merge": {
-  "js": "2atkc4mjweobj",
-  "ts": "14bu5tsbo46qr"
+  "js": "1m8nb32ezsf4n",
+  "ts": "3e7j7uiwblt1j"
  },
  "row components.rip › code component extends a component: the wrapper line merges class and style with the caller's": {
   "js": "1siwv5dl9w3t0",
@@ -5628,8 +5644,8 @@
   "ts": "3tlfpz9qqalpg"
  },
  "row components.rip › test asChild rides rest and is read as the mode; a component with no host has no flag": {
-  "js": "2fvfeikeydls8",
-  "ts": "2ni1cvlgr7ui7"
+  "js": "uhqxwwy1p44e",
+  "ts": "10sizq8tmuefl"
  },
  "row components.rip › code =! member paren multi-stmt hoists inner assigns in _init": {
   "js": "3glnccx24khjb",
@@ -5669,7 +5685,7 @@
  },
  "row components.rip › test a method param named like a =! member shadows it (standard scoping)": {
   "js": "cfmv45dh1n04",
-  "ts": "gva3nrv4qdha"
+  "ts": "xbn5paxr37lq"
  },
  "row components.rip › fail ref to a readonly (=!) is rejected": {
   "js": "3er2q3w6smxt8",
@@ -5681,7 +5697,7 @@
  },
  "row components.rip › code a bare tag word that also names a module value is the value": {
   "js": "298keen18oii4",
-  "ts": "1t2hhakghz4z1"
+  "ts": "3m0r1x25qhoym"
  },
  "row components.rip › code child component with static props": {
   "js": "1td7tif16j7lb",
@@ -5693,11 +5709,11 @@
  },
  "row components.rip › code child component with children (slot)": {
   "js": "2tm9q1tzmdhz1",
-  "ts": "32w17ncn92j59"
+  "ts": "3rwsruzxfy2ko"
  },
  "row components.rip › code child component with props and children": {
   "js": "78esey05yqlt",
-  "ts": "3gnpw84w33mo8"
+  "ts": "9ddk4mlkb04c"
  },
  "row components.rip › code boolean prop shorthand — single bare identifier": {
   "js": "1ej4hsvotfrbk",
@@ -5705,15 +5721,15 @@
  },
  "row components.rip › code boolean prop shorthand — multiple bare identifiers with text child": {
   "js": "3a9a5r2ui0vef",
-  "ts": "2d8l9v2vkw7gt"
+  "ts": "3k5686nuesbbv"
  },
  "row components.rip › code boolean prop shorthand — mixed with @event and key:value": {
   "js": "2flqijmmtbnc0",
-  "ts": "28wa49cnec4gt"
+  "ts": "201wloxdljocy"
  },
  "row components.rip › code boolean prop shorthand — explicit value still wins": {
   "js": "2ux0oqevrmh5m",
-  "ts": "2z9hcey9zn9tb"
+  "ts": "3hup0i2dt1hge"
  },
  "row components.rip › code bare component reference (no args)": {
   "js": "2fzanvji8ma8s",
@@ -5721,19 +5737,19 @@
  },
  "row components.rip › test loop body that depends on auto-allocated index `i` (row striping)": {
   "js": "frb4kjq7r87a",
-  "ts": "3owgh1edpbozg"
+  "ts": "2gexnqhy4i1oa"
  },
  "row components.rip › test render-local binding is visible to subsequent statements at runtime": {
-  "js": "1oiw7ua8w0h8k",
-  "ts": "2hmio1oswo8d7"
+  "js": "18ve7bjiz3e3j",
+  "ts": "121vz0mynv4vo"
  },
  "row components.rip › test nested loops with auto outer + explicit inner `i` execute correctly": {
   "js": "1d2rkk3ybg51s",
-  "ts": "2s55bsbhp57ed"
+  "ts": "3gpsf31slhhiy"
  },
  "row components.rip › test three-deep nested loops with i/j/k mix never collide": {
   "js": "3qe86hwj7rsqc",
-  "ts": "27i6cohtlun7w"
+  "ts": "11j5ypsu96k5c"
  },
  "row components.rip › test optional typed prop without default omitted by caller is undefined at runtime": {
   "js": "25v748ujcgfeg",
@@ -5741,35 +5757,35 @@
  },
  "row components.rip › code outer auto-index avoids inner explicit `i`": {
   "js": "24bdc4omihnfd",
-  "ts": "21kc8mg0bjpmr"
+  "ts": "dxpu4ywzj4ao"
  },
  "row components.rip › code outer auto-index avoids body-level render-local declaration": {
-  "js": "26t7kz2b4fn6d",
-  "ts": "1lswbu98c7l9i"
+  "js": "wa98tsl71u5g",
+  "ts": "bxsbr83707wm"
  },
  "row components.rip › code reactive iter var: member access wrapped in __effect": {
   "js": "kzqxwl9mume9",
-  "ts": "3sizv23csg0ar"
+  "ts": "1n1yffty0d8az"
  },
  "row components.rip › code reactive iter var: literal-array source stays static": {
-  "js": "1eul0m0yq0xll",
-  "ts": "ytadh6t7oz6q"
+  "js": "4hlxiqu3ptfx",
+  "ts": "2u8bt5kl7smjd"
  },
  "row components.rip › code reactive iter var: alias is NOT tracked (deferred)": {
-  "js": "2fwj0cv4ael0n",
-  "ts": "1w1j5wgzmppie"
+  "js": "13lmeuypwd7vh",
+  "ts": "3byrsyh8za7m7"
  },
  "row components.rip › code render-local binding compiles to a hoisted `let`, not a textnode": {
-  "js": "xw2nyo9euhdu",
-  "ts": "2iy00wy0d71bw"
+  "js": "3uv85ftwvbc20",
+  "ts": "2412y2f9qm9jf"
  },
  "row components.rip › code compound assignment mutates a render-local without re-declaring": {
-  "js": "2l9f41zq01r3c",
-  "ts": "3kthtdxx548vz"
+  "js": "z3ndqusm6mir",
+  "ts": "3secu1vvtagvs"
  },
  "row components.rip › code private `=` member is plain, `:=` is reactive state": {
   "js": "1xbifyymk5xnt",
-  "ts": "5ivrjymdpqew"
+  "ts": "17zsa05qh8sxj"
  },
  "row components.rip › test lis: empty array": {
   "js": "3dx8o9ngksj7p",
@@ -5849,39 +5865,39 @@
  },
  "row components.rip › code bare-ident shorthand — a word on its own line is an attribute of the enclosing element, a tag word a child": {
   "js": "25nzjkfkzot00",
-  "ts": "22zmnkrozici2"
+  "ts": "17wtvunzpb28i"
  },
  "row components.rip › code transition with ~slide preset": {
   "js": "3fskbya4avl89",
-  "ts": "3gv2ujw0mm14j"
+  "ts": "hep2mu3g3f13"
  },
  "row components.rip › code transition with ~scale preset": {
   "js": "oyoxo35af79h",
-  "ts": "1v2eg3vi0hx9i"
+  "ts": "jzgswmhygr1z"
  },
  "row components.rip › code transition with ~blur preset": {
   "js": "3axlqlffrscl0",
-  "ts": "27wrkp9lsisey"
+  "ts": "3au21zv7jfq7z"
  },
  "row components.rip › code transition with ~fly preset": {
   "js": "35nhsckm289zj",
-  "ts": "3uh1xocuipg78"
+  "ts": "318pv3ppl7vv8"
  },
  "row components.rip › fail a transition on a static element rejects (branch roots only)": {
   "js": "1l10wofnhrbg5",
   "ts": "1l10wofnhrbg5"
  },
  "row components.rip › test text output in switch loop with postfix if else compiles": {
-  "js": "2n4ld2qn9io03",
-  "ts": "2fxjw0j762rj6"
+  "js": "3sx9lin7sg1cl",
+  "ts": "us5olib28rne"
  },
  "row components.rip › test text output in switch loop with attrs and postfix if else compiles": {
-  "js": "skbze6oocgvu",
-  "ts": "ns7g1zis35xv"
+  "js": "unlhhln5mngp",
+  "ts": "d0lkmwy02kr4"
  },
  "row components.rip › test uppercase loop iterable in render compiles as data, not component": {
-  "js": "333g9tmhv26lj",
-  "ts": "179db1r98nv2o"
+  "js": "3p0fhhnusynde",
+  "ts": "2dy92odlb8h64"
  },
  "row components.rip › code plain `=` write is a property write; `:=` write is a signal write": {
   "js": "kula2hdz36u9",
@@ -5937,15 +5953,15 @@
  },
  "row components.rip › test component members that hold functions own their awaits": {
   "js": "rnxn65zyu5if",
-  "ts": "2ue1c3llws1x2"
+  "ts": "3kjszvgmp0ri9"
  },
  "row components.rip › code a component member holding an awaiting effect keeps it": {
   "js": "eg9qjfkmsy8r",
-  "ts": "k3mfn53yllau"
+  "ts": "14y5i6su89qim"
  },
  "row components.rip › test readonly, state and list members may hold awaiting effects": {
   "js": "3t6zxngteseoe",
-  "ts": "xx4j95w1jjzv"
+  "ts": "2p7mbjb0avzyh"
  },
  "row components.rip › fail a member cannot await in a class heritage": {
   "js": "2rpoluykc30h1",
@@ -6033,19 +6049,19 @@
  },
  "row components.rip › code a word before a children arrow is a text child, never a call of the children": {
   "js": "2n7kshcuf08nh",
-  "ts": "14b615rf82h46"
+  "ts": "7nutxlnwtj9a"
  },
  "row components.rip › code a transition directive inside a nested call is that call's argument": {
   "js": "bru3h0du56ha",
-  "ts": "30icwq9oyl3ez"
+  "ts": "lw96lwsom0u1"
  },
  "row components.rip › code a parenthesized branch among an element's arguments is a value": {
   "js": "2weisrvipdh9q",
-  "ts": "egsz1m1oun7w"
+  "ts": "16t464r0qz4i7"
  },
  "row components.rip › code a component's positional argument before its children arrow is its first child": {
   "js": "3hsuk1uixewvu",
-  "ts": "1jm19fkqwwve5"
+  "ts": "37myo8x5jv3b5"
  },
  "row components.rip › fail a two-way binding inside a nested call has no reading": {
   "js": "ca2hkxyw4a67",
@@ -6068,28 +6084,28 @@
   "ts": "3pvfgzhdpn2z4"
  },
  "row components.rip › code a one-line arrow after a value word is that word's callback": {
-  "js": "vyzwb0ok6twx",
-  "ts": "vqs4ilajlzy4"
+  "js": "1ymtv0ao0lgdy",
+  "ts": "1nkms4eim1q35"
  },
  "row components.rip › code a written arrow after a nested tag word opens that element's children": {
   "js": "vxpowy44ao20",
-  "ts": "3e9rxuxjehkq2"
+  "ts": "23ve76fnqfr7d"
  },
  "row components.rip › code an arrow in a render loop head is a function": {
   "js": "235jz3a2pexn",
-  "ts": "3k1jvtuabvtyq"
+  "ts": "3k2cjp886ytz8"
  },
  "row components.rip › code an arrow after a literal argument opens the element's children": {
   "js": "dmcho5pv8gft",
-  "ts": "14x2gpokunvd"
+  "ts": "k7ftxc5uyp7q"
  },
  "row components.rip › code an inline render takes the text form": {
-  "js": "31rnhgszcipzu",
-  "ts": "3gqesl83ozp96"
+  "js": "2e8di8gw4036n",
+  "ts": "362ngw0zr4ado"
  },
  "row components.rip › code an arrow after a juxtaposed call on an element line is that call's callback": {
   "js": "1z66d63256m8y",
-  "ts": "1w038wo3sdo50"
+  "ts": "13xqdx9196mat"
  },
  "row components.rip › fail a parenthesized if whose branch reads as render markup has no reading": {
   "js": "im2wakwbt9sp",
@@ -6109,43 +6125,43 @@
  },
  "row components.rip › code a nested tag word takes its own argument before the children arrow": {
   "js": "1j7dd16hyry5b",
-  "ts": "3qzk8l0ku0i19"
+  "ts": "rxrachffra75"
  },
  "row components.rip › code a nested tag word heads the next nested element before a one-line arrow": {
   "js": "1odcvij2qf2vk",
-  "ts": "19ouj2vaoz67h"
+  "ts": "10e7nsbj9jdek"
  },
  "row components.rip › code a literal standing as a render child is text, never a tag": {
   "js": "3re033wdxas9h",
-  "ts": "2lofzv5o4xhgv"
+  "ts": "wl953kuqljgc"
  },
  "row components.rip › code an own-line bound word under an element is text, as inline": {
   "js": "2593xit3bth7l",
-  "ts": "i5dqmdo85rz0"
+  "ts": "14izl6tyrubcw"
  },
  "row components.rip › code a bound word at the render root is text": {
   "js": "254e768l3pikb",
-  "ts": "1l6sz8vq1v7q6"
+  "ts": "39blhqprfedsj"
  },
  "row components.rip › code a bound word at a branch root is text": {
   "js": "1k6jend1vpgca",
-  "ts": "6arm59rjfxyi"
+  "ts": "3hgxnp4i5903m"
  },
  "row components.rip › code an own-line loop variable and render local read at their own spelling, as inline": {
   "js": "fv5zfqnptznc",
-  "ts": "vzw29jar624h"
+  "ts": "3uonkrc2l2aax"
  },
  "row components.rip › code a parenthesized branch whose value is a bound word is a value": {
   "js": "3d2y0u1dc7k73",
-  "ts": "11jme2402zbiu"
+  "ts": "1ekgka2u03jtx"
  },
  "row components.rip › code a parenthesized component name is its value at every word site, never a mount": {
   "js": "1ptwshbehmpu1",
-  "ts": "35hhpsgp6smz2"
+  "ts": "11j9fj5afttij"
  },
  "row components.rip › code a parenthesized name or member path renders its value; the bare forms mount": {
   "js": "2gyd3c3nx83xv",
-  "ts": "ybowkh9ad28u"
+  "ts": "1jvs3dba9lhsi"
  },
  "row components.rip › fail a parenthesized component name that binds nothing rejects at the word, never mounts or becomes an attribute": {
   "js": "2jv5kwablo0em",
@@ -6153,15 +6169,15 @@
  },
  "row components.rip › code a parenthesized component name in an inline branch body is its value, never a mount": {
   "js": "2y5s2800ns8t7",
-  "ts": "32jjkua5ucpra"
+  "ts": "1xwlgi5nflkb2"
  },
  "row components.rip › code a parenthesized lowercase or one-letter word keeps its attribute reading, and (globalThis.X) reads a global": {
-  "js": "tt9xn6v8zzkf",
-  "ts": "1hygkfxlzatyw"
+  "js": "39zqsbx5wmr7q",
+  "ts": "3dpnmpifn1h25"
  },
  "row components.rip › code a parenthesized component name is never the extends host: the bare line after it is": {
   "js": "2w321c350ir3j",
-  "ts": "3puv9ywbarw9p"
+  "ts": "3kmjosk0jhmbx"
  },
  "row components.rip › fail a parenthesized component path with an unbound root rejects, as the mounted path does": {
   "js": "pm1jt8bzw491",
@@ -6177,11 +6193,11 @@
  },
  "row components.rip › code true and false are text at the root and under an element, never a bare attribute": {
   "js": "ztuuxgotpgbm",
-  "ts": "1l1kimyjforiq"
+  "ts": "1tdbep52pmnvw"
  },
  "row components.rip › code a member named slot under an element keeps its text reading": {
-  "js": "12ywe9f34xcdd",
-  "ts": "6oemld4itvxu"
+  "js": "2ifolcru0hre2",
+  "ts": "1tsa39t3kd6ly"
  },
  "row components.rip › fail an unbound word as a parenthesized branch value reads nothing": {
   "js": "cuhhw5yhks7r",
@@ -6189,7 +6205,7 @@
  },
  "row components.rip › code a literal word under a child component is boolean-prop shorthand": {
   "js": "1wxxxtrh1dmth",
-  "ts": "3gq2hvvldplse"
+  "ts": "2gl36rxfaw7yk"
  },
  "row components.rip › code a type-only import names no value: under an element it is a bare attribute": {
   "js": "3bjy163dzibo5",
@@ -6213,15 +6229,15 @@
  },
  "row components.rip › code a module binding spelled like a tag renders its value": {
   "js": "27iward1sdnjm",
-  "ts": "24mqf1l8ir564"
+  "ts": "1425j6fdcmi06"
  },
  "row components.rip › code a module binding named slot renders its value": {
   "js": "18lktvh54r7dq",
-  "ts": "25k56mh8b521d"
+  "ts": "3pcrufz1dqzs2"
  },
  "row components.rip › code a parameter, catch binding and loop variable spelled like a tag render their values": {
   "js": "wzh3xc064h6u",
-  "ts": "3d185jhf29ujh"
+  "ts": "37wfvyteye1hy"
  },
  "row components.rip › fail `this` inline under an element rejects, pointing to a member": {
   "js": "2sqq2x1kumxep",
@@ -6308,16 +6324,16 @@
   "ts": "10jz4sdrz9rir"
  },
  "row components.rip › test a render local declared in an earlier sibling block still takes a callback": {
-  "js": "1bc62ms2o8syu",
-  "ts": "73cwvhdagnsv"
+  "js": "3o7uc0jqad41y",
+  "ts": "28h61z5aaxbyy"
  },
  "row components.rip › test an element under a postfix condition keeps its handler function": {
   "js": "7zd15yvv1paj",
   "ts": "pt6ft1vfs42g"
  },
  "row components.rip › test a call rendered as text passes a bare arrow as a callback": {
-  "js": "15oj7iccnq0e2",
-  "ts": "1jzv3a2g7j5uk"
+  "js": "1j7667ats6s15",
+  "ts": "26kgnupjo3shd"
  },
  "row components.rip › test an inline nested element keeps its handler function": {
   "js": "3pf4wh5nh4g8j",
@@ -6328,16 +6344,16 @@
   "ts": "1uk3bflmco0ge"
  },
  "row components.rip › code a call on a render local passes a bare arrow as a callback": {
-  "js": "2um8g23fstu3a",
-  "ts": "3vzz8m4cgozb"
+  "js": "3vknyb3p4hm7v",
+  "ts": "p6gi7g8jq53r"
  },
  "row components.rip › test a render local that shadows a tag name is a call, and its callback awaits": {
-  "js": "ag3nf7aqmpe6",
-  "ts": "2bpyo20ws530o"
+  "js": "1kgyo31snxz7n",
+  "ts": "1t4ho6hhea1b"
  },
  "row components.rip › test a call on a loop variable passes a bare arrow as a callback": {
   "js": "48rquw1d1965",
-  "ts": "2klazpu9vgr4c"
+  "ts": "3q1bgx1vn6dhs"
  },
  "row components.rip › fail a tag used above a same-named render local is still an element": {
   "js": "1kiqvz5o04tet",
@@ -6356,8 +6372,8 @@
   "ts": "3n34q1icl1si8"
  },
  "row components.rip › code a component tag through a member path constructs through the member": {
-  "js": "gc169mdy7lbp",
-  "ts": "38xwb2gmver2q"
+  "js": "qhwrf72xx6wu",
+  "ts": "1ryx3sfln9xtq"
  },
  "row components.rip › code `extends` and `accept … from` name a component through a member path rooted at an import": {
   "js": "1twddwtx5zf3l",
@@ -6376,8 +6392,8 @@
   "ts": "bnywgqh7jpu1"
  },
  "row components.rip › test a deeper member path constructs through every segment": {
-  "js": "8igacg3or7yj",
-  "ts": "9sreqwexmfbj"
+  "js": "29ku4nv7nvgbm",
+  "ts": "2t54zj1ujwnog"
  },
  "row components.rip › fail a member tag whose root is bound nowhere rejects, naming the path": {
   "js": "3oa4fi7g9mw0h",
@@ -6409,7 +6425,7 @@
  },
  "row components.rip › test a parameter named like a computed member shadows it": {
   "js": "1g7ohw9bheua5",
-  "ts": "30dvdsrjj8pb1"
+  "ts": "22fvyq9zy6coj"
  },
  "row components.rip › fail a component computed rejects an @-member destructuring write": {
   "js": "1od6plfvjgkq1",
@@ -6425,7 +6441,7 @@
  },
  "row components.rip › test a destructuring default reads a computed member": {
   "js": "1meyp39to01qg",
-  "ts": "v6msrhv6bv1e"
+  "ts": "2vj1gwcpoqfip"
  },
  "row components.rip › test a bare component that opens the file reads offer as the keyword": {
   "js": "2zcbgjg7zndi",
@@ -6444,12 +6460,12 @@
   "ts": "eop2vdpt6z4u"
  },
  "row components.rip › code a reactive binding named call does not make every render call live": {
-  "js": "xf2q7e248b2l",
-  "ts": "3p7ptmxvnlihw"
+  "js": "3gjqndiomuw6f",
+  "ts": "1hp0jx6v7n3rr"
  },
  "row components.rip › code an optional member call in render text stays static": {
-  "js": "138y5sjihed8p",
-  "ts": "28oryp9jss9be"
+  "js": "v1bnuxekb7k7",
+  "ts": "2vxnxr0txl62u"
  },
  "row comprehensions.rip › test simple comprehension": {
   "js": "280r8a3bj661z",
@@ -8569,7 +8585,7 @@
  },
  "row email.rip › test Body renders table wrapper": {
   "js": "1zos9mk7yzecm",
-  "ts": "14xhvmqyptn4e"
+  "ts": "3q4xvo9zqqain"
  },
  "row email.rip › test Preview renders hidden div with padding": {
   "js": "2mu9x5d8db35k",
@@ -8577,63 +8593,63 @@
  },
  "row email.rip › test Container renders centered table": {
   "js": "2kww1sn2ya28j",
-  "ts": "2htqsu5nyhtj1"
+  "ts": "2tqssmufw1j54"
  },
  "row email.rip › test Section moves padding onto its cell and keeps the rest on the table": {
   "js": "2bee99ewins2x",
-  "ts": "he5146rowhkg"
+  "ts": "3ejugdro23au9"
  },
  "row email.rip › test Container moves padding onto its cell under the max-width": {
   "js": "2jz7p4mdsbb6r",
-  "ts": "1v9hfw9d02txq"
+  "ts": "3no9cdr8ky4rf"
  },
  "row email.rip › test Section and Container without padding leave the cell bare": {
   "js": "3ljjsg3ig52bv",
-  "ts": "60s4syxj8nmj"
+  "ts": "1xa38mpcuh8vl"
  },
  "row email.rip › test toEmail answers the inbox preview line, raw, beside html and text": {
   "js": "3rv2h4s6cwqvo",
-  "ts": "1v0z049717m7q"
+  "ts": "35ht2yj1ofdvd"
  },
  "row email.rip › test toEmail answers a null preview when the message renders no Preview": {
   "js": "22boofh90tdfu",
-  "ts": "24pqxoy97b8ij"
+  "ts": "3fhk19kr0u98m"
  },
  "row email.rip › test Body carries its background on the body element and zeroes the box the cell owns": {
   "js": "1y96l6trc291l",
-  "ts": "181dwgcpv4q7f"
+  "ts": "1vtrzplb66izi"
  },
  "row email.rip › test Body without a style still zeroes the body element margin": {
   "js": "h99w2kho7ekj",
-  "ts": "2onoxnxgyr122"
+  "ts": "3mc3w8e8rnw5w"
  },
  "row email.rip › test Heading renders h1 by default": {
   "js": "2xou5dao9r4rb",
-  "ts": "qvbn5w27ji9d"
+  "ts": "t1zn235wy5xk"
  },
  "row email.rip › test Heading renders h1 with style": {
   "js": "4qddeq4zpk7z",
-  "ts": "1pc61hz9imx91"
+  "ts": "383dofzks8cvm"
  },
  "row email.rip › test Heading renders h2 with as prop": {
   "js": "h194nt0n2l5",
-  "ts": "3r82b2pyptm41"
+  "ts": "10j4j02qr4av5"
  },
  "row email.rip › test Text renders p with defaults": {
   "js": "1uvgxo6ipdchx",
-  "ts": "21dc7r2e1ctqt"
+  "ts": "1tzwhqs8qfj4m"
  },
  "row email.rip › test Link renders anchor with defaults": {
   "js": "2x5mx3fzqwm94",
-  "ts": "1899m00fdmlw4"
+  "ts": "3kbfllyt419gv"
  },
  "row email.rip › test Link fails closed on an unknown scheme": {
   "js": "l8vnntb2reya",
-  "ts": "2kunrcne35tjj"
+  "ts": "2tzdymqjjktsk"
  },
  "row email.rip › test the text twin keeps a link address beside its text": {
   "js": "1r83ilzixs3pc",
-  "ts": "2lxx474v1jc2j"
+  "ts": "zwywkj3ux53h"
  },
  "row errors.rip › test try catch": {
   "js": "2hlp17xgvflfq",
@@ -14865,11 +14881,11 @@
  },
  "row reactivity.rip › code computed postfix ternary compiles to JS ternary": {
   "js": "2pla7nci4z5oi",
-  "ts": "webqnw4ndlih"
+  "ts": "223yqtqncyzid"
  },
  "row reactivity.rip › code render block with identifier property value compiles to reactive setAttribute": {
   "js": "130fdu1617rhn",
-  "ts": "1mu9wp74zkkqz"
+  "ts": "2hmlrqho6ri8u"
  },
  "row reactivity.rip › fail a bound effect in a statement block rejects": {
   "js": "30ux6bymdpqi5",
@@ -15789,7 +15805,7 @@
  },
  "row render-contract.rip › code class: a plain string": {
   "js": "k52f8xkfqcr5",
-  "ts": "1shba3iin8vi3"
+  "ts": "3pjx0qhb3kmwq"
  },
  "row render-contract.rip › code class: an array mixing strings, objects, conditionals and and-items": {
   "js": "33tdjyopsg7m4",
@@ -15801,7 +15817,7 @@
  },
  "row render-contract.rip › code attribute-only lines under an element, the text on the last line": {
   "js": "30oxx7uk0hum7",
-  "ts": "7s8kgls0joel"
+  "ts": "3unvt1tjcc30h"
  },
  "row render-contract.rip › code aria-* and data-* keys, and attr: cond or undefined": {
   "js": "le0iyd2elss8",
@@ -15817,7 +15833,7 @@
  },
  "row render-contract.rip › code @event: a parenthesized arrow, and a bare arrow": {
   "js": "3akqtwxkb9iba",
-  "ts": "3cmmaz9t6lm6t"
+  "ts": "1hgq97e4pr902"
  },
  "row render-contract.rip › code @event: a parenthesized arrow chaining statements with ;": {
   "js": "65r5v70izzgn",
@@ -15833,15 +15849,15 @@
  },
  "row render-contract.rip › code if / else if / else in render": {
   "js": "2zfak8udrgye8",
-  "ts": "1nl78m0j2gdwn"
+  "ts": "2soqj9h3fzxr1"
  },
  "row render-contract.rip › code for in with an index, and key:": {
   "js": "jje4sl12lib6",
-  "ts": "f4fubjf8bzqf"
+  "ts": "3jcynm27euld4"
  },
  "row render-contract.rip › code for in keyed by a shorthand key pair": {
-  "js": "2p2wypaprmj0o",
-  "ts": "3jwre05u5rhby"
+  "js": "1j7z0bjo29d8t",
+  "ts": "24mdl6ae0qmdm"
  },
  "row render-contract.rip › code switch / when in render": {
   "js": "19z61yp7wpkrc",
@@ -15849,15 +15865,15 @@
  },
  "row render-contract.rip › code inline if then Element, and postfix if": {
   "js": "1dsi7doacswme",
-  "ts": "32ob1gtrbxsad"
+  "ts": "3hmuzq2mnc9y"
  },
  "row render-contract.rip › code a tag with a string argument, a bare string line, a bare expression line": {
   "js": "2wxr8sxlpg4uk",
-  "ts": "hzidzhtancf8"
+  "ts": "23ijwd3ogdmws"
  },
  "row render-contract.rip › code optional chaining in text": {
   "js": "1xyashevboclw",
-  "ts": "kfkjjkkos92c"
+  "ts": "3rh6mxdzhlt0v"
  },
  "row render-contract.rip › code a child component with props, a member path, slot and asChild": {
   "js": "3sphtb9amjpg5",
@@ -15868,24 +15884,24 @@
   "ts": "3rdqqac1ss3h1"
  },
  "row render-contract.rip › code @member read in text and interpolation": {
-  "js": "3frro3m6c03yp",
-  "ts": "1s2y4vqoj5lbq"
+  "js": "1y3pwbb9tskhk",
+  "ts": "c5b1bp3px8ox"
  },
  "row render-contract.rip › code tag.class selectors": {
   "js": "14vs14zy2whbx",
-  "ts": "2oil95ujqedcx"
+  "ts": "38i6gwvifnqcn"
  },
  "row render-contract.rip › code a bare null or undefined child renders nothing": {
   "js": "15djyo66rinrn",
-  "ts": "yb6vvgvdi86a"
+  "ts": "1af90qv2njffi"
  },
  "row render-gates.rip › code gate: hoists static __gates and binds via __gateBind": {
   "js": "1i9qsa1zlnywn",
-  "ts": "2g7dx62mt4zaj"
+  "ts": "2iv4lso09d4lc"
  },
  "row render-gates.rip › code gate: a parenthesized path is the path": {
   "js": "1i9qsa1zlnywn",
-  "ts": "2g7dx62mt4zaj"
+  "ts": "2iv4lso09d4lc"
  },
  "row render-gates.rip › code gate: keyed source hoists (path, key fn) pair": {
   "js": "mn4t5yphu2ct",
@@ -18825,7 +18841,7 @@
  },
  "row sweep.rip › code export generic component": {
   "js": "1r1y9k04tadnn",
-  "ts": "1s28xoodipcaq"
+  "ts": "598ib192tqvi"
  },
  "row sweep.rip › code export void assign wrapped": {
   "js": "i1rs34dkc5st",
@@ -18949,7 +18965,7 @@
  },
  "row sweep.rip › code generic component": {
   "js": "p8nhspxktdge",
-  "ts": "1oigevyvx11xg"
+  "ts": "tr4rt77b06p6"
  },
  "row sweep.rip › code compound assign indented": {
   "js": "117jg9bo7khz9",
@@ -21628,8 +21644,8 @@
   "ts": "3nrvsul877tvw"
  },
  "row value-words.rip › test component @-prop named no": {
-  "js": "1kbb2uzubxmi0",
-  "ts": "58wrikacj1g4"
+  "js": "3asolh0dnu7ji",
+  "ts": "s9s0p82ynh6g"
  },
  "row value-words.rip › test this-param in a type alias": {
   "js": "2ptmteq0rfl1l",
