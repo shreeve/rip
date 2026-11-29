@@ -2169,6 +2169,7 @@ var isAwaitedCall = (x) => isCall(x) && (x[1].await === true || isDammit(x[2]));
 
 // rip-ide-stub:ts/types.js
 var renderType = (stores, source, value) => value[2];
+var roleType = (stores, source, node, role) => source === null ? null : stores.roleValue(node, role)?.[2] ?? null;
 
 // src/counter.js
 var counter = { on: false, n: 0 };
@@ -11087,6 +11088,7 @@ var isIf = (x) => isNode(x) && x[0] === "if" && x.length === 5;
 var isRange = (x) => isNode(x) && (x[0] === ".." || x[0] === "...") && x.length === 4;
 var isSpread = (x) => isNode(x) && x[0] === "..." && x.length === 3;
 var isObjectShape = (x) => isNode(x) && x[0] === "object";
+var isPattern = (x) => isNode(x) && (x[0] === "object" || x[0] === "array");
 var isTypedWrapper = (x) => isNode(x) && x[0] === "typed-var" && x.length === 4;
 var isErasedStmt = (s) => isNode(s) && (s[0] === "type-decl" || isTypedWrapper(s) || s[0] === "def-sig" && s.length === 5);
 var isFunc = (x) => isNode(x) && (x[0] === "->" || x[0] === "=>") && x.length === 4;
@@ -11345,12 +11347,7 @@ function importBindings(x) {
       continue;
     }
     if (isNode(spec) && spec[0] === "as") {
-      const name = wordOf(spec[2]);
-      const local = wordOf(spec[3]);
-      if (name === "*")
-        out.push([local, "*"]);
-      else
-        out.push([name, name], [local, local]);
+      out.push([wordOf(spec[3]), "*"]);
       continue;
     }
     for (const s of spec) {
@@ -11584,7 +11581,7 @@ var NORAB = 128;
 var NOIT = 256;
 var PLAN = 512;
 var BLOCK_HEADS = new Set(["if", "while", "loop", "for-in", "for-of", "for-as", "switch", "when", "try", "block", "comprehension"]);
-var ASSIGNS2 = new Set(["=", "void-assign", "+=", "-=", "*=", "/=", "%=", "**=", "&&=", "||=", "??=", "<<=", ">>=", ">>>=", "&=", "^=", "|="]);
+var ASSIGNS2 = new Set(["void-assign", ...ASSIGNS]);
 var AMBIENT_KINDS = new Set(["plain", "state", "computed", "effect", "readonly", "import", "class", "def"]);
 var atRn = (m, rn) => (m & RN) === 0 ? m : m & ~RN | rn;
 var childMode = (m, hv) => {
@@ -11599,7 +11596,7 @@ var EMPTY_SET = Object.freeze(new Set);
 var EMPTY_ARRAY = Object.freeze([]);
 var IT_BINDING = Object.freeze(new Set(["it"]));
 var IT_PARAMS = Object.freeze(["it"]);
-var COMPOUND_ASSIGNS = new Set(["+=", "-=", "*=", "/=", "%=", "**=", "&&=", "||=", "??=", "<<=", ">>=", ">>>=", "&=", "^=", "|="]);
+var COMPOUND_ASSIGNS = new Set([...ASSIGNS].filter((h) => h !== "="));
 var P_AWAIT = 1;
 var P_YIELD = 2;
 var P_IT = 4;
@@ -11611,9 +11608,6 @@ function renderSink(locals, loops, parent = null) {
 }
 var FUNC_HEADS = new Set(["->", "=>"]);
 var STMT_BLOCK_HEADS = new Set(["if", "while", "loop", "try", "switch", "block"]);
-var isFuncNode = (x) => isNode(x) && FUNC_HEADS.has(x[0]);
-var isChildren2 = (x) => isNode(x) && x[0] === "children";
-var isPattern = (x) => isNode(x) && (x[0] === "object" || x[0] === "array");
 var isComputedBlock = (x) => {
   const v = x[3];
   return x[0] === "computed" && Array.isArray(v) && v[0] === "block" && isAttrs(v[1]) && v.length > 3;
@@ -12576,17 +12570,20 @@ class Analysis {
       this.itScope = null;
     return saved;
   }
-  openBodyFence(stmts, scope, root, render = false) {
+  fenced(stmts, scope, root, fn, render = false) {
     const saved = [this.itFence, this.itScope];
     this.itFence = this.preempted === 0 ? { fn: null, stmts, params: EMPTY_ARRAY, scope, root, env: this.env, sub: this.inSub, rsink: this.rsink, hit: null, inParams: false, hitParam: false, at: this.scopes.length, render, hits: render ? [] : null } : null;
     this.itScope = null;
-    return saved;
-  }
-  closeBodyFence(saved) {
+    fn();
     const fence = this.itFence;
     if (fence !== null && fence.hit !== null)
       this.itFences.push(fence);
     [this.itFence, this.itScope] = saved;
+  }
+  visitFencedBlock(block, m, root) {
+    const scope = this.openScope(null, block, [], false);
+    this.hoistBody(scope, block, [], false, {});
+    this.fenced([block], scope, root, () => this.visitBody(block, m, scope, []));
   }
   closeItFence(saved) {
     const fence = this.itFence;
@@ -12803,7 +12800,7 @@ class Analysis {
     return this.visit(x, m, null, rs);
   }
   noteMethodPair(pair) {
-    if (isNode(pair) && pair[0] === ":" && pair[1].shorthand !== true && isFuncNode(pair[3]))
+    if (isNode(pair) && pair[0] === ":" && pair[1].shorthand !== true && isFunc(pair[3]))
       this.methodFuncs.add(pair[3]);
   }
   visitAccess(x, m, cs, rs) {
@@ -12892,7 +12889,7 @@ class Analysis {
               this.noteMethodPair(s[j]);
           else if (s[0] === ":")
             this.noteMethodPair(s);
-          else if (s[0] === "=" && s.length === 4 && isFuncNode(s[3]))
+          else if (s[0] === "=" && s.length === 4 && isFunc(s[3]))
             this.methodFuncs.add(s[3]);
         }
         this.visit(s, c, null, null);
@@ -12962,19 +12959,11 @@ class Analysis {
     }
     const vm = atRn(m, RN_EXPR);
     if (block) {
-      const value = x[3];
-      const scope = this.openScope(null, value, [], false);
-      this.hoistBody(scope, value, [], false, {});
-      const saved = this.openBodyFence([value], scope, x);
-      this.visitBody(value, vm, scope, []);
-      this.closeBodyFence(saved);
-      return;
+      return this.visitFencedBlock(x[3], vm, x);
     }
     if (hv !== "computed")
       return this.visit(x[3], vm & ~CNEST, null, rs);
-    const saved = this.openBodyFence([x[3]], null, x);
-    this.visit(x[3], vm & ~CNEST, null, rs);
-    this.closeBodyFence(saved);
+    this.fenced([x[3]], null, x, () => this.visit(x[3], vm & ~CNEST, null, rs));
   }
   visitEffect(x, m, cs, rs, member) {
     this.trig.reactive = true;
@@ -12997,7 +12986,7 @@ class Analysis {
       this.auth(rs, name, "effect", x);
     const body = x[3];
     const bm = atRn(m & ~(HOIST | HMATCH | PLAN | CNEST | RNEST), RN_EXPR);
-    if (isFuncNode(body))
+    if (isFunc(body))
       return this.visitFunc(body, bm, null, null, null);
     if (isNode(body) && body[0] === "block") {
       if (member && body.length <= 3) {
@@ -13005,37 +12994,30 @@ class Analysis {
           return this.visitSingleEffect(x, body[2], bm, body);
         return this.visit(body, bm, null, null);
       }
-      const scope = this.openScope(null, body, [], false);
-      this.hoistBody(scope, body, [], false, {});
-      const saved = this.openBodyFence([body], scope, x);
-      this.visitBody(body, bm, scope, []);
-      this.closeBodyFence(saved);
-      return;
+      return this.visitFencedBlock(body, bm, x);
     }
     if (member)
       return this.visitSingleEffect(x, body, bm, null);
     const scope = this.openScope(x, [body], [], true);
     this.noteStmt(scope, body);
     this.hoistOne(scope, body);
-    const saved = this.openBodyFence([body], scope, x);
-    this.inHoist(scope, () => {
-      this.curTop = body;
-      this.visit(body, bm | HOIST | PLAN, null, scope);
+    this.fenced([body], scope, x, () => {
+      this.inHoist(scope, () => {
+        this.curTop = body;
+        this.visit(body, bm | HOIST | PLAN, null, scope);
+      });
+      this.endScope(scope);
     });
-    this.endScope(scope);
-    this.closeBodyFence(saved);
   }
   visitSingleEffect(x, single, bm, block) {
     const scope = new Scope(x, [single], []);
     scope.frameless = true;
     this.scopes.push(scope);
     this.hoistOne(scope, single);
-    const saved = this.openBodyFence([block ?? single], scope, x);
-    this.inHoist(scope, () => {
+    this.fenced([block ?? single], scope, x, () => this.inHoist(scope, () => {
       this.curTop = single;
       this.visit(single, bm | HOIST | PLAN, null, null);
-    });
-    this.closeBodyFence(saved);
+    }));
   }
   visitReadonly(x, m, cs, rs) {
     const name = this.declTarget(x, m);
@@ -13115,7 +13097,7 @@ class Analysis {
     const vm = rn === RN_PAT && hv === ":" ? atRn(c, RN_PAT) : c;
     const value = x[3];
     const method = as === "method" || as === "object" && this.isMethodPair(x);
-    if (method && isFuncNode(value))
+    if (method && isFunc(value))
       return this.visitFunc(value, vm, cs, rs, "method");
     this.visit(value, vm, cs, rs);
   }
@@ -13511,7 +13493,7 @@ class Analysis {
     }
     this.visit(x[2], c & ~RN, cs, rs);
     for (let i = 3;i < x.length; i++) {
-      if (isChildren2(x[i]))
+      if (isChildren(x[i]))
         this.visitChildren(x[i], c, RN_RENDER);
       else
         this.visit(x[i], c, cs, rs);
@@ -13519,7 +13501,7 @@ class Analysis {
   }
   visitDoIife(x, m, cs, rs) {
     const fn = x[2];
-    if (!isFuncNode(fn))
+    if (!isFunc(fn))
       return this.generic(x, "do-iife", m, cs, rs);
     if (m & RN)
       for (const n of this.paramBindings(fn[2], new Set))
@@ -13535,9 +13517,7 @@ class Analysis {
     else
       this.renderAt(body, sink);
     const c = childMode(m, "render");
-    const saved = this.openBodyFence([body], null, x, true);
-    this.visit(x[2], atRn(c, RN_RENDER), cs, rs);
-    this.closeBodyFence(saved);
+    this.fenced([body], null, x, () => this.visit(x[2], atRn(c, RN_RENDER), cs, rs), true);
   }
   renderAt(x, sink) {
     if (isNode(x) && wordOf(x) === undefined)
@@ -13598,7 +13578,7 @@ class Analysis {
   }
   renderTagArgs(args, sink) {
     for (const arg of args) {
-      if (isChildren2(arg)) {
+      if (isChildren(arg)) {
         const block = arg[2];
         for (let i = 2;i < block.length; i++)
           if (!(isNode(block[i]) && block[i][0] === "object"))
@@ -13764,8 +13744,7 @@ class Analysis {
       this.noteAnnotation(scope, wordOf(s[2]), s);
   }
   annotationText(node) {
-    const value = this.stores.roleValue(node, "annotation");
-    return value === null || this.source === null ? null : renderType(this.stores, this.source, value);
+    return roleType(this.stores, this.source, node, "annotation");
   }
   plainWrite(scope, x, hv, tw) {
     if (tw !== undefined)
@@ -15489,7 +15468,7 @@ function isMatchWrite(x) {
 function paramMatchWrite(p) {
   if (!Array.isArray(p) || wordOf(p) !== undefined || isNone(p))
     return null;
-  if (isFuncNode(p) || isNode(p) && p[0] === "def")
+  if (isFunc(p) || isNode(p) && p[0] === "def")
     return null;
   if (isMatchWrite(p))
     return p;
@@ -15689,9 +15668,6 @@ function patternNames(cx, p, out = []) {
     patternNames(cx, p[2], out);
   return out;
 }
-function isPattern2(x) {
-  return isNode(x) && (x[0] === "object" || x[0] === "array");
-}
 function rejectDuplicateDefault(cx, stmts) {
   let seen = null;
   for (const s of stmts) {
@@ -15851,7 +15827,7 @@ function applyDeclareInPlace(cx, entries, facts, node = (x) => x) {
     if (!f.nested && !f.rewritten && f.annotated === null && f.typeFrames === null && f.schemaFrames === null)
       cx.splitDeclares.add(decl);
     const owner = entries.annotations?.get(name);
-    if (!isPattern2(decl[2]) && owner !== undefined && owner !== decl) {
+    if (!isPattern(decl[2]) && owner !== undefined && owner !== decl) {
       cx.inlineOwners.set(decl, owner);
       ownerToDecl.set(owner, decl);
     }
@@ -16080,7 +16056,7 @@ var referencesNames = (sexpr, names, stores) => {
     if (isBlock(x))
       return x.slice(2).some(walkRender);
     if (isPlainCall(x) && isTagHead(x[2])) {
-      return x.slice(3).some((a) => isNode(a) && a[0] === "children" && a.length === 3 ? walkRender(a[2]) : walk(a));
+      return x.slice(3).some((a) => isChildren(a) ? walkRender(a[2]) : walk(a));
     }
     if (isNode(x) && x[0] === "." && isTagHead(x))
       return false;
@@ -16249,13 +16225,7 @@ function emitParams(cx, params, injectedTypes = null, jsArity = true) {
   });
 }
 function func(cx, node) {
-  const prev = cx.narrowedReads;
-  cx.narrowedReads = null;
-  try {
-    return emitFunc(cx, node);
-  } finally {
-    cx.narrowedReads = prev;
-  }
+  return withField(cx, "narrowedReads", null, () => emitFunc(cx, node));
 }
 function emitFunc(cx, node) {
   const [srcKind, , rawParams, block] = node;
@@ -18741,8 +18711,11 @@ function asHeader(cx, node, clause) {
   }
   if (isAwait === true)
     renderSyncGuard(cx, node);
-  cx.b.emit(isAwait === true ? "for await (let " : "for (let ");
-  markLoopVar(cx, node, vars[0]);
+  return forOfHeader(cx, node, vars[0], iter, isAwait === true);
+}
+function forOfHeader(cx, node, v, iter, isAwait = false) {
+  cx.b.emit(isAwait ? "for await (let " : "for (let ");
+  markLoopVar(cx, node, v);
   cx.b.emit(" of ");
   mark(cx, node, "iterable", () => expr(cx, iter));
   cx.b.emit(")");
@@ -18760,12 +18733,7 @@ function inHeader(cx, node, clause) {
   }
   if (step !== null || vars.length === 2)
     return [indexedHeader(cx, node, vars, iter, step)];
-  cx.b.emit("for (let ");
-  markLoopVar(cx, node, vars[0]);
-  cx.b.emit(" of ");
-  mark(cx, node, "iterable", () => expr(cx, iter));
-  cx.b.emit(")");
-  return [];
+  return forOfHeader(cx, node, vars[0], iter);
 }
 function rangedHeader(cx, node, markVar, vars, iter, step) {
   const [dots, , from, to] = iter;
@@ -19146,7 +19114,7 @@ function catchClause(cx, handler, ind, block, patternBody) {
   if (isNone(binding)) {
     cx.b.emit(" catch ");
     block(body);
-  } else if (isPattern2(binding)) {
+  } else if (isPattern(binding)) {
     checkExportedConstWrite(cx, handler, binding);
     checkImportWrite(cx, handler, binding);
     const param = loopTempName(cx, "_err");
@@ -19663,15 +19631,7 @@ function replaySetups(cx, rec, pad) {
     }
   }
 }
-function withNarrowedReads(cx, fn) {
-  const prev = cx.narrowedReads;
-  cx.narrowedReads = cx.face.tsNarrowedReadNames(cx);
-  try {
-    fn();
-  } finally {
-    cx.narrowedReads = prev;
-  }
-}
+var withNarrowedReads = (cx, fn) => withField(cx, "narrowedReads", cx.face.tsNarrowedReadNames(cx), fn);
 function renderLine(cx, node, fn, semi = true) {
   cx.rstate.sink.creates.push({ node, fn, semi });
 }
@@ -19940,10 +19900,8 @@ function renderWord(cx, leaf, word, reading) {
       return renderChildComponent(cx, leaf, word, []);
     case "slot":
       return renderSlot(cx, leaf, []);
-    case "tag": {
-      const [tag, id] = word.split("#");
-      return renderElement(cx, leaf, { tag, id });
-    }
+    case "tag":
+      return renderElement(cx, leaf, templateClasses(leaf));
     case "unbound":
       throw unboundWordError(cx, leaf, word);
   }
@@ -21506,12 +21464,8 @@ function renderCond(cx, node, markNode = node) {
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('if')`));
   cx.narrowNext = narrowConjuncts(cx, cond);
   const thenRec = walkFactory(cx, thenPart, "branch", markNode);
-  const prevChain = cx.chainMarkNode;
-  if (isNode(elsePart) && elsePart[0] === "if" && rowIdOf(cx, elsePart) === null) {
-    cx.chainMarkNode = markNode;
-  }
-  const elseRec = elsePart !== null ? walkFactory(cx, elsePart, "branch", markNode) : null;
-  cx.chainMarkNode = prevChain;
+  const chained = isNode(elsePart) && elsePart[0] === "if" && rowIdOf(cx, elsePart) === null;
+  const elseRec = elsePart === null ? null : withField(cx, "chainMarkNode", chained ? markNode : cx.chainMarkNode, () => walkFactory(cx, elsePart, "branch", markNode));
   const hasRef = thenRec.refs.length > 0 || elseRec !== null && elseRec.refs.length > 0;
   const sink = cx.rstate.sink;
   if (elseRec !== null) {
@@ -22499,11 +22453,7 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
         cx.b.emit(" = ");
         if (m.isPublic)
           cx.b.emit(`${given}.${m.name} ?? `);
-        const prevCN = cx.componentBinding;
-        if (isComponentDecl(cx, m.value))
-          cx.componentBinding = m.name;
-        emitMemberValue(cx, m.node, m.value);
-        cx.componentBinding = prevCN;
+        withField(cx, "componentBinding", isComponentDecl(cx, m.value) ? m.name : cx.componentBinding, () => emitMemberValue(cx, m.node, m.value));
       });
       cx.face.tsCaptureBehavior(cx, tsInfo, m, "plain");
     };
@@ -22731,7 +22681,7 @@ function assign(cx, node) {
   if (name !== undefined && name[0] === '"') {
     throw positionedError(cx, node, 'emitter: a string is not an assignment target — a string-NAMED member (`"data-src" = v`) lives in a class body');
   }
-  if (!cx.inPattern && isPattern2(target))
+  if (!cx.inPattern && isPattern(target))
     checkPatternNameWrites(cx, node, target);
   if (middleRestPattern(target)) {
     throw positionedError(cx, node, "emitter: a middle-rest pattern (`[a, ...mid, b]`) assigns only as a STATEMENT — " + "it binds its source once and reads by index, which has no expression form; " + "move the assignment to its own line");
@@ -22740,7 +22690,7 @@ function assign(cx, node) {
   if (attrs.void === true)
     registerVoidValue(cx, value, node);
   protoAugmentation(cx, node);
-  const patternTarget = isPattern2(target);
+  const patternTarget = isPattern(target);
   const declares = cx.declaresInPlace.has(node);
   const wrapParens = isObjectShape(target) && !cx.inPattern && !declares;
   if (declares)
@@ -22969,7 +22919,6 @@ function sliceAssignStatement(cx, node) {
 
 // src/emit/reactive.js
 var pairTarget = (pair) => pair[0] === ":" && pair[1].shorthand !== true && pair[1].void !== true ? pair[3] : pair[2];
-var isPatternNode = (x) => isNode(x) && (x[0] === "object" || x[0] === "array");
 var WRAPPED_TARGETS = new Set(["rest", "...", "default", "=", "cast", "satisfies"]);
 var binds = (f, name) => f.reactive.has(name) || f.bound.has(name) || f.members !== undefined && f.members.has(name);
 function pushReactiveFrame(cx, stmts, bound, owner = null) {
@@ -23117,7 +23066,7 @@ function checkMemberWrite(cx, node, target) {
   if (thisMemberKindOf(cx, "rest") === "rest" && targetsRestView(target)) {
     throw positionedError(cx, node, "emitter: `@rest` is the runtime-owned view of the caller's undeclared props and is never assigned — " + "set the attribute on the element in render, or declare the name as a prop the caller supplies");
   }
-  if (isPattern2(target)) {
+  if (isPattern(target)) {
     for (const [name, kind] of patternMemberTargets(cx, target))
       checkMemberKindWrite(cx, node, name, kind);
     return;
@@ -23228,14 +23177,7 @@ function emitBoundMethod(cx, name, leaf = null) {
   });
 }
 function asReference(cx, callee, fn) {
-  const name = wordOf(callee) ?? thisField(callee);
-  const prev = cx.calleeName;
-  cx.calleeName = name;
-  try {
-    fn();
-  } finally {
-    cx.calleeName = prev;
-  }
+  return withField(cx, "calleeName", wordOf(callee) ?? thisField(callee), fn);
 }
 function memberRead(cx, name, reactive, leaf = null) {
   if (thisRebound(cx)) {
@@ -23255,7 +23197,7 @@ function reactiveDecl(cx, node, ind) {
   const op = head === "state" ? ":=" : "~=";
   const target = wordOf(targetNode);
   if (target === undefined) {
-    throw positionedError(cx, node, `emitter: a reactive declaration takes a plain name — '<target> ${op} …' cannot declare a ${isPatternNode(targetNode) ? "destructuring pattern" : "member or index target"}`);
+    throw positionedError(cx, node, `emitter: a reactive declaration takes a plain name — '<target> ${op} …' cannot declare a ${isPattern(targetNode) ? "destructuring pattern" : "member or index target"}`);
   }
   if (head === "state" && target === "__state" || head === "computed" && target === "__computed") {
     throw positionedError(cx, node, `emitter: '${target} ${op} …' would bind the very runtime name its own lowering calls (const ${target} = ${target}(…) — a TDZ self-reference); rename the variable`);
@@ -23324,7 +23266,7 @@ function readonlyDecl(cx, node) {
     registerVoidValue(cx, value, node);
   const target = wordOf(targetNode);
   if (target === undefined) {
-    throw positionedError(cx, node, `emitter: a readonly declaration takes a plain name — '<target> =! …' cannot declare a ${isPatternNode(targetNode) ? "destructuring pattern" : "member or index target"}`);
+    throw positionedError(cx, node, `emitter: a readonly declaration takes a plain name — '<target> =! …' cannot declare a ${isPattern(targetNode) ? "destructuring pattern" : "member or index target"}`);
   }
   mark(cx, node, "voidMarker", () => mark(cx, node, "annotation", () => mark(cx, node, "$self", () => {
     emitConstHead(cx, node, target, "readonly");
@@ -23336,7 +23278,7 @@ function effectStatement(cx, node, ind) {
   const [, , targetNode, body] = node;
   const target = isNone(targetNode) ? null : wordOf(targetNode);
   if (target === undefined) {
-    throw positionedError(cx, node, `emitter: an effect handle takes a plain name — '<target> ~> …' cannot bind a ${isPatternNode(targetNode) ? "destructuring pattern" : "member or index target"}`);
+    throw positionedError(cx, node, `emitter: an effect handle takes a plain name — '<target> ~> …' cannot bind a ${isPattern(targetNode) ? "destructuring pattern" : "member or index target"}`);
   }
   if (target === "__effect") {
     throw positionedError(cx, node, `emitter: '__effect ~> …' would bind the very runtime name its own lowering calls (const __effect = __effect(…) — a TDZ self-reference); rename the handle`);
@@ -24465,7 +24407,7 @@ function writtenNames(cx, target) {
   const word = wordOf(target);
   if (word !== undefined)
     return [word];
-  return isPattern2(target) ? patternNames(cx, target) : [];
+  return isPattern(target) ? patternNames(cx, target) : [];
 }
 function checkImportWrite(cx, node, target) {
   for (const name of writtenNames(cx, target)) {
@@ -24526,12 +24468,15 @@ function emitWordAt(cx, value, span) {
   return span;
 }
 function withDeclaredName(cx, fn) {
-  const prev = cx.declaringName;
-  cx.declaringName = true;
+  return withField(cx, "declaringName", true, fn);
+}
+function withField(cx, key, value, fn) {
+  const prev = cx[key];
+  cx[key] = value;
   try {
     return fn();
   } finally {
-    cx.declaringName = prev;
+    cx[key] = prev;
   }
 }
 function noteVocabulary(cx, kind, word, container) {
@@ -24580,10 +24525,7 @@ function registerVoidValue(cx, value, owner) {
   }
 }
 function withTarget(cx, fn) {
-  const prev = cx.inTarget;
-  cx.inTarget = true;
-  fn();
-  cx.inTarget = prev;
+  return withField(cx, "inTarget", true, fn);
 }
 function withPattern(cx, fn, binding = false) {
   withPatternMode(cx, true, binding, fn);
@@ -24601,10 +24543,7 @@ function withPatternMode(cx, inPattern, binding, fn) {
   cx.bindingPattern = prevBinding;
 }
 function withDeopt(cx, fn) {
-  const prev = cx.deopt;
-  cx.deopt = true;
-  fn();
-  cx.deopt = prev;
+  return withField(cx, "deopt", true, fn);
 }
 function rowIdOf(cx, x) {
   return Array.isArray(x) && wordOf(x) === undefined ? cx.stores.idOf(x) : null;
@@ -24614,10 +24553,9 @@ function roleRow(cx, node, role) {
   return id === null ? null : cx.stores.role(id, role);
 }
 function annotationText(cx, node, role = "annotation") {
-  const value = cx.stores.roleValue(node, role);
-  if (value === null || cx.b.source === null || role === "typeParams" && isNone(value[3]))
+  if (cx.b.source === null || role === "typeParams" && isNone(cx.stores.roleValue(node, role)?.[3]))
     return null;
-  return renderType(cx.stores, cx.source, value);
+  return roleType(cx.stores, cx.source, node, role);
 }
 function rejectGuardReturn(cx, node, isAsync, isGen) {
   if (!isAsync && !isGen)
@@ -24957,16 +24895,10 @@ function statementCore(cx, node, ind, funcBody) {
   cx.face.tsStatementTail(cx, node);
 }
 function replSlot(cx) {
-  if (cx.replResultName === null) {
-    cx.replResultName = mintName("__result", cx.temps.used);
-  }
-  return cx.replResultName;
+  return cx.replResultName ??= mintName("__result", cx.temps.used);
 }
 function replResolver(cx) {
-  if (cx.replImportResolver === null) {
-    cx.replImportResolver = mintName("__resolveImport", cx.temps.used);
-  }
-  return cx.replImportResolver;
+  return cx.replImportResolver ??= mintName("__resolveImport", cx.temps.used);
 }
 function replCapture(cx, node) {
   if (!cx.options.repl || node !== cx.lastProgramStmt)
@@ -34446,7 +34378,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "513500ce59d2ec9c";
+var compilerBuild = () => "b2eb5fd4e98f6b3b";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
