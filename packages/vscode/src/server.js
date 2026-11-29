@@ -908,7 +908,6 @@ function faceOf(fsPath) {
     sourceHash,
     source,
     code: result.code,
-    faceNames: result.faceNames ?? [],
     mappings: result.mappings,
     stores: result.stores,
     srcLineStarts: lineStartsOf(source),
@@ -3889,7 +3888,6 @@ function scrubDocumentation(doc) {
 }
 
 function ripCompletionItem(ctx, raw, index) {
-  const unmint = (text) => unmintFaceNames(text, ctx.good.faceNames);
   const item = {
     label: raw.label,
     kind: raw.kind,
@@ -3898,7 +3896,7 @@ function ripCompletionItem(ctx, raw, index) {
   if (raw.labelDetails) {
     item.labelDetails = { ...raw.labelDetails };
     if (item.labelDetails.description) {
-      item.labelDetails.description = presentType(unmint(item.labelDetails.description));
+      item.labelDetails.description = presentType(item.labelDetails.description);
     }
   }
   for (const key of ['sortText', 'filterText', 'insertText', 'preselect', 'tags']) {
@@ -3907,7 +3905,7 @@ function ripCompletionItem(ctx, raw, index) {
   // The detail column is a printed type and the documentation is prose:
   // the type presents (presentType — scrubbed, a cell arm collapsed), the
   // prose only scrubs.
-  if (raw.detail) item.detail = presentCompletionDetail(ctx.good, unmint(raw.detail));
+  if (raw.detail) item.detail = presentCompletionDetail(ctx.good, raw.detail);
   if (raw.documentation) item.documentation = scrubDocumentation(raw.documentation);
   if (raw.textEdit?.range) {
     const mapped = faceEditsToCurrent(ctx, [raw.textEdit]);
@@ -4310,8 +4308,7 @@ connection.onCompletionResolve(presented('completionItem/resolve', async (item) 
   const flatDetail = resolved.detail ? resolved.detail.replace(/\s+/g, ' ').trim() : '';
   const carriesLeak = leaked !== null && !own && (typeTextOf(flatDetail) === leaked || (leakedBody !== null && leakedBody.length > 8 && flatDetail.includes(leakedBody)));
   if (resolved.detail && !carriesLeak) {
-    const detail = unmintFaceNames(resolved.detail, state.lastGood?.faceNames);
-    item.detail = state.lastGood ? presentCompletionDetail(state.lastGood, detail) : presentType(detail);
+    item.detail = state.lastGood ? presentCompletionDetail(state.lastGood, resolved.detail) : presentType(resolved.detail);
   }
   if (resolved.documentation) item.documentation = scrubDocumentation(resolved.documentation);
   if (resolved.additionalTextEdits?.length) {
@@ -4377,7 +4374,7 @@ connection.onSignatureHelp(presented('textDocument/signatureHelp', async (params
   if (isComponentConstruction(active)) return null;
   return {
     ...result,
-    signatures: result.signatures.map((sig) => ({ ...sig, label: presentType(unmintFaceNames(sig.label, ctx.good.faceNames)) })),
+    signatures: result.signatures.map((sig) => ({ ...sig, label: presentType(sig.label) })),
   };
 }));
 
@@ -4711,14 +4708,6 @@ connection.onDocumentSymbol(presented('textDocument/documentSymbol', async (para
   return ripDocumentSymbols(ctx, result);
 }));
 
-// The face names the compile behind a tsgo document URI minted off their
-// canonical spellings (unmintFaceNames); a real TypeScript file minted none.
-function faceNamesAt(uri) {
-  const target = classifyTsUri(uri);
-  if (target?.kind === 'open') return target.open.state.lastGood?.faceNames;
-  return target?.kind === 'mirror' ? faceOf(target.sourcePath)?.faceNames : undefined;
-}
-
 // Workspace symbols search the ACTIVE PROGRAM (the open
 // buffers' closure; out-of-program files are honestly out of scope).
 // Locations map exactly like every other result: open buffers through
@@ -4744,7 +4733,7 @@ connection.onWorkspaceSymbol(presented('workspace/symbol', async (params) => {
     out.push({
       name: scrubFaceArtifacts(sym.name),
       kind: sym.kind,
-      ...(sym.containerName ? { containerName: scrubFaceArtifacts(unmintFaceNames(sym.containerName, faceNamesAt(sym.location.uri))) } : {}),
+      ...(sym.containerName ? { containerName: scrubFaceArtifacts(sym.containerName) } : {}),
       ...(sym.tags ? { tags: sym.tags } : {}),
       location: loc,
     });
