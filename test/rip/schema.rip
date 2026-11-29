@@ -6559,12 +6559,112 @@ fail 'an @ensure with two messages keeps the parser message', '''
     @ensure "m" "n"
 ''', "2:15: Unexpected 'a string'"
 
-# A comma inside a parameter annotation's interpolation belongs to that
-# interpolation: the parameter list splits only at its own top-level commas.
-code 'a comma inside an interpolated parameter annotation does not split the list', '''
+# A callable's parameter annotations are annotations: the types entry
+# reads each one, so code in a type rejects at its own token.
+fail 'an interpolated parameter annotation rejects', '''
   X = schema :shape
     name! string
     greet: (a: "#{x, y}", b) -> a
-  ''', '''
-  let X = __schema({kind: "shape", name: "X", entries: [{tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}, {tag: "method", name: "greet", fn: (function(a, b) { return a; })}]});
-  ''', opts
+''', "3:14: an interpolated string in a type — a string literal type is a plain string"
+
+fail 'a call in a parameter annotation rejects', '''
+  X = schema :shape
+    greet: (a: foo(1)) -> a
+''', "2:17: Unexpected '(' — expected ,, ., [, extends, &, |, <"
+
+fail 'a member read in a parameter annotation rejects', '''
+  X = schema :shape
+    greet: (a: 'x'.length) -> a
+''', "2:17: Unexpected '.' — expected ,, [, extends, &, |"
+
+fail 'arithmetic in a parameter annotation rejects', '''
+  X = schema :shape
+    greet: (a: A + B) -> a
+''', "2:16: Unexpected '+' — expected ,, ., [, extends, &, |, <"
+
+fail 'a predicate in a parameter annotation rejects', '''
+  X = schema :shape
+    greet: (a: a is string) -> a
+''', "2:16: a type predicate ('v is T') is only a return type"
+
+fail 'an optional callable parameter rejects', '''
+  X = schema :shape
+    greet: (a?) -> a
+''', "2:11: 'greet': parameters must be plain identifiers, optionally typed ('name' or 'name: Type')"
+
+fail 'a rest callable parameter rejects', '''
+  X = schema :shape
+    greet: (...a) -> a
+''', "2:11: 'greet': parameters must be plain identifiers, optionally typed ('name' or 'name: Type')"
+
+fail 'a this callable parameter rejects', '''
+  X = schema :shape
+    greet: (this: User) -> 1
+''', "2:11: 'greet': parameters must be plain identifiers, optionally typed ('name' or 'name: Type')"
+
+fail 'a callable parameter takes no default', '''
+  X = schema :shape
+    greet: (a: string = "x", b) -> a
+''', "2:21: Unexpected '=' — expected ,"
+
+fail 'a callable parameter list has no empty slot', '''
+  X = schema :shape
+    greet: (a, , b) -> a
+''', "2:14: Unexpected ',' — expected a name, this, ..."
+
+# A parameter's name is a value binding, never a type's use: an import
+# nothing uses stays. An import a parameter annotation alone uses is a
+# type's, and elides as any type-only import does.
+code 'a callable parameter named like an unused import keeps the import', '''
+  import { other } from './x.js'
+  export U = schema :shape
+    greet: (other) -> 1
+''', '''
+  import { other } from './x.js';
+  export const U = __schema({kind: "shape", name: "U", entries: [{tag: "method", name: "greet", fn: (function(other) { return 1; })}]});
+''', opts
+
+code 'an import only a parameter annotation uses elides', '''
+  import { H } from './x.js'
+  export U = schema :shape
+    greet: (other: H) -> 'hi'
+''', '''
+  import './x.js';
+  export const U = __schema({kind: "shape", name: "U", entries: [{tag: "method", name: "greet", fn: (function(other) { return "hi"; })}]});
+''', opts
+
+type 'a parameter annotation renders as every annotation does', '''
+  export X = schema :shape
+    greet: (a: 'x' | yes, b: Map<K,
+      V>) -> a
+''', '''
+  interface SchemaIssue { field: string; error: string; message: string; }
+  type SchemaSafeResult<T> = { ok: true; value: T; errors: null } | { ok: false; value: null; errors: SchemaIssue[] };
+  interface ArraySchema<Out> {
+    parse(data: unknown): Out[];
+    safe(data: unknown): SchemaSafeResult<Out[]>;
+    ok(data: unknown): boolean;
+    parseAsync(data: unknown): Promise<Out[]>;
+    safeAsync(data: unknown): Promise<SchemaSafeResult<Out[]>>;
+    okAsync(data: unknown): Promise<boolean>;
+    toJSONSchema(): Record<string, unknown>;
+  }
+  interface Schema<Out, In = unknown> {
+    parse(data: unknown): Out;
+    array: ArraySchema<Out>;
+    safe(data: unknown): SchemaSafeResult<Out>;
+    ok(data: unknown): boolean;
+    parseAsync(data: unknown): Promise<Out>;
+    safeAsync(data: unknown): Promise<SchemaSafeResult<Out>>;
+    okAsync(data: unknown): Promise<boolean>;
+    toJSONSchema(): Record<string, unknown>;
+    pick<K extends keyof In>(...keys: K[]): Schema<Pick<In, K>, Pick<In, K>>;
+    omit<K extends keyof In>(...keys: K[]): Schema<Omit<In, K>, Omit<In, K>>;
+    partial(): Schema<Partial<In>, Partial<In>>;
+    required<K extends keyof In>(...keys: K[]): Schema<Omit<In, K> & Required<Pick<In, K>>, Omit<In, K> & Required<Pick<In, K>>>;
+    extend<U>(other: Schema<U>): Schema<In & U, In & U>;
+  }
+  export type XData = {};
+  export type X = XData & { greet: (a: "x" | true, b: Map<K, V>) => unknown };
+  export declare const X: Schema<X, XData>;
+'''

@@ -52,10 +52,10 @@
 // a function that takes parameters.
 
 import { Stores } from '../stores.js';
-import { normalizeTypeText } from '../ts/types.js';
-import { isAttrs, LEAF_KINDS, isNode, isNone, unreadRole, wordOf, isStruct } from '../sexpr.js';
-import { schemaCodeSites, paramsOf, SCHEMA_TREES } from '../schema.js';
-import { identifierMatches, isIdentifierName } from '../ident.js';
+import { renderType } from '../ts/types.js';
+import { isAttrs, LEAF_KINDS, isNode, isNone, wordOf, isStruct } from '../sexpr.js';
+import { schemaCodeSites, SCHEMA_TREES } from '../schema.js';
+import { isIdentifierName } from '../ident.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
 import { isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard } from './tree.js';
 import { CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
@@ -82,10 +82,6 @@ const BLOCK_HEADS = new Set(['if', 'while', 'loop', 'for-in', 'for-of', 'for-as'
 // ASSIGNS spells it '=', and the two synthesized compounds are absent
 // because every walk reads them generically.
 const ASSIGNS = new Set(['=', 'void-assign', '+=', '-=', '*=', '/=', '%=', '**=', '&&=', '||=', '??=', '<<=', '>>=', '>>>=', '&=', '^=', '|=']);
-// The roles whose span is type text. 'declaration' is a type-decl's
-// whole `type A = …` text: an import referenced only there is used by a
-// type, so it must count, or the alias would read as merely unused.
-const TYPE_ROLES = new Set(['annotation', 'returnType', 'typeParams', 'declaration']);
 const AMBIENT_KINDS = new Set(['plain', 'state', 'computed', 'effect', 'readonly', 'import', 'class', 'def']);
 
 // The mode word with the free-reference walk, when it is on, at `rn`.
@@ -224,7 +220,7 @@ function headOf(x) {
 // scope. The pass reads, and never mutates, the tree.
 export function analyze(parseResult, { source = '', face = 'js', ambientBindings = null, repl = false, stores = null, dataLine = null, reserved = [] } = {}) {
   if (!parseResult.sexpr) throw new Error('analyze: cannot analyze a failed parse');
-  const st = stores ?? new Stores(parseResult.stores);
+  const st = stores ?? new Stores(parseResult.stores, parseResult.trivia);
   const ambient = normalizeAmbient(ambientBindings);
   const a = new Analysis(st, { source, face, ambient, repl, dataLine, reserved });
   a.run(parseResult.sexpr);
@@ -2338,11 +2334,11 @@ class Analysis {
     }
   }
 
-  // A schema entry's callable parameters: none for an adapter, `it` for a field, else read from its tokens (schemaFail rejects).
+  // A schema entry's callable parameters: none for an adapter, `it` for a field, else its own.
   schemaBodyParams(entry) {
     if (entry.tag === 'adapter') return [];
     if (entry.tag === 'field') return [{ name: 'it', type: null }];
-    return paramsOf(entry.paramTokens ?? [], entry.tag === 'ensure' ? '@ensure' : `'${entry.name}'`, schemaFail, this.source);
+    return entry.params;
   }
 
   // A schema callable body: its own delivery tree, and (when it is a
@@ -2468,18 +2464,10 @@ class Analysis {
     if (scope !== null && isNode(s) && s[0] === 'typed-var' && s.length === 4) this.noteAnnotation(scope, wordOf(s[2]), s);
   }
 
-  // The normalized text of a node's annotation role, or null.
+  // The rendered text of a node's annotation, or null.
   annotationText(node) {
-    const id = this.idOf(node);
-    const row = id === null ? null : this.stores.role(id, 'annotation');
-    if (row == null || row.sourceStart == null || this.source === null) return null;
-    if (unreadRole(this.stores, row)) return 'any';
-    const raw = this.source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, '');
-    try {
-      return normalizeTypeText(raw);
-    } catch {
-      return raw.trim();
-    }
+    const value = this.stores.roleValue(node, 'annotation');
+    return value === null || this.source === null ? null : renderType(this.stores, this.source, value);
   }
 
   // An assignment's write forms: its bare target's, or each name a
@@ -3115,28 +3103,26 @@ class Analysis {
     }
   }
 
-  // A type query (`typeof x`) needs x visible where it stands. Types never
-  // run, so it decides no ordering and passes any mute.
-  typeReads(text) {
-    if (this.interest.size === 0 || !text.includes('typeof')) return;
-    let query = false;
-    for (const m of identifierMatches(text)) {
-      if (query) {
-        for (const rec of this.interest.get(m[0]) ?? EMPTY_ARRAY) {
-          const f = rec.facts.get(m[0]) ?? this.newFacts(rec, m[0]);
-          (f.typeFrames ??= []).push(this.frame);
-        }
-      }
-      query = m[0] === 'typeof';
+  // A type query (`typeof x`) in a type tree needs x visible where it
+  // stands. Types never run, so it decides no ordering and passes any mute.
+  typeReads(t) {
+    if (this.interest.size === 0 || !Array.isArray(t)) return;
+    if (t[0] !== 'type-query') {
+      for (const c of t) this.typeReads(c);
+      return;
+    }
+    let target = t[2];
+    while (target[0] === 'type-member') target = target[2];
+    if (target[0] !== 'name') return;
+    for (const rec of this.interest.get(target[2]) ?? EMPTY_ARRAY) {
+      const f = rec.facts.get(target[2]) ?? this.newFacts(rec, target[2]);
+      (f.typeFrames ??= []).push(this.frame);
     }
   }
 
-  // The `typeof` queries in a node's `role` type text, read as typeReads (only where `annotates`).
+  // The `typeof` queries in a node's `role` type, read as typeReads (only where `annotates`).
   typeRole(x, role) {
-    if (!this.annotates) return;
-    const id = this.idOf(x);
-    const row = id === null ? null : this.stores.role(id, role);
-    if (row != null && row.sourceStart != null) this.typeReads(this.source.slice(row.sourceStart, row.sourceEnd));
+    if (this.annotates) this.typeReads(this.stores.roleValue(x, role));
   }
 
   // The first annotation of a name. A bare typed forward met before the
@@ -3346,7 +3332,7 @@ class Analysis {
     const h = x[0];
     if (x.length === 3 && LEAF_KINDS.has(h)) return this.cword(h === 'this' ? 'this' : x[2]);
     if (h === 'type' && x.length === 4 && typeof x[2] === 'string') {
-      this.typeReads(x[2]);
+      this.typeReads(x[3]);
       return this.cword(x[2]);
     }
     if (h === 'none') return this.cword('none');
@@ -3407,10 +3393,10 @@ class Analysis {
       case 'typed-var': {
         const w = wordOf(x[2]);
         if (w !== undefined && this.interest.size !== 0) this.annotate(w, x);
-        if (isNode(x[3]) && x[3][0] === 'type' && typeof x[3][2] === 'string') this.typeReads(x[3][2]);
+        if (isNode(x[3]) && x[3][0] === 'type') this.typeReads(x[3][3]);
         return predicateBits(x);
       }
-      case 'type-decl': this.typeReads(x[2][2]); return 0;
+      case 'type-decl': this.typeReads(x[2][3]); return 0;
       case 'call': {
         if (!isAttrs(a)) break;
         let bits = a.await === true ? P_AWAIT : 0;
@@ -3962,27 +3948,32 @@ class Analysis {
     };
   }
 
-  // Imported names that appear in type text and nowhere as a value
-  // word: the value imports the walk met, against the identifiers of
-  // every role span of type text. A name must be USED BY A TYPE to be
-  // elided, not merely unused: an import nobody references is dead code,
-  // the author's business, and removing it would rewrite the program.
+  // Imported names that appear in a type and nowhere as a value word:
+  // the value imports the walk met, against the name leaves of every type
+  // tree. A name must be USED BY A TYPE to be elided, not merely unused:
+  // an import nobody references is dead code, the author's business, and
+  // removing it would rewrite the program.
   //
   // Both halves are deliberately conservative, and they fail the same
   // safe way. Every word in the value tree counts as a use, including
   // ones that are not references (a property key sharing the name); and
-  // only TYPE_ROLES are read for type text, so a type position that list
-  // does not name goes unseen. Either way the name is KEPT, which costs
-  // an elision. The opposite — emitting an import of a name the module
+  // a type the tolerant parse could not read goes unseen. Either way the
+  // name is KEPT, which costs an elision. The opposite — emitting an import of a name the module
   // does not export — is a module that fails to load.
   typeOnlyImports() {
     const out = new Set();
     const unused = this.importBound.filter((n) => ((this.words.get(n) ?? 0) & W_USED) === 0);
     if (unused.length === 0 || !this.source) return out;
     const inTypes = new Set();
-    for (const r of this.stores.roles) {
-      if (!TYPE_ROLES.has(r.role) || typeof r.sourceStart !== 'number') continue;
-      for (const mt of identifierMatches(this.source.slice(r.sourceStart, r.sourceEnd))) inTypes.add(mt[0]);
+    const names = (t) => {
+      if (!Array.isArray(t)) return;
+      if (t[0] === 'name') inTypes.add(t[2]);
+      else for (const c of t) names(c);
+    };
+    // A schema callable's parameter list counts its annotations alone: a
+    // parameter's name is a value binding, never a type's use.
+    for (const v of this.stores.entryValues) {
+      if (v[0] === 'type') names(v[3][0] === 'type-params' ? v[3].slice(2).map((p) => p[3]) : v[3]);
     }
     for (const name of unused) if (inTypes.has(name)) out.add(name);
     return out;
@@ -4074,13 +4065,6 @@ function predicateReader(near, far) {
 function withAtoms(words, result) {
   Object.defineProperty(result, 'atoms', { enumerable: true, get: () => new Set(words.keys()) });
   return result;
-}
-
-  // The paramsOf failure hook: a positioned schema error at token offset `at`.
-function schemaFail(message, at) {
-  const err = new Error(`schema: ${message}`);
-  err.start = at;
-  throw err;
 }
 
 // Code-unit order, independent of locale.

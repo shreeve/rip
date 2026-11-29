@@ -252,7 +252,7 @@ import { Parser, ruleNames } from '../../src/parser.js';
 import { isList, isNode, isNone, isStruct, wordOf } from '../../src/sexpr.js';
 import { makeParserLexer, tokenize, ALIASES } from '../../src/lexer.js';
 import { identifierRuns, isIdentifierName } from '../../src/ident.js';
-import { renderTypeDecl } from '../../src/ts/types.js';
+import { renderType, renderDecl } from '../../src/ts/types.js';
 import { judge } from './contract.js';
 import { lineStartsOf, SUPPRESSED_TS_CODES, sourceOffsetToGeneratedExact, generatedSpanToSource, offsetToPosition, flattenHover, exactSpanMapper } from '../../packages/vscode/src/translate.js';
 
@@ -2353,15 +2353,15 @@ if (RUN_GRAMMAR) {
   // program reduces `Root → ε` and nothing else, so a fixture holding it
   // passes every dimension by having nothing to check, and buys a coverage
   // point with a file that cannot fail — and a fourth, OWNED ELSEWHERE BY
-  // RULING: the types entry's payload grammar. No face reads the payload's
-  // tree (an annotation renders from its source slice or its raw text), so
-  // no face question rests on these productions and none earns a fixture
-  // (CORPUS.md § Charter); test/rip/types.rip reduces each one, gated by
-  // test/toolchain/grammar-coverage.test.js. Self-policing against grammar drift: an excluded
+  // RULING: the types entry's payload grammar. A face renders a type from
+  // the payload's tree, and test/rip/types.rip reduces each production and
+  // pins the face and declaration bytes it renders to, gated by
+  // test/toolchain/grammar-coverage.test.js, so none earns a fixture
+  // (CORPUS.md § Charter). Self-policing against grammar drift: an excluded
   // production a fixture reduces paints red (the exclusion claim is false),
   // and a row naming no grammar production paints red (the row is stale), so
   // a grammar change trims this table rather than being absorbed by it.
-  const TYPES_ENTRY = 'owned by the language suite — a types-entry production no face question rests on (no face reads the payload tree); test/rip/types.rip reduces it';
+  const TYPES_ENTRY = 'owned by the language suite — a types-entry production whose rendering test/rip/types.rip reduces and pins';
   const SCHEMA_ENTRY = 'owned by the language suite — a schema-entry production no face question rests on (the face reads the descriptor, never the DSL tree; RULINGS.md § Schema); test/rip/schema.rip reduces it or pins the rejection it carries';
   const EXCLUDED = new Map([
     ['TypeMember → TypeKey TypeMethodParams', TYPES_ENTRY],
@@ -2374,7 +2374,6 @@ if (RUN_GRAMMAR) {
     ['TypeFunction → TypeGenerics PARAM_START TypeParamList PARAM_END => TypeReturn', TYPES_ENTRY],
     ['TypeFunction → NEW TypeGenerics PARAM_START TypeParamList PARAM_END => TypeReturn', TYPES_ENTRY],
     ['TypeFunction → ABSTRACT NEW TypeGenerics PARAM_START TypeParamList PARAM_END => TypeReturn', TYPES_ENTRY],
-    ['TypeParam → TypeSubject', TYPES_ENTRY],
     ['TypeSetterParam → TypeSubject', TYPES_ENTRY],
     ['TypeSetterParam → TypeSubject : Type', TYPES_ENTRY],
     ['TypeParam → TypeSubject ?', TYPES_ENTRY],
@@ -2785,7 +2784,7 @@ if (RUN_GRAMMAR) {
         // tree's own stores; a lookup that fails names the read without it.
         let lineOf = () => null;
         try {
-          const st = new Stores(tree.stores);
+          const st = new Stores(tree.stores, tree.trivia);
           lineOf = (node) => { const id = st.idOf(node); const span = id === null ? null : st.selfSpan(id); return span ? offsetToPosition(lineStartsOf(text), span[0]).line + 1 : null; };
         } catch { /* decoration only */ }
         for (const { name, node } of sigil) {
@@ -3051,29 +3050,32 @@ if (RUN_GRAMMAR) {
     // classification can never be stale. Three derived pseudo-kinds carry
     // distinctions a bare kind cannot: OptionalPropertySignature,
     // ConstrainedTypeParameter, SelfReferentialAlias.
-    const TYPE_TOKEN_KINDS = new Set(['TYPE', 'TYPE_DECL', 'TYPE_PARAMS', 'CAST', 'SATISFIES']);
+    // Each type of a fixture as the compiler renders it (renderType and
+    // renderDecl, the SAME renderers the face and the declaration pipeline
+    // emit through), so the census classifies the TypeScript the compiler
+    // actually produces rather than a second opinion about it. A tolerant
+    // parse keeps an error fixture's readable types; one the types entry
+    // cannot read has no TS form to classify.
     const typeTokensOf = (file) => {
       try {
-        return tokenize(fs.readFileSync(file, 'utf8'), path.basename(file)).tokens
-          .filter((t) => TYPE_TOKEN_KINDS.has(t.kind) && typeof t.value === 'string');
+        const source = fs.readFileSync(file, 'utf8');
+        const p = Parser();
+        p.lexer = makeParserLexer(path.basename(file), { tolerant: true });
+        const result = p.parse(source, { tolerant: true });
+        const stores = new Stores(result.stores, result.trivia);
+        return result.stores.entryValues.filter((v) => v[0] === 'type' && !isNone(v[3])).map((v) => {
+          const head = v[3][0];
+          if (head === 'type-alias' || head === 'type-interface') return { kind: 'TYPE_DECL', value: renderDecl(stores, source, v).join('\n') };
+          return { kind: head === 'type-generics' ? 'TYPE_PARAMS' : 'TYPE', value: renderType(stores, source, v) };
+        });
       } catch { return []; }
     };
-    // Each distinct text, wrapped per its token kind into a standalone
-    // parseable statement.
-    // A declaration rip rejects has no TS form to classify; it reaches the
-    // census only from an error fixture, where the raw text is the honest
-    // thing to hand over.
-    const declText = (raw) => { try { return renderTypeDecl(raw).join('\n'); } catch { return raw; } };
+    // Each distinct text, wrapped per its kind into a standalone parseable
+    // statement.
     const typeTexts = new Map();
     for (const [dir, dirFiles] of [[FIX, grammarFixtures], [CLM, claimsFixtures], [ERRD, errorFixtures]]) {
       for (const f of dirFiles) for (const t of typeTokensOf(path.join(dir, f))) {
-        // A TYPE_DECL carries rip's own indented spelling, which is not
-        // TypeScript — handed over raw, its members never parse and the kinds
-        // inside them read as absent. renderTypeDecl is the SAME renderer the
-        // face and the declaration pipeline emit through, so the census
-        // classifies the declaration the compiler actually produces rather
-        // than a second opinion about what it would produce.
-        if (!typeTexts.has(t.value)) typeTexts.set(t.value, t.kind === 'TYPE_DECL' ? declText(t.value)
+        if (!typeTexts.has(t.value)) typeTexts.set(t.value, t.kind === 'TYPE_DECL' ? t.value
           : t.kind === 'TYPE_PARAMS' ? `type __W${t.value} = 0`
           : `type __W = ${t.value}`);
       }

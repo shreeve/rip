@@ -9,7 +9,7 @@
 // ($self + the body role as cover rows); per-token mappings inside
 // compiled callables do not exist.
 
-import { paramsOf, relationOf, schemaCodeSites, SCHEMA_TREES } from '../schema.js';
+import { relationOf, schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName, IDENT_START, IDENT_PART } from '../ident.js';
 import { isNode, isNone, mkNode } from '../sexpr.js';
 import { isComprehensionNode, isLoopNode } from './tree.js';
@@ -249,8 +249,8 @@ export function schemaExpr(cx, node) {
   cx.schemaPinNode = null;
 }
 
-// The failure sink paramsOf takes: throws `schema: <message>`, with the
-// token offset on `err.start`.
+// A schema rejection: throws `schema: <message>`, with the token offset
+// on `err.start`.
 function schemaFail(message, at) {
   const err = new Error(`schema: ${message}`);
   err.start = at;
@@ -287,12 +287,7 @@ function schemaBodies(cx, descriptor, dsl) {
 function schemaBodyParams(cx, entry) {
   if (entry.tag === 'adapter') return [];
   if (entry.tag === 'field') return [{ name: 'it', type: null }];
-  return paramsOf(
-    entry.paramTokens ?? [],
-    entry.tag === 'ensure' ? '@ensure' : `'${entry.name}'`,
-    schemaFail,
-    cx.b.source,
-  );
+  return entry.params;
 }
 
 // Compile a schema code site's statements to a parenthesized

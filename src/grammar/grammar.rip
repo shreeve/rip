@@ -1413,7 +1413,8 @@ grammar =
 
   # Each payload kind is its own start: types.js opens a return position's
   # payload with the zero-width RETURNS (only a return type may be a
-  # predicate) and a generic list's with the zero-width GENERICS, and a
+  # predicate), a generic list's with the zero-width GENERICS and a schema
+  # callable's parameter list (S_PARAMS) with the zero-width PARAMS, and a
   # declaration's opens with its head.
 
   TypeAnnotation: [
@@ -1421,6 +1422,7 @@ grammar =
     o 'RETURNS TypeReturn', 2
     o 'TypeDeclaration'
     o 'GENERICS TypeGenerics', '["type-generics", {}, ...2]', 'type-generics: _, _, ...vars'
+    o 'PARAMS TypeParamList', '["type-params", {}, ...2]', 'type-params: _, _, ...params'
   ]
 
   # `x is T`, `asserts x is T`, `asserts x` — a claim about a parameter
@@ -1938,7 +1940,7 @@ grammar =
   ]
 
   SchemaParams: [
-    o 'S_PARAMS', '["schema-params", {}, 1]', 'schema-params: _, _, raw'
+    o 'S_PARAMS', '["schema-params", {}, 1]', 'schema-params: _, _, params'
   ]
 
   SchemaFn: [
@@ -2095,6 +2097,7 @@ displays =
   INFER_EXTENDS: 'extends'
   RETURNS: ''
   GENERICS: ''
+  PARAMS: ''
   TYPE_TEMPLATE: 'a template literal type'
   TYPE: 'a type annotation'
   TYPE_PARAMS: '<…>'
@@ -2409,7 +2412,7 @@ kinds =
   # token's value from its raw text and the payload's tree, `none` when a
   # tolerant parse could not read the payload. The rest are the payload's
   # nodes; a name, string, number, literal or `this` type is its leaf.
-  'type':                 forms: ['"type" attrs:{} raw:leaf body:expr|type-predicate|type-alias|type-interface|type-generics|none']
+  'type':                 forms: ['"type" attrs:{} raw:leaf body:expr|type-predicate|type-alias|type-interface|type-generics|type-params|none']
   # The schema entry (`entries` below): a schema body token's value is its
   # descriptor and the tree of its DSL, whose embedded code sites are each
   # a `code` the program's own start symbol parsed. A projection folded
@@ -2432,7 +2435,7 @@ kinds =
   'schema-transform':     forms: ['"schema-transform" attrs:{} body:code'], part: true
   'schema-attr':          forms: ['"schema-attr" attrs:{} name:name'], part: true
   'schema-callable':      forms: ['"schema-callable" attrs:{} name:name params:schema-params|none arrow:"->"|"~>"|"!>" body:code'], part: true
-  'schema-params':        forms: ['"schema-params" attrs:{} raw:leaf'], part: true
+  'schema-params':        forms: ['"schema-params" attrs:{} params:type'], part: true
   'schema-fn':            forms: ['"schema-fn" attrs:{} params:schema-params|none body:code'], part: true
   'schema-ensure':        forms: ['"schema-ensure" attrs:{}|{async} ...items:string|num|schema-neg|name|sym|schema-fn|schema-ensure-list'], part: true
   'schema-ensure-list':   forms: ['"schema-ensure-list" attrs:{} ...elements:string|num|schema-neg|name|sym|schema-fn'], part: true
@@ -2472,6 +2475,7 @@ kinds =
   'type-alias':           forms: ['"type-alias" attrs:{}|{exported} name:name generics:[type-var]|none type:expr'], part: true
   'type-interface':       forms: ['"type-interface" attrs:{}|{exported} name:name generics:[type-var]|none parent:expr|none body:type-object'], part: true
   'type-generics':        forms: ['"type-generics" attrs:{} ...vars:type-var'], part: true
+  'type-params':          forms: ['"type-params" attrs:{} ...params:type-param'], part: true
 
 # ==============================================================================
 # Expected Conflicts
@@ -2585,7 +2589,7 @@ leaves =
 entries =
   TypeAnnotation:
     kind: 'type'
-    terminals: ['TYPE', 'CAST', 'SATISFIES', 'TYPE_DECL', 'TYPE_PARAMS']
+    terminals: ['TYPE', 'CAST', 'SATISFIES', 'TYPE_DECL', 'TYPE_PARAMS', 'S_PARAMS']
     opaque: 'tolerant'
   SchemaBody:
     kind: 'schema-body'

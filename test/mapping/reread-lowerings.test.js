@@ -16,7 +16,7 @@ const compile = (source) => {
     ...out,
     map: toSourceMap(out, { source }),
     mappings: new Mappings(out.mappings),
-    stores: new Stores(parsed.stores),
+    stores: new Stores(parsed.stores, parsed.trivia),
   };
 };
 

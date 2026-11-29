@@ -16,10 +16,19 @@ parser.lexer = makeParserLexer();
 const parse = (src) => {
   const r = parser.parse(src);
   expect(r.diagnostics).toEqual([]);
-  return { sexpr: r.sexpr, stores: new Stores(r.stores), raw: r.stores };
+  return { sexpr: r.sexpr, stores: new Stores(r.stores, r.trivia), raw: r.stores };
 };
 
 const span = (row) => [row.sourceStart, row.sourceEnd];
+
+// A type renders from the stores, dropping the comment spans they carry:
+// stores built without the trivia channel would ship comments as type
+// text, so they reject.
+test('the stores require the trivia channel', () => {
+  const r = parser.parse('x: {\n  a: number  # c\n} = {a: 1}');
+  expect(() => new Stores(r.stores)).toThrow(/the trivia channel is required/);
+  expect(new Stores(r.stores, r.trivia).comments.map((c) => c.text)).toEqual(['# c']);
+});
 
 describe('store rows: x = y + 1', () => {
   const { stores } = parse('x = y + 1');
@@ -201,7 +210,7 @@ describe('word identity: leaves and schema words', () => {
     const src = 'x = [a, a]\ny = a';
     const r = parser.parse(src);
     expect(r.diagnostics).toEqual([]);
-    const stores = new Stores(r.stores);
+    const stores = new Stores(r.stores, r.trivia);
     const spans = [];
     const walk = (x) => {
       if (!Array.isArray(x)) return;

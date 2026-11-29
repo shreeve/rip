@@ -254,8 +254,8 @@ describe('the face and the .d.ts describe the same API', () => {
 
   test('the overload row keeps `?` — the regression this gate was written for', () => {
     const { faceText, dtsText } = facts(ROWS['an optional param in an OVERLOAD row'], 'ovl.rip');
-    // Face and declarations must BOTH mark b optional. Before the shared
-    // optionalReader landed, the face said `b: string` here.
+    // Face and declarations must BOTH mark b optional, which the shared
+    // signatureReader answers for both.
     expect(faceText).toContain('function pick(a: string, b?: string): string;');
     expect(dtsText).toContain('declare function pick(a: string, b?: string): string;');
   });

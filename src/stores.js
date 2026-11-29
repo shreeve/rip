@@ -26,9 +26,17 @@
 
 import { counter } from './counter.js';
 
+// The comment spans of a trivia channel, in source order.
+export const commentsOf = (trivia) => trivia.filter((t) => t.kind === 'comment').sort((a, b) => a.start - b.start);
+
 export class Stores {
-  constructor({ nodes, roles, nodeIds = null, entryValues = [] }) {
+  // `trivia` is the lexer's trivia channel: its comment spans are the
+  // comments a type's rendering drops. It is required: without it a
+  // type's comments would render as type text.
+  constructor({ nodes, roles, nodeIds = null, entryValues = [] }, trivia) {
+    if (!Array.isArray(trivia)) throw new Error('Stores: the trivia channel is required (its comment spans drop from rendered types)');
     this.nodes = nodes;
+    this.comments = commentsOf(trivia);
     this.roles = roles;
     this.nodeIds = nodeIds;
     this.entryValues = entryValues;
@@ -73,6 +81,14 @@ export class Stores {
   // childNodeId reaches the annotation a rule left out of the tree.
   entryValue(nodeId) {
     return this.entryValuesById.get(nodeId) ?? null;
+  }
+
+  // The entry value a node's `role` reaches (a type annotation's
+  // value), or null.
+  roleValue(node, role) {
+    const id = this.idOf(node);
+    const row = id === null ? null : this.role(id, role);
+    return row?.childNodeId == null ? null : this.entryValue(row.childNodeId);
   }
 
   nodesByKind(kind) {

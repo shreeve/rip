@@ -37,7 +37,7 @@
 // consumers, no drift.
 
 import { isIdentifierName } from '../ident.js';
-import { tidyType, roleTypeText, splitTopLevel, renderParams, optionalReader } from './types.js';
+import { renderType, renderParams, signatureReader, isPromiseType } from './types.js';
 import { attributeNamesFor, BOOLEAN_ATTRS, SVG_ONLY_TAGS } from '../dom.js';
 import { componentPathText, restReadKeys } from '../render.js';
 import { isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
@@ -192,7 +192,11 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
     const id = stores.idOf(n);
     return id !== null ? stores.node(id)?.semanticKind : null;
   };
-  const roleText = (n, role) => (source == null || !isStruct(n) ? null : roleTypeText(stores, source, stores.idOf(n), role));
+  const roleValue = (n, role) => (isStruct(n) ? stores.roleValue(n, role) : null);
+  const roleText = (n, role) => {
+    const value = roleValue(n, role);
+    return value === null ? null : renderType(stores, source, value);
+  };
   const hasRole = (n, role) => {
     const id = isStruct(n) ? stores.idOf(n) : null;
     return id !== null && stores.role(id, role) !== null;
@@ -210,7 +214,7 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
     const target = thisField(s) !== null ? s : s[2];
     const [nameNode, nameRole] = kind === 'accept' ? [s, 'name'] : s !== m.line ? [s, 'key'] : wordOf(target) !== undefined ? [s, 'target'] : [target, 'property'];
     let annotation = declared || kind === 'plain' ? roleText(s, 'annotation') : null;
-    if (typedProp) annotation = roleText(s, 'annotation') ?? tidyType(isNone(s[3]) ? '' : wordOf(s[3]));
+    if (typedProp) annotation = isNone(s[3]) ? '' : renderType(stores, source, s[3]);
     members.push({
       node: s, name, kind, isPublic: m.isPublic && !callable,
       optional: s[0] === '?' || ((declared || typedProp) && hasRole(s, 'optionalMarker')),
@@ -244,8 +248,8 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
     lineStyle,
     behavior,
     members,
-    roleText,
-    // The shared optionality reader, carried on `info` because BOTH
+    roleValue,
+    // The shared signature reader, carried on `info` because BOTH
     // signature emitters render a component's instance type through
     // the same instanceTypeLines() — so a dropped `?` here is dropped
     // in the face AND the .d.ts identically. They agree, and are both
@@ -254,7 +258,7 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
     // call draws a spurious TS2554. Agreeing outputs mean no
     // face/dts diff can see it, and both are valid TS, so no tsc gate
     // can either. Read the role; never assume.
-    isOptionalParam: optionalReader(stores),
+    signature: signatureReader(stores, source),
     awaits: (body) => awaitsWithin(body, stores),
   };
 }
@@ -296,37 +300,13 @@ const containerish = (m) => m.kind === 'state' || m.kind === 'prop';
 export const MINTED = '; touch(): void';
 export const TAKEN = '; touch?(): void';
 
-// The bare parameter NAMES of a type-parameter list, for the self-arguments
-// a generic component's own surface applies (`mount(): Select<TOption>` —
-// constraints stay on the header that declares them). Split at bracket
-// DEPTH ZERO: a constraint or default carries its own commas
-// (`<T extends Record<string, number>>`), and a naive split renders a list
-// that does not parse, which is a worse failure than the unbound name it
-// was meant to fix.
-const typeParamNames = (typeParams) => {
-  if (!typeParams) return [];
-  const names = splitTopLevel(typeParams.slice(1, -1), ',');
-  // A variance or const modifier precedes the name it governs.
-  const MODIFIERS = new Set(['const', 'in', 'out']);
-  return names.map((n) => {
-    const words = n.trim().split(/\s+/).filter(Boolean);
-    while (words.length > 1 && MODIFIERS.has(words[0])) words.shift();
-    return words[0] ?? '';
-  }).filter(Boolean);
-};
+// The self-reference arguments a generic surface applies, from its type
+// variables' names (typeVarNames): `<A, B>`, or ''.
+export const selfArgsOf = (vars) => (vars.length === 0 ? '' : `<${vars.join(', ')}>`);
 
 // The same arity filled with `any` — for a surface that references the
 // component's own type where no parameter is in scope to name.
-export const anyArgsOf = (typeParams) => {
-  const n = typeParamNames(typeParams).length;
-  return n === 0 ? '' : `<${Array(n).fill('any').join(', ')}>`;
-};
-
-// The self-reference arguments for a generic surface — `<A, B>` — or ''.
-export const selfArgsOf = (typeParams) => {
-  const names = typeParamNames(typeParams);
-  return names.length === 0 ? '' : `<${names.join(', ')}>`;
-};
+export const anyArgsOf = (vars = []) => selfArgsOf(vars.map(() => 'any'));
 
 // The container type carries the STRUCTURAL BRAND `read(): T` — the
 // runtime's own container-detection predicate (`typeof x.read ===
@@ -912,13 +892,13 @@ export const propsTypeText = (info, opts = {}) => segmentsText(propsTypeSegments
 // for a forward-referenced binding — so a consumer and the declaring
 // module read the same component type. `self` is the instance type as
 // this surface must name it (a generic component's own parameters,
-// applied).
+// applied), and `opts.vars` its type variables' names.
 // The same constructor type as SEGMENTS — the props block carrying each
 // member's node — for the hoist line, where the face declares a
 // forward-used component's binding: a prop key at a use site navigates
 // to its declaration through this text, so the names in it map.
 export const componentCtorSegments = (info, name, typeParams = '', self = name, opts = {}) => {
-  if (info.members.some((m) => m.kind === 'gate')) return [{ text: `{ readonly prototype: ${name}${anyArgsOf(typeParams)}; }` }];
+  if (info.members.some((m) => m.kind === 'gate')) return [{ text: `{ readonly prototype: ${name}${anyArgsOf(opts.vars)}; }` }];
   const optional = propsParamOptional(info);
   return [
     { text: `{ new ${typeParams}(props${optional ? '?' : ''}: ` },
@@ -934,7 +914,7 @@ export const componentCtorMembers = (info, name, typeParams = '', self = name, o
   // prototype is a runtime identity, and a gated component's consumer
   // reaches the instance through its route, never through this.
   if (info.members.some((m) => m.kind === 'gate')) {
-    return [`readonly prototype: ${name}${anyArgsOf(typeParams)};`];
+    return [`readonly prototype: ${name}${anyArgsOf(opts.vars)};`];
   }
   const optional = propsParamOptional(info);
   const members = [`new ${typeParams}(props${optional ? '?' : ''}: ${propsTypeText(info, opts)}): ${self};`];
@@ -1156,7 +1136,7 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
     memberNames.add(m.name);
     if (m.name === 'children') hasChildren = true;
     if (m.kind === 'method' || m.kind === 'hook') {
-      const declared = info.roleText(m.func, 'returnType');
+      const value = info.roleValue(m.func, 'returnType');
       // A generator takes neither the void spelling nor the async wrap
       // — the same rule the class declare emits under
       // (tsReturnAnnotation). This companion is what a CONSUMER reads,
@@ -1167,9 +1147,9 @@ export function instanceTypeLines(info, selfType, { road = 'dts' } = {}) {
       // publishes; a generator joins them rather than claiming a
       // return it does not make.
       const isGen = yieldsWithin(m.func[3]);
-      const base = declared ?? (m.isVoid && !isGen ? 'void' : 'any');
-      const ret = info.awaits(m.func[3]) && !isGen && !/^Promise\s*</.test(base) ? `Promise<${base}>` : base;
-      lines.push({ segs: [{ text: `${m.name}${renderParams(m.func[2], info.isOptionalParam, hookParamTypes(m.name))}: ${ret};` }] });
+      const base = value !== null ? info.signature.type(value) : m.isVoid && !isGen ? 'void' : 'any';
+      const ret = info.awaits(m.func[3]) && !isGen && !(value !== null && isPromiseType(value)) ? `Promise<${base}>` : base;
+      lines.push({ segs: [{ text: `${m.name}${renderParams(m.func[2], info.signature, hookParamTypes(m.name))}: ${ret};` }] });
       continue;
     }
     // SEGMENTS, not one blob: the member's type is rendered here a second

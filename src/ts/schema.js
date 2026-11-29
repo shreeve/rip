@@ -52,10 +52,9 @@
 // one is known; dts wraps them as DtsError and the TS face as a
 // positioned emitter diagnostic.
 
-import { IDENT_SOURCE } from '../ident.js';
-import { isList, isNode, isStruct, wordOf } from '../sexpr.js';
+import { isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { isFunc } from '../emit/tree.js';
-import { derivedSchemaDescriptors, behaviorName, paramsOf, relationOf } from '../schema.js';
+import { derivedSchemaDescriptors, behaviorName, relationOf } from '../schema.js';
 // The naming rules, under readable local spellings. One definition —
 // the runtime derives its INSTALLED names from the same file, so the
 // renderer cannot drift from it. src/runtime/orm.js is still never
@@ -414,9 +413,10 @@ function userTypeNamesOf(stmts) {
   const names = new Map(); // name → {what, node} (message + face position)
   for (const stmt of stmts.map(unexported)) {
     if (!isNode(stmt)) continue;
-    if (stmt[0] === 'type-decl') {
-      const m = stmt[2][2].replace(/^export\s+/, '').match(new RegExp(String.raw`^(type|interface)\s+(${IDENT_SOURCE})`));
-      if (m) names.set(m[2], { what: `the ${m[1]} declaration '${m[2]}'`, node: stmt });
+    const decl = stmt[0] === 'type-decl' ? stmt[2][3] : null;
+    if (decl !== null && !isNone(decl)) {
+      const what = decl[0] === 'type-alias' ? 'type' : 'interface';
+      names.set(decl[2][2], { what: `the ${what} declaration '${decl[2][2]}'`, node: stmt });
     } else if (stmt[0] === 'class') {
       const name = wordOf(stmt[2]);
       if (name !== undefined) names.set(name, { what: `class ${name}`, node: stmt });
@@ -615,7 +615,7 @@ const braced = (props) => (props.length ? `{ ${props.join('; ')} }` : '{}');
 //                the projection algebra present)
 //   thisTypes  — entry index → the callable's `this` type ()
 //   typeNames  — every type name these lines bind (collision fodder)
-function schemaTypeStory(decl, byName, known, source = null) {
+function schemaTypeStory(decl, byName, known) {
   const { name, descriptor } = decl;
   const kind = descriptor.kind;
 
@@ -693,8 +693,7 @@ function schemaTypeStory(decl, byName, known, source = null) {
   // keeps `unknown` for the output. An unannotated parameter is `any`
   // outright — a bare name in a type position would be implicitly `any`
   // anyway, and saying so keeps arity checkable on both roads.
-  const sig = (e) => paramsOf(e.paramTokens ?? [], `'${e.name}'`,
-    (msg, start) => { throw new SchemaTypeError(msg, start); }, source)
+  const sig = (e) => e.params
     .map((p) => (p.type === null ? `${p.name}${p.optional ? '?' : ''}: any` : `${p.name}: ${p.type}`)).join(', ');
   const member = (e, face) =>
     e.tag === 'derived' ? `${e.name}: ${out(e, face)}`
@@ -836,7 +835,7 @@ function schemaTypeStory(decl, byName, known, source = null) {
 // `unknown`, never an unresolved identifier.
 // `parserSexpr` is the same program in the parser's shape, which the
 // derived-schema folder reads.
-export function buildSchemaTypeStory(programSexpr, source = null, imported = [], hooks = null, parserSexpr) {
+export function buildSchemaTypeStory(programSexpr, imported = [], hooks = null, parserSexpr) {
   if (parserSexpr === undefined) throw new Error('buildSchemaTypeStory: the parser\'s tree is required for the derived-schema reading');
   const scoped = hooks !== null
     ? collectScopedSchemaDecls(programSexpr, hooks)
@@ -938,7 +937,7 @@ export function buildSchemaTypeStory(programSexpr, source = null, imported = [],
   };
   const claim = claimer(userTypes, 'module');
   const storyOf = (d, names, visible, claimIn) => {
-    const story = schemaTypeStory(d, names, visible, source);
+    const story = schemaTypeStory(d, names, visible);
     for (const t of story.typeNames) claimIn(t, `schema '${d.name}'`, d.descriptor.start ?? null);
     // A field's `[default]` is a bare JS value in the runtime
     // descriptor, related to the field's declared type by nothing the
@@ -994,7 +993,7 @@ export function buildSchemaTypeStory(programSexpr, source = null, imported = [],
   const derivations = [];
   for (const d of derived) {
     if (assignedNames.get(d.name) > 1) continue;
-    const story = schemaTypeStory({ name: d.name, descriptor: d.descriptor }, byName, known, source);
+    const story = schemaTypeStory({ name: d.name, descriptor: d.descriptor }, byName, known);
     for (const t of story.typeNames) claim(t, `the derived schema '${d.name}'`, null, d.node);
     // `constType` is the DECLARATION road's alone. A face has the
     // algebra call to infer from and must not re-state it; a .d.ts has

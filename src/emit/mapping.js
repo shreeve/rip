@@ -29,7 +29,7 @@ import { counter } from '../counter.js';
 import { CALLER_SPAN_ROLES } from '../stores.js';
 
 // The roles whose emission normalizes whitespace by design (the face
-// renders annotation text through normalizeTypeText): a cover frame of
+// renders annotation text through renderType): a cover frame of
 // one of these that differs from its source only in whitespace runs
 // records an exact row per non-space segment, so the reads inside an
 // aligned annotation keep their own rows.

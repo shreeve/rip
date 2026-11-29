@@ -279,7 +279,7 @@ type "a method or signature head opens a nested block", '''
 type "a member read in an object type is one name, never a row seam", '''
     export f = (p: {a: Colors.on}) -> p
   ''', '''
-  export declare function f(p: { a: Colors.on }): any;
+  export declare function f(p: {a: Colors.on}): any;
   '''
 
 type "a bare first row before `|` lines joins into one union", '''
@@ -1516,7 +1516,7 @@ type 'a multi-line object parameter type separates its fields', "def f(o: {\n  a
   declare function f(o: { a: Array<number>; b: string }): any;
 '''
 type 'an optional member in a parameter object type', "def f(o: {a?: number})\n  o", '''
-  declare function f(o: { a?: number }): any;
+  declare function f(o: {a?: number}): any;
 '''
 
 # ==============================================================================
@@ -2050,7 +2050,7 @@ type "a readonly member keeps its name in a def parameter's declaration", '''
   export def f(o: {readonly a: number, b: string}): void
     o
 ''', '''
-  export declare function f(o: { readonly a: number, b: string }): void;
+  export declare function f(o: {readonly a: number, b: string}): void;
 '''
 
 type "a readonly member opening a line after a generic member is separated", '''
@@ -2080,7 +2080,7 @@ type "a trailing comma before a line break separates a tuple's elements once", '
   ]): void
     t
 ''', '''
-  export declare function g(t: [A, B]): void;
+  export declare function g(t: [ A, B ]): void;
 '''
 
 # ==============================================================================
@@ -2163,13 +2163,112 @@ fail "an interpolated string in an annotation rejects", 'x: "a#{b}" = 1', "1:4: 
 fail "a keyword-named member call in a value position rejects", "x: {a: then()} = 1", "1:8: Unexpected 'then'"
 code "a keyword-named interface method may omit its return type", "interface I\n  then(x: number)\nz = 1", "let z = 1;"
 
-fail "a keyword name with generics and no parameter list rejects", "interface I\n  if<T>\nz = 1", "2:8: Unexpected 'dedent'"
-fail "a setter with no parameter rejects", "x: {set a()} = 1", "1:11: Unexpected ')'"
-fail "a keyword-named setter with no parameter rejects", "interface I\n  set then()\nz = 1", "2:12: Unexpected ')'"
-fail "a getter takes no parameter", "x: {get a(v: string): string} = 1", "1:11: Unexpected 'v'"
-fail "a setter takes exactly one parameter", "interface I\n  set a(x, y)", "2:10: Unexpected ','"
-fail "a setter's parameter is never optional", "x: {set a(v?: string)} = 1", "1:12: Unexpected '?:'"
-fail "a setter's parameter is never a rest", "x: {set a(...v: string[])} = 1", "1:11: Unexpected '...'"
+fail "a keyword name with generics and no parameter list rejects", "interface I\n  if<T>\nz = 1", "2:3: 'if<T>' declares a method's type parameters — its parameter list follows: 'if<T>(…)'"
+fail "a member's generics in an object type need its parameter list", "x: {m<T>} = 1", "1:5: 'm<T>' declares a method's type parameters — its parameter list follows: 'm<T>(…)'"
+fail "a `|` line under an alias whose type began on its head rejects", "type X = A\n  | B", "2:3: a block of '|' lines opens from the alias '=' — move the first variant down under it, or keep the union on one line"
+
+# Every comment form drops from a rendered type: the renderer folds the
+# lexer's own comment spans, so a `###` block never ships as type text.
+type "block comments inside a type drop", '''
+  export type U =
+    | 'a'
+    ###
+    | 'c'
+    ###
+    | 'b'
+  export type V =
+    | 'a'
+    ###
+    doc for b | 'evil'
+    ###
+    | 'b'
+  export type W = {
+    a: string
+    ###
+    block: comment, here
+    ###
+    b: number  # tail
+  }
+  export f = (x: {
+    a: number,
+    ###
+    b, c
+    ###
+    d: string }) -> x
+''', '''
+  export type U = "a" | "b";
+  export type V = "a" | "b";
+  export type W = { a: string; b: number };
+  export declare function f(x: { a: number, d: string }): any;
+'''
+
+type "an async return that is no Promise application wraps whole", '''
+  export g = (x: Promise<number>): Promise<number> | null ->
+    await x
+''', '''
+  export declare function g(x: Promise<number>): Promise<Promise<number> | null>;
+'''
+
+type "a parenthesized Promise return is not wrapped again", '''
+  export h = (x: Promise<number>): (Promise<number>) ->
+    await x
+''', '''
+  export declare function h(x: Promise<number>): (Promise<number>);
+'''
+
+type "a generic list spells its string literals double-quoted", '''
+  export def k<T extends 'q' = 'q'>(x: T): T
+    x
+''', '''
+  export declare function k<T extends "q" = "q">(x: T): T;
+'''
+
+type "a template literal type keeps its spelling", '''
+  export def t(x: `a  b#c${string}`)
+    x
+''', '''
+  export declare function t(x: `a  b#c${string}`): any;
+'''
+
+type "a rest parameter may be a parenthesized or readonly array type", '''
+  export def r(...xs: (readonly string[]))
+    xs
+  export def s(...xs: readonly [a: string])
+    xs
+''', '''
+  export declare function r(...xs: (readonly string[])): any;
+  export declare function s(...xs: readonly [a: string]): any;
+'''
+
+# A single-quoted string type respells double-quoted: an escaped `'`
+# loses its backslash, a bare `"` gains one, and an escaped `"` stays one
+# escape.
+type "a string type with an escaped quote stays one string", "export type Q = 'x\\\"y' | 'it\\'s \"q\"' | 'a\\\\'", "export type Q = \"x\\\"y\" | \"it's \\\"q\\\"\" | \"a\\\\\";"
+
+# A heredoc string type is the string literal of its cooked value, the
+# same string the JS face gives the heredoc.
+type "a heredoc string type renders as its cooked string literal", "export def f(x: '''\n  a \"q\"\n    b `t`\n  ''', y: \"\"\"\n  c 'd'\n  \"\"\", z: '''one''', w: \"\"\"two\"\"\")\n  x\nexport type T = '''\n  multi\n  line\n  '''\n", "export declare function f(x: \"a \\\"q\\\"\\n  b `t`\", y: \"c 'd'\", z: \"one\", w: \"two\"): any;\nexport type T = \"multi\\nline\";"
+code "a heredoc string type renders on the TS face", "export def f(x: '''\n  a \"q\"\n    b `t`\n  ''', y: \"\"\"\n  c 'd'\n  \"\"\", z: '''one''', w: \"\"\"two\"\"\")\n  x\nexport type T = '''\n  multi\n  line\n  '''\n", "export type T = \"multi\\nline\";\nexport function f(x: \"a \\\"q\\\"\\n  b `t`\", y: \"c 'd'\", z: \"one\", w: \"two\") {\n  return x;\n};", { face: 'ts' }
+
+# Member separators come from the tree: a tuple wrapped inside braces is
+# one member, never split by the braces' line breaks.
+code "a tuple wrapped inside an object type renders without separators", '''
+  x: {
+    a: [
+      A,
+      B
+    ]
+  } = 1
+''', '''
+  let x: { a: [ A, B ] } = 1;
+  export {};
+''', { face: 'ts' }
+fail "a setter with no parameter rejects", "x: {set a()} = 1", "1:11: a setter takes exactly one parameter, never optional and never a rest — 'set a(v: T)'"
+fail "a keyword-named setter with no parameter rejects", "interface I\n  set then()\nz = 1", "2:12: a setter takes exactly one parameter, never optional and never a rest — 'set then(v: T)'"
+fail "a getter takes no parameter", "x: {get a(v: string): string} = 1", "1:11: a getter takes no parameter — 'get a(): T'"
+fail "a setter takes exactly one parameter", "interface I\n  set a(x, y)", "2:10: a setter takes exactly one parameter, never optional and never a rest — 'set a(v: T)'"
+fail "a setter's parameter is never optional", "x: {set a(v?: string)} = 1", "1:12: a setter takes exactly one parameter, never optional and never a rest — 'set a(v: T)'"
+fail "a setter's parameter is never a rest", "x: {set a(...v: string[])} = 1", "1:11: a setter takes exactly one parameter, never optional and never a rest — 'set a(v: T)'"
 fail "only a mapped type's readonly takes a sign", "x: {+readonly [k: string]: V} = v", "1:5: only a mapped type's 'readonly' takes a sign — drop the '+'"
 fail "a property's readonly takes no sign", "x: {-readonly a: V} = v", "1:5: only a mapped type's 'readonly' takes a sign — drop the '-'"
 fail "a clause after an alias rejects at the clause", "type X = T if c", "1:12: Unexpected 'if'"
@@ -3535,7 +3634,7 @@ type "TypeScript coverage: every type form as a parameter type", '''
   export declare function f12(p: "a"): any;
   export declare function f13(p: "b"): any;
   export declare function f14(p: 1): any;
-  export declare function f15(p: - 1): any;
+  export declare function f15(p: -1): any;
   export declare function f16(p: 0x1F): any;
   export declare function f17(p: 1.5): any;
   export declare function f18(p: true): any;
@@ -3545,7 +3644,7 @@ type "TypeScript coverage: every type form as a parameter type", '''
   export declare function f22(p: `${number}px`): any;
   export declare function f23(p: `${Uppercase<K>}-x`): any;
   export declare function f24(p: A | B): any;
-  export declare function f25(p:  | A | B): any;
+  export declare function f25(p: | A | B): any;
   export declare function f26(p: A & B): any;
   export declare function f27(p: & A & B): any;
   export declare function f28(p: & A): any;
@@ -3558,61 +3657,61 @@ type "TypeScript coverage: every type form as a parameter type", '''
   export declare function f35(p: T[][]): any;
   export declare function f36(p: [A, B]): any;
   export declare function f37(p: [a: A, b?: B]): any;
-  export declare function f38(p: [A, ... B[]]): any;
-  export declare function f39(p: [... A[], B]): any;
-  export declare function f40(p: readonly[A, B]): any;
-  export declare function f41(p: [A ?]): any;
+  export declare function f38(p: [A, ...B[]]): any;
+  export declare function f39(p: [...A[], B]): any;
+  export declare function f40(p: readonly [A, B]): any;
+  export declare function f41(p: [A?]): any;
   export declare function f42(p: []): any;
-  export declare function f43(p: [... rest: T[]]): any;
-  export declare function f44(p: [first: A, ... rest: B[]]): any;
+  export declare function f43(p: [...rest: T[]]): any;
+  export declare function f44(p: [first: A, ...rest: B[]]): any;
   export declare function f45(p: (a: A) => B): any;
   export declare function f46(p: <T>(x: T) => T): any;
-  export declare function f47(p: (... args: A[]) => void): any;
+  export declare function f47(p: (...args: A[]) => void): any;
   export declare function f48(p: (this: Window, e: Event) => void): any;
-  export declare function f49(p: new(x: A) => B): any;
-  export declare function f50(p: abstract new() => B): any;
+  export declare function f49(p: new (x: A) => B): any;
+  export declare function f50(p: abstract new () => B): any;
   export declare function f51(p: (a?: A) => void): any;
   export declare function f52(p: () => void): any;
-  export declare function f53(p: <T extends object = { }>(x: T) => T): any;
+  export declare function f53(p: <T extends object = {}>(x: T) => T): any;
   export declare function f54(p: <const T>(x: T) => T): any;
-  export declare function f55(p: { a: A, b?: B }): any;
-  export declare function f56(p: { a: A ; b: B }): any;
-  export declare function f57(p: { }): any;
-  export declare function f58(p: { readonly a: A }): any;
-  export declare function f59(p: {(x: A): B }): any;
-  export declare function f60(p: { new(x: A): B }): any;
-  export declare function f61(p: { m(x: A): B }): any;
-  export declare function f62(p: { m ?(): void }): any;
-  export declare function f63(p: {<T>(x: T): T }): any;
-  export declare function f64(p: { m<T>(x: T): T }): any;
-  export declare function f65(p: { get a(): A, set a(v: A)}): any;
-  export declare function f66(p: {[k: string]: V }): any;
-  export declare function f67(p: { readonly[k: string]: V }): any;
-  export declare function f68(p: {[k: `data-${string}`]: string }): any;
+  export declare function f55(p: {a: A, b?: B}): any;
+  export declare function f56(p: {a: A; b: B}): any;
+  export declare function f57(p: {}): any;
+  export declare function f58(p: {readonly a: A}): any;
+  export declare function f59(p: {(x: A): B}): any;
+  export declare function f60(p: {new (x: A): B}): any;
+  export declare function f61(p: {m(x: A): B}): any;
+  export declare function f62(p: {m?(): void}): any;
+  export declare function f63(p: {<T>(x: T): T}): any;
+  export declare function f64(p: {m<T>(x: T): T}): any;
+  export declare function f65(p: {get a(): A, set a(v: A)}): any;
+  export declare function f66(p: {[k: string]: V}): any;
+  export declare function f67(p: {readonly [k: string]: V}): any;
+  export declare function f68(p: {[k: `data-${string}`]: string}): any;
   export declare function f69(p: {[Symbol.iterator](): Iterator<T>}): any;
-  export declare function f70(p: {["lit"]: A }): any;
-  export declare function f71(p: {[0]: A }): any;
-  export declare function f72(p: { "a-b": A }): any;
-  export declare function f73(p: { 0: A }): any;
+  export declare function f70(p: {["lit"]: A}): any;
+  export declare function f71(p: {[0]: A}): any;
+  export declare function f72(p: {"a-b": A}): any;
+  export declare function f73(p: {0: A}): any;
   export declare function f74(p: {[K in keyof T]: T[K]}): any;
-  export declare function f75(p: { readonly[K in keyof T]: T[K]}): any;
-  export declare function f76(p: { - readonly[K in keyof T]-?: T[K]}): any;
-  export declare function f77(p: { + readonly[K in keyof T]+?: T[K]}): any;
+  export declare function f75(p: {readonly [K in keyof T]: T[K]}): any;
+  export declare function f76(p: {-readonly [K in keyof T]-?: T[K]}): any;
+  export declare function f77(p: {+readonly [K in keyof T]+?: T[K]}): any;
   export declare function f78(p: {[K in keyof T]?: T[K]}): any;
-  export declare function f79(p: {[K in keyof T as `get${Capitalize<string & K>}`]:() => T[K]}): any;
+  export declare function f79(p: {[K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]}): any;
   export declare function f80(p: {[K in keyof T as Exclude<K, "x">]: T[K]}): any;
-  export declare function f81(p: { readonly[K in keyof T as Uppercase<K>]: T[K]}): any;
+  export declare function f81(p: {readonly [K in keyof T as Uppercase<K>]: T[K]}): any;
   export declare function f82(p: {[K in keyof T as Uppercase<K>]?: T[K]}): any;
   export declare function f83(p: {[K in keyof T as Uppercase<K>]-?: T[K]}): any;
-  export declare function f84(p: { readonly[K in keyof T as Uppercase<K>]?: T[K]}): any;
-  export declare function f85(p: { - readonly[K in keyof T as Uppercase<K>]-?: T[K]}): any;
-  export declare function f86(p: { m ?<T>(x: T)}): any;
-  export declare function f87(p: T extends U ? X: Y): any;
-  export declare function f88(p: T extends U ? X: T extends V ? Y: Z): any;
-  export declare function f89(p: T extends Array<infer U>? U: never): any;
-  export declare function f90(p: T extends[infer H, ... infer R]? H: never): any;
-  export declare function f91(p: T extends infer U extends string ? U: never): any;
-  export declare function f92(p: T extends(... a: infer P) => infer R ?[P, R]: never): any;
+  export declare function f84(p: {readonly [K in keyof T as Uppercase<K>]?: T[K]}): any;
+  export declare function f85(p: {-readonly [K in keyof T as Uppercase<K>]-?: T[K]}): any;
+  export declare function f86(p: {m?<T>(x: T)}): any;
+  export declare function f87(p: T extends U ? X : Y): any;
+  export declare function f88(p: T extends U ? X : T extends V ? Y : Z): any;
+  export declare function f89(p: T extends Array<infer U> ? U : never): any;
+  export declare function f90(p: T extends [infer H, ...infer R] ? H : never): any;
+  export declare function f91(p: T extends infer U extends string ? U : never): any;
+  export declare function f92(p: T extends (...a: infer P) => infer R ? [P, R] : never): any;
   export declare function f93(p: keyof T): any;
   export declare function f94(p: keyof typeof obj): any;
   export declare function f95(p: typeof obj): any;

@@ -714,7 +714,7 @@ describe('schema DSL: loud rejections', () => {
 
   test('callable param and method-shape errors', () => {
     schemaFails('S = schema :shape\n  m: => 1', /must be followed by '->'/);
-    emitFails('S = schema :shape\n  m: ({a}) -> a', /plain identifiers/);
+    schemaFails('S = schema :shape\n  m: ({a}) -> a', /Unexpected '\{'/);
     schemaFails('S = schema :shape\n  full: (x) ~> @a', /take no parameters/);
     // …but a computed whose BODY is a function value stays legal
     // (`full: ~> (x) -> x` — the getter returns a function).
@@ -1498,6 +1498,7 @@ describe('the schema entry', () => {
       const bare = structuredClone(grammar);
       delete bare.entries.SchemaBody;
       delete bare.entries.Root;
+      bare.entries.TypeAnnotation.terminals = bare.entries.TypeAnnotation.terminals.filter((t) => t !== 'S_PARAMS');
       for (const nt of Object.keys(bare.grammar)) if (nt.startsWith('Schema') && nt !== 'Schema') delete bare.grammar[nt];
       for (const t of Object.keys(bare.displays)) if (t.startsWith('S_') || t === 'SCHEMA_CODE') delete bare.displays[t];
       for (const t of Object.keys(bare.leaves)) if (t.startsWith('S_')) delete bare.leaves[t];

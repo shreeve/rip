@@ -45,8 +45,7 @@ const nodeStubs = {
 // null TsFace, so the compiler rejects face 'ts' before it parses, and
 // none of the face's code reaches the bundle. The src/ts/ stubs cover
 // what the JS face still imports from there: declaration emission
-// (compiler.js's `declarations` getter) and the annotation-text
-// normalizer.
+// (compiler.js's `declarations` getter) and the type renderer.
 // It parses strictly too: src/parser-repair.js, the tolerant parser's
 // repair table and policy (the editor's half), stubs to a null `repair`,
 // so the parser rejects `tolerant` and none of the repair reaches the
@@ -62,7 +61,7 @@ const STUBS = new Map([
     `export const emitDeclarations = ${unavailable('declaration emission')};`,
   ].join('\n')],
   ['ts/types.js', [
-    `export const normalizeTypeText = (raw) => String(raw ?? '').trim();`,
+    `export const renderType = (stores, source, value) => value[2];`,
   ].join('\n')],
   ['parser-repair.js', 'export const repair = null;'],
 ]);
