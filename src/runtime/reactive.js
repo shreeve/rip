@@ -85,11 +85,12 @@ const __computingStack = [];       // active computeds, outermost to innermost
 // one depth, queue insertion order. Each depth is an array drained from
 // a head index; a queued effect's `_slot` is its index there (-1 when
 // not queued), so membership, dedup and removal are O(1) field reads
-// with no hashing. Removal leaves a null hole the drain steps over; an
-// array that drains, or a queue whose last entry leaves, resets to
-// empty, so holes live only while the queue holds work. `low` is the
-// shallowest depth that may hold an entry — a cursor, never a promise
-// that it does.
+// with no hashing. Removal leaves a null hole the drain steps over, and
+// the drain nulls each slot it takes. A depth whose array drains resets
+// it, and the whole queue resets the moment its size reaches 0, by a
+// shift or a removal: an empty queue holds no effect and no hole. `low`
+// is the shallowest depth that may hold an entry — a cursor, never a
+// promise that it does.
 const __pendingEffects = {
   queues: [], heads: [], size: 0, low: 0,
   add(e) {
@@ -118,20 +119,29 @@ const __pendingEffects = {
     }
     this.reset();
   },
-  reset() { this.queues = []; this.heads = []; this.size = 0; this.low = 0; },
+  reset() {
+    for (let d = 0; d < this.queues.length; d++) {
+      if (this.queues[d] === undefined) continue;
+      this.queues[d].length = 0;
+      this.heads[d] = 0;
+    }
+    this.size = 0;
+    this.low = 0;
+  },
   shift() {
     for (let d = this.low; d < this.queues.length; d++) {
       const q = this.queues[d];
       if (q === undefined) continue;
       let h = this.heads[d];
       while (h < q.length) {
-        const e = q[h++];
+        const e = q[h];
+        q[h++] = null;
         if (e === null) continue;
+        e._slot = -1;
+        if (--this.size === 0) { this.reset(); return e; }
         if (h === q.length) { q.length = 0; h = 0; }
         this.heads[d] = h;
         this.low = d;
-        e._slot = -1;
-        this.size--;
         return e;
       }
       q.length = 0;

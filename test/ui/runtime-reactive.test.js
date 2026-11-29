@@ -703,6 +703,27 @@ describe('effect scheduling, batching, disposal', () => {
     })).toEqual(['A1', 'C1', 'D2', 'D3']);
   });
 
+  test('a drained queue holds no effect: one disposed after its flush is collectable', async () => {
+    const { __state, __effect, __batch } = v4mod;
+    const s = __state(0);
+    let ref, disposeA;
+    (() => {
+      const payload = { big: new Array(1e5).fill(7) };
+      ref = new WeakRef(payload);
+      disposeA = __effect(() => { s.value; payload.big.length; });
+      const disposeB = __effect(() => { s.value; });
+      __batch(() => { s.value = 1; disposeB(); });     // B leaves the queue behind a pending A
+    })();
+    disposeA();
+    disposeA = null;
+    const keeper = __effect(() => { s.value; });       // the state's last-read link moves off A
+    await new Promise((r) => setTimeout(r, 0));
+    Bun.gc(true);
+    Bun.gc(true);
+    expect(ref.deref()).toBeUndefined();
+    keeper();
+  });
+
   test('an effect that re-queues itself through a write it reads re-runs behind the siblings already pending', () => {
     expect(both((rt) => {
       const a = rt.__state(0), b = rt.__state(0);
