@@ -223,7 +223,7 @@ export function schemaExpr(cx, node) {
   // A pinned occurrence is spoken for before the literal emits: a
   // compiled body ahead of the pin in the literal (an ensure's
   // predicate precedes its `field:`) must not claim it for a read.
-  for (const spans of cx.schemaPins?.values() ?? []) for (const [a, z] of spans) cx.b.exactSourceSpans.add(`${a}:${z}`);
+  for (const spans of cx.schemaPins?.values() ?? []) for (const [a, z] of spans) cx.b.reserveExactSpan(a, z);
   const prevWords = cx.schemaWords;
   cx.schemaWords = cx.face.tsSchemaWords(cx, descriptor);
   mark(cx, node, '$self', () => {

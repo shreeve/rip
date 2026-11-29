@@ -39,9 +39,8 @@ export class MappingBuilder {
   // `record`: record the rows (a builder that records none still keeps
   // each frame's spans, which a positioned rejection reads). `leaves`:
   // record a row for each leaf a lowering emits (the TS face, whose
-  // editor reads a name's own occurrence). `claims`: keep the source
-  // spans that own an exact row, which claimWord consults.
-  constructor(stores, source = null, { record = true, leaves = false, claims = false } = {}) {
+  // editor reads a name's own occurrence).
+  constructor(stores, source = null, { record = true, leaves = false } = {}) {
     this.chunks = [];
     this.length = 0;
     // Open frames, innermost last: objects holding the mark's spans, kind,
@@ -55,8 +54,11 @@ export class MappingBuilder {
     this.record = record;
     this.leaves = leaves;
     this.rows = [];
-    this.trackExact = claims;
+    // The source spans that own an exact row, which claimWord consults:
+    // indexed from `rows` on demand (exactIndexed rows so far), so a
+    // module whose words are never claimed never builds it.
     this.exactSourceSpans = new Set();
+    this.exactIndexed = 0;
     // An echo emission (a replayed line) maps nothing.
     this.suppressClaims = false;
     // Exactness memo by alignment delta (sourceStart − generatedStart):
@@ -157,7 +159,6 @@ export class MappingBuilder {
   endMark() {
     const f = this.frames.pop();
     if (!this.record) return;
-    const first = this.rows.length;
     let kind = f.kind;
     if (kind === null) {
       kind = this.matches(f) ? 'exact' : 'cover';
@@ -169,12 +170,22 @@ export class MappingBuilder {
       generatedStart: f.generatedStart, generatedEnd: this.length,
       fileId: 0,
     });
-    if (this.trackExact) {
-      for (let i = first; i < this.rows.length; i++) {
-        const r = this.rows[i];
-        if (r.mappingKind === 'exact') this.exactSourceSpans.add(`${r.sourceStart}:${r.sourceEnd}`);
-      }
+  }
+
+  // Does an exact row own this source span, or was it reserved for one?
+  ownsExactRow(sourceStart, sourceEnd) {
+    const rows = this.rows;
+    for (let i = this.exactIndexed; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.mappingKind === 'exact') this.exactSourceSpans.add(`${r.sourceStart}:${r.sourceEnd}`);
     }
+    this.exactIndexed = rows.length;
+    return this.exactSourceSpans.has(`${sourceStart}:${sourceEnd}`);
+  }
+
+  // Speak for a source span before its row exists.
+  reserveExactSpan(sourceStart, sourceEnd) {
+    this.exactSourceSpans.add(`${sourceStart}:${sourceEnd}`);
   }
 
   // Claim the next occurrence of a word inside the current mark, from
@@ -197,7 +208,7 @@ export class MappingBuilder {
     let taken = claims.get(value);
     if (taken === undefined) claims.set(value, taken = new Set());
     const free = candidates.filter((c) => !taken.has(c.sourceStart));
-    const unplaced = free.filter((c) => !this.exactSourceSpans.has(`${c.sourceStart}:${c.sourceEnd}`));
+    const unplaced = free.filter((c) => !this.ownsExactRow(c.sourceStart, c.sourceEnd));
     let p = (unplaced.length > 0 ? unplaced : free)[0];
     // Every occurrence in this frame is spoken for: a further emission of
     // the word re-reads the bytes it already placed, and maps to the
@@ -207,7 +218,7 @@ export class MappingBuilder {
       const last = [...taken].pop();
       p = last === undefined ? undefined : candidates.find((c) => c.sourceStart === last);
       if (p === undefined) {
-        const placed = candidates.filter((c) => this.exactSourceSpans.has(`${c.sourceStart}:${c.sourceEnd}`));
+        const placed = candidates.filter((c) => this.ownsExactRow(c.sourceStart, c.sourceEnd));
         p = placed[placed.length - 1];
       }
       if (p === undefined) return null;
