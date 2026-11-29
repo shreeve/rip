@@ -116,13 +116,15 @@ describe('semantic side table', () => {
     expect(JSON.stringify(sexpr)).toBe(JSON.stringify(['f']));
   });
 
-  test('token displays: `grammar.displays` overrides a terminal\'s diagnostic rendering, and expected lists dedup colliding displays', async () => {
+  test('token displays: a terminal displays as its name in lowercase, `grammar.displays` overrides that, and expected lists dedup colliding displays', async () => {
     const grammar = structuredClone(exprGrammar);
     grammar.displays = { NUMBER: '#' };
     const parser = await loadGeneratedParser(grammar, 'expr-displays');
     const { diagnostics } = parser.parse('x = = 1');
     expect(diagnostics[0].expected).toContain('#');
-    expect(diagnostics[0].expected).not.toContain('NUMBER');
+    expect(diagnostics[0].expected).toContain('id');
+    expect(diagnostics[0].expected).not.toContain('number');
+    expect(parser.tokenNames).toEqual(new Generator(structuredClone(grammar)).tokenNames);
     // The `got` side names the offending token by its own TEXT — the
     // author typed `5`, so the rejection says `5`; the display table
     // serves only when a token has no printable text (layout tokens).
@@ -130,21 +132,30 @@ describe('semantic side table', () => {
     expect(bad.diagnostics[0].message).toMatch(/Unexpected '5'/);
     expect(bad.diagnostics[0].got).toBe("'5'");
 
-    // A display colliding with a REAL terminal's name dedups the list.
+    // A display colliding with another terminal's display dedups the list.
     const colliding = structuredClone(exprGrammar);
-    colliding.displays = { NUMBER: 'ID' };
+    colliding.displays = { NUMBER: 'id' };
     const dedup = await loadGeneratedParser(colliding, 'expr-displays-dedup');
     const list = dedup.parse('x = = 1').diagnostics[0].expected;
-    expect(list.filter((t) => t === 'ID')).toHaveLength(1);
+    expect(list.filter((t) => t === 'id')).toHaveLength(1);
   });
 
-  test('token displays: a key naming an unknown or non-terminal symbol fails generation loudly', () => {
+  test('token displays: a key naming an unknown or non-terminal symbol, or repeating the default, fails generation loudly', () => {
+    const redundant = structuredClone(exprGrammar);
+    redundant.displays = { NUMBER: 'number' };
+    expect(() => new Generator(redundant)).toThrow(/displays\['NUMBER'\] repeats the default display/);
     const unknown = structuredClone(exprGrammar);
     unknown.displays = { NOPE: '?' };
     expect(() => new Generator(unknown)).toThrow(/displays\['NOPE'\] does not name a terminal/);
     const nonterminal = structuredClone(exprGrammar);
     nonterminal.displays = { Expression: 'e' };
     expect(() => new Generator(nonterminal)).toThrow(/displays\['Expression'\] does not name a terminal/);
+  });
+
+  test('a nonterminal with no rules fails generation loudly', () => {
+    const grammar = structuredClone(exprGrammar);
+    grammar.grammar.Unused = [];
+    expect(() => new Generator(grammar)).toThrow(/'Unused' has no rules/);
   });
 
   test('empty-production spans anchor at the current lookahead start', async () => {
