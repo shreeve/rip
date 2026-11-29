@@ -7373,6 +7373,60 @@
   "tolerant": "dqvenpidnlln",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a one-letter component heading a line with arguments names the spelling rule": {
+  "tokens": "3ch9ttazrbae",
+  "tree": "3jovt7ydoeter",
+  "tolerant": "3bb99vy8h3xqs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a lowercase component heading a line with text names the spelling rule": {
+  "tokens": "y5wodn6s3ocz",
+  "tree": "3dbczbhffz5x3",
+  "tolerant": "3q5wyi24xdsr3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a tag-named component heading a line never builds its tag": {
+  "tokens": "3nazj94v9pntv",
+  "tree": "1la9jgd8ib4kh",
+  "tolerant": "pj12cenxvntu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a tag-named component heading a children block never builds its tag": {
+  "tokens": "vwk1r2puhb38",
+  "tree": "20lhv1zd6qtfz",
+  "tolerant": "3ryb1xr2eyf4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component member heading an inline child names the spelling rule": {
+  "tokens": "1scly1o1l7pxu",
+  "tree": "1eym3330b76s7",
+  "tolerant": "frxdu2uktexk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an optional call of a component that cannot mount names the spelling rule": {
+  "tokens": "akua4g4wc3a9",
+  "tree": "23gmdhfeywdq1",
+  "tolerant": "wxpddfybja8r",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an optional call of a lowercase component names the spelling rule": {
+  "tokens": "3hc1j38sekwaj",
+  "tree": "12doppc8mr622",
+  "tolerant": "1na3odu596vbu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a tag-named component with an id selector never builds its tag": {
+  "tokens": "1md9jo88b0l8n",
+  "tree": "28uoohgmawdnd",
+  "tolerant": "1bt6qxvw5hj11",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a parenthesized call of a component that cannot mount names the spelling rule": {
+  "tokens": "2zrorxekb15ns",
+  "tree": "12k8zsv44cm60",
+  "tolerant": "3md26n33i058a",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a component binding rewritten with a value renders the value": {
   "tokens": "o75cyh6e89nd",
   "tree": "1y1o5ghc87coh",
@@ -7383,6 +7437,12 @@
   "tokens": "lranhmxpfl07",
   "tree": "2taxk3ozxtcba",
   "tolerant": "1yizz7ml5htcx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a head word keeps its reading unless its binding is a component that cannot mount": {
+  "tokens": "17q4ou3z0g4ni",
+  "tree": "27wso6833w5x4",
+  "tolerant": "1zmp1b8kkv5jw",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a two-letter provider is read by accept": {
@@ -15834,9 +15894,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row host-globals.rip › test a member write and a read of globalThis stay legal": {
-  "tokens": "1zm2gi909oqyy",
-  "tree": "19rr6tmnauy1v",
-  "tolerant": "z6nznjz432jz",
+  "tokens": "dc88hs0cwynh",
+  "tree": "13dd68og9g3ni",
+  "tolerant": "2exsjc78djvvi",
   "complete": "6j7t1thlgyju"
  },
  "row host-globals.rip › fail a compound assignment cannot bind globalThis": {
@@ -15909,6 +15969,90 @@
   "tokens": "2xpjt7wfmpij5",
   "tree": "15qqm2zs8khb6",
   "tolerant": "2mmx5ei06atw1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a postfix update cannot write globalThis": {
+  "tokens": "1fpxp4rmzpejf",
+  "tree": "2bc97qcy3p7vc",
+  "tolerant": "n534poq7vdbo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a prefix update cannot write globalThis": {
+  "tokens": "3aroqsnupwumx",
+  "tree": "13eow833jwc2x",
+  "tolerant": "twgp6s4xi53a",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a postfix decrement in a function cannot write globalThis": {
+  "tokens": "pqe13e4y1mox",
+  "tree": "3bba4g0vjuxa7",
+  "tolerant": "2vquj3f8p65yg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a prefix decrement in a method cannot write globalThis": {
+  "tokens": "2v4diotom9i3n",
+  "tree": "hskbvms5v9",
+  "tolerant": "19ppcoo60iuyc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail an assignment in a method cannot write globalThis": {
+  "tokens": "2g3aibbv1bo1d",
+  "tree": "28ppw7atozwvi",
+  "tolerant": "19b8p302reckg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a logical assignment cannot write globalThis": {
+  "tokens": "33yqb9c7vlpat",
+  "tree": "kvu3ixc63ai9",
+  "tolerant": "3an18qzd8os9g",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a floor-division assignment cannot write globalThis": {
+  "tokens": "4at707fm46wj",
+  "tree": "29gpshg5ut41b",
+  "tolerant": "37ryskvc3wo7o",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a modulo assignment in a handler cannot write globalThis": {
+  "tokens": "3bl8tv2fo7i31",
+  "tree": "lbzwow4z8pi0",
+  "tolerant": "1iyorjes0ihzr",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a component state member cannot bind globalThis": {
+  "tokens": "3eov7rynq0k3s",
+  "tree": "2ur51b8cd1ny9",
+  "tolerant": "398prf2lyjp06",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a public component field cannot bind globalThis": {
+  "tokens": "3d6bg3iiixw1c",
+  "tree": "3grnzz7e7l8ld",
+  "tolerant": "33liim7a6yjkq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a component prop cannot bind globalThis": {
+  "tokens": "3cyicvi9yzoz4",
+  "tree": "1pk3eeqiln74f",
+  "tolerant": "1tj48kzrfhdk5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail a component method cannot bind globalThis": {
+  "tokens": "30b22qfmnsu7s",
+  "tree": "n0e06bfs6os1",
+  "tolerant": "143f6do3frc3e",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › fail an accepted member cannot bind globalThis": {
+  "tokens": "2bp78ebn1jqjg",
+  "tree": "ti1ah5s9v6wc",
+  "tolerant": "3f0w97jit1lhm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a property named globalThis stays a property": {
+  "tokens": "m80fqk1oksvd",
+  "tree": "2dfd91ga4jppq",
+  "tolerant": "3bsiz01bey0nq",
   "complete": "6j7t1thlgyju"
  },
  "row literals.rip › test integer literal": {

@@ -554,9 +554,7 @@ function wordReading(cx, leaf, scoped = true) {
   if (kind !== null) return kind;
   const r = resolveBareRead(cx, word);
   if (r === 'reactive' || r === 'member-reactive') return 'reactive';
-  if (!leaf.parenthesized && !isComponentName(word) && frameOwning(cx, word, 'components') !== null) {
-    throw wordError(cx, leaf, `emitter: '${word}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
-  }
+  rejectUnmountable(cx, leaf, word);
   if (r === 'member') return 'member';
   if (isComponentName(word)) {
     if (!leaf.parenthesized) return 'component';
@@ -565,6 +563,20 @@ function wordReading(cx, leaf, scoped = true) {
   if (valueBound(cx, word)) return 'value';
   if (word === 'slot') return 'slot';
   return isHtmlTag(base) ? 'tag' : 'unbound';
+}
+
+// A word whose binding only ever stores a component of this module, in
+// a spelling that cannot mount, would render the class as text, call it
+// without `new`, or build the tag it is spelled like: it rejects at the
+// word, bare or heading a line (`p#id` too). A render local, a loop
+// variable or a reactive read answers first.
+function rejectUnmountable(cx, leaf, word) {
+  const name = word.split('#')[0];
+  if (leaf.parenthesized || isComponentName(name) || renderVarKind(cx, name) !== null) return;
+  const r = resolveBareRead(cx, name);
+  if (r !== 'reactive' && r !== 'member-reactive' && frameOwning(cx, name, 'components') !== null) {
+    throw wordError(cx, leaf, `emitter: '${name}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+  }
 }
 
 // Does `name` bind a value here? A name an `import type` binds is a
@@ -666,6 +678,8 @@ function renderNode(cx, sexpr, probe = false) {
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, 'emitter: unsupported render child');
   }
+  const head = isCall(sexpr) ? wordOf(sexpr[2]) : undefined;
+  if (head !== undefined) rejectUnmountable(cx, sexpr[2], head);
   // Bare `@prop` as a child: never implicit text.
   const field = thisField(sexpr);
   if (field !== null) {

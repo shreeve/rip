@@ -837,8 +837,8 @@ code 'an export default def named Map moves a map literal onto the intrinsic', '
 # globalThis itself is never bound
 # ==============================================================================
 # The runtimes and the lowerings above reach the host through
-# `globalThis`, so every declaring form of that name rejects at its
-# binding; reads and member writes stay legal.
+# `globalThis`, so every declaring form and every write of that name
+# rejects at the name; reads and member writes stay legal.
 
 fail 'an assignment cannot bind globalThis', "globalThis = 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved for the host's global object — choose a different name"
 fail 'a state cannot bind globalThis', "globalThis := 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
@@ -852,10 +852,14 @@ fail 'a destructured name cannot bind globalThis', "{ globalThis } = {}", "host-
 
 test 'a member write and a read of globalThis stay legal', '''
   globalThis.__hostGlobalsProbe = 1
+  globalThis.__hostGlobalsProbe++
+  ++globalThis.__hostGlobalsProbe
+  globalThis.__hostGlobalsProbe += 1
+  globalThis.__hostGlobalsProbe //= 2
   out = globalThis.__hostGlobalsProbe
   delete globalThis.__hostGlobalsProbe
   out
-''', 1
+''', 2
 fail 'a compound assignment cannot bind globalThis', "globalThis += 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
 fail 'an existential assignment cannot bind globalThis', "globalThis ?= 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
 fail 'a computed cannot bind globalThis', "globalThis ~= 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
@@ -868,3 +872,46 @@ fail 'a rest parameter cannot bind globalThis', "f = (a, ...globalThis) -> a", "
 fail 'a promoted parameter cannot bind globalThis', "class A\n  constructor: (@globalThis) ->", "host-globals.rip>:2:17: emitter: 'globalThis' is reserved"
 fail 'a render local cannot bind globalThis', "C = component\n  render\n    globalThis = 1\n    div globalThis", "host-globals.rip>:3:5: emitter: 'globalThis' is reserved"
 fail 'a render loop variable cannot bind globalThis', "C = component\n  render\n    for globalThis in [1]\n      div 'x'", "host-globals.rip>:3:9: emitter: 'globalThis' is reserved"
+fail 'a postfix update cannot write globalThis', "globalThis++", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved for the host's global object — choose a different name"
+fail 'a prefix update cannot write globalThis', "++globalThis", "host-globals.rip>:1:3: emitter: 'globalThis' is reserved"
+fail 'a postfix decrement in a function cannot write globalThis', "f = ->\n  globalThis--", "host-globals.rip>:2:3: emitter: 'globalThis' is reserved"
+fail 'a prefix decrement in a method cannot write globalThis', "class A\n  m: -> --globalThis", "host-globals.rip>:2:11: emitter: 'globalThis' is reserved"
+fail 'an assignment in a method cannot write globalThis', "class A\n  m: -> globalThis = 1", "host-globals.rip>:2:9: emitter: 'globalThis' is reserved"
+fail 'a logical assignment cannot write globalThis', "globalThis ||= 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
+fail 'a floor-division assignment cannot write globalThis', "globalThis //= 2", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
+fail 'a modulo assignment in a handler cannot write globalThis', "C = component\n  render\n    button @click: (-> globalThis %%= 2)", "host-globals.rip>:3:24: emitter: 'globalThis' is reserved"
+fail 'a component state member cannot bind globalThis', "C = component\n  globalThis := 0\n  render\n    div 'x'", "host-globals.rip>:2:3: emitter: 'globalThis' is reserved for the host's global object — choose a different name"
+fail 'a public component field cannot bind globalThis', "C = component\n  @globalThis = 0\n  render\n    div 'x'", "host-globals.rip>:2:3: emitter: 'globalThis' is reserved"
+fail 'a component prop cannot bind globalThis', "C = component\n  @globalThis\n  render\n    div 'x'", "host-globals.rip>:2:3: emitter: 'globalThis' is reserved"
+fail 'a component method cannot bind globalThis', "C = component\n  globalThis: -> 1\n  render\n    div 'x'", "host-globals.rip>:2:3: emitter: 'globalThis' is reserved"
+fail 'an accepted member cannot bind globalThis', "P = component\n  offer v := 1\nC = component\n  accept globalThis from P\n  render\n    div 'x'", "host-globals.rip>:4:10: emitter: 'globalThis' is reserved"
+
+code 'a property named globalThis stays a property', '''
+  C = component
+    obj = {}
+    m: -> @obj.globalThis
+    render
+      div "x"
+  x = {}
+  x.globalThis = 1
+  o = { 'globalThis': 1 }
+''', '''
+  let C = class extends __Component {
+    _init(__given) {
+      this.obj = {};
+    }
+    m() {
+      return this.obj.globalThis;
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'C');
+      this._t0 = document.createTextNode("x");
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  let x = {};
+  x.globalThis = 1;
+  let o = {"globalThis": 1};
+'''
