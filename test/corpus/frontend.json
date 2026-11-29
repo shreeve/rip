@@ -7259,6 +7259,12 @@
   "tolerant": "1g9yi9sdyp2yi",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code every text child site passes its value through __ripText on the TS face": {
+  "tokens": "qaf07qjmkf2n",
+  "tree": "2v23gpjsdmucm",
+  "tolerant": "2lqt9mwfgzdd3",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a bare it in a component effect rejects": {
   "tokens": "3c718rg7rf00e",
   "tree": "2mqhct0bh6sb8",
@@ -8193,6 +8199,42 @@
   "tokens": "a0kgvgl5dodl",
   "tree": "2mp9tjurc8qvk",
   "tolerant": "28lgwbvuy3dl5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a String binding moves a text conversion onto the intrinsic": {
+  "tokens": "1cbyqqhx314bm",
+  "tree": "mdqicf1fuusm",
+  "tolerant": "1npo8r1dgy12g",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a module-level String binding cannot capture a text child": {
+  "tokens": "4pnrnnvmgnqm",
+  "tree": "2bmn4qd5z8p0l",
+  "tolerant": "lxmf6p05ijxj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a String binding in an enclosing function cannot capture a text child": {
+  "tokens": "2po8lvmztzg9g",
+  "tree": "2ta00lj65h3dy",
+  "tolerant": "28keb8kisbf48",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a render loop variable named String cannot capture a text child": {
+  "tokens": "f8awog2tn5i9",
+  "tree": "z6xb2lem3epc",
+  "tolerant": "1uzyawx073z2d",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a render local named String cannot capture a text child above it": {
+  "tokens": "14ly133w4bpcv",
+  "tree": "ahab7ujtd4rb",
+  "tolerant": "1rh136vftsaq3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a module-level String binding cannot capture a slot's text": {
+  "tokens": "poxg1mu6s5a7",
+  "tree": "mslq0mqn4sud",
+  "tolerant": "pt7wocrndx11",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code render: property access attr value with children": {

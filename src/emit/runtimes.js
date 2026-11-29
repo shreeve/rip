@@ -47,8 +47,8 @@ export const RUNTIMES = [
     // The helpers lowerings call: object comprehension keys, membership,
     // true modulo and value ranges.
     key: 'intrinsics',
-    names: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range'],
-    generatedNames: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range'],
+    names: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range', '__string'],
+    generatedNames: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range', '__string'],
     module: 'intrinsics.js',
     trigger: 'intrinsic',
   },

@@ -1,12 +1,15 @@
 // Compiler-only intrinsic operations: the helpers lowerings call. Each
 // constructor is reached through a literal so inline delivery cannot
-// resolve a source binding named Object or Array.
+// resolve a source binding named Object, Array or String.
 const {
   defineProperty: __definePropertyIntrinsic,
   getOwnPropertyNames: __getOwnPropertyNamesIntrinsic,
   getOwnPropertySymbols: __getOwnPropertySymbolsIntrinsic,
 } = ({}).constructor;
 const { from: __arrayFromIntrinsic, isArray: __isArrayIntrinsic } = [].constructor;
+
+// String, for a text conversion in a program that binds its own `String`.
+const __string = /** @type {StringConstructor} */ (''.constructor);
 
 const __toPropertyKey = (value) => {
   const holder = { [value]: 0 };
@@ -46,4 +49,4 @@ const __range = (from, to, exclusive) => {
   return __arrayFromIntrinsic({ length }, (_, i) => from + (i * (from <= to ? 1 : -1)));
 };
 
-export { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range };
+export { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range, __string };
