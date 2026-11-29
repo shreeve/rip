@@ -213,3 +213,20 @@ code "block-final generic cast before a sibling if", """
 # specifiers; an object literal after a comma keeps its casts.
 # The evaluator cannot host an export, so this row pins the compile.
 code "a cast inside an exported array's object", "export y = [0, {a: x as number}]", "export const y = [0, {a: x}];"
+
+# The TS face renders a cast's type from its tree, as every annotation's:
+# Rip's `yes`/`no` spell `true`/`false`, and a comment or a block layout
+# never reaches TypeScript.
+code "a cast and a satisfies render their types (TS face)", '''
+  v = x as yes | no
+  w = x as {
+    a: string  # note
+    b: number
+  }
+  q = x satisfies yes
+''', '''
+  let v = (x as true | false);
+  let w = (x as { a: string; b: number });
+  let q = (x satisfies true);
+  export {};
+''', { face: 'ts' }

@@ -587,6 +587,41 @@ code "a name passed to a function named cast keeps its import", '''
   let r = cast(a, b);
 '''
 
+# Any mention in type code makes an import type-only, a name that only
+# declares or labels included: a member key, a function type's
+# parameter, a tuple label, an index or mapped key variable, a
+# predicate's subject, either name of `A.B`. Eliding keeps the module
+# loading; keeping the import of an export that is itself type-only (an
+# `export type K`) would fail it.
+code "a member key alone makes an import type-only", '''
+  import { K } from './m.rip'
+  x: { K?: string } = {}
+  console.log 'ok'
+''', '''
+  import './m.rip';
+  let x = {};
+  console.log('ok');
+'''
+code "labels, key variables and a predicate's subject make imports type-only", '''
+  import { P, L, m, q, k, Z, x, A, B } from './m.js'
+  type F = (P: number) => void
+  type T = [L: string]
+  type O = { m(q: number): void, [k: string]: number }
+  type M<W> = { [Z in keyof W]: W }
+  type G = (y: unknown) => x is string
+  v: A.B = 1
+''', '''
+  import './m.js';
+  let v = 1;
+'''
+code "a computed member key uses its import", '''
+  import { S } from './m.js'
+  o: { [S.iter]: number } = {}
+''', '''
+  import './m.js';
+  let o = {};
+'''
+
 # Every name erased leaves the module still IMPORTED — a bare specifier runs
 # it. Dropping the statement would discard its side effects silently.
 code "an all-type clause keeps the module's side effect", '''

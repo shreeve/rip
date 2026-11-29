@@ -872,6 +872,9 @@ while (queue.length) {
       // The emitter's per-position records — the unknown-attribute rows
       // the mapper re-words, so batch and editor read one message.
       intrinsics: result.intrinsics ?? [],
+      // The face names this compile minted off their canonical spellings
+      // (unmintFaceNames), so a diagnostic reads them as the editor does.
+      faceNames: result.faceNames ?? [],
       componentUses: result.componentUses ?? [],
       componentProps: result.componentProps ?? {},
       kinds: result.kinds ?? [],

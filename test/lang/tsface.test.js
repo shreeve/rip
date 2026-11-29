@@ -617,8 +617,8 @@ describe('TS-face emission pins', () => {
   });
 
   test('a cast type continues past a line ending in | or &, and only there', () => {
-    expect(ts('x = y as A |\n  B\n').code).toBe('let x = (y as A |\n  B);' + MARKER);
-    expect(ts('x = y as A &\n  B\nz = 1\n').code).toBe('let x = (y as A &\n  B);\nlet z = 1;' + MARKER);
+    expect(ts('x = y as A |\n  B\n').code).toBe('let x = (y as A | B);' + MARKER);
+    expect(ts('x = y as A &\n  B\nz = 1\n').code).toBe('let x = (y as A & B);\nlet z = 1;' + MARKER);
     expect(ts('x = y as A\nfoo()\n').code).toBe('let x = (y as A);\nfoo();' + MARKER);
   });
 
