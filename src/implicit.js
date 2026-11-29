@@ -366,11 +366,13 @@ export const closerOf = (tokens, i) => {
   return i;
 };
 
-// A generated token (never a source byte): anchored at [start, end) and
-// tied to the real token it was minted beside. The one literal, so every
-// pass mints the same key order.
+// The two token constructors, so every pass mints the same key order. A
+// generated token (never a source byte) is anchored at [start, end) and
+// tied to the real token it was minted beside.
 export const syntheticToken = (id, kind, value, start, end, origin, spaced = false, newLine = false) =>
   ({ id, kind, value, start, end, spaced, newLine, generated: true, origin });
+export const sourceToken = (id, kind, value, start, end, spaced, newLine = false) =>
+  ({ id, kind, value, start, end, spaced, newLine, generated: false, origin: null });
 
 // The ONE judgment of whether a `:` is a ternary's ELSE, shared by the
 // scanner and every pass that tells a ternary colon from a key colon.
