@@ -24497,6 +24497,7 @@ class JsFace {
     this.sourceKeys = [];
     this.stashMembers = [];
     this.intrinsics = [];
+    this.faceNames = undefined;
     this.indexedLoops = [];
     this.componentUses = [];
     this.componentProps = {};
@@ -24926,6 +24927,7 @@ function emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, glo
     memberInits: cx.face.memberInits,
     attrNames: cx.face.attrNames,
     intrinsics: cx.face.intrinsics,
+    faceNames: cx.face.faceNames,
     kinds: cx.face.kinds,
     renderPairs: cx.face.renderPairs,
     indexedLoops: cx.face.indexedLoops,
@@ -33708,7 +33710,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "b164e8f5b5e54a29";
+var compilerBuild = () => "dc1e02216eff260c";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
