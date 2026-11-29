@@ -7427,6 +7427,90 @@
   "tolerant": "3md26n33i058a",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a reactive component that cannot mount names the spelling rule when it heads a call": {
+  "tokens": "kfql2rq5rrvi",
+  "tree": "uewtdxt168in",
+  "tolerant": "3vsg89vqow5jg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a bare reactive component that cannot mount names the spelling rule": {
+  "tokens": "1owfxcskn68n7",
+  "tree": "2uzww5unbgs4m",
+  "tolerant": "ihetqlenj0ke",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a bare reactive component member that cannot mount names the spelling rule": {
+  "tokens": "2irisu7fi1bhx",
+  "tree": "3c4xg2cy3ayk9",
+  "tolerant": "35qbbzcbd9elc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a reactive component member that cannot mount names the spelling rule when it heads a call": {
+  "tokens": "gz5gtqhndmjk",
+  "tree": "38n1v8zqbwnl8",
+  "tolerant": "13m35m0lr9dm7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an optional call of a mountable component names the mount spelling": {
+  "tokens": "1il80rshlats5",
+  "tree": "3ehz22mwfe88w",
+  "tolerant": "x2h7c36mag0h",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a parenthesized optional call of a mountable component names the mount spelling": {
+  "tokens": "1mgnkirq2wq3l",
+  "tree": "2k4j1ppsbn4b9",
+  "tolerant": "3e362amgs06g4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a multi-line optional call of a mountable component names the mount form": {
+  "tokens": "u5r78uzolwo1",
+  "tree": "3vgk1bhvpbdkh",
+  "tolerant": "11ww0wo3i5zuw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a parenthesized component callee names the construction form": {
+  "tokens": "9k89oh1f4aty",
+  "tree": "2enekgdw0rbev",
+  "tolerant": "2j4i8v5hqbo1u",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a multi-line component call names the construction form": {
+  "tokens": "172haj7esddl5",
+  "tree": "35ujxqtieof7r",
+  "tolerant": "260q2pqsv7xsl",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component called inside a text value names the construction spelling": {
+  "tokens": "2l8m6z8wwdfzm",
+  "tree": "1jcya8c1t7pag",
+  "tolerant": "3j1iewd7jxank",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a mountable component called inside a value line names the construction spelling": {
+  "tokens": "1z9oo8k4upnj5",
+  "tree": "13n0xiuz3yd37",
+  "tolerant": "3fkk4zsr4uhxg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a reactive component called inside a value line names the construction spelling": {
+  "tokens": "x8a48lfl15po",
+  "tree": "3300ddf6ofo5u",
+  "tolerant": "3m85a8fb7o8g0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a component constructed in a value, or called through a shadowing parameter, renders the value": {
+  "tokens": "18t701yo47lj7",
+  "tree": "l4acm7bs82nz",
+  "tolerant": "j4z8jur18j4o",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a mountable reactive component member mounts, and an unbound tag word with an id is its tag": {
+  "tokens": "e3h99jhc9jxw",
+  "tree": "11aevv9bmp74k",
+  "tolerant": "12t6bou2mrydz",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a component binding rewritten with a value renders the value": {
   "tokens": "o75cyh6e89nd",
   "tree": "1y1o5ghc87coh",
@@ -9537,6 +9621,30 @@
   "tokens": "2ah13bw1c3vne",
   "tree": "5g2rvzx6bags",
   "tolerant": "3n2pxpceg0t04",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component member spelled like a tag takes no id selector": {
+  "tokens": "3miczdhz14snc",
+  "tree": "gx3a3ba7biwe",
+  "tolerant": "2gk9w7gbaug0s",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a module binding spelled like a tag takes no id selector": {
+  "tokens": "3mbfpktr0n1a3",
+  "tree": "37i5mtuefajna",
+  "tolerant": "j5be2ysoibjn",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a loop variable spelled like a tag takes no id selector": {
+  "tokens": "2mwfmyx387szc",
+  "tree": "1ecvz1itvc2at",
+  "tolerant": "1t8olkbuybgrk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a render local of an enclosing scope spelled like a tag takes no id selector": {
+  "tokens": "24gs0eaw91ero",
+  "tree": "2mnd97bl60q0d",
+  "tolerant": "2vnhx4uettu3q",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code an aliased import leaves the source name a tag": {
