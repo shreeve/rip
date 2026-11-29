@@ -10622,7 +10622,7 @@ class Mappings {
 var NORMALIZED_ROLES = new Set(["annotation", "returnType"]);
 
 class MappingBuilder {
-  constructor(stores, source = null, { record = true, leaves = false, claims = false } = {}) {
+  constructor(stores, source = null, { record = true, leaves = false } = {}) {
     this.chunks = [];
     this.length = 0;
     this.frames = [];
@@ -10634,8 +10634,8 @@ class MappingBuilder {
     this.record = record;
     this.leaves = leaves;
     this.rows = [];
-    this.trackExact = claims;
     this.exactSourceSpans = new Set;
+    this.exactIndexed = 0;
     this.suppressClaims = false;
     this.exact = new Map;
   }
@@ -10701,7 +10701,6 @@ class MappingBuilder {
     const f = this.frames.pop();
     if (!this.record)
       return;
-    const first = this.rows.length;
     let kind = f.kind;
     if (kind === null) {
       kind = this.matches(f) ? "exact" : "cover";
@@ -10718,13 +10717,19 @@ class MappingBuilder {
       generatedEnd: this.length,
       fileId: 0
     });
-    if (this.trackExact) {
-      for (let i = first;i < this.rows.length; i++) {
-        const r = this.rows[i];
-        if (r.mappingKind === "exact")
-          this.exactSourceSpans.add(`${r.sourceStart}:${r.sourceEnd}`);
-      }
+  }
+  ownsExactRow(sourceStart, sourceEnd) {
+    const rows = this.rows;
+    for (let i = this.exactIndexed;i < rows.length; i++) {
+      const r = rows[i];
+      if (r.mappingKind === "exact")
+        this.exactSourceSpans.add(`${r.sourceStart}:${r.sourceEnd}`);
     }
+    this.exactIndexed = rows.length;
+    return this.exactSourceSpans.has(`${sourceStart}:${sourceEnd}`);
+  }
+  reserveExactSpan(sourceStart, sourceEnd) {
+    this.exactSourceSpans.add(`${sourceStart}:${sourceEnd}`);
   }
   claimWord(value, occurrences) {
     const f = this.currentMark;
@@ -10738,13 +10743,13 @@ class MappingBuilder {
     if (taken === undefined)
       claims.set(value, taken = new Set);
     const free = candidates.filter((c) => !taken.has(c.sourceStart));
-    const unplaced = free.filter((c) => !this.exactSourceSpans.has(`${c.sourceStart}:${c.sourceEnd}`));
+    const unplaced = free.filter((c) => !this.ownsExactRow(c.sourceStart, c.sourceEnd));
     let p = (unplaced.length > 0 ? unplaced : free)[0];
     if (p === undefined) {
       const last = [...taken].pop();
       p = last === undefined ? undefined : candidates.find((c) => c.sourceStart === last);
       if (p === undefined) {
-        const placed = candidates.filter((c) => this.exactSourceSpans.has(`${c.sourceStart}:${c.sourceEnd}`));
+        const placed = candidates.filter((c) => this.ownsExactRow(c.sourceStart, c.sourceEnd));
         p = placed[placed.length - 1];
       }
       if (p === undefined)
@@ -24344,7 +24349,7 @@ function schemaExpr(cx, node) {
   cx.schemaPinNode = nodeId;
   for (const spans of cx.schemaPins?.values() ?? [])
     for (const [a, z] of spans)
-      cx.b.exactSourceSpans.add(`${a}:${z}`);
+      cx.b.reserveExactSpan(a, z);
   const prevWords = cx.schemaWords;
   cx.schemaWords = cx.face.tsSchemaWords(cx, descriptor);
   mark(cx, node, "$self", () => {
@@ -25662,7 +25667,7 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   const tree = parseResult.sexpr;
   const stores = new Stores(parseResult.stores);
   const programId = stores.idOf(tree);
-  const builder = new MappingBuilder(stores, source, { record: mappings || face === "ts", claims: face === "ts" });
+  const builder = new MappingBuilder(stores, source, { record: mappings || face === "ts" });
   const cx = new Context(stores, builder, new Face({ pins, strict, appStashSpec, routesUnion, routeParams }), { script, browserModule, repl, hmr, tolerant, modulePath, dataPayload });
   const reserved = hmr && modulePath ? [{ name: "__hmrComponents", kind: "the HMR component table" }] : [];
   const facts = analyze(parseResult, { source, face, ambientBindings: ambient, repl, stores, dataLine, reserved });
@@ -26737,6 +26742,13 @@ class SchemaDef {
     };
     if (this.kind === "model")
       persistence.finishModelNorm(this, norm);
+    const entries = [...fields];
+    norm.stages = {
+      transform: entries.filter(([, f]) => f.transform),
+      coerce: entries.filter(([, f]) => f.coerce),
+      default: entries.filter(([, f]) => f.constraints?.default !== undefined),
+      date: entries.filter(([, f]) => f.typeName === "date" || f.typeName === "datetime")
+    };
     this._norm = norm;
     return this._norm;
   }
@@ -26985,7 +26997,9 @@ class SchemaDef {
     return klass;
   }
   _coerceDates(working) {
-    const norm = this._normalize();
+    const dates = this._normalize().stages.date;
+    if (dates.length === 0)
+      return;
     const isoShaped = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(s);
     const toDate = (s) => {
       if (!dayExists(s))
@@ -26993,9 +27007,7 @@ class SchemaDef {
       const d = new Date(s);
       return Number.isNaN(d.getTime()) ? s : d;
     };
-    for (const [n, f] of norm.fields) {
-      if (f.typeName !== "date" && f.typeName !== "datetime")
-        continue;
+    for (const [n, f] of dates) {
       const v = working[n];
       if (f.array && Array.isArray(v)) {
         working[n] = v.map((el) => isoShaped(el) ? toDate(el) : el);
@@ -27073,9 +27085,8 @@ class SchemaDef {
     return collect ? errors : true;
   }
   _applyDefaults(data) {
-    const norm = this._normalize();
-    for (const [n, f] of norm.fields) {
-      if ((data[n] === undefined || data[n] === null) && f.constraints?.default !== undefined) {
+    for (const [n, f] of this._normalize().stages.default) {
+      if (data[n] === undefined || data[n] === null) {
         const d = f.constraints.default;
         data[n] = typeof d === "object" && d !== null && !(d instanceof RegExp) ? structuredClone(d) : d;
       }
@@ -27083,11 +27094,8 @@ class SchemaDef {
     return data;
   }
   _applyTransforms(raw, working) {
-    const norm = this._normalize();
     const errors = [];
-    for (const [n, f] of norm.fields) {
-      if (!f.transform)
-        continue;
+    for (const [n, f] of this._normalize().stages.transform) {
       try {
         working[n] = f.transform(raw);
       } catch (e) {
@@ -27097,11 +27105,8 @@ class SchemaDef {
     return errors;
   }
   _applyCoercions(working, failed) {
-    const norm = this._normalize();
     const errors = [];
-    for (const [n, f] of norm.fields) {
-      if (!f.coerce)
-        continue;
+    for (const [n, f] of this._normalize().stages.coerce) {
       const v = working[n];
       if (v === undefined || v === null)
         continue;
@@ -27135,12 +27140,14 @@ class SchemaDef {
     }
     return errors;
   }
-  _orderFieldErrors(...groups) {
+  _orderFieldErrors(early, fieldErrors) {
+    if (early.length === 0 && fieldErrors.length === 0)
+      return fieldErrors;
     const order = new Map;
     let index = 0;
     for (const [name] of this._normalize().fields)
       order.set(name, index++);
-    return groups.flat().map((issue, seq) => {
+    return early.concat(fieldErrors).map((issue, seq) => {
       const root = String(issue.field || "").split(/[.[]/, 1)[0];
       return { issue, seq, rank: order.has(root) ? order.get(root) : index };
     }).sort((a, b) => a.rank - b.rank || a.seq - b.seq).map((entry) => entry.issue);
@@ -27691,48 +27698,72 @@ globalThis[__RIP_REACTIVE_SENTINEL] = true;
 var __currentEffect = null;
 var __computingStack = [];
 var __pendingEffects = {
-  buckets: [],
-  cursors: [],
+  queues: [],
+  heads: [],
   size: 0,
   low: 0,
   add(e) {
-    const d = e.depth;
-    let b = this.buckets[d];
-    if (b === undefined)
-      b = this.buckets[d] = new Set;
-    if (b.has(e))
+    if (e._slot !== -1)
       return;
-    b.add(e);
+    const d = e.depth;
+    let q = this.queues[d];
+    if (q === undefined) {
+      q = this.queues[d] = [];
+      this.heads[d] = 0;
+    }
+    e._slot = q.length;
+    q.push(e);
     this.size++;
     if (d < this.low)
       this.low = d;
   },
   delete(e) {
-    const b = this.buckets[e.depth];
-    if (b !== undefined && b.delete(e))
-      this.size--;
+    if (e._slot === -1)
+      return;
+    this.queues[e.depth][e._slot] = null;
+    e._slot = -1;
+    if (--this.size === 0)
+      this.reset();
   },
   clear() {
-    this.buckets = [];
-    this.cursors = [];
+    for (let d = 0;d < this.queues.length; d++) {
+      const q = this.queues[d];
+      if (q === undefined)
+        continue;
+      for (let i = this.heads[d];i < q.length; i++)
+        if (q[i] !== null)
+          q[i]._slot = -1;
+    }
+    this.reset();
+  },
+  reset() {
+    this.queues = [];
+    this.heads = [];
     this.size = 0;
     this.low = 0;
   },
   shift() {
-    for (let d = this.low;d < this.buckets.length; d++) {
-      const b = this.buckets[d];
-      if (b === undefined || b.size === 0)
+    for (let d = this.low;d < this.queues.length; d++) {
+      const q = this.queues[d];
+      if (q === undefined)
         continue;
-      this.low = d;
-      let step = (this.cursors[d] ??= b.values()).next();
-      if (step.done)
-        step = (this.cursors[d] = b.values()).next();
-      const e = step.value;
-      b.delete(e);
-      this.size--;
-      if (b.size === 0)
-        this.cursors[d] = undefined;
-      return e;
+      let h = this.heads[d];
+      while (h < q.length) {
+        const e = q[h++];
+        if (e === null)
+          continue;
+        if (h === q.length) {
+          q.length = 0;
+          h = 0;
+        }
+        this.heads[d] = h;
+        this.low = d;
+        e._slot = -1;
+        this.size--;
+        return e;
+      }
+      q.length = 0;
+      this.heads[d] = 0;
     }
     return null;
   }
@@ -28199,6 +28230,7 @@ class Effect {
     this._fn = fn;
     this._owner = owner;
     this.depth = owner ? owner.depth + 1 : 0;
+    this._slot = -1;
     this._depsHead = null;
     this._cursor = null;
     this._index = null;
@@ -34470,7 +34502,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "558debcc8e43e788";
+var compilerBuild = () => "19f0a7763fe01bae";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
