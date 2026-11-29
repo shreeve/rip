@@ -40,6 +40,11 @@ export declare const __catchErrors: <F extends (...args: never[]) => unknown>(fn
 export declare const getEffectSignal: () => AbortSignal | null;
 export declare const __setEffectErrorReporter: (reporter: (label: string, error: unknown) => void) => (label: string, error: unknown) => void;
 
+export declare const __pendingResidue: () => {
+  held: number;
+  length: number;
+};
+
 export declare const __ownerFrame: (options?: {
   nested?: boolean;
 }) => __RipOwnerFrame;

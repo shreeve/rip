@@ -66,6 +66,7 @@ __export(exports_reactive, {
   __effect: () => __effect,
   __handleError: () => __handleError,
   __ownerFrame: () => __ownerFrame,
+  __pendingResidue: () => __pendingResidue,
   __popOwner: () => __popOwner,
   __pushOwner: () => __pushOwner,
   __readonly: () => __readonly,
@@ -27685,6 +27686,18 @@ function __setEffectErrorReporter(reporter) {
   __effectErrorReporter = reporter;
   return prev;
 }
+function __pendingResidue() {
+  let held = 0, length = 0;
+  for (const q of __pendingEffects.queues) {
+    if (q === undefined)
+      continue;
+    length += q.length;
+    for (const e of q)
+      if (e !== null)
+        held++;
+  }
+  return { held, length };
+}
 function __flushEffects() {
   try {
     while (__pendingEffects.size > 0) {
@@ -34411,7 +34424,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "61988a3cf286e087";
+var compilerBuild = () => "22ce149c793d50e1";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

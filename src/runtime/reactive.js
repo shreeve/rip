@@ -28,6 +28,10 @@
 //   __setEffectErrorReporter(fn) - swap the report-and-continue printer
 //                                  for async effect failures; returns
 //                                  the previous reporter
+//   __pendingResidue()           - what the effect queue still holds:
+//                                  {held, length} = non-null slots and
+//                                  total array length across depths;
+//                                  a drained queue reports zeros
 //
 // How reactivity works: reading a state/computed inside an effect or a
 // recomputing computed subscribes it as a dependency; writing to a
@@ -177,6 +181,19 @@ function __setEffectErrorReporter(reporter) {
   const prev = __effectErrorReporter;
   __effectErrorReporter = reporter;
   return prev;
+}
+
+// What the pending-effect queue still references. An empty queue holds
+// nothing, so a disposed effect is unreachable through it; the harness
+// reads this instead of observing the collector.
+function __pendingResidue() {
+  let held = 0, length = 0;
+  for (const q of __pendingEffects.queues) {
+    if (q === undefined) continue;
+    length += q.length;
+    for (const e of q) if (e !== null) held++;
+  }
+  return { held, length };
 }
 
 // Flush all pending effects (after a state write, or at the end of a
@@ -966,4 +983,4 @@ function __catchErrors(fn) {
   };
 }
 
-export { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal, __setEffectErrorReporter, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked };
+export { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal, __setEffectErrorReporter, __pendingResidue, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked };
