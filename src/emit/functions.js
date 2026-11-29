@@ -3,7 +3,7 @@
 
 import { isNode, isNone, isStruct, wordOf, mkNode, mkLeaf } from '../sexpr.js';
 import { atParamName, ifIsSimple, inPlaceValue, isComprehensionNode, isFunc, isLoopNode, laysOutTail, statementOnly, isBlock, isObjectShape } from './tree.js';
-import { containsAwait, containsBareIt, containsYield, emitLeaf, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, statement, withDeclaredName, withExpression, withPattern } from './core.js';
+import { containsAwait, containsBareIt, containsYield, emitLeaf, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, statement, withDeclaredName, withExpression, withPattern } from './core.js';
 import { effectBranchWrites, effectTailWrites, firstAwaitIn, inComponent, pushReactiveFrame } from './reactive.js';
 import { bodyHoistLine, freshCtrl, liveStmts, loopTempName, scopedHoist } from './scope.js';
 import { assignInPlace, ifTernary, intoWrite, rejectEscapes, rejectYield, returnifyIf, returnifyLoop, switchArms, tryBranches } from './values.js';
@@ -179,6 +179,7 @@ function emitFunc(cx, node) {
       cx.b.emit('(');
       mark(cx, node, 'params', () => emitParams(cx, params, null, !inArgs));
       cx.b.emit(')');
+      rejectGuardReturn(cx, node, isAsync, isGen);
       cx.face.tsReturnAnnotation(cx, node, isAsync, isVoid, isGen);
       cx.b.emit(' ');
       funcBlock(cx, node, block, stmts, ind, hoist, isVoid);
@@ -196,6 +197,7 @@ function emitFunc(cx, node) {
           cx.b.emit(')');
         }
       });
+      rejectGuardReturn(cx, node, isAsync, isGen);
       cx.face.tsReturnAnnotation(cx, node, isAsync, isVoid, isGen);
       cx.b.emit(' ');
       mark(cx, node, 'kind', () => cx.b.emit('=>'));

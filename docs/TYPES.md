@@ -88,7 +88,7 @@ export count: number := 0
 
 ## Front-end representation
 
-A type annotation is one token to the program grammar and a tree of its own to the grammar's types entry. A `type`/`interface` declaration stays one token whose raw text the declaration emitter structures (`src/ts/dts.js`).
+A type annotation is one token to the program grammar and a tree of its own to the grammar's types entry. So is a `type`/`interface` declaration and a generic parameter list; the declaration emitter renders a declaration from its raw text (`src/ts/dts.js`).
 
 ### Lexer
 
@@ -99,7 +99,8 @@ token. The token carries the normalized type text and its exact span,
 and the annotation's own tokens ride beside it as its payload
 (`typeTape`), renamed where a type reads them differently.
 
-The lexer owns structural decisions:
+The lexer decides which tokens a type spans; what they spell is the
+grammar's to judge. It owns structural decisions:
 
 - balanced generic delimiters;
 - annotation boundaries;
@@ -113,10 +114,22 @@ The program grammar shifts the token as one terminal. Its payload
 parses first, from the grammar's `TypeAnnotation` entry, so the token's
 value is `["type", {}, raw, body]`: `raw` the normalized text, `body`
 the type's tree of `type-*` nodes (a name, string, number, literal or
-`this` type is its leaf). A payload the entry cannot read keeps its raw
-text and the body `["none", {}]`, and the checker owns its verdict;
-`test/lang/types.test.js` pins the opaque payloads the
-corpus holds.
+`this` type is its leaf). The grammar is the only judge of type
+structure: a payload the entry cannot read rejects at its offending token
+with the parser's own message, and the lexer's `explain` names the fix
+for the few shapes that message would mislead on (a bare function type
+as an arrow's return, an interpolated string, a predicate outside a
+return type, a signed `readonly` outside a mapped row, an unclosed
+generic, an alias with no type or a member where it takes a type). Each
+payload kind is its own start: a return position's payload opens with a
+zero-width `RETURNS` (only a return type may be a predicate, `v is T`),
+a generic list's with a zero-width `GENERICS`, and a declaration's with
+its head. In a tolerant (editor) parse the payload instead keeps its raw
+text and the body `["none", {}]` and the rejection is recorded. That
+type reads as `any` on every face, an unread generic list drops, and an
+unread `type`/`interface` keeps its name over `any`, so the declaration
+degrades alone; an alias being typed keeps to its own lines, so the rest
+of the buffer keeps its face (`test/lang/types.test.js` pins it).
 
 A rule that erases the annotation (a typed declaration, a return type)
 records its span under a semantic role such as `annotation` or

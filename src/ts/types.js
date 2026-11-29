@@ -20,7 +20,7 @@
 // the TS face as a positioned emitter diagnostic ("emitter: …").
 
 import { identifierRunAt, IDENT_SOURCE } from '../ident.js';
-import { isNode, isNone, wordOf } from '../sexpr.js';
+import { isNode, isNone, unreadRole, wordOf } from '../sexpr.js';
 import { isTypedWrapper } from '../emit/tree.js';
 
 export class TypeTextError extends Error {
@@ -128,6 +128,7 @@ const isNamePosition = (raw, start, end, outBefore) => {
 export const roleTypeText = (stores, source, id, role) => {
   const row = id === null ? null : stores.role(id, role);
   if (!row || row.sourceStart == null) return null;
+  if (unreadRole(stores, row)) return role === 'typeParams' ? null : 'any';
   return normalizeTypeText(source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
 };
 
@@ -463,6 +464,16 @@ const aliasEq = (text) => {
     else if ('>)]}'.includes(c) && text[i - 1] !== '=') depth--;
     else if (c === '=' && depth === 0 && text[i + 1] !== '>') return i;
   }) ?? -1;
+};
+
+// The lines of a declaration a tolerant parse could not read: its head
+// with the body `any`, so importers still resolve the name while it is
+// being typed (an unread generic list drops with the body).
+export const unreadTypeDecl = (raw) => {
+  const head = /^(export\s+)?(type|interface)\s+/.exec(raw);
+  const name = head === null ? undefined : identifierRunAt(raw, head[0].length)?.value;
+  if (name === undefined) return [];
+  return [head[2] === 'type' ? `${head[1] ?? ''}type ${name} = any;` : `${head[1] ?? ''}interface ${name} { [key: string]: any }`];
 };
 
 // A TYPE_DECL statement's raw text → the rendered TS declaration lines

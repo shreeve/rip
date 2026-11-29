@@ -210,7 +210,7 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
     const target = thisField(s) !== null ? s : s[2];
     const [nameNode, nameRole] = kind === 'accept' ? [s, 'name'] : s !== m.line ? [s, 'key'] : wordOf(target) !== undefined ? [s, 'target'] : [target, 'property'];
     let annotation = declared || kind === 'plain' ? roleText(s, 'annotation') : null;
-    if (typedProp) annotation = roleText(s, 'annotation') ?? tidyType(isNone(s[3]) ? '' : s[3][2]);
+    if (typedProp) annotation = roleText(s, 'annotation') ?? tidyType(isNone(s[3]) ? '' : wordOf(s[3]));
     members.push({
       node: s, name, kind, isPublic: m.isPublic && !callable,
       optional: s[0] === '?' || ((declared || typedProp) && hasRole(s, 'optionalMarker')),
