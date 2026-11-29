@@ -724,6 +724,65 @@ test 'a part projected through slot accepts what the receiving root offers', '''
     "#{seen.join(',')}/#{part._parent is receiver and other._parent is receiver}/#{part._owner is page and other._owner is page}/#{receiver._parent is page}"
 ''', 'true,true/true/true/true'
 
+# A template reads a one-letter or ALLCAPS word as an attribute or a
+# constant, so a component's name needs a lowercase letter: the
+# provider and host positions say so rather than call the name unbound.
+fail 'accept from a one-letter provider names the spelling rule', '''
+  P = component
+    offer active := 1
+  Child = component
+    accept active from P
+''', "emitter: accept reads from a component bound in this module — 'P' is not one (a component's name needs a lowercase letter, such as `Pa`)"
+
+fail 'accept from an ALLCAPS provider names the spelling rule', '''
+  QR = component
+    offer active := 1
+  Child = component
+    accept active from QR
+''', "'QR' is not one (a component's name needs a lowercase letter, such as `Qr`)"
+
+fail 'extends a one-letter host names the spelling rule', '''
+  P = component
+    render
+      div
+  Child = component extends P
+    render
+      P
+''', "'P' is neither (a component's name needs a lowercase letter, such as `Pa`)"
+
+test 'a two-letter provider is read by accept', '''
+  result = null
+  Child = component
+    accept active from Pa
+    ~> result = active
+  Pa = component
+    offer active := "two"
+  p = __pushComponent(Pa.new())
+  c = Child.new()
+  __popComponent(null)
+  result
+''', 'two'
+
+test 'a two-letter component mounts in a render', '''
+  Pa = component
+    render
+      b "x"
+  Host = component
+    render
+      Pa
+  Host.new().constructor.name
+''', 'Host'
+
+test 'a two-letter host receives the rest props of an extender', '''
+  Pa = component
+    render
+      b "x"
+  Child = component extends Pa
+    render
+      Pa
+  Child.new().constructor.name
+''', 'Child'
+
 test 'offer and accept share the same signal', '''
   result = null
   Child = component
