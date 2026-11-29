@@ -62,7 +62,7 @@ export function classDeclNames(stmts) {
 }
 
 // Whole statements that ERASE — `type`/`interface` declarations
-// (["type-decl", text]), bare typed forward declarations (the typed-var
+// (["type-decl", {}, type]), bare typed forward declarations (the typed-var
 // wrapper in statement position), and bodiless typed-def OVERLOAD
 // signatures (["def-sig", {}, name, params, type] — read only by
 // declaration emission) — compile to NOTHING. The emission-path filter:

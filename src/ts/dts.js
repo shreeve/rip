@@ -555,7 +555,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
       return;
     }
     const plainAssign = head === '=' && stmt.length === 4 && stmt[1].void !== true;
-    if (head === 'type-decl') pass.lines.push(...rendered(() => renderTypeDecl(stmt[2])));
+    if (head === 'type-decl') pass.lines.push(...rendered(() => renderTypeDecl(stmt[2][2])));
     else if (head === 'typed-var' && wordOf(stmt[2]) !== undefined) {
       pass.lines.push(`declare let ${wordOf(stmt[2])}: ${tidyType(typeText(stmt[3]))};`);
     } else if (head === 'def-sig') defSigDecl(stmt);

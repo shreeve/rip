@@ -19931,6 +19931,98 @@
   "js": "27k1wwwhf13t",
   "ts": "weiqdl7l0vxr"
  },
+ "row types.rip › type keyword-named interface members keep their names": {
+  "js": "27k1wwwhf13t",
+  "ts": "10fvxdrrqlxqg"
+ },
+ "row types.rip › type keyword-named block alias members keep their names": {
+  "js": "27k1wwwhf13t",
+  "ts": "3jrsvlpzp01qt"
+ },
+ "row types.rip › code keyword-named members of an annotation's object type erase": {
+  "js": "jgu65pbb0tuz",
+  "ts": "2i3rr5kjpy8zi"
+ },
+ "row types.rip › type declaration heads": {
+  "js": "27k1wwwhf13t",
+  "ts": "5r4yxbrx7whv"
+ },
+ "row types.rip › type nested blocks under every key form": {
+  "js": "27k1wwwhf13t",
+  "ts": "2pa2wog7ntz5o"
+ },
+ "row types.rip › type a method or signature head opens a nested block": {
+  "js": "27k1wwwhf13t",
+  "ts": "16athqel5a5ia"
+ },
+ "row types.rip › type a member read in an object type is one name, never a row seam": {
+  "js": "ylch7j387i85",
+  "ts": "121haqox211a6"
+ },
+ "row types.rip › type a bare first row before `|` lines joins into one union": {
+  "js": "27k1wwwhf13t",
+  "ts": "nw3rpl5ra03y"
+ },
+ "row types.rip › type an optional method alone in a block is a member, not a bare type": {
+  "js": "27k1wwwhf13t",
+  "ts": "ynnx3tpoukcf"
+ },
+ "row types.rip › type a bare first row may be a conditional whose true branch is parenthesized": {
+  "js": "27k1wwwhf13t",
+  "ts": "3n0mqe31halpk"
+ },
+ "row types.rip › type keyword-named methods on any row: PromiseLike": {
+  "js": "27k1wwwhf13t",
+  "ts": "sl3rn9vfl5c2"
+ },
+ "row types.rip › type keyword-named optional members": {
+  "js": "27k1wwwhf13t",
+  "ts": "3becjfek3es7k"
+ },
+ "row types.rip › type a class field typed by a query": {
+  "js": "3esl1auo37lr6",
+  "ts": "hzpap7x8z5bz"
+ },
+ "row types.rip › code a forward declaration typed by a query": {
+  "js": "3gi1jpv76u3cl",
+  "ts": "2lamxoqeulm06"
+ },
+ "row types.rip › fail infer outside a conditional's extends clause rejects": {
+  "js": "lk7h8ycm91k2",
+  "ts": "lk7h8ycm91k2"
+ },
+ "row types.rip › fail infer in a constraint rejects": {
+  "js": "1599u34jez3xe",
+  "ts": "1599u34jez3xe"
+ },
+ "row types.rip › fail a variance modifier before extends leads no variable": {
+  "js": "1b4m86ifov39c",
+  "ts": "1b4m86ifov39c"
+ },
+ "row types.rip › type out may name a type variable": {
+  "js": "27k1wwwhf13t",
+  "ts": "2luivo2ywkir5"
+ },
+ "row types.rip › fail an unclosed backtick in a value is no template type": {
+  "js": "1975tr8kt0x59",
+  "ts": "1975tr8kt0x59"
+ },
+ "row types.rip › type a block union line holds a union": {
+  "js": "27k1wwwhf13t",
+  "ts": "nw3rpl5ra03y"
+ },
+ "row types.rip › type signed mapped modifiers": {
+  "js": "27k1wwwhf13t",
+  "ts": "2ehe3qben6kah"
+ },
+ "row types.rip › type a spaced import type with attributes": {
+  "js": "27k1wwwhf13t",
+  "ts": "2plv8aiad0apc"
+ },
+ "row types.rip › code a getter in an annotation's object type needs no return type": {
+  "js": "1tndhfdntsvva",
+  "ts": "edap3ppp4ea3"
+ },
  "row types.rip › fail enum declaration rejects at the keyword": {
   "js": "22wqfe76ahsqq",
   "ts": "22wqfe76ahsqq"
@@ -20077,7 +20169,11 @@
  },
  "row types.rip › type interface dts": {
   "js": "27k1wwwhf13t",
-  "ts": "3bi4awmpg7klr"
+  "ts": "2rzc9mvh0x4cq"
+ },
+ "row types.rip › fail a bare arrow is no member type": {
+  "js": "62uto5xqpqc4",
+  "ts": "62uto5xqpqc4"
  },
  "row types.rip › type this-typed interface dts": {
   "js": "27k1wwwhf13t",
@@ -20639,9 +20735,9 @@
   "js": "27k1wwwhf13t",
   "ts": "2tzuek1n3z0ly"
  },
- "row types.rip › type a negative literal after typeof is in prefix position": {
-  "js": "27k1wwwhf13t",
-  "ts": "3tqmc488rbne4"
+ "row types.rip › fail typeof takes a name, never a literal": {
+  "js": "24bm0s2qlqd9t",
+  "ts": "24bm0s2qlqd9t"
  },
  "row types.rip › type a type predicate on a negative literal type": {
   "js": "27k1wwwhf13t",
@@ -20669,11 +20765,47 @@
  },
  "row types.rip › type a negative literal after a generic default": {
   "js": "27k1wwwhf13t",
-  "ts": "3jlbtdd0bye0k"
+  "ts": "3s61ixk7kl17m"
  },
- "row types.rip › type a negative literal opening a method parameter list": {
+ "row types.rip › fail a type argument takes no default": {
+  "js": "ygxpwz1zgcms",
+  "ts": "ygxpwz1zgcms"
+ },
+ "row types.rip › type a negative literal opening a parameter type": {
   "js": "27k1wwwhf13t",
-  "ts": "a4rflxeogg52"
+  "ts": "1pu25qou41fit"
+ },
+ "row types.rip › fail a method parameter is a name, never a literal": {
+  "js": "1k6sc258p0nk3",
+  "ts": "1k6sc258p0nk3"
+ },
+ "row types.rip › fail members on one line separate with a comma": {
+  "js": "25hmfefovbm7x",
+  "ts": "25hmfefovbm7x"
+ },
+ "row types.rip › fail members of an inline alias on one line separate with a comma": {
+  "js": "2wgq2eandatoq",
+  "ts": "2wgq2eandatoq"
+ },
+ "row types.rip › fail members of a nested object type on one line separate with a comma": {
+  "js": "2ogfkogr1ux02",
+  "ts": "2ogfkogr1ux02"
+ },
+ "row types.rip › type a member opening a line needs no comma": {
+  "js": "27k1wwwhf13t",
+  "ts": "25n4d3ddav364"
+ },
+ "row types.rip › type members on one line separate with a comma": {
+  "js": "27k1wwwhf13t",
+  "ts": "mrv718f7xeg1"
+ },
+ "row types.rip › type members on their own lines need no comma": {
+  "js": "27k1wwwhf13t",
+  "ts": "3hpgovq0q0hyn"
+ },
+ "row types.rip › code a comma separates annotation members on one line": {
+  "js": "a35l0s7c3i0r",
+  "ts": "2n6uv0i6cwi75"
  },
  "row types.rip › fail an unclosed nested generic in an interface body rejects at the outer opener": {
   "js": "h68uo940z12w",
@@ -20833,7 +20965,11 @@
  },
  "row types.rip › test a generic default in a fn-type-valued declaration": {
   "js": "2gdx02v5pzf2x",
-  "ts": "2g8rv9cgj91fo"
+  "ts": "3gim4dlijcwj9"
+ },
+ "row types.rip › fail a type argument in a fn-type-valued declaration takes no default": {
+  "js": "3bn35u0xkjhwr",
+  "ts": "3bn35u0xkjhwr"
  },
  "row types.rip › test a fat arrow after a union member is no type, so the line stays an object": {
   "js": "349ef2pfh667g",
@@ -21567,15 +21703,23 @@
   "js": "zrpe4upynszc",
   "ts": "zrpe4upynszc"
  },
- "row types.rip › code an import type opening a block alias row erases": {
+ "row types.rip › fail a single type on its own block line rejects": {
+  "js": "3e75i3k41lr9w",
+  "ts": "3e75i3k41lr9w"
+ },
+ "row types.rip › fail a single import type with attributes on its own block line rejects": {
+  "js": "3e75i3k41lr9w",
+  "ts": "3e75i3k41lr9w"
+ },
+ "row types.rip › fail a single type on a member's own block line rejects": {
+  "js": "3f0gxe8b5vk2n",
+  "ts": "3f0gxe8b5vk2n"
+ },
+ "row types.rip › code an import type opening an alias erases": {
   "js": "1s6y1g6b7tuqn",
   "ts": "jqbschzs5vpe"
  },
- "row types.rip › code an import type with attributes opening a block alias row erases": {
-  "js": "1s6y1g6b7tuqn",
-  "ts": "3c3tp4ig07837"
- },
- "row types.rip › code an import type on an interface member's own line erases": {
+ "row types.rip › code an import type on an interface member's line erases": {
   "js": "1s6y1g6b7tuqn",
   "ts": "3gt5l28dcqj9g"
  },
@@ -21622,6 +21766,46 @@
  "row types.rip › type a return predicate reaches the declaration": {
   "js": "1dwtc7fc4809j",
   "ts": "2davqcrzkvnps"
+ },
+ "row types.rip › type TypeScript coverage: every type form as an inline alias": {
+  "js": "27k1wwwhf13t",
+  "ts": "4zeazyz3j5dv"
+ },
+ "row types.rip › type TypeScript coverage: every type form as a block alias member": {
+  "js": "27k1wwwhf13t",
+  "ts": "26ctuc9kutzwf"
+ },
+ "row types.rip › type TypeScript coverage: every type form as an interface member": {
+  "js": "27k1wwwhf13t",
+  "ts": "1ctyi06tdscfq"
+ },
+ "row types.rip › type TypeScript coverage: every member form in an interface": {
+  "js": "27k1wwwhf13t",
+  "ts": "380hccy1g6vd"
+ },
+ "row types.rip › type TypeScript coverage: every member form in a block alias": {
+  "js": "27k1wwwhf13t",
+  "ts": "al0821f2oa2c"
+ },
+ "row types.rip › code TypeScript coverage: every member form in an annotation object type": {
+  "js": "36tt7efpkw4jj",
+  "ts": "7alrs85qnmuu"
+ },
+ "row types.rip › code TypeScript coverage: every type form as a typed declaration": {
+  "js": "35dj8t24u2tta",
+  "ts": "cm6hsqn50rv7"
+ },
+ "row types.rip › type TypeScript coverage: every type form as a parameter type": {
+  "js": "3jtg4n8agunyw",
+  "ts": "1pl33m0nqj3t7"
+ },
+ "row types.rip › type TypeScript coverage: generic heads, variance and const type parameters": {
+  "js": "1zb6df3j7cmcp",
+  "ts": "12etfiiixk8h4"
+ },
+ "row types.rip › type TypeScript coverage: predicates, assertions, casts, satisfies and unique symbol": {
+  "js": "27fkzt2i31tom",
+  "ts": "3a0xgb6rx6k2q"
  },
  "row value-words.rip › fail annotated declaration": {
   "js": "2i32mgajydlkm",

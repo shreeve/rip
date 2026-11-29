@@ -1360,14 +1360,15 @@ class Generator
     # and, in buildLRAutomaton, a start state of its own.
     # The grammar's own start symbol may be an entry too: its payload
     # parses from state 0 on the same stack, and needs no rule or state of
-    # its own. An entry is opaque when a payload its grammar rejects keeps
-    # its raw text (body ["none", {}]); any other entry's rejection is the
-    # parse's own error, positioned at the payload token.
+    # its own. An entry's rejection is the parse's own error, positioned at
+    # the payload token, except that an entry `opaque: 'tolerant'` keeps a
+    # tolerant parse going: the payload keeps its raw text (body
+    # ["none", {}]) and the rejection is recorded.
     @entries = []
     for own start, spec of (grammar.entries ?? {})
       throw Error.new "entries: '#{start}' is not a nonterminal of the grammar" unless @nonterminals[start] and start isnt '$accept'
-      throw Error.new "entries: '#{start}' opaque must be true when present" if spec.opaque? and spec.opaque isnt true
-      opaque = spec.opaque is true
+      throw Error.new "entries: '#{start}' opaque must be 'tolerant' when present" if spec.opaque? and spec.opaque isnt 'tolerant'
+      opaque = spec.opaque is 'tolerant'
       if start is @start
         @entries.push {start, rule: null, kind: spec.kind, terminals: spec.terminals, opaque, state: 0}
         continue
@@ -2240,11 +2241,12 @@ class Generator
     # about to shift the terminal, the payload's tokens feed the loop
     # until that entry accepts, and the terminal then shifts with the
     # payload's tree inside its value. A payload may hold entry terminals
-    # of its own, whose frames nest. A payload an opaque entry's grammar
-    # rejects leaves the tree it began unregistered, its reductions
-    # unreported to onReduce, and the body ["none", {}]: the token's raw
-    # text is all it carries. Any other entry's rejection is this parse's
-    # error, at the payload token.
+    # of its own, whose frames nest. An entry's rejection is this parse's
+    # error, at the payload token, but in a tolerant parse a payload an
+    # opaque entry's grammar rejects leaves the tree it began unregistered,
+    # its reductions unreported to onReduce, and the body ["none", {}]:
+    # the token's raw text is all it carries, and the rejection is
+    # recorded as a repair's is.
     frames = []
     frame = null
     EOF = 1
@@ -2475,9 +2477,12 @@ class Generator
             lexer.loc ?? null
       action = parseTable[state]?[symbol]
 
-      # A payload its opaque entry rejects: drop what the sub-parse built
-      # and close the frame (below) with no body.
-      if not action? and frame? and entries[frame.symbol][2]
+      # A payload its opaque entry rejects in a tolerant parse: record the
+      # rejection, drop what the sub-parse built and close the frame
+      # (below) with no body.
+      if not action? and frame? and repairs? and entries[frame.symbol][2]
+        start = tokenLoc?.start ?? frame.loc.end
+        diagnostics.push diagnose(null, start, tokenLoc?.end ?? start) if repairs.first()
         nodes.length = frame.nodes
         roles.length = frame.roles
         nextNodeId = frame.nextNodeId
@@ -2688,6 +2693,8 @@ class Generator
   # never deleted), else {insert, first}. `insert` is the token to
   # fabricate, or null to DELETE the offending one; `first` is true once,
   # for the parse's first rejection, whatever the lexer recorded before.
+  # `first()` answers the same question for a rejection the driver
+  # recovers from without a repair (an opaque entry's payload).
   #
   # Candidates come from the generated repairTable; a real offending
   # token narrows them to the statement boundary. Block scaffolding
@@ -2729,6 +2736,7 @@ class Generator
       return false if recorded
       recorded = true
     inputEnd: inputEnd
+    first: first
     consumed: (token) -> tried.clear() unless token?.hole
     step: (state, depth, eof, token) ->
       return null unless budget > 0

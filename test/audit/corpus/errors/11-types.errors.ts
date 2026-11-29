@@ -82,3 +82,7 @@ let presets = { theme: 'dark', depth: 2 }
 type Presets = typeof presets
 let wrongPreset: Presets = { theme: 7, depth: 3 }
 let wrongParcel: typeof import('./10-modules.errors').wrongTyped = 5
+type Shade =
+  | 'light'
+  | 'dark'
+let wrongShade: Shade = 'dim'

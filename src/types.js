@@ -87,19 +87,24 @@ const CAST_LHS_ENDERS = new Set([
 const TYPE_STARTERS = new Set([
   'IDENTIFIER', 'PROPERTY', '(', 'CALL_START', 'PARAM_START', '{', '[',
   'INDEX_START', 'STRING', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', '-',
-  'UNARY', 'RESERVED',
+  'UNARY', 'RESERVED', 'TYPE_TEMPLATE',
 ]);
 
-// Does tokens[j] open an object-type member row? A member name does
-// (the scanner key-tags it PROPERTY before its `:`), unless the member
-// modifier `readonly` opened the row before it; the modifier does when
-// it opens a line ahead of a member name. A `>`-ending member keeps its
-// line break from scanning a TERMINATOR, so the row it leaves needs a
-// separator the source never spelled.
+// Does tokens[j] open an object-type member row? A member name
+// (namesMember) opening a line does; members on one line separate with a
+// comma. The modifier `readonly` does when it opens a line ahead of a
+// member name. A `>`-ending member keeps its line break from scanning a
+// TERMINATOR, so the row it leaves needs a separator the source never
+// spelled.
+// A member name is a PROPERTY (the scanner key-tags it before its `:`)
+// that the modifier `readonly` does not precede and a `.` does not read
+// (also PROPERTY: `Colors.on`).
 const isReadonlyWord = (t) => (t?.kind === 'IDENTIFIER' || t?.kind === 'PROPERTY') && t.value === 'readonly';
+const namesMember = (tokens, j) =>
+  tokens[j].kind === 'PROPERTY' && !isReadonlyWord(tokens[j - 1]) && tokens[j - 1]?.kind !== '.' && tokens[j - 1]?.kind !== '?.';
 const opensMemberRow = (tokens, j) => {
   const t = tokens[j];
-  if (t.kind === 'PROPERTY') return !isReadonlyWord(tokens[j - 1]);
+  if (t.kind === 'PROPERTY') return t.newLine === true && namesMember(tokens, j);
   const after = tokens[j + 1];
   return isReadonlyWord(t) && t.newLine === true && (after?.kind === 'PROPERTY' || after?.kind === 'IDENTIFIER');
 };
@@ -289,7 +294,9 @@ const assertTypeVocabulary = (tokens, from, to, fail, opts = {}) => {
         (before.value === 'get' || before.value === 'set')) {
       return memberRowStart(tokens, at - 1, from);
     }
-    return memberRowStart(tokens, at, from);
+    // A keyword-named member opening its own line starts a row though
+    // the scanner gave `catch`/`else`/`finally` no TERMINATOR.
+    return memberRowStart(tokens, at, from) || tokens[at].newLine === true;
   };
   // A return annotation's colon at tokens[k]: the one that follows a
   // parameter list's close (a type body puts no other colon there).
@@ -323,7 +330,9 @@ const assertTypeVocabulary = (tokens, from, to, fail, opts = {}) => {
     if (!TYPE_VOCAB.has(kd) && memberRows() && isIdentifierName(t.word ?? t.value) && headsMember(j) &&
         !((kd === 'DYNAMIC_IMPORT' || kd === 'IMPORT') && tokens[j + 2]?.kind === 'STRING')) {
       let open = j + 1;
-      if (tokens[open]?.kind === 'ES6_OPTIONAL_CALL') open++;
+      if (tokens[open]?.kind === 'ES6_OPTIONAL_CALL' || tokens[open]?.kind === '?') open++;
+      // An optional property named by the word (`default?: T`).
+      if (open === j + 2 && tokens[open]?.kind === ':') { atomEnd = false; continue; }
       // Generics on the name close before the parameter list.
       if (tokens[open]?.kind === 'COMPARE' && tokens[open].value === '<') {
         open = skipAngleGroup(tokens, open);
@@ -584,6 +593,7 @@ export const atStatementBoundary = (tokens, k) => {
 // declaration) — a whitelist of type tokens, bracket/generic balance,
 // and an adjacency rule (two atoms with no separator is a value, which
 // kills the comparison `x < y > z`).
+const TYPE_OPERATOR_WORDS = new Set(['abstract', 'new', 'const', 'keyof', 'typeof', 'infer', 'readonly', 'unique']);
 const isCompleteTypeExpr = (tokens, a, b) => {
   if (b <= a) return false;
   const SEP = new Set(['|', '&', ',', ':', '?', 'TERNARY', '.', '...']);
@@ -620,6 +630,10 @@ const isCompleteTypeExpr = (tokens, a, b) => {
     }
     if (t === '=') { if (gen > 0) { atomEnd = false; continue; } return false; } // generic default only
     if (SEP.has(t)) { if (t === ':' && parInfo.length) parInfo[parInfo.length - 1].colon = true; atomEnd = false; continue; }
+    // A type operator word leads the atom after it (`keyof T`,
+    // `abstract new () => T`, `<const T>`); `extends` joins two.
+    if (!atomEnd && (TYPE_OPERATOR_WORDS.has(v) && (t === 'IDENTIFIER' || t === 'RESERVED' || t === 'UNARY'))) continue;
+    if (t === 'EXTENDS' && atomEnd) { atomEnd = false; continue; }
     if (t === 'IDENTIFIER' || t === 'PROPERTY' || t === 'NUMBER' || t === 'RESERVED' ||
         t === 'STRING' || t === 'NULL' || t === 'UNDEFINED' || t === 'BOOL') {
       if (atomEnd) return false; // two atoms, no separator → not a type
@@ -807,27 +821,53 @@ const collectTypeRun = (tokens, j, opts, fail) => {
 //     `abstract new`, `new` before a parameter list or generics, `in`
 //     in a mapped type, `typeof`, and the predicate's `is`. Anywhere
 //     else the word is the name it spells;
+//   - at the start of a member row (directly inside braces, or a
+//     declaration's row), `get`/`set` before a key are GET/SET, and any
+//     word naming the member (before `:`, `?`, or its parameters:
+//     `catch: T`, `delete(k): R`, `true?: T`) is the IDENTIFIER it
+//     spells; such a word opening its own line opens a row, whether or
+//     not the scanner, which reads `catch`/`else` as continuing the line
+//     above, gave it a TERMINATOR;
 //   - block layout inside brackets is the collector's: INDENT/OUTDENT
 //     drop, a line break separates members unless a comma already did,
 //     and a member row a `>` kept from breaking (opensMemberRow) is
-//     preceded by one.
+//     preceded by one;
+//   - a declaration's payload (`layout`) keeps its block layout at
+//     bracket depth 0: INDENT, OUTDENT, and a TERMINATOR between rows
+//     (none directly inside an INDENT or before an OUTDENT).
 // Every other token keeps its kind, so a code-shaped token reaches the
 // grammar as itself and the run reads as no type.
 const TAPE_NAME_KINDS = new Set(['IDENTIFIER', 'PROPERTY', 'RESERVED']);
 const TAPE_TYPE_STARTERS = new Set([
   'IDENTIFIER', 'PROPERTY', 'RESERVED', 'STRING', 'NUMBER', 'BOOL', 'NULL',
   'UNDEFINED', 'THIS', '(', 'PARAM_START', '[', 'INDEX_START', '{', '-',
-  'UNARY', 'DYNAMIC_IMPORT',
+  'UNARY', 'DYNAMIC_IMPORT', 'TYPE_TEMPLATE',
 ]);
 const TAPE_RENAMES = new Map([['INDEX_START', '['], ['INDEX_END', ']'], ['TERNARY', '?'], ['OPT_MARKER', '?'], ['ES6_OPTIONAL_CALL', '?']]);
 const isTapeLayout = (t) => t.kind === 'INDENT' || t.kind === 'OUTDENT';
+const TAPE_KEY_STARTS = new Set([...TAPE_NAME_KINDS, 'STRING', 'NUMBER', '[', 'INDEX_START']);
+const TAPE_SEPARATED = new Set(['{', ',', 'TERMINATOR', 'INDENT']);
+const TAPE_OPTIONAL = new Set(['?', 'TERNARY', 'OPT_MARKER']);
+// Tape kinds a type can end with: a member name right after one opens a
+// row the source left unseparated.
+const TAPE_TYPE_ENDS = new Set(['IDENTIFIER', 'STRING', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', 'THIS', 'TYPE_TEMPLATE', ')', ']', '}', '>', 'CALL_END', 'PARAM_END']);
+const spelledName = (t) => {
+  const w = t.word ?? t.value;
+  return typeof w === 'string' && isIdentifierName(w);
+};
+const opensMethodParams = (t) =>
+  t != null && (t.kind === 'CALL_START' || t.kind === 'ES6_OPTIONAL_CALL' || t.kind === '(' || (t.kind === 'COMPARE' && t.value === '<'));
 
 // The flat token records (kind, value, start, end) of tokens[from, to) that
-// a collapsed TYPE/CAST/SATISFIES token carries for the grammar's types
-// entry. Layout tokens drop; `>>`/`>>>` split into single `>`, bracket and
-// optional kinds rename to their plain spellings (TAPE_RENAMES), and an
-// optional marker before `:` joins it into OPTIONAL_COLON.
-export const typeTape = (tokens, from, to) => {
+// a collapsed TYPE/CAST/SATISFIES/TYPE_DECL/TYPE_PARAMS token carries for
+// the grammar's types entry; `fail` rejects an unseparated member row (a
+// tolerant scan records it, and the tape separates the row anyway) and an
+// `infer` outside a conditional's extends clause.
+// Layout tokens drop unless `layout` keeps a
+// declaration's block layout; `>>`/`>>>` split into single `>`, bracket
+// and optional kinds rename to their plain spellings (TAPE_RENAMES), and
+// an optional marker before `:` joins it into OPTIONAL_COLON.
+export const typeTape = (tokens, from, to, fail, layout = false) => {
   const tape = [];
   const groups = []; // open bracket kinds, innermost last
   const nextAt = (k) => {
@@ -835,18 +875,81 @@ export const typeTape = (tokens, from, to) => {
     return -1;
   };
   const next = (k) => tokens[nextAt(k)] ?? null;
+  // Does tokens[k] name a member: is it followed by its `:`, an optional
+  // marker, or its parameter list?
+  const namesMemberAt = (k) => {
+    const n = next(k);
+    if (n === null) return false;
+    if (n.kind === ':' || opensMethodParams(n)) return true;
+    const m = TAPE_OPTIONAL.has(n.kind) ? next(nextAt(k)) : null;
+    return m !== null && (m.kind === ':' || opensMethodParams(m));
+  };
   const push = (kind, t, value = t.value, start = t.start, end = t.end) => tape.push({ kind, value, start, end });
+  const lastKind = () => tape[tape.length - 1]?.kind;
+  const kept = []; // per open INDENT: whether the tape holds it (its OUTDENT follows suit)
+  const mapped = new Set(); // depths of the open brackets holding a mapped type's `in`
+  const params = new Set(); // indices of the `)` closing a function type's parameters
+  const extendsClauses = []; // [extends, ?] token indices of the conditionals opened so far
+  // Does the `extends` at tokens[k] open a conditional's extends clause:
+  // does its `?` follow at the same bracket depth before the type ends?
+  const noteConditional = (k) => {
+    let depth = 0;
+    for (let j = k + 1; j < to; j++) {
+      const kd = tokens[j].kind;
+      if (RUN_OPENERS.has(kd) || (kd === 'COMPARE' && tokens[j].value === '<')) depth++;
+      else if (RUN_CLOSERS.has(kd) || (kd === 'COMPARE' && tokens[j].value === '>')) { if (--depth < 0) return; }
+      else if (depth === 0 && (kd === '?' || kd === 'TERNARY')) { extendsClauses.push([k, j]); return; }
+      else if (depth === 0 && [',', '=', ':', 'TERMINATOR', 'INDENT', 'OUTDENT'].includes(kd)) return;
+    }
+  };
+  const inExtendsClause = (k) => extendsClauses.some(([from, until]) => from < k && k < until);
+  // A plain `(` whose `)` an `=>` follows opens a function type's
+  // parameters (the scanner tags only an arrow's own as PARAM_START).
+  const opensFunctionType = (k) => {
+    let depth = 0;
+    for (let j = k; j < to; j++) {
+      const kd = tokens[j].kind;
+      if (RUN_OPENERS.has(kd)) depth++;
+      else if (RUN_CLOSERS.has(kd) && --depth === 0) {
+        if (next(j)?.kind !== '=>') return false;
+        params.add(j);
+        return true;
+      }
+    }
+    return false;
+  };
   for (let k = from; k < to; k++) {
     if (counter.on) counter.n++;
     const t = tokens[k];
     const kd = t.kind;
-    if (isTapeLayout(t)) continue;
+    if (isTapeLayout(t)) {
+      const keep = kd === 'INDENT' ? kept[kept.push(layout && groups.length === 0) - 1] : kept.pop();
+      if (keep) {
+        if (kd === 'OUTDENT' && lastKind() === 'TERMINATOR') tape.pop();
+        push(kd, t, '', t.start, t.start);
+      }
+      continue;
+    }
+    const members = groups.length === 0 ? layout : groups[groups.length - 1] === '{';
+    const keywordName = members && !TAPE_NAME_KINDS.has(kd) && spelledName(t) && namesMemberAt(k) &&
+      !((kd === 'DYNAMIC_IMPORT' || kd === 'IMPORT') && next(nextAt(k))?.kind === 'STRING');
+    if (keywordName && t.newLine && TAPE_TYPE_ENDS.has(lastKind())) {
+      tape.push({ kind: 'TERMINATOR', value: '', start: t.start, end: t.start });
+    }
+    const rowStart = members && TAPE_SEPARATED.has(lastKind());
+    if (keywordName && (rowStart || lastKind() === 'GET' || lastKind() === 'SET')) {
+      push('IDENTIFIER', t, t.word ?? t.value);
+      continue;
+    }
     if (kd === 'COMPARE' && t.value === '<') { groups.push('<'); push('<', t); continue; }
     if (kd === 'COMPARE' && t.value === '>') { groups.pop(); push('>', t); continue; }
     if (kd === 'SHIFT' && (t.value === '>>' || t.value === '>>>')) {
       for (let c = 0; c < t.value.length; c++) { groups.pop(); push('>', t, '>', t.start + c, t.start + c + 1); }
       continue;
     }
+    if (kd === '(' && opensFunctionType(k)) { groups.push(kd); push('PARAM_START', t); continue; }
+    if (params.has(k)) { groups.pop(); push('PARAM_END', t); continue; }
+    if (RUN_CLOSERS.has(kd)) mapped.delete(groups.length);
     if (RUN_OPENERS.has(kd)) groups.push(kd === '{' ? '{' : kd);
     else if (RUN_CLOSERS.has(kd)) groups.pop();
     if (kd === '?' || kd === 'TERNARY' || kd === 'OPT_MARKER') {
@@ -861,27 +964,54 @@ export const typeTape = (tokens, from, to) => {
     }
     if (t.word === 'is') { push('IS', t); continue; }
     if (kd === 'UNARY' && t.value === 'typeof') { push('TYPEOF', t); continue; }
-    if (kd === 'RELATION' && t.value === 'in') { push('IN', t); continue; }
-    // A line break after a comma separates nothing more (collectTypeRun).
-    if (kd === 'TERMINATOR' && (tape[tape.length - 1]?.kind === ',' || tape[tape.length - 1]?.kind === 'TERMINATOR')) continue;
+    if (kd === 'RELATION' && t.value === 'in') { mapped.add(groups.length); push('IN', t); continue; }
+    if (kd === 'EXTENDS' && lastKind() === 'IDENTIFIER' && tape[tape.length - 2]?.kind === 'INFER') { push('INFER_EXTENDS', t); continue; }
+    if (kd === 'EXTENDS') noteConditional(k);
+    // A line break separates members directly inside braces (or a
+    // declaration's rows) and nowhere else: never after a comma
+    // (collectTypeRun), at a block's opening, or inside other brackets.
+    if (kd === 'TERMINATOR' &&
+        (lastKind() === ',' || lastKind() === 'TERMINATOR' || lastKind() === 'INDENT' ||
+         (groups.length > 0 && groups[groups.length - 1] !== '{'))) continue;
     if (TAPE_NAME_KINDS.has(kd)) {
       const after = next(k);
-      // The member-row seam the collector marks with ';' (collectTypeRun).
-      if (groups[groups.length - 1] === '{' && opensMemberRow(tokens, k)) {
-        const prev = tape[tape.length - 1];
-        if (prev && prev.kind !== '{' && prev.kind !== ',' && prev.kind !== 'TERMINATOR') {
+      // The member-row seam the collector marks with ';' (collectTypeRun);
+      // a member name left unseparated on its row's line rejects.
+      const prev = tape[tape.length - 1];
+      if (members && prev && TAPE_TYPE_ENDS.has(prev.kind)) {
+        if (opensMemberRow(tokens, k)) tape.push({ kind: 'TERMINATOR', value: '', start: t.start, end: t.start });
+        else if (namesMember(tokens, k)) {
+          fail("members on one line separate with ','", t.start);
           tape.push({ kind: 'TERMINATOR', value: '', start: t.start, end: t.start });
         }
       }
       const word = t.value;
       const startsType = after != null && TAPE_TYPE_STARTERS.has(after.kind);
+      if ((word === 'get' || word === 'set') && rowStart && after != null && (TAPE_KEY_STARTS.has(after.kind) || spelledName(after))) {
+        push(word === 'get' ? 'GET' : 'SET', t);
+        continue;
+      }
+      // A type variable's modifier leads it in a generic list; before
+      // `extends` it is the modifier still (TypeScript reads it so), and
+      // the variable it leads is missing.
+      const varStart = groups[groups.length - 1] === '<' && (lastKind() === '<' || lastKind() === ',' || lastKind() === 'IN');
+      if (varStart && (word === 'const' || word === 'out') && after != null && (TAPE_NAME_KINDS.has(after.kind) || after.kind === 'EXTENDS')) {
+        push(word === 'const' ? 'CONST' : 'OUT', t);
+        continue;
+      }
+      // `as` after a mapped type's constraint opens its key remapping.
+      if (word === 'as' && mapped.has(groups.length) && TAPE_TYPE_ENDS.has(lastKind())) { push('AS', t); continue; }
       if (word === 'keyof' && startsType) { push('KEYOF', t); continue; }
       if (word === 'readonly' && startsType) { push('READONLY', t); continue; }
-      if (word === 'infer' && after != null && TAPE_NAME_KINDS.has(after.kind)) { push('INFER', t); continue; }
+      if (word === 'infer' && after != null && TAPE_NAME_KINDS.has(after.kind)) {
+        if (!inExtendsClause(k)) fail("'infer' declares a type only inside a conditional type's extends clause", t.start, t.end);
+        push('INFER', t);
+        continue;
+      }
       if (word === 'asserts' && after != null && (TAPE_NAME_KINDS.has(after.kind) || after.kind === 'THIS')) { push('ASSERTS', t); continue; }
       if (word === 'unique' && after?.value === 'symbol') { push('UNIQUE', t); continue; }
       if (word === 'abstract' && after?.kind === 'RESERVED' && after.value === 'new') { push('ABSTRACT', t); continue; }
-      if (kd === 'RESERVED' && word === 'new' && after != null &&
+      if (kd === 'RESERVED' && word === 'new' && after != null && lastKind() !== 'GET' && lastKind() !== 'SET' &&
           (after.kind === 'PARAM_START' || after.kind === '(' || (after.kind === 'COMPARE' && after.value === '<'))) {
         push('NEW', t);
         continue;
@@ -894,11 +1024,11 @@ export const typeTape = (tokens, from, to) => {
   return tape;
 };
 
-// The type string: parts joined and whitespace-normalized
-// (cast strings land in the s-expression,
-// pinned byte-for-byte by the tests).
+// The type string: parts joined and whitespace-normalized (cast strings
+// land in the s-expression, pinned byte-for-byte by the tests). A member
+// read's `.` joins its names tight (`Colors.on`).
 const buildTypeString = (parts) => {
-  let s = parts.join(' ').replace(/\s+/g, ' ').trim();
+  let s = parts.map((p, i) => (i === 0 || p === '.' || parts[i - 1] === '.' ? p : ` ${p}`)).join('').replace(/\s+/g, ' ').trim();
   return s
     .replace(/\s*<\s*/g, '<').replace(/\s*>\s*/g, '>')
     .replace(/\s*\[\s*/g, '[').replace(/\s*\]\s*/g, ']')
@@ -1461,10 +1591,71 @@ const VALUE_WORDS = new Map([
   ['null', 'null'], ['undefined', 'undefined'], ['this', 'this'],
 ]);
 
-// `payloads` receives each minted TYPE/CAST/SATISFIES token's run
-// (typeTape), keyed by the token. `bodyKinds` is the scanner's answer to
-// which INDENTs open a class or component body (by token id).
-export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map()) {
+// A declaration tape's blocks whose first row is one bare type rather
+// than a member or a `|` line: an INDENT the alias `=` or a member's bare
+// colon opens, over a first row that leads with no `|` or GET/SET and
+// holds no member colon at bracket depth 0 (a conditional's `:` answers
+// its `?`; the `?(` of a row-leading optional method asks nothing), any
+// later row leading with `|` (`type T =` ⏎ `A` ⏎ `| B`). Each is the
+// tape indices of its INDENT, row TERMINATORs and OUTDENT.
+// The grammar reads a block as member rows or `|` lines only, so the
+// declaration site joins a union's rows into the one type they spell,
+// on the line that opens the block; a block of one bare type rejects,
+// since that type belongs on the opening line.
+const OPENS_PARAMS = new Set(['(', 'CALL_START', '<']);
+const bareTypeBlocks = (tape) => {
+  const found = [];
+  for (let i = 0; i < tape.length; i++) {
+    const opener = tape[i - 1]?.kind;
+    if (tape[i].kind !== 'INDENT' || (opener !== '=' && opener !== ':' && opener !== 'OPTIONAL_COLON')) continue;
+    const layout = [i];
+    let bare = !['|', 'GET', 'SET'].includes(tape[i + 1]?.kind);
+    let depth = 0;
+    let asks = 0;
+    let j = i + 1;
+    for (; bare && tape[j].kind !== 'OUTDENT'; j++) {
+      const k = tape[j].kind;
+      if (k === 'INDENT' || (depth === 0 && k === 'OPTIONAL_COLON' && layout.length === 1)) bare = false;
+      else if (depth === 0 && k === 'TERMINATOR') {
+        layout.push(j);
+        bare = tape[j + 1].kind === '|';
+      } else if (k === '<' || RUN_OPENERS.has(k)) depth++;
+      else if (k === '>' || RUN_CLOSERS.has(k)) depth--;
+      else if (depth === 0 && k === '?' && !(j === i + 2 && OPENS_PARAMS.has(tape[j + 1].kind))) asks++;
+      else if (depth === 0 && k === ':' && layout.length === 1) {
+        if (asks === 0) bare = false;
+        else asks--;
+      }
+    }
+    if (bare) found.push([...layout, j]);
+  }
+  return found;
+};
+
+// The fix for a declaration payload the types entry rejects at `at`, or
+// null to keep the parser's own message: a member written where an alias
+// takes its type (`type T = a: number`), and a block opened from a member
+// annotated with the bare word `type`.
+export const explainTypeReject = (text, payload, at) => {
+  const [t, p1, p2] = [payload[at], payload[at - 1], payload[at - 2]];
+  if (t?.kind === ':' && p1?.kind === 'IDENTIFIER' && p2?.kind === '=') {
+    let e = at;
+    while (e + 1 < payload.length && !['TERMINATOR', 'INDENT', 'OUTDENT'].includes(payload[e + 1].kind)) e++;
+    const member = text.slice(p1.start, payload[e].end);
+    return { message: `'${member}' is a member, and an alias takes a type — brace it as '{ ${member} }'`, start: t.start, end: t.end };
+  }
+  if (t?.kind === 'INDENT' && p1?.kind === 'IDENTIFIER' && p1.value === 'type' && (p2?.kind === ':' || p2?.kind === 'OPTIONAL_COLON')) {
+    return { message: "a member's block opens from its bare ':' — drop the 'type' keyword", start: p1.start, end: p1.end };
+  }
+  return null;
+};
+
+// `payloads` receives each minted TYPE, CAST, SATISFIES, TYPE_DECL and
+// TYPE_PARAMS token's tape (typeTape), keyed by the token. `bodyKinds` is
+// the scanner's answer to which INDENTs open a class or component body
+// (by token id). `recover` rejects what a tolerant scan records and reads
+// past (a one-row block, an unseparated member row).
+export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map(), recover = fail) {
   const out = [];
   // Bracket frames over SURVIVING tokens: 'param' (arrow param list),
   // 'defparam' (a def's CALL_START list), 'other'. Param frames carry
@@ -1684,7 +1875,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
       );
     }
     const token = mint(kind, buildTypeString(run.parts), from.start, run.end, from);
-    payloads.set(token, typeTape(tokens, runStart, runStart + run.consumed));
+    payloads.set(token, typeTape(tokens, runStart, runStart + run.consumed, recover));
     out.push(token);
     return runStart + run.consumed - 1;
   };
@@ -1775,11 +1966,11 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
 
     // ── `type Name = …` / `interface Name` — whole-statement type
     // declarations. The entire declaration collapses into ONE
-    // TYPE_DECL token whose value is the raw source text (opaque to
-    // the grammar; declaration emission — src/ts/dts.js — structures
-    // it); the grammar reduces it to an erased statement node
-    // carrying the span. An `export` prefix folds in — the whole
-    // exported declaration erases.
+    // TYPE_DECL token whose payload is the declaration's tape (heads
+    // TYPE_WORD/INTERFACE, an EXPORT before them), which the grammar's
+    // types entry parses (TypeDeclaration); the grammar reduces the
+    // token to an erased statement node carrying the span. An `export`
+    // prefix folds in — the whole exported declaration erases.
     if (atStatementLevel() &&
         ((kd === 'IDENTIFIER' && tok.value === 'type') ||
          (kd === 'RESERVED' && tok.value === 'interface')) &&
@@ -1791,7 +1982,18 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         const end = tokens[last].end;
         // The VALUE normalizes \r\n to \n (the heredoc-value rule: a
         // CRLF file is the same program); the SPAN stays raw.
-        out.push(mint('TYPE_DECL', text.slice(from.start, end).replace(/\r\n/g, '\n'), from.start, end, tok));
+        const token = mint('TYPE_DECL', text.slice(from.start, end).replace(/\r\n/g, '\n'), from.start, end, tok);
+        const tape = typeTape(tokens, i, last + 1, recover, true);
+        tape[0].kind = kd === 'IDENTIFIER' ? 'TYPE_WORD' : 'INTERFACE';
+        if (from !== tok) tape.unshift({ kind: 'EXPORT', value: from.value, start: from.start, end: from.end });
+        const bare = bareTypeBlocks(tape);
+        const single = bare.find((block) => block.length === 2);
+        if (single) {
+          recover("a type block holds member rows or '|' lines — write a single type on the line that opens the block", tape[single[0] + 1].start);
+        }
+        for (const at of bare.flat().reverse()) tape.splice(at, 1);
+        payloads.set(token, tape);
+        out.push(token);
         i = last;
         continue;
       }
@@ -1870,7 +2072,9 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
             }
           }
           rejectValueMembers(tokens, i, j + 1, fail);
-          out.push(mint('TYPE_PARAMS', text.slice(tok.start, tokens[j].end), tok.start, tokens[j].end, tok));
+          const token = mint('TYPE_PARAMS', text.slice(tok.start, tokens[j].end), tok.start, tokens[j].end, tok);
+          payloads.set(token, typeTape(tokens, i, j + 1, recover));
+          out.push(token);
           i = j;
           continue;
         }

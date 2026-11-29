@@ -15,6 +15,7 @@ export const repair = {
     };
     return {
       inputEnd,
+      first,
       consumed(token) {
         return !token?.hole ? tried.clear() : void 0;
       },

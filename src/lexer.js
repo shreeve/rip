@@ -51,7 +51,7 @@ import {
 // if it opened a type generic rather than a comparison, and only type
 // shape can say which.
 import {
-  rewriteTypes, RUN_OPENERS, RUN_CLOSERS,
+  rewriteTypes, explainTypeReject, RUN_OPENERS, RUN_CLOSERS,
   typeAliasEq, atStatementBoundary, beforeAngleGroupBack, closesTypeGeneric,
 } from './types.js';
 
@@ -680,6 +680,13 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     throw source.error(message, at, end);
   };
 
+  // A rejection a tolerant scan records and reads past, keeping the
+  // buffer's face: the caller repairs the tokens as it continues.
+  const recover = (message, at, end = at) => {
+    if (!tolerant) fail(message, at, end);
+    lexDiagnostics.push({ message, start: at, end, expected: [], got: '' });
+  };
+
   // The end-state variant: the input ENDED while a delimiter was
   // still open (an unclosed bracket, an unterminated string/heredoc,
   // an open heregex), so more input can complete the program. The
@@ -1289,19 +1296,24 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // takes a whole statement into the erased type with it.
   const lineBreakAt = (j) => text[j] === '\n' || text[j] === '\r';
 
+  // Where the scanner knows a type position (a type body, an alias head)
+  // an unfinished backtick is an unfinished template-literal type;
+  // anywhere else it is just an unclosed backtick.
+  const unfinishedTemplate = (atEnd) => (!(insideTypeBody() || aliasHeadOpen()) ? "unclosed '`' — Rip strings are quote-based"
+    : atEnd ? "unclosed '`' — the template-literal type never closes" : 'a template-literal type stays on one line');
   const scanTypeTemplateEnd = (start) => {
     let i = start + 1;
     while (i < text.length) {
       const c = text[i];
       if (lineBreakAt(i) || (c === '\\' && lineBreakAt(i + 1))) {
-        fail('a template-literal type stays on one line', start, i);
+        fail(unfinishedTemplate(false), start, i);
       }
       if (c === '\\') { i += 2; continue; }
       if (c === '`') return i + 1;
       if (c === '$' && text[i + 1] === '{') { i = scanTypeInterpEnd(i + 2); continue; }
       i++;
     }
-    failOpenAtEnd("unclosed '`' — the template-literal type never closes", start, start + 1);
+    failOpenAtEnd(unfinishedTemplate(true), start, start + 1);
   };
 
   // One `${…}` interpolation: ends past the brace matching its opener.
@@ -1312,7 +1324,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     while (i < text.length) {
       const c = text[i];
       if (lineBreakAt(i) || (c === '\\' && lineBreakAt(i + 1))) {
-        fail('a template-literal type stays on one line', start - 2, i);
+        fail(unfinishedTemplate(false), start - 2, i);
       }
       if (c === '\\') { i += 2; continue; }
       if (c === '`') { i = scanTypeTemplateEnd(i); continue; }
@@ -2728,6 +2740,13 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           eat('?', '?');
           continue;
         }
+        // A member named by a keyword (`default?: T`, `delete?<K>(k: K)`)
+        // marks itself optional as any name does; outside type text the
+        // pair has no reading, and a later pass rejects it.
+        if (prev && !prev.generated && (text[pos + 1] === ':' || text[pos + 1] === '<') && isIdentifierName(prev.word ?? prev.value)) {
+          eat('?', '?');
+          continue;
+        }
         fail("unspaced '?' needs a value before it (postfix existence) — write ' ? ' for a ternary", pos);
       }
       eat('TERNARY', '?');
@@ -2890,13 +2909,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       continue;
     }
 
-    // A backtick in a TYPE position opens a template-literal type —
-    // TS type text Rip carries through verbatim. Type positions are
-    // the scanner-known ones: inside a type-body block, or on a
-    // `type Name =` alias head's own line. In VALUE position a
-    // backtick is not Rip syntax at all — strings are quote-based —
-    // and falls through to the raw rejection below.
-    if (ch === '`' && (insideTypeBody() || aliasHeadOpen())) {
+    // A backtick opens a template-literal type — TS type text Rip
+    // carries through verbatim. Strings are quote-based, so a backtick
+    // means nothing else; one left outside every type run after
+    // rewriteTypes rejects there.
+    if (ch === '`') {
       const end = scanTypeTemplateEnd(pos);
       push('TYPE_TEMPLATE', text.slice(pos, end), pos, end);
       pos = end;
@@ -3022,14 +3039,20 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     // (the emitter rejects anything else inside). A DO before anything
     // else heads no function — and a line break cannot supply one, so a
     // trailing `do` is an error, never an unfinished line.
+    // A tight `?` or `<` after `do` names a member in type text
+    // (`do?: T`, `do<X>(): T`); rewriteTypes claims it.
     for (let i = 0; i < toks.length; i++) {
       if (toks[i].kind !== 'DO' || DO_HEADS.has(toks[i + 1]?.kind)) continue;
+      const after = toks[i + 1];
+      if (after && !after.spaced && (after.kind === '?' || after.kind === '?.' || after.kind === 'ES6_OPTIONAL_CALL' || (after.kind === 'COMPARE' && after.value === '<'))) continue;
       fail('`do` invokes a function literal (`do ->`, `do (x) ->`, `do (-> …)`); call any other value directly: `f()`', toks[i].start, toks[i].end);
     }
-    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds);
-    // Reserved words are legal inside type runs (absorbed above); one
-    // surviving in VALUE position is the original loud rejection.
+    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover);
+    // Reserved words and template-literal types are legal inside type
+    // runs (absorbed above); one surviving in VALUE position rejects.
     rejectReservedWords(toks, text, fail);
+    const template = toks.find((t) => t.kind === 'TYPE_TEMPLATE');
+    if (template) fail('a backtick opens a template literal type, which only a type position takes — Rip strings are quote-based', template.start, template.end);
     // Render blocks rewrite BEFORE the implicit-structure passes: every
     // INDENT the pass sees is a real scanner block (never a synthesized
     // single-liner wrapper), and the tokens it injects (CALL_START,
@@ -3269,8 +3292,8 @@ function pairImplicit(tape, implicit) {
 //   .loc = {start, end} after each lex(). A FRESH loc object is allocated
 //   per token — the parser stores loc references on its location stack.
 //   payload() is the current token's run when the token heads a grammar
-//   entry: a TYPE, CAST or SATISFIES token (rewriteTypes' typeTape), a
-//   SCHEMA_BODY token (the body in the schema alphabet) or a SCHEMA_CODE
+//   entry: a TYPE, CAST, SATISFIES, TYPE_DECL or TYPE_PARAMS token
+//   (rewriteTypes' typeTape), a SCHEMA_BODY token (the body in the schema alphabet) or a SCHEMA_CODE
 //   token (an island of embedded code). The driver asks while it reads a
 //   payload too, so the map answers for payload tokens as well. explain()
 //   and finish() are the schema reader's two seams: the message for a
@@ -3395,12 +3418,14 @@ export function makeParserLexer(path = '<anonymous>', { tolerant = false } = {})
       return true;
     },
     // A rejection inside a schema body's payload: the schema reader names
-    // what the line needed (null keeps the parser's own message). Inside a
+    // what the line needed (null keeps the parser's own message); inside a
+    // declaration's, the types pass names the two fixes it knows. Inside a
     // member's body, a `catch` or `finally` line at the member's own depth
     // that the parse rejects closes no `try`: it is a field written below
     // the member, which the line cannot be.
     explain(token, payload, at) {
       if (token?.kind === 'SCHEMA_BODY') return explainSchemaReject(payload, at);
+      if (token?.kind === 'TYPE_DECL') return explainTypeReject(this.source.text, payload, at);
       const t = payload?.[at];
       if (token?.kind === 'SCHEMA_CODE' && (t?.kind === 'CATCH' || t?.kind === 'FINALLY') && this.islandLineKeywords.has(t.id)) {
         const word = t.value;
