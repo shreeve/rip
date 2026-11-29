@@ -22,13 +22,13 @@
 
 import { behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
-import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, isPromiseType, typeVarNames, jsArityOptional } from '../ts/types.js';
+import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, isPromiseType, typeVarNames, jsArityOptional, unreadTypeDecl } from '../ts/types.js';
 import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute, BOOLEAN_ATTRS } from '../dom.js';
 import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag } from '../ts/dom-types.js';
 import { buildSchemaTypeStory, isModuleShaped, SchemaTypeError } from '../ts/schema.js';
 import { RUNTIME_TYPES, faceRuntimeType, faceClassDecls } from '../ts/runtime-types.js';
 import { restAliasName, restOfComponentText, restViewOfComponentText, memberDeclareSegments, isDeclarableMember, ambientClassDeclares, OFFERS, offersRecordText, HOST, hostTypeText, propsTypeSegments, propsParamOptional, instanceTypeLines, restContainerType, runtimeApiDeclares, selfArgsOf, anyArgsOf, restPassthroughText, routeArgType, declaresContainer, componentCtorSegments, componentCtorMembers, componentTypeInfo, containerType, gateProjection, hookParamTypes, MINTED, plainBehaviorValued, propsTypeText, publicProps, readonlyCastType, stateBehaviorValued, syntacticLiteralType } from '../ts/components.js';
-import { isCall, isList, isNode, isNone, isPlainCall, isStruct, unreadType, wordOf } from '../sexpr.js';
+import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { PATTERN_LITERALS, typeIdentifierTokens } from './helpers.js';
 import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isPostfixTypeIn, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField, isBlock, isObjectShape } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
@@ -2680,9 +2680,9 @@ export class TsFace extends JsFace {
   typeDeclLine(cx, s, pad) {
     // A declaration the types entry could not read reached here only
     // through a tolerant parse, which recorded the rejection at its
-    // token; the face renders the rest of the buffer without it.
-    if (isNone(s[2][3])) return;
-    const lines = renderedType(cx, s, () => renderDecl(cx.stores, cx.source, s[2]));
+    // token; it renders as its name over `any`.
+    const lines = isNone(s[2][3]) ? unreadTypeDecl(s[2][2]) : renderedType(cx, s, () => renderDecl(cx.stores, cx.source, s[2]));
+    if (lines.length === 0) return;
     // A directive above the declaration follows it to its cluster
     // line — ONLY when the rendered declaration is a single
     // line, where a genuine error suppresses there and an unused
@@ -3385,7 +3385,7 @@ function typedText(cx, node, missing = '') {
 // spelling at exact positions — else the rendered type.
 function postfixTypeSpelling(cx, node) {
   const row = roleRow(cx, node, 'annotation');
-  return row && row.sourceStart != null && cx.b.source !== null && !unreadType(node[3])
+  return row && row.sourceStart != null && cx.b.source !== null && !isNone(node[3][3])
     ? cx.b.source.slice(row.sourceStart, row.sourceEnd)
     : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${renderType(cx.stores, cx.source, node[3])}`;
 }

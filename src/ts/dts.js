@@ -36,7 +36,7 @@
 
 import { IDENT_PART } from '../ident.js';
 import {
-  TypeTextError, renderType, renderDecl, renderParams, paramTyped, signatureReader, isPromiseType, typeVarNames,
+  TypeTextError, renderType, renderDecl, renderParams, paramTyped, signatureReader, isPromiseType, typeVarNames, unreadTypeDecl,
 } from './types.js';
 import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
 import { awaitsWithin, componentMembers, isFunc, isTypedWrapper, yieldsWithin } from '../emit/tree.js';
@@ -173,8 +173,11 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // ── declaring statements ───────────────────────────────────────────
 
   // A definition's generic parameter list (`def add<T>(…)`) rides the
-  // typeParams role.
-  const typeParamsOf = (node) => roleType(node, 'typeParams') ?? '';
+  // typeParams role; an unread one is no list.
+  const typeParamsOf = (node) => {
+    const value = stores.roleValue(node, 'typeParams');
+    return value === null || isNone(value[3]) ? '' : signature.type(value);
+  };
 
   // A callable's declared return type, spelled the way the TS face
   // spells it (TsFace's tsReturnAnnotation). The two artifacts describe
@@ -552,10 +555,8 @@ export function emitDeclarations({ sexpr, stores, source }) {
       return;
     }
     const plainAssign = head === '=' && stmt.length === 4 && stmt[1].void !== true;
-    if (head === 'type-decl') {
-      // A declaration the tolerant parse could not read declares nothing.
-      if (!isNone(stmt[2][3])) pass.lines.push(...rendered(() => renderDecl(stores, source, stmt[2])));
-    } else if (head === 'typed-var' && wordOf(stmt[2]) !== undefined) {
+    if (head === 'type-decl') pass.lines.push(...(isNone(stmt[2][3]) ? unreadTypeDecl(stmt[2][2]) : rendered(() => renderDecl(stores, source, stmt[2]))));
+    else if (head === 'typed-var' && wordOf(stmt[2]) !== undefined) {
       pass.lines.push(`declare let ${wordOf(stmt[2])}: ${typeText(stmt[3])};`);
     } else if (head === 'def-sig') defSigDecl(stmt);
     else if (head === 'def' && stmt.length === 5) defDecl(stmt, exported);

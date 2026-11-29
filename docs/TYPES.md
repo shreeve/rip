@@ -126,10 +126,11 @@ zero-width `RETURNS` (only a return type may be a predicate, `v is T`),
 a generic list's with a zero-width `GENERICS`, a schema callable's
 parameter list with a zero-width `PARAMS`, and a declaration's with its
 head. In a tolerant (editor) parse the payload instead keeps its raw
-text and the body `["none", {}]` and the rejection is recorded; that
-type reads as `any` on every face, so the declaration degrades alone and
-the rest of the buffer keeps its face (`test/lang/types.test.js` pins
-it).
+text and the body `["none", {}]` and the rejection is recorded. That
+type reads as `any` on every face, an unread generic list drops, and an
+unread `type`/`interface` keeps its name over `any`, so the declaration
+degrades alone; an alias being typed keeps to its own lines, so the rest
+of the buffer keeps its face (`test/lang/types.test.js` pins it).
 
 A rule that erases the annotation (a typed declaration, a return type)
 records its span under a semantic role such as `annotation` or
@@ -143,8 +144,8 @@ structure and each leaf's span its spelling, the source between child
 spans keeps its punctuation with its trivia folded, and Rip's spellings
 lower at their leaves (`yes` → `true`, a single-quoted string literal
 double-quoted). Nothing re-reads type text: the `typeof` reads and the
-type-only import elision read the tree's name leaves, and `raw` is never
-rendered.
+type-only import elision read the tree's name leaves, and `raw` is read
+only for the name of a declaration a tolerant parse could not read.
 
 ## Back-end artifacts
 

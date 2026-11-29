@@ -6088,10 +6088,29 @@ var atStatementBoundary = (tokens, k) => {
 var predicateIs = (tokens, j, from) => {
   if (tokens[j].word !== "is" || j - 2 < from)
     return false;
-  const subject = tokens[j - 1].kind, before = tokens[j - 2];
-  if (subject !== "IDENTIFIER" && subject !== "PROPERTY" && subject !== "THIS")
+  const subject = tokens[j - 1];
+  let arrow = j - 2;
+  if (tokens[arrow].value === "asserts")
+    arrow--;
+  if (arrow - 1 < from || tokens[arrow].kind !== "=>")
     return false;
-  return before.kind === "=>" || before.value === "asserts" && j - 3 >= from && tokens[j - 3].kind === "=>";
+  if (subject.kind === "THIS")
+    return true;
+  if (subject.kind !== "IDENTIFIER" && subject.kind !== "PROPERTY")
+    return false;
+  for (let k = arrow - 2, depth = 1;k >= from && depth > 0; k--) {
+    const kd = tokens[k].kind;
+    if (RUN_CLOSERS.has(kd))
+      depth++;
+    else if (RUN_OPENERS.has(kd))
+      depth--;
+    else if (depth === 1 && tokens[k].value === subject.value && (kd === "IDENTIFIER" || kd === "PROPERTY")) {
+      const lead = tokens[k - 1]?.kind;
+      if (lead === "..." || lead === "," || RUN_OPENERS.has(lead))
+        return true;
+    }
+  }
+  return false;
 };
 var TYPE_OPERATOR_WORDS = new Set(["abstract", "new", "const", "keyof", "typeof", "infer", "readonly", "unique", "asserts"]);
 var typeShaped = (tokens, a, b) => {
@@ -6987,29 +7006,60 @@ var bareParamsAt = (text, token, payload) => {
     return -1;
   if (payload.length === 3 && payload[2].kind === ")")
     return 2;
+  let tells = -1;
+  const entries = [];
   for (let k = 2, depth = 1;k < payload.length - 1; k++) {
-    const kd = payload[k].kind;
-    if (RUN_OPENERS.has(kd) || kd === "<")
+    const kd = payload[k].kind, lead = payload[k - 1].kind;
+    const entryStart = depth === 1 && (lead === "(" || lead === ",");
+    const colon = (at) => payload[at]?.kind === ":" || payload[at]?.kind === "OPTIONAL_COLON";
+    if (RUN_OPENERS.has(kd) || kd === "<") {
+      entries.push(entryStart && (kd === "{" || kd === "["));
       depth++;
-    else if (RUN_CLOSERS.has(kd) || kd === ">") {
+    } else if (RUN_CLOSERS.has(kd) || kd === ">") {
       if (--depth === 0)
         return -1;
-    } else if (depth === 1 && (payload[k - 1].kind === "(" || payload[k - 1].kind === ",") && (kd === "..." || kd === "IDENTIFIER" && (payload[k + 1].kind === ":" || payload[k + 1].kind === "OPTIONAL_COLON"))) {
-      return kd === "..." ? k : k + 1;
-    }
+      if (entries.pop() && colon(k + 1))
+        tells = k + 1;
+    } else if (entryStart && kd === "...")
+      tells = k;
+    else if (entryStart && kd === "IDENTIFIER" && colon(k + 1))
+      tells = k + 1;
   }
-  return -1;
+  return tells;
 };
 var explainTypeReject = (text, token, payload, at) => {
   const [t, p1, p2] = [payload[at], payload[at - 1], payload[at - 2]];
   const fix = (message, from = t, to = from) => ({ message, start: from.start, end: to.end });
-  if (at === bareParamsAt(text, token, payload)) {
+  if (at >= 2 && at <= bareParamsAt(text, token, payload)) {
     return fix("a function-type return on an arrow must be parenthesized as a whole — " + "`(x): ((a: T) => R) => body`, not `(x): (a: T) => R => body`", payload[1], payload[payload.length - 1]);
   }
   if (t?.kind === "STRING_START")
     return fix("an interpolated string in a type — a string literal type is a plain string");
   if (t?.kind === "IS" && (p1?.kind === "IDENTIFIER" || p1?.kind === "THIS") || t?.kind === "ASSERTS") {
     return fix("a type predicate ('v is T') is only a return type");
+  }
+  let open = at - 1;
+  while (open > 0 && !["(", "CALL_START", ")", "CALL_END"].includes(payload[open].kind))
+    open--;
+  const accessor = open > 0 && (payload[open].kind === "(" || payload[open].kind === "CALL_START") ? payload.slice(Math.max(0, open - 4), open - 1).find((p) => p.kind === "GET" || p.kind === "SET") : undefined;
+  const key = accessor === undefined ? "" : text.slice(payload[payload.indexOf(accessor) + 1].start, payload[open - 1].end);
+  if (accessor?.kind === "GET" && open === at - 1)
+    return fix(`a getter takes no parameter — 'get ${key}(): T'`);
+  if (accessor?.kind === "SET" && [")", "CALL_END", ",", "OPTIONAL_COLON", "...", "?"].includes(t?.kind)) {
+    return fix(`a setter takes exactly one parameter, never optional and never a rest — 'set ${key}(v: T)'`);
+  }
+  if (p1?.kind === ">" && ["TERMINATOR", "OUTDENT", "}", ","].includes(t?.kind)) {
+    let k = at - 1;
+    for (let depth = 0;k >= 0; k--)
+      if (payload[k].kind === ">")
+        depth++;
+      else if (payload[k].kind === "<" && --depth === 0)
+        break;
+    const name = payload[k - 1];
+    if (name?.kind === "IDENTIFIER" && ["INDENT", "TERMINATOR", "{", ","].includes(payload[k - 2]?.kind)) {
+      const head = text.slice(name.start, p1.end);
+      return fix(`'${head}' declares a method's type parameters — its parameter list follows: '${head}(…)'`, name, p1);
+    }
   }
   const sign = p1?.kind === "READONLY" ? p2 : t?.kind === ":" && p2?.kind === "[" && payload[at - 3]?.kind === "READONLY" ? payload[at - 4] : null;
   if (sign?.kind === "-" || sign?.kind === "+")
@@ -7035,12 +7085,15 @@ var explainTypeReject = (text, token, payload, at) => {
     const member = text.slice(p1.start, payload[e].end);
     return { message: `'${member}' is a member, and an alias takes a type — brace it as '{ ${member} }'`, start: t.start, end: t.end };
   }
+  if (t?.kind === "INDENT" && payload[at + 1]?.kind === "|" && p1?.kind !== "=") {
+    return fix("a block of '|' lines opens from the alias '=' — move the first variant down under it, or keep the union on one line", payload[at + 1]);
+  }
   if (t?.kind === "INDENT" && p1?.kind === "IDENTIFIER" && p1.value === "type" && (p2?.kind === ":" || p2?.kind === "OPTIONAL_COLON")) {
     return { message: "a member's block opens from its bare ':' — drop the 'type' keyword", start: p1.start, end: p1.end };
   }
   return null;
 };
-function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map, recover = fail) {
+function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map, recover = fail, tolerant = false) {
   const out = [];
   const frames = [];
   const defParamEnds = new WeakSet;
@@ -7168,17 +7221,30 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map,
       return -1;
     if (tokens[j + 1]?.kind === "INDENT")
       return matchingOutdent(tokens, j + 1);
-    let lineEnd = -1;
+    const column = (at) => at - text.lastIndexOf(`
+`, at - 1) - 1;
+    const headColumn = column(tokens[i].start);
+    let lineEnd = -1, lastEnd = tokens[j].end, brackets = 0;
     for (let depth = 0;j + 1 < tokens.length; j++) {
       if (counter.on)
         counter.n++;
       const t = tokens[j + 1], kd = t.kind;
+      const opensLine = text.lastIndexOf(`
+`, t.start - 1) >= lastEnd;
+      if (kd !== "INDENT" && kd !== "OUTDENT")
+        lastEnd = t.end;
       if (depth === 0 && (kd === "TERMINATOR" || kd === "OUTDENT" || RUN_CLOSERS.has(kd)))
+        break;
+      if (tolerant && brackets === 0 && opensLine && column(t.start) <= headColumn)
         break;
       if (t.generated && RUN_CLOSERS.has(kd) && lineEnd >= 0)
         return lineEnd;
       if (lineEnd < 0 && depth > 0 && (kd === "TERMINATOR" || kd === "INDENT"))
         lineEnd = j;
+      if (RUN_OPENERS.has(kd))
+        brackets++;
+      else if (RUN_CLOSERS.has(kd))
+        brackets--;
       if (RUN_OPENERS.has(kd) || kd === "INDENT")
         depth++;
       else if (RUN_CLOSERS.has(kd) || kd === "OUTDENT")
@@ -7229,10 +7295,15 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map,
         payloads.set(token, tape);
         out.push(token);
         i = last;
+        const follow = tokens[i + 1];
+        if (follow && follow.kind !== "TERMINATOR" && follow.kind !== "INDENT" && follow.kind !== "OUTDENT" && !RUN_CLOSERS.has(follow.kind) && text.lastIndexOf(`
+`, follow.start - 1) >= tokens[i].end) {
+          out.push(syntheticToken(mintId(), "TERMINATOR", "", follow.start, follow.start, null));
+        }
         continue;
       }
     }
-    if (headsPostfixType(prev, tok, tokens[i + 1]) && (TYPE_STARTERS.has(tokens[i + 1].kind) || tokens[i + 1].kind === "+" && tokens[i + 2]?.kind === "NUMBER")) {
+    if (headsPostfixType(prev, tok, tokens[i + 1]) && (TYPE_STARTERS.has(tokens[i + 1].kind) || tokens[i + 1].kind === "COMPARE" && tokens[i + 1].value === "<" && tokens[i + 2]?.kind === "IDENTIFIER" && !tokens[i + 2].spaced || tokens[i + 1].kind === "+" && tokens[i + 2]?.kind === "NUMBER")) {
       const last = claim(POSTFIX_TYPE_KINDS.get(tok.value), tok, i + 1, { cast: true });
       if (last < 0) {
         fail(`'${tok.value}' takes a type — \`x ${tok.value} T\``, tok.start, tok.end);
@@ -9923,7 +9994,7 @@ ${baseline}`).join(`
         continue;
       fail("`do` invokes a function literal (`do ->`, `do (x) ->`, `do (-> …)`); call any other value directly: `f()`", toks[i].start, toks[i].end);
     }
-    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover);
+    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover, tolerant);
     rejectReservedWords(toks, text, fail, payloads);
     const template = toks.find((t) => t.kind === "TYPE_TEMPLATE");
     if (template)
@@ -24504,7 +24575,9 @@ function roleRow(cx, node, role) {
 }
 function annotationText(cx, node, role = "annotation") {
   const value = cx.stores.roleValue(node, role);
-  return value === null || cx.b.source === null ? null : renderType(cx.stores, cx.source, value);
+  if (value === null || cx.b.source === null || role === "typeParams" && isNone(value[3]))
+    return null;
+  return renderType(cx.stores, cx.source, value);
 }
 function rejectGuardReturn(cx, node, isAsync, isGen) {
   if (!isAsync && !isGen)
@@ -34304,7 +34377,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "43feecba6e8418d8";
+var compilerBuild = () => "690c26b286655c2a";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

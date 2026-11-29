@@ -1595,11 +1595,13 @@ test 'a tight call of as is no cast head for a trailing comparison', '''
 
 fail 'a bare empty-parameter function type as an arrow return rejects', 'f = (x): () => x', 'must be parenthesized as a whole'
 fail 'a bare function type with a nested function parameter rejects', 'f = (x): (a: (b: number) => void) => x', 'must be parenthesized as a whole'
-fail 'a bare function type after a tuple parameter rejects', 'f = (x): ([number], b: string) => x', "1:19: Unexpected ','"
-fail 'a bare function type after an object parameter rejects', 'f = (x): ({a: number}, b: string) => x', "1:22: Unexpected ','"
-fail 'a colon after a parenthesized conditional type branch rejects', 'f = (x): (T extends string ? number : boolean, e: string) => x', "1:46: Unexpected ','"
+fail 'a bare function type after a tuple parameter rejects', 'f = (x): ([number], b: string) => x', 'must be parenthesized as a whole'
+fail 'a bare function type after an object parameter rejects', 'f = (x): ({a: number}, b: string) => x', 'must be parenthesized as a whole'
+fail 'a colon after a parenthesized conditional type branch rejects', 'f = (x): (T extends string ? number : boolean, e: string) => x', 'must be parenthesized as a whole'
 fail 'a bare function type returning void gets the fix', 'f = (): () => void => 1', "1:9: a function-type return on an arrow must be parenthesized as a whole"
 fail 'a bare function type returning void before a thin arrow gets the fix', 'f = (x): (a: T) => void -> x', "1:10: a function-type return on an arrow must be parenthesized as a whole"
+fail 'a bare function type with an untyped first parameter gets the fix', 'f = (x): (a, b: T) => R => x', "1:10: a function-type return on an arrow must be parenthesized as a whole"
+fail 'a bare function type with a destructured parameter gets the fix', 'f = (x): ({a}: P) => R => x', "1:10: a function-type return on an arrow must be parenthesized as a whole"
 fail 'a malformed parenthesized arrow return keeps its own error', 'f = (x): (A |) => x', "1:14: Unexpected ')'"
 fail 'a malformed braced arrow return keeps its own error', 'f = (x): {a: 1 + 2} -> x', "1:16: Unexpected '+'"
 fail 'a parenthesized arrow return before a void body is no function type', 'f = (x): (A | B) => void', "1:21: 'void' is reserved"
@@ -2161,13 +2163,29 @@ fail "an interpolated string in an annotation rejects", 'x: "a#{b}" = 1', "1:4: 
 fail "a keyword-named member call in a value position rejects", "x: {a: then()} = 1", "1:8: Unexpected 'then'"
 code "a keyword-named interface method may omit its return type", "interface I\n  then(x: number)\nz = 1", "let z = 1;"
 
-fail "a keyword name with generics and no parameter list rejects", "interface I\n  if<T>\nz = 1", "2:8: Unexpected 'dedent'"
-fail "a setter with no parameter rejects", "x: {set a()} = 1", "1:11: Unexpected ')'"
-fail "a keyword-named setter with no parameter rejects", "interface I\n  set then()\nz = 1", "2:12: Unexpected ')'"
-fail "a getter takes no parameter", "x: {get a(v: string): string} = 1", "1:11: Unexpected 'v'"
-fail "a setter takes exactly one parameter", "interface I\n  set a(x, y)", "2:10: Unexpected ','"
-fail "a setter's parameter is never optional", "x: {set a(v?: string)} = 1", "1:12: Unexpected '?:'"
-fail "a setter's parameter is never a rest", "x: {set a(...v: string[])} = 1", "1:11: Unexpected '...'"
+fail "a keyword name with generics and no parameter list rejects", "interface I\n  if<T>\nz = 1", "2:3: 'if<T>' declares a method's type parameters — its parameter list follows: 'if<T>(…)'"
+fail "a member's generics in an object type need its parameter list", "x: {m<T>} = 1", "1:5: 'm<T>' declares a method's type parameters — its parameter list follows: 'm<T>(…)'"
+fail "a `|` line under an alias whose type began on its head rejects", "type X = A\n  | B", "2:3: a block of '|' lines opens from the alias '=' — move the first variant down under it, or keep the union on one line"
+
+# Member separators come from the tree: a tuple wrapped inside braces is
+# one member, never split by the braces' line breaks.
+code "a tuple wrapped inside an object type renders without separators", '''
+  x: {
+    a: [
+      A,
+      B
+    ]
+  } = 1
+''', '''
+  let x: { a: [ A, B ] } = 1;
+  export {};
+''', { face: 'ts' }
+fail "a setter with no parameter rejects", "x: {set a()} = 1", "1:11: a setter takes exactly one parameter, never optional and never a rest — 'set a(v: T)'"
+fail "a keyword-named setter with no parameter rejects", "interface I\n  set then()\nz = 1", "2:12: a setter takes exactly one parameter, never optional and never a rest — 'set then(v: T)'"
+fail "a getter takes no parameter", "x: {get a(v: string): string} = 1", "1:11: a getter takes no parameter — 'get a(): T'"
+fail "a setter takes exactly one parameter", "interface I\n  set a(x, y)", "2:10: a setter takes exactly one parameter, never optional and never a rest — 'set a(v: T)'"
+fail "a setter's parameter is never optional", "x: {set a(v?: string)} = 1", "1:12: a setter takes exactly one parameter, never optional and never a rest — 'set a(v: T)'"
+fail "a setter's parameter is never a rest", "x: {set a(...v: string[])} = 1", "1:11: a setter takes exactly one parameter, never optional and never a rest — 'set a(v: T)'"
 fail "only a mapped type's readonly takes a sign", "x: {+readonly [k: string]: V} = v", "1:5: only a mapped type's 'readonly' takes a sign — drop the '+'"
 fail "a property's readonly takes no sign", "x: {-readonly a: V} = v", "1:5: only a mapped type's 'readonly' takes a sign — drop the '-'"
 fail "a clause after an alias rejects at the clause", "type X = T if c", "1:12: Unexpected 'if'"
@@ -2185,6 +2203,12 @@ code "an asserts predicate return stays in a cast's function type", "f = 1\ng = 
 code "a predicate return stays in a satisfies function type", "f = 1\ng = f satisfies (v: any) => v is string", "let f = 1;\nlet g = f;"
 code "a predicate return stays in a typed declaration's function type", "f = 1\nx: (v: any) => v is string = f", "let f = 1;\nlet x = f;"
 code "an asserts predicate return stays in a typed declaration's function type", "f = 1\nx: (v: any) => asserts v is string = f", "let f = 1;\nlet x = f;"
+code "an is after a cast's function type comparing a non-parameter stays a comparison", "f = 1\nstring = 1\ng = f as (v: any) => w is string", "let f = 1;\nlet string = 1;\nlet g = f === string;"
+code "an is after a cast's parameterless function type stays a comparison", "f = 1\ng = f as () => T is 5", "let f = 1;\nlet g = f === 5;"
+code "a this predicate stays in a cast's function type", "f = 1\ng = f as () => this is Foo", "let f = 1;\nlet g = f;"
+code "a rest parameter's predicate stays in a cast's function type", "f = 1\ng = f as (...v: any[]) => v is string", "let f = 1;\nlet g = f;"
+code "a cast claims a generic function type", "f = 1\ng = f as <T>(a: T) => T", "let f = 1;\nlet g = f;"
+code "a satisfies claims a generic function type", "f = 1\ng = f satisfies <T>(a: T) => T", "let f = 1;\nlet g = f;"
 code "an is after a cast is still a comparison", "x = 1\nT = 1\ny = x as v is T", "let x = 1;\nlet T = 1;\nlet y = x === T;"
 fail "a single type on its own block line rejects", 'type T =\n  import("m").A | B\nz = 1', "2:3: a type block holds member rows or '|' lines"
 fail "a single import type with attributes on its own block line rejects", 'type T =\n  import("m", {with: {a: "b"}}).T\nz = 1', "2:3: a type block holds member rows or '|' lines"

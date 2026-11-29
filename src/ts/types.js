@@ -7,6 +7,7 @@
 // prefix); dts wraps them as DtsError ("declaration emission: …") and
 // the TS face as a positioned emitter diagnostic ("emitter: …").
 
+import { identifierRunAt } from '../ident.js';
 import { isNode, isNone, wordOf } from '../sexpr.js';
 import { isTypedWrapper } from '../emit/tree.js';
 
@@ -118,6 +119,16 @@ export const renderType = (stores, source, t) => {
   if (isNone(t[3])) return 'any';
   const end = r.row(t).sourceEnd;
   return r.range(end - t[2].length, end, [t[3]]);
+};
+
+// The lines of a declaration a tolerant parse could not read: its head
+// with the body `any`, so importers still resolve the name while it is
+// being typed (an unread generic list drops with the body).
+export const unreadTypeDecl = (raw) => {
+  const head = /^(export\s+)?(type|interface)\s+/.exec(raw);
+  const name = head === null ? undefined : identifierRunAt(raw, head[0].length)?.value;
+  if (name === undefined) return [];
+  return [head[2] === 'type' ? `${head[1] ?? ''}type ${name} = any;` : `${head[1] ?? ''}interface ${name} { [key: string]: any }`];
 };
 
 // A `type`/`interface` declaration's TS lines (no trailing newline; the

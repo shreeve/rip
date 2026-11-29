@@ -31435,21 +31435,21 @@
  },
  "row types.rip › fail a bare function type after a tuple parameter rejects": {
   "tokens": "1pqscibw89qwi",
-  "tree": "3rbtvdmg82g34",
-  "tolerant": "15dvpzwfgl4sm",
-  "complete": "15v8n6yd4iol"
+  "tree": "2gpoj1cfpnid7",
+  "tolerant": "1dmx7sbngnxcf",
+  "complete": "2rrkus9ys1tm7"
  },
  "row types.rip › fail a bare function type after an object parameter rejects": {
   "tokens": "236g48crvk3z5",
-  "tree": "5kfx4t3faqmq",
-  "tolerant": "3tfalwygvrv88",
-  "complete": "1a0xf7ub9qb8c"
+  "tree": "2atti9r6yagpy",
+  "tolerant": "3hozwkxiw1io6",
+  "complete": "2rrkus9ys1tm7"
  },
  "row types.rip › fail a colon after a parenthesized conditional type branch rejects": {
   "tokens": "5j08ndm89n1u",
-  "tree": "10mz9k7nkjmnh",
-  "tolerant": "2hmcymw07viwf",
-  "complete": "2glbv8x7v2svx"
+  "tree": "28hmaqf84wudw",
+  "tolerant": "3n6pylsn6gv69",
+  "complete": "2rrkus9ys1tm7"
  },
  "row types.rip › fail a bare function type returning void gets the fix": {
   "tokens": "2zpebmoooww9l",
@@ -31461,6 +31461,18 @@
   "tokens": "108zdtbiq5hlt",
   "tree": "30amuvunvgyi5",
   "tolerant": "np2qtttzypn2",
+  "complete": "2rrkus9ys1tm7"
+ },
+ "row types.rip › fail a bare function type with an untyped first parameter gets the fix": {
+  "tokens": "3t3419ippacq9",
+  "tree": "3m1p5jabhhhsu",
+  "tolerant": "mw37qqmqr4z2",
+  "complete": "2rrkus9ys1tm7"
+ },
+ "row types.rip › fail a bare function type with a destructured parameter gets the fix": {
+  "tokens": "hj4iq3dn9id7",
+  "tree": "2cxmqtsc7vqn9",
+  "tolerant": "ytbg102d4rw9",
   "complete": "2rrkus9ys1tm7"
  },
  "row types.rip › fail a malformed parenthesized arrow return keeps its own error": {
@@ -32623,45 +32635,63 @@
  },
  "row types.rip › fail a keyword name with generics and no parameter list rejects": {
   "tokens": "3or8dzryufiv0",
-  "tree": "1lzijvycjmm3",
-  "tolerant": "3i0kyl8lxdh3f",
-  "complete": "3pw5potn40ggn"
+  "tree": "57g1nsas8d60",
+  "tolerant": "1e0s5j0te6fbg",
+  "complete": "2bb4od5av30zi"
+ },
+ "row types.rip › fail a member's generics in an object type need its parameter list": {
+  "tokens": "3hlpxre7fctli",
+  "tree": "zva1rvsnm48m",
+  "tolerant": "1052ppihz9h4f",
+  "complete": "133lsouu688dx"
+ },
+ "row types.rip › fail a `|` line under an alias whose type began on its head rejects": {
+  "tokens": "3o2jjkn7iji32",
+  "tree": "18m8d816o9a7y",
+  "tolerant": "253xex909fmte",
+  "complete": "1rq1vp3hep5xk"
+ },
+ "row types.rip › code a tuple wrapped inside an object type renders without separators": {
+  "tokens": "374w60e6ooaih",
+  "tree": "1rdafy8dbus17",
+  "tolerant": "1mekgm1dfn689",
+  "complete": "6j7t1thlgyju"
  },
  "row types.rip › fail a setter with no parameter rejects": {
   "tokens": "i1mxxwrsxxsw",
-  "tree": "2kwweldmkiz99",
-  "tolerant": "o4x39qlran7w",
-  "complete": "1wfy09dlnsf90"
+  "tree": "io0jo6nsim73",
+  "tolerant": "1y7obimwsf2le",
+  "complete": "25e2xgjwdmzoh"
  },
  "row types.rip › fail a keyword-named setter with no parameter rejects": {
   "tokens": "1l7qc03bhelvq",
-  "tree": "143w5bu3a37i6",
-  "tolerant": "li5a9xxm9ahh",
-  "complete": "2xtayu4lrnp0q"
+  "tree": "7ygxp3en5n3w",
+  "tolerant": "gyjriwpsl5vu",
+  "complete": "1wsjxs07h7f7s"
  },
  "row types.rip › fail a getter takes no parameter": {
   "tokens": "2i03fwwnt1enn",
-  "tree": "65r6tiyz136j",
-  "tolerant": "3m3ebsku66zep",
-  "complete": "1gtpmgg4b9e6e"
+  "tree": "2fgn878rb6vvo",
+  "tolerant": "2va1m6y8n4tq6",
+  "complete": "370c12k06mb8u"
  },
  "row types.rip › fail a setter takes exactly one parameter": {
   "tokens": "17m2k14v19sxc",
-  "tree": "1yi7ih6e2d235",
-  "tolerant": "be82i7cfb1gc",
-  "complete": "1duspe37hmb6o"
+  "tree": "1r2qq0cg62b2y",
+  "tolerant": "1h4o3ro4aouqe",
+  "complete": "3iyxch7yqt9z1"
  },
  "row types.rip › fail a setter's parameter is never optional": {
   "tokens": "3crtj6iqhse78",
-  "tree": "1oy4ail5glgb0",
-  "tolerant": "uceeg8s8l2lv",
-  "complete": "hsl4oedcvy0h"
+  "tree": "2xovfaq3wc2h1",
+  "tolerant": "3hdo2ketdb3a8",
+  "complete": "1btybyevx0e27"
  },
  "row types.rip › fail a setter's parameter is never a rest": {
   "tokens": "xcdn3vqf5tld",
-  "tree": "3bmgaodx79cfl",
-  "tolerant": "3sifabrd82uu8",
-  "complete": "3tps146mdgva4"
+  "tree": "25beg7e5g4f4y",
+  "tolerant": "3of7mzepulo75",
+  "complete": "25e2xgjwdmzoh"
  },
  "row types.rip › fail only a mapped type's readonly takes a sign": {
   "tokens": "2x36uv2ftsp8q",
@@ -32763,6 +32793,42 @@
   "tokens": "2n5jajlgk52ku",
   "tree": "2lejmkl4s8z6y",
   "tolerant": "ut6f5fyo1qka",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code an is after a cast's function type comparing a non-parameter stays a comparison": {
+  "tokens": "1ibukum5lxsis",
+  "tree": "3vx5sc6nizdl",
+  "tolerant": "3vmpwsenf5opw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code an is after a cast's parameterless function type stays a comparison": {
+  "tokens": "3j9r8xatfldyn",
+  "tree": "1z4g3puw1o9ud",
+  "tolerant": "c44x9it1vdx7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a this predicate stays in a cast's function type": {
+  "tokens": "2ut79nj5co8om",
+  "tree": "1ix129pe8rvew",
+  "tolerant": "3cuosnj8ifbar",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a rest parameter's predicate stays in a cast's function type": {
+  "tokens": "29ufl7d3g8mw8",
+  "tree": "bk2g8csvcz38",
+  "tolerant": "2np3thlutxehr",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a cast claims a generic function type": {
+  "tokens": "3a8eujej046k",
+  "tree": "2liq2fhwcd70x",
+  "tolerant": "1d3tc4dhuh3zz",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a satisfies claims a generic function type": {
+  "tokens": "33ubuelfv4vem",
+  "tree": "39l2niilzkl0q",
+  "tolerant": "1qlxie5triop9",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › code an is after a cast is still a comparison": {

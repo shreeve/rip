@@ -20956,22 +20956,30 @@
   "ts": "7flq89pkkcnr"
  },
  "row types.rip › fail a bare function type after a tuple parameter rejects": {
-  "js": "2wdlsrttto8au",
-  "ts": "2wdlsrttto8au"
+  "js": "7flq89pkkcnr",
+  "ts": "7flq89pkkcnr"
  },
  "row types.rip › fail a bare function type after an object parameter rejects": {
-  "js": "2lequbvg58h2f",
-  "ts": "2lequbvg58h2f"
+  "js": "7flq89pkkcnr",
+  "ts": "7flq89pkkcnr"
  },
  "row types.rip › fail a colon after a parenthesized conditional type branch rejects": {
-  "js": "1cgu3cwbht9tf",
-  "ts": "1cgu3cwbht9tf"
+  "js": "7flq89pkkcnr",
+  "ts": "7flq89pkkcnr"
  },
  "row types.rip › fail a bare function type returning void gets the fix": {
   "js": "2q71aj93g565k",
   "ts": "2q71aj93g565k"
  },
  "row types.rip › fail a bare function type returning void before a thin arrow gets the fix": {
+  "js": "7flq89pkkcnr",
+  "ts": "7flq89pkkcnr"
+ },
+ "row types.rip › fail a bare function type with an untyped first parameter gets the fix": {
+  "js": "7flq89pkkcnr",
+  "ts": "7flq89pkkcnr"
+ },
+ "row types.rip › fail a bare function type with a destructured parameter gets the fix": {
   "js": "7flq89pkkcnr",
   "ts": "7flq89pkkcnr"
  },
@@ -21748,32 +21756,44 @@
   "ts": "2x5guivnfyqh4"
  },
  "row types.rip › fail a keyword name with generics and no parameter list rejects": {
-  "js": "1uh1ove6uhzvg",
-  "ts": "1uh1ove6uhzvg"
+  "js": "1fb1j8o3dore0",
+  "ts": "1fb1j8o3dore0"
+ },
+ "row types.rip › fail a member's generics in an object type need its parameter list": {
+  "js": "13sxdji2y8r1y",
+  "ts": "13sxdji2y8r1y"
+ },
+ "row types.rip › fail a `|` line under an alias whose type began on its head rejects": {
+  "js": "257dab3xrfxxt",
+  "ts": "257dab3xrfxxt"
+ },
+ "row types.rip › code a tuple wrapped inside an object type renders without separators": {
+  "js": "j89pdpxk2cq1",
+  "ts": "2j68fp5big814"
  },
  "row types.rip › fail a setter with no parameter rejects": {
-  "js": "22rcdhvsze5n",
-  "ts": "22rcdhvsze5n"
+  "js": "j5ze7jv0h6eh",
+  "ts": "j5ze7jv0h6eh"
  },
  "row types.rip › fail a keyword-named setter with no parameter rejects": {
-  "js": "2kp6vxjb0pc7l",
-  "ts": "2kp6vxjb0pc7l"
+  "js": "3ughr0u39jsey",
+  "ts": "3ughr0u39jsey"
  },
  "row types.rip › fail a getter takes no parameter": {
-  "js": "2nggxxda2u7h1",
-  "ts": "2nggxxda2u7h1"
+  "js": "2ha2lgx4ihmfo",
+  "ts": "2ha2lgx4ihmfo"
  },
  "row types.rip › fail a setter takes exactly one parameter": {
-  "js": "u0hw9kmg9hwy",
-  "ts": "u0hw9kmg9hwy"
+  "js": "3cm35kml0408s",
+  "ts": "3cm35kml0408s"
  },
  "row types.rip › fail a setter's parameter is never optional": {
-  "js": "2v2y6hcn21njq",
-  "ts": "2v2y6hcn21njq"
+  "js": "k6tweg83x565",
+  "ts": "k6tweg83x565"
  },
  "row types.rip › fail a setter's parameter is never a rest": {
-  "js": "1xds3gzn134of",
-  "ts": "1xds3gzn134of"
+  "js": "j5ze7jv0h6eh",
+  "ts": "j5ze7jv0h6eh"
  },
  "row types.rip › fail only a mapped type's readonly takes a sign": {
   "js": "14vj41xvpl449",
@@ -21842,6 +21862,30 @@
  "row types.rip › code an asserts predicate return stays in a typed declaration's function type": {
   "js": "2xoeubmsi35jv",
   "ts": "cjbw9nqhesuc"
+ },
+ "row types.rip › code an is after a cast's function type comparing a non-parameter stays a comparison": {
+  "js": "2p9t6l7r4cgto",
+  "ts": "2glce21wg2kl6"
+ },
+ "row types.rip › code an is after a cast's parameterless function type stays a comparison": {
+  "js": "2spexqczgc3ki",
+  "ts": "1to3wf6d33cck"
+ },
+ "row types.rip › code a this predicate stays in a cast's function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "2x90s9ft683mq"
+ },
+ "row types.rip › code a rest parameter's predicate stays in a cast's function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "2x9r8dhkeeyez"
+ },
+ "row types.rip › code a cast claims a generic function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "37jwd986bdhtu"
+ },
+ "row types.rip › code a satisfies claims a generic function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "7zelcitjn06r"
  },
  "row types.rip › code an is after a cast is still a comparison": {
   "js": "3q9hbpdc52btb",

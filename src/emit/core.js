@@ -661,10 +661,12 @@ export function roleRow(cx, node, role) {
 }
 
 // The rendered type a node's role records. Null when the node carries
-// no such role (untyped constructs).
+// no such role (untyped constructs), and for an unread generic list,
+// which is no list: the name stands without one.
 export function annotationText(cx, node, role = 'annotation') {
   const value = cx.stores.roleValue(node, role);
-  return value === null || cx.b.source === null ? null : renderType(cx.stores, cx.source, value);
+  if (value === null || cx.b.source === null || (role === 'typeParams' && isNone(value[3]))) return null;
+  return renderType(cx.stores, cx.source, value);
 }
 
 // A type predicate (`v is T`) is a plain function's return type only: an
