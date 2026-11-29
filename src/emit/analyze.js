@@ -1595,7 +1595,9 @@ class Analysis {
       if (m.name === undefined || m.kind === 'hook') continue;
       names.add(m.name);
       this.bindable(m.name, m.kind === 'accept' ? m.node[2] : m.node);
-      this.fold(entry, m.name, this.storedClass(m.name, m.node));
+      // Code this module cannot see writes a prop state (`@x := v`, the
+      // parent's push) and an offered one (its acceptors).
+      this.fold(entry, m.name, !m.isPublic && m.offer === null && this.storedClass(m.name, m.node));
       if (m.kind === 'readonly') ro.push(m.value);
       else if (m.kind === 'plain') plain.push(m.value);
       else if (m.kind === 'state') state.push(m.value);
@@ -2421,9 +2423,11 @@ class Analysis {
   }
 
   // What this write of `name` stores, through a chain (`P = Q = component`)
-  // too: 'component', 'class' (its own class declaration included), or false.
+  // too: 'component', 'class' (its own class declaration included), or
+  // false. A computed (`~=`) is never proven to hold one.
   storedClass(name, node) {
-    let v = isNode(node) && node[0] === 'class' ? node : isNode(node) && wordOf(node[2]) === name ? node[3] : undefined;
+    if (!isNode(node) || node[0] === 'computed') return false;
+    let v = node[0] === 'class' ? node : wordOf(node[2]) === name ? node[3] : undefined;
     while (isNode(v) && v[0] === '=' && v.length === 4) v = v[3];
     return isNode(v) && (v[0] === 'class' ? 'class' : this.isComponentDecl(v) && 'component');
   }
@@ -3976,6 +3980,8 @@ class Analysis {
     if (h === 'export') {
       const spec = st[2];
       if (isStruct(spec)) this.noteDeclared(scope, spec);
+      // An importer writes an exported state.
+      if (isNode(spec) && spec[0] === 'state') this.fold(scope, wordOf(spec[2]), false);
       if (isNode(spec)) {
         const hv = headOf(spec);
         if ((hv === '=' || hv === 'void-assign') && spec.length === 4 && wordOf(spec[2]) !== undefined) {

@@ -7571,6 +7571,12 @@
   "tolerant": "3fkk4zsr4uhxg",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a reactive component called inside a value line names the construction spelling": {
+  "tokens": "x8a48lfl15po",
+  "tree": "3300ddf6ofo5u",
+  "tolerant": "3m85a8fb7o8g0",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a component called in an attribute value names the construction spelling": {
   "tokens": "2qnzhs247flfw",
   "tree": "1qp8zp6adb64f",
@@ -7703,10 +7709,28 @@
   "tolerant": "go43aw1tb4zp",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › test a state holding a class is called": {
-  "tokens": "uxcseme0djy1",
-  "tree": "3axr7csbnyz6p",
-  "tolerant": "1pegzpu0l08sb",
+ "row components.rip › code an exported state holding a class is called": {
+  "tokens": "1c8ema8yvjx8k",
+  "tree": "2nm8vcu1hmv5c",
+  "tolerant": "ns38ntl74itn",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test an offered or accepted state and a prop state holding a class are called": {
+  "tokens": "31460s84xhiwp",
+  "tree": "z79chs10doe7",
+  "tolerant": "18twbkfhz4219",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a computed holding a class is called": {
+  "tokens": "2ewkrjotnarkz",
+  "tree": "20x04ha0mhjx2",
+  "tolerant": "xf5v7pxb1paa",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a sealed state member holding a class rejects": {
+  "tokens": "1pyyz7id37uuc",
+  "tree": "32ox5okpwq3lw",
+  "tolerant": "1f4b84n5xdjfb",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a call through this of a non-member, a shadowing parameter and constructing handlers compile": {

@@ -1086,6 +1086,15 @@ fail 'a mountable component called inside a value line names the construction sp
       = Card?.(x: 1).y
 ''', "components.rip>:6:7: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(x: 1)` to construct one"
 
+fail 'a reactive component called inside a value line names the construction spelling', '''
+  P := component
+    render
+      span "x"
+  App = component
+    render
+      = P(1).x
+''', "components.rip>:6:7: emitter: 'P' is a component, and calling it runs its class without `new`"
+
 # Every expression a render evaluates reads the same fact: a call of a
 # component there runs the class without `new` at mount.
 fail 'a component called in an attribute value names the construction spelling', '''
@@ -1297,8 +1306,8 @@ fail 'a component member called through this echoes the spelling', '''
 
 # A member written through `this` is no proven class: as a pattern element,
 # through a string key, or updated. A computed key on `this` could write
-# any member. A state (`:=`) is never proven: an acceptor writes an offered
-# one, and an importer an exported one.
+# any member. A state that code outside the module can write (exported,
+# offered or accepted, a prop state) is never proven, nor is a computed.
 test 'a member written through this in any spelling is called', '''
   App = component
     A = class
@@ -1331,16 +1340,53 @@ test 'a computed write through this leaves every member unproven', '''
   App.prototype.go.call o
 ''', 8
 
-test 'a state holding a class is called', '''
-  Foo := class
+code 'an exported state holding a class is called', '''
+  export Foo := class
+  f = -> Foo(1)
+''', '''
+  export const Foo = __state(class {
+  });
+  let f = function() {
+    return Foo.value(1);
+  };
+'''
+
+test 'an offered or accepted state and a prop state holding a class are called', '''
   Shell = component
     offer Maker := class
     go: -> Maker(1)
     render
       span "a"
-  f = -> Foo(1)
-  [typeof f, typeof Shell]
-''', ['function', 'function']
+  Kid = component
+    accept Maker from Shell
+    swap: -> Maker = (x) -> x
+    make: -> Maker(2)
+    render
+      span "k"
+  Box = component
+    @Item := class
+    go: -> @Item(3)
+    render
+      span "b"
+  [typeof Shell, typeof Kid, typeof Box]
+''', ['function', 'function', 'function']
+
+test 'a computed holding a class is called', '''
+  App = component
+    K ~= class
+    go: -> K(1)
+    render
+      span "a"
+  typeof App
+''', 'function'
+
+fail 'a sealed state member holding a class rejects', '''
+  App = component
+    K := class
+    go: -> K(1)
+    render
+      span "a"
+''', "components.rip>:3:10: emitter: 'K' is a class, and calling it runs the class without `new` — write `K.new(1)` to construct one"
 
 # `@Inner` names the component's own member: a module-level component of
 # that name is no member. A parameter shadows a member, and the

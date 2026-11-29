@@ -5047,6 +5047,10 @@
   "js": "1wvd5h2ayzz2v",
   "ts": "1wvd5h2ayzz2v"
  },
+ "row components.rip › fail a reactive component called inside a value line names the construction spelling": {
+  "js": "1hcih0yszayfz",
+  "ts": "1hcih0yszayfz"
+ },
  "row components.rip › fail a component called in an attribute value names the construction spelling": {
   "js": "2y5rnovyh4qbu",
   "ts": "2y5rnovyh4qbu"
@@ -5135,9 +5139,21 @@
   "js": "hbnrd9jbhr69",
   "ts": "3gadjvnb974z"
  },
- "row components.rip › test a state holding a class is called": {
-  "js": "27y1glld8dy45",
-  "ts": "1p77tc8wpjgzp"
+ "row components.rip › code an exported state holding a class is called": {
+  "js": "141ie1n9mbg6i",
+  "ts": "141ie1n9mbg6i"
+ },
+ "row components.rip › test an offered or accepted state and a prop state holding a class are called": {
+  "js": "1tfyf1pbhop1g",
+  "ts": "2pyui5iigt06d"
+ },
+ "row components.rip › test a computed holding a class is called": {
+  "js": "2tnlduv7rz9e4",
+  "ts": "vsht8kp4tkjk"
+ },
+ "row components.rip › fail a sealed state member holding a class rejects": {
+  "js": "1bh7yned5pjlp",
+  "ts": "1bh7yned5pjlp"
  },
  "row components.rip › test a call through this of a non-member, a shadowing parameter and constructing handlers compile": {
   "js": "2tgtebdsywu76",
