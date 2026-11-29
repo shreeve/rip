@@ -12,7 +12,7 @@ import { readFileSync } from 'fs';
 import parser from '../../src/parser.js';
 import { makeParserLexer, tokenize, SCHEMA_OPENERS, SCHEMA_BARE_OPENERS } from '../../src/lexer.js';
 import { emit } from '../../src/emit/emitter.js';
-import { stripFace } from '../../src/emit/face.js';
+import { stripFace } from '../support/strip.js';
 import { compile as fullCompile, classifyCompleteness } from '../../src/compiler.js';
 import { Mappings } from '../../src/stores.js';
 import { Parser, parser as shipped, ruleNames } from '../../src/parser.js';

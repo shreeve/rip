@@ -900,23 +900,14 @@ export const closesTypeGeneric = (tokens, inTypeBody, memo) => {
 // expression (a generic default's `=` fails the check and the scan
 // continues).
 const typedDeclEq = (tokens, i) => {
-  let depth = 0, sawFatArrow = false;
-  for (let j = i + 1; j < tokens.length; j++) {
-    if (counter.on) counter.n++;
-    const kd = tokens[j].kind;
-    if (RUN_OPENERS.has(kd)) depth++;
-    else if (RUN_CLOSERS.has(kd)) {
-      if (depth === 0) return -1;
-      depth--;
-    } else if (depth === 0) {
-      if (kd === 'TERMINATOR' || kd === 'INDENT' || kd === 'OUTDENT' || kd === '->') return -1;
-      if (kd === '=>') sawFatArrow = true;
-      else if (kd === '=' || kd === 'REACTIVE_ASSIGN' || kd === 'COMPUTED_ASSIGN' || kd === 'READONLY_ASSIGN' || kd === 'GATE' || kd === 'EFFECT') {
-        if (!sawFatArrow || typeShaped(tokens, i + 1, j)) return j;
-      }
+  let sawFatArrow = false;
+  return scanDepth0(tokens, i + 1, -1, (kd, j) => {
+    if (kd === 'TERMINATOR' || kd === 'INDENT' || kd === 'OUTDENT' || kd === '->') return -1;
+    if (kd === '=>') sawFatArrow = true;
+    else if (kd === '=' || kd === 'REACTIVE_ASSIGN' || kd === 'COMPUTED_ASSIGN' || kd === 'READONLY_ASSIGN' || kd === 'GATE' || kd === 'EFFECT') {
+      if (!sawFatArrow || typeShaped(tokens, i + 1, j)) return j;
     }
-  }
-  return -1;
+  });
 };
 
 // The names a destructuring pattern spanning tokens (open, close) binds:
@@ -1022,46 +1013,42 @@ const buildAssignIndex = (tokens) => {
 // The literal tokens a bare class-field type cannot be on its own.
 const BARE_LITERALS = new Set(['NUMBER', 'STRING', 'BOOL', 'NULL', 'UNDEFINED']);
 
-// Does a depth-0 `->`/`=>` appear before this line ends? Then a
-// class-body `name: value` is a METHOD pair, never a typed field.
-const methodValueAhead = (tokens, j) => {
+// Walk the tokens from `from`, handing every depth-0 token kind (and its
+// index) to `visit`; a non-undefined verdict ends the walk. An unmatched
+// closer or the end of the tokens ends it with `miss`.
+const scanDepth0 = (tokens, from, miss, visit) => {
   let depth = 0;
-  for (; j < tokens.length; j++) {
+  for (let j = from; j < tokens.length; j++) {
     if (counter.on) counter.n++;
     const kd = tokens[j].kind;
     if (RUN_OPENERS.has(kd)) depth++;
     else if (RUN_CLOSERS.has(kd)) {
-      if (depth === 0) return false;
+      if (depth === 0) return miss;
       depth--;
     } else if (depth === 0) {
-      if (kd === '->' || kd === '=>') return true;
-      if (kd === 'TERMINATOR' || kd === 'INDENT' || kd === 'OUTDENT') return false;
+      const verdict = visit(kd, j);
+      if (verdict !== undefined) return verdict;
     }
   }
-  return false;
+  return miss;
 };
+
+// Does a depth-0 `->`/`=>` appear before this line ends? Then a
+// class-body `name: value` is a METHOD pair, never a typed field.
+const methodValueAhead = (tokens, j) => scanDepth0(tokens, j, false, kd => {
+  if (kd === '->' || kd === '=>') return true;
+  if (kd === 'TERMINATOR' || kd === 'INDENT' || kd === 'OUTDENT') return false;
+});
 
 // The end of a candidate bare-declaration line: the index of the
 // depth-0 TERMINATOR that closes it, or -1 when the line opens a
 // block, carries a binding `=`, or runs to EOF — none of which is
 // the bare form. A class field's line also ends at the OUTDENT that closes
 // its block (`outdentEnds`).
-const bareDeclLineEnd = (tokens, i, outdentEnds = false) => {
-  let depth = 0;
-  for (let j = i + 1; j < tokens.length; j++) {
-    if (counter.on) counter.n++;
-    const kd = tokens[j].kind;
-    if (RUN_OPENERS.has(kd)) depth++;
-    else if (RUN_CLOSERS.has(kd)) {
-      if (depth === 0) return -1;
-      depth--;
-    } else if (depth === 0) {
-      if (kd === 'TERMINATOR' || (outdentEnds && kd === 'OUTDENT')) return j;
-      if (BIND_STOPS.has(kd)) return -1;
-    }
-  }
-  return -1;
-};
+const bareDeclLineEnd = (tokens, i, outdentEnds = false) => scanDepth0(tokens, i + 1, -1, (kd, j) => {
+  if (kd === 'TERMINATOR' || (outdentEnds && kd === 'OUTDENT')) return j;
+  if (BIND_STOPS.has(kd)) return -1;
+});
 
 // Statement-clause keywords that can trail a `name: value` line
 // (postfix if/unless/while/until/for — rewriteTypes runs before
