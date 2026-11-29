@@ -20,6 +20,7 @@ __export(exports_intrinsics, {
   __in: () => __in,
   __mod: () => __mod,
   __range: () => __range,
+  __string: () => __string,
   __toPropertyKey: () => __toPropertyKey
 });
 
@@ -5083,7 +5084,6 @@ var CONTROL_FLOW_TAILS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "WHEN", "FOR
 var ELEMENT_TAILS = new Set(["PROPERTY", "STRING", "STRING_END", "NUMBER", "BOOL", "CALL_END", ")", "]", "INDEX_END", "}", "MAYBE_DAMMIT"]);
 var isArrow = (t) => t.kind === "->" || t.kind === "=>";
 var isAssignKind = (kind) => kind !== undefined && /ASSIGN$|^=$/.test(kind);
-var endsPhysicalLine = (t) => t.kind === "INDENT" || t.kind === "OUTDENT" || t.kind === "RENDER" || t.kind === "TERMINATOR" && t.value !== ";";
 var isHtmlTag = (name) => {
   const tag = String(name).split("#")[0];
   return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag);
@@ -5140,57 +5140,64 @@ function rewriteRender(tokens, mintId, fail) {
   const entry = (at, code) => ({ at, code, arrow: -1, semi: -1, sep: null, assign: -1, valueHead: -1 });
   const groups = [entry(-1, undefined)];
   let top = groups[0];
-  const openerOf = [];
+  let openerOf = new Int32Array(tokens.length * 2);
   const ownedSemis = new Set;
   let lastBreak = -1;
   let lastBound = -1;
   let lastRender = -1;
   let input = null;
   let inputCode;
+  const open = (k, tok) => groups.push(top = entry(k, tok === input ? inputCode : top.code));
+  const close = (k) => {
+    if (k >= openerOf.length) {
+      const grown = new Int32Array(k * 2);
+      grown.set(openerOf);
+      openerOf = grown;
+    }
+    openerOf[k] = groups.pop().at;
+    top = groups[groups.length - 1];
+  };
   const emit = (tok) => {
     const k = out.length;
-    const kind = tok.kind;
     out.push(tok);
-    if (endsPhysicalLine(tok))
-      lastBreak = k;
-    if (LINE_BOUNDS.has(kind))
-      lastBound = k;
-    const nest = NESTING[kind];
-    if (nest === 1) {
-      groups.push(top = entry(k, tok === input ? inputCode : top.code));
-      return;
-    }
-    if (nest === -1) {
-      openerOf[k] = groups.pop().at;
-      top = groups[groups.length - 1];
-    }
-    switch (kind) {
+    switch (tok.kind) {
+      case "INDENT":
+        lastBreak = lastBound = k;
+        open(k, tok);
+        break;
+      case "OUTDENT":
+        lastBreak = lastBound = k;
+        close(k);
+        top.sep = "OUTDENT";
+        break;
+      case "RENDER":
+        lastBreak = lastBound = lastRender = k;
+        top.sep = "RENDER";
+        break;
+      case "TERMINATOR":
+        lastBound = k;
+        top.sep = "TERMINATOR";
+        if (tok.value !== ";")
+          lastBreak = k;
+        else if (top.arrow > lastBreak) {
+          top.semi = k;
+          ownedSemis.add(k);
+        }
+        break;
       case "->":
       case "=>":
         top.arrow = k;
         break;
       case ",":
-      case "OUTDENT":
-        top.sep = kind;
+        top.sep = ",";
         break;
       case ":":
       case "=":
-        top.sep = kind;
+        top.sep = tok.kind;
         top.assign = k;
         break;
       case "COMPOUND_ASSIGN":
         top.assign = k;
-        break;
-      case "RENDER":
-        top.sep = kind;
-        lastRender = k;
-        break;
-      case "TERMINATOR":
-        top.sep = kind;
-        if (tok.value === ";" && top.arrow > lastBreak) {
-          top.semi = k;
-          ownedSemis.add(k);
-        }
         break;
       case "IF":
       case "UNLESS":
@@ -5200,6 +5207,13 @@ function rewriteRender(tokens, mintId, fail) {
         const markup = before === undefined || LINE_BOUNDS.has(before) || before === "THEN" || before === "ELSE" || before === ",";
         top.valueHead = top.assign > lastBound || !markup ? k : -1;
         break;
+      }
+      default: {
+        const nest = NESTING[tok.kind];
+        if (nest === 1)
+          open(k, tok);
+        else if (nest === -1)
+          close(k);
       }
     }
   };
@@ -10765,8 +10779,8 @@ var bareSpecifier = (s) => String(s).replace(/^['"`]|['"`]$/g, "");
 var RUNTIMES = [
   {
     key: "intrinsics",
-    names: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
-    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range"],
+    names: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range", "__string"],
+    generatedNames: ["__toPropertyKey", "__defineOwnDataProperty", "__in", "__mod", "__range", "__string"],
     module: "intrinsics.js",
     trigger: "intrinsic"
   },
@@ -14967,6 +14981,8 @@ class Analysis {
     for (const { name } of ambient)
       this.flag(name, W_ATOM);
     const words = this.words;
+    if (this.trig.component && aliasUsed.has("String"))
+      this.trig.intrinsic = true;
     const deliveryBound = new Set(bound);
     for (const { name } of ambient)
       deliveryBound.add(name);
@@ -19813,9 +19829,9 @@ function renderWord(cx, leaf, word, reading) {
     case "loop-reactive":
       return renderLiveText(cx, null, () => emitLeaf(cx, leaf, word));
     case "reactive":
-      return renderLiveText(cx, null, () => expr(cx, leaf));
+      return renderLiveText(cx, null, () => emitWordRead(cx, leaf));
     case "member":
-      return renderStaticText(cx, null, () => emitString(cx, () => expr(cx, leaf)));
+      return renderStaticText(cx, null, () => emitWordRead(cx, leaf), true);
     case "value":
       return renderStaticText(cx, null, () => expr(cx, leaf));
     case "component":
@@ -19829,6 +19845,9 @@ function renderWord(cx, leaf, word, reading) {
     case "unbound":
       throw unboundWordError(cx, leaf, word);
   }
+}
+function emitWordRead(cx, leaf) {
+  cx.face.tsWordRead(cx, leaf, () => expr(cx, leaf));
 }
 function unboundWordError(cx, leaf, word, read = `= ${word}`) {
   return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` + `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` + `\`${read}\` to read a global`);
@@ -20000,29 +20019,34 @@ function renderChildBlock(cx, body) {
     return walkChildStmts(cx, body.slice(2));
   return renderNode(cx, body) ?? renderPlaceholder(cx);
 }
-function renderStaticText(cx, node, emitValue) {
+function emitTextValue(cx, emitValue, convert) {
+  if (convert)
+    cx.b.emit(`${stringName(cx)}(`);
+  cx.face.tsTextValue(cx, emitValue);
+  if (convert)
+    cx.b.emit(")");
+}
+function stringName(cx) {
+  return lexicallyBound(cx, "String") ? runtimeName(cx, "__string") : "String";
+}
+function renderStaticText(cx, node, emitValue, convert = false) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => {
     cx.b.emit(`${t} = document.createTextNode(`);
-    emitValue();
+    emitTextValue(cx, emitValue, convert);
     cx.b.emit(")");
   });
   return t;
 }
-function renderLiveText(cx, node, emitValue, checkExpr) {
+function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => cx.b.emit(`${t} = document.createTextNode('')`));
   renderEffect(cx, node, () => {
     cx.b.emit(`${t}.data = `);
-    emitValue();
+    emitTextValue(cx, emitValue, convert);
     cx.b.emit(";");
   }, checkExpr);
   return t;
-}
-function emitString(cx, emitValue) {
-  cx.b.emit("String(");
-  emitValue();
-  cx.b.emit(")");
 }
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
@@ -20034,14 +20058,9 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
       fn();
   };
   if (renderReactive(cx, value)) {
-    return renderLiveText(cx, node, () => {
-      if (stringify)
-        emitString(cx, () => exprMark(() => renderExpr(cx, value)));
-      else
-        renderExpr(cx, value);
-    }, value);
+    return renderLiveText(cx, node, () => exprMark(() => renderExpr(cx, value)), value, stringify);
   }
-  return renderStaticText(cx, node, () => emitString(cx, () => exprMark(() => withExpression(cx, () => expr(cx, value)))));
+  return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
 }
 function isInheritedTarget(cx, tag) {
   const R = cx.rstate;
@@ -20817,7 +20836,7 @@ function renderSlot(cx, node, args) {
     const c = childrenReadText(cx);
     cx.b.emit(`${v} = `);
     emitChildrenRead(cx, slotSpan);
-    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(String(${c})) : document.createComment(''))`);
+    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(${stringName(cx)}(${c})) : document.createComment(''))`);
   });
   return v;
 }
@@ -21026,7 +21045,7 @@ function renderChildComponent(cx, node, name, args) {
     if (!isTextChild(arg))
       return renderNode(cx, arg);
     checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
-    const emitValue = () => renderExpr(cx, arg);
+    const emitValue = () => emitWordRead(cx, arg);
     return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
   };
   let projection = null;
@@ -23784,10 +23803,10 @@ function exportAssign(cx, spec) {
 // src/emit/hooks.js
 class JsFace {
   constructor() {
-    this.routeWrapSpans = [];
-    this.memberInitSites = [];
-    this.sourceKeySpans = [];
-    this.stashMemberSpans = [];
+    this.routeWraps = [];
+    this.memberInits = [];
+    this.sourceKeys = [];
+    this.stashMembers = [];
     this.intrinsics = [];
     this.indexedLoops = [];
     this.componentUses = [];
@@ -24001,6 +24020,13 @@ class JsFace {
   tsCheckBoolean(cx, site, grouped, fn) {
     fn();
   }
+  tsTextValue(cx, fn) {
+    fn();
+  }
+  tsWordRead(cx, leaf, fn) {
+    fn();
+  }
+  tsMintHelpers(cx) {}
   tsAttrValue(cx, recv, routeWrap, keySpan, fn) {
     fn();
   }
@@ -25531,15 +25557,43 @@ function requireSwitches(owner, switches) {
     }
   }
 }
-function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "none", face = "js", pins = null, strict = false, script = false, browserModule = false, dataPayload = null, dataLine = null, ambientBindings = null, repl = false, hmr = false, tolerant = false, modulePath = null, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
+var EMIT_DEFAULTS = Object.freeze({
+  source: "",
+  mappings: true,
+  runtimeDelivery: "none",
+  face: "js",
+  pins: null,
+  strict: false,
+  script: false,
+  browserModule: false,
+  dataPayload: null,
+  dataLine: null,
+  ambientBindings: null,
+  repl: false,
+  hmr: false,
+  tolerant: false,
+  modulePath: null,
+  appStashSpec: null,
+  routesUnion: null,
+  routeParams: null
+});
+var SWITCHES = ["mappings", "strict", "script", "browserModule", "repl", "hmr", "tolerant"];
+function normalizeEmitOptions(options = {}) {
+  const o = {};
+  for (const key of Object.keys(EMIT_DEFAULTS))
+    o[key] = options[key] === undefined ? EMIT_DEFAULTS[key] : options[key];
+  requireSwitches("emitter", Object.fromEntries(SWITCHES.map((name) => [name, o[name]])));
+  if (o.runtimeDelivery !== "none" && o.runtimeDelivery !== "import" && o.runtimeDelivery !== "inline") {
+    throw new Error(`emitter: unknown runtimeDelivery '${o.runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
+  }
+  return o;
+}
+function emit(parseResult, options) {
   if (!parseResult.sexpr) {
     throw new Error("emitter: cannot emit a failed parse");
   }
-  requireSwitches("emitter", { mappings, strict, script, browserModule, repl, hmr, tolerant });
+  const { source, mappings, runtimeDelivery, face, pins, strict, script, browserModule, dataPayload, dataLine, repl, hmr, tolerant, modulePath, appStashSpec, routesUnion, routeParams, ambientBindings } = normalizeEmitOptions(options);
   const Face = faceClass(face);
-  if (runtimeDelivery !== "none" && runtimeDelivery !== "import" && runtimeDelivery !== "inline") {
-    throw new Error(`emitter: unknown runtimeDelivery '${runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
-  }
   const ambient = normalizeAmbient(ambientBindings);
   const tree = parseResult.sexpr;
   const stores = new Stores(parseResult.stores);
@@ -25563,6 +25617,7 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
       cx.runtimeAliases.set(name, mintName(name, aliasUsed));
     }
   }
+  cx.face.tsMintHelpers(cx, aliasUsed);
   if (runtimeDelivery !== "none") {
     const bound = new Set(facts.bound);
     for (const { name } of ambient)
@@ -25599,7 +25654,52 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   const globalDecls = cx.face.tsTail(cx, tree);
   const partNames = cx.exportedObjects.filter(([, values]) => values.every((value) => cx.componentNames.includes(value))).map(([name]) => name);
   const pinnables = pinnableRecords(cx);
-  return { code: builder.code, mappings: builder.rows, runtimeImports: cx.runtimeImports, vocabulary: cx.vocabulary, silences: cx.silences, memberDecls: cx.face.memberDecls, narrowedDecls: cx.face.narrowedDecls, importedRefs: cx.face.importedRefs, runtimeRefs: cx.face.runtimeRefs, stores, runtimes, runtimeAliases: [...cx.runtimeAliases].filter(([name, local]) => name !== local).map(([name, local]) => ({ name, local })), bindings, bindingNames, replResultName: cx.replResultName, replImportResolver: cx.replImportResolver, tsRegions: builder.tsRegions, echoSpans: builder.echoSpans, globalDecls, pinnables, mutables: cx.face.mutables, classDecls: cx.face.classDecls, pinSpans: cx.face.pinSpans, loopVars: cx.loopVars, readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span), attrNames: cx.face.attrNames, routeWraps: cx.face.routeWrapSpans, sourceKeys: cx.face.sourceKeySpans, stashMembers: cx.face.stashMemberSpans, stashKeys: cx.face.stashKeys, memberInits: cx.face.memberInitSites, imports: cx.importSpans, intrinsics: cx.face.intrinsics, indexedLoops: cx.face.indexedLoops, componentUses: cx.face.componentUses, componentProps: cx.face.componentProps, namespaceExports: cx.namespaceExports, componentNames: cx.componentNames, partNames, renderPairs: cx.face.renderPairs, kinds: cx.face.kinds };
+  return emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, globalDecls, pinnables, partNames });
+}
+function emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, globalDecls, pinnables, partNames }) {
+  return {
+    code: builder.code,
+    stores,
+    mappings: builder.rows,
+    tsRegions: builder.tsRegions,
+    echoSpans: builder.echoSpans,
+    imports: cx.importSpans,
+    runtimeImports: cx.runtimeImports,
+    runtimes,
+    runtimeAliases: [...cx.runtimeAliases].filter(([name, local]) => name !== local).map(([name, local]) => ({ name, local })),
+    bindings,
+    bindingNames,
+    replResultName: cx.replResultName,
+    replImportResolver: cx.replImportResolver,
+    namespaceExports: cx.namespaceExports,
+    componentNames: cx.componentNames,
+    partNames,
+    componentUses: cx.face.componentUses,
+    componentProps: cx.face.componentProps,
+    importedRefs: cx.face.importedRefs,
+    runtimeRefs: cx.face.runtimeRefs,
+    vocabulary: cx.vocabulary,
+    silences: cx.silences,
+    memberDecls: cx.face.memberDecls,
+    narrowedDecls: cx.face.narrowedDecls,
+    memberInits: cx.face.memberInits,
+    attrNames: cx.face.attrNames,
+    intrinsics: cx.face.intrinsics,
+    kinds: cx.face.kinds,
+    renderPairs: cx.face.renderPairs,
+    indexedLoops: cx.face.indexedLoops,
+    loopVars: cx.loopVars,
+    readLoopVarDecls: cx.loopVarDecls.filter((d) => d.owner.readVars.has(d.which)).map((d) => d.span),
+    routeWraps: cx.face.routeWraps,
+    sourceKeys: cx.face.sourceKeys,
+    stashMembers: cx.face.stashMembers,
+    stashKeys: cx.face.stashKeys,
+    globalDecls,
+    pinnables,
+    pinSpans: cx.face.pinSpans,
+    mutables: cx.face.mutables,
+    classDecls: cx.face.classDecls
+  };
 }
 var importUnits = (active) => active.map((rt) => ({ runtimes: [rt], names: rt.names, imp: decodeURIComponent(rt.url.pathname) }));
 function inlineUnits(active) {
@@ -25862,14 +25962,15 @@ function parseSource(source, { path = "<anonymous>", face = "js", tolerant = fal
   const dataLine = data === null ? null : file.lineColAt(data.start).line + 1;
   return { source, path, file, face, tolerant, dataPayload, dataLine, result };
 }
-function emitSource(parsed, { path = "<anonymous>", mappings = true, runtimeDelivery = "inline", face = "js", pins = null, strict = false, script = false, browserModule = false, ambientBindings = null, repl = false, tolerant = false, hmr = false, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
+function emitSource(parsed, options = {}) {
+  const { path = "<anonymous>", face = EMIT_DEFAULTS.face, tolerant = EMIT_DEFAULTS.tolerant, runtimeDelivery = "inline" } = options;
   if (face !== parsed.face || tolerant !== parsed.tolerant || path !== parsed.path) {
     throw new CompileError(`emitSource: emits the parse it was given — face ${JSON.stringify(face)}, tolerant ${tolerant}, path ${JSON.stringify(path)} must match the parse (face ${JSON.stringify(parsed.face)}, tolerant ${parsed.tolerant}, path ${JSON.stringify(parsed.path)})`, { path });
   }
   const { source, file, dataPayload, dataLine, result } = parsed;
   let emitted;
   try {
-    emitted = emit(result, { source, mappings, runtimeDelivery, face, pins, strict, script, browserModule, dataPayload, dataLine, ambientBindings, repl, hmr, tolerant, modulePath: path, appStashSpec, routesUnion, routeParams });
+    emitted = emit(result, { ...options, runtimeDelivery, source, dataPayload, dataLine, modulePath: path });
   } catch (err) {
     if (typeof err.start === "number") {
       throw positioned(file, path, err.message, err.start, err.end);
@@ -25887,47 +25988,9 @@ function emitSource(parsed, { path = "<anonymous>", mappings = true, runtimeDeli
     get map() {
       return map ??= toSourceMap(emitted, { source, sourcePath: path, file: `${path}.js` });
     },
-    stores: emitted.stores,
-    tokens: result.tokens ?? null,
+    ...emitted,
     mappings: new Mappings(emitted.mappings),
-    vocabulary: emitted.vocabulary ?? [],
-    silences: emitted.silences ?? [],
-    memberDecls: emitted.memberDecls ?? [],
-    narrowedDecls: emitted.narrowedDecls ?? [],
-    runtimes: emitted.runtimes,
-    runtimeAliases: emitted.runtimeAliases,
-    bindings: emitted.bindings,
-    bindingNames: emitted.bindingNames,
-    replResultName: emitted.replResultName,
-    replImportResolver: emitted.replImportResolver,
-    tsRegions: emitted.tsRegions,
-    echoSpans: emitted.echoSpans ?? [],
-    globalDecls: emitted.globalDecls ?? [],
-    pinnables: emitted.pinnables,
-    pinSpans: emitted.pinSpans ?? [],
-    mutables: emitted.mutables,
-    classDecls: emitted.classDecls,
-    loopVars: emitted.loopVars,
-    readLoopVarDecls: emitted.readLoopVarDecls,
-    attrNames: emitted.attrNames,
-    routeWraps: emitted.routeWraps,
-    memberInits: emitted.memberInits,
-    sourceKeys: emitted.sourceKeys,
-    stashMembers: emitted.stashMembers,
-    indexedLoops: emitted.indexedLoops,
-    runtimeImports: emitted.runtimeImports,
-    stashKeys: emitted.stashKeys,
-    renderPairs: emitted.renderPairs,
-    kinds: emitted.kinds,
-    intrinsics: emitted.intrinsics ?? [],
-    componentUses: emitted.componentUses ?? [],
-    componentProps: emitted.componentProps ?? {},
-    namespaceExports: emitted.namespaceExports ?? [],
-    componentNames: emitted.componentNames ?? [],
-    partNames: emitted.partNames ?? [],
-    importedRefs: emitted.importedRefs,
-    runtimeRefs: emitted.runtimeRefs,
-    imports: emitted.imports,
+    tokens: result.tokens ?? null,
     trivia: result.trivia ?? [],
     get declarations() {
       if (declarations === null) {
@@ -25949,6 +26012,7 @@ var {
   getOwnPropertySymbols: __getOwnPropertySymbolsIntrinsic
 } = {}.constructor;
 var { from: __arrayFromIntrinsic, isArray: __isArrayIntrinsic } = [].constructor;
+var __string = "".constructor;
 var __toPropertyKey = (value) => {
   const holder = { [value]: 0 };
   const names = __getOwnPropertyNamesIntrinsic(holder);
@@ -34402,7 +34466,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "06fca48f348981d1";
+var compilerBuild = () => "8b21f04727622201";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
