@@ -56,6 +56,7 @@ import { roleType } from '../ts/types.js';
 import { isAttrs, LEAF_KINDS, isNode, isNone, wordOf, isStruct } from '../sexpr.js';
 import { schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName } from '../ident.js';
+import { typeNameReason } from '../types.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
 import { isChildren, isFunc, isPattern, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration } from './tree.js';
 import { ASSIGNS as ASSIGN_HEADS, CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
@@ -82,6 +83,8 @@ const BLOCK_HEADS = new Set(['if', 'while', 'loop', 'for-in', 'for-of', 'for-as'
 // ASSIGNS spells it '=', and the two synthesized compounds are absent
 // because every walk reads them generically.
 const ASSIGNS = new Set(['void-assign', ...ASSIGN_HEADS]);
+// The type-payload nodes whose name declares a type.
+const DECLARES_TYPE = new Set(['type-alias', 'type-interface', 'type-var', 'type-mapped', 'type-infer']);
 const AMBIENT_KINDS = new Set(['plain', 'state', 'computed', 'effect', 'readonly', 'import', 'class', 'def']);
 
 // The mode word with the free-reference walk, when it is on, at `rn`.
@@ -463,6 +466,30 @@ class Analysis {
     return id === null ? null : (this.stores.node(id)?.semanticKind ?? null);
   }
 
+  // Every name that declares a type passes typeNameReason: the type
+  // payloads' variables, aliases, interfaces, mapped keys and inferred
+  // names here; a class, a component and a schema at their visits, since
+  // the TS face names a type after each.
+  typeName(nameNode) {
+    const reason = typeNameReason(wordOf(nameNode));
+    if (reason !== null) throw this.positioned(`emitter: ${reason}`, nameNode);
+  }
+
+  assignedTypeName(target, value) {
+    if (wordOf(target) !== undefined && isNode(value) && (this.isComponentDecl(value) || (value[0] === 'schema' && this.kindOf(value) === 'schema'))) {
+      this.typeName(target);
+    }
+  }
+
+  typeDeclarations() {
+    const walk = (t) => {
+      if (!Array.isArray(t)) return;
+      if (DECLARES_TYPE.has(t[0])) this.typeName(t[2]);
+      for (const c of t) walk(c);
+    };
+    for (const v of this.stores.entryValues) if (v[0] === 'type') walk(v[3]);
+  }
+
   // The node's NodeStore id; null for a non-array or an unregistered one.
   idOf(x) {
     return Array.isArray(x) ? this.stores.idOf(x) : null;
@@ -606,6 +633,7 @@ class Analysis {
   // erased ones quiet), endScope closes the program, then `settle` runs
   // the second walk and the per-scope settling.
   run(sexpr) {
+    this.typeDeclarations();
     const stmts = sexpr.slice(2);
     const live = stmts.filter((s) => !isErasedStmt(s));
     const program = new Scope(null, live, []);
@@ -1349,7 +1377,10 @@ class Analysis {
     const parent = isNone(parentSlot) ? null : parentSlot;
     const body = bodySlot === undefined || isNone(bodySlot) ? null : bodySlot;
     const nameWord = name === null ? undefined : wordOf(name);
-    if (nameWord !== undefined) this.rabName(nameWord, m);
+    if (nameWord !== undefined) {
+      this.typeName(name);
+      this.rabName(nameWord, m);
+    }
     if (rs !== null && !(m & RNEST) && nameWord !== undefined) this.auth(rs, nameWord, 'class', x);
     // The frame collectors never enter a class; the hoist and the
     // redeclaration walk read its parent and field values in the
@@ -1719,6 +1750,7 @@ class Analysis {
     const tw = wordOf(target);
     if (tw !== undefined) this.rabName(tw, m);
     else if (isPattern(target)) this.rabPattern(target, m);
+    this.assignedTypeName(target, x[3]);
     if ((m & HOIST) && !this.headWrite(tw)) {
       if (tw !== undefined) {
         this.hoistAdd(tw, x);
@@ -2127,6 +2159,7 @@ class Analysis {
     const assign = isNode(spec) && (headOf(spec) === '=' || headOf(spec) === 'void-assign') && spec.length === 4 && wordOf(spec[2]) !== undefined;
     if (assign) {
       const name = wordOf(spec[2]);
+      this.assignedTypeName(spec[2], spec[3]);
       if (rs !== null) this.auth(rs, name, 'plain', spec);
       // An exported plain assign is `export const`: the redeclaration
       // walk counts it authoritatively and walks only its value; the

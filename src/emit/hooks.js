@@ -171,9 +171,8 @@ export class JsFace {
   // The file-level `@ts-nocheck` line, ahead of every injection.
   tsHead(cx) {}
 
-  // The parse's literal and terminator channels, collected for source
-  // searches.
-  tsCollectSourceChannels(cx) {}
+  // The tree and token-tape facts the face's records read, collected.
+  tsCollectSourceFacts(cx) {}
 
   // The module's typed validator registrations, collected.
   tsCollectValidatorRegistrations(cx) {}

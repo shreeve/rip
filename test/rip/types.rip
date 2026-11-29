@@ -1997,7 +1997,7 @@ code "types entry: a three-member union", "x: A | B | C = v", "let x = v;"
 code "types entry: a three-member intersection", "x: A & B & C = v", "let x = v;"
 code "types entry: a keyof type", "x: keyof T = v", "let x = v;"
 code "types entry: a readonly array type", "x: readonly string[] = v", "let x = v;"
-code "types entry: a unique symbol type", "x: unique symbol = v", "let x = v;"
+code "types entry: a unique symbol type", "x: unique symbol =! v", "const x = v;"
 code "types entry: an infer type in a conditional", "x: T extends (infer U)[] ? U : never = v", "let x = v;"
 code "types entry: an indexed access type", 'x: T["k"] = v', "let x = v;"
 code "types entry: a this return type", "def f(): this\n  @", "function f() {\n  return this;\n}"
@@ -2039,7 +2039,6 @@ code "types entry: a call signature", "x: {(): void} = v", "let x = v;"
 code "types entry: a generic call signature", "x: {<T>(a: T): T} = v", "let x = v;"
 code "types entry: a construct signature", "x: {new (): Foo} = v", "let x = v;"
 code "types entry: a generic construct signature", "x: {new <T>(a: T): Foo} = v", "let x = v;"
-code "types entry: a trailing comma in type arguments", "x: Foo<A, B,> = v", "let x = v;"
 code "types entry: a trailing comma in type variables", "x: <T,>(a: T) => T = f", "let x = f;"
 
 # A def parameter's declaration renders the annotation token's normalized
@@ -2271,6 +2270,129 @@ fail "a setter's parameter is never optional", "x: {set a(v?: string)} = 1", "1:
 fail "a setter's parameter is never a rest", "x: {set a(...v: string[])} = 1", "1:11: a setter takes exactly one parameter, never optional and never a rest — 'set a(v: T)'"
 fail "only a mapped type's readonly takes a sign", "x: {+readonly [k: string]: V} = v", "1:5: only a mapped type's 'readonly' takes a sign — drop the '+'"
 fail "a property's readonly takes no sign", "x: {-readonly a: V} = v", "1:5: only a mapped type's 'readonly' takes a sign — drop the '-'"
+
+# Where TypeScript refuses a form, Rip rejects it at the form, and the
+# valid form beside it compiles.
+fail "type arguments take no trailing comma", "x: Foo<A, B,> = v", "1:12: type arguments take no trailing comma"
+fail "an interface's parent takes no trailing comma", "interface B<T>\n  a: T\ninterface I extends B<string,>\n  b: string", "3:29: type arguments take no trailing comma"
+type "every type variable list may trail a comma", """
+    export type A<T,> = T
+    export interface I<T,>
+      m<U,>(x: U): T
+    export type F = {<T,>(x: T): T, new <T,>(x: T): F}
+    export type G = <T,>(x: T) => T
+    export type C = new <T,>(x: T) => T
+    export def f<T,>(x: T): T
+      x
+""", """
+  export type A<T,> = T;
+  export interface I<T,> {
+    m<U,>(x: U): T;
+  }
+  export type F = {<T,>(x: T): T, new <T,>(x: T): F};
+  export type G = <T,>(x: T) => T;
+  export type C = new <T,>(x: T) => T;
+  export declare function f<T,>(x: T): T;
+"""
+fail "const leads no alias's type variable", "type A<const T> = T", "1:8: Unexpected 'const' — expected a name, in, out"
+fail "const leads no interface's type variable", "interface I<const T>\n  a: T", "1:13: Unexpected 'const' — expected a name, in, out"
+type "const leads a signature's type variable", """
+    export type F = {m<const T>(x: T): T, <const T>(x: T): T, new <const T = string>(x: T): F}
+    export type C = new <const T extends string = "a">(x: T) => T
+""", """
+  export type F = {m<const T>(x: T): T, <const T>(x: T): T, new <const T = string>(x: T): F};
+  export type C = new <const T extends string = "a">(x: T) => T;
+"""
+fail "a def's type variable takes no variance", "def f<in T>(x: T)\n  x", "1:7: Unexpected 'in' — expected a name, const"
+fail "a class method's type variable takes no variance", "class A\n  def m<out T>(x: T)\n    x", "2:9: Unexpected 'out' — expected a name, const"
+fail "a function type's type variable takes no variance", "type F = <in out T>(a: T) => T", "1:11: Unexpected 'in' — expected a name, const"
+fail "a method signature's type variable takes no variance", "x: {m<out T>(a: T): T} = v", "1:7: Unexpected 'out' — expected a name, const"
+fail "a construct signature's type variable takes no variance", "type F = {new <in T>(a: T): F}", "1:16: Unexpected 'in' — expected a name, const"
+type "a variance leads an alias's type variable", """
+    export type A<in T extends object, out U,> = (t: T) => U
+""", """
+  export type A<in T extends object, out U,> = (t: T) => U;
+"""
+fail "a component's type variable takes no const", "Select<const T> = component\n  render\n    div", "1:8: Unexpected 'const' — expected a name"
+fail "a component's type variable takes no variance", "Select<T, out U> = component\n  render\n    div", "1:11: Unexpected 'out' — expected a name, >"
+type "a component's type variables take constraints, defaults and a trailing comma", """
+    export Select<T, U extends string = "a", V = number,> = component
+      render
+        div
+""", """
+  /// <reference lib="dom" />
+  export interface Select<T, U extends string = "a", V = number,> {
+    stash?: any;
+    router?: any;
+    params?: any;
+    query?: any;
+    children?: globalThis.Node | string | number | boolean | null;
+    __offers?: {};
+    __host?: {};
+    mount(target?: globalThis.Node | string): Select<T, U, V>;
+    unmount(options?: { removeDOM?: boolean }): void;
+  }
+  export declare let Select: {
+    new <T, U extends string = "a", V = number,>(props?: { children?: globalThis.Node | string | number | boolean | null }): Select<T, U, V>;
+    mount<T, U extends string = "a", V = number,>(target?: globalThis.Node | string): Select<T, U, V>;
+  };
+"""
+fail "unique symbol is no plain declaration's type", "x: unique symbol = v", "1:4: 'unique symbol' types only a readonly member or a constant"
+fail "unique symbol is no alias's type", "type A = unique symbol", "1:10: 'unique symbol' types only a readonly member or a constant"
+fail "unique symbol is no writable member's type", "interface I\n  k: unique symbol", "2:6: 'unique symbol' types only a readonly member or a constant"
+fail "unique symbol is no parameter's type", "def f(x: unique symbol)\n  x", "1:10: 'unique symbol' types only a readonly member or a constant"
+fail "unique symbol is no part of a union", "interface I\n  readonly k: unique symbol | string", "2:15: 'unique symbol' types only a readonly member or a constant"
+fail "unique symbol is no index signature's type", "interface I\n  readonly [k: string]: unique symbol", "2:25: 'unique symbol' types only a readonly member or a constant"
+fail "unique symbol is no class field's type", "class A\n  @k: unique symbol = Symbol()", "2:7: 'unique symbol' types only a readonly member or a constant"
+fail "unique symbol is no component member's type", "C = component\n  k: unique symbol =! Symbol()\n  render\n    div", "2:6: 'unique symbol' types only a readonly member or a constant"
+type "unique symbol types a constant or a readonly member, parenthesized or not", """
+    export s: unique symbol =! Symbol()
+    export t: (unique symbol) =! Symbol()
+    export interface K
+      readonly a: unique symbol
+      readonly b?: (unique symbol)
+""", """
+  export declare const s: unique symbol;
+  export declare const t: (unique symbol);
+  export interface K {
+    readonly a: unique symbol;
+    readonly b?: (unique symbol);
+  }
+"""
+code "a function's constant may be a unique symbol", "def f()\n  s: unique symbol =! Symbol()\n  s", "function f() {\n  const s = Symbol();\n  return s;\n}"
+fail "a setter's parameter is never this", "interface I\n  set a(this: I)", "2:9: an accessor declares no 'this' parameter"
+fail "a getter returns no type predicate", "interface I\n  get a(): this is I", "2:12: a getter returns no type predicate"
+fail "a getter returns no assertion", "interface I\n  get a(): asserts this", "2:12: a getter returns no type predicate"
+fail "a computed-key getter returns no type predicate", "interface I\n  get [Symbol.iterator](): this is I", "2:28: a getter returns no type predicate"
+fail "a class getter returns no type predicate", "class A\n  get x: (): this is A -> true", "2:7: emitter: a getter returns no type predicate"
+code "a class getter returns a type", "class A\n  get x: (): boolean -> true", "class A {\n  get x() {\n    return true;\n  }\n}"
+type "a method takes a this parameter and a getter returns this", """
+    export interface S
+      m(this: S): void
+      get self(): this
+      set a(v: string)
+""", """
+  export interface S {
+    m(this: S): void;
+    get self(): this;
+    set a(v: string);
+  }
+"""
+fail "a type variable never names a predefined type", "def f<number>(a)\n  a", "1:7: emitter: 'number' is a predefined type, never a type's name"
+fail "a function type's variable never names a predefined type", "type F = <void>(a: string) => string", "1:11: emitter: 'void' is a predefined type, never a type's name"
+fail "an alias never names a predefined type", "type string = number", "1:6: emitter: 'string' is a predefined type, never a type's name"
+fail "an interface never names a predefined type", "interface any\n  a: string", "1:11: emitter: 'any' is a predefined type, never a type's name"
+fail "a mapped key never names a predefined type", "x: {[string in K]: number} = v", "1:6: emitter: 'string' is a predefined type, never a type's name"
+fail "an inferred name is never a predefined type", "type X<A> = A extends Array<infer number> ? number : never", "1:35: emitter: 'number' is a predefined type, never a type's name"
+fail "a class never names a predefined type", "class string\n  a = 1", "1:7: emitter: 'string' is a predefined type, never a type's name"
+fail "a component never names a predefined type", "export number = component\n  render\n    div", "1:8: emitter: 'number' is a predefined type, never a type's name"
+fail "a schema never names a predefined type", "f = ->\n  string = schema :shape\n    a! number\n  string", "2:3: emitter: 'string' is a predefined type, never a type's name"
+code "a class value may bind a predefined type's name", "string = class\n  a = 1", "let string = class {\n  a = 1;\n};"
+fail "a type variable is never a reserved word", "type A<const> = const", "1:8: emitter: 'const' is a reserved word, never a type's name"
+fail "an interface's type variable is never a reserved word", "interface I<const>\n  a: string", "1:13: emitter: 'const' is a reserved word, never a type's name"
+fail "a type variable is never a type operator", "def f<unique>(x: unique)\n  x", "1:7: emitter: 'unique' is a reserved word, never a type's name"
+fail "a function type's variable is never in", "type F = <in>(x: in) => in", "1:11: 'in' is a reserved word, never a type's name"
+fail "an alias's variable is never in", "type A<in> = string", "1:8: 'in' is a reserved word, never a type's name"
 fail "a clause after an alias rejects at the clause", "type X = T if c", "1:12: Unexpected 'if'"
 fail "a comma after an alias rejects at the comma", "type X = A, B", "1:11: Unexpected ','"
 fail "an alias needs a type after '='", "type X =\nz = 1", "1:8: a type alias needs a type after '='"
@@ -3753,19 +3875,19 @@ type "TypeScript coverage: generic heads, variance and const type parameters", '
     type A4<K extends keyof T, T> = T
     interface I4<K extends keyof T, T>
       a: T
-    type A5<in T> = T
+    type A5<in T> = {a: T}
     interface I5<in T>
       a: T
-    type A6<out T> = T
+    type A6<out T> = {a: T}
     interface I6<out T>
       a: T
-    type A7<in out T> = T
+    type A7<in out T> = {a: T}
     interface I7<in out T>
       a: T
-    type A8<out T = unknown> = T
+    type A8<out T = unknown> = {a: T}
     interface I8<out T = unknown>
       a: T
-    type A9<in T extends object = {}> = T
+    type A9<in T extends object = {}> = {a: T}
     interface I9<in T extends object = {}>
       a: T
     export def f0<T>(x: T): T
@@ -3805,23 +3927,23 @@ type "TypeScript coverage: generic heads, variance and const type parameters", '
   interface I4<K extends keyof T, T> {
     a: T;
   }
-  type A5<in T> = T;
+  type A5<in T> = {a: T};
   interface I5<in T> {
     a: T;
   }
-  type A6<out T> = T;
+  type A6<out T> = {a: T};
   interface I6<out T> {
     a: T;
   }
-  type A7<in out T> = T;
+  type A7<in out T> = {a: T};
   interface I7<in out T> {
     a: T;
   }
-  type A8<out T = unknown> = T;
+  type A8<out T = unknown> = {a: T};
   interface I8<out T = unknown> {
     a: T;
   }
-  type A9<in T extends object = {}> = T;
+  type A9<in T extends object = {}> = {a: T};
   interface I9<in T extends object = {}> {
     a: T;
   }

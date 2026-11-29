@@ -143,14 +143,34 @@ export const renderType = (stores, source, t) => {
   return r.range(end - t[2].length, end, [t[3]]);
 };
 
+// The head of a declaration a tolerant parse could not read, off its raw
+// text (the tree holds no name for it): the export prefix, the keyword,
+// the name and the name's offset in `raw`. Null while the head spells no
+// name yet.
+const unreadDeclHead = (raw) => {
+  const head = /^(export\s+)?(type|interface)\s+/.exec(raw);
+  const name = head === null ? undefined : identifierRunAt(raw, head[0].length)?.value;
+  return name === undefined ? null : { exported: head[1] ?? '', keyword: head[2], name, at: head[0].length };
+};
+
+// The name a `type`/`interface` declaration's value declares, with its
+// source span: the tree's name node, or the raw head of a declaration a
+// tolerant parse could not read. Null while that head spells no name.
+export const typeDeclName = (stores, value) => {
+  if (!isNone(value[3])) return { name: wordOf(value[3][2]), span: stores.selfSpan(stores.idOf(value[3][2])) };
+  const head = unreadDeclHead(value[2]);
+  const at = stores.selfSpan(stores.idOf(value))?.[0];
+  return head === null ? null : { name: head.name, span: at === undefined ? null : [at + head.at, at + head.at + head.name.length] };
+};
+
 // The lines of a declaration a tolerant parse could not read: its head
 // with the body `any`, so importers still resolve the name while it is
 // being typed (an unread generic list drops with the body).
 export const unreadTypeDecl = (raw) => {
-  const head = /^(export\s+)?(type|interface)\s+/.exec(raw);
-  const name = head === null ? undefined : identifierRunAt(raw, head[0].length)?.value;
-  if (name === undefined) return [];
-  return [head[2] === 'type' ? `${head[1] ?? ''}type ${name} = any;` : `${head[1] ?? ''}interface ${name} { [key: string]: any }`];
+  const head = unreadDeclHead(raw);
+  if (head === null) return [];
+  const { exported, keyword, name } = head;
+  return [keyword === 'type' ? `${exported}type ${name} = any;` : `${exported}interface ${name} { [key: string]: any }`];
 };
 
 // A `type`/`interface` declaration's TS lines (no trailing newline; the
