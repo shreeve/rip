@@ -3671,16 +3671,16 @@ connection.onReferences(async (params) => {
   await tsgoReady;
   const ctx = requestContext(params);
   if (!ctx || ctx.genExactPosition === null) return null;
-  const ask = (includeDeclaration) => (position) => tsgoRequest('textDocument/references', {
-    textDocument: { uri: ctx.state.tsUri },
+  const ask = (includeDeclaration) => (uri, position) => tsgoRequest('textDocument/references', {
+    textDocument: { uri },
     position,
     context: { includeDeclaration },
   }, 'references');
   // Copies are found through their declarations, so the walk always asks
   // with them; a request without declarations re-asks at each copy.
-  const found = await acrossNameCopies(ctx, ask(true), flattenLocations);
+  const found = await acrossNameCopies(ctx, 'references', ask(true), flattenLocations);
   const answers = params.context?.includeDeclaration === false
-    ? await Promise.all(found.map(({ position }) => ask(false)(position)))
+    ? await Promise.all(found.map(({ uri, position }) => ask(false)(uri, position)))
     : found.map(({ answer }) => answer);
   // Copies of one name map back onto one Rip span, so the answers dedupe
   // after mapping.
@@ -3693,46 +3693,61 @@ connection.onReferences(async (params) => {
   });
 });
 
-// The most copies one symbol request asks at before it answers with what
-// it has.
+// The most copies one symbol request asks at; a name with more refuses
+// the request rather than answer in part.
 const NAME_COPY_LIMIT = 32;
 
 // One Rip name can be several TypeScript symbols: a render loop variable
 // is a parameter of its block factory, of its keyed callback, and of every
-// nested block the lowering threads it through. A symbol request answers
-// for the NAME by also asking at every other copy of a position its
-// answers reach in this face, until no unasked copy remains. A copy
-// already among the answers belongs to a symbol already asked about and
-// is never asked again.
-async function acrossNameCopies(ctx, ask, locationsOf) {
-  const face = ctx.good;
-  const here = fsPathOfUri(ctx.state.tsUri);
-  const known = new Set([ctx.genExact]);
-  const queue = [ctx.genExact];
+// nested block the lowering threads it through, and a schema field is a
+// member of each companion that restates it, a derivation's in another
+// module's face included. A symbol request answers for the NAME by also
+// asking at every other copy of a position its answers reach, in whichever
+// face holds it, until no unasked copy remains. A copy already among the
+// answers belongs to a symbol already asked about and is never asked again.
+async function acrossNameCopies(ctx, what, ask, locationsOf) {
+  const keyOf = (uri, at) => `${fsPathOfUri(uri) ?? uri}\0${at}`;
+  const known = new Set([keyOf(ctx.state.tsUri, ctx.genExact)]);
+  const queue = [{ uri: ctx.state.tsUri, face: ctx.good, at: ctx.genExact }];
   const found = [];
-  while (queue.length > 0 && found.length < NAME_COPY_LIMIT) {
-    const at = queue.shift();
-    const position = offsetToPosition(face.genLineStarts, at);
-    const answer = await ask(position);
-    if (!answer) continue;
-    found.push({ position, answer });
-    const spans = [];
-    for (const { uri, range } of locationsOf(answer)) {
-      if (here === null || fsPathOfUri(uri) !== here) continue;
-      const s = positionToOffset(face.genLineStarts, face.code.length, range.start);
-      const e = positionToOffset(face.genLineStarts, face.code.length, range.end);
-      known.add(s);
-      spans.push([s, e]);
+  while (queue.length > 0) {
+    if (found.length === NAME_COPY_LIMIT) {
+      throw new ResponseError(ErrorCodes.InvalidRequest, `${what} refused: the name has more than ${NAME_COPY_LIMIT} generated copies, and an answer short of any would be partial`);
     }
-    for (const [s, e] of spans) {
-      for (const copy of generatedCopiesOfSpan(face.mappings, s, e, face.source, face.code)) {
-        if (known.has(copy)) continue;
-        known.add(copy);
-        queue.push(copy);
+    const { uri, face, at } = queue.shift();
+    const position = offsetToPosition(face.genLineStarts, at);
+    const answer = await ask(uri, position);
+    if (!answer) continue;
+    found.push({ uri, position, answer });
+    const spans = [];
+    for (const loc of locationsOf(answer)) {
+      const file = fsPathOfUri(loc.uri);
+      const other = file !== null && file === fsPathOfUri(uri) ? face : faceOfTsUri(loc.uri);
+      if (!other) continue;
+      const s = positionToOffset(other.genLineStarts, other.code.length, loc.range.start);
+      const e = positionToOffset(other.genLineStarts, other.code.length, loc.range.end);
+      known.add(keyOf(loc.uri, s));
+      spans.push([loc.uri, other, s, e]);
+    }
+    for (const [copyUri, other, s, e] of spans) {
+      for (const copy of generatedCopiesOfSpan(other.mappings, s, e, other.source, other.code)) {
+        if (known.has(keyOf(copyUri, copy))) continue;
+        known.add(keyOf(copyUri, copy));
+        queue.push({ uri: copyUri, face: other, at: copy });
       }
     }
   }
   return found;
+}
+
+// The face a tsgo uri serves: an open buffer's last good one, else the
+// face of the Rip source a mirror inverts to; null for any other file.
+function faceOfTsUri(uri) {
+  const open = stateByTsUri(uri);
+  if (open) return open.state.lastGood;
+  const fsPath = fsPathOfUri(uri);
+  const sourcePath = fsPath === null ? null : sourcePathOfMirror(fsPath);
+  return sourcePath === null ? null : faceOf(sourcePath);
 }
 
 // ---- completions: the context position travels Rip → TS with CURSOR
@@ -4855,14 +4870,6 @@ function mapWorkspaceEditToRip(edit, { atomic = true, derived = false } = {}) {
         // the source; refusing it would lose the whole rename over a
         // duplicate. The diagnostic mapper declines echo positions on the
         // same ground.
-        // An edit inside a face ECHO — the TS-only restatement of a body
-        // the real lowering already emitted (a component's behavior
-        // object restates its computed members) — names bytes the REAL
-        // copy also spells, and that copy's own edit carries the source.
-        // Dropping the echo's edit keeps a rename that is well-formed in
-        // the source; refusing it would lose the whole rename over a
-        // duplicate. The diagnostic mapper declines echo positions on the
-        // same ground.
         if (face.echoSpans?.some(([a, b]) => at >= a && at < b)) continue;
         // The refusal names the generated bytes it could not place, and
         // where, so the reader sees WHICH copy of the name the lowering
@@ -4970,8 +4977,8 @@ connection.onRenameRequest(async (params) => {
     refuse('the buffer does not compile — fix the parse error and retry');
   }
   if (ctx.genExactPosition === null) refuse('the position does not map to the compiled document');
-  const found = await acrossNameCopies(ctx, (position) => tsgoRequest('textDocument/rename', {
-    textDocument: { uri: ctx.state.tsUri },
+  const found = await acrossNameCopies(ctx, 'rename', (uri, position) => tsgoRequest('textDocument/rename', {
+    textDocument: { uri },
     position,
     newName: params.newName,
   }, 'rename'), workspaceEditLocations);
