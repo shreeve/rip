@@ -552,9 +552,9 @@ function wordReading(cx, leaf, scoped = true) {
   if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base))) return 'literal';
   const kind = base === word ? renderVarKind(cx, word, scoped ? leaf : undefined) : null;
   if (kind !== null) return kind;
+  rejectUnmountable(cx, leaf, word);
   const r = resolveBareRead(cx, word);
   if (r === 'reactive' || r === 'member-reactive') return 'reactive';
-  rejectUnmountable(cx, leaf, word);
   if (r === 'member') return 'member';
   if (isComponentName(word)) {
     if (!leaf.parenthesized) return 'component';
@@ -568,15 +568,66 @@ function wordReading(cx, leaf, scoped = true) {
 // A word whose binding only ever stores a component of this module, in
 // a spelling that cannot mount, would render the class as text, call it
 // without `new`, or build the tag it is spelled like: it rejects at the
-// word, bare or heading a line (`p#id` too). A render local, a loop
-// variable or a reactive read answers first.
-function rejectUnmountable(cx, leaf, word) {
-  const name = word.split('#')[0];
-  if (leaf.parenthesized || isComponentName(name) || renderVarKind(cx, name) !== null) return;
-  const r = resolveBareRead(cx, name);
-  if (r !== 'reactive' && r !== 'member-reactive' && frameOwning(cx, name, 'components') !== null) {
-    throw wordError(cx, leaf, `emitter: '${name}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+// word, bare (a reactive binding too) or heading the line `call` (`p#id`
+// too). A render local or a loop variable answers first. An optional call
+// of a mountable name (`Card? x: 1`) calls the class too. A bound tag word
+// with an id selector (`p#main`) could build the tag or read the binding,
+// so it rejects; `= p` is offered only where it reads the binding.
+function rejectUnmountable(cx, leaf, word, call = null) {
+  const [name, id] = word.split('#');
+  if (leaf.parenthesized) return;
+  const own = renderVarKind(cx, name) !== null;
+  const r = own ? null : resolveBareRead(cx, name);
+  if (!own && frameOwning(cx, name, 'components') !== null) {
+    if (!isComponentName(name)) {
+      throw wordError(cx, leaf, `emitter: '${name}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+    }
+    if (call?.[1].opt === true) {
+      const fix = respelledCall(cx, call, name);
+      throw wordError(cx, leaf, `emitter: '${name}' is a component, and an optional call runs its class without \`new\` — ` +
+        (fix === null ? 'drop the `?` to mount it' : `a component mounts as \`${fix}\``));
+    }
   }
+  if (id !== undefined && isHtmlTag(name) && (own || r !== null || valueBound(cx, name))) {
+    let outer = false;
+    for (let sink = cx.rstate.sink.parent; sink && !outer; sink = sink.parent) outer = sink.locals.has(name);
+    throw wordError(cx, leaf, `emitter: '${name}' names a binding here, so \`${word}\` could build a <${name}> or read the binding — ` +
+      (outer ? '' : `write \`= ${name}\` on its own line for the value, or `) + 'rename the binding to build the element');
+  }
+}
+
+// A call of a word whose binding only ever stores a component of this
+// module runs the class without `new`, so it rejects with the
+// construction spelling. The call emitter asks for every call a render
+// expression evaluates (text, attributes, props, conditions, loop
+// sources, render locals), so the scope that resolves the word is the
+// live one; a function nested in render is a value whose calls run
+// later, not the render's. A component word ending a render line is a
+// call the lexer wrote (no source parentheses), so its advice names the
+// class and instance spellings instead.
+export function rejectComponentCall(cx, call) {
+  const R = cx.rstate;
+  if (!R || cx.scopes.length !== R.scopeDepth || call[1].await === true) return;
+  const name = wordOf(call[2]);
+  if (name === undefined || renderVarKind(cx, name) !== null || frameOwning(cx, name, 'components') === null) return;
+  const fix = respelledCall(cx, call, `${name}.new`);
+  if (fix === `${name}.new`) {
+    throw wordError(cx, call[2], `emitter: '${name}' is a component, and a component word ending a render line reads as ` +
+      `a call of its class without \`new\` — write \`(${name})\` for the class, or \`${name}.new()\` for an instance`);
+  }
+  throw wordError(cx, call[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` +
+    `write \`${fix ?? `${name}.new(…)`}\` to construct one`);
+}
+
+// A one-line call respelled with its callee `callee` and any optional
+// mark dropped (`Card? x: 1` → `Card x: 1`, `P(1)` → `P.new(1)`); null
+// when the exact spelling is out of reach (a multi-line call, a
+// parenthesized callee).
+function respelledCall(cx, call, callee) {
+  const end = cx.stores.selfSpan(cx.stores.idOf(call))[1];
+  const from = cx.stores.selfSpan(cx.stores.idOf(call[2]))[1];
+  const rest = cx.b.source.slice(from, end);
+  return call[2].parenthesized || rest.includes('\n') ? null : callee + rest.replace(/^\?\.?/, '');
 }
 
 // Does `name` bind a value here? A name an `import type` binds is a
@@ -679,7 +730,7 @@ function renderNode(cx, sexpr, probe = false) {
     throw positionedError(cx, sexpr, 'emitter: unsupported render child');
   }
   const head = isCall(sexpr) ? wordOf(sexpr[2]) : undefined;
-  if (head !== undefined) rejectUnmountable(cx, sexpr[2], head);
+  if (head !== undefined) rejectUnmountable(cx, sexpr[2], head, sexpr);
   // Bare `@prop` as a child: never implicit text.
   const field = thisField(sexpr);
   if (field !== null) {

@@ -87,7 +87,7 @@ const CAST_LHS_ENDERS = new Set([
 const TYPE_STARTERS = new Set([
   'IDENTIFIER', 'PROPERTY', '(', 'CALL_START', 'PARAM_START', '{', '[',
   'INDEX_START', 'STRING', 'STRING_START', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', '-',
-  'UNARY', 'RESERVED', 'TYPE_TEMPLATE',
+  'UNARY', 'RESERVED', 'TYPE_TEMPLATE', 'TYPE_TEMPLATE_HEAD',
 ]);
 
 // Does tokens[j] open an object-type member row? A member name
@@ -110,9 +110,9 @@ const opensMemberRow = (tokens, j) => {
 };
 
 // Bracket kinds a type run balances (depth counting in collectTypeRun and
-// typedDeclEq).
-export const RUN_OPENERS = new Set(['(', 'CALL_START', 'PARAM_START', '[', 'INDEX_START', '{', 'PICK_START', 'OPTPICK_START']);
-export const RUN_CLOSERS = new Set([')', 'CALL_END', 'PARAM_END', ']', 'INDEX_END', '}', 'PICK_END']);
+// typedDeclEq). A template-literal type brackets its interpolations.
+export const RUN_OPENERS = new Set(['(', 'CALL_START', 'PARAM_START', '[', 'INDEX_START', '{', 'PICK_START', 'OPTPICK_START', 'TYPE_TEMPLATE_HEAD']);
+export const RUN_CLOSERS = new Set([')', 'CALL_END', 'PARAM_END', ']', 'INDEX_END', '}', 'PICK_END', 'TYPE_TEMPLATE_TAIL']);
 
 // Depth-0 enders of every type run. `=` ends a typed declaration's or
 // typed default param's annotation — the reactive assign heads (`:=`,
@@ -459,7 +459,7 @@ const TAPE_NAME_KINDS = new Set(['IDENTIFIER', 'PROPERTY', 'RESERVED']);
 const TAPE_TYPE_STARTERS = new Set([
   'IDENTIFIER', 'PROPERTY', 'RESERVED', 'STRING', 'NUMBER', 'BOOL', 'NULL',
   'UNDEFINED', 'THIS', '(', 'PARAM_START', '[', 'INDEX_START', '{', '-',
-  'UNARY', 'DYNAMIC_IMPORT', 'TYPE_TEMPLATE',
+  'UNARY', 'DYNAMIC_IMPORT', 'TYPE_TEMPLATE', 'TYPE_TEMPLATE_HEAD',
 ]);
 const TAPE_RENAMES = new Map([['INDEX_START', '['], ['INDEX_END', ']'], ['TERNARY', '?'], ['OPT_MARKER', '?'], ['ES6_OPTIONAL_CALL', '?']]);
 const isTapeLayout = (t) => t.kind === 'INDENT' || t.kind === 'OUTDENT';
@@ -468,7 +468,7 @@ const TAPE_SEPARATED = new Set(['{', ',', 'TERMINATOR', 'INDENT']);
 const TAPE_OPTIONAL = new Set(['?', 'TERNARY', 'OPT_MARKER']);
 // Tape kinds a type can end with: a member name right after one opens a
 // row the source left unseparated.
-const TAPE_TYPE_ENDS = new Set(['IDENTIFIER', 'STRING', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', 'THIS', 'TYPE_TEMPLATE', ')', ']', '}', '>', 'CALL_END', 'PARAM_END']);
+const TAPE_TYPE_ENDS = new Set(['IDENTIFIER', 'STRING', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', 'THIS', 'TYPE_TEMPLATE', 'TYPE_TEMPLATE_TAIL', ')', ']', '}', '>', 'CALL_END', 'PARAM_END']);
 const spelledName = (t) => {
   const w = t.word ?? t.value;
   return typeof w === 'string' && isIdentifierName(w);

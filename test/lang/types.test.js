@@ -1097,8 +1097,8 @@ describe('structured-type validation', () => {
   });
 
   test('template-literal types are admitted in TYPE positions only', () => {
-    // A backticked type scans to ONE opaque TYPE_TEMPLATE token, so
-    // the declaration's raw text carries it through verbatim.
+    // A backticked type scans to chunk tokens around its `${…}` bodies,
+    // which the types entry parses as types in every TYPE position.
     for (const ok of [
       'type T = `a${B}`\nz = 1',
       'type D = number | `${number}${U}` | `${number} ${U}`\nz = 1',
@@ -1886,8 +1886,8 @@ describe('the types entry', () => {
       // The table never reads the kind registry; without one the gate it
       // drives is off, so the registry's type kinds need no unwinding.
       delete bare.kinds;
-      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS', 'RETURNS', 'CONSTANT', 'GENERICS', 'COMPONENT_GENERICS', 'TYPE_EXPORT', 'PARAMS']) delete bare.displays[word];
-      delete bare.leaves.TYPE_TEMPLATE;
+      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'TYPE_TEMPLATE_HEAD', 'TYPE_TEMPLATE_MIDDLE', 'TYPE_TEMPLATE_TAIL', 'CONST', 'OUT', 'INFER_EXTENDS', 'RETURNS', 'CONSTANT', 'GENERICS', 'COMPONENT_GENERICS', 'TYPE_EXPORT', 'PARAMS']) delete bare.displays[word];
+      for (const leaf of ['TYPE_TEMPLATE', 'TYPE_TEMPLATE_HEAD', 'TYPE_TEMPLATE_MIDDLE', 'TYPE_TEMPLATE_TAIL']) delete bare.leaves[leaf];
       const gen = new Generator(bare);
       expect(gen.parseTable.length).toBeLessThan(shipped.parseTable.length);
       const rows = gen.parseTable.map((row) => JSON.stringify(Object.fromEntries(Object.entries(row).filter(([, a]) => a != null).map(([k, a]) => [k, Array.isArray(a) ? (a[0] === 1 ? a[1] : a[0] === 2 ? -a[1] : 0) : a]))));
