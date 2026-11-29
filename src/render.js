@@ -30,14 +30,14 @@
 // implicitObjects/implicitCalls (the injected CALL_START tokens
 // participate in those passes like user-written ones). One walk
 // building a fresh array: insertions append to it, while retags and
-// token joins rewrite the input only AHEAD of the cursor. An accepted
-// bound (the same one tagPostfixConditionals carries): the tag-context
-// probes (startsWithTag / explicitDepthAt /
-// isClsxCallEnd) each scan back to the current LINE/BLOCK boundary, so
-// the pass is O(line length) per probing token — quadratic only on a
-// single line packed with directive/nesting triggers (valid input),
-// linear for every program with normal lines. The extended-tier scaling
-// gate holds the line-count dimension linear.
+// token joins rewrite the input only AHEAD of the cursor. A stack of the
+// open groups, kept as tokens are emitted, answers every question about
+// the group the cursor is in. An accepted bound (the same one
+// tagPostfixConditionals carries): the construct probes (startsWithTag,
+// arrowReading) walk back to the start of the line, skipping each closed
+// group in one step, so the pass is O(line length) per probing token —
+// quadratic only on a single line packed with directive/nesting triggers
+// (valid input), linear for every program with normal lines.
 //
 // A listener has one spelling, `@event: handler`: a bare `@event` and
 // the event-modifier spelling (`@click.prevent: h`) reject, positioned,
@@ -54,10 +54,12 @@ import { NESTING, syntheticToken } from './implicit.js';
 const bracketKinds = (n) => new Set(Object.keys(NESTING).filter((k) => NESTING[k] === n && k !== 'INDENT' && k !== 'OUTDENT'));
 const OPENERS = bracketKinds(1);
 const CLOSERS = bracketKinds(-1);
-// The opener each bracket closer pairs with, for skipping a whole group.
-const GROUP_OPENER = { __proto__: null, ')': '(', 'CALL_END': 'CALL_START', ']': '[', 'INDEX_END': 'INDEX_START', '}': '{' };
+// The closers whose group a construct probe from the closer starts before.
+const PROBED_CLOSERS = new Set([')', 'CALL_END', ']', 'INDEX_END', '}']);
+// The closers whose whole group the construct walk skips: a block, a
+// call, a parenthesis, a string, an interpolation.
+const SKIPPED_GROUPS = new Set(['OUTDENT', 'CALL_END', ')', 'STRING_END', 'INTERPOLATION_END']);
 const LINE_BREAKS = new Set(['INDENT', 'OUTDENT', 'TERMINATOR']);
-// What bounds a template line looking back: a line break or the render keyword.
 // What a template line head follows: a line bound, or the `then`/`else`
 // of an inline branch.
 const HEAD_BOUNDS = new Set(['INDENT', 'TERMINATOR', 'RENDER', 'THEN', 'ELSE']);
@@ -97,9 +99,6 @@ const ELEMENT_TAILS = new Set(['PROPERTY', 'STRING', 'STRING_END', 'NUMBER', 'BO
 
 const isArrow = (t) => t.kind === '->' || t.kind === '=>';
 const isAssignKind = (kind) => kind !== undefined && /ASSIGN$|^=$/.test(kind);
-// Does token t end a physical line? A `;` separates statements on one.
-const endsPhysicalLine = (t) => t.kind === 'INDENT' || t.kind === 'OUTDENT' || t.kind === 'RENDER' ||
-  (t.kind === 'TERMINATOR' && t.value !== ';');
 
 export const isHtmlTag = (name) => { const tag = String(name).split('#')[0]; return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag); };
 export const isComponentName = (name) => typeof name === 'string' && COMPONENT_RE.test(name);
@@ -154,8 +153,6 @@ export function rewriteRender(tokens, mintId, fail) {
   const memberFrames = [];   // { level, names } per open component body
   const renderScopes = [];   // { level, names, loops } per open render control-flow block
   const codeLevels = [];     // indent levels of open function bodies inside render
-  const frames = [];         // per open input bracket or block in render: true when it holds code
-  let pendingFrame;          // the frame the previous token opens (a boolean) or closes (null)
   let lineHead = null;       // kind of the current line's first token
   let valueLine = null;      // indent of an open render-local line (`x = …`): its value, blocks and
                              // `else`/`catch`/`finally` continuations included, is code
@@ -168,131 +165,139 @@ export function rewriteRender(tokens, mintId, fail) {
     textLine = null;
   };
 
-  // Read a context position: already-emitted tokens live in `out`;
-  // position out.length is the token currently being processed.
-  const tokAt = (j, current) => (j < out.length ? out[j] : current);
+  // ── The open groups ──
+  // `groups` holds an entry per opener in `out` (a bracket or an INDENT)
+  // not yet closed, innermost last, above a root entry for the top level;
+  // `top` is the innermost. Every question about the group the cursor is
+  // in reads it. An entry records facts about its DIRECT contents (inside
+  // it, in no nested group):
+  //   at         the opener's index in `out` (-1 for the root)
+  //   code       true when the group holds code: the gate's verdict
+  //              (opensCode) on a group the input opens in render; a
+  //              minted group carries its parent's, and a group already
+  //              open where a `render` starts carries none
+  //   arrow      the last arrow
+  //   semi       the last `;` a one-line arrow body owns
+  //   sep        the kind of the last `,`, `:`, `=` or line bound
+  //   assign     the last `:`, `=` or compound assignment
+  //   valueHead  the last `if`/`unless`/`try`/`switch`, when it starts a
+  //              value rather than a markup branch; else -1
+  // The tape nests brackets and blocks (the scanner rejects a stray
+  // closer, and a tolerant scan closes what is open innermost first), so
+  // a closer pops the entry its opener pushed; `openerOf[k]` keeps that
+  // opener for the closer at out[k]. A line is two indices: `lastBreak`,
+  // the last token that ends a physical line (a `;` ends none), and
+  // `lastBound`, the last LINE_BOUNDS token (a `;` among them). A fact
+  // holds on the current line only when it lies past the bound its
+  // question reads.
+  const entry = (at, code) => ({ at, code, arrow: -1, semi: -1, sep: null, assign: -1, valueHead: -1 });
+  const groups = [entry(-1, undefined)];
+  let top = groups[0];
+  let openerOf = new Int32Array(tokens.length * 2);
+  const ownedSemis = new Set();   // every `;` a one-line arrow body owns
+  let lastBreak = -1;
+  let lastBound = -1;
+  let lastRender = -1;
+  // The input token being read, and the gate's verdict on the group it
+  // opens: judged before the token, in its parent's context.
+  let input = null;
+  let inputCode;
 
-  // Walk back from `from` over a group whose closer sits after it; the
-  // index of the matching opener.
-  const skipBalancedPair = (from, closer, opener, current) => {
-    let depth = 1;
-    let k = from;
-    while (k >= 0 && depth > 0) {
-      if (counter.on) counter.n++;
-      const kt = tokAt(k, current)?.kind;
-      if (kt === closer) depth++;
-      else if (kt === opener) depth--;
-      if (depth > 0) k--;
+  const open = (k, tok) => groups.push(top = entry(k, tok === input ? inputCode : top.code));
+  const close = (k) => {
+    if (k >= openerOf.length) {
+      const grown = new Int32Array(k * 2);
+      grown.set(openerOf);
+      openerOf = grown;
     }
-    return k;
+    openerOf[k] = groups.pop().at;
+    top = groups[groups.length - 1];
   };
-
-  // The arrow earlier on this physical line, at the bracket depth of
-  // out[k], whose one-line body runs on through out[k]; null when none.
-  // An arrow's body runs to the end of its physical line, `;`-separated
-  // statements included (`-> a(); b()` is one function).
-  const arrowOwning = (k) => {
-    let depth = 0;
-    for (let i = k - 1; i >= 0; i--) {
-      if (counter.on) counter.n++;
-      const t = out[i];
-      if (CLOSERS.has(t.kind)) depth++;
-      else if (OPENERS.has(t.kind)) {
-        if (depth === 0) return null;
-        depth--;
-      } else if (isArrow(t) && depth === 0) return t;
-      else if (endsPhysicalLine(t)) return null;
+  const emit = (tok) => {
+    const k = out.length;
+    out.push(tok);
+    switch (tok.kind) {
+      case 'INDENT': lastBreak = lastBound = k; open(k, tok); break;
+      case 'OUTDENT': lastBreak = lastBound = k; close(k); top.sep = 'OUTDENT'; break;
+      case 'RENDER': lastBreak = lastBound = lastRender = k; top.sep = 'RENDER'; break;
+      case 'TERMINATOR':
+        lastBound = k;
+        top.sep = 'TERMINATOR';
+        if (tok.value !== ';') lastBreak = k;
+        // An arrow's body runs to the end of its physical line,
+        // `;`-separated statements included (`-> a(); b()` is one function).
+        else if (top.arrow > lastBreak) {
+          top.semi = k;
+          ownedSemis.add(k);
+        }
+        break;
+      case '->': case '=>': top.arrow = k; break;
+      case ',': top.sep = ','; break;
+      case ':': case '=': top.sep = tok.kind; top.assign = k; break;
+      case 'COMPOUND_ASSIGN': top.assign = k; break;
+      case 'IF': case 'UNLESS': case 'TRY': case 'SWITCH': {
+        // A `key:` or `=` before the branch makes everything after it a
+        // value (`title: if a then "x" else if b`, `title: fmt "x", if b`);
+        // with none, a branch is markup heading its line or after
+        // `then`/`else`/`,`, and a value's after anything else (`"p" + if ok`).
+        const before = out[k - 1]?.kind;
+        const markup = before === undefined || LINE_BOUNDS.has(before) || before === 'THEN' || before === 'ELSE' || before === ',';
+        top.valueHead = top.assign > lastBound || !markup ? k : -1;
+        break;
+      }
+      default: {
+        const nest = NESTING[tok.kind];
+        if (nest === 1) open(k, tok);
+        else if (nest === -1) close(k);
+      }
     }
-    return null;
   };
-  // Is the `;` at out[k] inside a one-line arrow body?
-  const semicolonInArrowBody = (k) => arrowOwning(k) !== null;
 
   // Where the logical construct the cursor is in starts: past its line or
-  // block boundary, or past the `then`/`else` of an inline branch.
+  // block boundary, or past the `then`/`else` of an inline branch. A
+  // block, call, parenthesis, string or interpolation the walk meets is
+  // skipped whole.
   const constructStart = (current) => {
-    let j = out.length;
-    while (j > 0 && tokAt(j, current)?.kind === 'OUTDENT') {
-      j = skipBalancedPair(j - 1, 'OUTDENT', 'INDENT', current);
-    }
     // A closer probes from before its opener: the group's insides — a
     // `;` within `(-> a(); @b())` among them — never stand for the line.
-    const opener = GROUP_OPENER[current?.kind];
-    if (opener && j === out.length) j = skipBalancedPair(j - 1, current.kind, opener, current);
+    let j = PROBED_CLOSERS.has(current?.kind) ? top.at : out.length;
     while (j > 0) {
       if (counter.on) counter.n++;
       const pt = out[j - 1].kind;
-      if (pt === 'TERMINATOR' && out[j - 1].value === ';' && semicolonInArrowBody(j - 1)) {
-        j--;
-        continue;
-      }
+      if (ownedSemis.has(j - 1)) j--;
       // An inline branch (`if x then button …`, `else span …`) starts
       // its element after the `then`/`else`.
-      if (pt === 'TERMINATOR' || pt === 'RENDER' || pt === 'THEN' || pt === 'ELSE') break;
-      if (pt === 'OUTDENT') {
-        j = skipBalancedPair(j - 2, 'OUTDENT', 'INDENT', current);
-        continue;
-      }
-      if (pt === 'INDENT') {
-        const jt = tokAt(j, current)?.kind;
-        if (jt === 'CALL_END' || jt === ')') {
-          j = skipBalancedPair(j - 1, jt, GROUP_OPENER[jt], current);
-          continue;
-        }
-        break;
-      }
-      if (pt === 'CALL_END' || pt === ')') {
-        j = skipBalancedPair(j - 2, pt, GROUP_OPENER[pt], current);
-        continue;
-      }
-      if (pt === 'INTERPOLATION_END') {
-        j = skipBalancedPair(j - 2, 'INTERPOLATION_END', 'INTERPOLATION_START', current);
-        continue;
-      }
-      if (pt === 'STRING_END') {
-        j = skipBalancedPair(j - 2, 'STRING_END', 'STRING_START', current);
-        continue;
-      }
-      j--;
+      else if (pt === 'TERMINATOR' || pt === 'RENDER' || pt === 'THEN' || pt === 'ELSE') break;
+      else if (pt === 'INDENT') {
+        if (out[j]?.kind !== 'CALL_END' && out[j]?.kind !== ')') break;
+        j = openerOf[j];
+      } else j = SKIPPED_GROUPS.has(pt) ? openerOf[j - 1] : j - 1;
     }
     return j;
   };
 
   // Does the current logical construct start with a template tag —
-  // i.e. is the walk inside a tag-head argument list?
+  // i.e. is the walk inside a tag-head argument list? Position
+  // out.length is the token being read.
   const startsWithTag = (current) => {
     const j = constructStart(current);
-    const head = tokAt(j, current);
+    const head = j < out.length ? out[j] : current;
     return head?.kind === 'IDENTIFIER' &&
       (isTemplateTag(head.value) || j === 0 || HEAD_BOUNDS.has(out[j - 1].kind));
   };
 
-  // Net unmatched-opener test: is the CURRENT position nested inside
-  // an explicit bracket group (1) or directly at the element-head
-  // level (0)? Walks the emitted context back to the line/block
-  // boundary.
-  const explicitDepthAt = () => {
-    let depth = 0;
-    for (let k = out.length - 1; k >= 0; k--) {
+  // Is the cursor inside an explicit bracket group opened on this
+  // physical line, or inside a one-line arrow body a `;` continues?
+  const inExplicitGroup = () => {
+    for (let g = groups.length - 1; ; g--) {
       if (counter.on) counter.n++;
-      const t = out[k].kind;
-      if (CLOSERS.has(t)) depth++;
-      else if (OPENERS.has(t)) {
-        // An element's own argument list (`p(~fade, "x")`) is the same
-        // template position as its paren-less arguments.
-        if (depth === 0 && !(t === 'CALL_START' && isHeadCall(k))) return 1;
-        if (depth > 0) depth--;
-      } else if (t === 'TERMINATOR' && out[k].value === ';') {
-        // A `;` separates statements on one physical line; it ends no
-        // bracket group, so an opener before it still encloses the
-        // cursor — and a one-line arrow body that owns it does too.
-        if (depth === 0 && semicolonInArrowBody(k)) return 1;
-        continue;
-      } else if (t === 'TERMINATOR' || t === 'RENDER' || t === 'INDENT' || t === 'OUTDENT') {
-        break;
-      }
+      const { at, semi } = groups[g];
+      if (semi > lastBreak) return true;
+      if (at <= lastBreak) return false;
+      // An element's own argument list (`p(~fade, "x")`) is the same
+      // template position as its paren-less arguments.
+      if (!(out[at].kind === 'CALL_START' && isHeadCall(at))) return true;
     }
-    return 0;
   };
 
   // Is the CALL_START at out[k] an element's own argument list
@@ -354,35 +359,9 @@ export function rewriteRender(tokens, mintId, fail) {
 
   // Is the cursor on a line of an element's argument list that spans
   // lines (`p(` / `~fade` / `"x"` / `)`)?
-  const inHeadCallBlock = () => {
-    let depth = 0;
-    for (let k = out.length - 1; k > 0; k--) {
-      if (counter.on) counter.n++;
-      const kind = out[k].kind;
-      if (CLOSERS.has(kind) || kind === 'OUTDENT') depth++;
-      else if (OPENERS.has(kind) || kind === 'INDENT') {
-        if (depth > 0) { depth--; continue; }
-        return kind === 'INDENT' && out[k - 1].kind === 'CALL_START' && isHeadCall(k - 1);
-      } else if (kind === 'RENDER') return false;
-    }
-    return false;
-  };
-
-  // Walk back from out[j] over one comma-separated argument, skipping
-  // bracket groups; the index of what bounds it: a top-level `,`, `:`
-  // or `=`, or -1 at the line start.
-  const argumentStart = (j) => {
-    let depth = 0;
-    for (let k = j; k >= 0; k--) {
-      const kind = out[k].kind;
-      if (CLOSERS.has(kind)) depth++;
-      else if (OPENERS.has(kind)) { if (depth === 0) return -1; depth--; }
-      else if (depth > 0) continue;
-      else if (kind === ',' || kind === ':' || kind === '=') return k;
-      else if (LINE_BOUNDS.has(kind)) return -1;
-    }
-    return -1;
-  };
+  const inHeadCallBlock = () =>
+    top.at > 0 && top.at > lastRender && out[top.at].kind === 'INDENT' &&
+    out[top.at - 1].kind === 'CALL_START' && isHeadCall(top.at - 1);
 
   // Does a juxtaposed call (`wrap go`) open at bracket depth 0 within
   // out[from..to]? Its arguments run on to the end of the line, commas
@@ -420,8 +399,7 @@ export function rewriteRender(tokens, mintId, fail) {
     const end = headEnd(head);
     if (!headIsElement(head, end)) return 'function';
     if (end === k - 1 || prev.transitionValue) return 'children';
-    const s = argumentStart(k - 1);
-    if ((s >= 0 && out[s].kind !== ',') || opensCall(end + 1, k - 1)) return 'function';
+    if (top.sep === ':' || top.sep === '=' || opensCall(end + 1, k - 1)) return 'function';
     if (prev.kind === ',' || ARROW_COMMA_AFTER.has(prev.kind)) return 'children';
     if (prev.kind !== 'IDENTIFIER' && prev.kind !== 'PROPERTY') return 'function';
     return namesElement(out[chainStart(k - 1)]) ? 'children' : block ? 'separated' : 'function';
@@ -429,32 +407,25 @@ export function rewriteRender(tokens, mintId, fail) {
 
   // Does a function arrow earlier on this physical line own the rest of
   // it (`@click: -> a(); b`)? Brackets opened after the arrow stay its.
-  const inArrowBodyOnLine = () => {
-    const arrow = arrowOwning(out.length);
-    return arrow !== null && !arrow.children;
-  };
+  const inArrowBodyOnLine = () => top.arrow > lastBreak && !out[top.arrow].children;
 
   // The one question every template rewrite asks: is the current token
   // in CODE — a function body, the rest of a line after a function
   // arrow, an `= expr` text body, or a bracket group opened inside the
   // template? Template rewrites apply only where this answers false.
   const inCode = () =>
-    frames[frames.length - 1] === true || valueLine !== null || codeLevels.length > 0 || textLine !== null ||
-    explicitDepthAt() !== 0 || inArrowBodyOnLine();
+    top.code === true || valueLine !== null || codeLevels.length > 0 || textLine !== null ||
+    inExplicitGroup() || inArrowBodyOnLine();
 
   // Does the `else`/`catch`/`finally` about to be emitted continue a
   // value's `if`/`try` (`title: if ok` / `1` / `else 2`)? Its owner opens
   // the block just closed; a markup branch heads its line, while a value's
   // follows a `:`, `=` or other operand on it.
   const continuesValue = () => {
-    let k = out.length - 1;
+    const k = out.length - 1;
     if (out[k]?.kind !== 'OUTDENT') return false;
-    for (let depth = 0; k >= 0; k--) {
-      if (out[k].kind === 'OUTDENT') depth++;
-      else if (out[k].kind === 'INDENT' && --depth === 0) break;
-    }
     let owner = -1;
-    for (let j = k - 1; j >= 0 && !LINE_BOUNDS.has(out[j].kind); j--) {
+    for (let j = openerOf[k] - 1; j >= 0 && !LINE_BOUNDS.has(out[j].kind); j--) {
       if (BLOCK_VALUE_HEADS.has(out[j].kind)) owner = j;
     }
     if (owner <= 0) return false;
@@ -462,66 +433,33 @@ export function rewriteRender(tokens, mintId, fail) {
     return !LINE_BOUNDS.has(before) && before !== 'ELSE';
   };
 
-  // Is the block about to open the body of an `if`/`unless`/`switch`/`try`
-  // in a value on its line (`span title: if ok`), not a markup branch? A
-  // `key:` or `=` before the branch makes everything after it a value
-  // (`title: if a then "x" else if b`, `title: fmt "x", if b`); with none,
-  // a branch is markup heading its line or after `then`/`else`/`,`, and a
-  // value's after anything else (`"p" + if ok`).
-  const opensValueBlock = () => {
-    let depth = 0;
-    let head = -1;
-    for (let k = out.length - 1; k >= 0; k--) {
-      const kind = out[k].kind;
-      if (CLOSERS.has(kind)) { depth++; continue; }
-      if (OPENERS.has(kind)) { if (depth === 0) return head >= 0 ? valueHead(head) : false; depth--; continue; }
-      if (LINE_BOUNDS.has(kind)) break;
-      if (depth !== 0) continue;
-      if (head < 0 && BLOCK_VALUE_HEADS.has(kind)) head = k;
-      else if (head >= 0 && (kind === ':' || kind === '=' || kind === 'COMPOUND_ASSIGN')) return true;
-    }
-    return head >= 0 && valueHead(head);
-  };
-  const valueHead = (k) => {
-    const before = out[k - 1]?.kind;
-    return !(before === undefined || LINE_BOUNDS.has(before) || before === 'THEN' || before === 'ELSE' || before === ',');
-  };
-
   // Does the bracket or block tokens[i] opens hold code? Inside code,
   // everything is code. A block holds code after a function arrow, after
-  // `key:` or `=` (a value spanning lines), or on a render local's
-  // line; a bracket holds code unless it is an element's own argument
+  // `key:` or `=` (a value spanning lines), on a render local's line, or
+  // as the body of a branch that starts a value on its line (`span title:
+  // if ok`); a bracket holds code unless it is an element's own argument
   // list. Element children and markup control-flow blocks are template.
   const opensCode = (i, t) => {
-    if (frames[frames.length - 1] === true || valueLine !== null || textLine !== null) return true;
+    if (top.code === true || valueLine !== null || textLine !== null) return true;
     if (t.kind === 'INDENT') {
       const p = tokens[i - 1];
       if (p && isArrow(p)) return out[out.length - 1] === p && !p.children;
-      return p?.kind === ':' || p?.kind === '=' || p?.kind === 'COMPOUND_ASSIGN' || opensValueBlock();
+      return p?.kind === ':' || p?.kind === '=' || p?.kind === 'COMPOUND_ASSIGN' || top.valueHead > lastBound;
     }
     return !(t.kind === 'CALL_START' && isHeadCall(out.length));
   };
 
-  // Does a block opening after the current token belong to code? Asked
-  // AFTER the token, since a closer that ends a bracket group
-  // (`class: [...]`, `@click: (-> a(); b())`) leaves its line in template
-  // position. A one-line arrow body ends with its line, so it never owns
-  // the block below (`form @submit: -> e.preventDefault(); save()` keeps
-  // its children).
-  const blockInCode = (t) => {
-    if (codeLevels.length > 0 || textLine !== null) return true;
-    // Plain bracket depth, the current token included: a `;` inside a
-    // one-line arrow body opens nothing the block could belong to.
-    let depth = CLOSERS.has(t.kind) ? 1 : OPENERS.has(t.kind) ? -1 : 0;
-    for (let k = out.length - 1; k >= 0; k--) {
-      if (counter.on) counter.n++;
-      const kind = out[k].kind;
-      if (CLOSERS.has(kind)) depth++;
-      else if (OPENERS.has(kind)) { if (depth === 0) return true; depth--; }
-      else if (endsPhysicalLine(out[k])) break;
-    }
-    return depth < 0;
-  };
+  // Does a block opening after the current token belong to code — is a
+  // bracket opened on this physical line still open after it? Asked AFTER
+  // the token (a closer about the group it returns to), since a closer
+  // that ends a bracket group (`class: [...]`, `@click: (-> a(); b())`)
+  // leaves its line in template position. A one-line arrow body ends with
+  // its line, so it never owns the block below (`form @submit: ->
+  // e.preventDefault(); save()` keeps its children). No opener is asked:
+  // none ends an element.
+  const blockInCode = (t) =>
+    codeLevels.length > 0 || textLine !== null ||
+    groups[groups.length - (CLOSERS.has(t.kind) ? 2 : 1)].at > lastBreak;
 
   // Is the `@` about to be emitted at an element-argument position — a
   // new tag-head argument or an element-body statement — rather than a
@@ -536,38 +474,10 @@ export function rewriteRender(tokens, mintId, fail) {
     return (pt === 'INDENT' || pt === 'TERMINATOR') && (inHeadCallBlock() || elementBodyLevels.includes(currentIndent));
   };
 
-  // Retag the ')' matching tokens[from] (a '(' just retagged to
-  // CALL_START) to CALL_END — forward, ahead of the cursor.
-  const retagMatchingParen = (from) => {
-    let depth = 1;
-    for (let j = from + 1; j < tokens.length && depth > 0; j++) {
-      if (counter.on) counter.n++;
-      const k = tokens[j].kind;
-      if (k === '(' || k === 'CALL_START') depth++;
-      else if (k === ')') {
-        depth--;
-        if (depth === 0) tokens[j].kind = 'CALL_END';
-      } else if (k === 'CALL_END') depth--;
-    }
-  };
-
-  // Is a CALL_END the close of a `__clsx(` call? (OUTDENTs inside
+  // Does the CALL_END being read close a `__clsx(` call? (OUTDENTs inside
   // multiline `.()` args blind startsWithTag, so clsx ownership is
-  // checked first, by balance.)
-  const isClsxCallEnd = () => {
-    let depth = 1;
-    for (let j = out.length - 1; j >= 0 && depth > 0; j--) {
-      if (counter.on) counter.n++;
-      if (out[j].kind === 'CALL_END') depth++;
-      else if (out[j].kind === 'CALL_START') {
-        depth--;
-        if (depth === 0 && j > 0 && out[j - 1].kind === 'PROPERTY' && out[j - 1].value === '__clsx') {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
+  // checked first, by its opener.)
+  const isClsxCallEnd = () => top.at > 0 && out[top.at - 1].kind === 'PROPERTY' && out[top.at - 1].value === '__clsx';
 
   // ── Words that read as values ──
   // A word that spells a tag name is a VALUE wherever the program
@@ -717,15 +627,13 @@ export function rewriteRender(tokens, mintId, fail) {
     let t = tokens[i];
     let next = tokens[i + 1] ?? null;
 
+    // The `(` of a dynamic-class `.( … )` reads as CALL_START (below),
+    // so the `)` that closes it closes a call.
+    if (t.kind === ')' && out[top.at]?.kind === 'CALL_START') t.kind = 'CALL_END';
     // A bracket or block takes effect after the token that opens it, so
     // the opener itself is judged in its parent's context.
-    if (pendingFrame === null) frames.pop();
-    else if (pendingFrame !== undefined) frames.push(pendingFrame);
-    pendingFrame = undefined;
-    if (inRender) {
-      if (OPENERS.has(t.kind) || t.kind === 'INDENT') pendingFrame = opensCode(i, t);
-      else if ((CLOSERS.has(t.kind) || t.kind === 'OUTDENT') && frames.length > 0) pendingFrame = null;
-    }
+    input = t;
+    inputCode = inRender && NESTING[t.kind] === 1 ? opensCode(i, t) : undefined;
 
     if (!LINE_BREAKS.has(t.kind) && startsLine(i)) {
       lineHead = t.kind;
@@ -741,11 +649,11 @@ export function rewriteRender(tokens, mintId, fail) {
 
     if (t.kind === 'RENDER') {
       inRender = true;
-      frames.length = 0;
+      for (const g of groups) g.code = undefined;
       inlineRender = next !== null && next.kind !== 'INDENT';
       renderIndentLevel = currentIndent + 1;
       renderScopes.push({ level: renderIndentLevel, names: new Set() });
-      out.push(t);
+      emit(t);
       continue;
     }
     if (t.kind === 'INDENT') {
@@ -762,7 +670,7 @@ export function rewriteRender(tokens, mintId, fail) {
         }
       }
       loopVars = null;
-      out.push(t);
+      emit(t);
       continue;
     }
     if (t.kind === 'OUTDENT') {
@@ -774,9 +682,9 @@ export function rewriteRender(tokens, mintId, fail) {
       while (elementBodyLevels.length > 0 && elementBodyLevels[elementBodyLevels.length - 1] > currentIndent) {
         elementBodyLevels.pop();
       }
-      out.push(t);
+      emit(t);
       while (pendingCallEnds.length > 0 && pendingCallEnds[pendingCallEnds.length - 1] > currentIndent) {
-        out.push(gen('CALL_END', ')', t));
+        emit(gen('CALL_END', ')', t));
         pendingCallEnds.pop();
       }
       if (inRender && currentIndent < renderIndentLevel) leaveRender();
@@ -786,11 +694,11 @@ export function rewriteRender(tokens, mintId, fail) {
     // first line break back at the render's own level, outside any
     // bracket, ends it, so later members are code.
     if (inRender && inlineRender && (t.kind === 'TERMINATOR' && t.value !== ';') &&
-        currentIndent < renderIndentLevel && explicitDepthAt() === 0) {
+        currentIndent < renderIndentLevel && !inExplicitGroup()) {
       leaveRender();
     }
     if (!inRender) {
-      out.push(t);
+      emit(t);
       continue;
     }
 
@@ -852,15 +760,15 @@ export function rewriteRender(tokens, mintId, fail) {
         if (next?.kind === '...') fail('a spread has no render reading — `= expr` renders ONE value', next.start, next.end);
         t.kind = 'TEXT';
         textLine = currentIndent;
-        out.push(t);
+        emit(t);
         continue;
       }
     }
 
     // ── Transition directive: `~fade` → __transition__: "fade" ──
     if (t.kind === 'UNARY_MATH' && t.value === '~' && next?.kind === 'IDENTIFIER' && atElementArgument(t) && argumentStarts(out.length)) {
-      out.push(gen('PROPERTY', '__transition__', t, { spaced: t.spaced, newLine: t.newLine }));
-      out.push(gen(':', ':', t));
+      emit(gen('PROPERTY', '__transition__', t, { spaced: t.spaced, newLine: t.newLine }));
+      emit(gen(':', ':', t));
       // The name token mutates to the STRING value IN PLACE (not
       // consumed), so a following INDENT still sees a completed value
       // and the nesting rule runs for it. The marker lets the STRING's
@@ -877,8 +785,8 @@ export function rewriteRender(tokens, mintId, fail) {
     // Without the comma the minted STRING and the content fuse into
     // a tagged template, which emits invalid JS.
     if (t.transitionValue && next !== null && INLINE_CONTENT.has(next.kind)) {
-      out.push(t);
-      out.push(gen(',', ',', t, { at: next.start }));
+      emit(t);
+      emit(gen(',', ',', t, { at: next.start }));
       continue;
     }
 
@@ -893,7 +801,7 @@ export function rewriteRender(tokens, mintId, fail) {
       if (prev !== undefined && (prev.kind === 'IDENTIFIER' || prev.kind === 'PROPERTY') && argumentStarts(out.length - 1) &&
           next !== null && (next.kind === 'IDENTIFIER' || next.kind === '@')) {
         prev.value = `__bind_${prev.value}__`;
-        out.push(gen(':', ':', t));
+        emit(gen(':', ':', t));
         continue;
       }
     }
@@ -915,7 +823,7 @@ export function rewriteRender(tokens, mintId, fail) {
       }
       if (parts.length > 1 && tokens[j - 1].kind === 'PROPERTY') {
         const joined = parts.join('-');
-        out.push({ ...t, kind: 'STRING', value: `"${joined}"`, end });
+        emit({ ...t, kind: 'STRING', value: `"${joined}"`, end });
         i = j - 1;
         continue;
       }
@@ -937,8 +845,8 @@ export function rewriteRender(tokens, mintId, fail) {
           const nn = tokens[i + 2];
           if (!nn || nn.kind !== ':') {
             // `.card` → div.card (the dot survives as the chain link).
-            out.push(gen('IDENTIFIER', 'div', t, { spaced: t.spaced, newLine: t.newLine }));
-            out.push(t);
+            emit(gen('IDENTIFIER', 'div', t, { spaced: t.spaced, newLine: t.newLine }));
+            emit(t);
             continue;
           }
           // `. foo: bar` → div with attributes: the dot IS the div.
@@ -955,17 +863,16 @@ export function rewriteRender(tokens, mintId, fail) {
     if (t.kind === '.' && next?.kind === '(' && !inCode()) {
       const pt = out[out.length - 1]?.kind;
       next.kind = 'CALL_START';
-      retagMatchingParen(i + 1);
       if (LINE_STARTS.has(pt)) {
-        out.push(gen('IDENTIFIER', 'div', t, { spaced: t.spaced, newLine: t.newLine }));
-        out.push(t);
-        out.push(gen('PROPERTY', '__clsx', t));
+        emit(gen('IDENTIFIER', 'div', t, { spaced: t.spaced, newLine: t.newLine }));
+        emit(t);
+        emit(gen('PROPERTY', '__clsx', t));
       } else if (pt === ':') {
         // `class: .('active', …)` → class: __clsx('active', …)
-        out.push(gen('IDENTIFIER', '__clsx', t, { spaced: t.spaced, newLine: t.newLine }));
+        emit(gen('IDENTIFIER', '__clsx', t, { spaced: t.spaced, newLine: t.newLine }));
       } else {
-        out.push(t);
-        out.push(gen('PROPERTY', '__clsx', t));
+        emit(t);
+        emit(gen('PROPERTY', '__clsx', t));
       }
       continue;
     }
@@ -1020,7 +927,7 @@ export function rewriteRender(tokens, mintId, fail) {
     // ── Implicit child nesting: a template element directly before a
     // block INDENT takes its block as children through an injected
     // `(-> …)` (bare tags) or `, -> …` (tags already in a call) ──
-    if (next?.kind === 'INDENT' && !blockInCode(t) && !isArrow(t) && t.kind !== 'CALL_START' && t.kind !== '(') {
+    if (next?.kind === 'INDENT' && !isArrow(t) && !OPENERS.has(t.kind) && !blockInCode(t)) {
       const pt = out[out.length - 1]?.kind;
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === 'IDENTIFIER' && LINE_STARTS.has(pt);
@@ -1052,14 +959,14 @@ export function rewriteRender(tokens, mintId, fail) {
           }
         }
         const isBareTag = clsxEnd || isTagWord || atLineStart || isClassOrIdTail;
-        out.push(t);
+        emit(t);
         if (isBareTag) {
-          out.push(gen('CALL_START', '(', t, { at: next.start }));
+          emit(gen('CALL_START', '(', t, { at: next.start }));
           pendingCallEnds.push(currentIndent + 1);
         } else {
-          out.push(gen(',', ',', t, { at: next.start }));
+          emit(gen(',', ',', t, { at: next.start }));
         }
-        out.push(gen('->', '->', t, { at: next.start, newLine: true, children: true }));
+        emit(gen('->', '->', t, { at: next.start, newLine: true, children: true }));
         elementBodyLevels.push(currentIndent + 1);
         continue;
       }
@@ -1070,21 +977,21 @@ export function rewriteRender(tokens, mintId, fail) {
     if (isArrow(t) && !inCode()) {
       const reading = arrowReading(t, next?.kind === 'INDENT');
       if (reading !== 'function') t.children = true;
-      if (reading === 'separated') out.push(gen(',', ',', out[out.length - 1], { at: t.start }));
-      out.push(t);
+      if (reading === 'separated') emit(gen(',', ',', out[out.length - 1], { at: t.start }));
+      emit(t);
       continue;
     }
 
     // ── Bare PascalCase reference: `Counter` → `Counter()` ──
     if (t.kind === 'IDENTIFIER' && isComponentName(t.value) && !inCode() &&
         (next?.kind === 'OUTDENT' || next?.kind === 'TERMINATOR')) {
-      out.push(t);
-      out.push(gen('CALL_START', '(', t));
-      out.push(gen('CALL_END', ')', t));
+      emit(t);
+      emit(gen('CALL_START', '(', t));
+      emit(gen('CALL_END', ')', t));
       continue;
     }
 
-    out.push(t);
+    emit(t);
   }
 
   // Same array identity — callers hold the reference (indexed copy,

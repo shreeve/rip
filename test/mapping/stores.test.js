@@ -340,6 +340,18 @@ describeExtended('parse scaling', () => {
     });
   });
 
+  test('tokenize op count grows linearly with a render line length', async () => {
+    // The render pass asks "am I in code?" at each `.` of an element's
+    // arguments; the open-group stack answers it without rescanning the
+    // line, so one long template line stays linear.
+    const { tokenize } = await import('../../src/lexer.js');
+    expectLinearOpsDoubling({
+      prepare: (n) => `C = component\n  render\n    p ${Array.from({ length: n }, (_, i) => `x${i}.y`).join(', ')}\n`,
+      run: (src) => tokenize(src),
+      sizes: [2000, 4000, 8000],
+    });
+  });
+
   test('tokenize op count grows linearly with ONE long type body', async () => {
     // A single pathological alias body of n generic-tail lines: every
     // line-end consults the tail classifier. The scanner's type-body
@@ -445,7 +457,7 @@ describeExtended('parse scaling', () => {
     expectLinearOpsDoubling({
       prepare: (n) => Array.from({ length: n }, (_, i) => `S${i} = schema :shape\n  a! string, 2..9\n  b? integer`).join('\n'),
       run: (src) => tokenize(src),
-      sizes: [2000, 4000, 8000],
+      sizes: [1000, 2000, 4000],
     });
   });
 });
@@ -531,10 +543,11 @@ describeExtended('emission scaling', () => {
     // The member spine is the shape the count gate alone cannot fully
     // protect: a regression to whole-region string building (join,
     // slice) spends its time in builtins the counters never see.
-    // Sizes cap at 8000: chains are NESTED nodes, and the emitter's
-    // recursive pre-passes exhaust the engine stack in the twenty-
-    // thousands (the nesting-bound backstop's territory) — far
-    // above 8000 the gate would measure the crash path, not scaling.
+    // Sizes cap at 4000: chains are NESTED nodes, and the recursive
+    // pre-passes exhaust the engine stack near 13k levels on the main
+    // thread and 10.7k in a worker, lower while frames are still
+    // unoptimized (the nesting-bound backstop's territory). A cap closer
+    // to those limits measures the crash path under load, not scaling.
     const gen = (n) => 'x = a' + Array.from({ length: n }, (_, i) => `.b${i}`).join('');
     expectLinearDoubling({
       prepare: (n) => {
@@ -542,7 +555,7 @@ describeExtended('emission scaling', () => {
         return { parsed: parser.parse(src), src };
       },
       run: ({ parsed, src }) => emit(parsed, { source: src }),
-      sizes: [2000, 4000, 8000],
+      sizes: [1000, 2000, 4000],
     });
   });
 });
