@@ -36,13 +36,13 @@
 
 import { IDENT_PART } from '../ident.js';
 import {
-  TypeTextError, tidyType, roleTypeText, renderTypeDecl,
+  TypeTextError, tidyType, roleTypeText, renderTypeDecl, unreadTypeDecl,
   renderParams, paramTyped, optionalReader,
 } from './types.js';
 import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
 import { awaitsWithin, componentMembers, isFunc, isTypedWrapper, yieldsWithin } from '../emit/tree.js';
 import { protoMemberTarget, PROTO_GENERIC_PARAMS, moduleSourceText, isModuleImportNode, ctorAtFields } from '../emit/emitter.js';
-import { isPlainCall, isList, isNode, isNone, isStruct, mkLeaf, mkNode, wordOf } from '../sexpr.js';
+import { isPlainCall, isList, isNode, isNone, isStruct, mkLeaf, mkNode, unreadRole, wordOf } from '../sexpr.js';
 import {
   componentTypeInfo, componentCtorMembers, instanceTypeLines, containerType, MINTED, DOM_LIB_GLOBALS,
   segmentsText,
@@ -177,7 +177,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const id = stores.idOf(node);
     if (id === null) return '';
     const row = stores.role(id, 'typeParams');
-    if (!row || row.sourceStart == null) return '';
+    if (!row || row.sourceStart == null || unreadRole(stores, row)) return '';
     return source.slice(row.sourceStart, row.sourceEnd);
   };
 
@@ -555,7 +555,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
       return;
     }
     const plainAssign = head === '=' && stmt.length === 4 && stmt[1].void !== true;
-    if (head === 'type-decl' && !isNone(stmt[2][3])) pass.lines.push(...rendered(() => renderTypeDecl(stmt[2][2])));
+    if (head === 'type-decl') pass.lines.push(...(isNone(stmt[2][3]) ? unreadTypeDecl(stmt[2][2]) : rendered(() => renderTypeDecl(stmt[2][2]))));
     else if (head === 'typed-var' && wordOf(stmt[2]) !== undefined) {
       pass.lines.push(`declare let ${wordOf(stmt[2])}: ${tidyType(typeText(stmt[3]))};`);
     } else if (head === 'def-sig') defSigDecl(stmt);

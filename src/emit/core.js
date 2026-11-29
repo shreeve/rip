@@ -14,7 +14,7 @@ import { isIdentifierName } from '../ident.js';
 import { mintName, wordSafety } from './names.js';
 import { normalizeTypeText } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
-import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, unreadType, wordOf } from '../sexpr.js';
+import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, unreadRole, wordOf } from '../sexpr.js';
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
 import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 import { bareRewrite, binderOf, checkBareRest, effectStatement, effectValue, importSpecOf, memberRead, notePlainRenderRead, pushReactiveFrame, reactiveDecl, reactiveRead, readonlyDecl } from './reactive.js';
@@ -666,7 +666,8 @@ export function annotationText(cx, node, role = 'annotation') {
   if (id === null) return null;
   const row = cx.stores.role(id, role);
   if (!row || row.sourceStart == null || cx.b.source === null) return null;
-  if (row.childNodeId != null && unreadType(cx.stores.entryValue(row.childNodeId))) return 'any';
+  // An unread generic list is no list: the name stands without one.
+  if (unreadRole(cx.stores, row)) return role === 'typeParams' ? null : 'any';
   return normalizeTypeText(cx.b.source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
 }
 

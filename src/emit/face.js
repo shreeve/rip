@@ -22,7 +22,7 @@
 
 import { behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
-import { TypeTextError, tidyType, renderTypeDecl, renderParams, optionalReader, jsArityOptional } from '../ts/types.js';
+import { TypeTextError, tidyType, renderTypeDecl, renderParams, optionalReader, jsArityOptional, unreadTypeDecl } from '../ts/types.js';
 import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute, BOOLEAN_ATTRS } from '../dom.js';
 import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag } from '../ts/dom-types.js';
 import { buildSchemaTypeStory, isModuleShaped, SchemaTypeError } from '../ts/schema.js';
@@ -2679,9 +2679,9 @@ export class TsFace extends JsFace {
   typeDeclLine(cx, s, pad) {
     // A declaration the types entry could not read reached here only
     // through a tolerant parse, which recorded the rejection at its
-    // token; the face renders the rest of the buffer without it.
-    if (isNone(s[2][3])) return;
-    const lines = renderedType(cx, s, () => renderTypeDecl(s[2][2]));
+    // token; it renders as its name over `any`.
+    const lines = isNone(s[2][3]) ? unreadTypeDecl(s[2][2]) : renderedType(cx, s, () => renderTypeDecl(s[2][2]));
+    if (lines.length === 0) return;
     // A directive above the declaration follows it to its cluster
     // line — ONLY when the rendered declaration is a single
     // line, where a genuine error suppresses there and an unused

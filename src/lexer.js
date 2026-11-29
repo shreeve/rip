@@ -3047,7 +3047,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (after && !after.spaced && (after.kind === '?' || after.kind === '?.' || after.kind === 'ES6_OPTIONAL_CALL' || (after.kind === 'COMPARE' && after.value === '<'))) continue;
       fail('`do` invokes a function literal (`do ->`, `do (x) ->`, `do (-> …)`); call any other value directly: `f()`', toks[i].start, toks[i].end);
     }
-    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover);
+    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover, tolerant);
     // Reserved words and template-literal types are legal inside type
     // runs (absorbed above); one surviving in VALUE position rejects.
     rejectReservedWords(toks, text, fail, payloads);

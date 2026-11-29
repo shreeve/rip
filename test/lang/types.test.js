@@ -1780,22 +1780,22 @@ describe('the types entry', () => {
         expect(r.stores.entryValues.filter((v) => v[3][0] === 'none').length).toBe(1);
       }
       expect(values('f = (a: T: U) -> a', { tolerant: true })[0]).toEqual(['type', {}, 'T: U', none]);
-      // The face renders the rest of the buffer without the declaration.
+      // The face keeps the declaration's name, over `any`, and the rest.
       const r = compileTolerant('interface I\n  m(-1): void\nz = 1\n');
-      expect(r.code).toBe('let z = 1;\nexport {};\n');
+      expect(r.code).toBe('interface I { [key: string]: any }\nlet z = 1;\nexport {};\n');
       expect(r.parseDiagnostics[0]).toMatchObject({ start: 16, message: expect.stringMatching(/^Unexpected '-'/) });
     });
 
     test('a tolerant compile keeps its face through the typing states a declaration passes', () => {
       // Each state reports the rejection at its token, never a renderer
       // error at the declaration's head, and the face keeps the rest.
-      for (const [src, at, message] of [
-        ['interface I\n  a:\nz = 1\n', 16, /^Unexpected 'dedent'/],
-        ['type T = a: number\nz = 1\n', 10, /brace it as '\{ a: number \}'/],
-        ['type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', 29, /^Unexpected ':'/],
+      for (const [src, at, message, head] of [
+        ['interface I\n  a:\nz = 1\n', 16, /^Unexpected 'dedent'/, 'interface I { [key: string]: any }'],
+        ['type T = a: number\nz = 1\n', 10, /brace it as '\{ a: number \}'/, 'type T = any;'],
+        ['type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', 29, /^Unexpected ':'/, 'type T = any;'],
       ]) {
         const r = compileTolerant(src);
-        expect(r.code).toBe('let z = 1;\nexport {};\n');
+        expect(r.code).toBe(`${head}\nlet z = 1;\nexport {};\n`);
         expect(r.parseDiagnostics[0]).toMatchObject({ start: at, message: expect.stringMatching(message) });
       }
       // A one-row block (typing the first row of a `|` union) and an
@@ -1808,12 +1808,12 @@ describe('the types entry', () => {
       expect(row.parseDiagnostics[0]).toMatchObject({ start: 14, message: "members on one line separate with ','" });
     });
 
-    test('a tolerant rejection degrades its own declaration alone, to any', () => {
+    test('a tolerant rejection degrades its own declaration alone', () => {
       // An alias whose bracket only the tolerant scan closed keeps to its
       // own line; the lines below stay the program's.
       const open = compileTolerant('type X = (A\ny: number = 2\nexport z = y\n');
-      expect(open.code).toBe('let y: number = 2;\nexport const z = y;');
-      expect(open.declarations).toBe('declare let y: number;\nexport {};\n');
+      expect(open.code).toBe('type X = any;\nlet y: number = 2;\nexport const z = y;');
+      expect(open.declarations).toBe('type X = any;\ndeclare let y: number;\nexport {};\n');
       expect(open.parseDiagnostics.map((d) => d.message)).toEqual(["unclosed '(' — never closed by end of input", expect.stringMatching(/^Unexpected end of type\/interface/)]);
       // An unreadable annotation types its binding `any`, and the run keeps
       // its own interpolated string whole.
@@ -1822,6 +1822,24 @@ describe('the types entry', () => {
       expect(str.declarations).toBe('declare let x: any;\nexport {};\n');
       expect(str.parseDiagnostics[0]).toMatchObject({ start: 3, message: expect.stringMatching(/^an interpolated string in a type/) });
       expect(compileTolerant('y = v as "a#{b}"\n').code).toBe('let y = (v as any);\nexport {};\n');
+      // An unread generic list drops, leaving the bare name.
+      const def = compileTolerant('export def f<A.B>(a: A): A\n  a\n');
+      expect(def.code).toBe('export function f(a: A): A {\n  return a;\n};');
+      expect(def.declarations).toBe('export declare function f(a: A): A;\n');
+      expect(compileTolerant('export Select<A | B> = component\n  render\n    div\n').code).toStartWith('export const Select = class extends __Component {');
+      // An unread alias or interface keeps its name, over `any`.
+      for (const [src, line] of [
+        ['export interface I\n  a: foo(1)\n  b: number\nexport y = 1\n', 'export interface I { [key: string]: any }'],
+        ['export type X = A + B\nexport y = 1\n', 'export type X = any;'],
+        ['export type T<A | B> = A\nexport y = 1\n', 'export type T = any;'],
+      ]) {
+        const r = compileTolerant(src);
+        expect(r.code).toBe(`${line}\nexport const y = 1;`);
+        expect(r.declarations).toBe(`${line}\n`);
+      }
+      // An alias ending in `|` or `,` keeps to its own lines while typed.
+      expect(compileTolerant('type X = A |\ny = 1\nexport z = y\n').code).toBe('type X = any;\nlet y = 1;\nexport const z = y;');
+      expect(compileTolerant('type M = Map<string,\n  number>\ny = 1\nexport z = y\n').code).toBe('type M = Map<string, number>;\nlet y = 1;\nexport const z = y;');
     });
 
     test('the rows the rejected sub-parse built are rolled back', () => {

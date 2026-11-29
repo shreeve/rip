@@ -1595,11 +1595,13 @@ test 'a tight call of as is no cast head for a trailing comparison', '''
 
 fail 'a bare empty-parameter function type as an arrow return rejects', 'f = (x): () => x', 'must be parenthesized as a whole'
 fail 'a bare function type with a nested function parameter rejects', 'f = (x): (a: (b: number) => void) => x', 'must be parenthesized as a whole'
-fail 'a bare function type after a tuple parameter rejects', 'f = (x): ([number], b: string) => x', "1:19: Unexpected ','"
-fail 'a bare function type after an object parameter rejects', 'f = (x): ({a: number}, b: string) => x', "1:22: Unexpected ','"
-fail 'a colon after a parenthesized conditional type branch rejects', 'f = (x): (T extends string ? number : boolean, e: string) => x', "1:46: Unexpected ','"
+fail 'a bare function type after a tuple parameter rejects', 'f = (x): ([number], b: string) => x', 'must be parenthesized as a whole'
+fail 'a bare function type after an object parameter rejects', 'f = (x): ({a: number}, b: string) => x', 'must be parenthesized as a whole'
+fail 'a colon after a parenthesized conditional type branch rejects', 'f = (x): (T extends string ? number : boolean, e: string) => x', 'must be parenthesized as a whole'
 fail 'a bare function type returning void gets the fix', 'f = (): () => void => 1', "1:9: a function-type return on an arrow must be parenthesized as a whole"
 fail 'a bare function type returning void before a thin arrow gets the fix', 'f = (x): (a: T) => void -> x', "1:10: a function-type return on an arrow must be parenthesized as a whole"
+fail 'a bare function type with an untyped first parameter gets the fix', 'f = (x): (a, b: T) => R => x', "1:10: a function-type return on an arrow must be parenthesized as a whole"
+fail 'a bare function type with a destructured parameter gets the fix', 'f = (x): ({a}: P) => R => x', "1:10: a function-type return on an arrow must be parenthesized as a whole"
 fail 'a malformed parenthesized arrow return keeps its own error', 'f = (x): (A |) => x', "1:14: Unexpected ')'"
 fail 'a malformed braced arrow return keeps its own error', 'f = (x): {a: 1 + 2} -> x', "1:16: Unexpected '+'"
 fail 'a parenthesized arrow return before a void body is no function type', 'f = (x): (A | B) => void', "1:21: 'void' is reserved"
@@ -2185,6 +2187,12 @@ code "an asserts predicate return stays in a cast's function type", "f = 1\ng = 
 code "a predicate return stays in a satisfies function type", "f = 1\ng = f satisfies (v: any) => v is string", "let f = 1;\nlet g = f;"
 code "a predicate return stays in a typed declaration's function type", "f = 1\nx: (v: any) => v is string = f", "let f = 1;\nlet x = f;"
 code "an asserts predicate return stays in a typed declaration's function type", "f = 1\nx: (v: any) => asserts v is string = f", "let f = 1;\nlet x = f;"
+code "an is after a cast's function type comparing a non-parameter stays a comparison", "f = 1\nstring = 1\ng = f as (v: any) => w is string", "let f = 1;\nlet string = 1;\nlet g = f === string;"
+code "an is after a cast's parameterless function type stays a comparison", "f = 1\ng = f as () => T is 5", "let f = 1;\nlet g = f === 5;"
+code "a this predicate stays in a cast's function type", "f = 1\ng = f as () => this is Foo", "let f = 1;\nlet g = f;"
+code "a rest parameter's predicate stays in a cast's function type", "f = 1\ng = f as (...v: any[]) => v is string", "let f = 1;\nlet g = f;"
+code "a cast claims a generic function type", "f = 1\ng = f as <T>(a: T) => T", "let f = 1;\nlet g = f;"
+code "a satisfies claims a generic function type", "f = 1\ng = f satisfies <T>(a: T) => T", "let f = 1;\nlet g = f;"
 code "an is after a cast is still a comparison", "x = 1\nT = 1\ny = x as v is T", "let x = 1;\nlet T = 1;\nlet y = x === T;"
 fail "a single type on its own block line rejects", 'type T =\n  import("m").A | B\nz = 1', "2:3: a type block holds member rows or '|' lines"
 fail "a single import type with attributes on its own block line rejects", 'type T =\n  import("m", {with: {a: "b"}}).T\nz = 1', "2:3: a type block holds member rows or '|' lines"

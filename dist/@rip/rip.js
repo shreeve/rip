@@ -2136,6 +2136,7 @@ var LEAF_KINDS = new Set(leafKinds);
 var isLeaf = (x) => Array.isArray(x) && x.length === 3 && LEAF_KINDS.has(x[0]) && isAttrs(x[1]);
 var leafValue = (x) => isLeaf(x) ? x[0] === "this" ? "this" : x[2] : x;
 var unreadType = (x) => Array.isArray(x) && x[0] === "type" && isNone(x[3]);
+var unreadRole = (stores, row) => row.childNodeId != null && unreadType(stores.entryValue(row.childNodeId));
 var wordOf = (x) => {
   if (typeof x === "string")
     return x;
@@ -6110,10 +6111,29 @@ var atStatementBoundary = (tokens, k) => {
 var predicateIs = (tokens, j, from) => {
   if (tokens[j].word !== "is" || j - 2 < from)
     return false;
-  const subject = tokens[j - 1].kind, before = tokens[j - 2];
-  if (subject !== "IDENTIFIER" && subject !== "PROPERTY" && subject !== "THIS")
+  const subject = tokens[j - 1];
+  let arrow = j - 2;
+  if (tokens[arrow].value === "asserts")
+    arrow--;
+  if (arrow - 1 < from || tokens[arrow].kind !== "=>")
     return false;
-  return before.kind === "=>" || before.value === "asserts" && j - 3 >= from && tokens[j - 3].kind === "=>";
+  if (subject.kind === "THIS")
+    return true;
+  if (subject.kind !== "IDENTIFIER" && subject.kind !== "PROPERTY")
+    return false;
+  for (let k = arrow - 2, depth = 1;k >= from && depth > 0; k--) {
+    const kd = tokens[k].kind;
+    if (RUN_CLOSERS.has(kd))
+      depth++;
+    else if (RUN_OPENERS.has(kd))
+      depth--;
+    else if (depth === 1 && tokens[k].value === subject.value && (kd === "IDENTIFIER" || kd === "PROPERTY")) {
+      const lead = tokens[k - 1]?.kind;
+      if (lead === "..." || lead === "," || RUN_OPENERS.has(lead))
+        return true;
+    }
+  }
+  return false;
 };
 var TYPE_OPERATOR_WORDS = new Set(["abstract", "new", "const", "keyof", "typeof", "infer", "readonly", "unique", "asserts"]);
 var typeShaped = (tokens, a, b) => {
@@ -7040,23 +7060,31 @@ var bareParamsAt = (text, token, payload) => {
     return -1;
   if (payload.length === 3 && payload[2].kind === ")")
     return 2;
+  let tells = -1;
+  const entries = [];
   for (let k = 2, depth = 1;k < payload.length - 1; k++) {
-    const kd = payload[k].kind;
-    if (RUN_OPENERS.has(kd) || kd === "<")
+    const kd = payload[k].kind, lead = payload[k - 1].kind;
+    const entryStart = depth === 1 && (lead === "(" || lead === ",");
+    const colon = (at) => payload[at]?.kind === ":" || payload[at]?.kind === "OPTIONAL_COLON";
+    if (RUN_OPENERS.has(kd) || kd === "<") {
+      entries.push(entryStart && (kd === "{" || kd === "["));
       depth++;
-    else if (RUN_CLOSERS.has(kd) || kd === ">") {
+    } else if (RUN_CLOSERS.has(kd) || kd === ">") {
       if (--depth === 0)
         return -1;
-    } else if (depth === 1 && (payload[k - 1].kind === "(" || payload[k - 1].kind === ",") && (kd === "..." || kd === "IDENTIFIER" && (payload[k + 1].kind === ":" || payload[k + 1].kind === "OPTIONAL_COLON"))) {
-      return kd === "..." ? k : k + 1;
-    }
+      if (entries.pop() && colon(k + 1))
+        tells = k + 1;
+    } else if (entryStart && kd === "...")
+      tells = k;
+    else if (entryStart && kd === "IDENTIFIER" && colon(k + 1))
+      tells = k + 1;
   }
-  return -1;
+  return tells;
 };
 var explainTypeReject = (text, token, payload, at) => {
   const [t, p1, p2] = [payload[at], payload[at - 1], payload[at - 2]];
   const fix = (message, from = t, to = from) => ({ message, start: from.start, end: to.end });
-  if (at === bareParamsAt(text, token, payload)) {
+  if (at >= 2 && at <= bareParamsAt(text, token, payload)) {
     return fix("a function-type return on an arrow must be parenthesized as a whole — " + "`(x): ((a: T) => R) => body`, not `(x): (a: T) => R => body`", payload[1], payload[payload.length - 1]);
   }
   if (t?.kind === "STRING_START")
@@ -7093,7 +7121,7 @@ var explainTypeReject = (text, token, payload, at) => {
   }
   return null;
 };
-function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map, recover = fail) {
+function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map, recover = fail, tolerant = false) {
   const out = [];
   const frames = [];
   const defParamEnds = new WeakSet;
@@ -7221,17 +7249,30 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map,
       return -1;
     if (tokens[j + 1]?.kind === "INDENT")
       return matchingOutdent(tokens, j + 1);
-    let lineEnd = -1;
+    const column = (at) => at - text.lastIndexOf(`
+`, at - 1) - 1;
+    const headColumn = column(tokens[i].start);
+    let lineEnd = -1, lastEnd = tokens[j].end, brackets = 0;
     for (let depth = 0;j + 1 < tokens.length; j++) {
       if (counter.on)
         counter.n++;
       const t = tokens[j + 1], kd = t.kind;
+      const opensLine = text.lastIndexOf(`
+`, t.start - 1) >= lastEnd;
+      if (kd !== "INDENT" && kd !== "OUTDENT")
+        lastEnd = t.end;
       if (depth === 0 && (kd === "TERMINATOR" || kd === "OUTDENT" || RUN_CLOSERS.has(kd)))
+        break;
+      if (tolerant && brackets === 0 && opensLine && column(t.start) <= headColumn)
         break;
       if (t.generated && RUN_CLOSERS.has(kd) && lineEnd >= 0)
         return lineEnd;
       if (lineEnd < 0 && depth > 0 && (kd === "TERMINATOR" || kd === "INDENT"))
         lineEnd = j;
+      if (RUN_OPENERS.has(kd))
+        brackets++;
+      else if (RUN_CLOSERS.has(kd))
+        brackets--;
       if (RUN_OPENERS.has(kd) || kd === "INDENT")
         depth++;
       else if (RUN_CLOSERS.has(kd) || kd === "OUTDENT")
@@ -7283,10 +7324,15 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map,
         payloads.set(token, tape);
         out.push(token);
         i = last;
+        const follow = tokens[i + 1];
+        if (follow && follow.kind !== "TERMINATOR" && follow.kind !== "INDENT" && follow.kind !== "OUTDENT" && !RUN_CLOSERS.has(follow.kind) && text.lastIndexOf(`
+`, follow.start - 1) >= tokens[i].end) {
+          out.push(syntheticToken(mintId(), "TERMINATOR", "", follow.start, follow.start, null));
+        }
         continue;
       }
     }
-    if (headsPostfixType(prev, tok, tokens[i + 1]) && (TYPE_STARTERS.has(tokens[i + 1].kind) || tokens[i + 1].kind === "+" && tokens[i + 2]?.kind === "NUMBER")) {
+    if (headsPostfixType(prev, tok, tokens[i + 1]) && (TYPE_STARTERS.has(tokens[i + 1].kind) || tokens[i + 1].kind === "COMPARE" && tokens[i + 1].value === "<" && tokens[i + 2]?.kind === "IDENTIFIER" && !tokens[i + 2].spaced || tokens[i + 1].kind === "+" && tokens[i + 2]?.kind === "NUMBER")) {
       const last = claim(POSTFIX_TYPE_KINDS.get(tok.value), tok, i + 1, { cast: true });
       if (last < 0) {
         fail(`'${tok.value}' takes a type — \`x ${tok.value} T\``, tok.start, tok.end);
@@ -9973,7 +10019,7 @@ ${baseline}`).join(`
         continue;
       fail("`do` invokes a function literal (`do ->`, `do (x) ->`, `do (-> …)`); call any other value directly: `f()`", toks[i].start, toks[i].end);
     }
-    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover);
+    rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover, tolerant);
     rejectReservedWords(toks, text, fail, payloads);
     const template = toks.find((t) => t.kind === "TYPE_TEMPLATE");
     if (template)
@@ -13519,7 +13565,7 @@ class Analysis {
     const row = id === null ? null : this.stores.role(id, "annotation");
     if (row == null || row.sourceStart == null || this.source === null)
       return null;
-    if (row.childNodeId != null && unreadType(this.stores.entryValue(row.childNodeId)))
+    if (unreadRole(this.stores, row))
       return "any";
     const raw = this.source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, "");
     try {
@@ -24563,8 +24609,8 @@ function annotationText(cx, node, role = "annotation") {
   const row = cx.stores.role(id, role);
   if (!row || row.sourceStart == null || cx.b.source === null)
     return null;
-  if (row.childNodeId != null && unreadType(cx.stores.entryValue(row.childNodeId)))
-    return "any";
+  if (unreadRole(cx.stores, row))
+    return role === "typeParams" ? null : "any";
   return normalizeTypeText(cx.b.source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ""));
 }
 function rejectGuardReturn(cx, node, isAsync, isGen) {
@@ -34365,7 +34411,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "ad3097ecd44bf167";
+var compilerBuild = () => "26abaf5575d507b6";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
