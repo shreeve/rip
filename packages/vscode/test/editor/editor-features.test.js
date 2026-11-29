@@ -998,6 +998,35 @@ describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {
     });
   }, 30000);
 
+  test('a derived schema\'s member defines and renames through the field it copies', async () => {
+    // The derivation's companion restates the source schema's members;
+    // each is a copy of the field, so a use typed by the derivation
+    // reaches the field, and a rename from either end edits both.
+    const src = [
+      'export Order = schema :model',
+      '  total! integer, 0..',
+      '  note? string',
+      '',
+      "export Brief = Order.pick('total').partial()",
+      '',
+      'sum = (b: Brief) -> b.total',
+      '',
+    ].join('\n');
+    const use = { line: 6, character: src.split('\n')[6].indexOf('b.total') + 2 };
+    const field = { start: { line: 1, character: 2 }, end: { line: 1, character: 7 } };
+    await inWorkspace({}, async (api) => {
+      await api.open('models.rip', src);
+      const defs = await api.definition('models.rip', use.line, use.character);
+      expect(defs.map((d) => d.range)).toEqual([field]);
+      for (const [line, character] of [[use.line, use.character], [1, 2]]) {
+        const edit = await api.rename('models.rip', line, character, 'amount');
+        const edits = edit.changes[api.uriOf('models.rip')];
+        const at = edits.map((e) => [e.range.start.line, e.range.start.character, e.newText]).sort((a, b) => a[0] - b[0]);
+        expect(at).toEqual([[1, 2, 'amount'], [6, use.character, 'amount']]);
+      }
+    });
+  }, 30000);
+
   test('an imported alias renames from a default import, and from a named list after one', async () => {
     // Every import spelling that binds a type name is copied alike.
     for (const [head, at] of [["import Tone from './tone.rip'", 7], ["import tones, { Tone } from './tone.rip'", 16]]) {
