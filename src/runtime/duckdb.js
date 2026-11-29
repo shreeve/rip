@@ -857,6 +857,7 @@ function harborAdapter(opts = {}) {
   };
 }
 
+// Host globals: AbortController Array BigInt Date Error JSON Math Number Object Promise String TextEncoder TypeError clearTimeout encodeURIComponent process setTimeout
 export {
   harborAdapter, resolveUrl, resolveTarget, socketFor, toResult,
   DbError, ConnectionError, QueryError, CancelledError, isDbError,

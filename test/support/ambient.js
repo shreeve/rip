@@ -31,7 +31,7 @@ const NAMES = [
   'getContext', 'hasContext', '__clsx', '__lis', '__reconcile',
   '__transition', '__handleComponentError', '__mountChild', '__setupChild', '__reportChildFailure', '__hostOf', '__detach', '__ownerFrame',
   '__pushOwner', '__popOwner', '__detachRef',
-  '__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range', '__string',
+  '__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range', '__global',
 ];
 
 // name → face type, unioned across the table's runtimes, and the alias

@@ -88,4 +88,5 @@ const toMatchable = (v) => {
   return '';
 };
 
+// Host globals: Array ArrayBuffer Error JSON Math Object Promise RegExp String Symbol TextDecoder Uint8Array console process setTimeout
 export { abort, assert, exit, kind, noop, p, pp, pj, pr, raise, rand, sleep, toMatchable, todo, warn, zip };

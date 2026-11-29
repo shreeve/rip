@@ -58,6 +58,30 @@ export const isSymbol = (x) => isNode(x) && x[0] === 'symbol' && x.length === 3;
 // guard and body sit at 2–6; a comprehension's clause has no body.
 export const isSourceLoop = (x) => isNode(x) && x[0] === 'loop' && x.length === 7 &&
   (x[1].over === 'in' || x[1].over === 'of' || x[1].over === 'as');
+// The declaration a module-level statement carries: an exported one's
+// (`export …`, `export default …`), else the statement itself. Every
+// question about the module's own bindings reads through it.
+export const moduleDeclaration = (st) => (isNode(st) && (st[0] === 'export' || st[0] === 'export-default') ? st[2] : st);
+
+// The host global a language lowering of `x` spells (core.js hostGlobal),
+// or null: a `:sym` literal, a `*{…}` map, floor division, an interpolated
+// heregex, an own loop or clause, an open-ended slice write.
+export function hostSpelling(x) {
+  switch (x[0]) {
+    case 'symbol': return 'Symbol';
+    case 'map': return 'Map';
+    case '//': case '//=': return 'Math';
+    case 'here-regex': return 'RegExp';
+    case 'loop': return x[1].own === true && x[1].over === 'of' ? 'Object' : null;
+    // A comprehension's clause is a loop node analysis does not visit.
+    case 'comprehension': return isNode(x[3]) ? hostSpelling(x[3]) : null;
+    case '=': {
+      const t = x[2];
+      return isNode(t) && t[0] === '[]' && isNode(t[3]) && (t[3][0] === '..' || t[3][0] === '...') && isNone(t[3][3]) ? 'Infinity' : null;
+    }
+  }
+  return null;
+}
 export const isLoopNode = (x) => isNode(x) && ((x[0] === 'loop' && x.length === 7) || (x[0] === 'while' && x.length === 5));
 export const isComprehensionNode = (x) => isNode(x) && x[0] === 'comprehension' && x.length === 4 && isSourceLoop(x[3]);
 // `X.new` as a callee is the construction sugar, never a property read.

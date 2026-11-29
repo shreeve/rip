@@ -107,9 +107,9 @@ const INVENTORY = [
   { sig: "`${i > 0 ? ',' : ''} ${n}: function (this: `", count: 1,
     site: 'schema/component behavior object member (face only)',
     policy: 'TS-only: re-states a body already emitted through computedBody, whose await/yield rejections govern both, and the region strips out of generated JavaScript' },
-  { sig: 'builder.emit(`(() => {\\n${unit.body}', count: 1,
+  { sig: 'builder.emit(`((${hosts}) => {\\n${unit.body}', count: 1,
     site: 'inline runtime unit wrapper',
-    policy: 'wraps repository runtime text, not a source expression; the runtime unit has its own authored function contexts' },
+    policy: 'wraps repository runtime text, not a source expression; the runtime unit has its own authored function contexts, and its parameters rebind host globals the program binds at module level' },
 ];
 
 // Collect JavaScript string/template literals without depending on line
@@ -237,9 +237,9 @@ const LITERAL_CLASSIFICATION = [
   excluded("'function* '", 1, 'source generator-def emission'),
   excluded("'function*'", 1, 'source generator-function emission'),
   excluded("'=>'", 1, 'source fat-arrow emission'),
-  generated("`(() => {\\n${…}\\nreturn { ${…} };\\n})()`", 1, 'repository runtime text is wrapped, not a source expression'),
   generated("` = ${…}(() => `", 2, 'component computed body (_init + hmr refresh) rejects await and yield'),
   generated("`((${…}) => ({`", 1, 'an unhoisted pick (a parameter default, a render read): its defaults reject await and yield before capture'),
+  generated("`((${…}) => {\\n${…}\\nreturn { ${…} };\\n})()`", 1, 'repository runtime text is wrapped, not a source expression'),
   generated("`((${…}) => ${…} == null ? undefined : ({`", 1, 'an unhoisted optional pick (a parameter default, a render read): its defaults reject await and yield before capture'),
   generated("') => '", 2, 'keyed reconciliation callback and render-gate key-fn arrow tails; each key expression is validated before emission'),
   generated("`, (${…}) => {`", 1, 'child-component body projection; its render DSL expressions are covered by renderSyncGuard, and its parameter is minted against the construct'),

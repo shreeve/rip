@@ -10,7 +10,7 @@ import { compile } from '../../src/compiler.js'
 import { extractClientProjections } from '../../src/projections.js'
 import { SKIP_DIRS, VERB_FILES } from '../../src/resolver.js'
 
-RUNTIME_RE =! /(?:^|\/)src\/runtime\/(intrinsics|stdlib|schema|reactive|components)\.js$/
+RUNTIME_RE =! /(?:^|\/)src\/runtime\/(intrinsics|globals|stdlib|schema|reactive|components)\.js$/
 BARE_PACKAGE_RE =! /^rip\/([\w-]+)(?:\/(.+))?$/
 
 unquote = (specifier) -> specifier.slice 1, -1

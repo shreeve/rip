@@ -168,6 +168,7 @@ describe('browser entry surface', () => {
   test('runtime namespace overlaps are the same bindings', async () => {
     const modules = await Promise.all([
       import(resolve(root, 'src/runtime/intrinsics.js')),
+      import(resolve(root, 'src/runtime/globals.js')),
       import(resolve(root, 'src/runtime/stdlib.js')),
       import(resolve(root, 'src/runtime/schema.js')),
       import(resolve(root, 'src/runtime/reactive.js')),

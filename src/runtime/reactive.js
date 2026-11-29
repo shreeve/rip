@@ -983,4 +983,5 @@ function __catchErrors(fn) {
   };
 }
 
+// Host globals: AbortController Error Map Object Set String Symbol console
 export { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal, __setEffectErrorReporter, __pendingResidue, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked };

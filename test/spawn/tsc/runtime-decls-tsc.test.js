@@ -43,6 +43,8 @@ const runtimeDir = join(import.meta.dir, '../../../src/runtime');
 // write) carries tsc's error type, and a conditional type over that is
 // \`any\`, which would swallow the whole verdict — so the implementation's
 // member type is consulted only once the declaration claims an object.
+// A declaration typed as the host's global object (`__global`) claims the
+// host's members, none of them the runtime's to declare.
 const UNDECLARED = `
 type IsAny<T> = 0 extends 1 & T ? true : false;
 export type Undeclared<I, D> =
@@ -51,6 +53,7 @@ export type Undeclared<I, D> =
     [K in keyof I & string]: K extends keyof D
       ? IsAny<D[K]> extends true ? never
         : D[K] extends (...a: never[]) => unknown ? never
+        : [D[K]] extends [typeof globalThis] ? never
         : D[K] extends object
           ? (IsAny<I[K]> extends true ? never
             : I[K] extends object
@@ -115,7 +118,7 @@ const committed = () => Object.fromEntries(
 describeExtended('runtime declarations ↔ implementations', () => {
   test('every declaration beside a runtime is satisfied by its JavaScript and declares every export', () => {
     const decls = committed();
-    expect(Object.keys(decls).sort()).toEqual(['components', 'duckdb', 'intrinsics', 'orm', 'reactive', 'schema', 'stdlib']);
+    expect(Object.keys(decls).sort()).toEqual(['components', 'duckdb', 'globals', 'intrinsics', 'orm', 'reactive', 'schema', 'stdlib']);
     const diagnostics = check(decls);
     expect(diagnostics, diagnostics.join('\n')).toEqual([]);
   }, 120_000);

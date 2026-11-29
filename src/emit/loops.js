@@ -5,7 +5,7 @@ import { isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { ASSIGNS } from './helpers.js';
 import { countsRange, isComprehensionNode, isFunc, isSourceLoop, isUpdate, isBlock } from './tree.js';
 import { referencesNames } from './walks.js';
-import { containsAwait, emitLeaf, emitOperand, expr, grouped, mark, needsGrouping, positionedError, positionedErrorAt, singleReadIterable, statement, withPattern } from './core.js';
+import { containsAwait, emitLeaf, emitOperand, expr, grouped, hostGlobal, mark, needsGrouping, positionedError, positionedErrorAt, singleReadIterable, statement, withPattern } from './core.js';
 import { renderSyncGuard, withBindings } from './reactive.js';
 import { inCtrl, inScope, liveStmts, liveTemp, loopTempName, patternNames, runtimeName } from './scope.js';
 import { braceBlock } from './control.js';
@@ -346,7 +346,7 @@ function ofHeader(cx, node, clause, pad) {
   const setups = [];
   if (own === true) {
     setups.push(() => {
-      cx.b.emit('if (!Object.hasOwn(');
+      cx.b.emit(`if (!${hostGlobal(cx, 'Object')}.hasOwn(`);
       ref();
       cx.b.emit(`, ${wordOf(vars[0])})) continue;`);
     });

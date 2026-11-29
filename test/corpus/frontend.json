@@ -552,9 +552,9 @@
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/sites/bundle.rip": {
-  "tokens": "3p69zkrk532cb",
-  "tree": "2xpnw93oiiv7v",
-  "tolerant": "1pg6diwjc5mis",
+  "tokens": "oawchn8yqva6",
+  "tree": "275enewmdxaek",
+  "tolerant": "1ey24p1tjuqap",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/sites/catalog.rip": {
@@ -8442,9 +8442,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a String binding moves a text conversion onto the intrinsic": {
-  "tokens": "1cbyqqhx314bm",
-  "tree": "mdqicf1fuusm",
-  "tolerant": "1npo8r1dgy12g",
+  "tokens": "3i1vwxe5jd2a7",
+  "tree": "yp47ovafqckl",
+  "tolerant": "quhokpc06h5t",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a module-level String binding cannot capture a text child": {
@@ -15261,6 +15261,306 @@
   "tokens": "cndthj8l6l45",
   "tree": "3iguxug0684o7",
   "tolerant": "23p6d0gevdymn",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a program that binds no Symbol spells a symbol literal bare": {
+  "tokens": "30g0gj2u7zc0r",
+  "tree": "11bz86kdq6hnt",
+  "tolerant": "2jf8d5g4htipl",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a Symbol binding moves a symbol literal onto the intrinsic": {
+  "tokens": "oi1cy33l3hus",
+  "tree": "20xvujabnt75l",
+  "tolerant": "18uod8mj5p1nu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported Symbol moves a symbol literal onto the intrinsic": {
+  "tokens": "3qf9jjvfdeoh1",
+  "tree": "olxhe9eolgo8",
+  "tolerant": "232zz99rmq2pq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level Symbol binding cannot capture a symbol literal": {
+  "tokens": "364xmhv7j0yyc",
+  "tree": "13x385surwfm4",
+  "tolerant": "2jikj9f608abq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter Symbol cannot capture a symbol literal": {
+  "tokens": "7vrrf7wznf8p",
+  "tree": "kvlh2ef0nqu2",
+  "tolerant": "1h1prhrtcuosg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a Map binding moves a map literal onto the intrinsic": {
+  "tokens": "2rky135y1cjoc",
+  "tree": "1d87gpk0ihest",
+  "tolerant": "1uevuty571pc5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported Map moves a map literal onto the intrinsic": {
+  "tokens": "dbgd94cmp59w",
+  "tree": "1pmgd5zo8szlw",
+  "tolerant": "3iwlv0j9rpemq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level Map binding cannot capture a map literal": {
+  "tokens": "3r4f2tm74nwkp",
+  "tree": "3rfhm8mg1h255",
+  "tolerant": "23gw7uvnfe1zo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter Map cannot capture a map literal": {
+  "tokens": "2dn53u9375kyu",
+  "tree": "3m9wrrcpkxvmz",
+  "tolerant": "3qeiek04m09sa",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an Object binding moves an own filter onto the intrinsic": {
+  "tokens": "3dlsoubbwhnsy",
+  "tree": "2pjgpvxwin5q3",
+  "tolerant": "3veoovvsvt766",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported Object moves an own filter onto the intrinsic": {
+  "tokens": "1odhc8cnzo7tj",
+  "tree": "3am814jfi03km",
+  "tolerant": "1uk91b41qztjj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level Object binding cannot capture an own filter": {
+  "tokens": "18bi6r5hnxl0d",
+  "tree": "3ucm277h1s86z",
+  "tolerant": "f2b9szv8csu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter Object cannot capture an own filter": {
+  "tokens": "29fp2fji8zm12",
+  "tree": "xnmwjz332myf",
+  "tolerant": "bncss09p3rap",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a Math binding moves floor division onto the intrinsic": {
+  "tokens": "xnfuskk9sm6r",
+  "tree": "igx5csqqwrg9",
+  "tolerant": "3lr06q0pmaw5q",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported Math moves floor division onto the intrinsic": {
+  "tokens": "20lo92omg38tb",
+  "tree": "3dtrn8qmteuu0",
+  "tolerant": "2pczxdrn817rh",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level Math binding cannot capture floor division": {
+  "tokens": "1q02f7fay352f",
+  "tree": "2dvhtj9a4b0m1",
+  "tolerant": "3atpf3r7foft8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter Math cannot capture floor division": {
+  "tokens": "2fws6w9jxyydb",
+  "tree": "26d6bva4g153i",
+  "tolerant": "di8hdn5dec5i",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a RegExp binding moves an interpolated heregex onto the intrinsic": {
+  "tokens": "2jp8favliekh6",
+  "tree": "3nrq9bti7a84j",
+  "tolerant": "1eqpsf6ddo210",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported RegExp moves an interpolated heregex onto the intrinsic": {
+  "tokens": "551i2gr316jw",
+  "tree": "24rx8yak7huo9",
+  "tolerant": "kp4mdxrxjujc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level RegExp binding cannot capture an interpolated heregex": {
+  "tokens": "1rfsnemwr2dqu",
+  "tree": "3okb5yjqqrhag",
+  "tolerant": "4yqjs47k4q5k",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter RegExp cannot capture an interpolated heregex": {
+  "tokens": "1nr8frt7n4ssx",
+  "tree": "1n8spec5b871d",
+  "tolerant": "3nlfvzayaykm7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an Infinity binding moves an open slice write onto the intrinsic": {
+  "tokens": "3277czsgc3oip",
+  "tree": "18nl6dmmjif1p",
+  "tolerant": "1c2zntjsi9dfs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported Infinity moves an open slice write onto the intrinsic": {
+  "tokens": "fx0cmbt3zcyk",
+  "tree": "27re9cpnyj2y3",
+  "tolerant": "16sf0h9bplp2l",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level Infinity binding cannot capture an open slice write": {
+  "tokens": "lvr163ci7dv3",
+  "tree": "5aeauqfar8rx",
+  "tolerant": "128m1c6r7i50g",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter Infinity cannot capture an open slice write": {
+  "tokens": "wgdw7tdlm7j",
+  "tree": "32gnx381ot1s",
+  "tolerant": "181yqnmthxsrj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a document binding moves a render's DOM calls onto the intrinsic": {
+  "tokens": "2j0jhq51a5ria",
+  "tree": "29pd9nkv3q9f2",
+  "tolerant": "2v65zqricriut",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported document moves a render's DOM calls onto the intrinsic": {
+  "tokens": "3saglbl1k740e",
+  "tree": "2a3cp5etx8tem",
+  "tolerant": "bpe4hjfo45i6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level document binding cannot capture a render": {
+  "tokens": "7e1on26ww4fp",
+  "tree": "67clfk9ut58q",
+  "tolerant": "3axggf1g9jp93",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter document cannot capture a render": {
+  "tokens": "3j3oh95xhskt0",
+  "tree": "23qkj84j1459p",
+  "tolerant": "2plmnb9cj8jjo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a Node binding moves a slot's node test onto the intrinsic": {
+  "tokens": "2iu73awypzckr",
+  "tree": "2k5yde66b6uvv",
+  "tolerant": "33r2gu0d8l5ia",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported Node moves a slot's node test onto the intrinsic": {
+  "tokens": "o5qqqzs5ztny",
+  "tree": "3u4tpqm4uu7wc",
+  "tolerant": "2w83flfnhpef4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level Node binding cannot capture a slot": {
+  "tokens": "q32b3roqdlrq",
+  "tree": "1r47xj0qwk8wj",
+  "tolerant": "2o6z2wcsgsgw8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter Node cannot capture a slot": {
+  "tokens": "3h8f9kk0w5s94",
+  "tree": "1lca40qjg6h4n",
+  "tolerant": "3befbgg4sukp1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported String moves a text conversion onto the intrinsic": {
+  "tokens": "1vy5ijzj9n5zm",
+  "tree": "3q1r37hed434p",
+  "tolerant": "2sk7onytski5x",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a parameter String cannot capture a text child": {
+  "tokens": "blwcoqcmz4db",
+  "tree": "3cr7aidg8r7mz",
+  "tolerant": "1e9ottke8vjlx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code a Set binding moves a host line's own keys onto the intrinsic": {
+  "tokens": "up9tx5aiub4u",
+  "tree": "35ftsmv4gml4o",
+  "tolerant": "1he547m4i2kh8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported Set moves a host line's own keys onto the intrinsic": {
+  "tokens": "3tzkbxk4r5zw4",
+  "tree": "2ml9lmal43vu3",
+  "tolerant": "24o2j3i8j00sy",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level Set binding cannot capture a host line's own keys": {
+  "tokens": "apbzfv8b32ui",
+  "tree": "rp1hx6a732b",
+  "tolerant": "2ky2v24djxj4x",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter Set cannot capture a host line's own keys": {
+  "tokens": "nyrv5dtt19cs",
+  "tree": "2zpdhuvbe4cna",
+  "tolerant": "wzm6owbk2oo0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a module-level console binding cannot capture a factory child's unmount report": {
+  "tokens": "2vsd5q1paitaj",
+  "tree": "1ae1lrwvsnge7",
+  "tolerant": "324np3lop5opi",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an imported console moves a factory child's unmount report onto the intrinsic": {
+  "tokens": "3ex9av9g8zekc",
+  "tree": "36bwf342p2flq",
+  "tolerant": "2bs66wzfiz068",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a function-local or parameter console cannot capture a factory child's unmount report": {
+  "tokens": "26q67ecksfdmj",
+  "tree": "lxqzf3ra48ym",
+  "tolerant": "28ydtf89e42c7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a class named Map cannot capture a map literal": {
+  "tokens": "23ig4si4v4a71",
+  "tree": "1qsql889y1be3",
+  "tolerant": "35pgu0cdybkx1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a def named Math cannot capture floor division": {
+  "tokens": "138f60xel03a5",
+  "tree": "1eadusbfengkb",
+  "tolerant": "3iy8ffeae5rtp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a destructured Symbol cannot capture a symbol literal": {
+  "tokens": "1r6bf79aicbtu",
+  "tree": "19um0o20ade64",
+  "tolerant": "37p4z9zk6yvw8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a catch binding named Object cannot capture an own filter": {
+  "tokens": "20ukpvudwvqtl",
+  "tree": "3okba06zuswu3",
+  "tolerant": "jwx6wk2k0bfw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a loop variable named RegExp cannot capture an interpolated heregex": {
+  "tokens": "16cq2n8fks1lg",
+  "tree": "3nixwh78mkhw1",
+  "tolerant": "2umt4cyxwgprf",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a component member named document cannot capture its render": {
+  "tokens": "1lbljcrch80zk",
+  "tree": "24yno6ybegb0p",
+  "tolerant": "jrk21ihzwr1v",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an export default class named Math moves floor division onto the intrinsic": {
+  "tokens": "2vmse2d5celnn",
+  "tree": "sisnykttvyoj",
+  "tolerant": "2o8rydirzyj3n",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an export default def named Map moves a map literal onto the intrinsic": {
+  "tokens": "1rhzvkka014wk",
+  "tree": "8dopg23dynt3",
+  "tolerant": "2ql3ly9ikg7y4",
   "complete": "6j7t1thlgyju"
  },
  "row literals.rip › test integer literal": {

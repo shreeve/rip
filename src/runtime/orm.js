@@ -3956,6 +3956,7 @@ const schema = {
 // The last two are the build-an-unsaved-instance seam rip/fake's
 // factory composes with — normalize caller input, construct without
 // saving.
+// Host globals: AggregateError Array Date Error JSON Map Number Object RegExp Set String Symbol TypeError WeakMap process
 export { schema, __schemaSetAdapter, transaction, adoptTransaction, txHandle, connect, runSQL, adapterFor, adapterConfigured, quoteIdent, renderCreate, renderIndex, isAutoUniqueIndex, normalizePersistenceInput, constructInputInstance, sqlEnumType, sqlEnumMembers, sequenceSetting };
 
 // Process doorbell for packages that must not hard-import this file
