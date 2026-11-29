@@ -24785,6 +24785,36 @@
   "tolerant": "29nz2c3kkbdns",
   "complete": "6j7t1thlgyju"
  },
+ "row schema.rip › test regex: a class may hold a slash": {
+  "tokens": "1qdhwldo6655z",
+  "tree": "18968tgpv1ray",
+  "tolerant": "347iduen3q58a",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › test regex: an escaped slash and the flags": {
+  "tokens": "2u19j2ppowls3",
+  "tree": "3jl5ubrfnimr3",
+  "tolerant": "1j2sw10nxuuvq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › test regex: the u and s flags reach the pattern": {
+  "tokens": "3pt4op3myb1bb",
+  "tree": "10vx6cmfllyoc",
+  "tolerant": "1sfmm8va9xdri",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › code regex: the compiled constraint keeps the lexer's pattern and flags": {
+  "tokens": "rhqe0oqcju09",
+  "tree": "2mtsgp96jfgc2",
+  "tolerant": "2lfxbr55o2weo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › fail regex: a flag the lexer rejects is rejected": {
+  "tokens": "nar6duhmgol5",
+  "tree": "5etou5g1ft5j",
+  "tolerant": "3l8fv9a8e9xfs",
+  "complete": "2t00nugapzg3a"
+ },
  "row schema.rip › fail regex: old bracket form [/.../] is rejected": {
   "tokens": "3f2lvg5jiwu88",
   "tree": "3iu6f5wle7zjg",
