@@ -995,7 +995,7 @@ describe('runtime delivery: injection machinery', () => {
     // because the emitter strips single-line relative sibling imports
     // and `requires: ['vocab']` fuses the dependency ahead of it.
     const imports = text.match(/^import .*$/gm) ?? [];
-    expect(imports).toEqual([`import { isCanonicalName } from './vocab.js';`]);
+    expect(imports).toEqual([`import { isCanonicalName, FIELD_TYPES, PHONE_RE, ZIP_RE } from './vocab.js';`]);
     expect(text).toMatch(/^export \{ __schema, SchemaError, SchemaRegistry, registerCoercer, SchemaDef, installPersistence \};$/m);
   });
 });

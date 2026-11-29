@@ -2896,6 +2896,46 @@ function isColumnName(col) {
 function isLiteralColumn(col) {
   return typeof col === "string" && col.length > 0 && !/[\u0000-\u001f\u007f".]/.test(col);
 }
+var PHONE_RE = /^[\d\s\-+()]+$/;
+var ZIP_RE = /^\d{5}(-\d{4})?$/;
+var FIELD_TYPES = {
+  __proto__: null,
+  string: { sql: "VARCHAR", ts: "string", json: { type: "string" } },
+  text: { sql: "TEXT", ts: "string", json: { type: "string" } },
+  email: { sql: "VARCHAR", ts: "string", json: { type: "string", format: "email" } },
+  url: { sql: "VARCHAR", ts: "string", json: { type: "string", format: "uri" } },
+  uuid: { sql: "UUID", ts: "string", json: { type: "string", format: "uuid" } },
+  phone: { sql: "VARCHAR", ts: "string", json: { type: "string", pattern: PHONE_RE.source } },
+  zip: { sql: "VARCHAR", ts: "string", json: { type: "string", pattern: ZIP_RE.source } },
+  number: { sql: "DOUBLE", ts: "number", json: { type: "number" } },
+  integer: { sql: "INTEGER", ts: "number", json: { type: "integer" } },
+  boolean: { sql: "BOOLEAN", ts: "boolean", json: { type: "boolean" } },
+  date: { sql: "DATE", ts: "Date", json: { type: "string", format: "date" } },
+  datetime: { sql: "TIMESTAMP", ts: "Date", json: { type: "string", format: "date-time" } },
+  json: { sql: "JSON", ts: "unknown", json: {} },
+  variant: { sql: "VARIANT", ts: "unknown", json: {} },
+  any: { sql: "JSON", ts: "any", json: {} }
+};
+var HOOK_NAMES = new Set([
+  "beforeValidation",
+  "afterValidation",
+  "beforeSave",
+  "afterSave",
+  "beforeCreate",
+  "afterCreate",
+  "beforeUpdate",
+  "afterUpdate",
+  "beforeDestroy",
+  "afterDestroy",
+  "afterCommit",
+  "afterRollback"
+]);
+function nonCanonicalTarget(target) {
+  return "target '" + target + "' is not canonical PascalCase — use an uppercase-first, " + "alphanumeric name with no consecutive uppercase letters (e.g. 'MdmUser' not 'MDMUser'); " + "the derived FK column and accessor names ride the snake_case bijection";
+}
+function nonCanonicalProperty(name) {
+  return "'" + name + "' is not canonical camelCase — lowercase-first, alphanumeric, " + "no consecutive capitals ('patientId' not 'patientID'); the property, the snapshot key " + "and the JSON key all ride the snake_case bijection";
+}
 var MODEL_DIRECTIVES = {
   __proto__: null,
   mixin: "target",
@@ -2943,20 +2983,6 @@ function attrValueError(kind, key, value) {
 // src/schema.js
 var VALID_KINDS = new Set(["input", "shape", "mixin", "enum", "union", "model"]);
 var KIND_DEFAULT = "input";
-var HOOK_NAMES = new Set([
-  "beforeValidation",
-  "afterValidation",
-  "beforeSave",
-  "afterSave",
-  "beforeCreate",
-  "afterCreate",
-  "beforeUpdate",
-  "afterUpdate",
-  "beforeDestroy",
-  "afterDestroy",
-  "afterCommit",
-  "afterRollback"
-]);
 var SCHEMA_COERCIBLE_TYPES = new Set(["integer", "number", "boolean", "date", "datetime"]);
 var SCHEMA_NAMED_COERCER_TYPES = {
   __proto__: null,
@@ -2998,7 +3024,6 @@ var SCHEMA_NAMED_COERCER_TYPES = {
   semver: "string",
   slug: "string"
 };
-var VARCHAR_TYPES = new Set(["string", "email", "url", "phone", "zip"]);
 var SCHEMA_PRAGMA_KEYS = new Set(["defaultMaxString"]);
 var LITERAL_WORDS = { __proto__: null, true: true, yes: true, false: false, no: false, null: null, undefined: undefined };
 var SCHEMA_SCAN = Symbol("schema scan");
@@ -3468,7 +3493,7 @@ function readField(line, entries, ctx) {
   if (literals && c.default !== undefined && !literals.includes(c.default)) {
     fail(`field '${name}' defaults to ${JSON.stringify(c.default)}, which is not a member of its literal union (${literals.map((l) => JSON.stringify(l)).join(" | ")})`, start);
   }
-  if (ctx.defaultMaxString != null && !regex && !literals && VARCHAR_TYPES.has(typeName) && c.max === undefined) {
+  if (ctx.defaultMaxString != null && !regex && !literals && FIELD_TYPES[typeName]?.sql === "VARCHAR" && c.max === undefined) {
     c.max = ctx.defaultMaxString;
   }
   if (c.min !== undefined && c.max !== undefined && c.min > c.max) {
@@ -4043,7 +4068,7 @@ function readModelDirectiveArgs(e, shape, ctx) {
       if (i < args.length)
         junk(args[i], `takes one target name and an optional '{…}' options bracket — unexpected ${kindName(args[i])} after '${t0[2]}${optional ? "?" : ""}'`);
       if (!isCanonicalTarget(t0[2])) {
-        fail(`@${e.name}: target '${t0[2]}' is not canonical PascalCase — use an uppercase-first, alphanumeric name with no consecutive uppercase letters (e.g. 'MdmUser' not 'MDMUser'); the derived FK column and accessor names ride the snake_case bijection`, at(t0));
+        fail(`@${e.name}: ${nonCanonicalTarget(t0[2])}`, at(t0));
       }
       const arg = { target: t0[2] };
       if (optional)
@@ -4143,7 +4168,7 @@ function readModelDirectiveArgs(e, shape, ctx) {
         fail(`@${e.name} option 'was' is a field-rename annotation; a primary-key rename is not a supported migration`, e.start);
       }
       if (!isCanonicalName(a0[2])) {
-        fail(`@${e.name} '${a0[2]}' is not canonical camelCase — lowercase-first, alphanumeric, no consecutive capitals ('patientId' not 'patientID'); the property, the snapshot key and the JSON key all ride the snake_case bijection`, at(a0));
+        fail(`@${e.name} ${nonCanonicalProperty(a0[2])}`, at(a0));
       }
       const arg = { name: a0[2] };
       if (attrs?.column)
@@ -26506,22 +26531,25 @@ function formatIssues(issues, name) {
   const head = name ? name + ": " : "";
   return head + issues.map((i) => i.message || i.error || "invalid").join("; ");
 }
+var isString = (v) => typeof v === "string";
+var isValidDate = (v) => v instanceof Date && !Number.isNaN(v.getTime());
+var isDefined = (v) => v !== undefined;
 var types = {
   __proto__: null,
-  string: (v) => typeof v === "string",
+  string: isString,
+  text: isString,
   number: (v) => typeof v === "number" && !Number.isNaN(v),
   integer: (v) => Number.isInteger(v),
   boolean: (v) => typeof v === "boolean",
-  date: (v) => v instanceof Date && !Number.isNaN(v.getTime()),
-  datetime: (v) => v instanceof Date && !Number.isNaN(v.getTime()),
-  email: (v) => typeof v === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
-  url: (v) => typeof v === "string" && /^https?:\/\/.+/.test(v),
-  uuid: (v) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
-  phone: (v) => typeof v === "string" && /^[\d\s\-+()]+$/.test(v),
-  zip: (v) => typeof v === "string" && /^\d{5}(-\d{4})?$/.test(v),
-  text: (v) => typeof v === "string",
-  json: (v) => v !== undefined,
-  variant: (v) => v !== undefined,
+  date: isValidDate,
+  datetime: isValidDate,
+  email: (v) => isString(v) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+  url: (v) => isString(v) && /^https?:\/\/.+/.test(v),
+  uuid: (v) => isString(v) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
+  phone: (v) => isString(v) && PHONE_RE.test(v),
+  zip: (v) => isString(v) && ZIP_RE.test(v),
+  json: isDefined,
+  variant: isDefined,
   any: () => true
 };
 var normalizers = {
@@ -27772,30 +27800,12 @@ class SchemaDef {
     return root;
   }
 }
-var JSON_TYPES = {
-  __proto__: null,
-  string: () => ({ type: "string" }),
-  text: () => ({ type: "string" }),
-  email: () => ({ type: "string", format: "email" }),
-  url: () => ({ type: "string", format: "uri" }),
-  uuid: () => ({ type: "string", format: "uuid" }),
-  phone: () => ({ type: "string", pattern: "^[\\d\\s\\-+()]+$" }),
-  zip: () => ({ type: "string", pattern: "^\\d{5}(-\\d{4})?$" }),
-  number: () => ({ type: "number" }),
-  integer: () => ({ type: "integer" }),
-  boolean: () => ({ type: "boolean" }),
-  date: () => ({ type: "string", format: "date" }),
-  datetime: () => ({ type: "string", format: "date-time" }),
-  json: () => ({}),
-  variant: () => ({}),
-  any: () => ({})
-};
 function fieldJSONSchema(f, ctx) {
   let s;
   if (f.typeName === "literal-union" && f.literals?.length) {
     s = f.literals.length === 1 ? { const: f.literals[0] } : { enum: [...f.literals] };
-  } else if (JSON_TYPES[f.typeName]) {
-    s = JSON_TYPES[f.typeName]();
+  } else if (FIELD_TYPES[f.typeName]) {
+    s = { ...FIELD_TYPES[f.typeName].json };
   } else {
     const sub = SchemaRegistry.get(f.typeName);
     s = sub ? jSONSchemaRef(sub, ctx) : {};
@@ -34778,7 +34788,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "271b53d094b31d6e";
+var compilerBuild = () => "aabf9df8c02b53a4";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

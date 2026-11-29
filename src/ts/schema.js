@@ -62,7 +62,7 @@ import { derivedSchemaDescriptors, behaviorName, paramsOf, relationOf } from '..
 // imported here (that would evaluate the persistence install into the
 // compiler process); vocab.js is a side-effect-free leaf, the same
 // reason src/schema.js imports it.
-import { camelCase, fkName } from '../runtime/vocab.js';
+import { camelCase, fkName, FIELD_TYPES } from '../runtime/vocab.js';
 export { behaviorName } from '../schema.js';
 
 export class SchemaTypeError extends Error {
@@ -113,31 +113,6 @@ const throughWriters = (rel, acc, isKnown) => {
     `remove${Acc}(${items}): Promise<number>`,
     `set${Acc}(${items}, ${attrs}): Promise<{ added: number; removed: number }>`,
   ];
-};
-
-// ── the intrinsic vocabulary ─────────────────────────────────────────
-
-// Rip's built-in field-type names → TS types. Everything stringy is
-// `string` (email/url/uuid/phone/zip are validation refinements, not
-// distinct value shapes); date/datetime fields hold Date instances
-// after parse (the runtime coerces ISO strings); json/any are the
-// honest opaque pair.
-export const INTRINSIC_FIELD_TYPES = {
-  __proto__: null,
-  string: 'string',
-  text: 'string',
-  email: 'string',
-  url: 'string',
-  uuid: 'string',
-  phone: 'string',
-  zip: 'string',
-  number: 'number',
-  integer: 'number',
-  boolean: 'boolean',
-  date: 'Date',
-  datetime: 'Date',
-  json: 'unknown',
-  any: 'any',
 };
 
 // The reserved vocabulary, split by emission tier: a user declaration
@@ -494,7 +469,7 @@ const fieldType = (entry, known) => {
   if (entry.typeName === 'literal-union' && entry.literals?.length) {
     return entry.literals.map((l) => JSON.stringify(l)).join(' | ') + nullable;
   }
-  let base = INTRINSIC_FIELD_TYPES[entry.typeName] ??
+  let base = FIELD_TYPES[entry.typeName]?.ts ??
     (known && known.has(entry.typeName) ? entry.typeName : 'unknown');
   return (entry.array ? `${base}[]` : base) + nullable;
 };
