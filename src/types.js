@@ -26,7 +26,7 @@
 
 import { counter } from './counter.js';
 import { isIdentifierName } from './ident.js';
-import { syntheticToken } from './implicit.js';
+import { sourceToken, syntheticToken } from './implicit.js';
 
 // ── Type-annotation collapse pass ───────────────────────────────────
 // Rip types are erased annotations: a single-colon
@@ -1485,14 +1485,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     return full;
   };
 
-  const mint = (kind, value, start, end, like) => ({
-    id: mintId(),
-    kind, value, start, end,
-    spaced: like.spaced,
-    newLine: like.newLine,
-    generated: false,
-    origin: null,
-  });
+  const mint = (kind, value, start, end, like) => sourceToken(mintId(), kind, value, start, end, like.spaced, like.newLine);
 
   // Claim a type run starting at tokens[runStart]; the collapsed token
   // spans from `from.start` (the colon or the `as`) through the run's
