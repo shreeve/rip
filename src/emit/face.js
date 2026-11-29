@@ -636,7 +636,8 @@ export class TsFace extends JsFace {
   // name inside it marks the `::` declaration's own bytes, so a
   // definition from a use lands on `String::titleCase` rather than
   // dropping.
-  tsAugment(cx, node, id, proto, head, tail) {
+  tsAugment(cx, node, id, proto, head, tail, global) {
+    if (global) this.augments = true;
     const decl = id !== null ? this.tsLeafSpansIn(cx, node, proto.member)[0] : undefined;
     cx.b.tsOnly(() => mark(cx, node, 'annotation', () => {
       cx.b.emit(head);
@@ -3818,6 +3819,7 @@ function emitHelperDecls(cx) {
     const entries = face.validatorRegistrations
       .map(([name, fn]) => `${JSON.stringify(name)}: Exclude<ReturnType<typeof ${fn}>, null | undefined>;`).join(' ');
     builder.tsOnly(() => builder.emit(`\ndeclare module 'rip/validate' { interface Validated { ${entries} } }\n`));
+    face.augments = true;
   }
   // The indexed-loop helper (indexedReader). The constraint admits what
   // `.length` and `[i]` genuinely index: a type the checker cannot see
@@ -3891,6 +3893,7 @@ function globalInstalls(program) {
 // so `typeof sh` must be taken where `sh` still means the module binding
 // and carried in by alias.
 function emitGlobalDecls(builder, face, installs) {
+  face.augments = true;
   builder.tsOnly(() => {
     for (const g of installs) {
       if (g.anchor !== null) builder.emit(`\ntype ${face.helper(`__ripGlobal_${g.name}`)} = typeof ${g.anchor};`);

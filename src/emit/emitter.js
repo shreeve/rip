@@ -331,8 +331,10 @@ function emitResult({ cx, builder, stores, runtimes, bindings, bindingNames, glo
 
     // Editor classification corrections and type pins.
     // globalDecls: the globals the face declares after the program.
+    // augments: whether the face augments a scope its program shares.
     // pinnables: the pin candidates for the editor's probe pass.
     globalDecls,
+    augments: cx.face.augments,
     pinnables,
     // pinSpans: generated spans of a PIN's type text. A pin is a type the
     // compiler inferred and wrote into the face, so nothing there is the

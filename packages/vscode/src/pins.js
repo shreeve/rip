@@ -167,3 +167,27 @@ export function refusedByVerify(items, lineOf) {
   }
   return refused;
 }
+
+// The probe rounds of a batch pass, in order. Serially, every probe sees
+// the files before it PINNED and the files after it unpinned; a face
+// reaches a probe only through the probed file's import closure
+// (`reaches(file, other)`) or through a scope its whole program shares
+// (`augments(file)`), so this keeps exactly that view while probing
+// together whatever cannot see each other. A file lands one round after
+// the last earlier file it reaches and never before an earlier file that
+// reaches it — that one must still see it unpinned — and an augmenting
+// face, which every file sees, goes alone.
+export function probeBatches(files, reaches, augments) {
+  const batches = [];
+  const placed = [];   // [file, round], in order
+  for (const file of files) {
+    let at = 0;
+    for (const [prior, round] of placed) {
+      if (augments(file) || augments(prior) || reaches(file, prior)) at = Math.max(at, round + 1);
+      else if (reaches(prior, file)) at = Math.max(at, round);
+    }
+    placed.push([file, at]);
+    (batches[at] ??= []).push(file);
+  }
+  return batches;
+}

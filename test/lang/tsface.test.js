@@ -2742,6 +2742,23 @@ describe('soak prototype access', () => {
 // deliberately declare nothing: overwrites (fetch mocks) and lifecycle
 // installs (an app's guarded __ripStash, deleted on destroy) are not
 // vocabulary.
+// `augments`: whether a face declares into a scope its whole program
+// shares, which every file sees without importing it — the pin pass
+// probes such a face alone (probeBatches).
+describe('augments', () => {
+  test('a global install, a global prototype member and a validator registration augment', () => {
+    for (const src of [
+      'sh = (cmd: string): string -> cmd\nglobalThis.sh ??= sh\n',
+      'String::cap: () => string = -> "x"\n',
+      "import { registerValidator } from 'rip/validate'\nemail = (v: string): string -> v\nregisterValidator 'email', email\n",
+    ]) expect(ts(src).augments).toBe(true);
+  });
+
+  test('a module-local interface merge and a plain module do not', () => {
+    for (const src of ['class Box\nBox::m: () => number = -> 1\n', 'export x = 1\n']) expect(ts(src).augments).toBe(false);
+  });
+});
+
 describe('globalThis ??= declares the global', () => {
   test('top-level ??= emits the declare-global block, typed through the alias', () => {
     const src = 'sh = (cmd: string): string -> cmd\nglobalThis.sh ??= sh\nexport ping = 1\n';
