@@ -19783,6 +19783,38 @@
   "js": "27k1wwwhf13t",
   "ts": "weiqdl7l0vxr"
  },
+ "row types.rip › type declaration heads": {
+  "js": "27k1wwwhf13t",
+  "ts": "5r4yxbrx7whv"
+ },
+ "row types.rip › type nested blocks under every key form": {
+  "js": "27k1wwwhf13t",
+  "ts": "2pa2wog7ntz5o"
+ },
+ "row types.rip › type a method or signature head opens a nested block": {
+  "js": "27k1wwwhf13t",
+  "ts": "16athqel5a5ia"
+ },
+ "row types.rip › type a member read in an object type is one name, never a row seam": {
+  "js": "ylch7j387i85",
+  "ts": "121haqox211a6"
+ },
+ "row types.rip › type a block union line holds a union": {
+  "js": "27k1wwwhf13t",
+  "ts": "nw3rpl5ra03y"
+ },
+ "row types.rip › type signed mapped modifiers": {
+  "js": "27k1wwwhf13t",
+  "ts": "2ehe3qben6kah"
+ },
+ "row types.rip › type a spaced import type with attributes": {
+  "js": "27k1wwwhf13t",
+  "ts": "2plv8aiad0apc"
+ },
+ "row types.rip › code a getter in an annotation's object type needs no return type": {
+  "js": "1tndhfdntsvva",
+  "ts": "edap3ppp4ea3"
+ },
  "row types.rip › fail enum declaration rejects at the keyword": {
   "js": "22wqfe76ahsqq",
   "ts": "22wqfe76ahsqq"

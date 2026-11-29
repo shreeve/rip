@@ -2,7 +2,7 @@
 // declaration emission (src/ts/dts.js, the canonical pipeline) and the
 // TS-face emission (src/emit/face.js, the editor face). Both render
 // from the SAME recorded data — annotation spans in the side tables and
-// the lexer's opaque TYPE_DECL/def-sig values — through these
+// the raw text of the lexer's TYPE_DECL/def-sig values — through these
 // functions, so the surfaces cannot drift in DECLARATION STRUCTURE
 // (alias/interface bodies, signature shapes, rejection classes).
 // Type-TEXT spelling is a narrower guarantee, by design: positions
@@ -292,8 +292,8 @@ const untypedMemberColon = (t) => {
 };
 
 // ── type/interface declaration rendering ─────────────────────────────
-// The TYPE_DECL text is the raw source of the whole statement
-// (the opaque collapse), structured here: header, generic
+// The TYPE_DECL text is the raw source of the whole statement,
+// structured here: header, generic
 // parameters, extends clause, and body members — Rip's indented
 // bodies become TS braces. Members joining respects bracket/angle
 // balance so a generic wrapped across body lines stays one member.

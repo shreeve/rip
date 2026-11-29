@@ -135,6 +135,124 @@ code "multiple interfaces erased", '''
     write: (data: string) => boolean
   ''', ""
 
+# Every declaration head: `export`, generic parameters, `extends`
+
+type "declaration heads", '''
+    export type A = string
+    export type B<T> = T[]
+    type C<T> =
+      a: T
+    export type D<T> =
+      a: T
+    interface E<T> extends P
+      a: T
+    export interface F extends P
+      a: string
+    export interface G<T>
+      a: T
+    export interface H<T> extends P<T>
+      a: T
+  ''', '''
+  export type A = string;
+  export type B<T> = T[];
+  type C<T> = {
+    a: T;
+  };
+  export type D<T> = {
+    a: T;
+  };
+  interface E<T> extends P {
+    a: T;
+  }
+  export interface F extends P {
+    a: string;
+  }
+  export interface G<T> {
+    a: T;
+  }
+  export interface H<T> extends P<T> {
+    a: T;
+  }
+  '''
+
+# A bare-colon key opens a nested block, whatever its modifiers
+
+type "nested blocks under every key form", '''
+    type N =
+      a:
+        x: number
+      readonly b:
+        x: number
+      c?:
+        x: number
+      readonly d?:
+        x: number
+  ''', '''
+  type N = {
+    a: { x: number };
+    readonly b: { x: number };
+    c?: { x: number };
+    readonly d?: { x: number };
+  };
+  export {};
+  '''
+
+type "a method or signature head opens a nested block", '''
+    interface P
+      m(x: number):
+        a: string
+      [k: string]:
+        b: number
+  ''', '''
+  interface P {
+    m(x: number): { a: string };
+    [k: string]: { b: number };
+  }
+  export {};
+  '''
+
+# A name a `.` reads is no member row's key, though the scanner tags it
+# like one
+
+type "a member read in an object type is one name, never a row seam", '''
+    export f = (p: {a: Colors.on}) -> p
+  ''', '''
+  export declare function f(p: { a: Colors . on }): any;
+  '''
+
+type "a block union line holds a union", '''
+    type U =
+      | A | B
+      | C
+  ''', '''
+  type U = A | B | C;
+  export {};
+  '''
+
+type "signed mapped modifiers", '''
+    type M<T> = {+readonly [K in keyof T]+?: T[K]}
+    type R<T> = {[K in keyof T]-?: T[K]}
+  ''', '''
+  type M<T> = {+readonly [K in keyof T]+?: T[K]};
+  type R<T> = {[K in keyof T]-?: T[K]};
+  export {};
+  '''
+
+type "a spaced import type with attributes", '''
+    type T = import ("m", { with: { "resolution-mode": "import" } }).T
+  ''', '''
+  type T = import ("m", { with: { "resolution-mode": "import" } }).T;
+  export {};
+  '''
+
+code "a getter in an annotation's object type needs no return type", '''
+  x = 1
+  y = x as {get a()}
+  ''', '''
+  let x = 1;
+  let y = x;
+  '''
+
 # ==============================================================================
 # `enum` is reserved — JavaScript reserves it, and a set of values is a
 # `type` union, runtime values a plain object

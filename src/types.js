@@ -92,14 +92,15 @@ const TYPE_STARTERS = new Set([
 
 // Does tokens[j] open an object-type member row? A member name does
 // (the scanner key-tags it PROPERTY before its `:`), unless the member
-// modifier `readonly` opened the row before it; the modifier does when
+// modifier `readonly` opened the row before it or it names a member a
+// `.` reads (also PROPERTY: `Colors.on`); the modifier does when
 // it opens a line ahead of a member name. A `>`-ending member keeps its
 // line break from scanning a TERMINATOR, so the row it leaves needs a
 // separator the source never spelled.
 const isReadonlyWord = (t) => (t?.kind === 'IDENTIFIER' || t?.kind === 'PROPERTY') && t.value === 'readonly';
 const opensMemberRow = (tokens, j) => {
   const t = tokens[j];
-  if (t.kind === 'PROPERTY') return !isReadonlyWord(tokens[j - 1]);
+  if (t.kind === 'PROPERTY') return !isReadonlyWord(tokens[j - 1]) && tokens[j - 1]?.kind !== '.' && tokens[j - 1]?.kind !== '?.';
   const after = tokens[j + 1];
   return isReadonlyWord(t) && t.newLine === true && (after?.kind === 'PROPERTY' || after?.kind === 'IDENTIFIER');
 };
@@ -807,10 +808,16 @@ const collectTypeRun = (tokens, j, opts, fail) => {
 //     `abstract new`, `new` before a parameter list or generics, `in`
 //     in a mapped type, `typeof`, and the predicate's `is`. Anywhere
 //     else the word is the name it spells;
+//   - at the start of a member row, `get`/`set` before a key are GET/SET,
+//     and a keyword-spelled method name (`then(…)`, `catch<T>(…)`) is the
+//     IDENTIFIER it spells;
 //   - block layout inside brackets is the collector's: INDENT/OUTDENT
 //     drop, a line break separates members unless a comma already did,
 //     and a member row a `>` kept from breaking (opensMemberRow) is
-//     preceded by one.
+//     preceded by one;
+//   - a declaration's payload (`layout`) keeps its block layout at
+//     bracket depth 0: INDENT, OUTDENT, and a TERMINATOR between rows
+//     (none directly inside an INDENT or before an OUTDENT).
 // Every other token keeps its kind, so a code-shaped token reaches the
 // grammar as itself and the run reads as no type.
 const TAPE_NAME_KINDS = new Set(['IDENTIFIER', 'PROPERTY', 'RESERVED']);
@@ -821,13 +828,23 @@ const TAPE_TYPE_STARTERS = new Set([
 ]);
 const TAPE_RENAMES = new Map([['INDEX_START', '['], ['INDEX_END', ']'], ['TERNARY', '?'], ['OPT_MARKER', '?'], ['ES6_OPTIONAL_CALL', '?']]);
 const isTapeLayout = (t) => t.kind === 'INDENT' || t.kind === 'OUTDENT';
+const TAPE_ROW_STARTS = new Set(['{', ',', 'TERMINATOR', 'INDENT']);
+const TAPE_KEY_STARTS = new Set([...TAPE_NAME_KINDS, 'STRING', 'NUMBER', '[', 'INDEX_START']);
+const TAPE_LITERAL_KINDS = new Set(['THIS', 'BOOL', 'NULL', 'UNDEFINED', 'UNARY']);
+const spelledName = (t) => {
+  const w = t.word ?? t.value;
+  return typeof w === 'string' && isIdentifierName(w) && !TAPE_LITERAL_KINDS.has(t.kind);
+};
+const opensMethodParams = (t) =>
+  t != null && (t.kind === 'CALL_START' || t.kind === 'ES6_OPTIONAL_CALL' || t.kind === '(' || (t.kind === 'COMPARE' && t.value === '<'));
 
 // The flat token records (kind, value, start, end) of tokens[from, to) that
-// a collapsed TYPE/CAST/SATISFIES token carries for the grammar's types
-// entry. Layout tokens drop; `>>`/`>>>` split into single `>`, bracket and
-// optional kinds rename to their plain spellings (TAPE_RENAMES), and an
-// optional marker before `:` joins it into OPTIONAL_COLON.
-export const typeTape = (tokens, from, to) => {
+// a collapsed TYPE/CAST/SATISFIES/TYPE_DECL/TYPE_PARAMS token carries for
+// the grammar's types entry. Layout tokens drop unless `layout` keeps a
+// declaration's block layout; `>>`/`>>>` split into single `>`, bracket
+// and optional kinds rename to their plain spellings (TAPE_RENAMES), and
+// an optional marker before `:` joins it into OPTIONAL_COLON.
+export const typeTape = (tokens, from, to, layout = false) => {
   const tape = [];
   const groups = []; // open bracket kinds, innermost last
   const nextAt = (k) => {
@@ -836,11 +853,26 @@ export const typeTape = (tokens, from, to) => {
   };
   const next = (k) => tokens[nextAt(k)] ?? null;
   const push = (kind, t, value = t.value, start = t.start, end = t.end) => tape.push({ kind, value, start, end });
+  const lastKind = () => tape[tape.length - 1]?.kind;
+  const kept = []; // per open INDENT: whether the tape holds it (its OUTDENT follows suit)
   for (let k = from; k < to; k++) {
     if (counter.on) counter.n++;
     const t = tokens[k];
     const kd = t.kind;
-    if (isTapeLayout(t)) continue;
+    if (isTapeLayout(t)) {
+      const keep = kd === 'INDENT' ? kept[kept.push(layout && groups.length === 0) - 1] : kept.pop();
+      if (keep) {
+        if (kd === 'OUTDENT' && lastKind() === 'TERMINATOR') tape.pop();
+        push(kd, t, '', t.start, t.start);
+      }
+      continue;
+    }
+    const rowStart = TAPE_ROW_STARTS.has(lastKind());
+    if (rowStart && !TAPE_NAME_KINDS.has(kd) && spelledName(t) && opensMethodParams(next(k)) &&
+        !((kd === 'DYNAMIC_IMPORT' || kd === 'IMPORT') && next(nextAt(k))?.kind === 'STRING')) {
+      push('IDENTIFIER', t, t.word ?? t.value);
+      continue;
+    }
     if (kd === 'COMPARE' && t.value === '<') { groups.push('<'); push('<', t); continue; }
     if (kd === 'COMPARE' && t.value === '>') { groups.pop(); push('>', t); continue; }
     if (kd === 'SHIFT' && (t.value === '>>' || t.value === '>>>')) {
@@ -862,8 +894,12 @@ export const typeTape = (tokens, from, to) => {
     if (t.word === 'is') { push('IS', t); continue; }
     if (kd === 'UNARY' && t.value === 'typeof') { push('TYPEOF', t); continue; }
     if (kd === 'RELATION' && t.value === 'in') { push('IN', t); continue; }
-    // A line break after a comma separates nothing more (collectTypeRun).
-    if (kd === 'TERMINATOR' && (tape[tape.length - 1]?.kind === ',' || tape[tape.length - 1]?.kind === 'TERMINATOR')) continue;
+    // A line break separates members directly inside braces (or a
+    // declaration's rows) and nowhere else: never after a comma
+    // (collectTypeRun), at a block's opening, or inside other brackets.
+    if (kd === 'TERMINATOR' &&
+        (lastKind() === ',' || lastKind() === 'TERMINATOR' || lastKind() === 'INDENT' ||
+         (groups.length > 0 && groups[groups.length - 1] !== '{'))) continue;
     if (TAPE_NAME_KINDS.has(kd)) {
       const after = next(k);
       // The member-row seam the collector marks with ';' (collectTypeRun).
@@ -875,6 +911,10 @@ export const typeTape = (tokens, from, to) => {
       }
       const word = t.value;
       const startsType = after != null && TAPE_TYPE_STARTERS.has(after.kind);
+      if ((word === 'get' || word === 'set') && rowStart && after != null && (TAPE_KEY_STARTS.has(after.kind) || spelledName(after))) {
+        push(word === 'get' ? 'GET' : 'SET', t);
+        continue;
+      }
       if (word === 'keyof' && startsType) { push('KEYOF', t); continue; }
       if (word === 'readonly' && startsType) { push('READONLY', t); continue; }
       if (word === 'infer' && after != null && TAPE_NAME_KINDS.has(after.kind)) { push('INFER', t); continue; }
@@ -1461,9 +1501,48 @@ const VALUE_WORDS = new Map([
   ['null', 'null'], ['undefined', 'undefined'], ['this', 'this'],
 ]);
 
-// `payloads` receives each minted TYPE/CAST/SATISFIES token's run
-// (typeTape), keyed by the token. `bodyKinds` is the scanner's answer to
-// which INDENTs open a class or component body (by token id).
+// A declaration tape's blocks whose first row is one bare type rather
+// than a member or a `|` line: an INDENT the alias `=` or a member's bare
+// colon opens, over a first row that leads with no `|` or GET/SET and
+// holds no member colon at bracket depth 0 (a conditional's `:` answers
+// its `?`), any later row leading with `|` (`type T =` ⏎ `A` ⏎ `| B`).
+// Each is the tape indices of its INDENT, row TERMINATORs and OUTDENT.
+// The grammar reads a block as member rows or `|` lines only, so the
+// declaration site joins these into the one type their rows spell, on
+// the line that opens the block.
+const bareTypeBlocks = (tape) => {
+  const found = [];
+  for (let i = 0; i < tape.length; i++) {
+    const opener = tape[i - 1]?.kind;
+    if (tape[i].kind !== 'INDENT' || (opener !== '=' && opener !== ':' && opener !== 'OPTIONAL_COLON')) continue;
+    const layout = [i];
+    let bare = !['|', 'GET', 'SET'].includes(tape[i + 1]?.kind);
+    let depth = 0;
+    let asks = 0;
+    let j = i + 1;
+    for (; bare && tape[j].kind !== 'OUTDENT'; j++) {
+      const k = tape[j].kind;
+      if (k === 'INDENT' || (depth === 0 && k === 'OPTIONAL_COLON' && layout.length === 1)) bare = false;
+      else if (depth === 0 && k === 'TERMINATOR') {
+        layout.push(j);
+        bare = tape[j + 1].kind === '|';
+      } else if (k === '<' || RUN_OPENERS.has(k)) depth++;
+      else if (k === '>' || RUN_CLOSERS.has(k)) depth--;
+      else if (depth === 0 && k === '?') asks++;
+      else if (depth === 0 && k === ':' && layout.length === 1) {
+        if (asks === 0) bare = false;
+        else asks--;
+      }
+    }
+    if (bare) found.push([...layout, j]);
+  }
+  return found;
+};
+
+// `payloads` receives each minted TYPE, CAST, SATISFIES, TYPE_DECL and
+// TYPE_PARAMS token's tape (typeTape), keyed by the token. `bodyKinds` is
+// the scanner's answer to which INDENTs open a class or component body
+// (by token id).
 export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map()) {
   const out = [];
   // Bracket frames over SURVIVING tokens: 'param' (arrow param list),
@@ -1775,11 +1854,11 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
 
     // ── `type Name = …` / `interface Name` — whole-statement type
     // declarations. The entire declaration collapses into ONE
-    // TYPE_DECL token whose value is the raw source text (opaque to
-    // the grammar; declaration emission — src/ts/dts.js — structures
-    // it); the grammar reduces it to an erased statement node
-    // carrying the span. An `export` prefix folds in — the whole
-    // exported declaration erases.
+    // TYPE_DECL token whose payload is the declaration's tape (heads
+    // TYPE_WORD/INTERFACE, an EXPORT before them), which the grammar's
+    // types entry parses (TypeDeclaration); the grammar reduces the
+    // token to an erased statement node carrying the span. An `export`
+    // prefix folds in — the whole exported declaration erases.
     if (atStatementLevel() &&
         ((kd === 'IDENTIFIER' && tok.value === 'type') ||
          (kd === 'RESERVED' && tok.value === 'interface')) &&
@@ -1791,7 +1870,13 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         const end = tokens[last].end;
         // The VALUE normalizes \r\n to \n (the heredoc-value rule: a
         // CRLF file is the same program); the SPAN stays raw.
-        out.push(mint('TYPE_DECL', text.slice(from.start, end).replace(/\r\n/g, '\n'), from.start, end, tok));
+        const token = mint('TYPE_DECL', text.slice(from.start, end).replace(/\r\n/g, '\n'), from.start, end, tok);
+        const tape = typeTape(tokens, i, last + 1, true);
+        tape[0].kind = kd === 'IDENTIFIER' ? 'TYPE_WORD' : 'INTERFACE';
+        if (from !== tok) tape.unshift({ kind: 'EXPORT', value: from.value, start: from.start, end: from.end });
+        for (const at of bareTypeBlocks(tape).flat().reverse()) tape.splice(at, 1);
+        payloads.set(token, tape);
+        out.push(token);
         i = last;
         continue;
       }
@@ -1870,7 +1955,9 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
             }
           }
           rejectValueMembers(tokens, i, j + 1, fail);
-          out.push(mint('TYPE_PARAMS', text.slice(tok.start, tokens[j].end), tok.start, tokens[j].end, tok));
+          const token = mint('TYPE_PARAMS', text.slice(tok.start, tokens[j].end), tok.start, tokens[j].end, tok);
+          payloads.set(token, typeTape(tokens, i, j + 1));
+          out.push(token);
           i = j;
           continue;
         }

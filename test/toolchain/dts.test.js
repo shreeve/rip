@@ -356,6 +356,9 @@ describe('the compile() surface', () => {
   test('SINGLE is for types, never failed members: a lone member-shaped line that fails the grammar rejects', () => {
     const r = compile('type T =\n  ...k: number\nz = 1');
     expect(() => r.declarations).toThrow(/unrecognized member '\.\.\.k: number'/);
+  });
+
+  test('a lone wrapped type keeps the escape: a conditional\'s colon is no member colon', () => {
     // A lone wrapped TYPE keeps the escape: conditional-type colons
     // pair with their '?' and are no member colon.
     expect(compile('type C2 =\n  T extends U ? A : B\nz = 1').declarations)

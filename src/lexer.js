@@ -3269,8 +3269,8 @@ function pairImplicit(tape, implicit) {
 //   .loc = {start, end} after each lex(). A FRESH loc object is allocated
 //   per token — the parser stores loc references on its location stack.
 //   payload() is the current token's run when the token heads a grammar
-//   entry: a TYPE, CAST or SATISFIES token (rewriteTypes' typeTape), a
-//   SCHEMA_BODY token (the body in the schema alphabet) or a SCHEMA_CODE
+//   entry: a TYPE, CAST, SATISFIES, TYPE_DECL or TYPE_PARAMS token
+//   (rewriteTypes' typeTape), a SCHEMA_BODY token (the body in the schema alphabet) or a SCHEMA_CODE
 //   token (an island of embedded code). The driver asks while it reads a
 //   payload too, so the map answers for payload tokens as well. explain()
 //   and finish() are the schema reader's two seams: the message for a

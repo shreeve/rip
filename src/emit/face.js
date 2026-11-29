@@ -5,7 +5,7 @@
 // code through the SAME mark protocol, plus TypeScript type syntax
 // whose every byte records as a builder tsOnly region.
 // Annotation text always renders from the RECORDED store spans (annotation
-// side-band roles) or the lexer's opaque TYPE_DECL/typed-var values —
+// side-band roles) or the raw text of the lexer's TYPE_DECL/typed-var values —
 // never re-derived, never invented.
 //
 // The shared lowerings reach this file through the face seam alone: the
@@ -2657,7 +2657,7 @@ export class TsFace extends JsFace {
 
   // One rendered type/interface declaration as a TS-only cluster line.
   typeDeclLine(cx, s, pad) {
-    const lines = renderedType(cx, s, () => renderTypeDecl(s[2]));
+    const lines = renderedType(cx, s, () => renderTypeDecl(s[2][2]));
     // A directive above the declaration follows it to its cluster
     // line — ONLY when the rendered declaration is a single
     // line, where a genuine error suppresses there and an unused
