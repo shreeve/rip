@@ -4943,11 +4943,13 @@ var VALUE_STARTS = new Set([
   "=>"
 ]);
 var MODIFIERS = new Set(["prevent", "stop", "once", "self", "capture", "passive"]);
+var CHAIN_GOES_ON = new Set([".", "?.", "CALL_START", "INDEX_START", "("]);
 var MODIFIER_CALLS = { __proto__: null, prevent: "e.preventDefault(); ", stop: "e.stopPropagation(); " };
 var VALUE_CONTINUATIONS = new Set(["ELSE", "CATCH", "FINALLY"]);
 var BLOCK_VALUE_HEADS = new Set(["IF", "UNLESS", "TRY", "SWITCH"]);
 var CONTROL_FLOW_TAILS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "WHEN", "FORIN", "FOROF", "FORAS", "FORASAWAIT", "BY"]);
 var ELEMENT_TAILS = new Set(["PROPERTY", "STRING", "STRING_END", "NUMBER", "BOOL", "CALL_END", ")", "]", "INDEX_END", "}", "MAYBE_DAMMIT"]);
+var VALUE_GLUE = new Set(["INDEX_START", "+", "MATH"]);
 var isArrow = (t) => t.kind === "->" || t.kind === "=>";
 var isHtmlTag = (name) => {
   const tag = String(name).split("#")[0];
@@ -5164,8 +5166,10 @@ function rewriteRender(tokens, mintId, fail) {
   const arrowReading = (t, block) => {
     const k = out.length;
     const prev = out[k - 1];
-    if (prev.kind === "CALL_START")
-      return isHeadCall(k - 1) ? "children" : "function";
+    if (prev.kind === "CALL_START") {
+      const j = chainStart(k - 2);
+      return isHeadCall(k - 1) && (j === k - 2 || isComponentName(out[j].value)) ? "children" : "function";
+    }
     const head = constructStart(t);
     if (out[head]?.kind !== "IDENTIFIER")
       return "function";
@@ -5233,7 +5237,8 @@ function rewriteRender(tokens, mintId, fail) {
     return { name, end: j };
   };
   const touches = (x, y) => x && y && !y.generated && y.start === x.end;
-  const joinSelectorClasses = (j) => {
+  const joinSelectorClasses = (j, root = null) => {
+    let chain = root;
     while (tokens[j]?.kind === "." && !tokens[j].spaced && tokens[j + 1]?.kind === "PROPERTY" && touches(tokens[j], tokens[j + 1])) {
       const cls = tokens[j + 1];
       let name = String(cls.value);
@@ -5254,6 +5259,8 @@ function rewriteRender(tokens, mintId, fail) {
           break;
       }
       const next = tokens[k];
+      if (root !== null && k === j + 2 && touches(cls, next) && VALUE_GLUE.has(next.kind))
+        return true;
       if (touches(tokens[k - 1], next) && (next.kind === "STRING" || next.kind === "STRING_START")) {
         fail("a space goes between an element's selector and its text", next.start);
       }
@@ -5266,12 +5273,16 @@ function rewriteRender(tokens, mintId, fail) {
         for (let m = k;touches(tokens[m - 1], tokens[m]) && !LINE_BREAKS.has(tokens[m].kind) && tokens[m].kind !== "STRING"; m++) {
           written += String(tokens[m].value);
         }
-        fail(`a class shorthand is letters, digits, \`-\` and \`_\` — write \`class: '${written}'\`, or \`= …\` to render a value`, cls.start);
+        const value = chain === null ? "" : `, or \`= ${chain}.${written}\` to render a value`;
+        fail(`a class shorthand is letters, digits, \`-\` and \`_\` — write \`class: '${written}'\`${value}`, cls.start);
       }
       if (k > j + 2)
         tokens.splice(j + 1, k - (j + 1), { ...cls, value: name, end: tokens[k - 1].end });
+      if (chain !== null)
+        chain += `.${name}`;
       j += 2;
     }
+    return false;
   };
   for (let i = 0;i < tokens.length; i++) {
     if (counter.on)
@@ -5345,9 +5356,10 @@ function rewriteRender(tokens, mintId, fail) {
     }
     if (headsTemplateLine(out, out.length) && !inCode()) {
       const head = String(t.value ?? "").split("#")[0];
-      if (t.kind === "IDENTIFIER" && !t.generated && isHtmlTag(head))
-        joinSelectorClasses(i + 1);
-      else if (t.kind === "." && tokens[i + 1]?.kind === "PROPERTY" && !tokens[i + 1].spaced)
+      if (t.kind === "IDENTIFIER" && !t.generated && isHtmlTag(head)) {
+        if (joinSelectorClasses(i + 1, String(t.value)))
+          valueLine = currentIndent;
+      } else if (t.kind === "." && tokens[i + 1]?.kind === "PROPERTY" && !tokens[i + 1].spaced)
         joinSelectorClasses(i);
     }
     if (t.kind === "NUMBER" && String(t.value).includes("#")) {
@@ -5443,7 +5455,7 @@ function rewriteRender(tokens, mintId, fail) {
           const call = MODIFIER_CALLS[tokens[i + 3].value] ?? "";
           fail(`event modifiers are not supported — handle it in the listener: \`@${ev}: (e) -> ${call}…\``, after.start);
         }
-        if (after?.kind === "." && MODIFIERS.has(tokens[i + 3]?.value)) {
+        if (after?.kind === "." && MODIFIERS.has(tokens[i + 3]?.value) && !CHAIN_GOES_ON.has(tokens[i + 4]?.kind)) {
           const mod = tokens[i + 3].value;
           fail(`event modifiers are not supported — handle it in the listener: \`@${ev}: (e) -> ${MODIFIER_CALLS[mod] ?? ""}…\`, or write \`= @${ev}.${mod}\` on its own line to show the member`, after.start);
         }
@@ -19305,14 +19317,18 @@ function renderNode(cx, sexpr, probe = false) {
     case "component":
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case "element":
-      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null) {
-        const what = renderVarKind(cx, r.shadow) === "local" ? "render local" : "loop variable";
+      const shadow = r.shadow === null ? null : renderVarKind(cx, r.shadow);
+      if (shadow !== null) {
+        const what = shadow === "local" ? "render local" : "loop variable";
         const children = r.args.find(isChildren);
         if (children)
           throw positionedError(cx, children, `emitter: \`${r.shadow}\` is a ${what} here, which takes no children — render its call as text: \`= ${r.shadow}(-> …)\``, cx.rstate.node);
         const glued = r.classes?.find((c) => !isIdentifierName(c));
-        if (glued)
-          throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` would name a property of it — write it with spaces (\`${glued.split("-").join(" - ")}\`) for subtraction, or rename the ${what} to build the element`, cx.rstate.node);
+        if (glued) {
+          const span = cx.stores.selfSpan(cx.stores.idOf(sexpr));
+          const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split("-").join(" - ")}`);
+          throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
+        }
         break;
       }
       if (r.rooted)
@@ -19427,6 +19443,7 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 }
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
+  rejectValueDirective(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   const exprMark = (fn) => {
     if (stringify && owner !== null)
@@ -19438,6 +19455,18 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
     return renderLiveText(cx, node, () => exprMark(() => renderExpr(cx, value)), value, stringify);
   }
   return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
+}
+function rejectValueDirective(cx, value, node) {
+  if (!Array.isArray(value))
+    return;
+  const key = value[0] === ":" && value.length === 4 ? wordOf(value[2]) : undefined;
+  if (key === "__transition__" || key !== undefined && bindTarget(key) !== null) {
+    const span = cx.stores.selfSpan(cx.stores.idOf(value[3]));
+    const spelled = key === "__transition__" ? `\`~${cx.b.source.slice(span[0], span[1])}\`` : `the two-way binding of \`${bindTarget(key)}\``;
+    throw positionedError(cx, value, `emitter: ${spelled} is a template directive, and this line reads a value — ` + "a directive belongs to an element or a component; write the line as `= …` for an expression", node);
+  }
+  for (const c of value)
+    rejectValueDirective(cx, c, node);
 }
 function isInheritedTarget(cx, tag) {
   const R = cx.rstate;
@@ -19652,11 +19681,13 @@ function renderAppend(cx, el, v) {
 function rejectTrailingOwner(cx, args) {
   args.forEach((a, k) => {
     const word = wordOf(a);
-    const owns = word !== undefined ? isChildren(args[k + 1]) && MARKUP_READINGS.has(wordReading(cx, a, false)) : isPlainCall(a) && a.slice(3).some((x) => isChildren(x) || isFunc(x)) && renderNode(cx, a, true);
-    if (owns) {
-      const leaf = word !== undefined ? a : a[2];
-      throw wordError(cx, leaf, `emitter: a block or \`->\` belongs to its line's first element — put \`${wordOf(leaf) ?? memberPathText(leaf)}\` on its own line`);
-    }
+    const bare = word !== undefined || componentPathText(a) !== null;
+    const owns = bare ? isChildren(args[k + 1]) && (word === undefined || MARKUP_READINGS.has(wordReading(cx, a, false))) : isPlainCall(a) && a.slice(3).some((x) => isChildren(x) || isFunc(x)) && renderNode(cx, a, true);
+    if (!owns)
+      return;
+    const leaf = bare ? a : a[2];
+    const name = wordOf(leaf) ?? memberPathText(leaf);
+    throw wordError(cx, leaf, leaf !== a && bindsName(cx, name) ? `emitter: \`${name}\` heads a call on a template line, which builds a <${name}> — render the call as text on its own line: \`= ${name}(…)\`` : `emitter: a block or \`->\` belongs to its line's first element — put \`${name}\` on its own line`);
   });
 }
 function renderChildrenOf(cx, el, args, owner) {
@@ -33604,7 +33635,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "36732d29443d7dd4";
+var compilerBuild = () => "5265b4c701f246bb";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

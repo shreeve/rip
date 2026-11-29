@@ -692,16 +692,21 @@ function renderNode(cx, sexpr, probe = false) {
     case 'slot': return probe || renderSlot(cx, sexpr, r.args);
     case 'component': return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case 'element':
-      // A render local, loop variable, member or binding shadows the
-      // tag reading (`code "hi"` after `code = fn` is a call, and
-      // `summary.total` after `summary := {…}` reads the member).
-      // Its value takes no children, and a joined class names no property.
-      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null) {
-        const what = renderVarKind(cx, r.shadow) === 'local' ? 'render local' : 'loop variable';
+      // A render local or loop variable shadows the tag reading (`code "hi"`
+      // after `code = fn` is a call); a member or module binding rooting a
+      // chain rejects as ambiguous (rejectBoundTagRoot). The shadowing
+      // value takes no children, and a joined class names no property.
+      const shadow = r.shadow === null ? null : renderVarKind(cx, r.shadow);
+      if (shadow !== null) {
+        const what = shadow === 'local' ? 'render local' : 'loop variable';
         const children = r.args.find(isChildren);
         if (children) throw positionedError(cx, children, `emitter: \`${r.shadow}\` is a ${what} here, which takes no children — render its call as text: \`= ${r.shadow}(-> …)\``, cx.rstate.node);
         const glued = r.classes?.find((c) => !isIdentifierName(c));
-        if (glued) throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` would name a property of it — write it with spaces (\`${glued.split('-').join(' - ')}\`) for subtraction, or rename the ${what} to build the element`, cx.rstate.node);
+        if (glued) {
+          const span = cx.stores.selfSpan(cx.stores.idOf(sexpr));
+          const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split('-').join(' - ')}`);
+          throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
+        }
         break;
       }
       if (r.rooted) rejectBoundTagRoot(cx, sexpr, r.tag);
@@ -850,6 +855,7 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 // path) converts in the effect too.
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
+  rejectValueDirective(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   // The `= expr` path marks the text node's value role around the
   // expression — its span IS the expression, so a bare member/reactive
@@ -862,6 +868,20 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
     return renderLiveText(cx, node, () => exprMark(() => renderExpr(cx, value)), value, stringify);
   }
   return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
+}
+
+// A directive the token pass read on a template line (`~name`, `x <=> y`)
+// has no reading in a value: the line calls a binding, not an element.
+function rejectValueDirective(cx, value, node) {
+  if (!Array.isArray(value)) return;
+  const key = value[0] === ':' && value.length === 4 ? wordOf(value[2]) : undefined;
+  if (key === '__transition__' || (key !== undefined && bindTarget(key) !== null)) {
+    const span = cx.stores.selfSpan(cx.stores.idOf(value[3]));
+    const spelled = key === '__transition__' ? `\`~${cx.b.source.slice(span[0], span[1])}\`` : `the two-way binding of \`${bindTarget(key)}\``;
+    throw positionedError(cx, value, `emitter: ${spelled} is a template directive, and this line reads a value — ` +
+      'a directive belongs to an element or a component; write the line as `= …` for an expression', node);
+  }
+  for (const c of value) rejectValueDirective(cx, c, node);
 }
 
 // ── Elements ──────────────────────────────────────────────────────────
@@ -1147,13 +1167,17 @@ function renderAppend(cx, el, v) {
 function rejectTrailingOwner(cx, args) {
   args.forEach((a, k) => {
     const word = wordOf(a);
-    const owns = word !== undefined
-      ? isChildren(args[k + 1]) && MARKUP_READINGS.has(wordReading(cx, a, false))
+    const bare = word !== undefined || componentPathText(a) !== null;
+    const owns = bare
+      ? isChildren(args[k + 1]) && (word === undefined || MARKUP_READINGS.has(wordReading(cx, a, false)))
       : isPlainCall(a) && a.slice(3).some((x) => isChildren(x) || isFunc(x)) && renderNode(cx, a, true);
-    if (owns) {
-      const leaf = word !== undefined ? a : a[2];
-      throw wordError(cx, leaf, `emitter: a block or \`->\` belongs to its line's first element — put \`${wordOf(leaf) ?? memberPathText(leaf)}\` on its own line`);
-    }
+    if (!owns) return;
+    const leaf = bare ? a : a[2];
+    const name = wordOf(leaf) ?? memberPathText(leaf);
+    // A bound word heading a call on a template line still builds its tag.
+    throw wordError(cx, leaf, leaf !== a && bindsName(cx, name)
+      ? `emitter: \`${name}\` heads a call on a template line, which builds a <${name}> — render the call as text on its own line: \`= ${name}(…)\``
+      : `emitter: a block or \`->\` belongs to its line's first element — put \`${name}\` on its own line`);
   });
 }
 

@@ -3132,16 +3132,15 @@ describe('selector shorthands', () => {
     expect(js(at('. role: "note"'))).toContain("setAttribute('role', \"note\")");
   });
 
-  // The selector rules read a tag word heading a line by its spelling:
-  // a chain they cannot hold rejects whatever the word binds, and `= …`
-  // renders the value.
-  test('a bound name heading a line is a value: a plain chain stays code', () => {
+  // A class word glued to an index or an arithmetic operator makes the
+  // line a value whatever the head binds; a tight `-` is a class, which a
+  // bound head rejects (pinned in the language rows).
+  test('a bound name heading a line is a value: its chain stays code', () => {
     const loop = (body) => `Foo = component\n  items := [{w: 3, title: 't', parts: [1, 2]}]\n  render\n    div\n      for a in items\n        ${body}\n`;
     expect(js(loop('a.w - 1'))).toContain('a.w - 1');
-    expect(js(loop('= a.parts[1]'))).toContain('_t0.data = String(a.parts[1])');
-    lexFails(loop('a.parts[1]'), /write `class: 'parts\[1\]'`, or `= …` to render a value/);
+    expect(js(loop('a.parts[1]'))).toContain('_t0.data = a.parts[1]');
     expect(js(loop('a.title'))).toContain('_t0.data = a.title');
-    expect(js(loop('= a.w/2'))).toContain('a.w / 2');
+    expect(js(loop('a.w/2'))).toContain('a.w / 2');
     expect(js(loop('p a.title'))).toContain('_t0.data = a.title');
     // A loop variable named like a tag, on its own line (packages/email's preview layout).
     const layout = js(`Foo = component\n  templates := [{path: 'x'}]\n  render\n    for template in templates\n      a\n        href: "/x"\n        template.path\n`);
@@ -3150,7 +3149,7 @@ describe('selector shorthands', () => {
     const member = `Foo = component\n  label := {w: 3, parts: [1]}\n  ok := true\n  render\n    div\n`;
     expect(js(member + '      span\n        title:\n          label.w-1.toFixed(2)\n')).toContain('this.label.value.w - (1).toFixed(2)');
     expect(js(member + '      x = if ok\n        label.w-1.toFixed(2)\n      else 0\n      p x\n')).toContain('this.label.value.w - (1).toFixed(2)');
-    expect(js(`import { label } from './x.js'\nFoo = component\n  render\n    div\n      = label.parts[1]\n`)).toContain('label.parts[1]');
+    expect(js(`import { label } from './x.js'\nFoo = component\n  render\n    div\n      label.parts[1]\n`)).toContain('label.parts[1]');
   });
 
   test('an id after a digit class is kept, with what follows it', () => {
@@ -3177,7 +3176,7 @@ describe('selector shorthands', () => {
   });
 
   test('an id glued to a digit run on a value line rejects; a value block after an operator is code', () => {
-    emitFails(`Foo = component\n  items := [{w: 3}]\n  render\n    div\n      for a in items\n        a.w-4#x\n`, /`a` is a loop variable here, so `w-4` would name a property of it/);
+    emitFails(`Foo = component\n  items := [{w: 3}]\n  render\n    div\n      for a in items\n        a.w-4#x\n`, /`a` is a loop variable here, so `w-4` names no property of it/);
     expect(js(`Foo = component\n  ok := true\n  render\n    div\n      span title: "p" + if ok\n        label.w-1.toFixed(2)\n      else\n        "n"\n`)).toContain('label.w - (1).toFixed(2)');
     lexFails(at('div.p-4#x.p-6#z "y"'), /an element has one id/);
     // A `key:` before a branch makes its block a value's, however nested.

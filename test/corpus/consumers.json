@@ -5332,16 +5332,24 @@
   "ts": "gnp14xu46vk3"
  },
  "row components.rip › fail a render local named like a tag takes no hyphenated class": {
-  "js": "1nchfzs1dkxkt",
-  "ts": "1nchfzs1dkxkt"
+  "js": "18ei8jpdd52ao",
+  "ts": "18ei8jpdd52ao"
  },
  "row components.rip › fail a loop variable named like a tag takes no hyphenated class": {
-  "js": "27nyc1nm016dr",
-  "ts": "27nyc1nm016dr"
+  "js": "3awv69924l8v9",
+  "ts": "3awv69924l8v9"
  },
- "row components.rip › fail a bound tag word heading a line takes no index on its chain": {
-  "js": "6if2qe4gv57u",
-  "ts": "6if2qe4gv57u"
+ "row components.rip › code a head's class word glued to an index or an operator makes the line a value": {
+  "js": "24qsahrogx8xd",
+  "ts": "3ltofkc3k3je9"
+ },
+ "row components.rip › code a tight hyphen after an unbound tag is a class": {
+  "js": "3v914nq8h4qi1",
+  "ts": "899zt9p31gxs"
+ },
+ "row components.rip › fail a tight hyphen after a bound tag word rejects with the value's spelling": {
+  "js": "tvrgnno8byeh",
+  "ts": "tvrgnno8byeh"
  },
  "row components.rip › code an unbound tag-named chain is the tag": {
   "js": "1ev8x6fcev8hy",
@@ -5506,6 +5514,10 @@
  "row components.rip › fail an event modifier without a colon rejects even on a member": {
   "js": "3iwvg7utslzcm",
   "ts": "3iwvg7utslzcm"
+ },
+ "row components.rip › code a modifier word inside a longer member chain reads the member": {
+  "js": "1rfpmrdc1iub8",
+  "ts": "1l42xhrnooksu"
  },
  "row components.rip › code explicit @event: handler binds to the element": {
   "js": "3ojjjsh5iezg6",
@@ -6327,6 +6339,18 @@
   "js": "1w5lxy60tqqk8",
   "ts": "1w5lxy60tqqk8"
  },
+ "row components.rip › fail a trailing component path owns no block": {
+  "js": "7aw0s2iu0ayd",
+  "ts": "7aw0s2iu0ayd"
+ },
+ "row components.rip › fail a module binding spelled like a tag heads no call after the line's element": {
+  "js": "3ihnl17co5q6m",
+  "ts": "3ihnl17co5q6m"
+ },
+ "row components.rip › fail a member spelled like a tag heads no call after the line's element": {
+  "js": "2z6ctuzyvwx8y",
+  "ts": "2z6ctuzyvwx8y"
+ },
  "row components.rip › fail an unbound tag word owns no one-line arrow": {
   "js": "u9ifclsc2av",
   "ts": "u9ifclsc2av"
@@ -6410,6 +6434,26 @@
  "row components.rip › fail a transition after a nested tag word belongs to the nested element": {
   "js": "1qg5u4fn2omo0",
   "ts": "1qg5u4fn2omo0"
+ },
+ "row components.rip › fail a transition in the parentheses of a render local's call rejects": {
+  "js": "2oijb5g59arnn",
+  "ts": "2oijb5g59arnn"
+ },
+ "row components.rip › fail a transition in a loop variable's method call rejects": {
+  "js": "2qs7zefza87vx",
+  "ts": "2qs7zefza87vx"
+ },
+ "row components.rip › fail a two-way binding in a render local's call rejects": {
+  "js": "2k4x7nfw4xvvr",
+  "ts": "2k4x7nfw4xvvr"
+ },
+ "row components.rip › fail a transition after a value word heading its line rejects": {
+  "js": "2wbvm5g518721",
+  "ts": "2wbvm5g518721"
+ },
+ "row components.rip › fail a two-way binding after a render local heading its line rejects": {
+  "js": "2k4x7nfw4xvvr",
+  "ts": "2k4x7nfw4xvvr"
  },
  "row components.rip › fail a children block in a value has no reading": {
   "js": "2f0718xqsl10l",
@@ -6646,6 +6690,10 @@
  "row components.rip › test a render local spelled like a tag renders its call with a callback as text": {
   "js": "ag3nf7aqmpe6",
   "ts": "62si4foem6fs"
+ },
+ "row components.rip › code an arrow in a method call on a render local spelled like a tag is a function": {
+  "js": "1qs3ksj8eldis",
+  "ts": "1ute6zf2qwf20"
  },
  "row components.rip › test a call on a loop variable passes a bare arrow as a callback": {
   "js": "48rquw1d1965",

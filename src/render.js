@@ -79,6 +79,8 @@ const VALUE_STARTS = new Set(['IDENTIFIER', 'NUMBER', 'STRING', 'STRING_START', 
 // The event-modifier names other template languages put after a dot,
 // and the listener statement a rejection suggests in their place.
 const MODIFIERS = new Set(['prevent', 'stop', 'once', 'self', 'capture', 'passive']);
+// What continues a member chain past a modifier word (`@timer.stop()`).
+const CHAIN_GOES_ON = new Set(['.', '?.', 'CALL_START', 'INDEX_START', '(']);
 const MODIFIER_CALLS = { __proto__: null, prevent: 'e.preventDefault(); ', stop: 'e.stopPropagation(); ' };
 // A line that continues the statement above it at the same indent.
 const VALUE_CONTINUATIONS = new Set(['ELSE', 'CATCH', 'FINALLY']);
@@ -89,6 +91,9 @@ const BLOCK_VALUE_HEADS = new Set(['IF', 'UNLESS', 'TRY', 'SWITCH']);
 const CONTROL_FLOW_TAILS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'WHEN', 'FORIN', 'FOROF', 'FORAS', 'FORASAWAIT', 'BY']);
 // Kinds that can end a nested element's head on a line a tag starts.
 const ELEMENT_TAILS = new Set(['PROPERTY', 'STRING', 'STRING_END', 'NUMBER', 'BOOL', 'CALL_END', ')', ']', 'INDEX_END', '}', 'MAYBE_DAMMIT']);
+
+// What, glued to a head's class word, no class holds: the line is a value.
+const VALUE_GLUE = new Set(['INDEX_START', '+', 'MATH']);
 
 const isArrow = (t) => t.kind === '->' || t.kind === '=>';
 
@@ -362,7 +367,8 @@ export function rewriteRender(tokens, mintId, fail) {
   // or as a 'function' (its body is code). It opens children at the
   // argument level of an element's line: after the head (`div ->`), a
   // comma (`div title: t, ->`), a literal (`div "hi" ->`), and inside the
-  // element's own parentheses (`li(-> b "x")`). After a word only a block
+  // own parentheses of a tag word or a component (`li(-> b "x")`), never
+  // of a chain (`a.xs.map(-> …)` is a method call). After a word only a block
   // makes it the element's (`div hidden ->` + block); on one line
   // `p later -> "x"` is the word's callback, as an arrow after `key:` or
   // `=`, inside a juxtaposed call, or on a control-flow line is a
@@ -370,7 +376,10 @@ export function rewriteRender(tokens, mintId, fail) {
   const arrowReading = (t, block) => {
     const k = out.length;
     const prev = out[k - 1];
-    if (prev.kind === 'CALL_START') return isHeadCall(k - 1) ? 'children' : 'function';
+    if (prev.kind === 'CALL_START') {
+      const j = chainStart(k - 2);
+      return isHeadCall(k - 1) && (j === k - 2 || isComponentName(out[j].value)) ? 'children' : 'function';
+    }
     const head = constructStart(t);
     if (out[head]?.kind !== 'IDENTIFIER') return 'function';
     const end = headEnd(head);
@@ -471,12 +480,16 @@ export function rewriteRender(tokens, mintId, fail) {
 
   // The `.class` chain of an element heading its line, from the `.` at j:
   // each class joins its tight `-` runs (a digit run, or a word after a
-  // digit run, too) into one name; anything else glued on rejects.
-  // Glued in the source: one token ends where the next begins (a line
-  // break or a space between them is not).
+  // digit run, too) into one name; anything else glued on rejects. Under
+  // a tag word `root`, a class word glued to an index or an arithmetic
+  // operator no class can hold (`line.xs[0]`, `p.n+1`) makes the line a
+  // value: the walk stops and answers true. Glued in the source: one token
+  // ends where the next begins (a line break or a space between them is
+  // not).
   const touches = (x, y) => x && y && !y.generated && y.start === x.end;
 
-  const joinSelectorClasses = (j) => {
+  const joinSelectorClasses = (j, root = null) => {
+    let chain = root;
     while (tokens[j]?.kind === '.' && !tokens[j].spaced && tokens[j + 1]?.kind === 'PROPERTY' && touches(tokens[j], tokens[j + 1])) {
       const cls = tokens[j + 1];
       let name = String(cls.value);
@@ -496,6 +509,7 @@ export function rewriteRender(tokens, mintId, fail) {
         } else break;
       }
       const next = tokens[k];
+      if (root !== null && k === j + 2 && touches(cls, next) && VALUE_GLUE.has(next.kind)) return true;
       if (touches(tokens[k - 1], next) && (next.kind === 'STRING' || next.kind === 'STRING_START')) {
         fail("a space goes between an element's selector and its text", next.start);
       }
@@ -509,11 +523,14 @@ export function rewriteRender(tokens, mintId, fail) {
         for (let m = k; touches(tokens[m - 1], tokens[m]) && !LINE_BREAKS.has(tokens[m].kind) && tokens[m].kind !== 'STRING'; m++) {
           written += String(tokens[m].value);
         }
-        fail(`a class shorthand is letters, digits, \`-\` and \`_\` — write \`class: '${written}'\`, or \`= …\` to render a value`, cls.start);
+        const value = chain === null ? '' : `, or \`= ${chain}.${written}\` to render a value`;
+        fail(`a class shorthand is letters, digits, \`-\` and \`_\` — write \`class: '${written}'\`${value}`, cls.start);
       }
       if (k > j + 2) tokens.splice(j + 1, k - (j + 1), { ...cls, value: name, end: tokens[k - 1].end });
+      if (chain !== null) chain += `.${name}`;
       j += 2;
     }
+    return false;
   };
 
   for (let i = 0; i < tokens.length; i++) {
@@ -602,7 +619,9 @@ export function rewriteRender(tokens, mintId, fail) {
     // on it.)
     if (headsTemplateLine(out, out.length) && !inCode()) {
       const head = String(t.value ?? '').split('#')[0];
-      if (t.kind === 'IDENTIFIER' && !t.generated && isHtmlTag(head)) joinSelectorClasses(i + 1);
+      if (t.kind === 'IDENTIFIER' && !t.generated && isHtmlTag(head)) {
+        if (joinSelectorClasses(i + 1, String(t.value))) valueLine = currentIndent;
+      }
       else if (t.kind === '.' && tokens[i + 1]?.kind === 'PROPERTY' && !tokens[i + 1].spaced) joinSelectorClasses(i);
     }
 
@@ -757,9 +776,10 @@ export function rewriteRender(tokens, mintId, fail) {
           const call = MODIFIER_CALLS[tokens[i + 3].value] ?? '';
           fail(`event modifiers are not supported — handle it in the listener: \`@${ev}: (e) -> ${call}…\``, after.start);
         }
-        // `@click.prevent` with no `:` is a listener written wrong, even
-        // where `click` is a member: the member chain is `= @click.prevent`.
-        if (after?.kind === '.' && MODIFIERS.has(tokens[i + 3]?.value)) {
+        // `@click.prevent` ending its chain with no `:` is a listener
+        // written wrong, even where `click` is a member: the member chain
+        // is `= @click.prevent`.
+        if (after?.kind === '.' && MODIFIERS.has(tokens[i + 3]?.value) && !CHAIN_GOES_ON.has(tokens[i + 4]?.kind)) {
           const mod = tokens[i + 3].value;
           fail(`event modifiers are not supported — handle it in the listener: \`@${ev}: (e) -> ${MODIFIER_CALLS[mod] ?? ''}…\`, or write \`= @${ev}.${mod}\` on its own line to show the member`, after.start);
         }

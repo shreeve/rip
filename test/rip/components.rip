@@ -1876,23 +1876,77 @@ fail 'a render local named like a tag takes no hyphenated class', '''
     render
       label = "z"
       label.foo-bar
-  ''', ":4:5: emitter: `label` is a render local here, so `foo-bar` would name a property of it — write it with spaces (`foo - bar`) for subtraction, or rename the render local to build the element"
+  ''', ":4:5: emitter: `label` is a render local here, so `foo-bar` names no property of it — write `= label.foo - bar` for the value, or rename the render local to build the element"
 
 fail 'a loop variable named like a tag takes no hyphenated class', '''
   A = component
     render
       for label in ["z"]
         label.foo-bar "t"
-  ''', ":4:7: emitter: `label` is a loop variable here, so `foo-bar` would name a property of it — write it with spaces (`foo - bar`) for subtraction, or rename the loop variable to build the element"
+  ''', ":4:7: emitter: `label` is a loop variable here, so `foo-bar` names no property of it — write `= label.foo - bar \"t\"` for the value, or rename the loop variable to build the element"
 
-# The selector rules read a tag word heading a line by its spelling, so a
-# chain they cannot hold rejects whatever the word binds; `= …` renders it.
-fail 'a bound tag word heading a line takes no index on its chain', '''
+# A class word glued to an index or an arithmetic operator no class can hold
+# makes the line a value, whatever its head binds. A tight `-` is a class:
+# joined under an unbound tag, rejected under a bound one with the value's
+# spelling.
+code 'a head\'s class word glued to an index or an operator makes the line a value', '''
+  export A = component
+    render
+      line = {xs: [1], n: 2}
+      line.xs[0]
+      line.n+1
+      line.n*2
+      line.n/2
+      line.n%2
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      let line;
+      this._frag0 = document.createDocumentFragment();
+      line = {xs: [1], n: 2};
+      this._t0 = document.createTextNode(String(line.xs[0]));
+      this._frag0.appendChild(this._t0);
+      this._t1 = document.createTextNode(String(line.n + 1));
+      this._frag0.appendChild(this._t1);
+      this._t2 = document.createTextNode(String(line.n * 2));
+      this._frag0.appendChild(this._t2);
+      this._t3 = document.createTextNode(String(line.n / 2));
+      this._frag0.appendChild(this._t3);
+      this._t4 = document.createTextNode(String(line.n % 2));
+      this._frag0.appendChild(this._t4);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+  '''
+
+code 'a tight hyphen after an unbound tag is a class', '''
+  export A = component
+    render
+      p.n-1 "x"
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode("x");
+      this._el0.appendChild(this._t0);
+      this._el0.className = 'n-1';
+      return this._el0;
+    }
+  };
+  '''
+
+fail 'a tight hyphen after a bound tag word rejects with the value\'s spelling', '''
   A = component
     render
-      for a in [{parts: [1]}]
-        a.parts[1]
-  ''', ":4:9: a class shorthand is letters, digits, `-` and `_` — write `class: 'parts[1]'`, or `= …` to render a value"
+      for p in [{xs: [1]}]
+        p.xs.length-1
+  ''', ":4:7: emitter: `p` is a loop variable here, so `length-1` names no property of it — write `= p.xs.length - 1` for the value, or rename the loop variable to build the element"
 
 code 'an unbound tag-named chain is the tag', '''
   A = component
@@ -2781,6 +2835,42 @@ fail 'an event modifier without a colon rejects even on a member', '''
     render
       p @click.prevent
   ''', ":4:13: event modifiers are not supported — handle it in the listener: `@click: (e) -> e.preventDefault(); …`, or write `= @click.prevent` on its own line to show the member"
+
+# A modifier word that the chain goes on past is a member read.
+code 'a modifier word inside a longer member chain reads the member', '''
+  export A = component
+    timer := {stop: -> "s"}
+    task := {self: {name: "n"}}
+    render
+      p @timer.stop()
+      span @task.self.name
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+      this.timer = __state({stop() {
+    return "s";
+  }});
+      this.task = __state({self: {name: "n"}});
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._el1 = document.createElement('p');
+      this._t0 = document.createTextNode('');
+      this._el1.appendChild(this._t0);
+      this._frag0.appendChild(this._el1);
+      this._el2 = document.createElement('span');
+      this._t1 = document.createTextNode('');
+      this._el2.appendChild(this._t1);
+      this._frag0.appendChild(this._el2);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = this.timer.value.stop(); });
+      __effect(() => { this._t1.data = this.task.value.self.name; });
+    }
+  };
+  '''
 
 code 'explicit @event: handler binds to the element', '''
   export A = component
@@ -7904,6 +7994,30 @@ fail 'a tag word after a component owns no block', '''
         b "x"
   ''', ":7:10: emitter: a block or `->` belongs to its line's first element — put `title` on its own line"
 
+fail 'a trailing component path owns no block', '''
+  UI = {Card: null}
+  A = component
+    render
+      p UI.Card
+        b "x"
+  ''', ":4:7: emitter: a block or `->` belongs to its line's first element — put `UI.Card` on its own line"
+
+# A bound word heading a call on a template line still builds its tag, so
+# the rejection names the call's text form.
+fail 'a module binding spelled like a tag heads no call after the line\'s element', '''
+  menu = 5
+  A = component
+    render
+      p menu -> "x"
+  ''', ":4:7: emitter: `menu` heads a call on a template line, which builds a <menu> — render the call as text on its own line: `= menu(…)`"
+
+fail 'a member spelled like a tag heads no call after the line\'s element', '''
+  A = component
+    code: (f) -> 1
+    render
+      p code -> "x"
+  ''', ":4:7: emitter: `code` heads a call on a template line, which builds a <code> — render the call as text on its own line: `= code(…)`"
+
 fail 'an unbound tag word owns no one-line arrow', '''
   A = component
     render
@@ -8306,6 +8420,49 @@ fail 'a transition after a nested tag word belongs to the nested element', '''
       if ok
         p b ~fade
   ''', 'this directive sits on a nested position'
+
+# A line that reads a value (a call of a binding) takes no template directive:
+# the token pass reads `~name` and `<=>` by position, the emitter rejects.
+fail 'a transition in the parentheses of a render local\'s call rejects', '''
+  mask = 6
+  A = component
+    render
+      code = (x) -> String(x)
+      div
+        code(~mask)
+  ''', ":6:13: emitter: `~mask` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
+
+fail 'a transition in a loop variable\'s method call rejects', '''
+  A = component
+    render
+      for a in [{f: ((x) -> x), n: 1}]
+        a.f(~a.n)
+  ''', ":4:12: emitter: `~a.n` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
+
+fail 'a two-way binding in a render local\'s call rejects', '''
+  w = 1
+  A = component
+    render
+      code = (x) -> x
+      code(v <=> w)
+  ''', ":5:10: emitter: the two-way binding of `v` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
+
+fail 'a transition after a value word heading its line rejects', '''
+  mask = 6
+  fmt = (x) -> x
+  A = component
+    render
+      div
+        fmt ~mask
+  ''', ":6:12: emitter: `~mask` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
+
+fail 'a two-way binding after a render local heading its line rejects', '''
+  w = 1
+  A = component
+    render
+      code = (x) -> x
+      code v <=> w
+  ''', ":5:10: emitter: the two-way binding of `v` is a template directive, and this line reads a value — a directive belongs to an element or a component; write the line as `= …` for an expression"
 
 fail 'a children block in a value has no reading', '''
   A = component
@@ -9363,6 +9520,32 @@ test 'a render local spelled like a tag renders its call with a callback as text
         = code(-> load!)
   typeof A
   ''', 'function'
+
+# A `->` inside a chain's call is a function: only a tag word's or a
+# component's own parentheses open children.
+code 'an arrow in a method call on a render local spelled like a tag is a function', '''
+  export A = component
+    render
+      data = [1, 2]
+      data.some(-> true)
+      data.map(-> it * 2).join(",")
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      let data;
+      this._frag0 = document.createDocumentFragment();
+      data = [1, 2];
+      this._t0 = document.createTextNode(String(data.some(() => true)));
+      this._frag0.appendChild(this._t0);
+      this._t1 = document.createTextNode(String(data.map(it => (it * 2)).join(",")));
+      this._frag0.appendChild(this._t1);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+  '''
 
 test 'a call on a loop variable passes a bare arrow as a callback', '''
   A = component

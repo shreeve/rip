@@ -8009,11 +8009,23 @@
   "tolerant": "275u7iuqz7rqk",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a bound tag word heading a line takes no index on its chain": {
-  "tokens": "nar6duhmgol5",
-  "tree": "299i4ysyieo86",
-  "tolerant": "3dkqg2pt5myv3",
-  "complete": "3mv6ig51ur9tq"
+ "row components.rip › code a head's class word glued to an index or an operator makes the line a value": {
+  "tokens": "tzy1442hbp2g",
+  "tree": "26esg4em4dwbg",
+  "tolerant": "1bm4is79iyyo4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a tight hyphen after an unbound tag is a class": {
+  "tokens": "3p3rstcqxhocn",
+  "tree": "298pap3v2p18o",
+  "tolerant": "2x7ztsjw8tgg7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a tight hyphen after a bound tag word rejects with the value's spelling": {
+  "tokens": "2vbq9rhpl69k4",
+  "tree": "245nuqqsbta0g",
+  "tolerant": "1x2yc0pm8wogh",
+  "complete": "6j7t1thlgyju"
  },
  "row components.rip › code an unbound tag-named chain is the tag": {
   "tokens": "3iaxv6cjio3sp",
@@ -8260,6 +8272,12 @@
   "tree": "2kwwsbmc8grx1",
   "tolerant": "1h37ujznt87lq",
   "complete": "3aum8ilepade1"
+ },
+ "row components.rip › code a modifier word inside a longer member chain reads the member": {
+  "tokens": "30e5x1l6clm1s",
+  "tree": "2dpqunl60m0q2",
+  "tolerant": "1ajggzarxrl8u",
+  "complete": "6j7t1thlgyju"
  },
  "row components.rip › code explicit @event: handler binds to the element": {
   "tokens": "2cin232cvg4to",
@@ -9491,6 +9509,24 @@
   "tolerant": "dk29z9zqxm44",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a trailing component path owns no block": {
+  "tokens": "20bbxk7302tkj",
+  "tree": "2i4fa6kx2greh",
+  "tolerant": "1i7xwq1iwu77e",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a module binding spelled like a tag heads no call after the line's element": {
+  "tokens": "lmkiujlwglrl",
+  "tree": "3uasi0d8vgv9n",
+  "tolerant": "1bjnhi4tmut7y",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a member spelled like a tag heads no call after the line's element": {
+  "tokens": "1r4l04em58o2a",
+  "tree": "ets0axx8h963",
+  "tolerant": "ygf3ce8rzxry",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail an unbound tag word owns no one-line arrow": {
   "tokens": "e7j4tfm2es0m",
   "tree": "1n6hrr0eueanp",
@@ -9615,6 +9651,36 @@
   "tokens": "dw0c7v5rzepx",
   "tree": "3i11w0v3eh4h3",
   "tolerant": "2pxcamwrj6qj2",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a transition in the parentheses of a render local's call rejects": {
+  "tokens": "30qnekydfcasc",
+  "tree": "bb0b31c8kolf",
+  "tolerant": "3g0t0drgcpwt3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a transition in a loop variable's method call rejects": {
+  "tokens": "2wqu5ymdn6i5h",
+  "tree": "v2y7fcnr3zqa",
+  "tolerant": "389qlhhbvgh6e",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a two-way binding in a render local's call rejects": {
+  "tokens": "ui7pc97vvfbm",
+  "tree": "25r9fr8jio8og",
+  "tolerant": "1yrvgbif3qhu8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a transition after a value word heading its line rejects": {
+  "tokens": "26ozghubtwg8e",
+  "tree": "28pj7zu4qy990",
+  "tolerant": "370c4mmnpuffs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a two-way binding after a render local heading its line rejects": {
+  "tokens": "28ts4nfsjjaii",
+  "tree": "3cchki38ayhn",
+  "tolerant": "3lf9iuqdwi3cs",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a children block in a value has no reading": {
@@ -9969,6 +10035,12 @@
   "tokens": "1wso39ohn3a8z",
   "tree": "1zy14arqtv8q4",
   "tolerant": "1esytj9gxdqp4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code an arrow in a method call on a render local spelled like a tag is a function": {
+  "tokens": "1ebdbxiwflr0h",
+  "tree": "rx8j0uuz3j0o",
+  "tolerant": "3desq1vqw4ga4",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a call on a loop variable passes a bare arrow as a callback": {
