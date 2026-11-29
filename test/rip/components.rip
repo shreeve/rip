@@ -849,6 +849,41 @@ fail 'a non-ASCII or underscored component name hears the exact rule', '''
       My_Card
 ''', "components.rip>:6:5: emitter: 'My_Card' is a component, but a template reads this spelling as a value (a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para')"
 
+# The verdict is per binding: a write to another binding of the same
+# spelling never hides the rejection.
+fail 'a same-named binding in another function does not hide a component', '''
+  g = ->
+    P = "hi"
+    P
+  f = ->
+    P = component
+      render
+        span "x"
+    App = component
+      render
+        P
+''', "components.rip>:10:7: emitter: 'P' is a component"
+
+fail 'a module binding does not hide a same-named component member', '''
+  P = 1
+  App = component
+    P = component
+      render
+        span "x"
+    render
+      P
+''', "components.rip>:7:5: emitter: 'P' is a component"
+
+fail 'each name of a chained component binding names the spelling rule', '''
+  P = Q = component
+    render
+      span "x"
+  App = component
+    render
+      div
+        P
+''', "components.rip>:7:7: emitter: 'P' is a component"
+
 # A binding also written with a non-component keeps reading its value.
 test 'a component binding rewritten with a value renders the value', '''
   prior = globalThis.document
