@@ -20802,7 +20802,7 @@ function threadProjectionHost(cx, held) {
 function blockNodes(cx, rec) {
   return cx.rstate.fragChildren.get(rec.root) ?? [rec.root];
 }
-function walkFactory(cx, part, kind, originNode, loopEntry = null) {
+function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = [], carried = null) {
   const R = cx.rstate;
   const parent = R.sink;
   const name = newBlockName(cx);
@@ -20855,9 +20855,9 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null) {
     renameHazardNames,
     takenNames: null,
     readVars: new Set,
-    narrowed: [...parent.narrowed ?? [], ...cx.narrowNext ?? []]
+    narrowed: [...parent.narrowed ?? [], ...claims],
+    carried
   };
-  cx.narrowNext = null;
   if (loopEntry !== null)
     loopEntry.owner = rec;
   R.records.push(rec);
@@ -20882,17 +20882,21 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null) {
     rec.kidsVar = mintName("_factoryChildren", used);
   return rec;
 }
-function narrowConjuncts(cx, cond) {
-  if (isNode(cond) && cond[0] === "&&" && cond.length === 4) {
-    return [...narrowConjuncts(cx, cond[2]), ...narrowConjuncts(cx, cond[3])];
+function narrowConjuncts(cx, cond, negate = false) {
+  if (isNode(cond) && cond[0] === "!" && cond.length === 3)
+    return narrowConjuncts(cx, cond[2], !negate);
+  if (isNode(cond) && cond[0] === (negate ? "||" : "&&") && cond.length === 4) {
+    return [...narrowConjuncts(cx, cond[2], negate), ...narrowConjuncts(cx, cond[3], negate)];
   }
   const roots = [];
-  return collectClaimRoots(cx, cond, roots) ? [{ node: cond, roots }] : [];
+  return collectClaimRoots(cx, cond, roots) ? [{ node: negate ? mkNode("!", cond) : cond, roots }] : [];
 }
 function collectClaimRoots(cx, x, roots) {
-  if (isNode(x) && x[0] === "||" && x.length === 4) {
+  if (isNode(x) && (x[0] === "||" || x[0] === "&&") && x.length === 4) {
     return collectClaimRoots(cx, x[2], roots) && collectClaimRoots(cx, x[3], roots);
   }
+  if (isNode(x) && (x[0] === "!" || x[0] === "?") && x.length === 3)
+    return collectClaimRoots(cx, x[2], roots);
   if (isNode(x) && (x[0] === "==" || x[0] === "!=") && x.length === 4) {
     if (isNarrowLiteral(x[3]))
       return collectClaimRoots(cx, x[2], roots);
@@ -20924,7 +20928,7 @@ function isNarrowLiteral(x) {
   return LITERAL_START.test(word) || word === "true" || word === "false" || word === "null" || word === "undefined";
 }
 function isDotChain(n) {
-  if (!isNode(n) || n[0] !== "." || n.length !== 4)
+  if (!isNode(n) || n[0] !== "." && n[0] !== "?." || n.length !== 4)
     return false;
   const property = wordOf(n[3]);
   if (property === undefined || property[0] === '"')
@@ -20942,10 +20946,11 @@ function renderCond(cx, node, markNode = node) {
   checkBlockHead(cx, cond, markNode);
   const anchorVar = newRenderVar(cx, "anchor");
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('if')`));
-  cx.narrowNext = narrowConjuncts(cx, cond);
-  const thenRec = walkFactory(cx, thenPart, "branch", markNode);
-  const chained = isNode(elsePart) && elsePart[0] === "if" && rowIdOf(cx, elsePart) === null;
-  const elseRec = elsePart === null ? null : withField(cx, "chainMarkNode", chained ? markNode : cx.chainMarkNode, () => walkFactory(cx, elsePart, "branch", markNode));
+  const link = isNode(elsePart) && elsePart[0] === "if";
+  const negated = [...cx.rstate.sink.carried ?? [], ...narrowConjuncts(cx, cond, true)];
+  const thenRec = walkFactory(cx, thenPart, "branch", markNode, null, narrowConjuncts(cx, cond));
+  const chained = link && rowIdOf(cx, elsePart) === null;
+  const elseRec = elsePart === null ? null : withField(cx, "chainMarkNode", chained ? markNode : cx.chainMarkNode, () => walkFactory(cx, elsePart, "branch", markNode, null, link ? [] : negated, link ? negated : null));
   const hasRef = thenRec.refs.length > 0 || elseRec !== null && elseRec.refs.length > 0;
   const sink = cx.rstate.sink;
   if (elseRec !== null) {
@@ -23374,7 +23379,6 @@ class Context {
     this.rstate = undefined;
     this.componentTypeParams = undefined;
     this.chainMarkNode = undefined;
-    this.narrowNext = undefined;
     this.methodName = null;
     this.scopes = [];
     this.lastProgramStmt = null;
@@ -33720,7 +33724,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "0ccad6acfb4b72c0";
+var compilerBuild = () => "c8f1c7cc09ed76e5";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
