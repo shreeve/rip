@@ -757,7 +757,10 @@ function stateOf(uri) {
 // ASK, cache hits included: a mirror that drifts or corrupts AFTER
 // the face warmed must not keep answering from the stale memo. A face
 // that does not reproduce the mirror describes a DIFFERENT text, and
-// its positions would lie, so the result drops instead.
+// its positions would lie, so the request refuses instead. Every request
+// mapping a tsgo answer into a closed file comes through faceOf:
+// definition, type definition, references, rename, workspace symbols and
+// code-action edits.
 const faceCache = new Map(); // fsPath → { sourceHash, source, code, mappings, srcLineStarts, genLineStarts }
 
 function mirrorBytesOf(fsPath) {
@@ -875,19 +878,20 @@ function faceOf(fsPath) {
     return null; // the mirror serves a LAST-GOOD face this source no longer produces
   }
   if (mirrorBytesOf(fsPath) !== result.code) {
-    // A mirror this compile cannot reproduce is either corruption or a
-    // PINNED face that outlived its session: an open buffer's refresh
-    // writes its pin-annotated face into the mirror (importers should see
-    // the richer types while the buffer lives), but pins are per-session
-    // probe answers, so after a restart the pin-less compile here can
-    // never match those bytes — and refusing would strand every
-    // cross-file ask into this file until its next edit. Only CLOSED
-    // files reach faceOf, and a closed file's canonical face is exactly
-    // what mirrorFromDisk writes — so re-materialize, tell tsgo, and
-    // serve. A mirror that STILL disagrees after the rewrite is a write
-    // failure or a collision, and that refusal stands: a face that does
-    // not reproduce the mirror describes a different text, and its
-    // positions would lie.
+    // An auto-import stub is a file outside the program, not a drifted
+    // face: nothing maps into it, and it stays a stub (a face written over
+    // it would pull the file into the program behind the closure's back).
+    if (isCurrentStub(mirrorPathOf('file://' + fsPath))) return null;
+    // Any other mismatch is corruption, a source changed on disk before
+    // its watch event, or a PINNED face that outlived its session (an open
+    // buffer writes its pin-annotated face for importers; pins are
+    // per-session probe answers, so the pin-less compile here never
+    // reproduces those bytes). Only CLOSED files reach faceOf, and a
+    // closed file's canonical face is what mirrorFromDisk writes: rewrite
+    // it, tell tsgo, and refuse THIS request, whose answer tsgo computed
+    // from the replaced bytes. The next ask answers. A mirror that STILL
+    // disagrees after the rewrite is a write failure or a collision, and
+    // maps nothing.
     try {
       const { mirrorPath } = mirrorFromDisk(fsPath, source);
       if (tsgo) {
@@ -903,6 +907,7 @@ function faceOf(fsPath) {
       connection.console.log(`[rip] cross-file mapping refused for ${fsPath}: mirror bytes drifted from the source's face`);
       return null;
     }
+    throw new ResponseError(ErrorCodes.InvalidRequest, `request refused: the generated file for ${path.basename(fsPath)} was out of date and has been rebuilt — retry`);
   }
   const face = {
     sourceHash,

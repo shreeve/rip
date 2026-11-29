@@ -473,6 +473,21 @@ describe.concurrent.skipIf(!tsgoAvailable)('disk-layer hygiene', () => {
     });
   }, 30000);
 
+  // A stub's positions name no face: an answer landing in one maps to
+  // nothing, and the stub stays a stub. Mapped through the source's face
+  // its coordinates name unrelated bytes, and a face written over it
+  // would pull the file into the program behind the closure's back.
+  test('a workspace symbol landing in an unopened file\'s stub maps nothing and leaves the stub', async () => {
+    const util = '# a header comment\n\nexport other = 1\nexport answer = 42\n';
+    await inWorkspace({ 'util.rip': util }, async (api) => {
+      await api.untilLog(/auto-import stubs:/);
+      await api.open('app.rip', 'x = 1\n');
+      const symbols = await api.workspaceSymbol('answer');
+      expect(symbols.filter((s) => s.location.uri === api.uriOf('util.rip'))).toEqual([]);
+      expect(isStub(fs.readFileSync(mirrorFileOf(api.ws, 'util.rip'), 'utf8'))).toBe(true);
+    });
+  }, 30000);
+
   test('pruning: closing a buffer removes its mirror and its exclusive imports from the program', async () => {
     await inWorkspace({ 'util.rip': UTIL }, async (api) => {
       await api.open('app.rip', APP);

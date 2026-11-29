@@ -539,12 +539,13 @@ describe.concurrent.skipIf(!tsgoAvailable)('definition', () => {
   // The byte verification runs on EVERY ask, cache hits included — and a
   // mismatch HEALS rather than stranding: the canonical face of a closed
   // file is exactly what a re-materialization writes, so the mirror is
-  // rewritten and the ask answers. The two real drift sources are a
-  // crash-partial write and a PINNED face outliving its session (an open
-  // buffer's refresh writes its pin-annotated face for importers; pins
-  // are per-session probe answers, so the pin-less recompile can never
-  // reproduce those bytes).
-  test('a mirror drifted AFTER the face warmed heals: re-materialized and answering on the next ask', async () => {
+  // rewritten. The ask that found the drift refuses — tsgo answered it
+  // from the bytes just replaced — and the next ask answers. The two real
+  // drift sources are a crash-partial write and a PINNED face outliving
+  // its session (an open buffer's refresh writes its pin-annotated face
+  // for importers; pins are per-session probe answers, so the pin-less
+  // recompile can never reproduce those bytes).
+  test('a mirror drifted AFTER the face warmed heals: the ask that finds it refuses, the next one answers', async () => {
     await inWorkspace(THREE_FILES, async (api) => {
       await api.open('app.rip', APP_AB); // pulls a, b, util into the program
       // WARM the mirror face: a cross-file definition into unopened a.rip.
@@ -558,19 +559,41 @@ describe.concurrent.skipIf(!tsgoAvailable)('definition', () => {
       const good = fs.readFileSync(mirror, 'utf8');
       fs.writeFileSync(mirror, good + '\n// drifted\n');
 
-      // The next ask detects the drift, re-materializes, and answers —
-      // and the mirror on disk is the canonical face again.
+      // The next ask detects the drift, re-materializes and refuses; the
+      // mirror on disk is the canonical face again, and the ask after
+      // answers.
+      await expect(api.definition('app.rip', 2, 5)).rejects.toThrow(/^request refused: .*a\.rip.*rebuilt — retry/);
+      expect(fs.readFileSync(mirror, 'utf8')).toBe(good);
+      expect(api.logs.some((l) => /re-materialized/.test(l))).toBe(true);
       const healed = await api.definition('app.rip', 2, 5);
       expect(healed).toHaveLength(1);
       expect(healed[0].uri).toBe(api.uriOf('a.rip'));
-      expect(fs.readFileSync(mirror, 'utf8')).toBe(good);
-      expect(api.logs.some((l) => /re-materialized/.test(l))).toBe(true);
 
       // References and rename serve across the healed file too.
       await api.open('util.rip', THREE_FILES['util.rip']);
       const refs = await api.references('util.rip', 0, 10); // answer at its declaration
       expect(refs.some((r) => r.uri === api.uriOf('a.rip'))).toBe(true);
       expect(refs.some((r) => r.uri === api.uriOf('b.rip'))).toBe(true);
+    });
+  }, 30000);
+
+  // A closed file's SOURCE changing on disk before its watch event arrives
+  // drifts its mirror the same way, and tsgo's answer in hand names the old
+  // coordinates: mapped through the new face, a rename of `o.total` would
+  // edit `count`, which now sits there.
+  test('a source changed on disk before its event refuses the rename once, then renames the right name', async () => {
+    const models = 'export Order = schema :model\n  total! integer\n';
+    const app = "import { Order } from './models.rip'\nf = (o: Order) -> o.total\n";
+    await inWorkspace({ 'models.rip': models }, async (api) => {
+      await api.open('app.rip', app);
+      const use = app.split('\n')[1].indexOf('o.total') + 2;
+      const before = await api.rename('app.rip', 1, use, 'amount');
+      expect(before.changes[api.uriOf('models.rip')].map((e) => e.range.start)).toEqual([{ line: 1, character: 2 }]);
+
+      fs.writeFileSync(path.join(api.ws, 'models.rip'), 'export Thing = schema :model\n  count! integer\n  other! integer\n\n' + models);
+      await expect(api.rename('app.rip', 1, use, 'amount')).rejects.toThrow(/^request refused: .*models\.rip.*rebuilt — retry/);
+      const after = await api.rename('app.rip', 1, use, 'amount');
+      expect(after.changes[api.uriOf('models.rip')].map((e) => e.range.start)).toEqual([{ line: 5, character: 2 }]);
     });
   }, 30000);
 
