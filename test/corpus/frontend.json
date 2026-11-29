@@ -7271,6 +7271,42 @@
   "tolerant": "1ogr6fa7uftks",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail accept from a one-letter provider names the spelling rule": {
+  "tokens": "ftugr46c3xx",
+  "tree": "32po5u33kdb72",
+  "tolerant": "16b4nbgblerq3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail accept from an ALLCAPS provider names the spelling rule": {
+  "tokens": "2l9830v1c6ujz",
+  "tree": "2vo210uj3joho",
+  "tolerant": "34wm4xkrk70bj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail extends a one-letter host names the spelling rule": {
+  "tokens": "1tyxykxjhdee9",
+  "tree": "19qvyh0nk2hyj",
+  "tolerant": "4p7kia8ywex7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a two-letter provider is read by accept": {
+  "tokens": "2jljhn0at1h4k",
+  "tree": "oh94w5hst4ol",
+  "tolerant": "1cr4zk4mty6sm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a two-letter component mounts in a render": {
+  "tokens": "1ud12gkn02yb9",
+  "tree": "1ru91h0liwx27",
+  "tolerant": "24lly3xgjqkyp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a two-letter host receives the rest props of an extender": {
+  "tokens": "2q087fzic1l1f",
+  "tree": "1sz0rcnffx0li",
+  "tolerant": "2r26n7a8jvb1g",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test offer and accept share the same signal": {
   "tokens": "1a6xxy28imqds",
   "tree": "39dr3cfn2jsyi",

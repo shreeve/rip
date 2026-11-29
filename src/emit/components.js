@@ -185,8 +185,14 @@ function emitComponentHmrInit(cx, pad, stateVars, initNames, initFacts) {
 function boundComponentRoot(cx, path) {
   if (path === null) return null;
   const root = componentPathRoot(path);
-  return isComponentName(path.slice(path.lastIndexOf('.') + 1)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
+  return isComponentName(leafOf(path)) && (inScope(cx, root) || cx.facts.moduleBound.has(root)) ? root : null;
 }
+
+const leafOf = (path) => path.slice(path.lastIndexOf('.') + 1);
+
+// A template reads an ALLCAPS or one-letter word as a constant or an
+// attribute, so a component's name needs a lowercase letter.
+const nameSpellingNote = (path) => /^[A-Z][A-Za-z0-9]*$/.test(leafOf(path ?? '')) ? ' (needs a lowercase letter)' : '';
 
 // `component extends <host>` — the rest-forwarding surface. The host
 // is an HTML tag, or a component this module binds or imports; the
@@ -201,7 +207,7 @@ function componentHost(cx, node, parent) {
   if (root === null) {
     throw positionedError(cx, node,
       `emitter: 'component extends' takes an HTML tag or a component bound in this module — rest props forward ` +
-      `onto the first one the render creates; '${p ?? '…'}' is neither`);
+      `onto the first one the render creates; '${p ?? '…'}' is neither${nameSpellingNote(p)}`);
   }
   if (p === cx.componentBinding) {
     throw positionedError(cx, node,
@@ -362,7 +368,7 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         const root = boundComponentRoot(cx, provider);
         if (root === null) {
           throw positionedError(cx, stmt,
-            `emitter: accept reads from a component bound in this module — '${provider ?? '…'}' is not one`, node);
+            `emitter: accept reads from a component bound in this module — '${provider ?? '…'}' is not one${nameSpellingNote(provider)}`, node);
         }
         // As a host's: the declaration file spells the member through the path.
         if (root !== provider && importSpecOf(cx, root) === null) {
