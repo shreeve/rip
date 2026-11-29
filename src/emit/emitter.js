@@ -41,9 +41,10 @@ export function faceClass(face) {
 
 // An on/off switch is exactly true or false: a truthy stand-in would turn
 // its mode half on wherever one site tests truthiness and another `true`.
+// An absent switch (undefined) takes its default.
 export function requireSwitches(owner, switches) {
   for (const [name, value] of Object.entries(switches)) {
-    if (typeof value !== 'boolean') {
+    if (value !== undefined && typeof value !== 'boolean') {
       throw new Error(`${owner}: ${name} must be true or false; got ${value === null ? 'null' : typeof value}`);
     }
   }

@@ -417,23 +417,23 @@
  },
  "pkg packages/sites/demos/cart/app/routes/cart.rip": {
   "js": "1mavjgjjynzyo",
-  "ts": "2jprngvxkn20j"
+  "ts": "13186nvvc1cv7"
  },
  "pkg packages/sites/demos/cart/app/routes/index.rip": {
   "js": "mln5xkui5wwd",
-  "ts": "15zcqt2vn29w"
+  "ts": "3pzrdf03r5swn"
  },
  "pkg packages/sites/demos/cart/app/routes/orders/[id].rip": {
   "js": "9brs2hdzhlr5",
-  "ts": "39lffebza3xsq"
+  "ts": "3s91brxzrkngb"
  },
  "pkg packages/sites/demos/cart/app/routes/orders/index.rip": {
   "js": "3azlvpq8nb4zy",
-  "ts": "2prfbd19jjwgt"
+  "ts": "3b6p7vbuj60xh"
  },
  "pkg packages/sites/demos/cart/app/routes/profile.rip": {
   "js": "tqg4zk3njy9j",
-  "ts": "x4i10ojigrab"
+  "ts": "1ep17o06vw8xl"
  },
  "pkg packages/sites/demos/cart/app/stash.rip": {
   "js": "3nytc21isg7kr",
@@ -901,11 +901,11 @@
  },
  "pkg packages/tui/bench/tui-startup.rip": {
   "js": "uaiqvniyu0um",
-  "ts": "19qtgxshf29vb"
+  "ts": "3qqxwcdqw780x"
  },
  "pkg packages/tui/bench/tui.rip": {
   "js": "100r9eda5520c",
-  "ts": "2ysr0zls6o4ib"
+  "ts": "10xqyme5hv6t9"
  },
  "pkg packages/tui/demo/counter.rip": {
   "js": "2v1sgvxo0xk6v",
@@ -913,7 +913,7 @@
  },
  "pkg packages/tui/demo/files.rip": {
   "js": "2a1be3fyt1ba",
-  "ts": "2bd1mogw73opy"
+  "ts": "2qhmxrc6cbuiw"
  },
  "pkg packages/tui/demo/hn/api.rip": {
   "js": "a8zxoij2u9gw",
@@ -921,7 +921,7 @@
  },
  "pkg packages/tui/demo/hn/app.rip": {
   "js": "1sa4fw0yeoxy",
-  "ts": "qjxlv92jmuk6"
+  "ts": "15vx4p91o85jw"
  },
  "pkg packages/tui/demo/hn/fake.rip": {
   "js": "3j9zrg7kwj99o",
@@ -941,7 +941,7 @@
  },
  "pkg packages/tui/demo/hn/overlays.rip": {
   "js": "2hsfh4ggm1zdc",
-  "ts": "1zux1i01rzfdo"
+  "ts": "3sm3bt2cordn7"
  },
  "pkg packages/tui/demo/hn/spinner.rip": {
   "js": "2mfogalvzd61k",
@@ -957,7 +957,7 @@
  },
  "pkg packages/tui/demo/hn/views.rip": {
   "js": "14usdegf70d34",
-  "ts": "2xuxoin7nu6f6"
+  "ts": "2ewmqbf6lbmmm"
  },
  "pkg packages/tui/demo/hn/wipe.rip": {
   "js": "3t5wtr5z7tbgn",
@@ -965,7 +965,7 @@
  },
  "pkg packages/tui/demo/ink/borders.rip": {
   "js": "1hfxlm3271scw",
-  "ts": "2jj05cdtcosv4"
+  "ts": "2vd4uewcwuf42"
  },
  "pkg packages/tui/demo/ink/counter.rip": {
   "js": "1r2x95iy8i8ty",
@@ -977,19 +977,19 @@
  },
  "pkg packages/tui/demo/ink/use-focus.rip": {
   "js": "3elf5gygfgndt",
-  "ts": "1nwcdaaly0ic2"
+  "ts": "1rbboiuhvj0hh"
  },
  "pkg packages/tui/demo/input.rip": {
   "js": "hjua6hysqxh0",
-  "ts": "1uqid061up3vm"
+  "ts": "32cvs5emi20g4"
  },
  "pkg packages/tui/demo/log.rip": {
   "js": "15v32xj683b8w",
-  "ts": "13st2vwic1ssl"
+  "ts": "3bbjjto5zf9vz"
  },
  "pkg packages/tui/demo/panes.rip": {
   "js": "1o5e0qmipey2b",
-  "ts": "lz0ajo475b8w"
+  "ts": "slcwrq4vcq62"
  },
  "pkg packages/tui/document.rip": {
   "js": "1obp9wmjimf3m",
@@ -1025,7 +1025,7 @@
  },
  "pkg packages/tui/test.rip": {
   "js": "1nbhcmww8m9j9",
-  "ts": "2lwlhoou5z9hj"
+  "ts": "3e91kqr40yrio"
  },
  "pkg packages/tui/test/cost.rip": {
   "js": "1gpbnz7a7x9cx",
@@ -1033,7 +1033,7 @@
  },
  "pkg packages/tui/test/damage.rip": {
   "js": "8vtgwyelrha4",
-  "ts": "1shkt4co1qrrb"
+  "ts": "2wz54ax892k30"
  },
  "pkg packages/tui/test/demo.rip": {
   "js": "36iyq97yjdqpp",
@@ -1045,7 +1045,7 @@
  },
  "pkg packages/tui/test/events.rip": {
   "js": "1ffjwuoa2cu0j",
-  "ts": "3v9m0nb8hkqts"
+  "ts": "2xal5n4tookof"
  },
  "pkg packages/tui/test/events/harness.rip": {
   "js": "21cwv1nj10nff",
@@ -1053,7 +1053,7 @@
  },
  "pkg packages/tui/test/events/ink.rip": {
   "js": "2bj4lzhbcb4s",
-  "ts": "502z74rqf4l8"
+  "ts": "5dhpnzlw3539"
  },
  "pkg packages/tui/test/fuzz.rip": {
   "js": "2rgn2vsvlcmd6",
@@ -1069,19 +1069,19 @@
  },
  "pkg packages/tui/test/ink/absolute-truncation.rip": {
   "js": "1cuh7zdcc53bu",
-  "ts": "37gpadwcrs6ve"
+  "ts": "30wyezlcapa5b"
  },
  "pkg packages/tui/test/ink/background.rip": {
   "js": "29s9u4rw89v8",
-  "ts": "3kg9swmidtmn1"
+  "ts": "128lqbyyopzbf"
  },
  "pkg packages/tui/test/ink/border-backgrounds.rip": {
   "js": "3px5pajfpzdvt",
-  "ts": "1kpytiq5cr8cn"
+  "ts": "2tichw8g7ukj5"
  },
  "pkg packages/tui/test/ink/borders.rip": {
   "js": "uieeecupffk",
-  "ts": "2q4c3538775k5"
+  "ts": "2qmhpcn7n5x14"
  },
  "pkg packages/tui/test/ink/cells-check.rip": {
   "js": "vqrtsqpi8ay7",
@@ -1093,51 +1093,51 @@
  },
  "pkg packages/tui/test/ink/clip-wide-background.rip": {
   "js": "enmt70ax96u4",
-  "ts": "2kh3kxxpnu1uw"
+  "ts": "3efwfem5fexxa"
  },
  "pkg packages/tui/test/ink/components.rip": {
   "js": "1cxys8rjjosjb",
-  "ts": "wwmglrxv8zet"
+  "ts": "3m28cziapt4vb"
  },
  "pkg packages/tui/test/ink/content-offset.rip": {
   "js": "110r7lgsunyy8",
-  "ts": "1wo26irhvpk1a"
+  "ts": "34vqhayvoy50a"
  },
  "pkg packages/tui/test/ink/display.rip": {
   "js": "1wfopwa69on3e",
-  "ts": "81j5wsz9foc5"
+  "ts": "221e1towhu13g"
  },
  "pkg packages/tui/test/ink/flex-align-content.rip": {
   "js": "890oiz04pmxl",
-  "ts": "3p7eu20skhivg"
+  "ts": "3skexjvyyli9i"
  },
  "pkg packages/tui/test/ink/flex-align-items.rip": {
   "js": "166ja4zm3spkd",
-  "ts": "7h8eo9u01k75"
+  "ts": "1jklv3g8y23bz"
  },
  "pkg packages/tui/test/ink/flex-align-self.rip": {
   "js": "19kr6gnrrl6fv",
-  "ts": "1jb6sw3g2vm1n"
+  "ts": "1i4b99hjde314"
  },
  "pkg packages/tui/test/ink/flex-direction.rip": {
   "js": "1zo46rxtrdvbt",
-  "ts": "3i9eegra0e2st"
+  "ts": "1emcs7n466tck"
  },
  "pkg packages/tui/test/ink/flex-justify-content.rip": {
   "js": "1n7dktqfogf1x",
-  "ts": "3e8c0byle2y9n"
+  "ts": "c10pllb3ge45"
  },
  "pkg packages/tui/test/ink/flex-wrap.rip": {
   "js": "33i4m3vfhn5oj",
-  "ts": "usyo4qcz4opf"
+  "ts": "3ffgtl6ff2wyp"
  },
  "pkg packages/tui/test/ink/flex.rip": {
   "js": "e707wijgxfjn",
-  "ts": "6okrukokafdy"
+  "ts": "3rbvibh3noo4e"
  },
  "pkg packages/tui/test/ink/gap.rip": {
   "js": "3ueigoe0vurre",
-  "ts": "g2jkjjp77g8k"
+  "ts": "3sg6g2kvoa0cz"
  },
  "pkg packages/tui/test/ink/harness.rip": {
   "js": "v7ul23wzh16a",
@@ -1145,7 +1145,7 @@
  },
  "pkg packages/tui/test/ink/margin.rip": {
   "js": "1v39sc26so4l7",
-  "ts": "yuj47mhv1xdp"
+  "ts": "plakwfzkcpq9"
  },
  "pkg packages/tui/test/ink/oracle/draft.rip": {
   "js": "1p9vhp13dr3qk",
@@ -1153,67 +1153,67 @@
  },
  "pkg packages/tui/test/ink/overflow.rip": {
   "js": "12xqycrtp9tg9",
-  "ts": "178rw5uba0j5g"
+  "ts": "3f48ank20gqt5"
  },
  "pkg packages/tui/test/ink/overlap-wide-background.rip": {
   "js": "owerbe4jpuka",
-  "ts": "nh22fp4ljlgn"
+  "ts": "7eznv45qmv1l"
  },
  "pkg packages/tui/test/ink/padding.rip": {
   "js": "1152uwwmj7p06",
-  "ts": "3sdz8vsny9icp"
+  "ts": "2m5l6wut4j9he"
  },
  "pkg packages/tui/test/ink/position.rip": {
   "js": "fybbx9xbyua6",
-  "ts": "ehmx590f5qmg"
+  "ts": "1roy2i9n7o2km"
  },
  "pkg packages/tui/test/ink/reconciler.rip": {
   "js": "1xi671s8wwdrv",
-  "ts": "2ltjt79ec67ni"
+  "ts": "24q7v9grxtptz"
  },
  "pkg packages/tui/test/ink/render-to-string.rip": {
   "js": "1jq8e0l8skrft",
-  "ts": "7ebg16qryigv"
+  "ts": "28nbrd0hsadaa"
  },
  "pkg packages/tui/test/ink/rendering-regressions.rip": {
   "js": "3byhkj0zzjd9w",
-  "ts": "1qze6bzvyrmb8"
+  "ts": "15i028k0gj3w7"
  },
  "pkg packages/tui/test/ink/static.rip": {
   "js": "1wulr1bhw16j5",
-  "ts": "3pfb1f22c3dms"
+  "ts": "38omnsq2rie6a"
  },
  "pkg packages/tui/test/ink/style-update-consistency.rip": {
   "js": "3vip2v6d19tb0",
-  "ts": "1t5vgniesbtzv"
+  "ts": "29i55bfhf1vg3"
  },
  "pkg packages/tui/test/ink/styled-combining-marks.rip": {
   "js": "1ogauuemzmgqt",
-  "ts": "2qu7tjhlnnut0"
+  "ts": "1n0ixfivqcxyl"
  },
  "pkg packages/tui/test/ink/text-width.rip": {
   "js": "2fu5b5hfggua2",
-  "ts": "2nun1ihgv2d0g"
+  "ts": "2eu5hahxbczo9"
  },
  "pkg packages/tui/test/ink/text.rip": {
   "js": "epw5a5ld49ym",
-  "ts": "1zle4sk10h5ds"
+  "ts": "1e6q4wcu0pwcb"
  },
  "pkg packages/tui/test/ink/truncate-width.rip": {
   "js": "b3ws4ihfu2vh",
-  "ts": "1ha6rvz1bloc8"
+  "ts": "23nedqlz43str"
  },
  "pkg packages/tui/test/ink/update.rip": {
   "js": "3seogpg2apqwc",
-  "ts": "27uvol8cu0r40"
+  "ts": "13bqtrw9zcs3v"
  },
  "pkg packages/tui/test/ink/width-height.rip": {
   "js": "oqwhwrui1wny",
-  "ts": "3j7abzy1rzugn"
+  "ts": "2u1eupoh4io7"
  },
  "pkg packages/tui/test/ink/wrap-text.rip": {
   "js": "2ovrhxudtkrsi",
-  "ts": "50dsewxtrpph"
+  "ts": "167lpn5gk4inn"
  },
  "pkg packages/tui/test/input.rip": {
   "js": "28rl4ntt90fl4",
@@ -1245,11 +1245,11 @@
  },
  "pkg packages/tui/test/mouse.rip": {
   "js": "3ai295gmhdhx",
-  "ts": "1nj8n2z9o0zc4"
+  "ts": "2aqfgctuaidrr"
  },
  "pkg packages/tui/test/terminal.rip": {
   "js": "382cfa4b8f75n",
-  "ts": "3jekrxdytaam9"
+  "ts": "5oc6lwx81ibt"
  },
  "pkg packages/tui/test/terminal/child.rip": {
   "js": "a5a48ixfz53c",
@@ -1321,19 +1321,19 @@
  },
  "pkg packages/ui/demo/app/routes/_layout.rip": {
   "js": "1b7qkaywkfiej",
-  "ts": "ylmu87ylkide"
+  "ts": "1ribradoe2r76"
  },
  "pkg packages/ui/demo/app/routes/combobox.rip": {
   "js": "21w1d54oku6gn",
-  "ts": "2dsplzuoeazbh"
+  "ts": "2oowpdk400sln"
  },
  "pkg packages/ui/demo/app/routes/dialog.rip": {
   "js": "3r582w9e9r1cv",
-  "ts": "xnhul7sjvraq"
+  "ts": "qxaa2k8kwy87"
  },
  "pkg packages/ui/demo/app/routes/drawer.rip": {
   "js": "37gd4uk66ati9",
-  "ts": "ofhiy60d4wqh"
+  "ts": "pkme6vubsjxx"
  },
  "pkg packages/ui/demo/app/routes/index.rip": {
   "js": "3oga1jx4kvodh",
@@ -1341,7 +1341,7 @@
  },
  "pkg packages/ui/demo/app/routes/menu.rip": {
   "js": "19gdm94kzvud4",
-  "ts": "14ee57wui4sk5"
+  "ts": "kloeh88cpz7f"
  },
  "pkg packages/ui/demo/index.rip": {
   "js": "1biytczj9fs8c",
@@ -5573,7 +5573,7 @@
  },
  "row components.rip › code a member named slot under a child component keeps its text reading": {
   "js": "r45421hhh6ft",
-  "ts": "ouy583jp47hk"
+  "ts": "1xhcm29g8kyjs"
  },
  "row components.rip › code slot reads a declared @children cell by value": {
   "js": "2jc7ww4r860le",
@@ -5681,7 +5681,7 @@
  },
  "row components.rip › code a bare tag word that also names a module value is the value": {
   "js": "298keen18oii4",
-  "ts": "2omdjabn3lh25"
+  "ts": "1t2hhakghz4z1"
  },
  "row components.rip › code child component with static props": {
   "js": "1td7tif16j7lb",
@@ -5705,15 +5705,15 @@
  },
  "row components.rip › code boolean prop shorthand — multiple bare identifiers with text child": {
   "js": "3a9a5r2ui0vef",
-  "ts": "2mzzwjx8i6m61"
+  "ts": "2d8l9v2vkw7gt"
  },
  "row components.rip › code boolean prop shorthand — mixed with @event and key:value": {
   "js": "2flqijmmtbnc0",
-  "ts": "cqoutvkcb7xd"
+  "ts": "28wa49cnec4gt"
  },
  "row components.rip › code boolean prop shorthand — explicit value still wins": {
   "js": "2ux0oqevrmh5m",
-  "ts": "116gjlnovjxvj"
+  "ts": "2z9hcey9zn9tb"
  },
  "row components.rip › code bare component reference (no args)": {
   "js": "2fzanvji8ma8s",
@@ -6141,23 +6141,39 @@
  },
  "row components.rip › code a parenthesized component name is its value at every word site, never a mount": {
   "js": "1ptwshbehmpu1",
-  "ts": "2ofh5wyr9kacj"
+  "ts": "35hhpsgp6smz2"
  },
  "row components.rip › code a parenthesized name or member path renders its value; the bare forms mount": {
   "js": "2gyd3c3nx83xv",
-  "ts": "2vutz67x4rzdo"
+  "ts": "ybowkh9ad28u"
  },
  "row components.rip › fail a parenthesized component name that binds nothing rejects at the word, never mounts or becomes an attribute": {
-  "js": "vwu6n625clza",
-  "ts": "vwu6n625clza"
+  "js": "2jv5kwablo0em",
+  "ts": "2jv5kwablo0em"
  },
- "row components.rip › code a static text child of a child component is String()-wrapped on the TS face": {
-  "js": "p2w4u4j5tcfu",
-  "ts": "1hz840mae446f"
+ "row components.rip › code a parenthesized component name in an inline branch body is its value, never a mount": {
+  "js": "2y5s2800ns8t7",
+  "ts": "32jjkua5ucpra"
  },
- "row components.rip › code a static text child of a child component passes its bare value on the JS face": {
-  "js": "p2w4u4j5tcfu",
-  "ts": "1hz840mae446f"
+ "row components.rip › code a parenthesized lowercase or one-letter word keeps its attribute reading, and (globalThis.X) reads a global": {
+  "js": "tt9xn6v8zzkf",
+  "ts": "1hygkfxlzatyw"
+ },
+ "row components.rip › code a parenthesized component name is never the extends host: the bare line after it is": {
+  "js": "2w321c350ir3j",
+  "ts": "3puv9ywbarw9p"
+ },
+ "row components.rip › fail a parenthesized component path with an unbound root rejects, as the mounted path does": {
+  "js": "pm1jt8bzw491",
+  "ts": "pm1jt8bzw491"
+ },
+ "row components.rip › fail a component path with an unbound root rejects": {
+  "js": "3ftiqlfnm6pfz",
+  "ts": "3ftiqlfnm6pfz"
+ },
+ "row components.rip › fail a parenthesized type-only import names no value": {
+  "js": "3lman4whc6xbk",
+  "ts": "3lman4whc6xbk"
  },
  "row components.rip › code true and false are text at the root and under an element, never a bare attribute": {
   "js": "ztuuxgotpgbm",
@@ -6341,7 +6357,7 @@
  },
  "row components.rip › code a component tag through a member path constructs through the member": {
   "js": "gc169mdy7lbp",
-  "ts": "a5dvi8tsumqn"
+  "ts": "38xwb2gmver2q"
  },
  "row components.rip › code `extends` and `accept … from` name a component through a member path rooted at an import": {
   "js": "1twddwtx5zf3l",
@@ -8577,11 +8593,11 @@
  },
  "row email.rip › test toEmail answers the inbox preview line, raw, beside html and text": {
   "js": "3rv2h4s6cwqvo",
-  "ts": "et1eg1dla34h"
+  "ts": "1v0z049717m7q"
  },
  "row email.rip › test toEmail answers a null preview when the message renders no Preview": {
   "js": "22boofh90tdfu",
-  "ts": "2ch4m8yfru4b1"
+  "ts": "24pqxoy97b8ij"
  },
  "row email.rip › test Body carries its background on the body element and zeroes the box the cell owns": {
   "js": "1y96l6trc291l",
@@ -8593,31 +8609,31 @@
  },
  "row email.rip › test Heading renders h1 by default": {
   "js": "2xou5dao9r4rb",
-  "ts": "2poamovlvlx25"
+  "ts": "qvbn5w27ji9d"
  },
  "row email.rip › test Heading renders h1 with style": {
   "js": "4qddeq4zpk7z",
-  "ts": "f041hxptzzok"
+  "ts": "1pc61hz9imx91"
  },
  "row email.rip › test Heading renders h2 with as prop": {
   "js": "h194nt0n2l5",
-  "ts": "1i9oui2lcuo9c"
+  "ts": "3r82b2pyptm41"
  },
  "row email.rip › test Text renders p with defaults": {
   "js": "1uvgxo6ipdchx",
-  "ts": "2zagbb1fjyikd"
+  "ts": "21dc7r2e1ctqt"
  },
  "row email.rip › test Link renders anchor with defaults": {
   "js": "2x5mx3fzqwm94",
-  "ts": "2cfqyaww46aef"
+  "ts": "1899m00fdmlw4"
  },
  "row email.rip › test Link fails closed on an unknown scheme": {
   "js": "l8vnntb2reya",
-  "ts": "3h9xfzqhgflij"
+  "ts": "2kunrcne35tjj"
  },
  "row email.rip › test the text twin keeps a link address beside its text": {
   "js": "1r83ilzixs3pc",
-  "ts": "1400gk1agty1h"
+  "ts": "2lxx474v1jc2j"
  },
  "row errors.rip › test try catch": {
   "js": "2hlp17xgvflfq",
@@ -11931,9 +11947,17 @@
   "js": "2qn6je5zfux4p",
   "ts": "2qn6je5zfux4p"
  },
- "row objects.rip › fail a compound key keeps the braces hint": {
-  "js": "3ep1xp2rhkwnb",
-  "ts": "3ep1xp2rhkwnb"
+ "row objects.rip › fail a compound key is offered braces alone": {
+  "js": "26bnxo853ccap",
+  "ts": "26bnxo853ccap"
+ },
+ "row objects.rip › fail a compound key takes no typed line, so it is no remedy": {
+  "js": "1pv0donhi7dam",
+  "ts": "1pv0donhi7dam"
+ },
+ "row objects.rip › test the braces a compound key is offered compile": {
+  "js": "1yrwm7q19715n",
+  "ts": "ojrt0wafn57a"
  },
  "row objects.rip › fail an implicit call argument rejects an assignment value": {
   "js": "hy3dibai1h1k",
@@ -20404,8 +20428,8 @@
   "ts": "jdza26nqlh17"
  },
  "row types.rip › fail a numeric key with an assigned value reads as an object": {
-  "js": "2jh4wj7p9fsu5",
-  "ts": "2jh4wj7p9fsu5"
+  "js": "1wgev0zkqga3z",
+  "ts": "1wgev0zkqga3z"
  },
  "row types.rip › fail an annotated soak prototype write rejects after a statement": {
   "js": "1ecadar8luymi",
@@ -20423,17 +20447,37 @@
   "js": "25ogzwediqhw1",
   "ts": "25ogzwediqhw1"
  },
- "row types.rip › fail a prototype chain inside an implicit call is an object key, with no braces hint": {
-  "js": "3uedhyaas4eoa",
-  "ts": "3uedhyaas4eoa"
+ "row types.rip › fail a prototype chain inside an implicit call is an object key, offered no remedy": {
+  "js": "1gf3ijc5v4m1u",
+  "ts": "1gf3ijc5v4m1u"
  },
- "row types.rip › fail an @ key inside an implicit call gets no braces hint": {
+ "row types.rip › fail a typed prototype member inside a function rejects, so it is no remedy": {
+  "js": "8u3bu5yhm3q3",
+  "ts": "8u3bu5yhm3q3"
+ },
+ "row types.rip › fail an @ key inside an implicit call is offered the typed line alone": {
   "js": "2tbr83vpi6b2x",
   "ts": "2tbr83vpi6b2x"
  },
- "row types.rip › fail a quoted key spelled with :: keeps the braces hint": {
-  "js": "196bc3lugehoz",
-  "ts": "196bc3lugehoz"
+ "row types.rip › test the typed line an @ key is offered compiles": {
+  "js": "2ngqhx44zy5x5",
+  "ts": "1ckpgt8q3upka"
+ },
+ "row types.rip › fail braces around an @ key reject, so they are no remedy": {
+  "js": "2vke5ebo1icw0",
+  "ts": "2vke5ebo1icw0"
+ },
+ "row types.rip › fail a quoted key spelled with :: is offered braces alone": {
+  "js": "2cnfrtvfbc0xw",
+  "ts": "2cnfrtvfbc0xw"
+ },
+ "row types.rip › test the braces a quoted key is offered compile": {
+  "js": "98dovra80zx3",
+  "ts": "2eerivxtu8aer"
+ },
+ "row types.rip › fail a quoted key takes no typed line, so it is no remedy": {
+  "js": "1nuiwwpqg8bgs",
+  "ts": "1nuiwwpqg8bgs"
  },
  "row types.rip › test a static class method with a typed parameter returning a name": {
   "js": "vxds5amt1cu4",

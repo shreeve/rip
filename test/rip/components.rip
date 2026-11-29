@@ -7845,112 +7845,170 @@ fail 'a parenthesized component name that binds nothing rejects at the word, nev
   export A = component
     render
       p (Nope)
-''', ":3:8: emitter: 'Nope' names no element, component or value in scope"
+''', ":3:8: emitter: 'Nope' names no element, component or value in scope — Rip knows the HTML and SVG elements its DOM vocabulary lists; write `\"Nope\"` for the text, or `(globalThis.Nope)` to read a global"
 
-code 'a static text child of a child component is String()-wrapped on the TS face', '''
+code 'a parenthesized component name in an inline branch body is its value, never a mount', '''
   import { Kid } from './kid.rip'
-  count = 5
   export A = component
-    m = 4
+    @c := true
     render
-      Kid
-        count
-        5
-        m
-        "s"
+      if @c then (Kid) else (Kid)
 ''', '''
   import { Kid } from './kid.rip';
-  let count = 5;
   export const A = class extends __Component {
-    declare m: number;
-    declare children?: __RipChildren;
-    declare __offers: {};
-    declare __host: {};
-    declare stash: any;
-    declare router: any;
-    declare params: any;
-    declare query: any;
-    declare mount: (target?: globalThis.Node | string) => this;
-    declare unmount: (options?: { removeDOM?: boolean }) => void;
-    [key: `_${string}`]: any;
-    declare static mount: (target?: globalThis.Node | string) => InstanceType<typeof this>;
-    constructor(props?: { children?: __RipChildren }) { super(props); }
-    _init(__given: { children?: __RipChildren }) {
-      this.m = 4;
-    }
-    private _create() {
-      [this._inst0, this._el1] = __mountChild(this, 'Kid', () => new Kid({}), null, undefined, null, (__host) => {
-        this._frag2 = document.createDocumentFragment();
-        this._t0 = document.createTextNode(String(count));
-        this._frag2.appendChild(this._t0);
-        this._t1 = document.createTextNode(String(5));
-        this._frag2.appendChild(this._t1);
-        this._t2 = document.createTextNode(String(this.m));
-        this._frag2.appendChild(this._t2);
-        this._t3 = document.createTextNode(String("s"));
-        this._frag2.appendChild(this._t3);
-        return this._frag2;
-      });
-      return this._el1;
-    }
-    private _setup() {
-      this._el1 = __setupChild(this._inst0, this._el1, 'Kid');
-    }
-  };
-  export interface A {
-    m: number;
-    stash?: any;
-    router?: any;
-    params?: any;
-    query?: any;
-    children?: __RipChildren;
-    __offers?: {};
-    __host?: {};
-    mount(target?: globalThis.Node | string): A;
-    unmount(options?: { removeDOM?: boolean }): void;
-  }
-  /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
-  type __RipChildren = globalThis.Node | string | number | boolean | null;
-  ''', { face: 'ts' }
-
-code 'a static text child of a child component passes its bare value on the JS face', '''
-  import { Kid } from './kid.rip'
-  count = 5
-  export A = component
-    m = 4
-    render
-      Kid
-        count
-        5
-        m
-        "s"
-''', '''
-  import { Kid } from './kid.rip';
-  let count = 5;
-  export const A = class extends __Component {
+    static __props = ['c'];
     _init(__given) {
-      this.m = 4;
+      this.c = __state(__given.__bind_c__ ?? __given.c ?? true);
     }
     _create() {
-      [this._inst0, this._el1] = __mountChild(this, 'Kid', () => new Kid({}), null, undefined, null, (__host) => {
-        this._frag2 = document.createDocumentFragment();
-        this._t0 = document.createTextNode(count);
-        this._frag2.appendChild(this._t0);
-        this._t1 = document.createTextNode(5);
-        this._frag2.appendChild(this._t1);
-        this._t2 = document.createTextNode(this.m);
-        this._frag2.appendChild(this._t2);
-        this._t3 = document.createTextNode("s");
-        this._frag2.appendChild(this._t3);
-        return this._frag2;
-      });
-      return this._el1;
+      this._anchor0 = document.createComment('if');
+      return this._anchor0;
     }
     _setup() {
-      this._el1 = __setupChild(this._inst0, this._el1, 'Kid');
+      {
+        const anchor = this._anchor0;
+        let currentBlock = null;
+        let showing = null;
+        __effect(() => {
+          const show = !!(this.c.value);
+          const want = show ? 'then' : 'else';
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_0(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+          if (want === 'else') {
+            currentBlock = this.create_block_1(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+    }
+    create_block_0(ctx) {
+      let _t0;
+      return {
+        c() {
+          _t0 = document.createTextNode(Kid);
+          this._first = _t0;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_t0, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_t0);
+        }
+      };
+    }
+    create_block_1(ctx) {
+      let _t1;
+      return {
+        c() {
+          _t1 = document.createTextNode(Kid);
+          this._first = _t1;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_t1, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_t1);
+        }
+      };
     }
   };
   '''
+
+code 'a parenthesized lowercase or one-letter word keeps its attribute reading, and (globalThis.X) reads a global', '''
+  export A = component
+    render
+      p (X)
+      p (foo)
+      p (globalThis.Nope)
+''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._el1 = document.createElement('p');
+      this._el1.setAttribute('X', '');
+      this._frag0.appendChild(this._el1);
+      this._el2 = document.createElement('p');
+      this._el2.setAttribute('foo', '');
+      this._frag0.appendChild(this._el2);
+      this._el3 = document.createElement('p');
+      this._t0 = document.createTextNode(String(globalThis.Nope));
+      this._el3.appendChild(this._t0);
+      this._frag0.appendChild(this._el3);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+  '''
+
+code 'a parenthesized component name is never the extends host: the bare line after it is', '''
+  import { Kid } from './kid.rip'
+  export Pa = component extends Kid
+    render
+      div
+        (Kid)
+        Kid label: "x"
+''', '''
+  import { Kid } from './kid.rip';
+  export const Pa = class extends __Component {
+    static __extends = 'Kid';
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'Pa');
+      this._t0 = document.createTextNode(Kid);
+      this._el0.appendChild(this._t0);
+      [this._inst1, this._el2] = __mountChild(this, 'Kid', () => new Kid({ ...this._rest, label: "x" }), null, undefined, ["label"]);
+      this._el0.appendChild(this._el2);
+      return this._el0;
+    }
+    _setup() {
+      this._el2 = __setupChild(this._inst1, this._el2, 'Kid');
+    }
+  };
+  '''
+
+fail 'a parenthesized component path with an unbound root rejects, as the mounted path does', '''
+  export A = component
+    render
+      p (nope.Title)
+''', ":3:8: emitter: 'nope' names nothing in scope, so `(nope.Title)` reads no value — write `(globalThis.nope.Title)` to read a global"
+fail 'a component path with an unbound root rejects', '''
+  export A = component
+    render
+      p nope.Title
+''', ":3:7: emitter: component 'nope.Title' is not defined in this module"
+fail 'a parenthesized type-only import names no value', '''
+  import type { Title } from './t.rip'
+  export A = component
+    render
+      p (Title)
+''', ":4:8: emitter: 'Title' names no element, component or value in scope"
 
 code 'true and false are text at the root and under an element, never a bare attribute', '''
   export A = component

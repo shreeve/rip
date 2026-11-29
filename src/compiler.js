@@ -183,6 +183,14 @@ const diagnosticError = (file, path, d) => {
 // byte after it means; the editor rides out those keystrokes on the
 // last good face instead.
 export function compile(source, options = {}) {
+  // Every switch rejects before the parse, so a bad option never hides
+  // behind a syntax error.
+  const { path = '<anonymous>', mappings, strict, script, browserModule, repl, hmr } = options;
+  try {
+    requireSwitches('compile', { mappings, strict, script, browserModule, repl, hmr });
+  } catch (err) {
+    throw new CompileError(`${path}: ${err.message}`, { path });
+  }
   return emitSource(parseSource(source, options), options);
 }
 

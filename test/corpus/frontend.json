@@ -9227,16 +9227,40 @@
   "tolerant": "22ktqnk5yzi6t",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a static text child of a child component is String()-wrapped on the TS face": {
-  "tokens": "11ozymps0gbd6",
-  "tree": "33rg5pprspmx8",
-  "tolerant": "50w2z9w51hxm",
+ "row components.rip › code a parenthesized component name in an inline branch body is its value, never a mount": {
+  "tokens": "txfns9xf6cv4",
+  "tree": "u5p7af7rj8ti",
+  "tolerant": "32d6adqyeek4n",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a static text child of a child component passes its bare value on the JS face": {
-  "tokens": "11ozymps0gbd6",
-  "tree": "33rg5pprspmx8",
-  "tolerant": "50w2z9w51hxm",
+ "row components.rip › code a parenthesized lowercase or one-letter word keeps its attribute reading, and (globalThis.X) reads a global": {
+  "tokens": "1wqa917w2ahve",
+  "tree": "157b7l3iccw7s",
+  "tolerant": "1tjgzheew1ahp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a parenthesized component name is never the extends host: the bare line after it is": {
+  "tokens": "o18c6vv02cla",
+  "tree": "2d8f5hognbibd",
+  "tolerant": "32p8e859ajgw4",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a parenthesized component path with an unbound root rejects, as the mounted path does": {
+  "tokens": "210wp9to54zmw",
+  "tree": "2umnmxiqa2po2",
+  "tolerant": "2xwr8au0n3uvk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component path with an unbound root rejects": {
+  "tokens": "18vdus8y6hz7h",
+  "tree": "1bxopzaupg1fp",
+  "tolerant": "32cwabh7g96wn",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a parenthesized type-only import names no value": {
+  "tokens": "mj8g9sjxkpqt",
+  "tree": "3pcjh11m4v9qu",
+  "tolerant": "14kzx65tltv5j",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code true and false are text at the root and under an element, never a bare attribute": {
@@ -17897,11 +17921,23 @@
   "tolerant": "mhac0w43av2a",
   "complete": "3n4c5n709qhki"
  },
- "row objects.rip › fail a compound key keeps the braces hint": {
+ "row objects.rip › fail a compound key is offered braces alone": {
   "tokens": "rmjeshg48y8g",
-  "tree": "3nu8og1l2piv",
-  "tolerant": "34z6fu0f0blzt",
-  "complete": "hk8uv98gq5ez"
+  "tree": "3dm1d0ral3fmb",
+  "tolerant": "2hixb3hsier24",
+  "complete": "1qp1hih0uhhh5"
+ },
+ "row objects.rip › fail a compound key takes no typed line, so it is no remedy": {
+  "tokens": "zuxvxaw4wsf1",
+  "tree": "2lkxm9do3lni6",
+  "tolerant": "3tlksnp5iqqw4",
+  "complete": "1o39ok5gtb16g"
+ },
+ "row objects.rip › test the braces a compound key is offered compile": {
+  "tokens": "1yl46wjna26o8",
+  "tree": "1dksi5k27d2ej",
+  "tolerant": "2uihqxs2n28na",
+  "complete": "6j7t1thlgyju"
  },
  "row objects.rip › fail an implicit call argument rejects an assignment value": {
   "tokens": "3vg4yu5spgy4c",
@@ -30607,9 +30643,9 @@
  },
  "row types.rip › fail a numeric key with an assigned value reads as an object": {
   "tokens": "85hokh6obtfb",
-  "tree": "wsyytbyverj7",
-  "tolerant": "4ni2gdbnkp7q",
-  "complete": "3p7qwckhoprf8"
+  "tree": "2jz7c7ob51k2q",
+  "tolerant": "1s4lnvvlij55p",
+  "complete": "wmaujb4378jj"
  },
  "row types.rip › fail an annotated soak prototype write rejects after a statement": {
   "tokens": "nar6duhmgol5",
@@ -30635,23 +30671,53 @@
   "tolerant": "1oq8n49tat743",
   "complete": "2vmthapakvstt"
  },
- "row types.rip › fail a prototype chain inside an implicit call is an object key, with no braces hint": {
+ "row types.rip › fail a prototype chain inside an implicit call is an object key, offered no remedy": {
   "tokens": "27ctjtc2qxdp",
-  "tree": "205e8qcahve2j",
-  "tolerant": "2tl2bw1bby93x",
-  "complete": "kx702f1yxu0t"
+  "tree": "2bunn0npf6nl0",
+  "tolerant": "323k1wlq0jlsn",
+  "complete": "33jmg3btv4w02"
  },
- "row types.rip › fail an @ key inside an implicit call gets no braces hint": {
+ "row types.rip › fail a typed prototype member inside a function rejects, so it is no remedy": {
+  "tokens": "159yrjsw77djg",
+  "tree": "y2qkz7ok35nu",
+  "tolerant": "lgburj691zu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail an @ key inside an implicit call is offered the typed line alone": {
   "tokens": "21bcv8k2odvly",
   "tree": "2er23vop8xhw6",
   "tolerant": "kim1m3qg6z1l",
   "complete": "3mlx6kecus9zf"
  },
- "row types.rip › fail a quoted key spelled with :: keeps the braces hint": {
+ "row types.rip › test the typed line an @ key is offered compiles": {
+  "tokens": "2aq34et3r3vs2",
+  "tree": "bnhox8wj2w3u",
+  "tolerant": "26x5gry2tihr8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail braces around an @ key reject, so they are no remedy": {
+  "tokens": "2ohz5tninj8x1",
+  "tree": "1706jg9whyf09",
+  "tolerant": "31094eey1ciha",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail a quoted key spelled with :: is offered braces alone": {
   "tokens": "3q6al39owmnnr",
-  "tree": "29su0997d9bbu",
-  "tolerant": "36pxpmc0t7scz",
-  "complete": "1dvtqxquu97zh"
+  "tree": "3k9ub3r2841qn",
+  "tolerant": "5l9rokh7iwfc",
+  "complete": "3tower2ux09fu"
+ },
+ "row types.rip › test the braces a quoted key is offered compile": {
+  "tokens": "ef5u1pyjmw6m",
+  "tree": "2cd0icfgsz58x",
+  "tolerant": "366hm95r2nld7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail a quoted key takes no typed line, so it is no remedy": {
+  "tokens": "bht0n08k7z7u",
+  "tree": "3u659uu9e6twq",
+  "tolerant": "3q3pwx911s70i",
+  "complete": "6j7t1thlgyju"
  },
  "row types.rip › test a static class method with a typed parameter returning a name": {
   "tokens": "2lpce1ma64avi",

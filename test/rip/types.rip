@@ -1004,20 +1004,28 @@ fail 'a `name: T = v` line inside an indented object body reads as an object', '
 # The TYPE claim does not read through a void marker, so a typed void
 # declaration lands in the object-pair rules and rejects.
 fail 'a typed void declaration reads as an object', 'save!: Number = -> 5', ":1:15: this line reads as an object, with the assignment `=` as key `save`'s value"
-# A key no object takes gets no braces hint: braces would key the string
-# "String.prototype.m", and an `@` key belongs to a class body alone.
-fail 'a prototype chain inside an implicit call is an object key, with no braces hint', '''
+# The message offers only the remedies the key admits. The typed line
+# takes a name or an `@` member as its target; braces take any key but an
+# `@` member (a class body's alone) or a prototype chain (braces would key
+# the string "String.prototype.m"). Each offered remedy compiles; each
+# withheld one rejects.
+fail 'a prototype chain inside an implicit call is an object key, offered no remedy', '''
   f = (o) -> o
   r = f String::m: n = 1
-''', ":2:20: this line reads as an object, with the assignment `=` as key `String::m`'s value — for a typed assignment, put it on its own indented line (`f = ->`, then `String::m: T = v` indented below)\n"
-fail 'an @ key inside an implicit call gets no braces hint', '''
+''', ":2:20: this line reads as an object, with the assignment `=` as key `String::m`'s value\n"
+fail 'a typed prototype member inside a function rejects, so it is no remedy', "f = ->\n  String::m: number = 1", 'an annotated prototype member must be a module top-level statement'
+fail 'an @ key inside an implicit call is offered the typed line alone', '''
   f = (o) -> o
   r = f @a: n = 1
 ''', ":2:13: this line reads as an object, with the assignment `=` as key `@a`'s value — for a typed assignment, put it on its own indented line (`f = ->`, then `@a: T = v` indented below)\n"
-fail 'a quoted key spelled with :: keeps the braces hint', '''
+test 'the typed line an @ key is offered compiles', "C = class\n  m: ->\n    @a: number = 1\n    @a\nC.new().m()", 1
+fail 'braces around an @ key reject, so they are no remedy', "x = 1\no = {@a: x = 1}", '@-keys are only supported in class bodies'
+fail 'a quoted key spelled with :: is offered braces alone', '''
   f = (o) -> o
   r = f "a::b": n = 1
-''', ":2:17: this line reads as an object, with the assignment `=` as key `\"a::b\"`'s value — for a typed assignment, put it on its own indented line (`f = ->`, then `\"a::b\": T = v` indented below), or write explicit braces for an object (`{\"a::b\": x = v}`)\n"
+''', ":2:17: this line reads as an object, with the assignment `=` as key `\"a::b\"`'s value — write explicit braces for an object (`{\"a::b\": x = v}`)\n"
+test 'the braces a quoted key is offered compile', 'x = 0\no = {"a::b": x = 1}\n[o["a::b"], x]', [1, 1]
+fail 'a quoted key takes no typed line, so it is no remedy', "f = ->\n  \"a::b\": number = 1", 'a string is not an assignment target'
 
 test 'a static class method with a typed parameter returning a name', '''
   class A

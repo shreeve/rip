@@ -626,6 +626,34 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
+  test('a parenthesized component name is a value, never the host line: the bare line after it owns its keys', async () => {
+    const dir = workspace({
+      'app.rip': [
+        'Kid = component',
+        '  @label: string := ""',
+        '  render',
+        '    span label',
+        'Pa = component extends Kid',
+        '  render',
+        '    div',
+        '      (Kid)',
+        '      Kid label: "x"',
+        'export Page = component',
+        '  render',
+        '    Pa label: "y"',
+        '',
+      ].join('\n'),
+    });
+    try {
+      const { stdout, status } = await check(dir);
+      expect(status).toBe(1);
+      const errors = stdout.split('\n').filter((l) => /^app\.rip:\d+:\d+ - error/.test(l)).map((l) => l.replace(/ - error (TS\d+).*/, ' $1'));
+      // `(Kid)` renders the class as text (TS2345), and the host line owns
+      // `label`, so the caller's is refused.
+      expect(errors).toEqual(['app.rip:8:8 TS2345', 'app.rip:12:8 TS2353']);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   test('class and style merge on a tag host: a caller passes either, less a literal line style\'s keys, and a wrapper inherits the surface', async () => {
     const dir = workspace({
       'app.rip': [
