@@ -3583,6 +3583,19 @@ test "save() does NOT warn when _snapshot is present", modelHeader + '''
   warnings.length
 ''', 0
 
+# A hand-built descriptor reaches the runtime without the compiler's
+# check, so the runtime holds the same line: the directive's column and
+# the field's own column are two answers to one question.
+
+test "@primary column disagreeing with the field's column is rejected", modelHeader + '''
+  User = __schema({kind: "model", name: "User", entries: [{tag: "field", name: "patientId", modifiers: ["!"], typeName: "string", array: false, attrs: {column: "PAT_ID"}}, {tag: "directive", name: "primary", args: [{name: "patientId", column: "OTHER_ID"}]}]})
+  try
+    User.toSQL()
+    ""
+  catch e
+    e.message
+''', "User: @primary names column 'OTHER_ID' but field 'patientId' reads column 'PAT_ID' — state the column once, on the field"
+
 # Primary key snapshot: the UPDATE WHERE clause must target the
 # originally-loaded row even if user code reassigns inst.id in memory.
 # Mirrors Active Record's behavior — in-memory PK mutation is ignored
@@ -6541,7 +6554,7 @@ fail 'arithmetic in a parameter annotation rejects', '''
 fail 'a predicate in a parameter annotation rejects', '''
   X = schema :shape
     greet: (a: a is string) -> a
-''', "2:16: Unexpected 'is' — expected ,, ., [, extends, &, |, <"
+''', "2:16: a type predicate ('v is T') is only a return type"
 
 fail 'an optional callable parameter rejects', '''
   X = schema :shape

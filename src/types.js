@@ -86,7 +86,7 @@ const CAST_LHS_ENDERS = new Set([
 // of `as` falling through to a call.
 const TYPE_STARTERS = new Set([
   'IDENTIFIER', 'PROPERTY', '(', 'CALL_START', 'PARAM_START', '{', '[',
-  'INDEX_START', 'STRING', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', '-',
+  'INDEX_START', 'STRING', 'STRING_START', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', '-',
   'UNARY', 'RESERVED', 'TYPE_TEMPLATE',
 ]);
 
@@ -186,6 +186,16 @@ export const atStatementBoundary = (tokens, k) => {
   return true; // file-top block
 };
 
+// Does the `is` at tokens[j] (a comparison anywhere else) make a function
+// type's return a predicate: does it follow a subject that follows the
+// type's `=>`, or `=> asserts`? `(v: any) => v is string`.
+const predicateIs = (tokens, j, from) => {
+  if (tokens[j].word !== 'is' || j - 2 < from) return false;
+  const subject = tokens[j - 1].kind, before = tokens[j - 2];
+  if (subject !== 'IDENTIFIER' && subject !== 'PROPERTY' && subject !== 'THIS') return false;
+  return before.kind === '=>' || (before.value === 'asserts' && j - 3 >= from && tokens[j - 3].kind === '=>');
+};
+
 // Is the token slice [a, b) shaped like a type rather than a value? A
 // claim heuristic, not validation (the types entry judges what a claimed
 // run spells): it picks between two readings of one line — whether a
@@ -196,7 +206,7 @@ export const atStatementBoundary = (tokens, k) => {
 // separator is a value, which kills the comparison `x < y > z`). The
 // grammar cannot stand in: it reads `(err) => error` and `step is 0` as
 // types, which here are values.
-const TYPE_OPERATOR_WORDS = new Set(['abstract', 'new', 'const', 'keyof', 'typeof', 'infer', 'readonly', 'unique']);
+const TYPE_OPERATOR_WORDS = new Set(['abstract', 'new', 'const', 'keyof', 'typeof', 'infer', 'readonly', 'unique', 'asserts']);
 const typeShaped = (tokens, a, b) => {
   if (b <= a) return false;
   const SEP = new Set(['|', '&', ',', ':', '?', 'TERNARY', '.', '...']);
@@ -222,6 +232,7 @@ const typeShaped = (tokens, a, b) => {
     if (t === '{') { brc++; atomEnd = false; continue; }
     if (t === '}') { if (--brc < 0) return false; atomEnd = true; continue; }
     if (t === 'COMPARE') {
+      if (predicateIs(tokens, j, a)) { atomEnd = false; continue; }
       if (v === '<') { gen++; atomEnd = false; continue; }
       if (v === '>') { if (gen <= 0) return false; gen--; atomEnd = true; continue; }
       return false; // ==, !=, <=, >= → not a type
@@ -265,6 +276,7 @@ const collectTypeRun = (tokens, j, opts, fail) => {
   const braceStack = []; // innermost open bracket kind: '{' '[' '(' '<'
   const angleOpens = []; // the open `<` tokens, innermost last
   let depth = 0;
+  let literals = 0; // interpolated strings the run opened and has not closed
   const startJ = j;
   let end = tokens[j - 1]?.end ?? 0;
 
@@ -341,16 +353,22 @@ const collectTypeRun = (tokens, j, opts, fail) => {
       end = t.end; j++;
       continue;
     }
-    // Literal-context closers (interpolation/string/heregex ends) can
-    // never belong to a type — their openers cannot appear inside a
-    // run — so they end it unconditionally (`"#{n as T}"`).
-    if (kd === 'INTERPOLATION_END' || kd === 'STRING_END' || kd === 'HEREGEX_END') break;
+    // An interpolated string the run opened is its own to the end (the
+    // types entry rejects it whole); any other literal-context closer
+    // belongs to a string around the run and ends it (`"#{n as T}"`).
+    if (kd === 'STRING_START' || kd === 'INTERPOLATION_START') literals++;
+    else if (kd === 'INTERPOLATION_END' || kd === 'STRING_END' || kd === 'HEREGEX_END') {
+      if (literals === 0) break;
+      literals--;
+    }
 
-    if (depth === 0) {
+    if (literals > 0) {
+      // Inside that string nothing ends the run.
+    } else if (depth === 0) {
       if (RUN_STOPS.has(kd)) break;
       if (opts.stopAtFatArrow && kd === '=>') break;
       if (opts.stopAtThen && kd === 'THEN') break;
-      if (opts.cast && CAST_STOPS.has(kd)) {
+      if (opts.cast && CAST_STOPS.has(kd) && !predicateIs(tokens, j, startJ)) {
         // A cast's numeric literal type may open SIGNED: `x as -1`
         // claims (TypeScript's negative numeric literal type). `+` is
         // not TS type syntax there and rejects with the fix; past the
@@ -1155,31 +1173,54 @@ const bareTypeBlocks = (tape) => {
   return found;
 };
 
+// An arrow's return written as a bare function type: the arrow's own `=>`
+// ends the run after the type's parameter list (`(x): (a: T) => R => x`),
+// so the payload is RETURNS and one parenthesized group that no type
+// spells — empty, or holding a parameter's `name:` or `...` directly
+// inside. The index of the first token that tells (where the types entry
+// rejects the payload), else -1.
+export const bareParamsAt = (text, token, payload) => {
+  if (token.kind !== 'TYPE' || payload[0].kind !== 'RETURNS' || payload[1]?.kind !== '(' ||
+      !/^\s*[-=]>/.test(text.slice(token.end))) return -1;
+  if (payload.length === 3 && payload[2].kind === ')') return 2;
+  for (let k = 2, depth = 1; k < payload.length - 1; k++) {
+    const kd = payload[k].kind;
+    if (RUN_OPENERS.has(kd) || kd === '<') depth++;
+    else if (RUN_CLOSERS.has(kd) || kd === '>') { if (--depth === 0) return -1; }
+    else if (depth === 1 && (payload[k - 1].kind === '(' || payload[k - 1].kind === ',') &&
+             (kd === '...' || (kd === 'IDENTIFIER' && (payload[k + 1].kind === ':' || payload[k + 1].kind === 'OPTIONAL_COLON')))) {
+      return kd === '...' ? k : k + 1;
+    }
+  }
+  return -1;
+};
+
 // The fix for a payload the types entry rejects at `at`, or null to keep
-// the parser's own message: an interpolated string, an arrow's return
-// written as a bare function type (`(x): (a: T) => R => body` — the
-// arrow's own `=>` ends the return type after the parameter list), and in
-// a declaration a member written where an alias takes its type
+// the parser's own message, for the mistakes that message would mislead
+// on: an arrow's return written as a bare function type, an interpolated
+// string, a predicate outside a return type, a signed readonly outside a
+// mapped row, a generic left unclosed, and in a declaration an alias with
+// no type, a member written where an alias takes its type
 // (`type T = a: number`) or a block opened from a member annotated with
 // the bare word `type`.
 export const explainTypeReject = (text, token, payload, at) => {
   const [t, p1, p2] = [payload[at], payload[at - 1], payload[at - 2]];
-  if (t?.kind === 'STRING_START') {
-    return { message: 'an interpolated string in a type — a string literal type is a plain string', start: t.start, end: t.end };
+  const fix = (message, from = t, to = from) => ({ message, start: from.start, end: to.end });
+  if (at === bareParamsAt(text, token, payload)) {
+    return fix('a function-type return on an arrow must be parenthesized as a whole — ' +
+      '`(x): ((a: T) => R) => body`, not `(x): (a: T) => R => body`', payload[1], payload[payload.length - 1]);
   }
-  if (payload[0].kind === 'RETURNS' && RUN_OPENERS.has(payload[1]?.kind) && /^\s*[-=]>/.test(text.slice(token.end))) {
-    let k = 1;
-    for (let depth = 0; k < payload.length; k++) {
-      if (RUN_OPENERS.has(payload[k].kind)) depth++;
-      else if (RUN_CLOSERS.has(payload[k].kind) && --depth === 0) break;
-    }
-    if (k !== payload.length - 1) return null;
-    return {
-      message: 'a function-type return on an arrow must be parenthesized as a whole — ' +
-        '`(x): ((a: T) => R) => body`, not `(x): (a: T) => R => body`',
-      start: payload[1].start,
-      end: payload[k].end,
-    };
+  if (t?.kind === 'STRING_START') return fix('an interpolated string in a type — a string literal type is a plain string');
+  if ((t?.kind === 'IS' && (p1?.kind === 'IDENTIFIER' || p1?.kind === 'THIS')) || t?.kind === 'ASSERTS') {
+    return fix("a type predicate ('v is T') is only a return type");
+  }
+  const sign = p1?.kind === 'READONLY' ? p2 : t?.kind === ':' && p2?.kind === '[' && payload[at - 3]?.kind === 'READONLY' ? payload[at - 4] : null;
+  if (sign?.kind === '-' || sign?.kind === '+') return fix(`only a mapped type's 'readonly' takes a sign — drop the '${sign.kind}'`, sign);
+  if (at === payload.length) {
+    const opens = [];
+    for (const p of payload) if (p.kind === '<') opens.push(p); else if (p.kind === '>') opens.pop();
+    if (opens.length) return fix("unclosed '<' in a type — the generic argument list never closes", opens[0]);
+    if (token.kind === 'TYPE_DECL' && p1?.kind === '=') return fix("a type alias needs a type after '='", p1);
   }
   if (token.kind !== 'TYPE_DECL') return null;
   if (t?.kind === ':' && p1?.kind === 'IDENTIFIER' && p2?.kind === '=') {
@@ -1434,10 +1475,16 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
     let j = skipAngleGroup(tokens, i + 2);
     if (j < 0 || tokens[j]?.kind !== '=') return -1;
     if (tokens[j + 1]?.kind === 'INDENT') return matchingOutdent(tokens, j + 1);
+    let lineEnd = -1;
     for (let depth = 0; j + 1 < tokens.length; j++) {
       if (counter.on) counter.n++;
-      const kd = tokens[j + 1].kind;
+      const t = tokens[j + 1], kd = t.kind;
       if (depth === 0 && (kd === 'TERMINATOR' || kd === 'OUTDENT' || RUN_CLOSERS.has(kd))) break;
+      // A bracket only a tolerant scan closed, at the buffer's end, is
+      // still open as typed: the alias keeps to its own line, and the
+      // lines below stay the program's.
+      if (t.generated && RUN_CLOSERS.has(kd) && lineEnd >= 0) return lineEnd;
+      if (lineEnd < 0 && depth > 0 && (kd === 'TERMINATOR' || kd === 'INDENT')) lineEnd = j;
       if (RUN_OPENERS.has(kd) || kd === 'INDENT') depth++;
       else if (RUN_CLOSERS.has(kd) || kd === 'OUTDENT') depth--;
     }
@@ -1487,7 +1534,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         const token = mint('TYPE_DECL', text.slice(from.start, end), from.start, end, tok);
         const tape = typeTape(tokens, i, last + 1, recover, true);
         tape[0].kind = kd === 'IDENTIFIER' ? 'TYPE_WORD' : 'INTERFACE';
-        if (from !== tok) tape.unshift({ kind: 'EXPORT', value: from.value, start: from.start, end: from.end });
+        if (from !== tok) tape.unshift({ kind: 'TYPE_EXPORT', value: from.value, start: from.start, end: from.end });
         const bare = bareTypeBlocks(tape);
         const single = bare.find((block) => block.length === 2);
         if (single) {
@@ -1575,7 +1622,11 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
             }
           }
           const token = mint('TYPE_PARAMS', text.slice(tok.start, tokens[j].end), tok.start, tokens[j].end, tok);
-          payloads.set(token, typeTape(tokens, i, j + 1, recover));
+          // A generic list alone opens with the zero-width GENERICS: no
+          // annotation reads as one (`x: <T> = 2`).
+          const tape = typeTape(tokens, i, j + 1, recover);
+          tape.unshift({ kind: 'GENERICS', value: '', start: tok.start, end: tok.start });
+          payloads.set(token, tape);
           out.push(token);
           i = j;
           continue;

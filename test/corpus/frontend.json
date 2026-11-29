@@ -97,8 +97,8 @@
  },
  "pkg packages/app/mutation.rip": {
   "tokens": "2mwct2365nzr0",
-  "tree": "368cutc9tje29",
-  "tolerant": "3ih340wj4jpv",
+  "tree": "1g7non0xmmoxi",
+  "tolerant": "9lvvkgorsdim",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/app/persist.rip": {
@@ -133,14 +133,14 @@
  },
  "pkg packages/app/source.rip": {
   "tokens": "1t7opsueaht6h",
-  "tree": "2f0ww5brnkjs0",
-  "tolerant": "22zsoeq1hh7tu",
+  "tree": "2kqr4cq5u15iu",
+  "tolerant": "17htysjq2hi6o",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/app/stash.rip": {
   "tokens": "2yoendui54xex",
-  "tree": "3q845jfcjp48",
-  "tolerant": "2497so6yr4sfa",
+  "tree": "353mooyqwmngz",
+  "tolerant": "3pkz9vstc78b9",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/app/styles.rip": {
@@ -289,8 +289,8 @@
  },
  "pkg packages/db/db.rip": {
   "tokens": "35zm9dhym9do5",
-  "tree": "1ckxvbvm4rgl7",
-  "tolerant": "2z29knsopxi7y",
+  "tree": "192eb1r38pq8y",
+  "tolerant": "2wbzgc3zf6o6q",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/db/example.rip": {
@@ -385,8 +385,8 @@
  },
  "pkg packages/email/render.rip": {
   "tokens": "3ixbhejpb5t3b",
-  "tree": "16tt4eeb2kdn6",
-  "tolerant": "1srxh5fh6p8ob",
+  "tree": "3tctf05do7vpt",
+  "tolerant": "20u81afmeug5y",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/email/test/fixtures/basic-email.rip": {
@@ -421,8 +421,8 @@
  },
  "pkg packages/fake/fake.rip": {
   "tokens": "1pyms5d8kjhb3",
-  "tree": "3ga1drrsznjsm",
-  "tolerant": "xeof5ponol6p",
+  "tree": "832m0dc68lzj",
+  "tolerant": "35nh4u3uq8vel",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/fake/test.rip": {
@@ -835,8 +835,8 @@
  },
  "pkg packages/sites/site.rip": {
   "tokens": "17ji7mhltmx0u",
-  "tree": "27qmmw0butjp0",
-  "tolerant": "3g97jebsnrbg4",
+  "tree": "2dcsy6m1ac214",
+  "tolerant": "283rva9m5840f",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/sites/sites.rip": {
@@ -2059,8 +2059,8 @@
  },
  "pkg packages/validate/validate.rip": {
   "tokens": "6j6aav6s5j9u",
-  "tree": "1cfm317mc1mlk",
-  "tolerant": "y55z0uycdc75",
+  "tree": "38s60oe5gbe3t",
+  "tolerant": "1b6m77w2i54zm",
   "complete": "6j7t1thlgyju"
  },
  "pkg packages/vim/test.rip": {
@@ -6469,8 +6469,8 @@
  },
  "row classes.rip › test generic defs in a class body, instance and static": {
   "tokens": "3l5fyeb5vhp0s",
-  "tree": "2dw2j4p2poqzx",
-  "tolerant": "2lhrqh56thj5t",
+  "tree": "3k94vbeghb2r4",
+  "tolerant": "n6r2eracxrc7",
   "complete": "6j7t1thlgyju"
  },
  "row classes.rip › code a class def sees module bindings as a method does": {
@@ -6547,14 +6547,14 @@
  },
  "row classes.rip › code a parameterless generic def takes a return type": {
   "tokens": "3dr2uvjmc4zfa",
-  "tree": "20v6oums5jc9a",
-  "tolerant": "1eirxvgfx9yat",
+  "tree": "2y0zryub7uudk",
+  "tolerant": "29c905f0jt0j3",
   "complete": "6j7t1thlgyju"
  },
  "row classes.rip › code generic void defs in a class body, instance and static": {
   "tokens": "16yl83ajh9gzq",
-  "tree": "1hnc2nfbkefqg",
-  "tolerant": "3rhyu88xhim1m",
+  "tree": "3cfdubjj51bp5",
+  "tolerant": "qt396hrbug4u",
   "complete": "6j7t1thlgyju"
  },
  "row classes.rip › code a name heritage stays bare": {
@@ -14683,32 +14683,32 @@
  },
  "row functions.rip › code a parameterless generic def takes a return type": {
   "tokens": "1jk46sy7ncfru",
-  "tree": "2o70rd4p9ys6o",
-  "tolerant": "3ozuzzzuo470g",
+  "tree": "14hrp9jm5idf",
+  "tolerant": "2fifp3v32t3ij",
   "complete": "6j7t1thlgyju"
  },
  "row functions.rip › code a generic void def": {
   "tokens": "2j76z8mxei2c",
-  "tree": "18gfpwt8o8qvy",
-  "tolerant": "29saohz57d0qx",
+  "tree": "128o11ave9qh4",
+  "tolerant": "g6uw5r0lfacc",
   "complete": "6j7t1thlgyju"
  },
  "row functions.rip › code a generic void def takes a return type": {
   "tokens": "cykfia46246p",
-  "tree": "32voyqfiqni49",
-  "tolerant": "2t54swiit88p3",
+  "tree": "36gubs0rz3i6",
+  "tolerant": "1eq8sqglci2b5",
   "complete": "6j7t1thlgyju"
  },
  "row functions.rip › code a parameterless generic void def takes a return type": {
   "tokens": "1evau3oa1njus",
-  "tree": "3n9j30t212h90",
-  "tolerant": "2rcmsy4cb0oc1",
+  "tree": "yycol4yv1ajn",
+  "tolerant": "6t1yj3t8hxgy",
   "complete": "6j7t1thlgyju"
  },
  "row functions.rip › fail the void bang precedes the generic list": {
   "tokens": "26g9sg5tvhgbm",
   "tree": "enn0ye37zfnv",
-  "tolerant": "1dxhbwx6jh4fy",
+  "tolerant": "2k2fwndke2imk",
   "complete": "1kfstbuj3e92v"
  },
  "row functions.rip › test a sequence body reads then resets a flag": {
@@ -21679,8 +21679,8 @@
  },
  "row private.rip › test a private generic def, with and without a return type": {
   "tokens": "3t4nue0bamqx3",
-  "tree": "1q13plz4rjyrk",
-  "tolerant": "1m51910yo2f5l",
+  "tree": "298nv0006v5yi",
+  "tolerant": "3c0t26c31xnl7",
   "complete": "6j7t1thlgyju"
  },
  "row private.rip › test a private void def, with and without a return type": {
@@ -21691,8 +21691,8 @@
  },
  "row private.rip › test a private generic void def, with and without a return type": {
   "tokens": "2r9yvmlpvsbfb",
-  "tree": "1z7734nnelae8",
-  "tolerant": "167rtb7ffqc1n",
+  "tree": "2m6m5vzyndfke",
+  "tolerant": "38cud7nsif8lc",
   "complete": "6j7t1thlgyju"
  },
  "row private.rip › code a private static def emits the plain static": {
@@ -21703,14 +21703,14 @@
  },
  "row private.rip › test private static defs: return type, generic, and void spellings": {
   "tokens": "3hs8pofkxyf6o",
-  "tree": "346nci18gkb96",
-  "tolerant": "23tks57wflsio",
+  "tree": "2wya5ecsmml9v",
+  "tolerant": "1fjjjk3zqapdy",
   "complete": "6j7t1thlgyju"
  },
  "row private.rip › test private static generic void defs, with and without a return type": {
   "tokens": "3c34j5uwjvdqo",
-  "tree": "3erk781l8esuh",
-  "tolerant": "8db31axph452",
+  "tree": "3d2ocjx2ve7ic",
+  "tolerant": "1hzg2mc2nvrgx",
   "complete": "6j7t1thlgyju"
  },
  "row private.rip › code a private field with an initializer emits the plain field": {
@@ -25889,6 +25889,12 @@
   "tolerant": "2oygb5mdla36",
   "complete": "6j7t1thlgyju"
  },
+ "row schema.rip › test @primary column disagreeing with the field's column is rejected": {
+  "tokens": "2qpq6ux0layov",
+  "tree": "3oguqzskkdwke",
+  "tolerant": "qzeyfllcgfy3",
+  "complete": "6j7t1thlgyju"
+ },
  "row schema.rip › test UPDATE WHERE uses original PK from snapshot, not the mutated in-memory id": {
   "tokens": "1gkla3n5pj2nx",
   "tree": "2w3zh1p6r9za0",
@@ -27343,9 +27349,9 @@
  },
  "row schema.rip › fail a predicate in a parameter annotation rejects": {
   "tokens": "38h7638ghgzoq",
-  "tree": "1qj3ho1j0pq2w",
-  "tolerant": "e7c7zw9wxxb8",
-  "complete": "13xsbixeic01q"
+  "tree": "16gwowwhxnshk",
+  "tolerant": "2wfxrytbqbtr5",
+  "complete": "37jmehj67p788"
  },
  "row schema.rip › fail an optional callable parameter rejects": {
   "tokens": "3j5qhah1hniis",
@@ -28387,8 +28393,8 @@
  },
  "row sweep.rip › code export generic component": {
   "tokens": "3dcsdjrg7vozo",
-  "tree": "9l62n439fqej",
-  "tolerant": "9rnqufisahbg",
+  "tree": "3k6hp09v6k5ek",
+  "tolerant": "2gl2bewhkmad5",
   "complete": "6j7t1thlgyju"
  },
  "row sweep.rip › code export void assign wrapped": {
@@ -28573,8 +28579,8 @@
  },
  "row sweep.rip › code generic component": {
   "tokens": "1juezdcofw2pg",
-  "tree": "hgjhw5eu7s64",
-  "tolerant": "p5k8l2rvwbn0",
+  "tree": "3mw0gsk7jizlz",
+  "tolerant": "dsnn47ctsvu6",
   "complete": "6j7t1thlgyju"
  },
  "row sweep.rip › code compound assign indented": {
@@ -28891,8 +28897,8 @@
  },
  "row sweep.rip › code generic def": {
   "tokens": "cxpytgkj9pw",
-  "tree": "2s5t6dbjp1468",
-  "tolerant": "1vnwusbf5rlrz",
+  "tree": "3vx3kvuv9ox6p",
+  "tolerant": "3ehh848lnajt6",
   "complete": "6j7t1thlgyju"
  },
  "row sweep.rip › code void def with a return type": {
@@ -28933,8 +28939,8 @@
  },
  "row sweep.rip › code generic bodiless def overload": {
   "tokens": "2kry2qzv6cv6",
-  "tree": "2nxxa4rlfhskc",
-  "tolerant": "39b13s91pzx6",
+  "tree": "4cs924gl9hex",
+  "tolerant": "36pxsiw53iyru",
   "complete": "6j7t1thlgyju"
  },
  "row sweep.rip › code bodiless def overload above an exported def": {
@@ -28945,8 +28951,8 @@
  },
  "row sweep.rip › code generic bodiless def overloads above an exported def": {
   "tokens": "3av6fa67n53w4",
-  "tree": "3uyfxf38odxjn",
-  "tolerant": "jdycefykcdjj",
+  "tree": "2o6emqyyba3ux",
+  "tolerant": "3jawlwr9p3ty4",
   "complete": "6j7t1thlgyju"
  },
  "row sweep.rip › code an overload's elided pattern renders each hole once (TS face)": {
@@ -30342,10 +30348,10 @@
   "complete": "i3epnpcgvg6p"
  },
  "row types.rip › fail fat arrow empty-params function-type return": {
-  "tokens": "nar6duhmgol5",
-  "tree": "8h1d810uu69a",
-  "tolerant": "1qxdh0vcxsis2",
-  "complete": "1cyd467ojqh32"
+  "tokens": "2chj50o41928v",
+  "tree": "1bsdtuklc6rcq",
+  "tolerant": "2e4fkr91n32p2",
+  "complete": "i3epnpcgvg6p"
  },
  "row types.rip › fail a cast type followed by a pair colon rejects": {
   "tokens": "2vw1s4akv4z87",
@@ -30721,26 +30727,26 @@
  },
  "row types.rip › type generic function dts": {
   "tokens": "3aw4vji05tn4g",
-  "tree": "3hzjoj28vlm2n",
-  "tolerant": "26j8l46grbnbu",
+  "tree": "170zmhvpwnlxi",
+  "tolerant": "2sz6kla3rs2t2",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type generic constraint dts": {
   "tokens": "1orl6i63cqx4e",
-  "tree": "2p6o9ld1ar8zp",
-  "tolerant": "1pp6fw5v0ijtb",
+  "tree": "39j6gd822y8xb",
+  "tolerant": "1frxjsviuf0kd",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type generic void function dts": {
   "tokens": "35y6tmzxzzmx9",
-  "tree": "b30qzk11huw0",
-  "tolerant": "27zylaeto4gc3",
+  "tree": "3v0wxu8o5pn4d",
+  "tolerant": "wksrx0x9g628",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type generic void methods dts": {
   "tokens": "2kl5b1m7inb86",
-  "tree": "1s68dgilki9vq",
-  "tolerant": "3pmkk26g2uhft",
+  "tree": "2qzsqyegu55tb",
+  "tolerant": "176nynkpxldz5",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › fail 'void' in value position stays reserved": {
@@ -30787,20 +30793,20 @@
  },
  "row types.rip › test generic function runtime": {
   "tokens": "1nlkxk237i715",
-  "tree": "57j1yrdgiqyt",
-  "tolerant": "mvvmlz11zykw",
+  "tree": "1rzjavxn5ldnq",
+  "tolerant": "2pny1u8pmqlhw",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › test generic function with string": {
   "tokens": "2zom49fldqo08",
-  "tree": "3fs2w2d9hek14",
-  "tolerant": "1g2fmtm9s0rtf",
+  "tree": "nw6h2t9hl70g",
+  "tolerant": "1w1314x9xqfv9",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › test generic function with array": {
   "tokens": "1j0leyalnygxq",
-  "tree": "7qeq8eymeqmt",
-  "tolerant": "3k90evmytzr8p",
+  "tree": "3byscaggaipvt",
+  "tolerant": "7qvrjp4qcw85",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › code structural type optional prop erased": {
@@ -30854,7 +30860,7 @@
  "row types.rip › fail a second generic group after a def name stays a comparison": {
   "tokens": "22dyatb1qcb0j",
   "tree": "2i9sqfput2y02",
-  "tolerant": "150q7csshpduo",
+  "tolerant": "1cymi22kzvk02",
   "complete": "3czq5muk7xafu"
  },
  "row types.rip › fail a generic group after a non-name in a def head stays a comparison": {
@@ -30877,8 +30883,8 @@
  },
  "row types.rip › test a parenthesized generic constraint keeps the def parameter list": {
   "tokens": "2xxw1spuukvd8",
-  "tree": "3f1o63hw9iyb3",
-  "tolerant": "27rmaipuipu1q",
+  "tree": "lbq8we5f4t9s",
+  "tolerant": "3oqr2d52uv2k4",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › fail an optional marker after a destructuring parameter rejects": {
@@ -31327,9 +31333,9 @@
  },
  "row types.rip › fail an asserts predicate as a whole alias body rejects": {
   "tokens": "vtnn5itzml59",
-  "tree": "t5tn5k1v6wut",
-  "tolerant": "2tux5jvhzopcl",
-  "complete": "3b53plczxod5y"
+  "tree": "1a0h1ytne7qon",
+  "tolerant": "1tnp5npwmrsk6",
+  "complete": "3tdpo5rx17l1l"
  },
  "row types.rip › test a cast to a multi-line object type": {
   "tokens": "3jcyqgscb3oe5",
@@ -31429,21 +31435,51 @@
  },
  "row types.rip › fail a bare function type after a tuple parameter rejects": {
   "tokens": "1pqscibw89qwi",
-  "tree": "2gpoj1cfpnid7",
-  "tolerant": "1dmx7sbngnxcf",
-  "complete": "2rrkus9ys1tm7"
+  "tree": "3rbtvdmg82g34",
+  "tolerant": "15dvpzwfgl4sm",
+  "complete": "15v8n6yd4iol"
  },
  "row types.rip › fail a bare function type after an object parameter rejects": {
   "tokens": "236g48crvk3z5",
-  "tree": "2atti9r6yagpy",
-  "tolerant": "3hozwkxiw1io6",
-  "complete": "2rrkus9ys1tm7"
+  "tree": "5kfx4t3faqmq",
+  "tolerant": "3tfalwygvrv88",
+  "complete": "1a0xf7ub9qb8c"
  },
  "row types.rip › fail a colon after a parenthesized conditional type branch rejects": {
   "tokens": "5j08ndm89n1u",
-  "tree": "28hmaqf84wudw",
-  "tolerant": "3n6pylsn6gv69",
+  "tree": "10mz9k7nkjmnh",
+  "tolerant": "2hmcymw07viwf",
+  "complete": "2glbv8x7v2svx"
+ },
+ "row types.rip › fail a bare function type returning void gets the fix": {
+  "tokens": "2zpebmoooww9l",
+  "tree": "j2p4bg64hkd6",
+  "tolerant": "jknk7092r8w2",
+  "complete": "2uosus3bs973m"
+ },
+ "row types.rip › fail a bare function type returning void before a thin arrow gets the fix": {
+  "tokens": "108zdtbiq5hlt",
+  "tree": "30amuvunvgyi5",
+  "tolerant": "np2qtttzypn2",
   "complete": "2rrkus9ys1tm7"
+ },
+ "row types.rip › fail a malformed parenthesized arrow return keeps its own error": {
+  "tokens": "21zhzo7nkaciw",
+  "tree": "2286derkt7gom",
+  "tolerant": "ikdky8qrtibw",
+  "complete": "14rvh84xg4qbw"
+ },
+ "row types.rip › fail a malformed braced arrow return keeps its own error": {
+  "tokens": "3nhqxz73k4cob",
+  "tree": "3ats7crld6hjf",
+  "tolerant": "rdvy3jce8dr6",
+  "complete": "1etk14naizdas"
+ },
+ "row types.rip › fail a parenthesized arrow return before a void body is no function type": {
+  "tokens": "nar6duhmgol5",
+  "tree": "1rntokvm785qg",
+  "tolerant": "38xkx6bz1yfi8",
+  "complete": "3b60da1gbky8e"
  },
  "row types.rip › test a parenthesized single type is an arrow return": {
   "tokens": "3bg7zhdyaa8kk",
@@ -32425,9 +32461,9 @@
  },
  "row types.rip › fail a this-member in a variable annotation rejects": {
   "tokens": "1gmtnzr85czii",
-  "tree": "181gd41l7z0fd",
-  "tolerant": "1wp1soh6dmhoj",
-  "complete": "3k48vppr7uteh"
+  "tree": "1rixrwqdgnhtr",
+  "tolerant": "2516ai4joampn",
+  "complete": "lsoyzxsto8fd"
  },
  "row types.rip › fail an operator in a parameter annotation rejects": {
   "tokens": "2gmny9zecttpa",
@@ -32437,9 +32473,9 @@
  },
  "row types.rip › fail a this-member in a def parameter annotation rejects": {
   "tokens": "2nl7njxvz47p2",
-  "tree": "1p473art3cxlp",
-  "tolerant": "3d2ock79rh5o9",
-  "complete": "22o8amxysje75"
+  "tree": "21vni4nul1a5f",
+  "tolerant": "2qtw6kxbzgqfz",
+  "complete": "1gpmzt6pnpdec"
  },
  "row types.rip › fail an operator in an arrow return annotation rejects": {
   "tokens": "34uz96hbvtkwo",
@@ -32462,7 +32498,7 @@
  "row types.rip › fail a call in a generic def return annotation rejects": {
   "tokens": "34adi7jgbwcax",
   "tree": "1byedrcwjyzqd",
-  "tolerant": "11u9uke7qvef1",
+  "tolerant": "1mfyvdko5u14t",
   "complete": "351psxqwxqz5u"
  },
  "row types.rip › fail an operator inside a cast type's brackets rejects": {
@@ -32491,9 +32527,9 @@
  },
  "row types.rip › fail a this-member in a catch binding annotation rejects": {
   "tokens": "2ksb3qdb7xu5r",
-  "tree": "2uc6tl2atkke1",
-  "tolerant": "259qyu63zyzfk",
-  "complete": "32du0potj7rcc"
+  "tree": "1378mfrgxkfdo",
+  "tolerant": "9dcx9213i42f",
+  "complete": "2mj22ujnehk1m"
  },
  "row types.rip › fail an operator in a typed prototype member rejects": {
   "tokens": "1b8897q26c942",
@@ -32509,9 +32545,9 @@
  },
  "row types.rip › fail a type predicate outside return position rejects": {
   "tokens": "pnqvbbjjf762",
-  "tree": "3n2o9ngtahu09",
-  "tolerant": "njpb3vjgcnvk",
-  "complete": "2570b8nqcuflw"
+  "tree": "1fx7piyci9hwx",
+  "tolerant": "1nlmhp1m9ar1m",
+  "complete": "3aj56infrsf3g"
  },
  "row types.rip › fail an import type with a parenthesized argument rejects": {
   "tokens": "24n8bqefcbukf",
@@ -32557,20 +32593,20 @@
  },
  "row types.rip › fail an asserts predicate outside return position rejects": {
   "tokens": "1ygh72cn3a221",
-  "tree": "10m58mcxtneqr",
-  "tolerant": "3fhqplkss5bsn",
-  "complete": "2fsubcxe5kdeo"
+  "tree": "2cszw5t9ru9fu",
+  "tolerant": "209j1lapqvy3x",
+  "complete": "22b3jnofwzuxt"
  },
  "row types.rip › fail an asserts predicate in a type argument rejects": {
   "tokens": "3fhevn57tsmdl",
-  "tree": "1rotgq9j1m22w",
-  "tolerant": "2kmt2e3ycw8zx",
-  "complete": "3d4ul4scp6zwr"
+  "tree": "19nvnjhg5hto3",
+  "tolerant": "3tgfctmo5e8ht",
+  "complete": "2ghlw7d7ns49e"
  },
  "row types.rip › fail an interpolated string in an annotation rejects": {
-  "tokens": "23iob4htl0svl",
-  "tree": "34rf3payhu97d",
-  "tolerant": "2lxdtbjfdi26r",
+  "tokens": "2dxb2zw9tjetf",
+  "tree": "1kvrcnx92vmxz",
+  "tolerant": "2zu7259lvjrou",
   "complete": "2szo6wbplh5qg"
  },
  "row types.rip › fail a keyword-named member call in a value position rejects": {
@@ -32629,15 +32665,15 @@
  },
  "row types.rip › fail only a mapped type's readonly takes a sign": {
   "tokens": "2x36uv2ftsp8q",
-  "tree": "3g94afri2hpaw",
-  "tolerant": "1g7zy1akgrd9l",
-  "complete": "2rtqekuv7up9x"
+  "tree": "145hvexfga7bc",
+  "tolerant": "tiyer6cnjvsz",
+  "complete": "3t202coou34a0"
  },
  "row types.rip › fail a property's readonly takes no sign": {
   "tokens": "2y8p0lndrlx5w",
-  "tree": "1xqsp36akinko",
-  "tolerant": "2jjtyv7jbx7c",
-  "complete": "1znl6yh0i3iqo"
+  "tree": "lq7vzdga18ap",
+  "tolerant": "vzsf3cqqwwu0",
+  "complete": "35w56m09ayy9c"
  },
  "row types.rip › fail a clause after an alias rejects at the clause": {
   "tokens": "32o7lbubr2rf0",
@@ -32653,15 +32689,87 @@
  },
  "row types.rip › fail an alias needs a type after '='": {
   "tokens": "3pt7tb7x1hg8l",
-  "tree": "18a87pm4g6792",
-  "tolerant": "24c3kv0esmseb",
-  "complete": "1rvo10x9o49kx"
+  "tree": "1amtjltimrpyh",
+  "tolerant": "1n2ckbtvdridv",
+  "complete": "2u4jus4yj0eb0"
  },
- "row types.rip › fail an unclosed generic in an alias rejects at the line end": {
+ "row types.rip › fail an unclosed generic in an alias rejects at its opener": {
   "tokens": "1c8uehefxui5i",
-  "tree": "h0422ipgt7sm",
-  "tolerant": "28lqbkb2jv6tx",
-  "complete": "4ym0h40c8q4v"
+  "tree": "kpen64na0iv7",
+  "tolerant": "a87nhstmdx8q",
+  "complete": "1gwu9w3v3nl9y"
+ },
+ "row types.rip › fail an annotation is no generic list": {
+  "tokens": "3hga0b8gpoeec",
+  "tree": "28er9klin5w29",
+  "tolerant": "3nd1a3lub292k",
+  "complete": "n3xy4xarac64"
+ },
+ "row types.rip › fail a parameter annotation is no generic list": {
+  "tokens": "gj6lwypvo7c4",
+  "tree": "1wfnnc5pzwz7e",
+  "tolerant": "319zogqqmjdit",
+  "complete": "15ol7lq0cxn5s"
+ },
+ "row types.rip › fail an async function is no type guard": {
+  "tokens": "yw26r2a0v4g4",
+  "tree": "my2srgipv3cv",
+  "tolerant": "3m2leygc7b0dy",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail an async arrow is no type guard": {
+  "tokens": "2ddlzk8mhmofu",
+  "tree": "mhced1fjpxj8",
+  "tolerant": "2xofq40i6ft91",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail a generator is no type guard": {
+  "tokens": "1p1pa3w7wuhk5",
+  "tree": "339w4u0r50qld",
+  "tolerant": "21dwyl09wvb5s",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail an async method is no type guard": {
+  "tokens": "22k9qapu3f2su",
+  "tree": "23onwh7e0h7a6",
+  "tolerant": "3o0763g5qrulx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a predicate return stays in a cast's function type": {
+  "tokens": "3rikes88a06s",
+  "tree": "2xlfjuuxfe1gu",
+  "tolerant": "157c7kn0wesv3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code an asserts predicate return stays in a cast's function type": {
+  "tokens": "2zbvwos6uoh1p",
+  "tree": "81vrdet57bvs",
+  "tolerant": "2t25zcaetgvn7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a predicate return stays in a satisfies function type": {
+  "tokens": "2vx1ghxflogau",
+  "tree": "wq2h1l1skalp",
+  "tolerant": "jna79mt0rvs8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a predicate return stays in a typed declaration's function type": {
+  "tokens": "11wiyeezeyncn",
+  "tree": "30grg9o3uh6n1",
+  "tolerant": "3lwraxsi1skln",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code an asserts predicate return stays in a typed declaration's function type": {
+  "tokens": "2n5jajlgk52ku",
+  "tree": "2lejmkl4s8z6y",
+  "tolerant": "ut6f5fyo1qka",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code an is after a cast is still a comparison": {
+  "tokens": "zgmi216451hr",
+  "tree": "rp1unafyb0uh",
+  "tolerant": "2ecov1jzrolmz",
+  "complete": "6j7t1thlgyju"
  },
  "row types.rip › fail a single type on its own block line rejects": {
   "tokens": "nar6duhmgol5",
@@ -32802,9 +32910,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › code TypeScript coverage: every type form as a typed declaration": {
-  "tokens": "15zm93nhggmhe",
-  "tree": "97huls3fedrk",
-  "tolerant": "3mfaknm0tdh71",
+  "tokens": "3deww3b6k3urz",
+  "tree": "w1wcu7cqytzw",
+  "tolerant": "39aqz65xmjrwe",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type TypeScript coverage: every type form as a parameter type": {
@@ -32815,8 +32923,8 @@
  },
  "row types.rip › type TypeScript coverage: generic heads, variance and const type parameters": {
   "tokens": "3l3g0a87zqo3n",
-  "tree": "wj2kzcsj65he",
-  "tolerant": "u3h5lrikyren",
+  "tree": "31v2ex8v9amve",
+  "tolerant": "tr37wtd996s2",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type TypeScript coverage: predicates, assertions, casts, satisfies and unique symbol": {

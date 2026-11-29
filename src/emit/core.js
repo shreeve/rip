@@ -667,6 +667,18 @@ export function annotationText(cx, node, role = 'annotation') {
   return value === null || cx.b.source === null ? null : renderType(cx.stores, cx.source, value);
 }
 
+// A type predicate (`v is T`) is a plain function's return type only: an
+// async function returns a Promise and a generator an iterator, so
+// neither can be a type guard.
+export function rejectGuardReturn(cx, node, isAsync, isGen) {
+  if (!isAsync && !isGen) return;
+  const id = rowIdOf(cx, node);
+  const row = id === null ? null : cx.stores.role(id, 'returnType');
+  if (row?.childNodeId == null || cx.stores.entryValue(row.childNodeId)?.[3]?.[0] !== 'type-predicate') return;
+  throw positionedErrorAt(row.sourceStart, row.sourceEnd,
+    `a type predicate needs a plain return — this body ${isAsync ? 'awaits, so it returns a Promise' : 'yields, so it returns an iterator'}, never a type guard`);
+}
+
 // A lowering's copy of a tree node: the original's id, so its marks
 // resolve to the original's rows (a second generated manifestation of
 // the same construct), and its source parens.

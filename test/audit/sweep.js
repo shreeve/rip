@@ -64,7 +64,7 @@ const { compile } = await import(path.join(repoRoot, 'src/compiler.js'))
 // Rip's built-in field-type names and the TS types they answer as — the
 // compiler's own table, so `datetime` answering `Date` is the pair it
 // declares, never a spelling the sweep guesses.
-const { INTRINSIC_FIELD_TYPES } = await import(path.join(repoRoot, 'src/ts/schema.js'))
+const { intrinsicType } = await import(path.join(repoRoot, 'src/ts/schema.js'))
 const SERVER = path.join(repoRoot, 'packages/vscode/src/server.js')
 // The editor's own position table, hover flattener, and schema-payload
 // key list: the sweep judges the server with the server's arithmetic.
@@ -382,7 +382,7 @@ async function sweep(wsRoot, files) {
         // `slot` projects the component's children, and answers about them by ruling.
         || (a === 'slot' && b === 'children')
         // A schema field's intrinsic type word answers the TS type it maps to.
-        || INTRINSIC_FIELD_TYPES[a] === b
+        || intrinsicType(a) === b
         // A module answer is only reachable from a specifier's own
         // bytes or a namespace-import name — right wherever it lands.
         || b === '(bare-type)' || b === '(module)'

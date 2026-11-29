@@ -28,7 +28,7 @@ import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag 
 import { buildSchemaTypeStory, isModuleShaped, SchemaTypeError } from '../ts/schema.js';
 import { RUNTIME_TYPES, faceRuntimeType, faceClassDecls } from '../ts/runtime-types.js';
 import { restAliasName, restOfComponentText, restViewOfComponentText, memberDeclareSegments, isDeclarableMember, ambientClassDeclares, OFFERS, offersRecordText, HOST, hostTypeText, propsTypeSegments, propsParamOptional, instanceTypeLines, restContainerType, runtimeApiDeclares, selfArgsOf, anyArgsOf, restPassthroughText, routeArgType, declaresContainer, componentCtorSegments, componentCtorMembers, componentTypeInfo, containerType, gateProjection, hookParamTypes, MINTED, plainBehaviorValued, propsTypeText, publicProps, readonlyCastType, stateBehaviorValued, syntacticLiteralType } from '../ts/components.js';
-import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
+import { isCall, isList, isNode, isNone, isPlainCall, isStruct, unreadType, wordOf } from '../sexpr.js';
 import { PATTERN_LITERALS, typeIdentifierTokens } from './helpers.js';
 import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isPostfixTypeIn, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField, isBlock, isObjectShape } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
@@ -3385,7 +3385,7 @@ function typedText(cx, node, missing = '') {
 // spelling at exact positions — else the rendered type.
 function postfixTypeSpelling(cx, node) {
   const row = roleRow(cx, node, 'annotation');
-  return row && row.sourceStart != null && cx.b.source !== null
+  return row && row.sourceStart != null && cx.b.source !== null && !unreadType(node[3])
     ? cx.b.source.slice(row.sourceStart, row.sourceEnd)
     : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${renderType(cx.stores, cx.source, node[3])}`;
 }

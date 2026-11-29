@@ -110,12 +110,12 @@ class TypeRenderer {
 // The text of a type value (["type", {}, raw, body]), or of any node of
 // its tree. `raw` is the type's source text, so the type spans the last
 // raw.length code units of the value's span (which opens at its ':', `as`
-// or `satisfies`). A body the tolerant parse could not read prints its
-// raw text on one line.
+// or `satisfies`). A type the tolerant parse could not read is `any`, so
+// it degrades alone.
 export const renderType = (stores, source, t) => {
   const r = new TypeRenderer(stores, source);
   if (t[0] !== 'type') return r.node(t);
-  if (isNone(t[3])) return t[2].replace(/\s+/g, ' ');
+  if (isNone(t[3])) return 'any';
   const end = r.row(t).sourceEnd;
   return r.range(end - t[2].length, end, [t[3]]);
 };

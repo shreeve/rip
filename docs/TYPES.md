@@ -118,13 +118,18 @@ the type's tree of `type-*` nodes (a name, string, number, literal or
 structure: a payload the entry cannot read rejects at its offending token
 with the parser's own message, and the lexer's `explain` names the fix
 for the few shapes that message would mislead on (a bare function type
-as an arrow's return, an interpolated string, a member where an alias
-takes a type). Only a return type may be a predicate (`v is T`): a return
-position's payload opens with a zero-width `RETURNS`, and a schema
-callable's parameter list with a zero-width `PARAMS`. In a tolerant
-(editor) parse the payload instead keeps its raw text and the body
-`["none", {}]` and the rejection is recorded, so the buffer keeps its
-face; `test/lang/types.test.js` pins it.
+as an arrow's return, an interpolated string, a predicate outside a
+return type, a signed `readonly` outside a mapped row, an unclosed
+generic, an alias with no type or a member where it takes a type). Each
+payload kind is its own start: a return position's payload opens with a
+zero-width `RETURNS` (only a return type may be a predicate, `v is T`),
+a generic list's with a zero-width `GENERICS`, a schema callable's
+parameter list with a zero-width `PARAMS`, and a declaration's with its
+head. In a tolerant (editor) parse the payload instead keeps its raw
+text and the body `["none", {}]` and the rejection is recorded; that
+type reads as `any` on every face, so the declaration degrades alone and
+the rest of the buffer keeps its face (`test/lang/types.test.js` pins
+it).
 
 A rule that erases the annotation (a typed declaration, a return type)
 records its span under a semantic role such as `annotation` or

@@ -30,19 +30,6 @@
 const VALID_KINDS = new Set(['input', 'shape', 'mixin', 'enum', 'union', 'model']);
 const KIND_DEFAULT = 'input';
 
-// Lifecycle hook names — a `name: -> body` callable on a :model whose
-// name is in this set binds as a hook (exact match; anything else is
-// a plain method — a working reading, so no fuzzy near-miss guard).
-// Mirrors the runtime's HOOK_NAMES.
-const HOOK_NAMES = new Set([
-  'beforeValidation', 'afterValidation',
-  'beforeSave', 'afterSave',
-  'beforeCreate', 'afterCreate',
-  'beforeUpdate', 'afterUpdate',
-  'beforeDestroy', 'afterDestroy',
-  'afterCommit', 'afterRollback',
-]);
-
 // Wire-friendly built-ins the `~type` coercion marker accepts (each
 // has a strict coercion table in the runtime).
 const SCHEMA_COERCIBLE_TYPES = new Set(['integer', 'number', 'boolean', 'date', 'datetime']);
@@ -68,11 +55,6 @@ const SCHEMA_NAMED_COERCER_TYPES = {
   uuid: 'uuid', semver: 'string', slug: 'string',
 };
 
-// VARCHAR-like primitive types — the `schema.defaultMaxString` pragma
-// applies a default `max` to these when no explicit range/regex/
-// literals narrow the field. `text` stays uncapped by design.
-const VARCHAR_TYPES = new Set(['string', 'email', 'url', 'phone', 'zip']);
-
 export const SCHEMA_PRAGMA_KEYS = new Set(['defaultMaxString']);
 
 // The words a literal position reads as values (the program's literal
@@ -91,6 +73,7 @@ import { renderType } from './ts/types.js';
 import {
   snakeCase, camelCase, fkName, pluralize, accessorOf,
   isCanonicalName, isCanonicalTarget,
+  nonCanonicalTarget, nonCanonicalProperty, FIELD_TYPES, HOOK_NAMES,
   attrValueError,
   MODEL_DIRECTIVES, ONCE_DIRECTIVES, RELATION_DIRECTIVES,
   FIELD_ATTRS, RELATION_ATTRS,
@@ -627,7 +610,7 @@ function readField(line, entries, ctx) {
   if (literals && c.default !== undefined && !literals.includes(c.default)) {
     fail(`field '${name}' defaults to ${JSON.stringify(c.default)}, which is not a member of its literal union (${literals.map((l) => JSON.stringify(l)).join(' | ')})`, start);
   }
-  if (ctx.defaultMaxString != null && !regex && !literals && VARCHAR_TYPES.has(typeName) && c.max === undefined) {
+  if (ctx.defaultMaxString != null && !regex && !literals && FIELD_TYPES[typeName]?.sql === 'VARCHAR' && c.max === undefined) {
     c.max = ctx.defaultMaxString;
   }
   if (c.min !== undefined && c.max !== undefined && c.min > c.max) {
@@ -1263,7 +1246,7 @@ function readModelDirectiveArgs(e, shape, ctx) {
       // The FK/accessor derivation rides the snake_case
       // bijection, which acronym-style names break.
       if (!isCanonicalTarget(t0[2])) {
-        fail(`@${e.name}: target '${t0[2]}' is not canonical PascalCase — use an uppercase-first, alphanumeric name with no consecutive uppercase letters (e.g. 'MdmUser' not 'MDMUser'); the derived FK column and accessor names ride the snake_case bijection`, at(t0));
+        fail(`@${e.name}: ${nonCanonicalTarget(t0[2])}`, at(t0));
       }
       const arg = { target: t0[2] };
       if (optional) arg.optional = true;
@@ -1383,7 +1366,7 @@ function readModelDirectiveArgs(e, shape, ctx) {
       // The property is read back off every instance and every JSON
       // body, so it rides the same bijection every other property does.
       if (!isCanonicalName(a0[2])) {
-        fail(`@${e.name} '${a0[2]}' is not canonical camelCase — lowercase-first, alphanumeric, no consecutive capitals ('patientId' not 'patientID'); the property, the snapshot key and the JSON key all ride the snake_case bijection`, at(a0));
+        fail(`@${e.name} ${nonCanonicalProperty(a0[2])}`, at(a0));
       }
       // `column` is emitted only when the author WROTE one. The
       // derived default lives in the runtime, so a natural key (whose
