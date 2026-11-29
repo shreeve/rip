@@ -3161,11 +3161,14 @@ export function tagPostfixConditionals(tokens) {
   return tokens;
 }
 
-// The layout walk after the implicit passes, which it needs in place:
-// loose-operator tagging, `do (…)` tails and commaless arrow arguments,
-// in one forward pass. Neither decision reads what another writes: the
-// commas go in after the walk, and a `do` tail rejects after it, so a
-// loose-operator rejection anywhere still reports first.
+// What may follow `do`: the function's arrow, its parameter list, or the
+// parenthesis that holds it.
+const DO_HEADS = new Set(['->', '=>', 'PARAM_START', '(']);
+
+// The final layout walk over a finished tape (and each island's tokens),
+// after the implicit passes, which it needs in place: loose-operator
+// tagging, the CHILDREN retag of render children arrows, and the implied
+// commas (ARROW_COMMA_AFTER), inserted in one merge after the walk.
 //
 // Loose `and`/`or`. An ELSE after a closed block (OUTDENT) is an
 // if/unless/switch tail, its body wrapped by implicitBlocks; one that
@@ -3173,27 +3176,15 @@ export function tagPostfixConditionals(tokens) {
 // else; any other is the loose `or` operator and retags to LOOSE_ELSE,
 // whose precedence is its own (the THEN level) rather than the if-tail's.
 // Every THEN implicitBlocks left in place is the loose `and`. An
-// expression takes one of the two: `a then b else c` is `(a && b) || c`,
-// which reads as a conditional and is not one.
-//
-// `do (…)` invokes what its parentheses hold, so a tail after them —
-// `do (-> f)(x)`, `.x`, `[0]`, `?`, a juxtaposed argument — could read
-// as applying to the function before the invocation or to its result.
-// Neither reading is the obvious one; both reject. The implicit passes
-// have already turned a juxtaposed argument into a CALL_START.
-// What may follow `do`: the function's arrow, its parameter list, or the
-// parenthesis that holds it.
-const DO_HEADS = new Set(['->', '=>', 'PARAM_START', '(']);
-const DO_TAILS = new Set(['CALL_START', 'INDEX_START', 'ES6_OPTIONAL_CALL', 'ES6_OPTIONAL_INDEX', '.', '?.', '?', 'TEMPLATE_TAG', 'PICK_START', 'OPTPICK_START', 'DAMMIT', 'MAYBE_DAMMIT']);
-// Final layout pass over a finished tape (and each island's tokens): inserts
-// the implied commas (ARROW_COMMA_AFTER) in one merge, retags render
-// children arrows to CHILDREN, and rejects the `do (…)` tails above via `fail`.
+// expression takes one of the two (a second rejects via `fail`): `a then
+// b else c` is `(a && b) || c`, which reads as a conditional and is not
+// one.
 export function finishLayout(tokens, fail) {
   // Per nesting depth: unclaimed postfix conditionals, and whether the
   // statement already holds a loose operator.
   const open = [0], loose = [false];
   const commas = [];
-  let calls = 0, doTail = null;
+  let calls = 0;
   for (let i = 0; i < tokens.length; i++) {
     if (counter.on) counter.n++;
     const t = tokens[i], k = t.kind, d = open.length - 1;
@@ -3207,10 +3198,6 @@ export function finishLayout(tokens, fail) {
               (tokens[i - 1].kind === 'IDENTIFIER' &&
                (tokens[i - 1].value === 'Infinity' || tokens[i - 1].value === 'NaN')))) {
       commas.push(i);
-    }
-    if (k === 'DO' && doTail === null && tokens[i + 1]?.kind === '(') {
-      const tail = tokens[closerOf(tokens, i + 1) + 1];
-      if (tail && DO_TAILS.has(tail.kind)) doTail = tail;
     }
     const n = NESTING[k];
     if (n === 1) { open.push(0); loose.push(false); continue; }
@@ -3228,9 +3215,6 @@ export function finishLayout(tokens, fail) {
       fail(`an expression takes one loose \`then\` or \`else\` — \`a then b else c\` is \`(a && b) || c\`, not a conditional; write \`if a then b else c\`, or chain with \`and\`/\`or\``, t.start, t.end);
     }
     loose[d] = true;
-  }
-  if (doTail !== null) {
-    fail('`do (…)` takes no call, member or index tail — it could apply before the invocation or after it; parenthesize the one you mean: `(do (-> …)).x`', doTail.start, doTail.end);
   }
   if (commas.length === 0) return tokens;
   let read = tokens.length - 1, c = commas.length - 1;

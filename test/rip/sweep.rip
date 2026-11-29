@@ -1037,15 +1037,19 @@ test "do on a parenthesized function invokes it, capturing like do ->", "x = 5\n
 fail "do on a parenthesized non-function rejects", "r = do (f)", "`do` invokes a function literal"
 fail "do on an effect rejects", "x = do ~> 1", "`do` invokes a function literal"
 fail "a trailing do rejects", "x = do", "`do` invokes a function literal"
-# A tail after `do (…)` could apply before the invocation or after it.
-fail "do with a call tail rejects", "y = do (-> f)(2)", "`do (…)` takes no call, member or index tail"
-fail "do with a juxtaposed argument rejects", "y = do (-> f) x", "`do (…)` takes no call, member or index tail"
-fail "do with a member tail rejects", "y = do (-> {x: 1}).x", "`do (…)` takes no call, member or index tail"
-fail "do with an index tail rejects", "y = do (-> [1])[0]", "`do (…)` takes no call, member or index tail"
-fail "do with an optional call tail rejects", "y = do (-> f)?.(2)", "`do (…)` takes no call, member or index tail"
-fail "do with a juxtaposed optional call rejects", "y = do (-> f)?(2)", "`do (…)` takes no call, member or index tail"
-fail "do with an optional tail rejects", "y = do (-> null)?.x", "`do (…)` takes no call, member or index tail"
-fail "do with an existence tail rejects", "y = do (-> 1)?", "`do (…)` takes no call, member or index tail"
+# A tail after `do (…)` could apply before the invocation or after it:
+# the grammar takes none. A chain line after the arrow form reads the
+# invocation's result, as it reads an arrow's own.
+test "a chain line after do -> reads the invocation's result", "f = (n) -> n\nx = do -> f 1\n.toString()\nx", "1"
+test "a parenthesized do (…) takes a tail", "(do (-> {x: 1})).x", 1
+fail "do with a call tail rejects", "y = do (-> f)(2)", ":1:14: Unexpected '('"
+fail "do with a juxtaposed argument rejects", "y = do (-> f) x", ":1:15: Unexpected implicit '('"
+fail "do with a member tail rejects", "y = do (-> {x: 1}).x", ":1:19: Unexpected '.'"
+fail "do with an index tail rejects", "y = do (-> [1])[0]", ":1:16: Unexpected '['"
+fail "do with an optional call tail rejects", "y = do (-> f)?.(2)", ":1:14: Unexpected '?.'"
+fail "do with a juxtaposed optional call rejects", "y = do (-> f)?(2)", ":1:14: Unexpected '?'"
+fail "do with an optional tail rejects", "y = do (-> null)?.x", ":1:17: Unexpected '?.'"
+fail "do with an existence tail rejects", "y = do (-> 1)?", ":1:14: Unexpected '?'"
 test "a parenthesized do takes a tail", "(do (-> {x: 7})).x", 7
 test "do followed by an operator is no tail", "y = do (-> 1) + 2\ny", 3
 code "a schema field may be named do", "U = schema :shape\n  do! string", "let U = __schema({kind: \"shape\", name: \"U\", entries: [{tag: \"field\", name: \"do\", modifiers: [\"!\"], typeName: \"string\", array: false}]});"
