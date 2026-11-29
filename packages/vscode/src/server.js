@@ -56,6 +56,7 @@ import {
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import fs from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -494,6 +495,25 @@ function mirrorPathOf(uri) {
   return path.join(mirrorRoot, rel) + '.ts';
 }
 
+// tsgo answers from the mirror bytes it last LEARNED, and it learns them
+// when told (didChangeWatchedFiles, or the didClose that hands a buffer's
+// mirror back to disk), not when they are written. Each mirror carries
+// the tick at which tsgo learned its current bytes, Infinity while they
+// are written and untold; faceOf compares it with the tick at which a
+// request first asked tsgo.
+let mirrorClock = 0;
+const mirrorToldAt = new Map(); // mirror path → tick
+
+function tellTsgo(changes) {
+  for (const { uri } of changes) mirrorToldAt.set(uri.slice('file://'.length), ++mirrorClock);
+  tsgo?.client.notify('workspace/didChangeWatchedFiles', { changes });
+}
+
+// Mirrors a closure materialization touched: rewritten, or removed.
+const tellTouched = (paths) => paths.length && tellTsgo(paths.map((p) => ({
+  uri: 'file://' + p, type: fs.existsSync(p) ? FileChangeType.Changed : FileChangeType.Deleted,
+})));
+
 // Atomic: a crash mid-write must never leave a partial mirror that the
 // hash-keyed cache would later trust (the manifest's codeHash is the
 // second guard — revalidation verifies the bytes).
@@ -502,6 +522,7 @@ function writeMirror(mirrorPath, code) {
   const tmp = mirrorPath + '.tmp-' + process.pid;
   fs.writeFileSync(tmp, code);
   fs.renameSync(tmp, mirrorPath);
+  mirrorToldAt.set(mirrorPath, Infinity);
 }
 
 // Case-collision guard: on a case-insensitive file system two sources
@@ -757,10 +778,12 @@ function stateOf(uri) {
 // ASK, cache hits included: a mirror that drifts or corrupts AFTER
 // the face warmed must not keep answering from the stale memo. A face
 // that does not reproduce the mirror describes a DIFFERENT text, and
-// its positions would lie, so the request refuses instead. Every request
-// mapping a tsgo answer into a closed file comes through faceOf:
-// definition, type definition, references, rename, workspace symbols and
-// code-action edits.
+// its positions would lie. Every request mapping a tsgo answer into a
+// closed file comes through faceOf (definition, type definition,
+// references, rename, workspace symbols, code-action edits), and maps
+// nothing into a stub, a mirror it cannot rewrite, or a mirror whose
+// bytes tsgo learned after the request asked; the last refuses the
+// request (mapsTsgoAnswers).
 const faceCache = new Map(); // fsPath → { sourceHash, source, code, mappings, srcLineStarts, genLineStarts }
 
 function mirrorBytesOf(fsPath) {
@@ -862,7 +885,54 @@ function typedImportsFor(stores, source, dir) {
   catch { return null; }
 }
 
+// Closure membership is the BOOKKEEPING, never the disk: every real face
+// is manifest-tracked (revalidateCache seeds materializedMirrors from the
+// manifest; the orphan sweep removes anything unmanifested), so a mirror
+// on disk outside these three sets is an auto-import STUB, whatever
+// source it was scanned from. Asking the disk instead made every stubbed
+// workspace file pass as in-closure, and any bystander churn — a branch
+// switch — a chain of synchronous full compiles.
+function isClosureMember(fsPath) {
+  return materializedMirrors.has(fsPath) || pendingImports.has(fsPath) || cacheManifest.entries[fsPath] !== undefined;
+}
+
+// Each request mapping tsgo answers into closed files runs in a scope
+// holding the tick at which it first asked tsgo and the files whose
+// mirrors tsgo learned since. Such a file maps nothing, and the request
+// refuses once, naming every one, after the handler ran: the whole answer
+// was walked, so every drifted file it touched is already rewritten and
+// the next ask answers. A handler with no `what` (code actions) instead
+// drops whatever touched one.
+const requestScope = new AsyncLocalStorage();
+const mapsTsgoAnswers = (what, handler) => (...args) => {
+  const scope = { askedAt: null, stale: new Set() };
+  return requestScope.run(scope, async () => {
+    try {
+      return await handler(...args);
+    } finally {
+      // A stale file outranks whatever the handler made of its dropped mappings.
+      if (what && scope.stale.size > 0) {
+        const files = [...scope.stale].map((f) => path.basename(f)).join(', ');
+        throw new ResponseError(ErrorCodes.InvalidRequest, `${what} refused: the generated file for ${files} was out of date and has been rebuilt — retry`);
+      }
+    }
+  });
+};
+
 function faceOf(fsPath) {
+  const face = diskFaceOf(fsPath);
+  const scope = requestScope.getStore();
+  if (!face || scope?.askedAt == null) return face;
+  const mirrorPath = mirrorPathOf('file://' + fsPath);
+  // Written and untold (a batch still yielding before its notification):
+  // told now, so it is stale for this request and current for the next.
+  if (mirrorToldAt.get(mirrorPath) === Infinity) tellTouched([mirrorPath]);
+  if ((mirrorToldAt.get(mirrorPath) ?? 0) <= scope.askedAt) return face;
+  scope.stale.add(fsPath);
+  return null;
+}
+
+function diskFaceOf(fsPath) {
   let source;
   try { source = fs.readFileSync(fsPath, 'utf8'); } catch { return null; }
   const sourceHash = hashText(source);
@@ -878,27 +948,19 @@ function faceOf(fsPath) {
     return null; // the mirror serves a LAST-GOOD face this source no longer produces
   }
   if (mirrorBytesOf(fsPath) !== result.code) {
-    // An auto-import stub is a file outside the program, not a drifted
+    // A file outside the closure has an auto-import stub, not a drifted
     // face: nothing maps into it, and it stays a stub (a face written over
     // it would pull the file into the program behind the closure's back).
-    if (isCurrentStub(mirrorPathOf('file://' + fsPath))) return null;
-    // Any other mismatch is corruption, a source changed on disk before
-    // its watch event, or a PINNED face that outlived its session (an open
-    // buffer writes its pin-annotated face for importers; pins are
-    // per-session probe answers, so the pin-less compile here never
-    // reproduces those bytes). Only CLOSED files reach faceOf, and a
-    // closed file's canonical face is what mirrorFromDisk writes: rewrite
-    // it, tell tsgo, and refuse THIS request, whose answer tsgo computed
-    // from the replaced bytes. The next ask answers. A mirror that STILL
-    // disagrees after the rewrite is a write failure or a collision, and
-    // maps nothing.
+    if (!isClosureMember(fsPath)) return null;
+    // Any other mismatch is corruption, a buffer's face the closure road
+    // has not replaced yet, or a source changed on disk before its watch
+    // event. Only CLOSED files reach faceOf, and a closed file's
+    // canonical face is what mirrorFromDisk writes: rewrite it and tell
+    // tsgo, which makes the request in hand stale (faceOf). A mirror that
+    // STILL disagrees after the rewrite is a write failure or a collision,
+    // and maps nothing.
     try {
-      const { mirrorPath } = mirrorFromDisk(fsPath, source);
-      if (tsgo) {
-        tsgo.client.notify('workspace/didChangeWatchedFiles', {
-          changes: [{ uri: 'file://' + mirrorPath, type: FileChangeType.Changed }],
-        });
-      }
+      tellTouched([mirrorFromDisk(fsPath, source).mirrorPath]);
       connection.console.log(`[rip] mirror for ${fsPath} re-materialized: its bytes had drifted from the source's face`);
     } catch {
       return null; // the source no longer compiles; the mirror keeps serving last-good to tsgo
@@ -907,7 +969,6 @@ function faceOf(fsPath) {
       connection.console.log(`[rip] cross-file mapping refused for ${fsPath}: mirror bytes drifted from the source's face`);
       return null;
     }
-    throw new ResponseError(ErrorCodes.InvalidRequest, `request refused: the generated file for ${path.basename(fsPath)} was out of date and has been rebuilt — retry`);
   }
   const face = {
     sourceHash,
@@ -997,11 +1058,7 @@ function mirrorFromDisk(fsPath, source) {
     && configEarnsBoundary(depCfg, readProjectConfig(path.dirname(depCfg._configDir)), workspaceRoot);
   if (inWorkspace && (result.globalDecls?.length || depEarns)) {
     const bw = ensureAutoBoundary(fsPath);
-    if (bw.length && tsgo) {
-      tsgo.client.notify('workspace/didChangeWatchedFiles', {
-        changes: bw.map((p) => ({ uri: 'file://' + p, type: FileChangeType.Changed })),
-      });
-    }
+    tellTouched(bw);
   }
   const imports = closureImportsOf(result.stores, source, fsPath, workspaceRoot);
   cacheManifest.entries[fsPath] = {
@@ -1242,14 +1299,7 @@ async function pruneClosure() {
   // be re-added to tsgo's index, which is what the delete-then-recreate
   // sequences were fighting.
   await tsgoReady;
-  if (tsgo && (removed.length || restubbed.length)) {
-    tsgo.client.notify('workspace/didChangeWatchedFiles', {
-      changes: [
-        ...removed.map((p) => ({ uri: 'file://' + p, type: FileChangeType.Deleted })),
-        ...restubbed.map((p) => ({ uri: 'file://' + p, type: FileChangeType.Changed })),
-      ],
-    });
-  }
+  tellTouched([...removed, ...restubbed]);
   repullOpenDocuments();
 }
 
@@ -1505,14 +1555,10 @@ async function populateAutoImportStubs(candidates = null) {
   // is what puts these files in its program — driven, and decisive. The
   // auto-boundary's config writes ride along as Changed.
   await tsgoReady;
-  if (tsgo) {
-    tsgo.client.notify('workspace/didChangeWatchedFiles', {
-      changes: [
-        ...written.map((p) => ({ uri: 'file://' + p, type: FileChangeType.Created })),
-        ...[...configWritten].map((p) => ({ uri: 'file://' + p, type: FileChangeType.Changed })),
-      ],
-    });
-  }
+  tellTsgo([
+    ...written.map((p) => ({ uri: 'file://' + p, type: FileChangeType.Created })),
+    ...[...configWritten].map((p) => ({ uri: 'file://' + p, type: FileChangeType.Changed })),
+  ]);
 }
 
 // Startup: reconcile the persisted tree. Every cached entry revalidates
@@ -1523,6 +1569,7 @@ async function populateAutoImportStubs(candidates = null) {
 async function revalidateCache() {
   const t0 = performance.now();
   let fresh = 0, recompiled = 0, removed = 0, processed = 0;
+  const rewritten = [];
   sweepOrphanMirrors();
   if (Object.keys(cacheManifest.entries).length) ensureMirrorRoot();
   for (const [file, entry] of Object.entries(cacheManifest.entries)) {
@@ -1539,7 +1586,7 @@ async function revalidateCache() {
     if (sourceHash === entry.sourceHash && mirrorIntact(file, entry)) {
       fresh++;
     } else {
-      try { mirrorFromDisk(file, source); recompiled++; }
+      try { rewritten.push(mirrorFromDisk(file, source).mirrorPath); recompiled++; }
       catch { failedQuietly(file); }
     }
     // Fresh or recompiled, the file's project needs its wrapper THIS
@@ -1558,6 +1605,7 @@ async function revalidateCache() {
   // extending nothing. Nothing else removes wrapper files — the orphan
   // sweep is faces-only by design.
   sweepStaleWrappers();
+  tellTouched(rewritten);
   const ms = Math.round(performance.now() - t0);
   connection.console.log(
     `[rip] project cache: ${fresh} face(s) fresh, ${recompiled} recompiled, ${removed} removed in ${ms} ms`,
@@ -2032,18 +2080,18 @@ async function refresh(document) {
       const imports = closureImportsOf(result.stores, text, fsPath, workspaceRoot);
       const previous = state.imports ?? [];
       state.imports = imports;
-      // The entry describes the bytes ON DISK, so it is gated exactly as
-      // the mirror write above: a RECOVERED face's codeHash would name
-      // holed bytes the mirror does not hold, and its sourceHash would
-      // persist a keystroke in flight — mirrorIntact would then fail for
-      // a mirror that is perfectly good. During incompleteness the
-      // previous entry stands, describing the last good face the disk
-      // still serves. (The closure work below still runs: a tolerant
-      // face's imports are real, and completion inside the incomplete
-      // buffer needs them materialized.)
+      // The entry is gated exactly as the mirror write above: a RECOVERED
+      // face's sourceHash would persist a keystroke in flight. During
+      // incompleteness the previous entry stands. (The closure work below
+      // still runs: a tolerant face's imports are real, and completion
+      // inside the incomplete buffer needs them materialized.) It carries
+      // no codeHash: the buffer's face is its own compile (pins, the
+      // project's strict posture), which the closed file's face never
+      // reproduces, so it vouches for no bytes on disk, and the closure
+      // road after a close or a restart recompiles the file.
       if (good.parseDiagnostics.length === 0) {
         cacheManifest.entries[fsPath] = {
-          sourceHash: hashText(text), codeHash: hashText(result.code), imports,
+          sourceHash: hashText(text), imports,
           // The discovery this compile ran under (the compile-input rule
           // the closure road's revalidation reads).
           stashSpec: appStashSpecFor(fsPath, workspaceRoot),
@@ -2067,11 +2115,7 @@ async function refresh(document) {
       if (result.globalDecls?.length || stateEarns) {
         wrapperFiles.push(...ensureAutoBoundary(fsPath));
       }
-      if (wrapperFiles.length && tsgo) {
-        tsgo.client.notify('workspace/didChangeWatchedFiles', {
-          changes: wrapperFiles.map((p) => ({ uri: 'file://' + p, type: FileChangeType.Changed })),
-        });
-      }
+      tellTouched(wrapperFiles);
       const { compiled, cached, failed, touched } = materializeClosure(imports);
       // Every mirror this materialization wrote is forwarded NOW, the same
       // way the watcher-event path forwards its own touched list: tsgo's
@@ -2081,14 +2125,7 @@ async function refresh(document) {
       // didChangeWatchedFiles to tsgo, and tsgo's own disk watching is
       // darwin-only in practice, so an unforwarded write is invisible on
       // linux while FSEvents quietly covers the same gap on macOS.
-      if (touched.length && tsgo) {
-        tsgo.client.notify('workspace/didChangeWatchedFiles', {
-          changes: touched.map((p) => ({
-            uri: 'file://' + p,
-            type: fs.existsSync(p) ? FileChangeType.Changed : FileChangeType.Deleted,
-          })),
-        });
-      }
+      tellTouched(touched);
       if (compiled || cached || failed) {
         connection.console.log(
           `[rip] closure of ${path.basename(fsPath)}: ${compiled} compiled, ${cached} cached, ${failed} failed`,
@@ -2331,6 +2368,7 @@ documents.onDidClose(({ document }) => {
     // The overlay closes; tsgo falls back to the disk mirror while the
     // file remains in the closure (some open buffer imports it).
     tsgo.client.notify('textDocument/didClose', { textDocument: { uri: state.tsUri } });
+    mirrorToldAt.set(state.mirrorPath, ++mirrorClock);
   }
   states.delete(document.uri);
   connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
@@ -2364,9 +2402,13 @@ documents.onDidClose(({ document }) => {
 // wait on. That order is safe because a prune never deletes a mirror
 // tsgo is answering from: workspace faces re-stub in place, and stdlib
 // faces stay (pruneClosure).
+//
+// With nothing settling the face is rewritten in the close's own turn, so
+// the next request already asks tsgo about the closed file's disk face.
 async function reconcileClosureAfterClose(fsPath) {
-  await Promise.all([...states.values()].map((state) => state.settling).filter(Boolean));
-  if (computeActiveClosure().has(fsPath)) materializeClosure([fsPath]);
+  const settling = [...states.values()].map((state) => state.settling).filter(Boolean);
+  if (settling.length) await Promise.all(settling);
+  if (computeActiveClosure().has(fsPath)) tellTouched(materializeClosure([fsPath]).touched);
   await pruneClosure();
 }
 
@@ -2456,15 +2498,7 @@ connection.onDidChangeWatchedFiles(async ({ changes }) => {
     if (documents.get(change.uri)) continue; // open buffers own their mirrors
     ripChanged.add(fsPath);
     const mirrorPath = mirrorPathOf(change.uri);
-    // Closure membership is the BOOKKEEPING, never the disk: every real
-    // face is manifest-tracked (revalidateCache seeds materializedMirrors
-    // from the manifest; the orphan sweep removes anything unmanifested),
-    // so a mirror on disk outside these three sets is an auto-import
-    // STUB. Asking the disk instead made every stubbed workspace file
-    // pass as in-closure, and any bystander churn — a branch switch — a
-    // chain of synchronous full compiles.
-    const inClosure = materializedMirrors.has(fsPath) || pendingImports.has(fsPath) ||
-      cacheManifest.entries[fsPath] !== undefined;
+    const inClosure = isClosureMember(fsPath);
     if (change.type === FileChangeType.Deleted) {
       materializedMirrors.delete(fsPath);
       faceCache.delete(fsPath);
@@ -2577,7 +2611,7 @@ connection.onDidChangeWatchedFiles(async ({ changes }) => {
   }
   if (!forward.length) return;
   await tsgoReady;
-  if (tsgo) tsgo.client.notify('workspace/didChangeWatchedFiles', { changes: forward });
+  tellTsgo(forward);
   // A dependency that changed ON DISK can change an open importer's GATE,
   // not just its answers: a created file starts carrying typed exports, a
   // deleted one stops, an edit can add or remove the annotation an import
@@ -2930,6 +2964,8 @@ function ripModuleLocations(result) {
 }
 
 async function tsgoRequest(method, params, label) {
+  const scope = requestScope.getStore();
+  if (scope && scope.askedAt === null) scope.askedAt = mirrorClock;
   try {
     return await tsgo.client.request(method, params);
   } catch (err) {
@@ -3587,7 +3623,7 @@ function specifierOriginOf(ctx, span) {
   });
 }
 
-connection.onDefinition(async (params) => {
+connection.onDefinition(mapsTsgoAnswers('definition', async (params) => {
   await tsgoReady;
   const ctx = requestContext(params);
   if (!ctx) return null;
@@ -3631,7 +3667,7 @@ connection.onDefinition(async (params) => {
     }));
   }
   return locations;
-});
+}));
 
 // Type definition: served like definition (EXACT flavor, synthetic
 // drops, recompile-for-mappings for unopened members, real-.ts
@@ -3639,7 +3675,7 @@ connection.onDefinition(async (params) => {
 // answers the module file whole, the module-shaped span the range
 // map-back cannot serve. A null answer is honest for primitive-typed
 // symbols — a number has no type-declaration site.
-connection.onTypeDefinition(async (params) => {
+connection.onTypeDefinition(mapsTsgoAnswers('type definition', async (params) => {
   await tsgoReady;
   const ctx = requestContext(params);
   if (!ctx) return null;
@@ -3664,7 +3700,7 @@ connection.onTypeDefinition(async (params) => {
     const character = line.indexOf(decl[1], decl[0].length - decl[1].length);
     return { uri: loc.uri, range: { start: { line: loc.range.start.line, character }, end: { line: loc.range.start.line, character: character + decl[1].length } } };
   });
-});
+}));
 
 // References take NO module treatment: at a specifier, tsgo answers
 // the import-site string literals — verbatim spans in each importing
@@ -3672,7 +3708,7 @@ connection.onTypeDefinition(async (params) => {
 // served: rip's libraries state contracts structurally, and nothing in
 // the language's idiom declares an `implements` relationship for the
 // command to follow.)
-connection.onReferences(async (params) => {
+connection.onReferences(mapsTsgoAnswers('references', async (params) => {
   await tsgoReady;
   const ctx = requestContext(params);
   if (!ctx || ctx.genExactPosition === null) return null;
@@ -3696,7 +3732,7 @@ connection.onReferences(async (params) => {
     seen.add(key);
     return true;
   });
-});
+}));
 
 // The most copies one symbol request asks at; a name with more refuses
 // the request rather than answer in part.
@@ -4735,7 +4771,7 @@ connection.onDocumentSymbol(presented('textDocument/documentSymbol', async (para
 // recompile-for-mappings, real
 // TypeScript files pass through; synthetic landings drop. The same
 // one-symbol-per-declaration dedup as the outline.
-connection.onWorkspaceSymbol(presented('workspace/symbol', async (params) => {
+connection.onWorkspaceSymbol(presented('workspace/symbol', mapsTsgoAnswers('workspace symbols', async (params) => {
   await tsgoReady;
   if (!tsgo) return null;
   const result = await tsgoRequest('workspace/symbol', { query: params.query ?? '' }, 'workspace symbols');
@@ -4759,7 +4795,7 @@ connection.onWorkspaceSymbol(presented('workspace/symbol', async (params) => {
     });
   }
   return out;
-}));
+})));
 
 // ---- WorkspaceEdit mapping (rename, code actions): every edit in
 // every touched file must land on Rip source — all-or-nothing. Edits
@@ -4851,7 +4887,9 @@ function mapWorkspaceEditToRip(edit, { atomic = true, derived = false } = {}) {
       }
       face = faceOf(sourcePath);
       if (!face) {
-        return { failure: `${path.basename(sourcePath)} cannot be mapped (its source does not compile to the served face) — fix it and retry` };
+        return { failure: requestScope.getStore()?.stale.has(sourcePath)
+          ? `the generated file for ${path.basename(sourcePath)} was out of date and has been rebuilt — retry`
+          : `${path.basename(sourcePath)} cannot be mapped (its source does not compile to the served face) — fix it and retry` };
       }
       ripUri = 'file://' + sourcePath;
     }
@@ -4971,7 +5009,7 @@ connection.onPrepareRename(async (params) => {
     : curRange;
 });
 
-connection.onRenameRequest(async (params) => {
+connection.onRenameRequest(mapsTsgoAnswers('rename', async (params) => {
   await tsgoReady;
   const refuse = (message) => {
     throw new ResponseError(ErrorCodes.InvalidRequest, `rename refused: ${message}`);
@@ -4991,7 +5029,7 @@ connection.onRenameRequest(async (params) => {
   const { changes, failure } = mapWorkspaceEditToRip(mergeWorkspaceEdits(found.map(({ answer }) => answer)), { derived: true });
   if (failure) refuse(failure);
   return { changes };
-});
+}));
 
 // ---- code actions: the import quick fixes and organize imports. The
 // organize rewrite lands through the whole-import-line mapping and the
@@ -5002,7 +5040,7 @@ connection.onRenameRequest(async (params) => {
 // its diagnostics map Rip → TS; returned edits map back through the
 // same all-or-nothing WorkspaceEdit path as rename — an action whose
 // edit cannot land on Rip source is dropped, never shown broken.
-connection.onCodeAction(presented('textDocument/codeAction', async (params) => {
+connection.onCodeAction(presented('textDocument/codeAction', mapsTsgoAnswers(null, async (params) => {
   await tsgoReady;
   const ctx = requestContext(params);
   if (!ctx) return null;
@@ -5085,7 +5123,7 @@ connection.onCodeAction(presented('textDocument/codeAction', async (params) => {
     });
   }
   return actions;
-}));
+})));
 
 documents.listen(connection);
 connection.listen();

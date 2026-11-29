@@ -331,6 +331,40 @@ describe.concurrent.skipIf(!tsgoAvailable)('disk-layer hygiene', () => {
     return !fs.existsSync(at) || isStub(fs.readFileSync(at, 'utf8'));
   };
 
+  // An open buffer's mirror is its own compile (pins here, the project's
+  // strict posture), which the closed file's face never reproduces. A
+  // close and a restart both put the disk face back before anything asks,
+  // so the first cross-file ask into the file answers.
+  test('a buffer\'s face gives way to the disk face at close and at restart: the first ask into it answers', async () => {
+    const LIB = "items = ['a', 'b', 'c']\n\nexport def filterBy(query: string)\n  items.filter (s) -> s.includes(query)\n\nexport def breakIt()\n  items = ['d']\n";
+    const USE = "import { filterBy } from './lib.rip'\nk = filterBy('a')\n";
+    const ws = makeWorkspace({ 'lib.rip': LIB, 'package.json': JSON.stringify({ rip: { strict: true } }) });
+    const mirror = path.join(ws, '.rip', 'editor', 'lib.rip.ts');
+    const lands = (defs) => defs.map((d) => [d.uri.split('/').pop(), d.range.start.line]);
+    const pinned = async (plain) => {
+      for (let i = 0; i < 100 && fs.readFileSync(mirror, 'utf8') === plain; i++) await new Promise((r) => setTimeout(r, 100));
+      expect(fs.readFileSync(mirror, 'utf8')).not.toBe(plain);
+    };
+    try {
+      await inSession(ws, async (api) => {
+        await api.open('app.rip', USE);
+        const plain = fs.readFileSync(mirror, 'utf8');
+        await api.open('lib.rip', LIB);
+        await pinned(plain);
+        api.close('lib.rip');
+        expect(lands(await api.definition('app.rip', 1, 5))).toEqual([['lib.rip', 2]]);
+        await api.open('lib.rip', LIB);
+        await pinned(plain);
+      });
+      await inSession(ws, async (api) => {
+        await api.open('app.rip', USE);
+        expect(lands(await api.definition('app.rip', 1, 5))).toEqual([['lib.rip', 2]]);
+      });
+    } finally {
+      fs.rmSync(ws, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test('user territory: a pre-existing .rip/.gitignore survives byte-identical; ours lives in editor/', async () => {
     const USER_GITIGNORE = '# user-owned rules\neditor/\n!keep-me\n';
     await inWorkspace({ '.rip/.gitignore': USER_GITIGNORE, 'util.rip': UTIL }, async (api) => {
@@ -482,6 +516,20 @@ describe.concurrent.skipIf(!tsgoAvailable)('disk-layer hygiene', () => {
     await inWorkspace({ 'util.rip': util }, async (api) => {
       await api.untilLog(/auto-import stubs:/);
       await api.open('app.rip', 'x = 1\n');
+      const symbols = await api.workspaceSymbol('answer');
+      expect(symbols.filter((s) => s.location.uri === api.uriOf('util.rip'))).toEqual([]);
+      expect(isStub(fs.readFileSync(mirrorFileOf(api.ws, 'util.rip'), 'utf8'))).toBe(true);
+    });
+  }, 30000);
+
+  // A stub is told apart by the bookkeeping, not by today's scan: a source
+  // changed before its watch event still has the OLD source's stub.
+  test('a stub whose source changed before its event maps nothing, refuses nothing, and stays a stub', async () => {
+    const util = '# a header comment\n\nexport other = 1\nexport answer = 42\n';
+    await inWorkspace({ 'util.rip': util }, async (api) => {
+      await api.untilLog(/auto-import stubs:/);
+      await api.open('app.rip', 'x = 1\n');
+      fs.writeFileSync(path.join(api.ws, 'util.rip'), 'export zed = 0\n' + util);
       const symbols = await api.workspaceSymbol('answer');
       expect(symbols.filter((s) => s.location.uri === api.uriOf('util.rip'))).toEqual([]);
       expect(isStub(fs.readFileSync(mirrorFileOf(api.ws, 'util.rip'), 'utf8'))).toBe(true);
