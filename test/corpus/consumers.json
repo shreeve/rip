@@ -19859,6 +19859,18 @@
   "js": "27k1wwwhf13t",
   "ts": "weiqdl7l0vxr"
  },
+ "row types.rip › type keyword-named interface members keep their names": {
+  "js": "27k1wwwhf13t",
+  "ts": "10fvxdrrqlxqg"
+ },
+ "row types.rip › type keyword-named block alias members keep their names": {
+  "js": "27k1wwwhf13t",
+  "ts": "3jrsvlpzp01qt"
+ },
+ "row types.rip › code keyword-named members of an annotation's object type erase": {
+  "js": "jgu65pbb0tuz",
+  "ts": "2i3rr5kjpy8zi"
+ },
  "row types.rip › type declaration heads": {
   "js": "27k1wwwhf13t",
   "ts": "5r4yxbrx7whv"

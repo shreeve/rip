@@ -2461,7 +2461,7 @@ describe('TS-face negatives', () => {
     rejects('type T = a: number\nz = 1\n', /1:11: Unexpected ':'/);
     // Inside BRACES the indentation is layout: a bare colon there
     // carries no type, and the member below it is no type either.
-    rejects('type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', /3:5: Unexpected 'newline'/);
+    rejects('type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', /3:6: Unexpected ':'/);
     rejects('type T = A & {\n  inner?:\n}\nz = 1\n', /3:1: Unexpected '}'/);
   });
 

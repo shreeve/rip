@@ -29789,6 +29789,24 @@
   "tolerant": "3ifar096bor1t",
   "complete": "6j7t1thlgyju"
  },
+ "row types.rip › type keyword-named interface members keep their names": {
+  "tokens": "2ccmxssy1y55i",
+  "tree": "189flsxyeaknx",
+  "tolerant": "22rxsx22264q8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type keyword-named block alias members keep their names": {
+  "tokens": "1xgg1leo6vy0v",
+  "tree": "1fhoof7o9ytss",
+  "tolerant": "1wvlqqtuhxc1v",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code keyword-named members of an annotation's object type erase": {
+  "tokens": "2gk8n63ocaqbf",
+  "tree": "31bmdct2407kw",
+  "tolerant": "1ki2hg1fnxhtc",
+  "complete": "6j7t1thlgyju"
+ },
  "row types.rip › type declaration heads": {
   "tokens": "3lr4lf0amc90u",
   "tree": "2og6royg0hy8d",

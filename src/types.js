@@ -812,9 +812,13 @@ const collectTypeRun = (tokens, j, opts, fail) => {
 //     `abstract new`, `new` before a parameter list or generics, `in`
 //     in a mapped type, `typeof`, and the predicate's `is`. Anywhere
 //     else the word is the name it spells;
-//   - at the start of a member row, `get`/`set` before a key are GET/SET,
-//     and a keyword-spelled method name (`then(…)`, `catch<T>(…)`) is the
-//     IDENTIFIER it spells;
+//   - at the start of a member row (directly inside braces, or a
+//     declaration's row), `get`/`set` before a key are GET/SET, and any
+//     word naming the member (before `:`, `?`, or its parameters:
+//     `catch: T`, `delete(k): R`, `true?: T`) is the IDENTIFIER it
+//     spells; such a word opening its own line opens a row, whether or
+//     not the scanner, which reads `catch`/`else` as continuing the line
+//     above, gave it a TERMINATOR;
 //   - block layout inside brackets is the collector's: INDENT/OUTDENT
 //     drop, a line break separates members unless a comma already did,
 //     and a member row a `>` kept from breaking (opensMemberRow) is
@@ -832,12 +836,15 @@ const TAPE_TYPE_STARTERS = new Set([
 ]);
 const TAPE_RENAMES = new Map([['INDEX_START', '['], ['INDEX_END', ']'], ['TERNARY', '?'], ['OPT_MARKER', '?'], ['ES6_OPTIONAL_CALL', '?']]);
 const isTapeLayout = (t) => t.kind === 'INDENT' || t.kind === 'OUTDENT';
-const TAPE_ROW_STARTS = new Set(['{', ',', 'TERMINATOR', 'INDENT']);
 const TAPE_KEY_STARTS = new Set([...TAPE_NAME_KINDS, 'STRING', 'NUMBER', '[', 'INDEX_START']);
-const TAPE_LITERAL_KINDS = new Set(['THIS', 'BOOL', 'NULL', 'UNDEFINED', 'UNARY']);
+const TAPE_SEPARATED = new Set(['{', ',', 'TERMINATOR', 'INDENT']);
+const TAPE_OPTIONAL = new Set(['?', 'TERNARY', 'OPT_MARKER']);
+// Tape kinds a type can end with: a member name right after one opens a
+// row the source left unseparated.
+const TAPE_TYPE_ENDS = new Set(['IDENTIFIER', 'STRING', 'NUMBER', 'BOOL', 'NULL', 'UNDEFINED', 'THIS', 'TYPE_TEMPLATE', ')', ']', '}', '>', 'CALL_END', 'PARAM_END']);
 const spelledName = (t) => {
   const w = t.word ?? t.value;
-  return typeof w === 'string' && isIdentifierName(w) && !TAPE_LITERAL_KINDS.has(t.kind);
+  return typeof w === 'string' && isIdentifierName(w);
 };
 const opensMethodParams = (t) =>
   t != null && (t.kind === 'CALL_START' || t.kind === 'ES6_OPTIONAL_CALL' || t.kind === '(' || (t.kind === 'COMPARE' && t.value === '<'));
@@ -857,6 +864,15 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
     return -1;
   };
   const next = (k) => tokens[nextAt(k)] ?? null;
+  // Does tokens[k] name a member: is it followed by its `:`, an optional
+  // marker, or its parameter list?
+  const namesMemberAt = (k) => {
+    const n = next(k);
+    if (n === null) return false;
+    if (n.kind === ':' || opensMethodParams(n)) return true;
+    const m = TAPE_OPTIONAL.has(n.kind) ? next(nextAt(k)) : null;
+    return m !== null && (m.kind === ':' || opensMethodParams(m));
+  };
   const push = (kind, t, value = t.value, start = t.start, end = t.end) => tape.push({ kind, value, start, end });
   const lastKind = () => tape[tape.length - 1]?.kind;
   const kept = []; // per open INDENT: whether the tape holds it (its OUTDENT follows suit)
@@ -872,9 +888,14 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
       }
       continue;
     }
-    const rowStart = TAPE_ROW_STARTS.has(lastKind());
-    if (rowStart && !TAPE_NAME_KINDS.has(kd) && spelledName(t) && opensMethodParams(next(k)) &&
-        !((kd === 'DYNAMIC_IMPORT' || kd === 'IMPORT') && next(nextAt(k))?.kind === 'STRING')) {
+    const members = groups.length === 0 ? layout : groups[groups.length - 1] === '{';
+    const keywordName = members && !TAPE_NAME_KINDS.has(kd) && spelledName(t) && namesMemberAt(k) &&
+      !((kd === 'DYNAMIC_IMPORT' || kd === 'IMPORT') && next(nextAt(k))?.kind === 'STRING');
+    if (keywordName && t.newLine && TAPE_TYPE_ENDS.has(lastKind())) {
+      tape.push({ kind: 'TERMINATOR', value: '', start: t.start, end: t.start });
+    }
+    const rowStart = members && TAPE_SEPARATED.has(lastKind());
+    if (keywordName && (rowStart || lastKind() === 'GET' || lastKind() === 'SET')) {
       push('IDENTIFIER', t, t.word ?? t.value);
       continue;
     }
@@ -910,7 +931,7 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
       // The member-row seam the collector marks with ';' (collectTypeRun);
       // a member name left unseparated on its row's line rejects.
       const prev = tape[tape.length - 1];
-      if (groups[groups.length - 1] === '{' && prev && prev.kind !== '{' && prev.kind !== ',' && prev.kind !== 'TERMINATOR') {
+      if (members && prev && TAPE_TYPE_ENDS.has(prev.kind)) {
         if (opensMemberRow(tokens, k)) tape.push({ kind: 'TERMINATOR', value: '', start: t.start, end: t.start });
         else if (namesMember(tokens, k)) fail("members on one line separate with ','", t.start);
       }
@@ -926,7 +947,7 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
       if (word === 'asserts' && after != null && (TAPE_NAME_KINDS.has(after.kind) || after.kind === 'THIS')) { push('ASSERTS', t); continue; }
       if (word === 'unique' && after?.value === 'symbol') { push('UNIQUE', t); continue; }
       if (word === 'abstract' && after?.kind === 'RESERVED' && after.value === 'new') { push('ABSTRACT', t); continue; }
-      if (kd === 'RESERVED' && word === 'new' && after != null &&
+      if (kd === 'RESERVED' && word === 'new' && after != null && lastKind() !== 'GET' && lastKind() !== 'SET' &&
           (after.kind === 'PARAM_START' || after.kind === '(' || (after.kind === 'COMPARE' && after.value === '<'))) {
         push('NEW', t);
         continue;

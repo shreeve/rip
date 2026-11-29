@@ -135,6 +135,68 @@ code "multiple interfaces erased", '''
     write: (data: string) => boolean
   ''', ""
 
+# A member's name may be any word, keywords included, in every member
+# form: the line a keyword opens is still its own row (the scanner reads
+# `catch`/`else`/`finally` as continuing the line above)
+
+type "keyword-named interface members keep their names", '''
+    interface Thenable
+      then: (f: () => void) => Thenable
+      catch: (f: () => void) => Thenable
+      finally: (f: () => void) => Thenable
+      else: number
+      delete(k: string): boolean
+      typeof(): string
+      void(): void
+      not(): Thenable
+      true?: boolean
+      null?(): void
+      get if(): number
+      set for(v: number)
+      get new(): number
+  ''', '''
+  interface Thenable {
+    then: (f: () => void) => Thenable;
+    catch: (f: () => void) => Thenable;
+    finally: (f: () => void) => Thenable;
+    else: number;
+    delete(k: string): boolean;
+    typeof(): string;
+    void(): void;
+    not(): Thenable;
+    true?: boolean;
+    null?(): void;
+    get if(): number;
+    set for(v: number);
+    get new(): number;
+  }
+  export {};
+  '''
+
+type "keyword-named block alias members keep their names", '''
+    type Store =
+      size: number
+      catch: string
+      delete?(k: string): boolean
+      yes?: boolean
+  ''', '''
+  type Store = {
+    size: number;
+    catch: string;
+    delete?(k: string): boolean;
+    yes?: boolean;
+  };
+  export {};
+  '''
+
+code "keyword-named members of an annotation's object type erase", '''
+  v = {}
+  x: {first: number, delete(k: string): boolean, set else(v: number), get await(): number} = v
+  ''', '''
+  let v = {};
+  let x = v;
+  '''
+
 # Every declaration head: `export`, generic parameters, `extends`
 
 type "declaration heads", '''
