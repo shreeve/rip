@@ -11847,6 +11847,8 @@ class Analysis {
       this.bindable(w, x[2]);
       if (w !== undefined)
         this.writes.push([w, false, this.env]);
+      else
+        this.memberWrites(x[2]);
     }
     if (rs !== null && (hv === "++" || hv === "--") && x.length === 3) {
       const w = wordOf(x[2]);
@@ -12495,8 +12497,8 @@ class Analysis {
     } else if (isPattern(target))
       for (const n of this.rabPattern(target, m))
         this.writes.push([n, false, this.env]);
-    else if (isStaticKey(target))
-      this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (tw === undefined)
+      this.memberWrites(target);
     this.assignedTypeName(target, x[3]);
     if (m & HOIST && !this.headWrite(tw)) {
       if (tw !== undefined) {
@@ -13123,9 +13125,27 @@ class Analysis {
     const prior = (owner.comp ??= new Map).get(name);
     owner.comp.set(name, prior === undefined || prior === stores ? stores : prior && stores && "class");
   }
+  memberWrites(target, inPattern = false) {
+    if (!isStruct(target))
+      return;
+    if (isStaticKey(target))
+      return this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (!isNode(target) || target[0] !== "[]" || wordOf(target[2]) !== "this") {
+      if (inPattern || isPattern(target))
+        for (let i = 2;i < target.length; i++)
+          this.memberWrites(target[i], true);
+      return;
+    }
+    const owner = this.writeOwner(null, this.env);
+    const key = isNode(target[3]) && target[3][0] === "string" ? wordOf(target[3]) : "";
+    if (/^(["'])[^\\]*\1$/.test(key))
+      this.fold(owner, key.slice(1, -1), false);
+    else if (owner !== null)
+      owner.unprovable = true;
+  }
   writeOwner(name, env) {
     for (let f = env;f !== null; f = f.next) {
-      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && (f.scope?.names?.has(name) || f.scope?.declared?.some(([n]) => n === name)))
+      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && (f.scope?.names?.has(name) || f.scope?.decls?.get(name)?.kind === "class"))
         return f.owner ?? f.scope;
       if (name !== null && (f.block ?? f.ambient)?.has(name))
         return null;
@@ -13133,6 +13153,8 @@ class Analysis {
     return null;
   }
   ctorsOf(owner, names) {
+    if (owner.unprovable)
+      return EMPTY_MAP;
     return new Map([...names].map((n) => [n, owner.comp?.get(n)]).filter(([, k]) => k));
   }
   bindable(name, ...at) {
@@ -19371,10 +19393,11 @@ function rejectClassCall(cx, call, at = call[2]) {
   const name = member ?? wordOf(at);
   if (name === undefined || member === null && renderVarKind(cx, name) !== null)
     return;
-  const kind = (member !== null ? thisComponentFrame(cx) : frameOwning(cx, name, "ctors"))?.ctors.get(name);
-  if (kind === undefined)
+  const f = member !== null ? thisComponentFrame(cx) : frameOwning(cx, name, "ctors");
+  const kind = f?.ctors.get(name);
+  if (kind === undefined || f.reactive.has(name) || f.memberReactive?.has(name))
     return;
-  const callee = member !== null ? `@${name}` : name;
+  const callee = member === null ? name : cx.b.source.slice(...cx.stores.selfSpan(cx.stores.idOf(at)));
   const its = kind === "class" ? "the" : "its";
   const fix = respelledCall(cx, call, `${callee}.new`, at);
   const make = fix === `${callee}.new` ? `${callee}.new()` : fix ?? `${callee}.new(…)`;
@@ -33761,7 +33784,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "c5af51087ac5aea2";
+var compilerBuild = () => "931a3d5f2bcafb9b";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
