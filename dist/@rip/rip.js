@@ -7981,7 +7981,7 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
         start = prevTok.start;
       }
     }
-    const token = { ...sourceToken(nextId++, kind, value, start, end, pendingSpaced, pendingNewLine), ...extra };
+    const token = Object.assign(sourceToken(nextId++, kind, value, start, end, pendingSpaced, pendingNewLine), extra);
     tokens.push(token);
     ternary.step(kind);
     if (!token.generated && pendingOrigin.length > 0) {
@@ -33651,7 +33651,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "a97c4f4e62c4b2c2";
+var compilerBuild = () => "04cdd959eac08c7b";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

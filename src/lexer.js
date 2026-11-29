@@ -730,7 +730,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         start = prevTok.start;
       }
     }
-    const token = { ...sourceToken(nextId++, kind, value, start, end, pendingSpaced, pendingNewLine), ...extra };
+    const token = Object.assign(sourceToken(nextId++, kind, value, start, end, pendingSpaced, pendingNewLine), extra);
     tokens.push(token);
     ternary.step(kind);
     // Synthetic tokens' origin resolves to the ID of the first REAL
