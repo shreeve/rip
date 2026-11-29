@@ -1411,13 +1411,12 @@ grammar =
   # never costs the buffer its face. Solar requires an entry's states to
   # be conflict-free.
 
-  # One TYPE terminal serves every annotation position, so the entry
-  # reads a predicate wherever an annotation sits; only a return type may
-  # hold one, and the checker says so anywhere else.
+  # Only a return type may be a predicate: types.js opens a return
+  # position's payload with the zero-width RETURNS.
 
   TypeAnnotation: [
     o 'Type'
-    o 'TypePredicate'
+    o 'RETURNS TypeReturn', 2
     o 'TypeDeclaration'
     o 'TypeGenerics', '["type-generics", {}, ...1]', 'type-generics: _, _, ...vars'
   ]
@@ -1606,17 +1605,17 @@ grammar =
   # block beneath its bare `:` (TypeMemberType); inside braces layout never
   # reaches the tape, so that alternative is a block body's alone.
   TypeMember: [
-    o '(TypeMapReadonly[readonly])? TypeKey[key] : TypeMemberType[type]'                                                             , '["type-prop", {readonly: @readonly?}, @key, @type]'                                    , 'type-prop: _, _, key, type'
-    o '(TypeMapReadonly[readonly])? TypeKey[key] OPTIONAL_COLON TypeMemberType[type]'                                                , '["type-prop", {readonly: @readonly?, optional: true}, @key, @type]'                    , 'type-prop: _, _, key, type'
+    o '(READONLY[readonly])? TypeKey[key] : TypeMemberType[type]'                                                                    , '["type-prop", {readonly: @readonly?}, @key, @type]'                                    , 'type-prop: _, _, key, type'
+    o '(READONLY[readonly])? TypeKey[key] OPTIONAL_COLON TypeMemberType[type]'                                                       , '["type-prop", {readonly: @readonly?, optional: true}, @key, @type]'                    , 'type-prop: _, _, key, type'
     o 'TypeKey[key] (TypeGenerics[generics])? TypeMethodParams[params] (: TypeMemberReturn[returns])?'                               , '["type-method", {}, @key, @generics, @params, @returns]'                               , 'type-method: _, _, key, generics, params, returns'
     o 'TypeKey[key] ? (TypeGenerics[generics])? TypeMethodParams[params] (: TypeMemberReturn[returns])?'                             , '["type-method", {optional: true}, @key, @generics, @params, @returns]'                 , 'type-method: _, _, key, generics, params, returns'
-    o 'GET TypeKey[key] TypeMethodParams[params] (: TypeMemberReturn[returns])?'                                                     , '["type-method", {get: true}, @key, ["none", {}], @params, @returns]'                   , 'type-method: _, _, key, generics, params, returns'
-    o 'SET TypeKey[key] TypeMethodParams[params]'                                                                                    , '["type-method", {set: true}, @key, ["none", {}], @params, ["none", {}]]'               , 'type-method: _, _, key, generics, params, returns'
+    o 'GET TypeKey[key] TypeGetterParams[params] (: TypeMemberReturn[returns])?'                                                     , '["type-method", {get: true}, @key, ["none", {}], @params, @returns]'                   , 'type-method: _, _, key, generics, params, returns'
+    o 'SET TypeKey[key] TypeSetterParams[params]'                                                                                    , '["type-method", {set: true}, @key, ["none", {}], @params, ["none", {}]]'               , 'type-method: _, _, key, generics, params, returns'
     o '(TypeGenerics[generics])? ( TypeParamList[params] ) : TypeMemberReturn[returns]'                                              , '["type-call-signature", {}, @generics, @params, @returns]'                             , 'type-call-signature: _, _, generics, params, returns'
     o 'NEW (TypeGenerics[generics])? ( TypeParamList[params] ) : TypeMemberReturn[returns]'                                          , '["type-construct-signature", {}, @generics, @params, @returns]'                        , 'type-construct-signature: _, _, generics, params, returns'
-    o '(TypeMapReadonly[readonly])? [ IDENTIFIER[name] : Type[key] ] : TypeMemberType[type]'                                         , '["type-index-signature", {readonly: @readonly?}, @name, @key, @type]'                  , 'type-index-signature: _, _, name, key, type'
-    o '(TypeMapReadonly[readonly])? [ IDENTIFIER[name] IN Type[constraint] (AS Type[remap])? ] : TypeMemberType[type]'                                 , '["type-mapped", {readonly: @readonly?}, @name, @constraint, @remap, @type]'                    , 'type-mapped: _, _, name, constraint, remap, type'
-    o '(TypeMapReadonly[readonly])? [ IDENTIFIER[name] IN Type[constraint] (AS Type[remap])? ] (TypeMapSign[sign])? OPTIONAL_COLON TypeMemberType[type]', '["type-mapped", {readonly: @readonly?, optional: true}, @name, @constraint, @remap, @type]', 'type-mapped: _, _, name, constraint, remap, type'
+    o '(READONLY[readonly])? [ IDENTIFIER[name] : Type[key] ] : TypeMemberType[type]'                                                , '["type-index-signature", {readonly: @readonly?}, @name, @key, @type]'                  , 'type-index-signature: _, _, name, key, type'
+    o '((TypeMapSign)? READONLY[readonly])? [ IDENTIFIER[name] IN Type[constraint] (AS Type[remap])? ] : TypeMemberType[type]'                           , '["type-mapped", {readonly: @readonly?}, @name, @constraint, @remap, @type]'                    , 'type-mapped: _, _, name, constraint, remap, type'
+    o '((TypeMapSign)? READONLY[readonly])? [ IDENTIFIER[name] IN Type[constraint] (AS Type[remap])? ] (TypeMapSign[sign])? OPTIONAL_COLON TypeMemberType[type]', '["type-mapped", {readonly: @readonly?, optional: true}, @name, @constraint, @remap, @type]', 'type-mapped: _, _, name, constraint, remap, type'
   ]
 
   TypeMemberType: [
@@ -1629,26 +1628,33 @@ grammar =
     o 'INDENT TypeBlock OUTDENT', 2
   ]
 
-  # A mapped type's modifiers may carry a sign (`-readonly`, `-?:`). Every
-  # member shares the one readonly modifier, since a mapped row and an
-  # index signature part only at `in` or `:`; the `readonly` attribute
-  # records the modifier, signed or not, and the sign is its span's.
-  TypeMapReadonly: [
-    o 'READONLY'
-    o '- READONLY'
-    o '+ READONLY'
-  ]
-
+  # Only a mapped type's modifiers carry a sign (`-readonly`, `-?:`).
   TypeMapSign: [
     o '-'
     o '+'
   ]
 
   # A method's parameter list: the scanner reads `m(` as a call's paren,
-  # and the paren after a generic list (`m<T>(`) as a plain one.
+  # and the paren after a generic list (`m<T>(`) as a plain one. A getter
+  # takes no parameter and a setter exactly one, neither optional nor rest.
   TypeMethodParams: [
     o 'CALL_START TypeParamList CALL_END', 2
     o '( TypeParamList )'                , 2
+  ]
+
+  TypeGetterParams: [
+    o 'CALL_START CALL_END', '[]', '~ parameter-list plumbing; the method type owns the span'
+    o '( )'                , '[]', '~ parameter-list plumbing; the method type owns the span'
+  ]
+
+  TypeSetterParams: [
+    o 'CALL_START TypeSetterParam CALL_END', '[2]', '~ parameter-list plumbing; the method type owns the span'
+    o '( TypeSetterParam )'                , '[2]', '~ parameter-list plumbing; the method type owns the span'
+  ]
+
+  TypeSetterParam: [
+    o 'TypeSubject'       , '["type-param", {}, 1, ["none", {}]]', 'type-param: _, _, name, type'
+    o 'TypeSubject : Type', '["type-param", {}, 1, 3]'           , 'type-param: _, _, name, type'
   ]
 
   TypeKey: [
@@ -2075,13 +2081,16 @@ displays =
   OUTDENT: 'dedent'
   STATEMENT: 'break/continue/debugger'
   TYPE_DECL: 'type/interface'
-  TYPE_WORD: 'type'
-  INTERFACE: 'interface'
+  # A declaration's payload always opens with its head, so no
+  # rejection ever expects one.
+  TYPE_WORD: ''
+  INTERFACE: ''
   GET: 'get'
   SET: 'set'
   CONST: 'const'
   OUT: 'out'
   INFER_EXTENDS: 'extends'
+  RETURNS: ''
   TYPE_TEMPLATE: 'a template literal type'
   TYPE: 'a type annotation'
   TYPE_PARAMS: '<…>'

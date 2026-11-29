@@ -3403,15 +3403,15 @@ export function makeParserLexer(path = '<anonymous>', { tolerant = false } = {})
     },
     // A rejection inside a schema body's payload: the schema reader names
     // what the line needed (null keeps the parser's own message); inside a
-    // declaration's, the types pass names the two fixes it knows. Inside a
-    // member's body, a `catch` or `finally` line at the member's own depth
-    // that the parse rejects closes no `try`: it is a field written below
-    // the member, which the line cannot be.
+    // declaration's or an annotation's, the types pass names the fixes it
+    // knows. Inside a member's body, a `catch` or `finally` line at the
+    // member's own depth that the parse rejects closes no `try`: it is a
+    // field written below the member, which the line cannot be.
     explain(token, payload, at) {
       if (token?.kind === 'SCHEMA_BODY') return explainSchemaReject(payload, at);
-      if (token?.kind === 'TYPE_DECL') return explainTypeReject(this.source.text, payload, at);
-      const t = payload?.[at];
-      if (token?.kind === 'SCHEMA_CODE' && (t?.kind === 'CATCH' || t?.kind === 'FINALLY') && this.islandLineKeywords.has(t.id)) {
+      if (token?.kind !== 'SCHEMA_CODE') return explainTypeReject(this.source.text, token, payload, at);
+      const t = payload[at];
+      if ((t?.kind === 'CATCH' || t?.kind === 'FINALLY') && this.islandLineKeywords.has(t.id)) {
         const word = t.value;
         return {
           message: `a \`${word}\` line after a member's body continues that body, closing no \`try\` — a field named \`${word}\` goes above the member, and code continuing the body is indented`,

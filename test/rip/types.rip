@@ -1331,7 +1331,7 @@ test 'a newline after a semicolon ends an inline default body', '''
 ''', 7
 
 # ==============================================================================
-# Mutation-audit pins — the type-body vocabulary floor
+# Mutation-audit pins — type structure, read by the types entry
 # ==============================================================================
 
 type 'a method member after a generic member in an inline object type', 'type X = {a: Foo<B>, m(x: number): void}', '''
@@ -1392,19 +1392,19 @@ code 'a comma separates annotation members on one line', 'x = {}\ny = x as {a: n
   let x = {};
   let y = x;
 '''
-fail 'an unclosed nested generic in an interface body rejects at the outer opener', "interface I\n  a: A<B<C>", "2:7: unclosed '<' in a type body"
-fail 'arithmetic after a generic close rejects', 'type X = Foo<B> - 1', "code expression ('-')"
-fail 'arithmetic after a double generic close rejects', 'type X = A<B<C>> - 1', "code expression ('-')"
-fail 'arithmetic after a triple generic close rejects', 'type X = A<B<C<D>>> - 1', "code expression ('-')"
-fail 'a left shift in a type body rejects', 'type X = A << B', "code expression ('<<')"
-fail 'delete in a type body rejects', 'type X = delete A', "code expression ('delete')"
-fail 'a predicate on a non-name subject rejects', 'type G = (v: unknown) => 1 is string', "code expression ('is')"
-fail 'a mapped row over a non-name parameter rejects', 'type M = {[1 in Keys]: number}', "code expression ('in')"
-fail 'a negative literal after a negative literal rejects', 'type X = -1 -1', "code expression ('-')"
-fail 'a sign before an optional marker outside a mapped row rejects', 'type X = { a - ?: number }', "code expression ('-')"
-fail 'arithmetic after an array type rejects', 'type X = A[] + 1', "code expression ('+')"
-fail 'an assignment line in a block alias body rejects', "type X =\n  a: number\n  b = 2", "code expression ('=')"
-fail 'an asserts predicate as a whole alias body rejects', 'type P = asserts v is string', "1:20: code expression ('is')"
+fail 'an unclosed nested generic in an interface body rejects at the line end', "interface I\n  a: A<B<C>", "2:12: Unexpected 'dedent'"
+fail 'arithmetic after a generic close rejects', 'type X = Foo<B> - 1', "1:17: Unexpected '-'"
+fail 'arithmetic after a double generic close rejects', 'type X = A<B<C>> - 1', "1:18: Unexpected '-'"
+fail 'arithmetic after a triple generic close rejects', 'type X = A<B<C<D>>> - 1', "1:21: Unexpected '-'"
+fail 'a left shift in a type body rejects', 'type X = A << B', "1:12: Unexpected '<<'"
+fail 'delete in a type body rejects', 'type X = delete A', "1:10: Unexpected 'delete'"
+fail 'a predicate on a non-name subject rejects', 'type G = (v: unknown) => 1 is string', "1:28: Unexpected 'is'"
+fail 'a mapped row over a non-name parameter rejects', 'type M = {[1 in Keys]: number}', "1:14: Unexpected 'in'"
+fail 'a negative literal after a negative literal rejects', 'type X = -1 -1', "1:13: Unexpected '-'"
+fail 'a sign before an optional marker outside a mapped row rejects', 'type X = { a - ?: number }', "1:14: Unexpected '-'"
+fail 'arithmetic after an array type rejects', 'type X = A[] + 1', "1:14: Unexpected '+'"
+fail 'an assignment line in a block alias body rejects', "type X =\n  a: number\n  b = 2", "3:5: Unexpected '='"
+fail 'an asserts predicate as a whole alias body rejects', 'type P = asserts v is string', "1:10: Unexpected 'asserts'"
 
 # ==============================================================================
 # Mutation-audit pins — type-run collection
@@ -1726,7 +1726,7 @@ fail 'a string after type is no alias name', 'type "x" = 1', 'a string is not an
 fail 'interface without a name rejects as reserved', "interface\n  a: T", "'interface' is reserved"
 fail 'interface with a string name rejects as reserved', "interface \"x\"\n  a: T", "'interface' is reserved"
 fail 'interface extending a string rejects as reserved', "interface P extends \"x\"\n  a: T", "'interface' is reserved"
-fail 'a method shorthand needs a member-row start', "interface I\n  x m(): void", "code expression ('(')"
+fail 'a method shorthand needs a member-row start', "interface I\n  x m(): void", "2:5: Unexpected 'm'"
 fail 'a def head without a name rejects at the colon', "def @: number\n  1", ":1:5: Unexpected implicit '{'"
 
 test 'a void-assigned arrow named type is no alias head for a trailing comparison', '''
@@ -1936,6 +1936,13 @@ code "types entry: a mapped type", "x: {[K in keyof T]: V} = v", "let x = v;"
 code "types entry: a readonly mapped type", "x: {readonly [K in keyof T]: V} = v", "let x = v;"
 code "types entry: an optional mapped type", "x: {[K in keyof T]?: V} = v", "let x = v;"
 code "types entry: a readonly optional mapped type", "x: {readonly [K in keyof T]?: V} = v", "let x = v;"
+code "types entry: a signed readonly in every mapped row", '''
+  type A<T> = {-readonly [K in keyof T]: T[K]}
+  type B<T> = {-readonly [K in keyof T as Uppercase<K>]: T[K]}
+  type C<T> = {readonly [K in keyof T as Uppercase<K>]-?: T[K]}
+  type D<T> = {-readonly [K in keyof T]?: T[K]}
+  type E<T> = {+readonly [K in keyof T as Uppercase<K>]?: T[K]}
+''', ""
 code "types entry: a string member key", 'x: {"a-b": A} = v', "let x = v;"
 code "types entry: a numeric member key", "x: {0: A} = v", "let x = v;"
 code "types entry: an empty tuple", "x: [] = v", "let x = v;"
@@ -2001,16 +2008,16 @@ type "a trailing comma before a line break separates a tuple's elements once", '
 # belongs to a type. Each rejects at the member, in every annotation.
 # ==============================================================================
 
-fail 'a member read off a string literal in an annotation rejects', "x: 'a'.length = 3", ":1:7: a member read off a value ('.length') in a type — a type names a member only through a name (`A.B`, `typeof x.y`)"
-fail 'a member read off a tuple in a parameter type rejects', 'f = (a: [1].length) -> a', ":1:12: a member read off a value ('.length') in a type"
-fail 'a member read off a literal in a type alias rejects', "type T = 'a'.length", ":1:13: a member read off a value ('.length') in a type"
-fail 'a member read off a literal in a class field type rejects', "class A\n  y: 'a'.length", ":2:9: a member read off a value ('.length') in a type"
-fail 'a member read off a literal inside a union rejects', "class A\n  y: 'a' | 'b'.length", ":2:15: a member read off a value ('.length') in a type"
-fail 'a member read off a parenthesized literal rejects', "x: ('a').length = 1", ":1:9: a member read off a value ('.length') in a type"
-fail 'a member read off a boolean literal rejects', 'x: true.valueOf = 1', ":1:8: a member read off a value ('.valueOf') in a type"
-fail 'a member read off a literal in a def parameter type rejects', 'def g(a: [1].length)\n  a', ":1:13: a member read off a value ('.length') in a type"
-fail 'a member read off a literal in an as cast rejects', "x = y as 'a'.length", ":1:13: a member read off a value ('.length') in a type"
-fail 'an optional chain in a type rejects', 'x: A?.B = 1', ":1:5: a member read off a value ('?.B') in a type"
+fail 'a member read off a string literal in an annotation rejects', "x: 'a'.length = 3", "1:7: Unexpected '.'"
+fail 'a member read off a tuple in a parameter type rejects', 'f = (a: [1].length) -> a', "1:12: Unexpected '.'"
+fail 'a member read off a literal in a type alias rejects', "type T = 'a'.length", "1:13: Unexpected '.'"
+fail 'a member read off a literal in a class field type rejects', "class A\n  y: 'a'.length", "2:9: Unexpected '.'"
+fail 'a member read off a literal inside a union rejects', "class A\n  y: 'a' | 'b'.length", "2:15: Unexpected '.'"
+fail 'a member read off a parenthesized literal rejects', "x: ('a').length = 1", "1:9: Unexpected '.'"
+fail 'a member read off a boolean literal rejects', 'x: true.valueOf = 1', "1:8: Unexpected '.'"
+fail 'a member read off a literal in a def parameter type rejects', 'def g(a: [1].length)\n  a', "1:13: Unexpected '.'"
+fail 'a member read off a literal in an as cast rejects', "x = y as 'a'.length", "1:13: Unexpected '.'"
+fail 'an optional chain in a type rejects', 'x: A?.B = 1', "1:5: Unexpected '?.'"
 type 'a qualified name stays a type', 'x: Foo.Bar<T> = 1', '''
   declare let x: Foo.Bar<T>;
 '''
@@ -2023,10 +2030,10 @@ type 'typeof this with a member stays a type', 'type T = typeof this.x', '''
 type 'an import type stays a type', 'x: import("m").T = 1', '''
   declare let x: import("m").T;
 '''
-fail 'a member of this outside typeof in a type rejects', 'x: this.y = 1', ":1:8: a member read off a value ('.y') in a type"
-fail 'a member read off a literal in a type alias generic rejects', "type G<T extends 'a'.length> = T", ":1:21: a member read off a value ('.length') in a type"
-fail 'a member read off a literal in an interface generic default rejects', "interface I<T = 'a'.length>\n  a: T", ":1:20: a member read off a value ('.length') in a type"
-fail 'a member read off a literal in a def generic rejects', "def f<T extends 'a'.length>(a: T)\n  a", ":1:20: a member read off a value ('.length') in a type"
+fail 'a member of this outside typeof in a type rejects', 'x: this.y = 1', "1:8: Unexpected '.'"
+fail 'a member read off a literal in a type alias generic rejects', "type G<T extends 'a'.length> = T", "1:21: Unexpected '.'"
+fail 'a member read off a literal in an interface generic default rejects', "interface I<T = 'a'.length>\n  a: T", "1:20: Unexpected '.'"
+fail 'a member read off a literal in a def generic rejects', "def f<T extends 'a'.length>(a: T)\n  a", "1:20: Unexpected '.'"
 type 'typeof a member chain of this stays a type', 'x: typeof this.a.b = 1', '''
   declare let x: typeof this.a.b;
 '''
@@ -2041,49 +2048,60 @@ type 'a qualified name in a generic constraint stays a type', 'type G<T extends 
 '''
 
 # ==============================================================================
-# Annotation runs pass the type vocabulary — a code shape is no type on
-# either face, in every annotation site
+# A code shape is no type on either face: the types entry rejects it at
+# its token, in every annotation site
 # ==============================================================================
 
-fail "an operator in a variable annotation rejects", "x: a + b = 1", "types.rip>:1:6: code expression ('+') in a type body — types erase and cannot execute"
-fail "a this-member in a variable annotation rejects", "x: @y = 1", "types.rip>:1:4: code expression ('@') in a type body"
-fail "an operator in a parameter annotation rejects", "f = (a: a + b) -> a", "types.rip>:1:11: code expression ('+') in a type body"
-fail "a this-member in a def parameter annotation rejects", "def f(a: @b)\n  a", "types.rip>:1:10: code expression ('@') in a type body"
-fail "an operator in an arrow return annotation rejects", "f = (a): a + b -> a", "types.rip>:1:12: code expression ('+') in a type body"
-fail "an operator in a def return annotation rejects", "def f(a): a * b\n  a", "types.rip>:1:13: code expression ('*') in a type body"
-fail "an operator in a parameterless def return annotation rejects", "def f: a - b\n  1", "types.rip>:1:10: code expression ('-') in a type body"
-fail "a call in a generic def return annotation rejects", "def g<T>: T | a()\n  1", "types.rip>:1:16: code expression ('(') in a type body"
-fail "an operator inside a cast type's brackets rejects", "x = y as T[a + 1]", "types.rip>:1:14: code expression ('+') in a type body"
-fail "a call in a satisfies type rejects", "x = y satisfies {a: b()}", "types.rip>:1:22: code expression ('(') in a type body"
-fail "an operator in a class field annotation rejects", "class A\n  y: a + b = 1", "types.rip>:2:8: code expression ('+') in a type body"
-fail "an operator in a component prop annotation rejects", "C = component\n  @y: a + b := 1\n  render\n    div", "types.rip>:2:9: code expression ('+') in a type body"
-fail "a this-member in a catch binding annotation rejects", "try f() catch e: @x then 1", "types.rip>:1:18: code expression ('@') in a type body"
-fail "an operator in a typed prototype member rejects", "X::m: a + b = 1", "types.rip>:1:9: code expression ('+') in a type body"
-fail "a call in a function type's parameter annotation rejects", "x: {m: (a: b()) => c} = 1", "types.rip>:1:13: code expression ('(') in a type body"
-fail "a type predicate outside return position rejects", "x: y is Foo = 1", "types.rip>:1:6: code expression ('is') in a type body"
-fail "an import type with a parenthesized argument rejects", 'x: import(("m")).T = 1', "types.rip>:1:11: an import type takes one string literal and an optional attributes object"
-fail "an import type with a name argument rejects", "x: import(m).T = 1", "types.rip>:1:11: an import type takes one string literal"
-fail "an import type with a computed argument rejects", 'x: import("m" + n).T = 1', "types.rip>:1:11: an import type takes one string literal"
+fail "an operator in a variable annotation rejects", "x: a + b = 1", "1:6: Unexpected '+'"
+fail "a this-member in a variable annotation rejects", "x: @y = 1", "1:4: Unexpected '@'"
+fail "an operator in a parameter annotation rejects", "f = (a: a + b) -> a", "1:11: Unexpected '+'"
+fail "a this-member in a def parameter annotation rejects", "def f(a: @b)\n  a", "1:10: Unexpected '@'"
+fail "an operator in an arrow return annotation rejects", "f = (a): a + b -> a", "1:12: Unexpected '+'"
+fail "an operator in a def return annotation rejects", "def f(a): a * b\n  a", "1:13: Unexpected '*'"
+fail "an operator in a parameterless def return annotation rejects", "def f: a - b\n  1", "1:10: Unexpected '-'"
+fail "a call in a generic def return annotation rejects", "def g<T>: T | a()\n  1", "1:16: Unexpected '('"
+fail "an operator inside a cast type's brackets rejects", "x = y as T[a + 1]", "1:14: Unexpected '+'"
+fail "a call in a satisfies type rejects", "x = y satisfies {a: b()}", "1:22: Unexpected '('"
+fail "an operator in a class field annotation rejects", "class A\n  y: a + b = 1", "2:8: Unexpected '+'"
+fail "an operator in a component prop annotation rejects", "C = component\n  @y: a + b := 1\n  render\n    div", "2:9: Unexpected '+'"
+fail "a this-member in a catch binding annotation rejects", "try f() catch e: @x then 1", "1:18: Unexpected '@'"
+fail "an operator in a typed prototype member rejects", "X::m: a + b = 1", "1:9: Unexpected '+'"
+fail "a call in a function type's parameter annotation rejects", "x: {m: (a: b()) => c} = 1", "1:13: Unexpected '('"
+fail "a type predicate outside return position rejects", "x: y is Foo = 1", "1:6: Unexpected 'is'"
+fail "an import type with a parenthesized argument rejects", 'x: import(("m")).T = 1', "1:11: Unexpected '('"
+fail "an import type with a name argument rejects", "x: import(m).T = 1", "1:11: Unexpected 'm'"
+fail "an import type with a computed argument rejects", 'x: import("m" + n).T = 1', "1:15: Unexpected '+'"
 
 code "a bare import type erases", 'x: import("m") = 1', "let x = 1;"
 code "a typeof import type erases", 'x: typeof import("m") = 1', "let x = 1;"
 code "an import type alias erases", 'type T = import("m").T', ""
 code "an optional interface method erases", "interface I\n  a?(): void\nz = 1", "let z = 1;"
-fail "an asserts predicate outside return position rejects", "x: asserts v is Foo = 1", "types.rip>:1:14: code expression ('is') in a type body"
-fail "an asserts predicate in a type argument rejects", "x: Foo<asserts v is T> = 1", "types.rip>:1:18: code expression ('is') in a type body"
-fail "an interpolated string in an annotation rejects", 'x: "a#{b}" = 1', "types.rip>:1:4: an interpolated string in a type body — a string literal type is a plain string"
-fail "a keyword-named member call in a value position rejects", "x: {a: then()} = 1", "types.rip>:1:8: code expression ('then') in a type body"
-fail "a keyword-named interface method needs a return type", "interface I\n  then(x: number)\nz = 1", "types.rip>:2:3: an interface method shorthand needs a return type — `then(…): T`"
+fail "an asserts predicate outside return position rejects", "x: asserts v is Foo = 1", "1:4: Unexpected 'asserts'"
+fail "an asserts predicate in a type argument rejects", "x: Foo<asserts v is T> = 1", "1:8: Unexpected 'asserts'"
+fail "an interpolated string in an annotation rejects", 'x: "a#{b}" = 1', "1:4: an interpolated string in a type — a string literal type is a plain string"
+fail "a keyword-named member call in a value position rejects", "x: {a: then()} = 1", "1:8: Unexpected 'then'"
+code "a keyword-named interface method may omit its return type", "interface I\n  then(x: number)\nz = 1", "let z = 1;"
 
-fail "a keyword name with generics and no parameter list rejects", "interface I\n  if<T>\nz = 1", "types.rip>:2:3: code expression ('if') in a type body"
-fail "a setter with no parameter rejects", "x: {set a()} = 1", "types.rip>:1:9: a setter takes one parameter — `set a(v: T)`"
-fail "a keyword-named setter with no parameter rejects", "interface I\n  set then()\nz = 1", "types.rip>:2:7: a setter takes one parameter — `set then(v: T)`"
+fail "a keyword name with generics and no parameter list rejects", "interface I\n  if<T>\nz = 1", "2:8: Unexpected 'dedent'"
+fail "a setter with no parameter rejects", "x: {set a()} = 1", "1:11: Unexpected ')'"
+fail "a keyword-named setter with no parameter rejects", "interface I\n  set then()\nz = 1", "2:12: Unexpected ')'"
+fail "a getter takes no parameter", "x: {get a(v: string): string} = 1", "1:11: Unexpected 'v'"
+fail "a setter takes exactly one parameter", "interface I\n  set a(x, y)", "2:10: Unexpected ','"
+fail "a setter's parameter is never optional", "x: {set a(v?: string)} = 1", "1:12: Unexpected '?:'"
+fail "a setter's parameter is never a rest", "x: {set a(...v: string[])} = 1", "1:11: Unexpected '...'"
+fail "only a mapped type's readonly takes a sign", "x: {+readonly [k: string]: V} = v", "1:17: Unexpected ':'"
+fail "a property's readonly takes no sign", "x: {-readonly a: V} = v", "1:15: Unexpected 'a'"
+fail "a clause after an alias rejects at the clause", "type X = T if c", "1:12: Unexpected 'if'"
+fail "a comma after an alias rejects at the comma", "type X = A, B", "1:11: Unexpected ','"
+fail "an alias needs a type after '='", "type X =\nz = 1", "1:9: Unexpected end of type/interface"
+fail "an unclosed generic in an alias rejects at the line end", "type X = Map<string\ny = 2", "1:20: Unexpected end of type/interface"
 fail "a single type on its own block line rejects", 'type T =\n  import("m").A | B\nz = 1', "2:3: a type block holds member rows or '|' lines"
 fail "a single import type with attributes on its own block line rejects", 'type T =\n  import("m", {with: {a: "b"}}).T\nz = 1', "2:3: a type block holds member rows or '|' lines"
 fail "a single type on a member's own block line rejects", 'interface I\n  b:\n    import("m").T\nz = 1', "3:5: a type block holds member rows or '|' lines"
 code "an import type opening an alias erases", 'type T = import("m").A | B\nz = 1', "let z = 1;"
 code "an import type on an interface member's line erases", 'interface I\n  b: import("m").T\nz = 1', "let z = 1;"
 code "an accessor pair in an annotation's object type erases", "x: {get a(): string, set a(v: string)} = v", "let x = v;"
+code "a setter's parameter may omit its type", "x: {get a(): string, set a(v)} = v", "let x = v;"
 code "a computed-key method in an annotation erases", "x: {[Symbol.iterator](): Iterator<number>} = v", "let x = v;"
 code "string- and number-keyed methods in an annotation erase", 'x: {"m"(): void, "n"?(): void, 1(): void} = v', "let x = v;"
 code "keyword-named methods in an annotation erase", "x: {then<R>(f: (v: T) => R): Promise<R>, catch(): void, import(): void, is(): void} = v", "let x = v;"

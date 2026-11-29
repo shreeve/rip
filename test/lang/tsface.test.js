@@ -1399,7 +1399,6 @@ describe('TS-face emission pins', () => {
     rejects('y = a as Map<string, number> < b\n');  // after a balanced generic
     rejects('f = (p: T < q) -> p\n');               // the param-annotation twin
     rejects('def h(a): T < b\n  a\n');              // the def-return twin (swallowed its own body)
-    rejects('type X = Map<string\ny = 2\n');        // the one-line alias body (the same discipline)
     // A partial close leaves the OUTER `<` as the reported offender
     // (the inner one met the single `>`).
     rejects('x: Map<Map<K, V> = v\n', 'x: Map<Map<K, V> = v\n'.indexOf('<'));

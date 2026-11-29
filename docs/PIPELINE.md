@@ -74,14 +74,17 @@ start state on the same stack before it shifts the token. The token's
 value is then `[kind, {}, raw, body]`, and payloads nest.
 
 - **Types**: `rewriteTypes` collapses each annotation into one `TYPE`,
-  `CAST` or `SATISFIES` token, keeps the annotation's tokens as its
-  payload, and the payload parses from `TypeAnnotation` into `type-*`
-  nodes. The types entry is opaque: a payload its grammar rejects keeps
-  its raw text and the body `["none", {}]`, and the parse reports
-  nothing, since the checker owns that annotation's verdict.
+  `CAST` or `SATISFIES` token, each `type`/`interface` declaration into
+  one `TYPE_DECL` and each generic parameter list into one `TYPE_PARAMS`,
+  keeps the run's tokens as its payload, and the payload parses from
+  `TypeAnnotation` into `type-*` nodes. The grammar is the only judge of
+  type structure: a payload it cannot read is the parse's own error at
+  the offending token. The types entry is opaque in a tolerant parse
+  alone: there the payload keeps its raw text and the body
+  `["none", {}]`, and the rejection is recorded.
 - **Schemas**: a `SCHEMA_BODY` payload parses from `SchemaBody` into
   `schema-*` nodes, and each `SCHEMA_CODE` island inside it parses from
-  the program's own `Root`. Neither is opaque: a rejection is the
+  the program's own `Root`. A rejection is the
   parse's own error, positioned, with the schema line's own message
   where the reader has one (the lexer's `explain`). Once the parse
   accepts, [src/schema.js](../src/schema.js) reads each schema's tree
