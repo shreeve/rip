@@ -4955,6 +4955,14 @@
   "js": "85wom62152uq",
   "ts": "85wom62152uq"
  },
+ "row components.rip › fail a bare reactive component that cannot mount names the spelling rule": {
+  "js": "2opgjpdi8z69x",
+  "ts": "2opgjpdi8z69x"
+ },
+ "row components.rip › fail a bare reactive component member that cannot mount names the spelling rule": {
+  "js": "du5ijo4gq363",
+  "ts": "du5ijo4gq363"
+ },
  "row components.rip › fail a reactive component member that cannot mount names the spelling rule when it heads a call": {
   "js": "2opgjpdi8z69x",
   "ts": "2opgjpdi8z69x"
@@ -4966,6 +4974,18 @@
  "row components.rip › fail a parenthesized optional call of a mountable component names the mount spelling": {
   "js": "1vbufavplygu7",
   "ts": "1vbufavplygu7"
+ },
+ "row components.rip › fail a multi-line optional call of a mountable component names the mount form": {
+  "js": "39njkedqu66ru",
+  "ts": "39njkedqu66ru"
+ },
+ "row components.rip › fail a parenthesized component callee names the construction form": {
+  "js": "3vdk1733hhv8w",
+  "ts": "3vdk1733hhv8w"
+ },
+ "row components.rip › fail a multi-line component call names the construction form": {
+  "js": "2miilfr409jf6",
+  "ts": "2miilfr409jf6"
  },
  "row components.rip › fail a component called inside a text value names the construction spelling": {
   "js": "nvrourkuayk3",
@@ -6406,6 +6426,10 @@
  "row components.rip › fail a loop variable spelled like a tag takes no id selector": {
   "js": "1uatqsnmo7fv3",
   "ts": "1uatqsnmo7fv3"
+ },
+ "row components.rip › fail a render local of an enclosing scope spelled like a tag takes no id selector": {
+  "js": "18jol5z5o8ed6",
+  "ts": "18jol5z5o8ed6"
  },
  "row components.rip › code an aliased import leaves the source name a tag": {
   "js": "224zsqhmn64vc",

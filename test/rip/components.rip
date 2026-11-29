@@ -980,6 +980,26 @@ fail 'a reactive component that cannot mount names the spelling rule when it hea
       P 1
 ''', "components.rip>:6:5: emitter: 'P' is a component"
 
+fail 'a bare reactive component that cannot mount names the spelling rule', '''
+  P := component
+    render
+      span "x"
+  App = component
+    render
+      div
+        P
+''', "components.rip>:7:7: emitter: 'P' is a component"
+
+fail 'a bare reactive component member that cannot mount names the spelling rule', '''
+  App = component
+    p := component
+      render
+        span "x"
+    render
+      div
+        p
+''', "components.rip>:7:7: emitter: 'p' is a component"
+
 fail 'a reactive component member that cannot mount names the spelling rule when it heads a call', '''
   App = component
     P := component
@@ -1010,6 +1030,40 @@ fail 'a parenthesized optional call of a mountable component names the mount spe
     render
       Card?(x: 1)
 ''', "components.rip>:6:5: emitter: 'Card' is a component, and an optional call runs its class without `new` — a component mounts as `Card(x: 1)`"
+
+# A spelling the line cannot give exactly (a multi-line call, a
+# parenthesized callee) names the form instead of printing it.
+fail 'a multi-line optional call of a mountable component names the mount form', '''
+  Card = component
+    @x := 0
+    render
+      span "x"
+  App = component
+    render
+      div
+        Card?
+          x: 1
+''', "components.rip>:8:7: emitter: 'Card' is a component, and an optional call runs its class without `new` — drop the `?` to mount it"
+
+fail 'a parenthesized component callee names the construction form', '''
+  P = component
+    render
+      span "x"
+  App = component
+    render
+      = (P)(1).x
+''', "components.rip>:6:8: emitter: 'P' is a component, and calling it runs its class without `new` — write `P.new(…)` to construct one"
+
+fail 'a multi-line component call names the construction form', '''
+  P = component
+    render
+      span "x"
+  App = component
+    render
+      = P(
+        1
+      ).x
+''', "components.rip>:6:7: emitter: 'P' is a component, and calling it runs its class without `new` — write `P.new(…)` to construct one"
 
 # Inside a render value, a call of a component calls the class without
 # `new`: it rejects with the construction spelling.
@@ -8411,6 +8465,16 @@ fail 'a loop variable spelled like a tag takes no id selector', '''
         for p in items
           p#main "x"
   ''', ":6:9: emitter: 'p' names a binding here, so `p#main` could build a <p> or read the binding — write `= p` on its own line for the value, or rename the binding to build the element"
+
+fail 'a render local of an enclosing scope spelled like a tag takes no id selector', '''
+  A = component
+    items := [1]
+    render
+      p = 1
+      span p
+      for i in items
+        p#main "x"
+  ''', ":7:7: emitter: 'p' names a binding here, so `p#main` could build a <p> or read the binding — rename the binding to build the element"
 
 # A name the module does not bind leaves the word a tag.
 code 'an aliased import leaves the source name a tag', '''
