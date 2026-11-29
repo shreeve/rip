@@ -935,7 +935,7 @@ code 'a render loop variable named like a node head is typed on the TS face', ''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = `${call}`; });
+            __effect(() => { _t0.data = __ripText(`${call}`); });
           } finally { __popOwner(__o); }
         },
         d(detaching: any) {
@@ -959,6 +959,185 @@ code 'a render loop variable named like a node head is typed on the TS face', ''
   }
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
+
+  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
+''', { face: 'ts' }
+
+# Every text child is typed by one rule on the TS face: its value passes
+# through the face-only `__ripText`, whose parameter admits a string,
+# number, bigint, boolean, null or undefined. A converting site keeps its String call
+# around the check; live text and a child component's children take the
+# same check. The JS face never sees it.
+code 'every text child site passes its value through __ripText on the TS face', '''
+  n = 5
+  Kid = component
+    render
+      div
+        slot
+  export A = component
+    @m: number = 5
+    c := 1
+    items := [1, 2]
+    render
+      div
+        "s"
+        n
+        p n + 1
+        m
+        c
+        for item in items
+          li item
+        Kid
+          n
+          c
+''', '''
+  let n = 5;
+  let Kid = class extends __Component {
+    declare children?: __RipChildren;
+    declare __offers: {};
+    declare __host: {};
+    declare stash: any;
+    declare router: any;
+    declare params: any;
+    declare query: any;
+    declare mount: (target?: globalThis.Node | string) => this;
+    declare unmount: (options?: { removeDOM?: boolean }) => void;
+    [key: `_${string}`]: any;
+    declare static mount: (target?: globalThis.Node | string) => InstanceType<typeof this>;
+    constructor(props?: { children?: __RipChildren }) { super(props); }
+    _init(__given: { children?: __RipChildren }) {
+    }
+    private _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'Kid');
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
+      this._el0.appendChild(this._slot1);
+      return this._el0;
+    }
+  };
+  interface Kid {
+    stash?: any;
+    router?: any;
+    params?: any;
+    query?: any;
+    children?: __RipChildren;
+    __offers?: {};
+    __host?: {};
+    mount(target?: globalThis.Node | string): Kid;
+    unmount(options?: { removeDOM?: boolean }): void;
+  }
+  export const A = class extends __Component {
+    declare m: number;
+    declare c: { value: number; read(): number; touch(): void };
+    declare items: { value: number[]; read(): number[]; touch(): void };
+    declare children?: __RipChildren;
+    declare __offers: {};
+    declare __host: {};
+    declare stash: any;
+    declare router: any;
+    declare params: any;
+    declare query: any;
+    declare mount: (target?: globalThis.Node | string) => this;
+    declare unmount: (options?: { removeDOM?: boolean }) => void;
+    [key: `_${string}`]: any;
+    static __props = ['m'];
+    declare static mount: (target?: globalThis.Node | string) => InstanceType<typeof this>;
+    constructor(props?: { m?: number; children?: __RipChildren }) { super(props); }
+    _init(__given: { m?: number; children?: __RipChildren }) {
+      this.m = __given.m ?? 5;
+      this.c = __state(1);
+      this.items = __state([1, 2]);
+    }
+    private _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(__ripText("s"));
+      this._el0.appendChild(this._t0);
+      this._t1 = document.createTextNode(__ripText(n));
+      this._el0.appendChild(this._t1);
+      this._el1 = document.createElement('p');
+      this._t2 = document.createTextNode(String(__ripText(n + 1)));
+      this._el1.appendChild(this._t2);
+      this._el0.appendChild(this._el1);
+      this._t3 = document.createTextNode(String(__ripText(this.m)));
+      this._el0.appendChild(this._t3);
+      this._t4 = document.createTextNode('');
+      this._el0.appendChild(this._t4);
+      this._anchor2 = document.createComment('for');
+      this._el0.appendChild(this._anchor2);
+      [this._inst4, this._el5] = __mountChild(this, 'Kid', () => new Kid({}), null, undefined, null, (__host) => {
+        this._frag6 = document.createDocumentFragment();
+        this._t6 = document.createTextNode(__ripText(n));
+        this._frag6.appendChild(this._t6);
+        this._t7 = document.createTextNode('');
+        this._frag6.appendChild(this._t7);
+        return this._frag6;
+      });
+      this._el0.appendChild(this._el5);
+      return this._el0;
+    }
+    private _setup() {
+      __effect(() => { this._t4.data = __ripText(this.c.value); });
+      {
+        const __s: any = { blocks: [], keys: [] };
+        __effect(() => {
+          __reconcile(this._anchor2, __s, this.items.value, this, this.create_block_0, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+      if (this._inst4) {
+        __effect(() => { this._t7.data = __ripText(this.c.value); });
+      }
+      this._el5 = __setupChild(this._inst4, this._el5, 'Kid');
+    }
+    create_block_0_iter(ctx: this) { return ctx.items.value; }
+    create_block_0(ctx: this, item: NonNullable<ReturnType<typeof ctx.create_block_0_iter>> extends readonly (infer __E)[] ? __E : any, i: number) {
+      type __Ctx = typeof ctx;
+      let _el3: any, _t5: any;
+      let __fr: any;
+      return {
+        c() {
+          _el3 = document.createElement('li');
+          _t5 = document.createTextNode('');
+          _el3.appendChild(_t5);
+          (this as any)._first = _el3;
+        },
+        m(target: any, anchor: any) {
+          if (target) target.insertBefore(_el3, anchor);
+        },
+        p(ctx: __Ctx, __item: typeof item, __i: typeof i) {
+          item = __item; i = __i;
+          if (__fr) __fr.dispose();
+          const __o = __pushOwner(__fr = __ownerFrame());
+          try {
+            __effect(() => { _t5.data = __ripText(item); });
+          } finally { __popOwner(__o); }
+        },
+        d(detaching: any) {
+          if (__fr) { __fr.dispose(); __fr = null; }
+          if (detaching) __detach(_el3);
+        }
+      };
+    }
+  };
+  export interface A {
+    m: number;
+    c: { value: number; read(): number; touch(): void };
+    items: { value: number[]; read(): number[]; touch(): void };
+    stash?: any;
+    router?: any;
+    params?: any;
+    query?: any;
+    children?: __RipChildren;
+    __offers?: {};
+    __host?: {};
+    mount(target?: globalThis.Node | string): A;
+    unmount(options?: { removeDOM?: boolean }): void;
+  }
+  /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
+  type __RipChildren = globalThis.Node | string | number | boolean | null;
+
+  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
 ''', { face: 'ts' }
 
 # A component's effects, computeds and render body bind no implicit `it`:
@@ -3380,6 +3559,164 @@ code 'render = prefix: link.href (link is HTML tag)', '''
     }
   };
   '''
+
+# A text child converts through the global `String`, unless the program
+# binds its own: then through the intrinsic's alias, minted against the
+# program's bindings (a binding named `__string` moves it aside). A
+# program's `String`, at module level or in an enclosing function,
+# cannot capture the conversion.
+code 'a String binding moves a text conversion onto the intrinsic', '''
+  String = (x) -> "hijacked"
+  __string = 1
+  export Test = component
+    @n = 5
+    render
+      p n
+  ''', '''
+  let String, __string;
+  String = function(x) {
+    return "hijacked";
+  };
+  __string = 1;
+  export const Test = class extends __Component {
+    static __props = ["n"];
+    _init(__given) {
+      this.n = __given.n ?? 5;
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'Test');
+      this._t0 = document.createTextNode(__string_(this.n));
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  '''
+
+test 'a module-level String binding cannot capture a text child', '''
+  String = -> "hijacked"
+  prior = globalThis.document
+  globalThis.document =
+    createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    C = component
+      @n = 5
+      render
+        p
+          = @n
+          = @n + 1
+    root = { appendChild: (c) -> root.el = c }
+    C.new().mount(root)
+    root.el.kids.map((k) -> k.data).join(" ")
+  finally
+    globalThis.document = prior
+''', '5 6'
+
+test 'a String binding in an enclosing function cannot capture a text child', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  make = ->
+    String = -> "hijacked"
+    component
+      @n = 5
+      render
+        p n
+  try
+    root = { appendChild: (c) -> root.el = c }
+    make().new().mount(root)
+    root.el.kids[0].data
+  finally
+    globalThis.document = prior
+''', '5'
+
+# A render loop variable or render local named `String` claims the name
+# for the render below it; the class `slot` converts a non-node child
+# through the same spelling.
+test 'a render loop variable named String cannot capture a text child', '''
+  prior = [globalThis.document, globalThis.Node]
+  globalThis.Node = class
+  mk = (tag) ->
+    el = Object.create(globalThis.Node.prototype)
+    el.kids = []
+    el.setAttribute = ->
+    el.appendChild = (c) -> el.kids.push(c); c.parentNode = el; c
+    el.insertBefore = (c, a) ->
+      i = el.kids.indexOf(a)
+      if i < 0 then el.kids.push(c) else el.kids.splice(i, 0, c)
+      c.parentNode = el
+      c
+    el
+  globalThis.document =
+    createElement: mk
+    createTextNode: (data) -> { data }
+    createComment: -> mk '#comment'
+    createDocumentFragment: -> mk 'frag'
+  try
+    C = component
+      items := ["a", "b"]
+      render
+        div
+          for String in items
+            li
+              = String
+            li
+              = 9
+    root = mk 'root'
+    C.new().mount(root)
+    texts = []
+    walk = (x) ->
+      if x.kids then walk k for k in x.kids
+      else if x.data? then texts.push x.data
+    walk root
+    texts.join("|")
+  finally
+    [globalThis.document, globalThis.Node] = prior
+''', 'a|9|b|9'
+
+test 'a render local named String cannot capture a text child above it', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    C = component
+      render
+        p
+          = 7
+          String = (x) -> "hijacked"
+          = String(1)
+    root = { appendChild: (c) -> root.el = c }
+    C.new().mount(root)
+    root.el.kids.map((k) -> k.data).join("|")
+  finally
+    globalThis.document = prior
+''', '7|hijacked'
+
+test 'a module-level String binding cannot capture a slot\'s text', '''
+  String = -> "hijacked"
+  prior = [globalThis.document, globalThis.Node]
+  globalThis.Node = class
+  globalThis.document =
+    createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    Kid = component
+      render
+        div
+          slot
+    root = { appendChild: (c) -> root.el = c }
+    Kid.new(children: 42).mount(root)
+    root.el.kids[0].data
+  finally
+    [globalThis.document, globalThis.Node] = prior
+''', '42'
 
 code 'render: property access attr value with children', '''
   export Test = component

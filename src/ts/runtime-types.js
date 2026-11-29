@@ -80,6 +80,7 @@ export const RUNTIME_TYPES = {
       __in: '<C>(key: [C] extends [readonly unknown[] | string] ? unknown : PropertyKey, container: C) => boolean',
       __mod: '(n: number, d: number) => number',
       __range: '(from: number, to: number, exclusive?: boolean) => number[]',
+      __string: '(value?: unknown) => string',
     },
   },
   schema: {

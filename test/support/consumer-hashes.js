@@ -86,10 +86,10 @@ const replacer = (_key, value) => {
 
 // The one definition of an emit record's identity: every field but
 // `stores` (the parse's own rows, wrapped), with Sets and Maps spelled
-// out.
+// out. Field order is no part of a record's identity: top-level keys sort.
 export const canonical = (record) => {
   const { stores, ...rest } = record;
-  return JSON.stringify(rest, replacer);
+  return JSON.stringify(Object.fromEntries(Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1))), replacer);
 };
 
 export const recordHash = (text) => Bun.hash(text).toString(36);

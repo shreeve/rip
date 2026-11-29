@@ -43,22 +43,22 @@ export class JsFace {
     // EXACTLY a keyed value onto its key; an unrecorded call (an
     // array's `.push`) can never match. Recorded at emission, TS face
     // only.
-    this.routeWrapSpans = [];
+    this.routeWraps = [];
     // Per member initializer: the member NAME's source span and the
     // lowered write's left-hand side (`this.name`) in generated
     // coordinates — bytes the author never wrote, so a complaint
     // standing on exactly that side is about the member and lands on
     // its name, where tsgo anchors a declaration's own mismatch. TS
     // face only.
-    this.memberInitSites = [];
+    this.memberInits = [];
     // Generated spans of each `__ripSourceKey`-wrapped literal, and of
     // the member NAME of each ambient `@stash.<name>` access: a
     // mismatch covering exactly one is a stash-key miss, a member miss
     // covering exactly one is on the stash, and the diagnostics road
     // words each from these records — never from the checker's
     // sentence. TS face only.
-    this.sourceKeySpans = [];
-    this.stashMemberSpans = [];
+    this.sourceKeys = [];
+    this.stashMembers = [];
     // SOURCE spans of intrinsic-element positions whose hover the editor
     // SERVES from the compiler's own record rather than from a tsgo
     // symbol: the element TAG word
@@ -541,6 +541,18 @@ export class JsFace {
 
   // A boolean attribute's value (`fn`), emitted; the override checks it.
   tsCheckBoolean(cx, site, grouped, fn) { fn(); }
+
+  // A text child's value (`fn`), emitted; the override checks it by the
+  // one text rule.
+  tsTextValue(cx, fn) { fn(); }
+
+  // A render word's read (`fn`), emitted; the override marks it over the
+  // word.
+  tsWordRead(cx, leaf, fn) { fn(); }
+
+  // The face-only helpers' names, minted against `used` (every source
+  // binding and runtime alias).
+  tsMintHelpers(cx) {}
 
   // An attribute value (`fn`), emitted; the override wraps a route or
   // quiets an unsurfaced receiver.

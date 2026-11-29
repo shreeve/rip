@@ -296,6 +296,9 @@ export class TsFace extends JsFace {
     this.domSurfaces = new Map();
     this._restTags = new Set();
     this.needs = new Set();
+    // The face-only helpers' names, minted against every source binding
+    // (tsMintHelpers): a program may bind `__ripText` or `__ripNarrow`.
+    this.helpers = null;
     // Bodiless overload signatures (def-sig) keyed by the implementing
     // def node: the def's emission prints each signature immediately
     // above itself — TypeScript requires overload signatures adjacent
@@ -797,10 +800,10 @@ export class TsFace extends JsFace {
   }
 
   // A member initializer's name span and its lowered left-hand side,
-  // recorded (memberInitSites).
+  // recorded (memberInits).
   tsMemberInitSite(cx, stmt, role, lhsStart) {
     const row = roleRow(cx, stmt, role);
-    if (row && typeof row.sourceStart === 'number') this.memberInitSites.push({ key: [row.sourceStart, row.sourceEnd], site: [lhsStart, cx.b.offset] });
+    if (row && typeof row.sourceStart === 'number') this.memberInits.push({ key: [row.sourceStart, row.sourceEnd], site: [lhsStart, cx.b.offset] });
   }
 
   // A declaration's minted kind, at the SOURCE span of the role that names
@@ -1265,7 +1268,7 @@ export class TsFace extends JsFace {
   // kind, where the `.value` unwrap sees only the reactive ones.
   tsNoteMemberName(cx, n, name, nameStart, ofThis) {
     if (this.appStashSpec !== null && thisField(n[2]) === 'stash' && !shadowsProvision(cx, 'stash')) {
-      this.stashMemberSpans.push([nameStart, cx.b.offset]);
+      this.stashMembers.push([nameStart, cx.b.offset]);
     }
     if (!ofThis) return;
     const k = cx.cframes[cx.cframes.length - 1]?.memberKinds?.get(name) ?? null;
@@ -1337,7 +1340,7 @@ export class TsFace extends JsFace {
       this.tsEmit(cx, '__ripSourceKey(');
       const valStart = cx.b.offset;
       expr(cx, arg);
-      this.sourceKeySpans.push([valStart, cx.b.offset]);
+      this.sourceKeys.push([valStart, cx.b.offset]);
       this.tsEmit(cx, ')');
       return true;
     }
@@ -1347,7 +1350,7 @@ export class TsFace extends JsFace {
     if (wrap) this.tsEmit(cx, '__ripRoute(');
     const valStart = cx.b.offset;
     expr(cx, arg);
-    this.routeWrapSpans.push({ key: null, value: [valStart, cx.b.offset] });
+    this.routeWraps.push({ key: null, value: [valStart, cx.b.offset] });
     if (wrap) this.tsEmit(cx, ')');
     return true;
   }
@@ -2008,6 +2011,23 @@ export class TsFace extends JsFace {
     site([satStart, satStart + 'satisfies'.length]);
   }
 
+  tsTextValue(cx, fn) {
+    this.needs.add('text');
+    this.tsEmit(cx, `${this.helpers.get('__ripText')}(`);
+    fn();
+    this.tsEmit(cx, ')');
+  }
+
+  tsMintHelpers(cx, used) {
+    this.helpers = new Map(['__ripText', '__ripNarrow'].map((name) => [name, mintName(name, used)]));
+  }
+
+  tsWordRead(cx, leaf, fn) {
+    const id = cx.stores.idOf(leaf);
+    if (id === null) return fn();
+    cx.b.mark(id, '$self', fn);
+  }
+
   // The value checks against the surface's widened `propertyType |
   // string` road (Rip DOM attributes are coercive by design — numbers and
   // booleans stringify, so the road admits `| string` while a number into
@@ -2024,7 +2044,7 @@ export class TsFace extends JsFace {
     const valEnd = cx.b.offset;
     if (routeWrap) {
       this.tsEmit(cx, ')');
-      this.routeWrapSpans.push({ key: keySpan, value: [valStart, valEnd] });
+      this.routeWraps.push({ key: keySpan, value: [valStart, valEnd] });
     } else if (!recv.surfaced) this.tsEmit(cx, ' as any');
   }
 
@@ -2284,7 +2304,7 @@ export class TsFace extends JsFace {
   // already reported the literal, once. `routeKey` is filled by the
   // ctor-object emission when it emits this prop's key (emitPair's
   // recordAttr), BEFORE fn runs — the two spans pair up into one
-  // routeWrapSpans entry here.
+  // routeWraps entry here.
   tsRoutedProp(cx, pair, key, value) {
     if (!this.tsArmRoute(cx, value)) return null;
     const rec = { pair, key, routeKey: null };
@@ -2294,7 +2314,7 @@ export class TsFace extends JsFace {
       renderExpr(cx, value);
       const valEnd = cx.b.offset;
       this.tsEmit(cx, ')');
-      if (rec.routeKey !== null) this.routeWrapSpans.push({ key: rec.routeKey, value: [valStart, valEnd] });
+      if (rec.routeKey !== null) this.routeWraps.push({ key: rec.routeKey, value: [valStart, valEnd] });
     };
     return rec;
   }
@@ -2908,7 +2928,7 @@ export class TsFace extends JsFace {
   // `this.router.push` / `this.router.replace`, or the barrel
   // accessor's `currentRouter().push` / `currentRouter()?.push` (and
   // `replace`), with a quoted string literal first argument. The
-  // argument span joins routeWrapSpans so completions know the slot.
+  // argument span joins routeWraps so completions know the slot.
   // On the ambient router nothing is emitted (its const conditional
   // checks the literal); on the accessor `wrap` asks callArg for the
   // `__ripRoute` wrap. A component declaring its own `router` member
@@ -3210,7 +3230,7 @@ export class TsFace extends JsFace {
       cx.b.tsOnly(() => cx.b.echo(() => {
         chains.forEach((c, i) => {
           if (i > 0) cx.b.emit(' ');
-          cx.b.emit(form === 'statement' ? '__ripNarrow(' : '(__ripNarrow(');
+          cx.b.emit(`${form === 'statement' ? '' : '('}${this.helpers.get('__ripNarrow')}(`);
           renderExpr(cx, c.node);
           cx.b.emit(form === 'statement' ? ');' : '),');
         });
@@ -3992,8 +4012,16 @@ function emitHelperDecls(cx) {
   // with narrows the claim's reads by control flow exactly as the tested
   // `if` would: a chain to its truthy part, a discriminant equality to
   // its arm.
+  // The one text rule: a text child's value is a string, number, bigint or
+  // boolean, each of which renders as its own spelling at every text site,
+  // or null or undefined, which a guard the face cannot see into (a branch
+  // closure narrows only some conditions) may have excluded. A symbol, an
+  // object or a function renders as no intended text.
+  if (face.needs.has('text')) {
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helpers.get('__ripText')}(value: string | number | bigint | boolean | null | undefined): string;\n`));
+  }
   if (face.needs.has('narrow')) {
-    builder.tsOnly(() => builder.emit('\ndeclare function __ripNarrow(c: unknown): asserts c;\n'));
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helpers.get('__ripNarrow')}(c: unknown): asserts c;\n`));
   }
   // The narrowed-container helper: a cell with the null dropped from its
   // value — what a child's required prop admits under a branch that

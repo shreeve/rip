@@ -4,3 +4,4 @@ export declare const __defineOwnDataProperty: <T extends object>(target: T, key:
 export declare const __in: <C>(key: [C] extends [readonly unknown[] | string] ? unknown : PropertyKey, container: C) => boolean;
 export declare const __mod: (n: number, d: number) => number;
 export declare const __range: (from: number, to: number, exclusive?: boolean) => number[];
+export declare const __string: (value?: unknown) => string;

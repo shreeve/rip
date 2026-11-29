@@ -292,11 +292,13 @@ const CONSTRUCTS = [
     // M12-E: the props surface — optional/typed/required/defaulted
     // props render `name?: T | { value: T }` entries, bind slots, and
     // the required prop's union arm; a same-file child use composes
-    // through the child protocol.
+    // through the child protocol. The defaulted prop renders through
+    // JSON.stringify: a text child takes text, and T may be an array or
+    // a record.
     const [t, v] = typedPair(rng);
     return {
       kind: 'component optional/required props (the props surface)',
-      source: `Cb${id} = component\n  @req${id}: ${t}\n  @opt${id}?: ${t}\n  @def${id}: ${t} := ${v}\n  render\n    div.box\n      = @def${id}\nCc${id} = component\n  render\n    section\n      Cb${id} req${id}: ${v}\nconsole.log Cb${id}, Cc${id}\n`,
+      source: `Cb${id} = component\n  @req${id}: ${t}\n  @opt${id}?: ${t}\n  @def${id}: ${t} := ${v}\n  render\n    div.box\n      = JSON.stringify(@def${id})\nCc${id} = component\n  render\n    section\n      Cb${id} req${id}: ${v}\nconsole.log Cb${id}, Cc${id}\n`,
     };
   },
   (rng, id) => ({
