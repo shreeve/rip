@@ -8526,7 +8526,7 @@ fail 'a transition after a value word heading its line rejects', '''
     render
       div
         fmt ~mask
-  ''', ":6:12: emitter: `~mask` is a transition, and this line reads a value — write it as `= …` for a bitwise not"
+  ''', ":6:12: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`"
 
 fail 'a transition after a loop variable\'s method heading its line rejects', '''
   mask = 6
@@ -8534,7 +8534,7 @@ fail 'a transition after a loop variable\'s method heading its line rejects', ''
     render
       for a in [{f: ((x) -> x)}]
         a.f ~mask
-  ''', ":5:12: emitter: `~mask` is a transition, and this line reads a value — write it as `= …` for a bitwise not"
+  ''', ":5:12: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`"
 
 fail 'a two-way binding after a render local heading its line rejects', '''
   w = 1
@@ -8542,7 +8542,7 @@ fail 'a two-way binding after a render local heading its line rejects', '''
     render
       code = (x) -> x
       code v <=> w
-  ''', ":5:10: emitter: the two-way binding of `v` has no reading in a value — it goes on an element or a component"
+  ''', ":5:10: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`"
 
 code 'a tilde inside a bound name\'s parentheses is a bitwise not', '''
   mask = 6

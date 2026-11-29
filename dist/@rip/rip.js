@@ -19560,12 +19560,8 @@ function rejectValueDirective(cx, value, node) {
   if (!Array.isArray(value))
     return;
   const key = value[0] === ":" && value.length === 4 ? wordOf(value[2]) : undefined;
-  if (key === "__transition__") {
-    const span = cx.stores.selfSpan(cx.stores.idOf(value[3]));
-    throw positionedError(cx, value, `emitter: \`~${cx.b.source.slice(span[0], span[1])}\` is a transition, and this line reads a value — write it as \`= …\` for a bitwise not`, node);
-  }
-  if (key !== undefined && bindTarget(key) !== null) {
-    throw positionedError(cx, value, `emitter: the two-way binding of \`${bindTarget(key)}\` has no reading in a value — it goes on an element or a component`, node);
+  if (key === "__transition__" || key !== undefined && bindTarget(key) !== null) {
+    throw positionedError(cx, value, "emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`", node);
   }
   for (const c of value)
     rejectValueDirective(cx, c, node);
@@ -33729,7 +33725,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "b25a90ec243e2111";
+var compilerBuild = () => "3490fdaa7fe6cbc4";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

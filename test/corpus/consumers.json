@@ -6380,16 +6380,16 @@
   "ts": "1qg5u4fn2omo0"
  },
  "row components.rip › fail a transition after a value word heading its line rejects": {
-  "js": "26c247rr4av81",
-  "ts": "26c247rr4av81"
+  "js": "30nwqgvihnnjm",
+  "ts": "30nwqgvihnnjm"
  },
  "row components.rip › fail a transition after a loop variable's method heading its line rejects": {
-  "js": "1q4fgq4hjrmc2",
-  "ts": "1q4fgq4hjrmc2"
+  "js": "1uzznyr6y9jcn",
+  "ts": "1uzznyr6y9jcn"
  },
  "row components.rip › fail a two-way binding after a render local heading its line rejects": {
-  "js": "1snsbunyhmrzf",
-  "ts": "1snsbunyhmrzf"
+  "js": "iwmjmk7nb0r6",
+  "ts": "iwmjmk7nb0r6"
  },
  "row components.rip › code a tilde inside a bound name's parentheses is a bitwise not": {
   "js": "3pl0o6zc1jgtl",
