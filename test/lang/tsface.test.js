@@ -2901,7 +2901,7 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     expect(plain.code).not.toContain('__ripNarrow');
   });
 
-  test('a switch on a discriminant asserts each arm\'s test — an `or` of them for a test list — beside every earlier arm\'s negation, at the top of the arm\'s c() and effects', () => {
+  test('a switch on a discriminant asserts each arm\'s test — an `or` of them for a test list — at the top of the arm\'s c() and effects; the default asserts every test\'s negation', () => {
     const src = [
       "type A = { kind: 'a', x: number }",
       "type B = { kind: 'b', y: string }",
@@ -2932,14 +2932,14 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     expect(faced.code).toContain('c() {\n        __ripNarrow((it.kind === "a"));\n');
     expect(faced.code).toContain("__mountChild(ctx, 'CardA', () => { __ripNarrow((it.kind === \"a\")); return new CardA({ item: it }); }, _factoryChildren);");
     expect(faced.code).toContain('__effect(() => { __ripNarrow((it.kind === "a")); if (_inst2) _inst2._updateProp(\'item\', it); });');
-    const notA = '__ripNarrow(!(it.kind === "a")); ', notB = '__ripNarrow(!(it.kind === "b")); ';
-    expect(faced.code).toContain(`c() {\n        ${notA}__ripNarrow((it.kind === "b"));\n`);
-    expect(faced.code).toContain(`__effect(() => { ${notA}__ripNarrow((it.kind === "b")); if (_inst5) _inst5._updateProp('item', it); });`);
-    expect(faced.code).toContain(`c() {\n        ${notA}${notB}__ripNarrow(((it.kind === "c") || (it.kind === "d")));\n`);
-    expect(faced.code).toContain(`__effect(() => { ${notA}${notB}__ripNarrow(((it.kind === "c") || (it.kind === "d"))); _t0.data = __ripText(\`\${it.z}\`); });`);
-    // The default arm holds every test's negation, an `or` list's one per
-    // test.
-    expect(faced.code).toContain(`c() {\n        ${notA}${notB}__ripNarrow(!(it.kind === "c")); __ripNarrow(!(it.kind === "d"));\n`);
+    expect(faced.code).toContain('c() {\n        __ripNarrow((it.kind === "b"));\n');
+    expect(faced.code).toContain('__effect(() => { __ripNarrow((it.kind === "b")); if (_inst5) _inst5._updateProp(\'item\', it); });');
+    expect(faced.code).toContain('c() {\n        __ripNarrow(((it.kind === "c") || (it.kind === "d")));\n');
+    expect(faced.code).toContain('__effect(() => { __ripNarrow(((it.kind === "c") || (it.kind === "d"))); _t0.data = __ripText(`${it.z}`); });');
+    // The default arm alone holds every test's negation, an `or` list's
+    // one per test; no link or middle arm repeats an earlier one.
+    expect(faced.code).toContain('c() {\n        __ripNarrow(!(it.kind === "a")); __ripNarrow(!(it.kind === "b")); __ripNarrow(!(it.kind === "c")); __ripNarrow(!(it.kind === "d"));\n');
+    expect(faced.code.match(/__ripNarrow\(!/g)).toHaveLength(4);
     // Three arms, each asserting its test in c() and in its one effect, and
     // the two component arms in their construction thunks.
     expect(faced.code.match(/__ripNarrow\(\(/g)).toHaveLength(8);

@@ -2695,8 +2695,9 @@ function blockNodes(cx, rec) {
 // Walk a factory body (a conditional branch, a loop body) into its
 // own RECORD: fresh local scope, `ctx` self, emission deferred to
 // the factory method. Loop callers extend `loopEntry`; a branch passes
-// the claims its condition proves for the body (narrowConjuncts).
-function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = []) {
+// the claims its condition proves for the body (narrowConjuncts), and an
+// else-if link the negations it carries down the chain (renderCond).
+function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = [], carried = null) {
   const R = cx.rstate;
   const parent = R.sink;
   const name = newBlockName(cx);
@@ -2769,6 +2770,7 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = []) 
     // The chains this block's reads may treat as non-null on the TS
     // face: every enclosing branch's tested chains plus this one's.
     narrowed: [...(parent.narrowed ?? []), ...claims],
+    carried,
   };
   if (loopEntry !== null) loopEntry.owner = rec;
   R.records.push(rec);
@@ -2881,11 +2883,17 @@ function renderCond(cx, node, markNode = node) {
   checkBlockHead(cx, cond, markNode);
   const anchorVar = newRenderVar(cx, 'anchor');
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('if')`));
-  const elseClaims = narrowConjuncts(cx, cond, true);
+  // An else-if link's record, which holds only the next link, carries the
+  // chain's negations down unasserted to the last else: a middle arm proves
+  // its own test, a link's test reads its subject unnarrowed as a switch's
+  // case labels do, and the face stays linear in the chain's length.
+  const link = isNode(elsePart) && elsePart[0] === 'if';
+  const negated = [...(cx.rstate.sink.carried ?? []), ...narrowConjuncts(cx, cond, true)];
   const thenRec = walkFactory(cx, thenPart, 'branch', markNode, null, narrowConjuncts(cx, cond));
-  const chained = isNode(elsePart) && elsePart[0] === 'if' && rowIdOf(cx, elsePart) === null;
+  const chained = link && rowIdOf(cx, elsePart) === null;
   const elseRec = elsePart === null ? null
-    : withField(cx, 'chainMarkNode', chained ? markNode : cx.chainMarkNode, () => walkFactory(cx, elsePart, 'branch', markNode, null, elseClaims));
+    : withField(cx, 'chainMarkNode', chained ? markNode : cx.chainMarkNode,
+      () => walkFactory(cx, elsePart, 'branch', markNode, null, link ? [] : negated, link ? negated : null));
   const hasRef = thenRec.refs.length > 0 || (elseRec !== null && elseRec.refs.length > 0);
   const sink = cx.rstate.sink;
   // Both branches are called with one argument list, so each takes
