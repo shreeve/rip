@@ -5359,6 +5359,14 @@
   "js": "29o25jzhecik7",
   "ts": "29o25jzhecik7"
  },
+ "row components.rip › fail a render local named like a tag takes no hyphenated class": {
+  "js": "18ei8jpdd52ao",
+  "ts": "18ei8jpdd52ao"
+ },
+ "row components.rip › fail a loop variable named like a tag takes no hyphenated class": {
+  "js": "3z701f06y74q",
+  "ts": "3z701f06y74q"
+ },
  "row components.rip › code an unbound tag-named chain is the tag": {
   "js": "1ev8x6fcev8hy",
   "ts": "llbpzeshl58z"
@@ -5774,6 +5782,10 @@
  "row components.rip › code simple loop": {
   "js": "3aq5838juc29h",
   "ts": "1e0izaea2wogx"
+ },
+ "row components.rip › code a render loop index the body leaves no short name for dodges the body's words": {
+  "js": "3jolj0w5lzkqv",
+  "ts": "1btwtnn3vbots"
  },
  "row components.rip › code text output in loop with postfix if else": {
   "js": "288011cquy7h4",
@@ -6315,6 +6327,50 @@
   "js": "rmnsg8li0l0k",
   "ts": "rmnsg8li0l0k"
  },
+ "row components.rip › fail a module binding spelled like a tag takes no block on its line": {
+  "js": "2530ninj10e27",
+  "ts": "2530ninj10e27"
+ },
+ "row components.rip › fail an import spelled like a tag takes no block on its line": {
+  "js": "2530ninj10e27",
+  "ts": "2530ninj10e27"
+ },
+ "row components.rip › fail a destructured module binding spelled like a tag takes no block on its line": {
+  "js": "2530ninj10e27",
+  "ts": "2530ninj10e27"
+ },
+ "row components.rip › fail a chained module binding spelled like a tag takes no block on its line": {
+  "js": "2530ninj10e27",
+  "ts": "2530ninj10e27"
+ },
+ "row components.rip › fail a module binding spelled like a tag takes no arrow on its line": {
+  "js": "2530ninj10e27",
+  "ts": "2530ninj10e27"
+ },
+ "row components.rip › code an aliased import leaves the source name a tag": {
+  "js": "224zsqhmn64vc",
+  "ts": "2ns4lpd383uwy"
+ },
+ "row components.rip › code a type import leaves its name a tag": {
+  "js": "3vrdns44dkoti",
+  "ts": "2ukpbgnfsx12d"
+ },
+ "row components.rip › code a name read in a destructuring default or computed key stays a tag": {
+  "js": "efekrl475pwu",
+  "ts": "2bqyyntb40g7c"
+ },
+ "row components.rip › code a state member spelled like a tag renders its value and keeps the block on the line": {
+  "js": "1owau178ba35a",
+  "ts": "3s25yzatpqbj4"
+ },
+ "row components.rip › code a render local spelled like a tag renders its value and keeps the block on the line": {
+  "js": "3epd59hmgaeg0",
+  "ts": "14zzcmbwowy00"
+ },
+ "row components.rip › code a loop variable spelled like a tag renders its value and keeps the block on the line": {
+  "js": "b2li74407t3f",
+  "ts": "1lk5yp4o32v9m"
+ },
  "row components.rip › code a word before a children arrow is a text child, never a call of the children": {
   "js": "2n7kshcuf08nh",
   "ts": "ujlctw1f1fc9"
@@ -6386,6 +6442,26 @@
  "row components.rip › fail a transition after a nested tag word belongs to the nested element": {
   "js": "1qg5u4fn2omo0",
   "ts": "1qg5u4fn2omo0"
+ },
+ "row components.rip › code a directive after a hyphenated key on an attribute line": {
+  "js": "2h4jgh1x58ve8",
+  "ts": "3tm9hw8e7kk91"
+ },
+ "row components.rip › fail a transition after a value word heading its line rejects": {
+  "js": "30nwqgvihnnjm",
+  "ts": "30nwqgvihnnjm"
+ },
+ "row components.rip › fail a transition after a loop variable's method heading its line rejects": {
+  "js": "1uzznyr6y9jcn",
+  "ts": "1uzznyr6y9jcn"
+ },
+ "row components.rip › fail a two-way binding after a render local heading its line rejects": {
+  "js": "iwmjmk7nb0r6",
+  "ts": "iwmjmk7nb0r6"
+ },
+ "row components.rip › code a tilde inside a bound name's parentheses is a bitwise not": {
+  "js": "3pl0o6zc1jgtl",
+  "ts": "1sv559ki1mlki"
  },
  "row components.rip › fail a children block in a value has no reading": {
   "js": "2f0718xqsl10l",

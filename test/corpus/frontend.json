@@ -8039,6 +8039,18 @@
   "tolerant": "2veioqe2xtbve",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a render local named like a tag takes no hyphenated class": {
+  "tokens": "2d9cpq7zpnbwk",
+  "tree": "2d4ar6ff0z4yn",
+  "tolerant": "3dvpwzxdfnee0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a loop variable named like a tag takes no hyphenated class": {
+  "tokens": "13omqwg5edpwl",
+  "tree": "3oqt5xy3yik5k",
+  "tolerant": "275u7iuqz7rqk",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code an unbound tag-named chain is the tag": {
   "tokens": "3iaxv6cjio3sp",
   "tree": "2foyop254y78o",
@@ -8661,6 +8673,12 @@
   "tokens": "2uppre8emm5y0",
   "tree": "13lzgat3panof",
   "tolerant": "19fc3oun0ux6w",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a render loop index the body leaves no short name for dodges the body's words": {
+  "tokens": "1bb60jheyclr7",
+  "tree": "1hxfzenf5iegy",
+  "tolerant": "2wcopb7jc3w3z",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code text output in loop with postfix if else": {
@@ -9473,6 +9491,72 @@
   "tolerant": "2r8j8vyo8npbb",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a module binding spelled like a tag takes no block on its line": {
+  "tokens": "2e7d10vjbypcy",
+  "tree": "1c2l2vytnu65q",
+  "tolerant": "28h9dtxoh40go",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an import spelled like a tag takes no block on its line": {
+  "tokens": "2ymdzisaa8b4v",
+  "tree": "gexy5rxt380l",
+  "tolerant": "3otirasraq74g",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a destructured module binding spelled like a tag takes no block on its line": {
+  "tokens": "1vp21lyachbj8",
+  "tree": "1bu1r7jpgnzsq",
+  "tolerant": "1j5assa8477hm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a chained module binding spelled like a tag takes no block on its line": {
+  "tokens": "3uz144j41vj5w",
+  "tree": "1jtgrdn9y5yz7",
+  "tolerant": "22hw6joxk9jrm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a module binding spelled like a tag takes no arrow on its line": {
+  "tokens": "2ah13bw1c3vne",
+  "tree": "5g2rvzx6bags",
+  "tolerant": "3n2pxpceg0t04",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code an aliased import leaves the source name a tag": {
+  "tokens": "3uamhka5gixax",
+  "tree": "19bztlu57km8z",
+  "tolerant": "2njzqyell05ue",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a type import leaves its name a tag": {
+  "tokens": "1w1ny3bdussur",
+  "tree": "di1t4mw2130t",
+  "tolerant": "1ah7e7jkl62wx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a name read in a destructuring default or computed key stays a tag": {
+  "tokens": "166lgu1w6t481",
+  "tree": "2ava1ayndvzjz",
+  "tolerant": "1pq5eilwkomzy",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a state member spelled like a tag renders its value and keeps the block on the line": {
+  "tokens": "21o0tdlfshizm",
+  "tree": "si41tisdgcx",
+  "tolerant": "rkcdo18diip6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a render local spelled like a tag renders its value and keeps the block on the line": {
+  "tokens": "jjzgtzmyvhfw",
+  "tree": "306lb16rcwf6b",
+  "tolerant": "32fq2mou514ku",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a loop variable spelled like a tag renders its value and keeps the block on the line": {
+  "tokens": "2axi7vsoww4m5",
+  "tree": "2juyok42f7i8t",
+  "tolerant": "9fjylc4n0sxz",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code a word before a children arrow is a text child, never a call of the children": {
   "tokens": "34jij7lfa709u",
   "tree": "14afx7le9tknm",
@@ -9579,6 +9663,36 @@
   "tokens": "dw0c7v5rzepx",
   "tree": "3i11w0v3eh4h3",
   "tolerant": "2pxcamwrj6qj2",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a directive after a hyphenated key on an attribute line": {
+  "tokens": "1xx3oohuarfu3",
+  "tree": "awl9krw218vr",
+  "tolerant": "114pmn8g7oq1z",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a transition after a value word heading its line rejects": {
+  "tokens": "26ozghubtwg8e",
+  "tree": "28pj7zu4qy990",
+  "tolerant": "370c4mmnpuffs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a transition after a loop variable's method heading its line rejects": {
+  "tokens": "2grhv7eb5vb82",
+  "tree": "uh3empenkbqb",
+  "tolerant": "iqdya5cbpgur",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a two-way binding after a render local heading its line rejects": {
+  "tokens": "28ts4nfsjjaii",
+  "tree": "3cchki38ayhn",
+  "tolerant": "3lf9iuqdwi3cs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a tilde inside a bound name's parentheses is a bitwise not": {
+  "tokens": "ge2wzd9x5csp",
+  "tree": "1db9n3afrqqs7",
+  "tolerant": "1wmm7or9kcdc8",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a children block in a value has no reading": {

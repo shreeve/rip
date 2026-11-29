@@ -2221,6 +2221,22 @@ fail 'a module binding named like a tag in a chain rejects as ambiguous', '''
       i.fa.fa-check
   ''', "'i' names both an element and a binding here"
 
+# A render local or loop variable reads its value, so a hyphenated class
+# glued to it names no property: it rejects rather than subtract.
+fail 'a render local named like a tag takes no hyphenated class', '''
+  A = component
+    render
+      label = "z"
+      label.foo-bar
+  ''', ":4:5: emitter: `label` is a render local here, so `foo-bar` names no property of it — write `= label.foo - bar` for the value, or rename the render local to build the element"
+
+fail 'a loop variable named like a tag takes no hyphenated class', '''
+  A = component
+    render
+      for label in ["z"]
+        label.foo-bar "t"
+  ''', ":4:7: emitter: `label` is a loop variable here, so `foo-bar` names no property of it — write `= label.foo - bar` for the value, or rename the loop variable to build the element"
+
 code 'an unbound tag-named chain is the tag', '''
   A = component
     render
@@ -4691,6 +4707,75 @@ code 'simple loop', '''
         },
         d(detaching) {
           if (__fr) { __fr.dispose(); __fr = null; }
+          if (detaching) __detach(_el1);
+        }
+      };
+    }
+  };
+  '''
+
+# With every short index name taken, the minted one dodges the words the
+# body reads (module bindings named `__rip_idx` and `__rip_idx0` here).
+code 'a render loop index the body leaves no short name for dodges the body\'s words', '''
+  i = j = k = l = m = n = 1
+  __rip_idx = __rip_idx0 = 'module'
+  export A = component
+    rows := [1]
+    render
+      for row in rows
+        p i, j, k, l, m, n, __rip_idx, __rip_idx0
+  ''', '''
+  let __rip_idx0, j, k, l, m, n;
+
+  let i = j = k = l = m = n = 1;
+  let __rip_idx = __rip_idx0 = "module";
+  export const A = class extends __Component {
+    _init(__given) {
+      this.rows = __state([1]);
+    }
+    _create() {
+      this._anchor0 = document.createComment('for');
+      return this._anchor0;
+    }
+    _setup() {
+      {
+        const __s = { blocks: [], keys: [] };
+        __effect(() => {
+          __reconcile(this._anchor0, __s, this.rows.value, this, this.create_block_0, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+    }
+    create_block_0(ctx, row, __rip_idx_) {
+      let _el1, _t0, _t1, _t2, _t3, _t4, _t5, _t6, _t7;
+      return {
+        _s: true,
+        c() {
+          _el1 = document.createElement('p');
+          _t0 = document.createTextNode(i);
+          _el1.appendChild(_t0);
+          _t1 = document.createTextNode(j);
+          _el1.appendChild(_t1);
+          _t2 = document.createTextNode(k);
+          _el1.appendChild(_t2);
+          _t3 = document.createTextNode(l);
+          _el1.appendChild(_t3);
+          _t4 = document.createTextNode(m);
+          _el1.appendChild(_t4);
+          _t5 = document.createTextNode(n);
+          _el1.appendChild(_t5);
+          _t6 = document.createTextNode(__rip_idx);
+          _el1.appendChild(_t6);
+          _t7 = document.createTextNode(__rip_idx0);
+          _el1.appendChild(_t7);
+          this._first = _el1;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el1, anchor);
+        },
+        p() {
+        },
+        d(detaching) {
           if (detaching) __detach(_el1);
         }
       };
@@ -8112,6 +8197,233 @@ fail 'an inline nested arrow cannot await', '''
         li a -> b title: fn!
   ''', 'render body evaluates synchronously'
 
+# A tag word nested on the line takes its block or `->` only while the
+# program binds nothing to it: a binding the emitter resolves (module `=`,
+# an import, a destructured or chained declaration) rejects, naming the
+# value form. Render locals, loop variables, members and module reactive
+# names never nest: their value renders and the block stays the line's.
+fail 'a module binding spelled like a tag takes no block on its line', '''
+  menu = 5
+  A = component
+    render
+      p menu
+        b "x"
+  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
+
+fail 'an import spelled like a tag takes no block on its line', '''
+  import { menu } from './m.js'
+  A = component
+    render
+      p menu
+        b "x"
+  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
+
+fail 'a destructured module binding spelled like a tag takes no block on its line', '''
+  {menu} = {menu: 5}
+  A = component
+    render
+      p menu
+        b "x"
+  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
+
+fail 'a chained module binding spelled like a tag takes no block on its line', '''
+  x = menu = 5
+  A = component
+    render
+      p menu
+        b "x"
+  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
+
+fail 'a module binding spelled like a tag takes no arrow on its line', '''
+  menu = 5
+  A = component
+    render
+      p menu -> "x"
+  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
+
+# A name the module does not bind leaves the word a tag.
+code 'an aliased import leaves the source name a tag', '''
+  import { menu as m } from "./m.js"
+  export A = component
+    render
+      p menu
+        b "x"
+  ''', '''
+  import { menu as m } from './m.js';
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('menu');
+      this._el2 = document.createElement('b');
+      this._t0 = document.createTextNode("x");
+      this._el2.appendChild(this._t0);
+      this._el1.appendChild(this._el2);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a type import leaves its name a tag', '''
+  import type { menu } from "./m.js"
+  export A = component
+    render
+      p menu
+        b "x"
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('menu');
+      this._el2 = document.createElement('b');
+      this._t0 = document.createTextNode("x");
+      this._el2.appendChild(this._t0);
+      this._el1.appendChild(this._el2);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a name read in a destructuring default or computed key stays a tag', '''
+  {q = menu} = {}
+  [r = menu] = []
+  {[menu]: s} = {}
+  export A = component
+    render
+      p menu
+        b "x"
+  ''', '''
+  let {q = menu} = {};
+  let [r = menu] = [];
+  let {[menu]: s} = {};
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('menu');
+      this._el2 = document.createElement('b');
+      this._t0 = document.createTextNode("x");
+      this._el2.appendChild(this._t0);
+      this._el1.appendChild(this._el2);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a state member spelled like a tag renders its value and keeps the block on the line', '''
+  export A = component
+    menu := 5
+    render
+      p menu
+        b "x"
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+      this.menu = __state(5);
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      this._el1 = document.createElement('b');
+      this._t1 = document.createTextNode("x");
+      this._el1.appendChild(this._t1);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = this.menu.value; });
+    }
+  };
+  '''
+
+code 'a render local spelled like a tag renders its value and keeps the block on the line', '''
+  export A = component
+    render
+      menu = 5
+      p menu
+        b "x"
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      let menu;
+      menu = 5;
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(menu);
+      this._el0.appendChild(this._t0);
+      this._el1 = document.createElement('b');
+      this._t1 = document.createTextNode("x");
+      this._el1.appendChild(this._t1);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a loop variable spelled like a tag renders its value and keeps the block on the line', '''
+  export A = component
+    render
+      for menu in [1]
+        p menu
+          b "x"
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._anchor0 = document.createComment('for');
+      return this._anchor0;
+    }
+    _setup() {
+      {
+        const __s = { blocks: [], keys: [] };
+        __effect(() => {
+          __reconcile(this._anchor0, __s, [1], this, this.create_block_0, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+    }
+    create_block_0(ctx, menu, i) {
+      let _el1, _t0, _el2, _t1;
+      return {
+        _s: true,
+        c() {
+          _el1 = document.createElement('p');
+          _t0 = document.createTextNode(menu);
+          _el1.appendChild(_t0);
+          _el2 = document.createElement('b');
+          _t1 = document.createTextNode("x");
+          _el2.appendChild(_t1);
+          _el1.appendChild(_el2);
+          this._first = _el1;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el1, anchor);
+        },
+        p() {
+        },
+        d(detaching) {
+          if (detaching) __detach(_el1);
+        }
+      };
+    }
+  };
+  '''
+
 code 'a word before a children arrow is a text child, never a call of the children', '''
   export A = component
     hidden := false
@@ -8474,6 +8786,160 @@ fail 'a transition after a nested tag word belongs to the nested element', '''
       if ok
         p b ~fade
   ''', 'this directive sits on a nested position'
+
+# A directive after a hyphenated key on an attribute line applies to the
+# element.
+code 'a directive after a hyphenated key on an attribute line', '''
+  export A = component
+    show := true
+    render
+      if show
+        div
+          data-x: "1", ~fade
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+      this.show = __state(true);
+    }
+    _create() {
+      this._anchor0 = document.createComment('if');
+      return this._anchor0;
+    }
+    _setup() {
+      {
+        const anchor = this._anchor0;
+        let currentBlock = null;
+        let showing = null;
+        __effect(() => {
+          const show_ = !!(this.show.value);
+          const want = show_ ? 'then' : null;
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_0(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+    }
+    create_block_0(ctx) {
+      let _el1;
+      return {
+        c() {
+          _el1 = document.createElement('div');
+          _el1.setAttribute('data-x', "1");
+          this._t = "fade";
+          this._first = _el1;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el1, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_el1);
+        }
+      };
+    }
+  };
+  '''
+
+# A line that reads a value takes no template directive: one the token
+# pass rewrote rejects at the directive, and one inside a bound name's
+# parentheses stays code.
+fail 'a transition after a value word heading its line rejects', '''
+  mask = 6
+  fmt = (x) -> x
+  A = component
+    render
+      div
+        fmt ~mask
+  ''', ":6:12: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`"
+
+fail 'a transition after a loop variable\'s method heading its line rejects', '''
+  mask = 6
+  A = component
+    render
+      for a in [{f: ((x) -> x)}]
+        a.f ~mask
+  ''', ":5:12: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`"
+
+fail 'a two-way binding after a render local heading its line rejects', '''
+  w = 1
+  A = component
+    render
+      code = (x) -> x
+      code v <=> w
+  ''', ":5:10: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`"
+
+code 'a tilde inside a bound name\'s parentheses is a bitwise not', '''
+  mask = 6
+  export A = component
+    render
+      code = (x) -> String(x)
+      div
+        code(~mask)
+        for a in [{f: ((x) -> x), n: 1}]
+          a.f(~a.n)
+  ''', '''
+  let mask = 6;
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      let code;
+      code = x => String(x);
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(String(code(~mask)));
+      this._el0.appendChild(this._t0);
+      this._anchor1 = document.createComment('for');
+      this._el0.appendChild(this._anchor1);
+      return this._el0;
+    }
+    _setup() {
+      {
+        const __s = { blocks: [], keys: [] };
+        __effect(() => {
+          __reconcile(this._anchor1, __s, [{f(x) {
+    return x;
+  },
+  n: 1}], this, this.create_block_0, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+    }
+    create_block_0(ctx, a, i) {
+      let _t1;
+      return {
+        _s: true,
+        c() {
+          _t1 = document.createTextNode(String(a.f(~a.n)));
+          this._first = _t1;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_t1, anchor);
+        },
+        p() {
+        },
+        d(detaching) {
+          if (detaching) __detach(_t1);
+        }
+      };
+    }
+  };
+  '''
 
 fail 'a children block in a value has no reading', '''
   A = component
