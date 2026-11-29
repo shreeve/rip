@@ -996,6 +996,27 @@ describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {
       const atDecl = await api.rename('tone.rip', 0, 12, 'Hue');
       expect(Object.keys(atDecl.changes ?? {}).length).toBe(2); // both files
     });
+
+    // Its only use inside a template literal type is a use like any other.
+    await inWorkspace({ 'tone.rip': "export type Tone = 'info' | 'warn'\n" }, async (api) => {
+      await api.open('tone.rip', "export type Tone = 'info' | 'warn'\n");
+      await api.open('tag.rip', [
+        "import { Tone } from './tone.rip'",
+        '',
+        'export Tag = component',
+        "  @tone?: `on${Tone}` := 'oninfo'",
+        '  render',
+        '    span tone',
+        '',
+      ].join('\n'));
+      // The use inside the template (3:15-19) renames from either end.
+      const inTemplate = (edit) => Object.values(edit.changes ?? {}).flat().some((e) =>
+        e.range.start.line === 3 && e.range.start.character === 15 && e.range.end.line === 3 && e.range.end.character === 19);
+      expect(inTemplate(await api.rename('tag.rip', 0, 9, 'Shade'))).toBe(true);
+      const atDecl = await api.rename('tone.rip', 0, 12, 'Hue');
+      expect(Object.keys(atDecl.changes ?? {}).length).toBe(2);
+      expect(inTemplate(atDecl)).toBe(true);
+    });
   }, 30000);
 
   test('a derived schema\'s member defines and renames through the field it copies, across modules', async () => {

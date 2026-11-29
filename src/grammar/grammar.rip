@@ -1614,6 +1614,13 @@ grammar =
     o 'TYPEOF TypeReference', '["type-query", {}, 2]'   , 'type-query: _, _, target'
     o 'TYPEOF TypeThis'     , '["type-query", {}, 2]'   , 'type-query: _, _, target'
     o 'TYPE_TEMPLATE'
+    o 'TYPE_TEMPLATE_HEAD TypeTemplateSpans', '["type-template", {}, 1, ...2]', 'type-template: _, _, head, ...spans'
+  ]
+
+  # Each interpolation's type, then the literal text after it.
+  TypeTemplateSpans: [
+    o 'Type TYPE_TEMPLATE_TAIL'                     , '[1, 2]'      , '~ span-list plumbing; the template type owns the span'
+    o 'Type TYPE_TEMPLATE_MIDDLE TypeTemplateSpans', '[1, 2, ...3]', '~ span-list plumbing; the template type owns the span'
   ]
 
   TypeThis: [
@@ -2154,6 +2161,9 @@ displays =
   COMPONENT_GENERICS: ''
   PARAMS: ''
   TYPE_TEMPLATE: 'a template literal type'
+  TYPE_TEMPLATE_HEAD: 'a template literal type'
+  TYPE_TEMPLATE_MIDDLE: '}…${'
+  TYPE_TEMPLATE_TAIL: '}…`'
   TYPE: 'a type annotation'
   TYPE_PARAMS: '<…>'
   SCHEMA_BODY: 'a schema body'
@@ -2472,6 +2482,7 @@ kinds =
   'type-predicate':       forms: ['"type-predicate" attrs:{}|{asserts} subject:name|this type:expr|none'], part: true
   'type-prop':            forms: ['"type-prop" attrs:{}|{readonly}|{optional}|{optional readonly} key:name|string|num|type-computed type:expr'], part: true
   'type-query':           forms: ['"type-query" attrs:{} target:expr|this']
+  'type-template':        forms: ['"type-template" attrs:{} head:string ...spans:expr']
   'type-readonly':        forms: ['"type-readonly" attrs:{} operand:expr']
   'type-tuple':           forms: ['"type-tuple" attrs:{} ...elements:expr|type-element']
   'type-union':           forms: ['"type-union" attrs:{} ...members:expr']
@@ -2572,6 +2583,9 @@ leaves =
   NUMBER: 'num'
   STRING: 'string'
   TYPE_TEMPLATE: 'string'
+  TYPE_TEMPLATE_HEAD: 'string'
+  TYPE_TEMPLATE_MIDDLE: 'string'
+  TYPE_TEMPLATE_TAIL: 'string'
   REGEX: 'regex'
   BOOL: 'lit'
   NULL: 'lit'

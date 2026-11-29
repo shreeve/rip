@@ -12419,6 +12419,10 @@
   "js": "2dgl7odm05gsl",
   "ts": "2ee6tsoh462aj"
  },
+ "row modules.rip › code an imported name used only inside a template literal type is elided": {
+  "js": "24lgbnevskh61",
+  "ts": "2m930w38f5wdr"
+ },
  "row modules.rip › code a name passed to a function named cast keeps its import": {
   "js": "257amy5a9qmgx",
   "ts": "335zdw3x1ile0"
@@ -22490,6 +22494,18 @@
  "row types.rip › type a template literal type keeps its spelling": {
   "js": "1dvy6e0e7m4vw",
   "ts": "3cngau1in8gl1"
+ },
+ "row types.rip › type a template literal type renders each interpolated type": {
+  "js": "27k1wwwhf13t",
+  "ts": "1e4vktnbil1z1"
+ },
+ "row types.rip › fail a template literal type interpolates only a type": {
+  "js": "1x4rtqocur90s",
+  "ts": "1x4rtqocur90s"
+ },
+ "row types.rip › fail a template literal type interpolates no comment": {
+  "js": "30na0o7phkpgv",
+  "ts": "30na0o7phkpgv"
  },
  "row types.rip › type a rest parameter may be a parenthesized or readonly array type": {
   "js": "3togvyzmuuc6j",
