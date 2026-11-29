@@ -842,9 +842,9 @@ code 'an export default def named Map moves a map literal onto the intrinsic', '
 
 fail 'an assignment cannot bind globalThis', "globalThis = 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved for the host's global object — choose a different name"
 fail 'a state cannot bind globalThis', "globalThis := 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
-fail 'a def cannot bind globalThis', "def globalThis\n  1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
-fail 'a class cannot bind globalThis', "class globalThis", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
-fail 'an import cannot bind globalThis', "import { a as globalThis } from './x.js'", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
+fail 'a def cannot bind globalThis', "def globalThis\n  1", "host-globals.rip>:1:5: emitter: 'globalThis' is reserved"
+fail 'a class cannot bind globalThis', "class globalThis", "host-globals.rip>:1:7: emitter: 'globalThis' is reserved"
+fail 'an import cannot bind globalThis', "import { a as globalThis } from './x.js'", "host-globals.rip>:1:15: emitter: 'globalThis' is reserved"
 fail 'a parameter cannot bind globalThis', "f = (a, globalThis) -> a", "host-globals.rip>:1:9: emitter: 'globalThis' is reserved"
 fail 'a loop variable cannot bind globalThis', "for globalThis in [1] then 1", "host-globals.rip>:1:5: emitter: 'globalThis' is reserved"
 fail 'a catch binding cannot bind globalThis', "try f() catch globalThis then 1", "host-globals.rip>:1:15: emitter: 'globalThis' is reserved"
@@ -856,3 +856,15 @@ test 'a member write and a read of globalThis stay legal', '''
   delete globalThis.__hostGlobalsProbe
   out
 ''', 1
+fail 'a compound assignment cannot bind globalThis', "globalThis += 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
+fail 'an existential assignment cannot bind globalThis', "globalThis ?= 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
+fail 'a computed cannot bind globalThis', "globalThis ~= 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
+fail 'a readonly cannot bind globalThis', "globalThis =! 1", "host-globals.rip>:1:1: emitter: 'globalThis' is reserved"
+fail 'an export default def cannot bind globalThis', "export default def globalThis\n  1", "host-globals.rip>:1:20: emitter: 'globalThis' is reserved"
+fail 'a block-nested def cannot bind globalThis', "if c\n  def globalThis\n    1", "host-globals.rip>:2:7: emitter: 'globalThis' is reserved"
+fail 'a comprehension variable cannot bind globalThis', "ys = (y for globalThis in [1])", "host-globals.rip>:1:13: emitter: 'globalThis' is reserved"
+fail 'a pattern parameter cannot bind globalThis', "f = ({ a: [globalThis] }) -> 1", "host-globals.rip>:1:12: emitter: 'globalThis' is reserved"
+fail 'a rest parameter cannot bind globalThis', "f = (a, ...globalThis) -> a", "host-globals.rip>:1:12: emitter: 'globalThis' is reserved"
+fail 'a promoted parameter cannot bind globalThis', "class A\n  constructor: (@globalThis) ->", "host-globals.rip>:2:17: emitter: 'globalThis' is reserved"
+fail 'a render local cannot bind globalThis', "C = component\n  render\n    globalThis = 1\n    div globalThis", "host-globals.rip>:3:5: emitter: 'globalThis' is reserved"
+fail 'a render loop variable cannot bind globalThis', "C = component\n  render\n    for globalThis in [1]\n      div 'x'", "host-globals.rip>:3:9: emitter: 'globalThis' is reserved"

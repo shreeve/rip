@@ -5475,7 +5475,7 @@ var isHtmlTag = (name) => {
   return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag);
 };
 var isComponentName = (name) => typeof name === "string" && COMPONENT_RE.test(name);
-var COMPONENT_NAME_HINT = "a component's name needs a capital first and a lowercase letter, such as 'Ui' or 'Para'";
+var COMPONENT_NAME_HINT = "a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para'";
 var isTemplateTag = (name) => isHtmlTag(name) || isComponentName(name);
 var isPropertyRead = (x) => isNode(x) && x[0] === "." && x.length === 4 && wordOf(x[3]) !== undefined;
 function memberPathText(node) {
@@ -11002,7 +11002,7 @@ var COMPARISONS = new Set(["<", ">", "<=", ">=", "==", "!="]);
 var CTRL_ALL = new Set(["break", "continue", "return"]);
 var CTRL_BREAK = new Set(["break"]);
 var NONE = new Map;
-var EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, importSpecs: NONE, exportedConst: NONE };
+var EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, components: NONE, importSpecs: NONE, exportedConst: NONE };
 function moduleSourceText(s) {
   const inner = String(s).slice(1, -1).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   return `'${inner}'`;
@@ -11341,18 +11341,18 @@ function importBindings(x) {
       continue;
     const w = wordOf(spec);
     if (w !== undefined) {
-      out.push([w, "default"]);
+      out.push([w, "default", spec]);
       continue;
     }
     if (isNode(spec) && spec[0] === "as") {
-      out.push([wordOf(spec[3]), "*"]);
+      out.push([wordOf(spec[3]), "*", spec[3]]);
       continue;
     }
     for (const s of spec) {
       if (isNode(s) && s[0] === "as")
-        out.push([wordOf(s[3]), wordOf(s[2])]);
+        out.push([wordOf(s[3]), wordOf(s[2]), s[3]]);
       else
-        out.push([wordOf(s), wordOf(s)]);
+        out.push([wordOf(s), wordOf(s), s]);
     }
   }
   return out;
@@ -11837,6 +11837,7 @@ class Analysis {
     this.hscopes = [];
     this.fieldScopes = [];
     this.components = new Map;
+    this.compWrites = new Map;
     this.classes = new Map;
     this.hoistAt = new Map;
     this.preds = new Uint8Array(stores.nodes.length + 1);
@@ -12506,8 +12507,8 @@ class Analysis {
       for (const n of names)
         this.tree.names.add(n);
     if (rs !== null)
-      for (const n of names)
-        this.auth(rs, n, "import", x);
+      for (const [n, , at] of importBindings(x))
+        this.auth(rs, n, "import", x, at);
     const quiet = m & ~(RN | USED | HOIST | HMATCH) | NORAB;
     if (Array.isArray(x[2]) && x[2].length === 0)
       this.visitWord("{}", quiet);
@@ -12570,9 +12571,10 @@ class Analysis {
     let err = null;
     for (const p of params) {
       const promoted = promotedName(p);
-      if (promoted !== undefined)
+      if (promoted !== undefined) {
+        this.bindable(promoted, p);
         this.rabName(promoted, m);
-      else {
+      } else {
         this.rabPattern(p, m);
         if (err === null)
           err = this.memberTargetErr(p, MEMBER_IN_PARAMETER);
@@ -12733,8 +12735,10 @@ class Analysis {
   }
   visitDef(x, m, rs, inClass) {
     const name = wordOf(x[2]);
-    if (!inClass && name !== undefined)
+    if (!inClass && name !== undefined) {
+      this.bindable(name, x[2]);
       this.rabName(name, m);
+    }
     if (rs !== null && !(m & RNEST) && name !== undefined)
       this.auth(rs, name, "def", x);
     this.visit(x[2], m & ~(RN | HOIST | HMATCH | CNEST | RNEST) | NORAB | NOIT, null, null);
@@ -12760,6 +12764,7 @@ class Analysis {
     const body = bodySlot === undefined || isNone(bodySlot) ? null : bodySlot;
     const nameWord = name === null ? undefined : wordOf(name);
     if (nameWord !== undefined) {
+      this.bindable(nameWord, name);
       this.typeName(name);
       this.rabName(nameWord, m);
     }
@@ -12940,6 +12945,7 @@ class Analysis {
       if (m.name === undefined || m.kind === "hook")
         continue;
       names.add(m.name);
+      this.storesComponent(m.name, m.node);
       if (m.kind === "readonly")
         ro.push(m.value);
       else if (m.kind === "plain")
@@ -12950,7 +12956,7 @@ class Analysis {
         derived.push(m.value);
     }
     const initValues = [...ro, ...plain, ...state, ...derived];
-    this.components.set(x, { members, initValues });
+    this.components.set(x, { members, initValues, names });
     return { names, initValues, state, rejected };
   }
   declTarget(x, m) {
@@ -13083,10 +13089,17 @@ class Analysis {
   visitAssign(x, hv, m, cs, rs) {
     const target = x[2];
     const tw = wordOf(target);
-    if (tw !== undefined)
+    if (tw !== undefined) {
+      this.storesComponent(tw, x);
       this.rabName(tw, m);
-    else if (isPattern(target))
+    } else if (isPattern(target)) {
       this.rabPattern(target, m);
+      try {
+        for (const n of this.patternNames(target))
+          this.compWrites.set(n, false);
+      } catch {}
+    } else if (isStaticKey(target))
+      this.storesComponent(wordOf(target[3]), x);
     this.assignedTypeName(target, x[3]);
     if (m & HOIST && !this.headWrite(tw)) {
       if (tw !== undefined) {
@@ -13572,8 +13585,10 @@ class Analysis {
     const branch = () => renderSink(new Set, sink.loops, sink);
     switch (r.kind) {
       case "binding":
-        if (x[0] === "=")
+        if (x[0] === "=") {
+          this.bindable(wordOf(x[2]), x[2]);
           sink.locals.add(wordOf(x[2]));
+        }
         return;
       case "if":
         this.renderBlock(x[3], branch());
@@ -13597,8 +13612,10 @@ class Analysis {
         const loops = [...sink.loops];
         for (const v of x[2]) {
           const w = wordOf(v);
-          if (w !== undefined)
+          if (w !== undefined) {
+            this.bindable(w, v);
             loops.push(w);
+          }
         }
         return this.renderBlock(x[6], renderSink(new Set, loops, sink));
       }
@@ -13684,9 +13701,10 @@ class Analysis {
       this.tree.outer.nested.add(n);
     this.endTree();
   }
-  auth(scope, name, kind, node) {
+  auth(scope, name, kind, node, at = node) {
     if (typeof name === "string") {
-      this.bindable(name, node);
+      this.bindable(name, at);
+      this.storesComponent(name, node);
       scope.forms.push({ name, kind, node, auth: true });
     }
   }
@@ -13695,6 +13713,17 @@ class Analysis {
       this.bindable(name, node);
       scope.forms.push({ name, kind: "plain", node, auth: false });
     }
+  }
+  storesComponent(name, node) {
+    const v = isNode(node) && wordOf(node[2]) === name ? node[3] : undefined;
+    this.compWrites.set(name, this.compWrites.get(name) !== false && isNode(v) && this.isComponentDecl(v));
+  }
+  componentOnly(names) {
+    const out = new Set;
+    for (const n of names)
+      if (this.compWrites.get(n) === true)
+        out.add(n);
+    return out.size === 0 ? EMPTY_SET : out;
   }
   bindable(name, ...at) {
     if (name === "globalThis")
@@ -15262,6 +15291,8 @@ class Analysis {
       }
     }
     const scopes = this.scopes.filter((s) => !s.frameless).map((s) => this.scopeFacts(s));
+    for (const c of this.components.values())
+      c.components = this.componentOnly(c.names);
     return withAtoms(words, {
       bindings,
       bindingNames: [...aliasUsed],
@@ -15358,7 +15389,7 @@ class Analysis {
     if (n !== undefined && isNode(v) && (v[0] === "class" || v[0] === "component")) {
       if (scope.classes === EMPTY_MAP)
         scope.classes = new Map;
-      scope.classes.set(n, v[0]);
+      scope.classes.set(n, this.idOf(st));
     }
   }
   scopeFacts(s) {
@@ -15384,6 +15415,7 @@ class Analysis {
       handles: s.handles,
       own,
       classes: s.classes,
+      components: this.componentOnly([...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...s.readonly.keys(), ...s.exportedConst.keys()]),
       importSpecs: s.importSpecs.size ? s.importSpecs : EMPTY_MAP,
       exportedConst: s.exportedConst,
       decls: s.decls === null ? null : s.decls.size === 0 ? EMPTY_MAP : new Map([...s.decls].filter(([, f]) => f.auth).map(([n, f]) => [n, { kind: f.kind, nodeId: this.idOf(f.node) }]))
@@ -19881,6 +19913,9 @@ function wordReading(cx, leaf, scoped = true) {
   const r = resolveBareRead(cx, word);
   if (r === "reactive" || r === "member-reactive")
     return "reactive";
+  if (!leaf.parenthesized && !isComponentName(word) && frameOwning(cx, word, "components") !== null) {
+    throw wordError(cx, leaf, `emitter: '${word}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+  }
   if (r === "member")
     return "member";
   if (isComponentName(word)) {
@@ -19889,12 +19924,8 @@ function wordReading(cx, leaf, scoped = true) {
     if (!valueBound(cx, word))
       throw unboundWordError(cx, leaf, word, `(globalThis.${word})`);
   }
-  if (valueBound(cx, word)) {
-    if (!leaf.parenthesized && frameOwning(cx, word, "classes")?.classes.get(word) === "component") {
-      throw wordError(cx, leaf, `emitter: '${word}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
-    }
+  if (valueBound(cx, word))
     return "value";
-  }
   if (word === "slot")
     return "slot";
   return isHtmlTag(base) ? "tag" : "unbound";
@@ -22325,7 +22356,7 @@ function componentExpr(cx, node) {
   const pad = "  ".repeat(ind + 1);
   const ipad = pad + "  ";
   cx.cframes.push(frame);
-  cx.rframes.push({ reactive: new Set, bound: new Set, members, memberReactive, memberKinds });
+  cx.rframes.push({ reactive: new Set, bound: new Set, members, memberReactive, memberKinds, components: cx.facts.components.get(node).components });
   const prevMethod = cx.methodName;
   cx.methodName = null;
   const initFacts = hoistOf(cx, initValues);
@@ -22961,6 +22992,7 @@ function pushReactiveFrame(cx, stmts, bound, owner = null) {
     handles: f.handles,
     bound: new Set([...bound, ...f.own.keys()]),
     classes: f.classes,
+    components: f.components,
     importSpecs: f.importSpecs,
     exportedConst: f.exportedConst
   });
@@ -34266,7 +34298,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "1aec5c113345ec02";
+var compilerBuild = () => "e41526501758ba64";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

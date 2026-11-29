@@ -388,18 +388,19 @@ export const slicesRange = (node) => node[0] === '[]' && node.length === 4 && is
 export const countsRange = (clause) => clause[1].over === 'in' && isRange(clause[3]);
 export const testedRanges = (node) => node[3].flatMap((when) => (isNode(when) && when[0] === 'when' ? when[2].filter(isRange) : []));
 
-// The [local, imported] pairs an import statement binds, in source
-// order: a default import's local imports 'default', a namespace's '*'.
+// The [local, imported, local's leaf] an import statement binds, in
+// source order: a default import's local imports 'default', a
+// namespace's '*'.
 export function importBindings(x) {
   const out = [];
   for (const spec of [x[2], x[3]]) {
     if (isNone(spec)) continue;
     const w = wordOf(spec);
-    if (w !== undefined) { out.push([w, 'default']); continue; }
-    if (isNode(spec) && spec[0] === 'as') { out.push([wordOf(spec[3]), '*']); continue; }
+    if (w !== undefined) { out.push([w, 'default', spec]); continue; }
+    if (isNode(spec) && spec[0] === 'as') { out.push([wordOf(spec[3]), '*', spec[3]]); continue; }
     for (const s of spec) {
-      if (isNode(s) && s[0] === 'as') out.push([wordOf(s[3]), wordOf(s[2])]);
-      else out.push([wordOf(s), wordOf(s)]);
+      if (isNode(s) && s[0] === 'as') out.push([wordOf(s[3]), wordOf(s[2]), s[3]]);
+      else out.push([wordOf(s), wordOf(s), s]);
     }
   }
   return out;

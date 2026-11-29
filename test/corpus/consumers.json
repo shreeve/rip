@@ -4848,28 +4848,60 @@
   "ts": "3vvllsyivpf5a"
  },
  "row components.rip › fail accept from a one-letter provider names the spelling rule": {
-  "js": "3kzb67hx08c0w",
-  "ts": "3kzb67hx08c0w"
+  "js": "1k4rocx3c99k6",
+  "ts": "1k4rocx3c99k6"
  },
  "row components.rip › fail accept from an ALLCAPS provider names the spelling rule": {
-  "js": "3tepcx17iojw5",
-  "ts": "3tepcx17iojw5"
+  "js": "1c61hpo4ri8q3",
+  "ts": "1c61hpo4ri8q3"
  },
  "row components.rip › fail extends a one-letter host names the spelling rule": {
-  "js": "1niyrzbssx1jb",
-  "ts": "1niyrzbssx1jb"
+  "js": "10b2r015c1xnr",
+  "ts": "10b2r015c1xnr"
  },
  "row components.rip › fail a one-letter component on a render line names the spelling rule": {
-  "js": "aemrr3545n7i",
-  "ts": "aemrr3545n7i"
+  "js": "2opgjpdi8z69x",
+  "ts": "2opgjpdi8z69x"
  },
  "row components.rip › fail an ALLCAPS component on a render line names the spelling rule": {
-  "js": "160dgl4gvd5if",
-  "ts": "160dgl4gvd5if"
+  "js": "1gjc38cgp14ol",
+  "ts": "1gjc38cgp14ol"
  },
  "row components.rip › fail a lowercase component on a render line names the spelling rule": {
-  "js": "1js8xo7md77ya",
-  "ts": "1js8xo7md77ya"
+  "js": "229vqr06qh0ae",
+  "ts": "229vqr06qh0ae"
+ },
+ "row components.rip › fail a component bound in an if body names the spelling rule": {
+  "js": "3vztzquzolbcf",
+  "ts": "3vztzquzolbcf"
+ },
+ "row components.rip › fail a component bound by ?= names the spelling rule": {
+  "js": "85wom62152uq",
+  "ts": "85wom62152uq"
+ },
+ "row components.rip › fail a readonly component names the spelling rule": {
+  "js": "85wom62152uq",
+  "ts": "85wom62152uq"
+ },
+ "row components.rip › fail an export default component names the spelling rule": {
+  "js": "85wom62152uq",
+  "ts": "85wom62152uq"
+ },
+ "row components.rip › fail a component member names the spelling rule": {
+  "js": "85wom62152uq",
+  "ts": "85wom62152uq"
+ },
+ "row components.rip › fail a component in a nested scope names the spelling rule": {
+  "js": "2opgjpdi8z69x",
+  "ts": "2opgjpdi8z69x"
+ },
+ "row components.rip › fail a non-ASCII or underscored component name hears the exact rule": {
+  "js": "3p1c5i7n05cz2",
+  "ts": "3p1c5i7n05cz2"
+ },
+ "row components.rip › test a component binding rewritten with a value renders the value": {
+  "js": "2vxq1y8v7jxr6",
+  "ts": "1wpam2dacypx1"
  },
  "row components.rip › test a mountable component mounts, an unbound tag word is its tag, and a value is text": {
   "js": "zmk9p1qbcg3u",
@@ -10400,16 +10432,16 @@
   "ts": "1rx68l8dt8ebe"
  },
  "row host-globals.rip › fail a def cannot bind globalThis": {
-  "js": "1rx68l8dt8ebe",
-  "ts": "1rx68l8dt8ebe"
+  "js": "1c5xmjlg28wmt",
+  "ts": "1c5xmjlg28wmt"
  },
  "row host-globals.rip › fail a class cannot bind globalThis": {
-  "js": "1rx68l8dt8ebe",
-  "ts": "1rx68l8dt8ebe"
+  "js": "37ut3e3g8t2yy",
+  "ts": "37ut3e3g8t2yy"
  },
  "row host-globals.rip › fail an import cannot bind globalThis": {
-  "js": "1rx68l8dt8ebe",
-  "ts": "1rx68l8dt8ebe"
+  "js": "1ddd23qqzbtuy",
+  "ts": "1ddd23qqzbtuy"
  },
  "row host-globals.rip › fail a parameter cannot bind globalThis": {
   "js": "2wqitxbay0v5i",
@@ -10430,6 +10462,54 @@
  "row host-globals.rip › test a member write and a read of globalThis stay legal": {
   "js": "2i6w884gbkdx6",
   "ts": "2yq4zzseqzqdh"
+ },
+ "row host-globals.rip › fail a compound assignment cannot bind globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail an existential assignment cannot bind globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail a computed cannot bind globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail a readonly cannot bind globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail an export default def cannot bind globalThis": {
+  "js": "28hhkef45tejf",
+  "ts": "28hhkef45tejf"
+ },
+ "row host-globals.rip › fail a block-nested def cannot bind globalThis": {
+  "js": "1vl1zsxo6k19l",
+  "ts": "1vl1zsxo6k19l"
+ },
+ "row host-globals.rip › fail a comprehension variable cannot bind globalThis": {
+  "js": "1afga9nnlptox",
+  "ts": "1afga9nnlptox"
+ },
+ "row host-globals.rip › fail a pattern parameter cannot bind globalThis": {
+  "js": "3vuyvg84kpccs",
+  "ts": "3vuyvg84kpccs"
+ },
+ "row host-globals.rip › fail a rest parameter cannot bind globalThis": {
+  "js": "3vuyvg84kpccs",
+  "ts": "3vuyvg84kpccs"
+ },
+ "row host-globals.rip › fail a promoted parameter cannot bind globalThis": {
+  "js": "352ftjaaqmuzg",
+  "ts": "352ftjaaqmuzg"
+ },
+ "row host-globals.rip › fail a render local cannot bind globalThis": {
+  "js": "3p58s7c0q72qs",
+  "ts": "3p58s7c0q72qs"
+ },
+ "row host-globals.rip › fail a render loop variable cannot bind globalThis": {
+  "js": "1uo7gfm1650li",
+  "ts": "1uo7gfm1650li"
  },
  "row literals.rip › test integer literal": {
   "js": "17w7n17812p2n",

@@ -58,7 +58,7 @@ import { schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName } from '../ident.js';
 import { typeNameReason } from '../types.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { isChildren, isFunc, isPattern, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration } from './tree.js';
+import { isChildren, isFunc, isPattern, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, isStaticKey, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration } from './tree.js';
 import { ASSIGNS as ASSIGN_HEADS, CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
 import { RENDER_HOSTS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
@@ -284,8 +284,7 @@ class Scope {
     this.rejection = null;
     this.itErr = null;
     // The statement-level facts, gathered as the walk meets each live
-    // statement: def/class declarations, class- and component-valued
-    // bindings (name → 'class' | 'component'),
+    // statement: def/class declarations, class-valued bindings,
     // exported plain consts, import specifiers, and (for a scope with
     // no owner node, which its statements identify) the statement ids.
     this.declared = null;
@@ -413,7 +412,8 @@ class Analysis {
     this.curTop = null;      // the statement of `hs` being walked
     this.hscopes = [];       // every scope that hoists, in walk order
     this.fieldScopes = [];   // every class field value the planner reads
-    this.components = new Map(); // component node → { members, initValues }
+    this.components = new Map(); // component node → { members, initValues, names, components }
+    this.compWrites = new Map(); // name → whether every write of it stores a component
     this.classes = new Map();    // class body → its model (classBody)
     this.hoistAt = new Map(); // a value walked by another scope's hoist
     // Node id → predicate bits.
@@ -1072,7 +1072,7 @@ class Analysis {
       if (id === null || this.stores.role(id, 'typeOnly') === null) for (const n of names) this.importBound.push(n);
     }
     if (!(m & NORAB)) for (const n of names) this.tree.names.add(n);
-    if (rs !== null) for (const n of names) this.auth(rs, n, 'import', x);
+    if (rs !== null) for (const [n, , at] of importBindings(x)) this.auth(rs, n, 'import', x, at);
     // The emitter's import spells only its words: the specifiers, `{}`
     // for an empty list, the attributes and the source.
     const quiet = (m & ~(RN | USED | HOIST | HMATCH)) | NORAB;
@@ -1129,8 +1129,7 @@ class Analysis {
     let err = null;
     for (const p of params) {
       const promoted = promotedName(p);
-      if (promoted !== undefined) this.rabName(promoted, m);
-      else {
+      if (promoted !== undefined) { this.bindable(promoted, p); this.rabName(promoted, m); } else {
         this.rabPattern(p, m);
         if (err === null) err = this.memberTargetErr(p, MEMBER_IN_PARAMETER);
       }
@@ -1346,7 +1345,7 @@ class Analysis {
   // `inClass`: a method, whose hoist reads its live statements.
   visitDef(x, m, rs, inClass) {
     const name = wordOf(x[2]);
-    if (!inClass && name !== undefined) this.rabName(name, m);
+    if (!inClass && name !== undefined) { this.bindable(name, x[2]); this.rabName(name, m); }
     if (rs !== null && !(m & RNEST) && name !== undefined) this.auth(rs, name, 'def', x);
     this.visit(x[2], (m & ~(RN | HOIST | HMATCH | CNEST | RNEST)) | NORAB | NOIT, null, null);
     const saved = this.openItFence(x, x[3], false);
@@ -1379,6 +1378,7 @@ class Analysis {
     const body = bodySlot === undefined || isNone(bodySlot) ? null : bodySlot;
     const nameWord = name === null ? undefined : wordOf(name);
     if (nameWord !== undefined) {
+      this.bindable(nameWord, name);
       this.typeName(name);
       this.rabName(nameWord, m);
     }
@@ -1587,13 +1587,14 @@ class Analysis {
       if (m.reject !== null) rejected.add(m.offer ?? m.line);
       if (m.name === undefined || m.kind === 'hook') continue;
       names.add(m.name);
+      this.storesComponent(m.name, m.node);
       if (m.kind === 'readonly') ro.push(m.value);
       else if (m.kind === 'plain') plain.push(m.value);
       else if (m.kind === 'state') state.push(m.value);
       else if (m.kind === 'computed' && !isComputedBlock(m.node)) derived.push(m.value);
     }
     const initValues = [...ro, ...plain, ...state, ...derived];
-    this.components.set(x, { members, initValues });
+    this.components.set(x, { members, initValues, names });
     return { names, initValues, state, rejected };
   }
 
@@ -1749,8 +1750,13 @@ class Analysis {
   visitAssign(x, hv, m, cs, rs) {
     const target = x[2];
     const tw = wordOf(target);
-    if (tw !== undefined) this.rabName(tw, m);
-    else if (isPattern(target)) this.rabPattern(target, m);
+    // Every write folds, the redeclaration walk's scope or none: an
+    // effect body's write counts too.
+    if (tw !== undefined) { this.storesComponent(tw, x); this.rabName(tw, m); }
+    else if (isPattern(target)) {
+      this.rabPattern(target, m);
+      try { for (const n of this.patternNames(target)) this.compWrites.set(n, false); } catch { /* the walks reject it */ }
+    } else if (isStaticKey(target)) this.storesComponent(wordOf(target[3]), x);
     this.assignedTypeName(target, x[3]);
     if ((m & HOIST) && !this.headWrite(tw)) {
       if (tw !== undefined) {
@@ -2293,7 +2299,7 @@ class Analysis {
     const branch = () => renderSink(new Set(), sink.loops, sink);
     switch (r.kind) {
       case 'binding':
-        if (x[0] === '=') sink.locals.add(wordOf(x[2]));
+        if (x[0] === '=') { this.bindable(wordOf(x[2]), x[2]); sink.locals.add(wordOf(x[2])); }
         return;
       case 'if':
         this.renderBlock(x[3], branch());
@@ -2309,7 +2315,7 @@ class Analysis {
         if (isRange(x[3])) this.trig.intrinsic = true;
         if (isNone(x[6])) return;
         const loops = [...sink.loops];
-        for (const v of x[2]) { const w = wordOf(v); if (w !== undefined) loops.push(w); }
+        for (const v of x[2]) { const w = wordOf(v); if (w !== undefined) { this.bindable(w, v); loops.push(w); } }
         return this.renderBlock(x[6], renderSink(new Set(), loops, sink));
       }
       case 'component': return this.renderTagArgs(r.args, sink);
@@ -2399,13 +2405,28 @@ class Analysis {
 
   // ── redeclaration ──────────────────────────────────────────────────
   // Record an authoritative declaring form (a second one for a name rejects in endScope).
-  auth(scope, name, kind, node) {
-    if (typeof name === 'string') { this.bindable(name, node); scope.forms.push({ name, kind, node, auth: true }); }
+  auth(scope, name, kind, node, at = node) {
+    if (typeof name === 'string') { this.bindable(name, at); this.storesComponent(name, node); scope.forms.push({ name, kind, node, auth: true }); }
   }
 
   // Record a plain write; a loop-head or catch name written inside its loop or handler is not a form of the scope.
   plain(scope, name, node) {
     if (typeof name === 'string' && !(scope.heads?.has(name) ?? false)) { this.bindable(name, node); scope.forms.push({ name, kind: 'plain', node, auth: false }); }
+  }
+
+  // Folds one write into `compWrites`: a render word bound to a name
+  // whose every write stores a component rejects rather than read the
+  // class as text.
+  storesComponent(name, node) {
+    const v = isNode(node) && wordOf(node[2]) === name ? node[3] : undefined;
+    this.compWrites.set(name, this.compWrites.get(name) !== false && isNode(v) && this.isComponentDecl(v));
+  }
+
+  // The names among `names` whose every write stores a component.
+  componentOnly(names) {
+    const out = new Set();
+    for (const n of names) if (this.compWrites.get(n) === true) out.add(n);
+    return out.size === 0 ? EMPTY_SET : out;
   }
 
   // `globalThis` stays the host's global object: the runtimes and the
@@ -3857,6 +3878,7 @@ class Analysis {
     }
 
     const scopes = this.scopes.filter((s) => !s.frameless).map((s) => this.scopeFacts(s));
+    for (const c of this.components.values()) c.components = this.componentOnly(c.names);
     return withAtoms(words, {
       bindings,
       bindingNames: [...aliasUsed],
@@ -3940,7 +3962,7 @@ class Analysis {
     const v = st[3];
     if (n !== undefined && isNode(v) && (v[0] === 'class' || v[0] === 'component')) {
       if (scope.classes === EMPTY_MAP) scope.classes = new Map();
-      scope.classes.set(n, v[0]);
+      scope.classes.set(n, this.idOf(st));
     }
   }
 
@@ -3964,6 +3986,8 @@ class Analysis {
       handles: s.handles,
       own,
       classes: s.classes,
+      // The names this scope binds by a write that only ever store a component.
+      components: this.componentOnly([...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...s.readonly.keys(), ...s.exportedConst.keys()]),
       importSpecs: s.importSpecs.size ? s.importSpecs : EMPTY_MAP,
       exportedConst: s.exportedConst,
       decls: s.decls === null ? null : s.decls.size === 0 ? EMPTY_MAP
