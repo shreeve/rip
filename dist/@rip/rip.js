@@ -17045,7 +17045,6 @@ function chain(cx, node) {
       else
         f.role = beginMark(cx, n, "object");
     } else {
-      rejectComponentCall(cx, n);
       f.self = beginMark(cx, n, "$self");
       if (isInner)
         asReference(cx, n[2], () => head(cx, n, "callee", n[2]));
@@ -19357,19 +19356,17 @@ function rejectUnmountable(cx, leaf, word, call = null) {
     throw wordError(cx, leaf, `emitter: '${name}' names a binding here, so \`${word}\` could build a <${name}> or read the binding — ` + (outer ? "" : `write \`= ${name}\` on its own line for the value, or `) + "rename the binding to build the element");
   }
 }
-function rejectComponentCall(cx, call) {
-  const R = cx.rstate;
-  if (!R || cx.scopes.length !== R.scopeDepth || call[1].await === true)
+function rejectComponentCall(cx, x) {
+  if (!Array.isArray(x) || isFunc(x) || isComprehensionNode(x) || NAME_BINDERS.has(x[0]))
     return;
-  const name = wordOf(call[2]);
-  if (name === undefined || renderVarKind(cx, name) !== null || frameOwning(cx, name, "components") === null)
-    return;
-  const fix = respelledCall(cx, call, `${name}.new`);
-  if (fix === `${name}.new`) {
-    throw wordError(cx, call[2], `emitter: '${name}' is a component, and a component word ending a render line reads as ` + `a call of its class without \`new\` — write \`(${name})\` for the class, or \`${name}.new()\` for an instance`);
+  const name = isCall(x) && x[1].await !== true ? wordOf(x[2]) : undefined;
+  if (name !== undefined && renderVarKind(cx, name) === null && frameOwning(cx, name, "components") !== null) {
+    throw wordError(cx, x[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` + `write \`${respelledCall(cx, x, `${name}.new`) ?? `${name}.new(…)`}\` to construct one`);
   }
-  throw wordError(cx, call[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` + `write \`${fix ?? `${name}.new(…)`}\` to construct one`);
+  for (const c of x)
+    rejectComponentCall(cx, c);
 }
+var NAME_BINDERS = new Set(["def", "class", "try", "schema"]);
 function respelledCall(cx, call, callee) {
   const end = cx.stores.selfSpan(cx.stores.idOf(call))[1];
   const from = cx.stores.selfSpan(cx.stores.idOf(call[2]))[1];
@@ -19595,6 +19592,7 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
   rejectValueDirective(cx, value, node);
+  rejectComponentCall(cx, value);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   const exprMark = (fn) => {
     if (stringify && owner !== null)
@@ -33740,7 +33738,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "a9034a39c64ecc54";
+var compilerBuild = () => "44a17b934176573a";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
