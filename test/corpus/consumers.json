@@ -6363,6 +6363,22 @@
   "js": "1qg5u4fn2omo0",
   "ts": "1qg5u4fn2omo0"
  },
+ "row components.rip › fail a transition after a value word heading its line rejects": {
+  "js": "26c247rr4av81",
+  "ts": "26c247rr4av81"
+ },
+ "row components.rip › fail a transition after a loop variable's method heading its line rejects": {
+  "js": "1q4fgq4hjrmc2",
+  "ts": "1q4fgq4hjrmc2"
+ },
+ "row components.rip › fail a two-way binding after a render local heading its line rejects": {
+  "js": "1snsbunyhmrzf",
+  "ts": "1snsbunyhmrzf"
+ },
+ "row components.rip › code a tilde inside a bound name's parentheses is a bitwise not": {
+  "js": "3pl0o6zc1jgtl",
+  "ts": "1sv559ki1mlki"
+ },
  "row components.rip › fail a children block in a value has no reading": {
   "js": "2f0718xqsl10l",
   "ts": "2f0718xqsl10l"

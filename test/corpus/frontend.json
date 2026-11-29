@@ -9545,6 +9545,30 @@
   "tolerant": "2pxcamwrj6qj2",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a transition after a value word heading its line rejects": {
+  "tokens": "26ozghubtwg8e",
+  "tree": "28pj7zu4qy990",
+  "tolerant": "370c4mmnpuffs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a transition after a loop variable's method heading its line rejects": {
+  "tokens": "2grhv7eb5vb82",
+  "tree": "uh3empenkbqb",
+  "tolerant": "iqdya5cbpgur",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a two-way binding after a render local heading its line rejects": {
+  "tokens": "28ts4nfsjjaii",
+  "tree": "3cchki38ayhn",
+  "tolerant": "3lf9iuqdwi3cs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a tilde inside a bound name's parentheses is a bitwise not": {
+  "tokens": "ge2wzd9x5csp",
+  "tree": "1db9n3afrqqs7",
+  "tolerant": "1wmm7or9kcdc8",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a children block in a value has no reading": {
   "tokens": "2tt60hnpbbu0a",
   "tree": "3ov2ijkoab895",

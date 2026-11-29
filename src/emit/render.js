@@ -842,6 +842,7 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 // path) converts in the effect too.
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
+  rejectValueDirective(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   // The `= expr` path marks the text node's value role around the
   // expression — its span IS the expression, so a bare member/reactive
@@ -854,6 +855,21 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
     return renderLiveText(cx, node, () => exprMark(() => renderExpr(cx, value)), value, stringify);
   }
   return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
+}
+
+// A directive the token pass read on a template line (`~name`, `x <=> y`)
+// has no reading in a value: the line calls a binding, not an element.
+function rejectValueDirective(cx, value, node) {
+  if (!Array.isArray(value)) return;
+  const key = value[0] === ':' && value.length === 4 ? wordOf(value[2]) : undefined;
+  if (key === '__transition__') {
+    const span = cx.stores.selfSpan(cx.stores.idOf(value[3]));
+    throw positionedError(cx, value, `emitter: \`~${cx.b.source.slice(span[0], span[1])}\` is a transition, and this line reads a value — write it as \`= …\` for a bitwise not`, node);
+  }
+  if (key !== undefined && bindTarget(key) !== null) {
+    throw positionedError(cx, value, `emitter: the two-way binding of \`${bindTarget(key)}\` has no reading in a value — it goes on an element or a component`, node);
+  }
+  for (const c of value) rejectValueDirective(cx, c, node);
 }
 
 // ── Elements ──────────────────────────────────────────────────────────

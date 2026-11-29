@@ -8448,6 +8448,92 @@ fail 'a transition after a nested tag word belongs to the nested element', '''
         p b ~fade
   ''', 'this directive sits on a nested position'
 
+# A line that reads a value takes no template directive: one the token
+# pass rewrote rejects at the directive, and one inside a bound name's
+# parentheses stays code.
+fail 'a transition after a value word heading its line rejects', '''
+  mask = 6
+  fmt = (x) -> x
+  A = component
+    render
+      div
+        fmt ~mask
+  ''', ":6:12: emitter: `~mask` is a transition, and this line reads a value — write it as `= …` for a bitwise not"
+
+fail 'a transition after a loop variable\'s method heading its line rejects', '''
+  mask = 6
+  A = component
+    render
+      for a in [{f: ((x) -> x)}]
+        a.f ~mask
+  ''', ":5:12: emitter: `~mask` is a transition, and this line reads a value — write it as `= …` for a bitwise not"
+
+fail 'a two-way binding after a render local heading its line rejects', '''
+  w = 1
+  A = component
+    render
+      code = (x) -> x
+      code v <=> w
+  ''', ":5:10: emitter: the two-way binding of `v` has no reading in a value — it goes on an element or a component"
+
+code 'a tilde inside a bound name\'s parentheses is a bitwise not', '''
+  mask = 6
+  export A = component
+    render
+      code = (x) -> String(x)
+      div
+        code(~mask)
+        for a in [{f: ((x) -> x), n: 1}]
+          a.f(~a.n)
+  ''', '''
+  let mask = 6;
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      let code;
+      code = x => String(x);
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(String(code(~mask)));
+      this._el0.appendChild(this._t0);
+      this._anchor1 = document.createComment('for');
+      this._el0.appendChild(this._anchor1);
+      return this._el0;
+    }
+    _setup() {
+      {
+        const __s = { blocks: [], keys: [] };
+        __effect(() => {
+          __reconcile(this._anchor1, __s, [{f(x) {
+    return x;
+  },
+  n: 1}], this, this.create_block_0, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+    }
+    create_block_0(ctx, a, i) {
+      let _t1;
+      return {
+        _s: true,
+        c() {
+          _t1 = document.createTextNode(String(a.f(~a.n)));
+          this._first = _t1;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_t1, anchor);
+        },
+        p() {
+        },
+        d(detaching) {
+          if (detaching) __detach(_t1);
+        }
+      };
+    }
+  };
+  '''
+
 fail 'a children block in a value has no reading', '''
   A = component
     ok := true
