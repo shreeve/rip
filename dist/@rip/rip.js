@@ -946,8 +946,13 @@ var parserInstance = {
                 at = source[eq] === "=" ? { start: eq, end: eq + 1 } : { start: from, end: shared.roleSpan(value, "value").start };
               }
               const op = source.slice(at.start, at.end), key = source.slice(keyAt.start, keyAt.end);
-              const typed = declares ? op : "=";
-              shared.reject("this line reads as an object, with the " + (declares ? "declaration" : "assignment") + " `" + op + "` as key `" + key + "`'s value — for a typed " + (declares ? "declaration" : "assignment") + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + typed + " v` indented below)" + (declares ? "" : ", or write explicit braces for an object (`{" + key + ": x " + op + " v}`)"), at.start, at.end);
+              const what = declares ? "declaration" : "assignment", target = pair[2][0];
+              const remedies = [];
+              if (target === "name" || target === ".")
+                remedies.push("for a typed " + what + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + (declares ? op : "=") + " v` indented below)");
+              if (!declares && target !== "." && (/^["']/.test(key) || !key.includes("::")))
+                remedies.push("write explicit braces for an object (`{" + key + ": x " + op + " v}`)");
+              shared.reject("this line reads as an object, with the " + what + " `" + op + "` as key `" + key + "`'s value" + (remedies.length > 0 ? " — " + remedies.join(", or ") : ""), at.start, at.end);
             }
           return ["object", {}, ...$[$0 - 2]];
         }
@@ -10776,7 +10781,7 @@ class Mappings {
 var NORMALIZED_ROLES = new Set(["annotation", "returnType"]);
 
 class MappingBuilder {
-  constructor(stores, source = null, { record = true, leaves = false, claims = false } = {}) {
+  constructor(stores, source = null, { record = true, leaves = false } = {}) {
     this.chunks = [];
     this.length = 0;
     this.frames = [];
@@ -10788,8 +10793,8 @@ class MappingBuilder {
     this.record = record;
     this.leaves = leaves;
     this.rows = [];
-    this.trackExact = claims;
     this.exactSourceSpans = new Set;
+    this.exactIndexed = 0;
     this.suppressClaims = false;
     this.exact = new Map;
   }
@@ -10855,7 +10860,6 @@ class MappingBuilder {
     const f = this.frames.pop();
     if (!this.record)
       return;
-    const first = this.rows.length;
     let kind = f.kind;
     if (kind === null) {
       kind = this.matches(f) ? "exact" : "cover";
@@ -10872,13 +10876,19 @@ class MappingBuilder {
       generatedEnd: this.length,
       fileId: 0
     });
-    if (this.trackExact) {
-      for (let i = first;i < this.rows.length; i++) {
-        const r = this.rows[i];
-        if (r.mappingKind === "exact")
-          this.exactSourceSpans.add(`${r.sourceStart}:${r.sourceEnd}`);
-      }
+  }
+  ownsExactRow(sourceStart, sourceEnd) {
+    const rows = this.rows;
+    for (let i = this.exactIndexed;i < rows.length; i++) {
+      const r = rows[i];
+      if (r.mappingKind === "exact")
+        this.exactSourceSpans.add(`${r.sourceStart}:${r.sourceEnd}`);
     }
+    this.exactIndexed = rows.length;
+    return this.exactSourceSpans.has(`${sourceStart}:${sourceEnd}`);
+  }
+  reserveExactSpan(sourceStart, sourceEnd) {
+    this.exactSourceSpans.add(`${sourceStart}:${sourceEnd}`);
   }
   claimWord(value, occurrences) {
     const f = this.currentMark;
@@ -10892,13 +10902,13 @@ class MappingBuilder {
     if (taken === undefined)
       claims.set(value, taken = new Set);
     const free = candidates.filter((c) => !taken.has(c.sourceStart));
-    const unplaced = free.filter((c) => !this.exactSourceSpans.has(`${c.sourceStart}:${c.sourceEnd}`));
+    const unplaced = free.filter((c) => !this.ownsExactRow(c.sourceStart, c.sourceEnd));
     let p = (unplaced.length > 0 ? unplaced : free)[0];
     if (p === undefined) {
       const last = [...taken].pop();
       p = last === undefined ? undefined : candidates.find((c) => c.sourceStart === last);
       if (p === undefined) {
-        const placed = candidates.filter((c) => this.exactSourceSpans.has(`${c.sourceStart}:${c.sourceEnd}`));
+        const placed = candidates.filter((c) => this.ownsExactRow(c.sourceStart, c.sourceEnd));
         p = placed[placed.length - 1];
       }
       if (p === undefined)
@@ -16354,11 +16364,7 @@ function emitFunc(cx, node) {
       mark(cx, node, "kind", () => cx.b.emit("=>"));
       cx.b.emit(" ");
       const gap = params.some((p) => isNode(p) && p[0] === "expansion");
-      let inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
-      if (inline && laysOutTail(stmts[0])) {
-        rejectEscapes(cx, stmts[0]);
-        inline = false;
-      }
+      const inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !laysOutTail(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
       if (inline) {
         mark(cx, node, "body", () => {
           const wrap = needsGrouping(stmts[0], "operand") || isObjectShape(stmts[0]);
@@ -20052,13 +20058,14 @@ function renderExpr(cx, value) {
 function renderSpreadError(cx, spread, component = null) {
   return positionedError(cx, spread, component !== null ? "emitter: a spread has no reading on a child component — pass each prop as a named pair; to forward the " + `caller's undeclared props onto '${component}', declare the wrapper \`component extends ${component}\` and ` + "construct it in the render" : "emitter: a spread has no render reading — an element takes named attribute pairs, and `= expr` renders ONE value", cx.rstate.node);
 }
-function wordReading(cx, word, leaf) {
+function wordReading(cx, leaf, scoped = true) {
+  const word = wordOf(leaf);
   if (isNothing(word))
     return "nothing";
   const base = word.split("#")[0];
   if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base)))
     return "literal";
-  const kind = base === word ? renderVarKind(cx, word, leaf) : null;
+  const kind = base === word ? renderVarKind(cx, word, scoped ? leaf : undefined) : null;
   if (kind !== null)
     return kind;
   const r = resolveBareRead(cx, word);
@@ -20066,8 +20073,12 @@ function wordReading(cx, word, leaf) {
     return "reactive";
   if (r === "member")
     return "member";
-  if (isComponentName(word))
-    return "component";
+  if (isComponentName(word)) {
+    if (!leaf.parenthesized)
+      return "component";
+    if (!valueBound(cx, word))
+      throw unboundWordError(cx, leaf, word, `(globalThis.${word})`);
+  }
   if (valueBound(cx, word))
     return "value";
   if (word === "slot")
@@ -20076,6 +20087,9 @@ function wordReading(cx, word, leaf) {
 }
 function valueBound(cx, name) {
   return lexicallyBound(cx, name) && importSpecOf(cx, name)?.typeOnly !== true;
+}
+function pathRootBound(cx, root) {
+  return renderVarKind(cx, root) !== null || resolveBareRead(cx, root) !== null || inScope(cx, root) || cx.facts.moduleBound.has(root);
 }
 var MARKUP_READINGS = new Set(["slot", "component", "tag"]);
 function renderWord(cx, leaf, word, reading) {
@@ -20111,8 +20125,8 @@ function renderWord(cx, leaf, word, reading) {
       throw unboundWordError(cx, leaf, word);
   }
 }
-function unboundWordError(cx, leaf, word, inValue = false) {
-  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` + `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` + `\`${inValue ? "globalThis." : "= "}${word}\` to read a global`);
+function unboundWordError(cx, leaf, word, read = `= ${word}`) {
+  return wordError(cx, leaf, `emitter: '${word}' names no element, component or value in scope — Rip knows the HTML ` + `and SVG elements its DOM vocabulary lists; write \`"${word}"\` for the text, or ` + `\`${read}\` to read a global`);
 }
 function wordError(cx, leaf, message) {
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
@@ -20129,10 +20143,10 @@ function renderNode(cx, sexpr, probe = false) {
   }
   const word = wordOf(sexpr);
   if (word !== undefined) {
-    const reading = wordReading(cx, word, sexpr);
+    const reading = wordReading(cx, sexpr);
     if (probe) {
       if (reading === "unbound")
-        throw unboundWordError(cx, sexpr, word, true);
+        throw unboundWordError(cx, sexpr, word, `globalThis.${word}`);
       return MARKUP_READINGS.has(reading);
     }
     return renderWord(cx, sexpr, word, reading);
@@ -20176,7 +20190,12 @@ function renderNode(cx, sexpr, probe = false) {
     throw positionedError(cx, sexpr, `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
   }
   const memberTag = componentPathText(sexpr);
-  if (memberTag !== null)
+  if (memberTag !== null && sexpr.parenthesized) {
+    const root = componentPathRoot(memberTag);
+    if (root !== "globalThis" && !pathRootBound(cx, root)) {
+      throw positionedError(cx, sexpr, `emitter: '${root}' names nothing in scope, so \`(${memberTag})\` reads no value — ` + `write \`(globalThis.${memberTag})\` to read a global`, cx.rstate.node);
+    }
+  } else if (memberTag !== null)
     return probe || renderChildComponent(cx, sexpr, { text: memberTag, node: sexpr }, []);
   const memberHead = callee !== null ? componentPathText(callee) : null;
   if (memberHead !== null)
@@ -20589,7 +20608,7 @@ function renderBareAttribute(cx, el, name, siblings, k, owner) {
 function renderElementWord(cx, el, siblings, k, owner) {
   const leaf = siblings[k];
   const word = wordOf(leaf);
-  const reading = wordReading(cx, word, leaf);
+  const reading = wordReading(cx, leaf);
   if (reading === "unbound")
     renderBareAttribute(cx, el, word, siblings, k, owner);
   else if (reading !== "nothing")
@@ -21111,7 +21130,7 @@ function renderChildComponent(cx, node, name, args) {
   const noteUse = (span) => cx.face.tsNoteComponentUse(cx, use, span, name, props);
   let ctorRef;
   if (ref !== null) {
-    if (renderVarKind(cx, root) === null && resolveBareRead(cx, root) === null && !inScope(cx, root) && !cx.facts.moduleBound.has(root)) {
+    if (!pathRootBound(cx, root)) {
       throw positionedError(cx, markNode ?? node, `emitter: component '${name}' is not defined in this module — a child component's path starts at a module ` + `binding, an import, or a component member, and '${root}' is none of these`, cx.rstate.node);
     }
     const pathId = rowIdOf(cx, ref.node) ?? null;
@@ -21255,7 +21274,7 @@ function renderChildComponent(cx, node, name, args) {
   let forwardSlot = false;
   const isTextChild = (arg) => {
     const word = wordOf(arg);
-    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, word));
+    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, arg, false));
   };
   const classifyChild = (arg) => {
     if (arg == null)
@@ -21263,7 +21282,7 @@ function renderChildComponent(cx, node, name, args) {
     if (isSpread(arg))
       throw renderSpreadError(cx, arg, name);
     const word = wordOf(arg);
-    const reading = word === undefined ? null : wordReading(cx, word);
+    const reading = word === undefined ? null : wordReading(cx, arg, false);
     if (reading === "nothing")
       return;
     if (reading === "slot") {
@@ -24497,7 +24516,7 @@ function schemaExpr(cx, node) {
   cx.schemaPinNode = nodeId;
   for (const spans of cx.schemaPins?.values() ?? [])
     for (const [a, z] of spans)
-      cx.b.exactSourceSpans.add(`${a}:${z}`);
+      cx.b.reserveExactSpan(a, z);
   const prevWords = cx.schemaWords;
   cx.schemaWords = cx.face.tsSchemaWords(cx, descriptor);
   mark(cx, node, "$self", () => {
@@ -24636,7 +24655,7 @@ class Context {
       tolerant,
       script,
       browserModule,
-      hmr: hmr === true,
+      hmr,
       modulePath: typeof modulePath === "string" && modulePath.length > 0 ? modulePath : null
     };
     this.replResultName = null;
@@ -25800,13 +25819,18 @@ function faceClass(face) {
     throw new Error(`emitter: the ${face.toUpperCase()} face is unavailable in this build`);
   return FACES[face];
 }
+function requireSwitches(owner, switches) {
+  for (const [name, value] of Object.entries(switches)) {
+    if (value !== undefined && typeof value !== "boolean") {
+      throw new Error(`${owner}: ${name} must be true or false; got ${value === null ? "null" : typeof value}`);
+    }
+  }
+}
 function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "none", face = "js", pins = null, strict = false, script = false, browserModule = false, dataPayload = null, dataLine = null, ambientBindings = null, repl = false, hmr = false, tolerant = false, modulePath = null, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
   if (!parseResult.sexpr) {
     throw new Error("emitter: cannot emit a failed parse");
   }
-  if (typeof mappings !== "boolean") {
-    throw new Error(`emitter: mappings must be true or false; got ${typeof mappings}`);
-  }
+  requireSwitches("emitter", { mappings, strict, script, browserModule, repl, hmr, tolerant });
   const Face = faceClass(face);
   if (runtimeDelivery !== "none" && runtimeDelivery !== "import" && runtimeDelivery !== "inline") {
     throw new Error(`emitter: unknown runtimeDelivery '${runtimeDelivery}' — expected 'none', 'import', or 'inline'`);
@@ -25815,7 +25839,7 @@ function emit(parseResult, { source = "", mappings = true, runtimeDelivery = "no
   const tree = parseResult.sexpr;
   const stores = new Stores(parseResult.stores);
   const programId = stores.idOf(tree);
-  const builder = new MappingBuilder(stores, source, { record: mappings || face === "ts", claims: face === "ts" });
+  const builder = new MappingBuilder(stores, source, { record: mappings || face === "ts" });
   const cx = new Context(stores, builder, new Face({ pins, strict, appStashSpec, routesUnion, routeParams }), { script, browserModule, repl, hmr, tolerant, modulePath, dataPayload });
   const reserved = hmr && modulePath ? [{ name: "__hmrComponents", kind: "the HMR component table" }] : [];
   const facts = analyze(parseResult, { source, face, ambientBindings: ambient, repl, stores, dataLine, reserved });
@@ -26090,6 +26114,12 @@ var diagnosticError = (file, path, d) => {
   return positioned(file, path, message, d.start, d.end);
 };
 function compile(source, options = {}) {
+  const { path = "<anonymous>", mappings, strict, script, browserModule, repl, hmr } = options;
+  try {
+    requireSwitches("compile", { mappings, strict, script, browserModule, repl, hmr });
+  } catch (err) {
+    throw new CompileError(`${path}: ${err.message}`, { path });
+  }
   return emitSource(parseSource(source, options), options);
 }
 function parseSource(source, { path = "<anonymous>", face = "js", tolerant = false, foldProjections = false } = {}) {
@@ -26098,6 +26128,7 @@ function parseSource(source, { path = "<anonymous>", face = "js", tolerant = fal
     throw new CompileError(`compile: source must be a string; got ${kind}`, { path });
   }
   try {
+    requireSwitches("compile", { tolerant, foldProjections });
     faceClass(face);
   } catch (err) {
     throw new CompileError(`${path}: ${err.message}`, { path });
@@ -26890,6 +26921,13 @@ class SchemaDef {
     };
     if (this.kind === "model")
       persistence.finishModelNorm(this, norm);
+    const entries = [...fields];
+    norm.stages = {
+      transform: entries.filter(([, f]) => f.transform),
+      coerce: entries.filter(([, f]) => f.coerce),
+      default: entries.filter(([, f]) => f.constraints?.default !== undefined),
+      date: entries.filter(([, f]) => f.typeName === "date" || f.typeName === "datetime")
+    };
     this._norm = norm;
     return this._norm;
   }
@@ -27138,7 +27176,9 @@ class SchemaDef {
     return klass;
   }
   _coerceDates(working) {
-    const norm = this._normalize();
+    const dates = this._normalize().stages.date;
+    if (dates.length === 0)
+      return;
     const isoShaped = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(s);
     const toDate = (s) => {
       if (!dayExists(s))
@@ -27146,9 +27186,7 @@ class SchemaDef {
       const d = new Date(s);
       return Number.isNaN(d.getTime()) ? s : d;
     };
-    for (const [n, f] of norm.fields) {
-      if (f.typeName !== "date" && f.typeName !== "datetime")
-        continue;
+    for (const [n, f] of dates) {
       const v = working[n];
       if (f.array && Array.isArray(v)) {
         working[n] = v.map((el) => isoShaped(el) ? toDate(el) : el);
@@ -27226,9 +27264,8 @@ class SchemaDef {
     return collect ? errors : true;
   }
   _applyDefaults(data) {
-    const norm = this._normalize();
-    for (const [n, f] of norm.fields) {
-      if ((data[n] === undefined || data[n] === null) && f.constraints?.default !== undefined) {
+    for (const [n, f] of this._normalize().stages.default) {
+      if (data[n] === undefined || data[n] === null) {
         const d = f.constraints.default;
         data[n] = typeof d === "object" && d !== null && !(d instanceof RegExp) ? structuredClone(d) : d;
       }
@@ -27236,11 +27273,8 @@ class SchemaDef {
     return data;
   }
   _applyTransforms(raw, working) {
-    const norm = this._normalize();
     const errors = [];
-    for (const [n, f] of norm.fields) {
-      if (!f.transform)
-        continue;
+    for (const [n, f] of this._normalize().stages.transform) {
       try {
         working[n] = f.transform(raw);
       } catch (e) {
@@ -27250,11 +27284,8 @@ class SchemaDef {
     return errors;
   }
   _applyCoercions(working, failed) {
-    const norm = this._normalize();
     const errors = [];
-    for (const [n, f] of norm.fields) {
-      if (!f.coerce)
-        continue;
+    for (const [n, f] of this._normalize().stages.coerce) {
       const v = working[n];
       if (v === undefined || v === null)
         continue;
@@ -27288,12 +27319,14 @@ class SchemaDef {
     }
     return errors;
   }
-  _orderFieldErrors(...groups) {
+  _orderFieldErrors(early, fieldErrors) {
+    if (early.length === 0 && fieldErrors.length === 0)
+      return fieldErrors;
     const order = new Map;
     let index = 0;
     for (const [name] of this._normalize().fields)
       order.set(name, index++);
-    return groups.flat().map((issue, seq) => {
+    return early.concat(fieldErrors).map((issue, seq) => {
       const root = String(issue.field || "").split(/[.[]/, 1)[0];
       return { issue, seq, rank: order.has(root) ? order.get(root) : index };
     }).sort((a, b) => a.rank - b.rank || a.seq - b.seq).map((entry) => entry.issue);
@@ -27844,48 +27877,88 @@ globalThis[__RIP_REACTIVE_SENTINEL] = true;
 var __currentEffect = null;
 var __computingStack = [];
 var __pendingEffects = {
-  buckets: [],
-  cursors: [],
+  queues: [],
+  heads: [],
   size: 0,
   low: 0,
+  holes: 0,
   add(e) {
-    const d = e.depth;
-    let b = this.buckets[d];
-    if (b === undefined)
-      b = this.buckets[d] = new Set;
-    if (b.has(e))
+    if (e._slot !== -1)
       return;
-    b.add(e);
+    const d = e.depth;
+    let q = this.queues[d];
+    if (q === undefined) {
+      q = this.queues[d] = [];
+      this.heads[d] = 0;
+    }
+    e._slot = q.length;
+    q.push(e);
     this.size++;
     if (d < this.low)
       this.low = d;
   },
   delete(e) {
-    const b = this.buckets[e.depth];
-    if (b !== undefined && b.delete(e))
-      this.size--;
+    if (e._slot === -1)
+      return;
+    this.queues[e.depth][e._slot] = null;
+    e._slot = -1;
+    this.holes++;
+    if (--this.size === 0)
+      this.reset();
   },
   clear() {
-    this.buckets = [];
-    this.cursors = [];
+    for (let d = 0;d < this.queues.length; d++) {
+      const q = this.queues[d];
+      if (q === undefined)
+        continue;
+      for (let i = this.heads[d];i < q.length; i++)
+        if (q[i] !== null)
+          q[i]._slot = -1;
+    }
+    this.reset();
+  },
+  reset() {
+    for (let d = 0;d < this.queues.length; d++) {
+      if (this.queues[d] === undefined)
+        continue;
+      this.queues[d].length = 0;
+      this.heads[d] = 0;
+    }
     this.size = 0;
     this.low = 0;
+    this.holes = 0;
   },
   shift() {
-    for (let d = this.low;d < this.buckets.length; d++) {
-      const b = this.buckets[d];
-      if (b === undefined || b.size === 0)
+    for (let d = this.low;d < this.queues.length; d++) {
+      const q = this.queues[d];
+      if (q === undefined)
         continue;
-      this.low = d;
-      let step = (this.cursors[d] ??= b.values()).next();
-      if (step.done)
-        step = (this.cursors[d] = b.values()).next();
-      const e = step.value;
-      b.delete(e);
-      this.size--;
-      if (b.size === 0)
-        this.cursors[d] = undefined;
-      return e;
+      let h = this.heads[d];
+      while (h < q.length) {
+        const e = q[h];
+        q[h++] = null;
+        if (e === null)
+          continue;
+        e._slot = -1;
+        if (--this.size === 0) {
+          if (this.holes === 0) {
+            q.length = 0;
+            this.heads[d] = 0;
+            this.low = 0;
+          } else
+            this.reset();
+          return e;
+        }
+        if (h === q.length) {
+          q.length = 0;
+          h = 0;
+        }
+        this.heads[d] = h;
+        this.low = d;
+        return e;
+      }
+      q.length = 0;
+      this.heads[d] = 0;
     }
     return null;
   }
@@ -28352,6 +28425,7 @@ class Effect {
     this._fn = fn;
     this._owner = owner;
     this.depth = owner ? owner.depth + 1 : 0;
+    this._slot = -1;
     this._depsHead = null;
     this._cursor = null;
     this._index = null;
@@ -34623,7 +34697,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "9ee6f8aebb7809c9";
+var compilerBuild = () => "d0b52202e9559853";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
