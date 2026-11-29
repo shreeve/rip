@@ -177,9 +177,6 @@ function isCustomElementName(value) {
 var IDENT_SOURCE = `${IDENT_START.source}${IDENT_PART.source}*`;
 var IDENT_RE = new RegExp(IDENT_SOURCE);
 var IDENT_RUN_RE = new RegExp(IDENT_SOURCE, "g");
-function identifierMatches(text) {
-  return text.matchAll(IDENT_RUN_RE);
-}
 function identifierRunAt(text, start) {
   if (typeof text !== "string" || !Number.isInteger(start) || start < 0 || start >= text.length)
     return null;
@@ -2551,17 +2548,18 @@ var SCHEMA_PRAGMA_KEYS = new Set(["defaultMaxString"]);
 var LITERAL_WORDS = { __proto__: null, true: true, yes: true, false: false, no: false, null: null, undefined: undefined };
 var SCHEMA_SCAN = Symbol("schema scan");
 var SCHEMA_TREES = Symbol("schema code trees");
+var TRANSFORM_PARAMS = [{ name: "it", type: null, optional: false }];
 function schemaCodeSites(descriptor) {
   const out = [];
   descriptor.entries.forEach((entry, index) => {
     if (entry.tag === "method" || entry.tag === "computed" || entry.tag === "derived" || entry.tag === "ensure" || entry.tag === "hook" || entry.tag === "scope" || entry.tag === "defaultScope") {
-      out.push({ entry, index, key: "bodyTokens", tokens: entry.bodyTokens, value: false });
+      out.push({ entry, index, key: "bodyTokens", tokens: entry.bodyTokens, value: false, params: entry.params });
     } else if (entry.tag === "field" && entry.transformTokens) {
-      out.push({ entry, index, key: "transformTokens", tokens: entry.transformTokens, value: false });
+      out.push({ entry, index, key: "transformTokens", tokens: entry.transformTokens, value: false, params: TRANSFORM_PARAMS });
     }
   });
   if (descriptor.adapterTokens) {
-    out.push({ entry: { tag: "adapter" }, index: "adapter", key: "adapterTokens", tokens: descriptor.adapterTokens, value: true });
+    out.push({ entry: { tag: "adapter" }, index: "adapter", key: "adapterTokens", tokens: descriptor.adapterTokens, value: true, params: [] });
   }
   return out;
 }
@@ -2631,7 +2629,7 @@ function readSchema(descriptor, dsl, ctx) {
       if (p[1].optional || p[1].rest || p[2][0] !== "name" || p[2][2] === "this") {
         fail(`${what}: parameters must be plain identifiers, optionally typed ('name' or 'name: Type')`, at(p));
       }
-      return { name: p[2][2], type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
+      return { name: p[2][2], node: p[2], type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
     });
     for (let i = params.length - 1;i >= 0 && params[i].type === null; i--)
       params[i].optional = true;
@@ -2704,6 +2702,7 @@ function readSchema(descriptor, dsl, ctx) {
     }
   }
   descriptor.kind = kind;
+  descriptor.kindAt = kindTok ? at(kindTok) + 1 : null;
   descriptor.entries = entries;
 }
 var argNodesOf = new WeakMap;
@@ -2826,7 +2825,7 @@ function readFieldedLine(line, entries, ctx) {
       const bodyTokens = ctx.island(code);
       if (!bodyTokens.length)
         fail(`@scope :${name}: function body is empty`, at(fn));
-      entries.push({ tag: "scope", name, ...ctx.params(paramsNode, `'${name}'`), bodyTokens, start });
+      entries.push({ tag: "scope", name, nameStart: at(sym) + 1, ...ctx.params(paramsNode, `'${name}'`), bodyTokens, start });
       return;
     }
     case "schema-callable": {
@@ -3189,7 +3188,7 @@ function readUnionLine(line, entries, ctx) {
       fail(`@on takes exactly one :field symbol`, at(args[1]));
     if (!isIdentifierName(args[0][2]))
       fail(`@on takes exactly one :field symbol`, at(args[0]) + 1 + args[0][2].search(/[!?]/));
-    entries.push({ tag: "directive", name: "on", args: [{ field: args[0][2] }], start });
+    entries.push({ tag: "directive", name: "on", args: [{ field: args[0][2] }], start, nameStart: at(line[2]) + 1, fieldStart: at(args[0]) + 1 });
     return;
   }
   if (line[0] === "schema-field" && isNone(line[3]) && isNone(line[4]) && isNone(line[5])) {
@@ -3692,62 +3691,62 @@ function readModelDirectiveArgs(e, shape, ctx) {
   }
   return null;
 }
-function descriptorSegments(descriptor, schemaName, fns, adapterCode = null, thisTypes = null, tsFace = false, defaultTypes = null, ensureTypes = null) {
+function descriptorSegments(descriptor, schemaName, fns, { nameAt = null, defaultTypes = null } = {}) {
   const segs = [];
   const emit = (s) => {
-    if (segs.length && typeof segs[segs.length - 1] === "string")
+    if (typeof segs[segs.length - 1] === "string")
       segs[segs.length - 1] += s;
     else
       segs.push(s);
   };
-  const emitTs = (s, span = null) => segs.push({ ts: s, span });
-  const emitBody = (s, bound = null, deep = null) => segs.push({ body: s, bound, deep });
-  emit(`{kind: ${JSON.stringify(descriptor.kind)}`);
-  if (schemaName)
-    emit(`, name: ${JSON.stringify(schemaName)}`);
+  const word = (value, at) => typeof at === "number" ? segs.push({ word: value, at }) : emit(value);
+  const out = {
+    emit,
+    word,
+    quoted(value, at) {
+      const json = JSON.stringify(value);
+      if (typeof at !== "number" || json !== `"${value}"`)
+        return emit(json);
+      emit('"');
+      word(value, at);
+      emit('"');
+    },
+    body: (fn) => segs.push({ body: fn }),
+    ts: (ts, span) => segs.push({ ts, span })
+  };
+  emit(`{kind: `);
+  out.quoted(descriptor.kind, descriptor.kindAt);
+  if (schemaName) {
+    emit(", name: ");
+    out.quoted(schemaName, nameAt);
+  }
   emit(`, entries: [`);
   descriptor.entries.forEach((e, i) => {
     if (i > 0)
       emit(", ");
-    entrySegments(e, fns.get(i), thisTypes?.get(i) ?? null, emit, emitTs, tsFace, defaultTypes?.get(i) ?? null, ensureTypes?.get(i) ?? null, emitBody);
+    entrySegments(e, fns.get(i), defaultTypes?.get(i) ?? null, out);
   });
   emit("]");
-  if (adapterCode) {
+  if (fns.has("adapter")) {
     emit(", adapter: ");
-    emitBody(adapterCode);
+    out.body(fns.get("adapter"));
   }
   emit("}");
   return segs;
 }
-var fnText = (fnCode) => typeof fnCode === "string" ? fnCode : fnCode.code;
-function tsInserts(fnCode, thisType, annots = true) {
-  if (typeof fnCode === "string")
-    return [];
-  const inserts = annots ? (fnCode.annots ?? []).map(([at, text]) => [at, text]) : [];
-  if (thisType !== null) {
-    const { code, thisAt } = fnCode;
-    inserts.push([thisAt, `this: ${thisType}${code[thisAt] === ")" ? "" : ", "}`]);
+function argAt(e, value, k = 0, key = null) {
+  const toks = e.argTokens ?? [];
+  let from = 0;
+  if (key !== null) {
+    from = toks.findIndex((t) => t.kind === "PROPERTY" && t.value === key) + 1;
+    if (from === 0)
+      return null;
   }
-  return inserts.sort((a, b) => a[0] - b[0]);
+  const t = toks.slice(from).filter((x) => x.kind === "IDENTIFIER")[k];
+  return t !== undefined && t.value === value ? t.start : null;
 }
-function fnSegments(fnCode, thisType, emitBody, emitTs, tsFace = false) {
-  const inserts = tsInserts(fnCode, thisType, tsFace);
-  const bound = typeof fnCode === "string" ? null : fnCode.bound ?? null;
-  const deep = typeof fnCode === "string" ? null : fnCode.deep ?? null;
-  if (inserts.length === 0) {
-    emitBody(fnText(fnCode), bound, deep);
-    return;
-  }
-  const { code } = fnCode;
-  let prev = 0;
-  for (const [at, text] of inserts) {
-    emitBody(code.slice(prev, at), bound, deep);
-    emitTs(text);
-    prev = at;
-  }
-  emitBody(code.slice(prev), bound, deep);
-}
-function entrySegments(e, fnCode, thisType, emit, emitTs, tsFace = false, defaultType = null, ensureType = null, emitBody = emit) {
+function entrySegments(e, fn, defaultType, out) {
+  const { emit, quoted } = out;
   switch (e.tag) {
     case "computed":
     case "method":
@@ -3755,129 +3754,152 @@ function entrySegments(e, fnCode, thisType, emit, emitTs, tsFace = false, defaul
     case "hook":
     case "scope":
     case "defaultScope":
-      emit(`{tag: ${JSON.stringify(e.tag)}, name: ${JSON.stringify(e.name)}, fn: `);
-      fnSegments(fnCode, thisType, emitBody, emitTs, tsFace);
+      emit("{tag: ");
+      quoted(e.tag, e.tag === "scope" || e.tag === "defaultScope" ? e.start + 1 : null);
+      emit(", name: ");
+      quoted(e.name, e.tag === "scope" ? e.nameStart : e.tag === "defaultScope" ? e.start + 1 : e.start);
+      emit(", fn: ");
+      out.body(fn);
+      emit("}");
+      return;
+    case "field": {
+      emit('{tag: "field", name: ');
+      quoted(e.name, e.start);
+      emit(`, modifiers: ${JSON.stringify(e.modifiers)}, typeName: `);
+      const typeAt = e.typeSpan?.[0] ?? null;
+      const wordAt = typeAt === null || e.literals ? null : e.coercer ? typeAt + 1 : typeAt;
+      quoted(e.typeName, wordAt);
+      emit(`, array: ${e.array ? "true" : "false"}`);
+      if (e.unique)
+        emit(", unique: true");
+      if (e.primary)
+        emit(", primary: true");
+      if (e.literals)
+        emit(`, literals: ${JSON.stringify(e.literals)}`);
+      if (e.coerce) {
+        emit(", coerce: true");
+        if (e.coercer) {
+          emit(", coercer: ");
+          quoted(e.coercer, wordAt);
+        }
+      }
+      if (e.constraints) {
+        const c = e.constraints;
+        const items = [];
+        if (c.min !== undefined)
+          items.push(() => emit(`min: ${serializeLiteral(c.min)}`));
+        if (c.max !== undefined)
+          items.push(() => emit(`max: ${serializeLiteral(c.max)}`));
+        if (c.default !== undefined) {
+          items.push(() => {
+            emit("default: ");
+            const at = e.defaultSpan?.[0] ?? null;
+            if (typeof c.default === "string")
+              quoted(c.default, at === null ? null : at + 1);
+            else if (typeof c.default === "boolean" || c.default === null)
+              out.word(String(c.default), at);
+            else
+              emit(serializeLiteral(c.default));
+            if (defaultType !== null)
+              out.ts(` satisfies ${defaultType}`, e.defaultSpan ?? null);
+          });
+        }
+        if (c.regex !== undefined)
+          items.push(() => emit(`regex: ${c.regex.toString()}`));
+        emit(", constraints: {");
+        items.forEach((item, k) => {
+          if (k > 0)
+            emit(", ");
+          item();
+        });
+        emit("}");
+      }
+      if (e.attrs) {
+        emit(`, attrs: {${Object.keys(e.attrs).sort().map((k) => `${k}: ${serializeLiteral(e.attrs[k])}`).join(", ")}}`);
+      }
+      if (fn !== undefined) {
+        emit(", transform: ");
+        out.body(fn);
+      }
+      emit("}");
+      return;
+    }
+    case "directive":
+      emit('{tag: "directive", name: ');
+      quoted(e.name, e.nameStart);
+      if (e.args)
+        directiveArgSegments(e, out);
+      emit("}");
+      return;
+    case "ensure":
+      emit("{tag: ");
+      quoted("ensure", e.start + 1);
+      emit(`, message: ${JSON.stringify(e.message)}, fn: `);
+      out.body(fn);
+      if (e.field) {
+        emit(", field: ");
+        quoted(e.field, e.fieldStart);
+      }
+      if (e.async)
+        emit(", async: true");
+      emit("}");
+      return;
+    case "enum-member":
+      emit('{tag: "enum-member", name: ');
+      quoted(e.name, e.start + 1);
+      if (e.value !== undefined)
+        emit(`, value: ${JSON.stringify(e.value)}`);
+      emit("}");
+      return;
+    case "union-member":
+      emit('{tag: "union-member", name: ');
+      quoted(e.name, e.start);
       emit("}");
       return;
     default:
-      const marks = {};
-      const whole = entryLiteral(e, fnCode, marks);
-      const cuts = [];
-      if (tsFace && defaultType !== null && marks.defaultEnd !== undefined) {
-        cuts.push({ at: marks.defaultEnd, ts: ` satisfies ${defaultType}`, span: e.defaultSpan ?? null });
-      }
-      if (tsFace && e.tag === "field" && fnCode !== undefined && typeof fnCode !== "string" && fnText(fnCode).startsWith("it", fnCode.thisAt)) {
-        const fn = fnText(fnCode);
-        cuts.push({ at: whole.length - 1 - fn.length + fnCode.thisAt + "it".length, ts: ": any" });
-      }
-      if (tsFace && e.tag === "ensure" && ensureType !== null && marks.fnAt !== undefined && typeof fnCode !== "string" && fnCode !== undefined) {
-        const p0 = identifierRunAt(fnText(fnCode), fnCode.thisAt)?.value;
-        if (p0)
-          cuts.push({ at: marks.fnAt + fnCode.thisAt + p0.length, ts: `: ${ensureType}` });
-      }
-      let pos = 0;
-      for (const c of cuts) {
-        emit(whole.slice(pos, c.at));
-        emitTs(c.ts, c.span ?? null);
-        pos = c.at;
-      }
-      emit(whole.slice(pos));
+      throw new Error(`schema: unknown entry tag '${e.tag}'`);
   }
 }
-function entryLiteral(e, fnCode, marks = {}) {
-  if (fnCode !== undefined)
-    fnCode = fnText(fnCode);
-  switch (e.tag) {
-    case "field": {
-      const obj = [
-        `tag: "field"`,
-        `name: ${JSON.stringify(e.name)}`,
-        `modifiers: ${JSON.stringify(e.modifiers)}`,
-        `typeName: ${JSON.stringify(e.typeName)}`,
-        `array: ${e.array ? "true" : "false"}`
-      ];
-      if (e.unique)
-        obj.push("unique: true");
-      if (e.primary)
-        obj.push("primary: true");
-      if (e.literals)
-        obj.push(`literals: ${JSON.stringify(e.literals)}`);
-      if (e.coerce) {
-        obj.push("coerce: true");
-        if (e.coercer)
-          obj.push(`coercer: ${JSON.stringify(e.coercer)}`);
+function directiveArgSegments(e, { emit, quoted }) {
+  const a = e.args[0];
+  if (e.name === "mixin" || RELATION_DIRECTIVES.includes(e.name)) {
+    emit(", args: [{target: ");
+    quoted(a.target, argAt(e, a.target));
+    if (a.optional)
+      emit(", optional: true");
+    for (const key of ["as", "foreignKey", "through", "targetKey"]) {
+      if (a[key]) {
+        emit(`, ${key}: `);
+        quoted(a[key], argAt(e, a[key], 0, key));
       }
-      if (e.constraints) {
-        const c = [];
-        if (e.constraints.min !== undefined)
-          c.push(`min: ${serializeLiteral(e.constraints.min)}`);
-        if (e.constraints.max !== undefined)
-          c.push(`max: ${serializeLiteral(e.constraints.max)}`);
-        let defaultInC = -1;
-        if (e.constraints.default !== undefined) {
-          defaultInC = c.length;
-          c.push(`default: ${serializeLiteral(e.constraints.default)}`);
-        }
-        if (e.constraints.regex !== undefined)
-          c.push(`regex: ${e.constraints.regex.toString()}`);
-        if (c.length) {
-          if (defaultInC >= 0) {
-            const head = `{${obj.join(", ")}, constraints: {`;
-            marks.defaultEnd = head.length + c.slice(0, defaultInC + 1).join(", ").length;
-          }
-          obj.push(`constraints: {${c.join(", ")}}`);
-        }
-      }
-      if (e.attrs) {
-        obj.push(`attrs: {${Object.keys(e.attrs).sort().map((k) => `${k}: ${serializeLiteral(e.attrs[k])}`).join(", ")}}`);
-      }
-      if (fnCode)
-        obj.push(`transform: ${fnCode}`);
-      return `{${obj.join(", ")}}`;
     }
-    case "directive": {
-      const obj = [`tag: "directive"`, `name: ${JSON.stringify(e.name)}`];
-      if (e.args) {
-        if (e.name === "mixin" || RELATION_DIRECTIVES.includes(e.name)) {
-          const a = e.args[0];
-          obj.push(`args: [{target: ${JSON.stringify(a.target)}${a.optional ? ", optional: true" : ""}` + `${a.as ? `, as: ${JSON.stringify(a.as)}` : ""}` + `${a.foreignKey ? `, foreignKey: ${JSON.stringify(a.foreignKey)}` : ""}` + `${a.through ? `, through: ${JSON.stringify(a.through)}` : ""}` + `${a.targetKey ? `, targetKey: ${JSON.stringify(a.targetKey)}` : ""}}]`);
-        } else if (e.name === "primary") {
-          obj.push(`args: [{name: ${JSON.stringify(e.args[0].name)}` + `${e.args[0].column ? `, column: ${JSON.stringify(e.args[0].column)}` : ""}}]`);
-        } else if (e.name === "on") {
-          obj.push(`args: [{field: ${JSON.stringify(e.args[0].field)}}]`);
-        } else if (e.name === "unique" || e.name === "index") {
-          obj.push(`args: [{fields: ${JSON.stringify(e.args[0].fields)}}]`);
-        } else if (e.name === "idStart") {
-          obj.push(`args: [{value: ${e.args[0].value}}]`);
-        } else if (e.name === "table" || e.name === "tableWas") {
-          obj.push(`args: [{name: ${JSON.stringify(e.args[0].name)}}]`);
-        }
-      }
-      return `{${obj.join(", ")}}`;
+    emit("}]");
+  } else if (e.name === "primary") {
+    emit(", args: [{name: ");
+    quoted(a.name, argAt(e, a.name));
+    if (a.column) {
+      emit(", column: ");
+      quoted(a.column, argAt(e, a.column, 0, "column"));
     }
-    case "ensure": {
-      const head = [
-        `tag: "ensure"`,
-        `message: ${JSON.stringify(e.message)}`
-      ];
-      marks.fnAt = `{${head.join(", ")}, fn: `.length;
-      const obj = [...head, `fn: ${fnCode}`];
-      if (e.field)
-        obj.push(`field: ${JSON.stringify(e.field)}`);
-      if (e.async)
-        obj.push("async: true");
-      return `{${obj.join(", ")}}`;
-    }
-    case "enum-member": {
-      const obj = [`tag: "enum-member"`, `name: ${JSON.stringify(e.name)}`];
-      if (e.value !== undefined)
-        obj.push(`value: ${JSON.stringify(e.value)}`);
-      return `{${obj.join(", ")}}`;
-    }
-    case "union-member":
-      return `{tag: "union-member", name: ${JSON.stringify(e.name)}}`;
-    default:
-      throw new Error(`schema: unknown entry tag '${e.tag}'`);
+    emit("}]");
+  } else if (e.name === "on") {
+    emit(", args: [{field: ");
+    quoted(a.field, e.fieldStart ?? argAt(e, a.field));
+    emit("}]");
+  } else if (e.name === "unique" || e.name === "index") {
+    emit(", args: [{fields: [");
+    a.fields.forEach((f, k) => {
+      if (k > 0)
+        emit(",");
+      quoted(f, argAt(e, f, k));
+    });
+    emit("]}]");
+  } else if (e.name === "idStart") {
+    emit(`, args: [{value: ${a.value}}]`);
+  } else if (e.name === "table" || e.name === "tableWas") {
+    emit(", args: [{name: ");
+    quoted(a.name, argAt(e, a.name));
+    emit("}]");
   }
 }
 function serializeLiteral(v) {
@@ -9006,44 +9028,6 @@ ${baseline}`).join(`
     const listed = list.filter((t) => t.kind !== "TERMINATOR" && t.kind !== "INDENT" && t.kind !== "OUTDENT");
     payloads.set(token, [{ kind: "PARAMS", value: "", start, end: start }, ...typeTape(listed, 0, listed.length, recover)]);
   };
-  const schemaWords = (payload, f) => {
-    const out = [];
-    const add = (value, sourceStart, sourceEnd) => {
-      if (typeof value === "string" && isIdentifierName(value))
-        out.push({ value, sourceStart, sourceEnd });
-    };
-    const walk = (list) => {
-      for (const t of list) {
-        switch (t.kind) {
-          case "SCHEMA_CODE":
-            walk(f.islands.get(t.start) ?? []);
-            break;
-          case "S_PARAMS":
-            walk(f.params.get(t.start) ?? []);
-            break;
-          case "SCHEMA_BODY":
-            out.push(...t.value.wordSpans);
-            break;
-          case "S_KIND":
-          case "S_SYMBOL":
-          case "SYMBOL":
-          case "S_DIRECTIVE":
-          case "S_ENSURE":
-          case "S_SCOPE":
-          case "S_DEFAULT_SCOPE":
-            add(t.value, t.start + 1, t.end);
-            break;
-          default:
-            if (!t.generated)
-              add(t.value, t.start, t.end);
-        }
-      }
-    };
-    const body = payload.findIndex((t) => t.kind === "INDENT" || t.kind === "TERMINATOR");
-    walk(payload[0]?.kind === "S_KIND" ? [payload[0], ...payload.slice(body)] : payload.slice(body));
-    out.push(...f.droppedWords);
-    return out.sort((a, b) => a.sourceStart - b.sourceStart);
-  };
   const openSchema = (start, end) => {
     push("SCHEMA", "schema", start, end);
     openMode("schema", {
@@ -9057,7 +9041,6 @@ ${baseline}`).join(`
       lines: 0,
       kindText: null,
       enumByFirstLine: false,
-      droppedWords: [],
       islands: new Map,
       params: new Map,
       defaultMaxString: schemaState.defaultMaxString
@@ -9105,8 +9088,7 @@ ${baseline}`).join(`
         return this.kind;
       },
       start,
-      end,
-      wordSpans: schemaWords(payload, f)
+      end
     };
     Object.defineProperty(descriptor, SCHEMA_SCAN, {
       value: { islands: f.islands, params: f.params, defaultMaxString: f.defaultMaxString, schemaStart: f.start }
@@ -9263,9 +9245,6 @@ ${baseline}`).join(`
     while (end > at && (text[end - 1] === " " || text[end - 1] === "\t"))
       end--;
     f.droppedEnd = end;
-    for (const m of identifierMatches(text.slice(lineStart, end))) {
-      f.droppedWords.push({ value: m[0], sourceStart: lineStart + m.index, sourceEnd: lineStart + m.index + m[0].length });
-    }
     pendingSpaced = false;
   };
   const schemaArrow = (f, kind, glyph) => {
@@ -10543,7 +10522,7 @@ function makeParserLexer(path = "<anonymous>", { tolerant = false } = {}) {
 var NORMALIZED_ROLES = new Set(["annotation", "returnType"]);
 
 class MappingBuilder {
-  constructor(stores, source = null, { record = true, leaves = false } = {}) {
+  constructor(stores, source = null, { record = true } = {}) {
     this.chunks = [];
     this.length = 0;
     this.frames = [];
@@ -10553,11 +10532,8 @@ class MappingBuilder {
     this.stores = stores;
     this.source = source;
     this.record = record;
-    this.leaves = leaves;
     this.rows = [];
-    this.exactSourceSpans = new Set;
-    this.exactIndexed = 0;
-    this.suppressClaims = false;
+    this.echoing = false;
     this.exact = new Map;
   }
   get offset() {
@@ -10638,61 +10614,6 @@ class MappingBuilder {
       generatedEnd: this.length,
       fileId: 0
     });
-  }
-  ownsExactRow(sourceStart, sourceEnd) {
-    const rows = this.rows;
-    for (let i = this.exactIndexed;i < rows.length; i++) {
-      const r = rows[i];
-      if (r.mappingKind === "exact")
-        this.exactSourceSpans.add(`${r.sourceStart}:${r.sourceEnd}`);
-    }
-    this.exactIndexed = rows.length;
-    return this.exactSourceSpans.has(`${sourceStart}:${sourceEnd}`);
-  }
-  reserveExactSpan(sourceStart, sourceEnd) {
-    this.exactSourceSpans.add(`${sourceStart}:${sourceEnd}`);
-  }
-  claimWord(value, occurrences) {
-    const f = this.currentMark;
-    if (f === null || this.suppressClaims || occurrences === undefined)
-      return null;
-    const candidates = occurrences.filter((p) => p.sourceStart >= f.sourceStart && p.sourceEnd <= f.sourceEnd);
-    if (candidates.length === 0)
-      return null;
-    const claims = f.wordClaims ?? (f.wordClaims = new Map);
-    let taken = claims.get(value);
-    if (taken === undefined)
-      claims.set(value, taken = new Set);
-    const free = candidates.filter((c) => !taken.has(c.sourceStart));
-    const unplaced = free.filter((c) => !this.ownsExactRow(c.sourceStart, c.sourceEnd));
-    let p = (unplaced.length > 0 ? unplaced : free)[0];
-    if (p === undefined) {
-      const last = [...taken].pop();
-      p = last === undefined ? undefined : candidates.find((c) => c.sourceStart === last);
-      if (p === undefined) {
-        const placed = candidates.filter((c) => this.ownsExactRow(c.sourceStart, c.sourceEnd));
-        p = placed[placed.length - 1];
-      }
-      if (p === undefined)
-        return null;
-    }
-    taken.add(p.sourceStart);
-    return [p.sourceStart, p.sourceEnd];
-  }
-  leaf(leafId, text) {
-    if (!this.leaves || this.frames.length === 0 || this.source === null) {
-      this.emit(text);
-      return;
-    }
-    const n = this.stores.node(leafId);
-    let { sourceStart, sourceEnd } = n;
-    const spelled = this.source.slice(sourceStart, sourceEnd);
-    if (spelled !== text && spelled.endsWith(text) && !IDENT_PART.test(spelled[spelled.length - text.length - 1] ?? "")) {
-      sourceStart = sourceEnd - text.length;
-    }
-    this.beginSpan(this.frameNode, isIdentifierName(text) ? "identifier" : "literal", sourceStart, sourceEnd);
-    this.emit(text);
-    this.endMark();
   }
   matches(f) {
     const src = this.source;
@@ -10775,6 +10696,18 @@ class MappingBuilder {
       si += len;
       gi += len;
     }
+  }
+  splice(sub) {
+    const at = this.length;
+    const shift = ([start, end]) => [start + at, end + at];
+    if (this.record) {
+      for (const r of sub.rows)
+        this.rows.push({ ...r, generatedStart: r.generatedStart + at, generatedEnd: r.generatedEnd + at });
+    }
+    if (this.tsDepth === 0)
+      this.tsRegions.push(...sub.tsRegions.map(shift));
+    this.echoSpans.push(...sub.echoSpans.map(shift));
+    this.emit(sub.code);
   }
   tsOnly(fn) {
     const start = this.length;
@@ -11855,7 +11788,6 @@ class Analysis {
     this.scopes = [];
     this.program = null;
     this.rabErr = null;
-    this.schemaErr = null;
     this.itScope = null;
     this.itFence = null;
     this.itFences = [];
@@ -13611,24 +13543,8 @@ class Analysis {
       const stmts = program.slice(2);
       if (stmts.length === 0)
         continue;
-      let names = [];
-      if (!site.value) {
-        try {
-          names = this.schemaBodyParams(site.entry).map((p) => p.name);
-        } catch (err) {
-          if (this.schemaErr === null)
-            this.schemaErr = err;
-        }
-      }
-      this.visitSchemaBody(stmts, names, site.value, site.tokens);
+      this.visitSchemaBody(stmts, site.params.map((p) => p.name), site.value, site.tokens);
     }
-  }
-  schemaBodyParams(entry) {
-    if (entry.tag === "adapter")
-      return [];
-    if (entry.tag === "field")
-      return [{ name: "it", type: null }];
-    return entry.params;
   }
   visitSchemaBody(stmts, names, value, tokens) {
     this.beginTree(names);
@@ -15085,8 +15001,6 @@ class Analysis {
     s.captures = rec.names.map((n) => facts.get(n) ?? null);
   }
   *rejections() {
-    if (this.schemaErr !== null)
-      yield this.schemaErr;
     if (this.rabErr !== null)
       yield this.rabErr.err;
     const program = this.program;
@@ -23701,423 +23615,7 @@ function exportAssign(cx, spec) {
   cx.face.tsExportTail(cx, value, name, spec);
 }
 
-// src/emit/hooks.js
-class JsFace {
-  constructor() {
-    this.routeWraps = [];
-    this.memberInits = [];
-    this.sourceKeys = [];
-    this.stashMembers = [];
-    this.intrinsics = [];
-    this.indexedLoops = [];
-    this.componentUses = [];
-    this.componentProps = {};
-    this.stashKeys = null;
-    this.renderPairs = [];
-    this.mutables = [];
-    this.classDecls = [];
-    this.pinSpans = [];
-    this.attrNames = [];
-    this.importedRefs = [];
-    this.runtimeRefs = [];
-    this.memberDecls = [];
-    this.narrowedDecls = [];
-    this.kinds = [];
-  }
-  tsScratchRecords(cx, fn) {
-    fn();
-  }
-  tsHead(cx) {}
-  tsCollectSourceChannels(cx) {}
-  tsCollectValidatorRegistrations(cx) {}
-  tsRuntimeUnitTypes(cx) {
-    return null;
-  }
-  tsTail(cx) {
-    return [];
-  }
-  tsTypeOnlyImport(cx, node) {
-    eraseTypeOnly(cx, node);
-  }
-  tsTypeOnlyExport(cx, node) {
-    eraseTypeOnly(cx, node);
-  }
-  tsErasedImportClause(cx) {}
-  tsTypeOnlySpecifier(cx) {}
-  tsNoteImportDecl(cx) {}
-  tsStatementTail(cx) {}
-  tsReturnTail(cx) {}
-  tsExportTail(cx) {}
-  tsWithDirectives(cx, node, pad, fn) {
-    fn();
-  }
-  tsDirectiveLines(cx) {}
-  tsRenderDirectives(cx) {}
-  tsTypeDecls(cx) {}
-  tsQueueTypeDecls(cx) {}
-  tsFlushTypeDecls(cx) {}
-  tsOverloadSigs(cx) {}
-  tsQueueOverloadSig(cx) {}
-  tsHoistEntries(cx) {}
-  tsHoistName(cx, entries, name, node, role) {
-    hoistName(cx, name, node, role, null);
-  }
-  tsHoistComponentTypes(cx) {}
-  tsAttachSchemaConsts(cx) {}
-  tsInlineAnnotation(cx) {}
-  tsSeverPin(cx, node, fn) {
-    fn();
-  }
-  tsAugment(cx) {}
-  tsMemberInitSite(cx) {}
-  tsNoteKind(cx) {}
-  tsNoteMutable(cx) {}
-  tsEmit(cx) {}
-  tsAnnotation(cx) {}
-  tsTyped(cx) {}
-  tsOptionalMarker(cx) {}
-  tsReturnAnnotation(cx) {}
-  tsTypeParams(cx) {}
-  tsParamSuffixes(cx) {
-    return null;
-  }
-  tsLoneArrowParam(cx, node, param) {
-    emitParam(cx, param);
-  }
-  tsContextuallyTyped(cx) {
-    return false;
-  }
-  tsPostfixType(cx, node) {
-    mark(cx, node, "$self", () => mark(cx, node, "annotation", () => mark(cx, node, "value", () => expr(cx, node[2]))));
-  }
-  tsSealsItself(cx) {
-    return false;
-  }
-  tsCast(cx, fn) {
-    fn();
-  }
-  tsNonNull(cx) {}
-  tsScaffoldType(cx) {}
-  tsEchoType(cx) {}
-  tsPrivate(cx) {}
-  tsDeclarePromotedFields(cx) {}
-  tsDeclareAssignedFields(cx) {}
-  tsMappedLeafSpan(cx) {
-    return null;
-  }
-  tsLeafSpansIn(cx) {
-    return [];
-  }
-  tsWordSpanIn(cx) {
-    return null;
-  }
-  tsNoteNameSpan(cx, value) {
-    cx.b.emit(value);
-  }
-  tsNoteNameKind(cx) {}
-  tsNoteHeadKeyword(cx) {}
-  tsReadName(cx, name) {
-    const m = cx.b.currentMark;
-    const src = cx.b.source;
-    if (m !== null && src !== null && src.slice(m.sourceStart, m.sourceEnd) === name) {
-      cx.b.mark(m.nodeId, m.role, () => cx.b.emit(name));
-    } else {
-      cx.b.emit(name);
-    }
-    return null;
-  }
-  tsNoteValueRead(cx) {}
-  tsNotePropertyValueRead(cx) {}
-  tsNoteMemberName(cx) {}
-  tsNoteProvidedRead(cx) {}
-  tsRegisterCheckedArgs(cx) {}
-  tsCheckedArg(cx) {
-    return false;
-  }
-  tsArgument(cx, arg) {
-    expr(cx, arg);
-  }
-  tsCastBoundMethod(cx, self, name, fn) {
-    fn();
-  }
-  tsIndexedReader(cx) {
-    return null;
-  }
-  tsReactiveAnnotation(cx) {}
-  tsEnforceType(cx) {}
-  tsSchemaStory(cx) {}
-  tsSchemaScopeOf(cx) {
-    return null;
-  }
-  tsPlaceSchemaScope(cx) {}
-  tsSchemaStoryOf(cx) {
-    return null;
-  }
-  tsSchemaDeclaration(cx) {}
-  tsSchemaDeclarationPins(cx) {
-    return null;
-  }
-  tsSchemaWords(cx) {
-    return null;
-  }
-  tsSchemaSegments(cx, descriptor, schemaName, fns) {
-    return descriptorSegments(descriptor, schemaName, fns, fns.get("adapter") ?? null);
-  }
-  tsSchemaSegment(cx) {}
-  tsSchemaValueCast(cx) {}
-  tsComponentTypeParams(cx) {}
-  tsComponentHeadSpans(cx) {
-    return null;
-  }
-  tsComponentTypeInfo(cx) {
-    return null;
-  }
-  tsMemberKinds(cx) {
-    return new Map;
-  }
-  tsComponentDeclares(cx) {}
-  tsNoteComponentProps(cx) {}
-  tsComponentCtor(cx) {}
-  tsInitPropsType(cx) {}
-  tsInitTarget(cx, m) {
-    emitMemberName(cx, m.node, m.name);
-  }
-  tsCaptureBehavior(cx) {}
-  tsGateTwinned(cx) {
-    return false;
-  }
-  tsGateTypeArg(cx) {}
-  tsCallableParamTypes(cx) {
-    return null;
-  }
-  tsNarrowedReadNames(cx) {
-    return null;
-  }
-  tsNarrowGuard(cx) {
-    return false;
-  }
-  tsNarrowGuardClose(cx) {}
-  tsNarrowedContainer(cx, name, emitRef) {
-    return emitRef;
-  }
-  tsElReceiver(cx, el) {
-    return { surfaced: false, emit: () => cx.b.emit(el), valsName: null, hostText: null };
-  }
-  tsNoteIntrinsicTag(cx) {}
-  tsPropertyRoadKey(cx, fn) {
-    fn();
-  }
-  tsPairRelationRecord(cx) {
-    return null;
-  }
-  tsServedValue(cx, name, fn) {
-    fn();
-    return null;
-  }
-  tsNoteAttr(cx) {
-    return false;
-  }
-  tsScratchType(cx) {}
-  tsCheckBoolean(cx, site, grouped, fn) {
-    fn();
-  }
-  tsTextValue(cx, fn) {
-    fn();
-  }
-  tsWordRead(cx, leaf, fn) {
-    fn();
-  }
-  tsMintHelpers(cx) {}
-  tsAttrValue(cx, recv, routeWrap, keySpan, fn) {
-    fn();
-  }
-  tsArmRoute(cx) {
-    return false;
-  }
-  tsRehomeAttrDirectives(cx) {}
-  tsNoteMergedClassKey(cx) {}
-  tsNoteIntrinsic(cx) {}
-  tsEventTypeText(cx) {
-    return null;
-  }
-  tsHandlerCastType(cx) {
-    return null;
-  }
-  tsHandlerCast(cx, fn) {
-    fn();
-    return null;
-  }
-  tsCastMemberHandler(cx, known, site, fn) {
-    fn();
-  }
-  tsListenerHead(cx, target, keyNode, event, ev) {
-    cx.b.emit(`${target}.addEventListener('${event}', (${ev}`);
-  }
-  tsNoteEventKey(cx) {}
-  tsEventParam(cx) {}
-  tsNoteComponentUse(cx) {}
-  tsNotePropKey(cx) {}
-  tsShorthandProp(cx) {
-    return false;
-  }
-  tsChildListener(cx) {
-    return null;
-  }
-  tsRoutedProp(cx) {
-    return null;
-  }
-  tsLoopItemTypeText(cx) {
-    return null;
-  }
-  tsFactoryTypes(cx) {
-    return null;
-  }
-  tsFactoryAlias(cx) {}
-  tsIterThunk(cx) {}
-  tsRefTarget(cx) {
-    return null;
-  }
-  tsRefWrite(cx, typed, site, elVar, cell) {
-    cell();
-    cx.b.emit(`.value = ${elVar}`);
-  }
-}
-
 // src/emit/schema.js
-function schemaCallEnd(text, open) {
-  let depth = 0, i = open;
-  const skipQuoted = (q) => {
-    for (i++;i < text.length && text[i] !== q; i++) {
-      if (text[i] === "\\")
-        i++;
-      else if (q === "`" && text[i] === "$" && text[i + 1] === "{") {
-        i++;
-        skipHole();
-      }
-    }
-  };
-  const skipHole = () => {
-    for (let d = 0;i < text.length; i++) {
-      const c = text[i];
-      if (c === '"' || c === "'" || c === "`")
-        skipQuoted(c);
-      else if (c === "{")
-        d++;
-      else if (c === "}" && --d === 0)
-        return;
-    }
-  };
-  for (;i < text.length; i++) {
-    const c = text[i];
-    if (c === '"' || c === "'" || c === "`")
-      skipQuoted(c);
-    else if (c === "(")
-      depth++;
-    else if (c === ")" && --depth === 0)
-      return i + 1;
-  }
-  return text.length;
-}
-function emitSchemaWord(cx, word) {
-  return emitWordAt(cx, word, cx.schemaWords !== null ? cx.b.claimWord(word, cx.schemaWords.get(word)) : null);
-}
-function emitSchemaText(cx, text, body = false) {
-  let i = 0;
-  let lastKey = null;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === "`") {
-      i = emitSchemaTemplate(cx, text, i, body);
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== ch)
-        j += text[j] === "\\" ? 2 : 1;
-      const str = text.slice(i + 1, j);
-      cx.b.emit(ch);
-      const pin = body ? undefined : cx.schemaPins?.get(`${lastKey}:${str}`)?.shift();
-      lastKey = null;
-      if (pin !== undefined && cx.schemaPinNode !== null)
-        cx.b.markSpan(cx.schemaPinNode, "literal", pin[0], pin[1], () => cx.b.emit(str));
-      else if (isIdentifierName(str))
-        emitSchemaWord(cx, str);
-      else
-        cx.b.emit(str);
-      if (j < text.length)
-        cx.b.emit(ch);
-      i = Math.min(j + 1, text.length);
-      continue;
-    }
-    if (IDENT_START.test(ch)) {
-      let j = i + 1;
-      while (j < text.length && IDENT_PART.test(text[j]))
-        j++;
-      const word = text.slice(i, j);
-      let k = j;
-      while (k < text.length && /\s/.test(text[k]))
-        k++;
-      if (text[k] === ":" && !body) {
-        cx.b.emit(word);
-        lastKey = word;
-      } else if (body && word === "__schema" && text[j] === "(" && cx.schemaBodyDeep !== null) {
-        const end = schemaCallEnd(text, j);
-        const bound = cx.schemaBodyBound;
-        emitSchemaWord(cx, word);
-        cx.schemaBodyBound = cx.schemaBodyDeep;
-        emitSchemaText(cx, text.slice(j, end), true);
-        cx.schemaBodyBound = bound;
-        i = end;
-        continue;
-      } else
-        emitSchemaWord(cx, word);
-      i = j;
-      continue;
-    }
-    cx.b.emit(ch);
-    i++;
-  }
-}
-function emitSchemaTemplate(cx, text, i, body) {
-  let j = i + 1;
-  cx.b.emit("`");
-  while (j < text.length && text[j] !== "`") {
-    if (text[j] === "\\") {
-      cx.b.emit(text.slice(j, j + 2));
-      j += 2;
-      continue;
-    }
-    if (text[j] === "$" && text[j + 1] === "{") {
-      let depth = 1, k = j + 2, quote = null;
-      while (k < text.length && depth > 0) {
-        const c = text[k];
-        if (quote !== null) {
-          if (c === "\\")
-            k++;
-          else if (c === quote)
-            quote = null;
-        } else if (c === '"' || c === "'" || c === "`")
-          quote = c;
-        else if (c === "{")
-          depth++;
-        else if (c === "}")
-          depth--;
-        k++;
-      }
-      cx.b.emit("${");
-      emitSchemaText(cx, text.slice(j + 2, depth === 0 ? k - 1 : k), body);
-      if (depth === 0)
-        cx.b.emit("}");
-      j = k;
-      continue;
-    }
-    cx.b.emit(text[j]);
-    j++;
-  }
-  if (j < text.length)
-    cx.b.emit("`");
-  return j + 1;
-}
 function schemaExpr(cx, node) {
   const body = node[2];
   const descriptor = isNode(body) && body[0] === "schema-body" ? body[2] : null;
@@ -24128,50 +23626,38 @@ function schemaExpr(cx, node) {
     throw positionedError(cx, node, "emitter: a function-scope binding of '__schema' shadows the schema runtime where this " + "schema declaration needs it — rename the local, or bind '__schema' at MODULE scope to " + "supply your own factory (the suppression hatch)");
   }
   const schemaName = cx.schemaBinding;
+  const story = cx.face.tsSchemaStoryOf(cx, node);
   const fns = new Map;
-  for (const { entry: e, index: i, tokens, stmts, value } of schemaBodies(cx, descriptor, body[3])) {
-    if (value) {
-      fns.set(i, schemaValueCode(cx, stmts, tokens[0].start));
+  for (const site of schemaBodies(cx, descriptor, body[3])) {
+    if (site.value) {
+      fns.set(site.index, schemaValueCode(cx, site));
       continue;
     }
-    const params = schemaBodyParams(cx, e);
-    const fn = schemaFnCode(cx, params, stmts);
-    if (e.tag === "ensure" && !e.async && fn.code.startsWith("(async ")) {
-      schemaFail(`@ensure: this check awaits, so it answers with a promise a plain @ensure reads as passing — declare it '@ensure!' to await it`, tokens[0]?.start ?? e.start);
+    const fn = schemaFnCode(cx, site, story);
+    if (site.entry.tag === "ensure" && !site.entry.async && fn.isAsync) {
+      schemaFail(`@ensure: this check awaits, so it answers with a promise a plain @ensure reads as passing — declare it '@ensure!' to await it`, site.tokens[0]?.start ?? site.entry.start);
     }
-    fns.set(i, fn);
+    fns.set(site.index, fn);
   }
-  const story = cx.face.tsSchemaStoryOf(cx, node);
   const nodeId = cx.stores.idOf(node);
   cx.face.tsSchemaDeclaration(cx, node, descriptor, fns, schemaName, story);
-  cx.schemaPins = cx.face.tsSchemaDeclarationPins(cx, node, descriptor, schemaName, story);
-  cx.schemaPinNode = nodeId;
-  for (const spans of cx.schemaPins?.values() ?? [])
-    for (const [a, z] of spans)
-      cx.b.reserveExactSpan(a, z);
-  const prevWords = cx.schemaWords;
-  cx.schemaWords = cx.face.tsSchemaWords(cx, descriptor);
   mark(cx, node, "$self", () => {
     cx.b.emit("__schema(");
     mark(cx, node, "body", () => {
-      for (const seg of cx.face.tsSchemaSegments(cx, descriptor, schemaName, fns, story)) {
+      for (const seg of cx.face.tsSchemaSegments(cx, node, descriptor, schemaName, fns, story)) {
         if (typeof seg === "string")
-          emitSchemaText(cx, seg);
-        else if (seg.body !== undefined) {
-          cx.schemaBodyBound = seg.bound ?? null;
-          cx.schemaBodyDeep = seg.deep ?? null;
-          emitSchemaText(cx, seg.body, true);
-          cx.schemaBodyBound = cx.schemaBodyDeep = null;
-        } else
+          cx.b.emit(seg);
+        else if (seg.body !== undefined)
+          cx.face.tsSpliceBody(cx, seg.body);
+        else if (seg.word !== undefined)
+          cx.face.tsSchemaWord(cx, seg, nodeId);
+        else
           cx.face.tsSchemaSegment(cx, seg, nodeId, story);
       }
     });
     cx.b.emit(")");
     cx.face.tsSchemaValueCast(cx, story);
   });
-  cx.schemaWords = prevWords;
-  cx.schemaPins = null;
-  cx.schemaPinNode = null;
 }
 function schemaFail(message, at) {
   const err = new Error(`schema: ${message}`);
@@ -24190,92 +23676,89 @@ function schemaBodies(cx, descriptor, dsl) {
     const program = cx.schemaCode.get(site.tokens);
     if (!isNode(program))
       throw new Error("emitter: a schema code site has no parsed body — the parse owns every SCHEMA_CODE payload");
-    return { ...site, stmts: program.slice(2) };
+    return { ...site, program, stmts: program.slice(2) };
   });
 }
-function schemaBodyParams(cx, entry) {
-  if (entry.tag === "adapter")
-    return [];
-  if (entry.tag === "field")
-    return [{ name: "it", type: null }];
-  return entry.params;
-}
-function schemaFnCode(cx, params, stmts) {
+function schemaFnCode(cx, site, story) {
+  const { entry: e, index, stmts } = site;
+  const params = stmts.length === 0 ? [] : site.params;
   const names = params.map((p) => p.name);
-  if (stmts.length === 0) {
-    const bound = new Set(names);
-    return { code: "(function() {})", thisAt: "(function(".length, annots: [], bound, deep: bound };
-  }
-  const site = cx.facts.schemaBound.get(stmts[0]);
-  if (site === undefined)
-    throw new Error("emitter: a schema code site opens that analysis never met");
-  const { own: bound, deep } = site;
-  const bodyNode = stmts.length === 1 ? stmts[0] : mkNode("block", ...stmts);
-  const isAsync = containsAwait(cx, bodyNode);
-  const isGen = containsYield(cx, bodyNode);
   const sub = subContext(cx);
+  const bodyNode = stmts.length === 1 ? stmts[0] : mkNode("block", ...stmts);
+  const isAsync = stmts.length > 0 && containsAwait(cx, bodyNode);
+  const isGen = stmts.length > 0 && containsYield(cx, bodyNode);
   const { entries, names: scoped } = scopedHoist(sub, stmts, names);
   for (const n of pushReactiveFrame(sub, stmts, scoped))
     scoped.add(n);
   sub.scopes.push(scoped);
-  let bodyText;
-  if (stmts.length === 1) {
-    const stmt = stmts[0];
-    if (entries.length) {
-      hoistLine(sub, entries);
-      sub.b.emit(" ");
-    }
-    if (isLoopNode(stmt) || isComprehensionNode(stmt))
-      statement(sub, stmt, 0);
-    else
-      implicitReturn(sub, stmt, 0);
-    bodyText = `{ ${sub.b.code} }`;
-  } else {
-    sub.b.emit(`{
-`);
-    if (entries.length) {
-      sub.b.emit("  ");
-      hoistLine(sub, entries, "  ");
-      sub.b.emit(`
-`);
-    }
-    stmts.forEach((stmt, i) => {
-      sub.b.emit("  ");
-      if (i === stmts.length - 1)
-        implicitReturn(sub, stmt, 1);
+  const thisType = story?.thisTypes.get(index) ?? null;
+  const ensureType = e.tag === "ensure" ? story?.ensureTypes?.get(index) ?? null : null;
+  const paramType = (p, k) => e.tag === "field" ? ": any" : e.tag === "ensure" ? k === 0 && ensureType !== null ? `: ${ensureType}` : null : p.type !== null ? `: ${p.type}` : p.optional ? "?" : null;
+  mark(sub, site.program, "$self", () => {
+    sub.b.emit(`(${isAsync ? "async " : ""}function${isGen ? "*" : ""}(`);
+    if (thisType !== null)
+      cx.face.tsSchemaInsert(sub, `this: ${thisType}${params.length ? ", " : ""}`, story);
+    params.forEach((p, k) => {
+      if (k > 0)
+        sub.b.emit(", ");
+      if (p.node === undefined)
+        sub.b.emit(p.name);
       else
-        statement(sub, stmt, 1, true);
-      sub.b.emit(`
-`);
+        withDeclaredName(sub, () => emitLeaf(sub, p.node, p.name));
+      const t = paramType(p, k);
+      if (t !== null)
+        cx.face.tsSchemaInsert(sub, t, story);
     });
-    sub.b.emit("}");
-    bodyText = sub.b.code;
-  }
-  const head = `(${isAsync ? "async " : ""}function${isGen ? "*" : ""}(`;
-  const annots = [];
-  let at = head.length;
-  params.forEach((p, i) => {
-    at += p.name.length;
-    if (p.type !== null)
-      annots.push([at, `: ${p.type}`]);
-    else if (p.optional)
-      annots.push([at, "?"]);
-    if (i < params.length - 1)
-      at += ", ".length;
+    sub.b.emit(") ");
+    if (stmts.length === 0)
+      sub.b.emit("{}");
+    else if (stmts.length === 1) {
+      const stmt = stmts[0];
+      sub.b.emit("{ ");
+      if (entries.length) {
+        hoistLine(sub, entries);
+        sub.b.emit(" ");
+      }
+      if (isLoopNode(stmt) || isComprehensionNode(stmt))
+        statement(sub, stmt, 0);
+      else
+        implicitReturn(sub, stmt, 0);
+      sub.b.emit(" }");
+    } else {
+      sub.b.emit(`{
+`);
+      if (entries.length) {
+        sub.b.emit("  ");
+        hoistLine(sub, entries, "  ");
+        sub.b.emit(`
+`);
+      }
+      stmts.forEach((stmt, i) => {
+        sub.b.emit("  ");
+        if (i === stmts.length - 1)
+          implicitReturn(sub, stmt, 1);
+        else
+          statement(sub, stmt, 1, true);
+        sub.b.emit(`
+`);
+      });
+      sub.b.emit("}");
+    }
+    sub.b.emit(")");
   });
-  return { code: `${head}${names.join(", ")}) ${bodyText})`, thisAt: head.length, annots, bound, deep };
+  return { sub, isAsync };
 }
-function schemaValueCode(cx, stmts, at) {
-  if (stmts.length !== 1) {
-    schemaFail(`'on:' takes one adapter expression`, at);
+function schemaValueCode(cx, site) {
+  if (site.stmts.length !== 1) {
+    schemaFail(`'on:' takes one adapter expression`, site.tokens[0].start);
   }
   const sub = subContext(cx);
-  expr(sub, stmts[0]);
-  return sub.b.code;
+  mark(sub, site.program, "$self", () => expr(sub, site.stmts[0]));
+  return { sub, isAsync: false };
 }
 
 // src/emit/core.js
-var SUB_SHARED = ["source", "temps", "runtimeAliases", "schemaCode", "facts", "declaresInPlace", "inlineOwners", "splitDeclares", "pinWrites"];
+var SUB_SHARED = ["source", "injected", "temps", "runtimeAliases", "schemaCode", "facts", "declaresInPlace", "inlineOwners", "splitDeclares", "pinWrites"];
 
 class Context {
   constructor(stores, builder, face, { source = null, script = false, browserModule = false, repl = false, hmr = false, tolerant = false, modulePath = null, dataPayload = null } = {}) {
@@ -24304,8 +23787,6 @@ class Context {
     this.loopVarDecls = [];
     this.injected = new Map;
     this.valueChecked = new WeakSet;
-    this.schemaBodyBound = null;
-    this.schemaBodyDeep = null;
     this.tsDirectiveMap = new Map;
     this.tsNocheck = null;
     this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null, classes: null };
@@ -24321,8 +23802,6 @@ class Context {
     this.replayPad = undefined;
     this.rstate = undefined;
     this.componentTypeParams = undefined;
-    this.schemaPins = undefined;
-    this.schemaPinNode = undefined;
     this.chainMarkNode = undefined;
     this.narrowNext = undefined;
     this.methodName = null;
@@ -24340,7 +23819,6 @@ class Context {
     this.renderRecord = null;
     this.postfixGuardDepth = 0;
     this.schemaBinding = null;
-    this.schemaWords = null;
     this.schemaCode = new Map;
     this.runtimeAliases = new Map;
     this.temps = { used: new Set, n: 0, byNode: new WeakMap };
@@ -24800,7 +24278,8 @@ var STATEMENT_FORMS = {
   "export-from": (cx, node, ind) => (exportStatement(cx, node, ind), true)
 };
 function subContext(cx) {
-  const sub = new Context(cx.stores, new MappingBuilder(cx.stores, null, { record: false }), new JsFace);
+  const { source, record } = cx.b;
+  const sub = new Context(cx.stores, new MappingBuilder(cx.stores, source, { record }), cx.face.tsBodyFace());
   sub.scopes = [...cx.scopes];
   sub.rframes = [...cx.rframes];
   for (const k of SUB_SHARED)
@@ -25445,6 +24924,292 @@ var runtimeText = (rt) => {
   }
   return runtimeBodies.get(rt.key);
 };
+
+// src/emit/hooks.js
+class JsFace {
+  constructor() {
+    this.routeWraps = [];
+    this.memberInits = [];
+    this.sourceKeys = [];
+    this.stashMembers = [];
+    this.intrinsics = [];
+    this.indexedLoops = [];
+    this.componentUses = [];
+    this.componentProps = {};
+    this.stashKeys = null;
+    this.renderPairs = [];
+    this.mutables = [];
+    this.classDecls = [];
+    this.pinSpans = [];
+    this.attrNames = [];
+    this.importedRefs = [];
+    this.runtimeRefs = [];
+    this.memberDecls = [];
+    this.narrowedDecls = [];
+    this.kinds = [];
+  }
+  tsScratchRecords(cx, fn) {
+    fn();
+  }
+  tsHead(cx) {}
+  tsCollectSourceChannels(cx) {}
+  tsCollectValidatorRegistrations(cx) {}
+  tsRuntimeUnitTypes(cx) {
+    return null;
+  }
+  tsTail(cx) {
+    return [];
+  }
+  tsTypeOnlyImport(cx, node) {
+    eraseTypeOnly(cx, node);
+  }
+  tsTypeOnlyExport(cx, node) {
+    eraseTypeOnly(cx, node);
+  }
+  tsErasedImportClause(cx) {}
+  tsTypeOnlySpecifier(cx) {}
+  tsNoteImportDecl(cx) {}
+  tsStatementTail(cx) {}
+  tsReturnTail(cx) {}
+  tsExportTail(cx) {}
+  tsWithDirectives(cx, node, pad, fn) {
+    fn();
+  }
+  tsDirectiveLines(cx) {}
+  tsRenderDirectives(cx) {}
+  tsTypeDecls(cx) {}
+  tsQueueTypeDecls(cx) {}
+  tsFlushTypeDecls(cx) {}
+  tsOverloadSigs(cx) {}
+  tsQueueOverloadSig(cx) {}
+  tsHoistEntries(cx) {}
+  tsHoistName(cx, entries, name, node, role) {
+    hoistName(cx, name, node, role, null);
+  }
+  tsHoistComponentTypes(cx) {}
+  tsAttachSchemaConsts(cx) {}
+  tsInlineAnnotation(cx) {}
+  tsSeverPin(cx, node, fn) {
+    fn();
+  }
+  tsAugment(cx) {}
+  tsMemberInitSite(cx) {}
+  tsNoteKind(cx) {}
+  tsNoteMutable(cx) {}
+  tsEmit(cx) {}
+  tsAnnotation(cx) {}
+  tsTyped(cx) {}
+  tsOptionalMarker(cx) {}
+  tsReturnAnnotation(cx) {}
+  tsTypeParams(cx) {}
+  tsParamSuffixes(cx) {
+    return null;
+  }
+  tsLoneArrowParam(cx, node, param) {
+    emitParam(cx, param);
+  }
+  tsContextuallyTyped(cx) {
+    return false;
+  }
+  tsPostfixType(cx, node) {
+    mark(cx, node, "$self", () => mark(cx, node, "annotation", () => mark(cx, node, "value", () => expr(cx, node[2]))));
+  }
+  tsSealsItself(cx) {
+    return false;
+  }
+  tsCast(cx, fn) {
+    fn();
+  }
+  tsNonNull(cx) {}
+  tsScaffoldType(cx) {}
+  tsEchoType(cx) {}
+  tsPrivate(cx) {}
+  tsDeclarePromotedFields(cx) {}
+  tsDeclareAssignedFields(cx) {}
+  tsMappedLeafSpan(cx) {
+    return null;
+  }
+  tsLeafSpansIn(cx) {
+    return [];
+  }
+  tsWordSpanIn(cx) {
+    return null;
+  }
+  tsNoteNameSpan(cx, value) {
+    cx.b.emit(value);
+  }
+  tsNoteNameKind(cx) {}
+  tsNoteHeadKeyword(cx) {}
+  tsReadName(cx, name) {
+    const m = cx.b.currentMark;
+    const src = cx.b.source;
+    if (m !== null && src !== null && src.slice(m.sourceStart, m.sourceEnd) === name) {
+      cx.b.mark(m.nodeId, m.role, () => cx.b.emit(name));
+    } else {
+      cx.b.emit(name);
+    }
+    return null;
+  }
+  tsNoteValueRead(cx) {}
+  tsNotePropertyValueRead(cx) {}
+  tsNoteMemberName(cx) {}
+  tsNoteProvidedRead(cx) {}
+  tsRegisterCheckedArgs(cx) {}
+  tsCheckedArg(cx) {
+    return false;
+  }
+  tsArgument(cx, arg) {
+    expr(cx, arg);
+  }
+  tsCastBoundMethod(cx, self, name, fn) {
+    fn();
+  }
+  tsIndexedReader(cx) {
+    return null;
+  }
+  tsReactiveAnnotation(cx) {}
+  tsEnforceType(cx) {}
+  tsSchemaStory(cx) {}
+  tsSchemaScopeOf(cx) {
+    return null;
+  }
+  tsPlaceSchemaScope(cx) {}
+  tsSchemaStoryOf(cx) {
+    return null;
+  }
+  tsSchemaDeclaration(cx) {}
+  tsSchemaSegments(cx, node, descriptor, schemaName, fns) {
+    return descriptorSegments(descriptor, schemaName, fns);
+  }
+  tsSchemaWord(cx, seg) {
+    cx.b.emit(seg.word);
+  }
+  tsSchemaSegment(cx) {}
+  tsSchemaInsert(cx) {}
+  tsBodyFace() {
+    return this;
+  }
+  tsSpliceBody(cx, fn) {
+    cx.b.splice(fn.sub.b);
+  }
+  tsSchemaValueCast(cx) {}
+  tsComponentTypeParams(cx) {}
+  tsComponentHeadSpans(cx) {
+    return null;
+  }
+  tsComponentTypeInfo(cx) {
+    return null;
+  }
+  tsMemberKinds(cx) {
+    return new Map;
+  }
+  tsComponentDeclares(cx) {}
+  tsNoteComponentProps(cx) {}
+  tsComponentCtor(cx) {}
+  tsInitPropsType(cx) {}
+  tsInitTarget(cx, m) {
+    emitMemberName(cx, m.node, m.name);
+  }
+  tsCaptureBehavior(cx) {}
+  tsGateTwinned(cx) {
+    return false;
+  }
+  tsGateTypeArg(cx) {}
+  tsCallableParamTypes(cx) {
+    return null;
+  }
+  tsNarrowedReadNames(cx) {
+    return null;
+  }
+  tsNarrowGuard(cx) {
+    return false;
+  }
+  tsNarrowGuardClose(cx) {}
+  tsNarrowedContainer(cx, name, emitRef) {
+    return emitRef;
+  }
+  tsElReceiver(cx, el) {
+    return { surfaced: false, emit: () => cx.b.emit(el), valsName: null, hostText: null };
+  }
+  tsNoteIntrinsicTag(cx) {}
+  tsPropertyRoadKey(cx, fn) {
+    fn();
+  }
+  tsPairRelationRecord(cx) {
+    return null;
+  }
+  tsServedValue(cx, name, fn) {
+    fn();
+    return null;
+  }
+  tsNoteAttr(cx) {
+    return false;
+  }
+  tsScratchType(cx) {}
+  tsCheckBoolean(cx, site, grouped, fn) {
+    fn();
+  }
+  tsTextValue(cx, fn) {
+    fn();
+  }
+  tsWordRead(cx, leaf, fn) {
+    fn();
+  }
+  tsMintHelpers(cx) {}
+  tsAttrValue(cx, recv, routeWrap, keySpan, fn) {
+    fn();
+  }
+  tsArmRoute(cx) {
+    return false;
+  }
+  tsRehomeAttrDirectives(cx) {}
+  tsNoteMergedClassKey(cx) {}
+  tsNoteIntrinsic(cx) {}
+  tsEventTypeText(cx) {
+    return null;
+  }
+  tsHandlerCastType(cx) {
+    return null;
+  }
+  tsHandlerCast(cx, fn) {
+    fn();
+    return null;
+  }
+  tsCastMemberHandler(cx, known, site, fn) {
+    fn();
+  }
+  tsListenerHead(cx, target, keyNode, event, ev) {
+    cx.b.emit(`${target}.addEventListener('${event}', (${ev}`);
+  }
+  tsNoteEventKey(cx) {}
+  tsEventParam(cx) {}
+  tsNoteComponentUse(cx) {}
+  tsNotePropKey(cx) {}
+  tsShorthandProp(cx) {
+    return false;
+  }
+  tsChildListener(cx) {
+    return null;
+  }
+  tsRoutedProp(cx) {
+    return null;
+  }
+  tsLoopItemTypeText(cx) {
+    return null;
+  }
+  tsFactoryTypes(cx) {
+    return null;
+  }
+  tsFactoryAlias(cx) {}
+  tsIterThunk(cx) {}
+  tsRefTarget(cx) {
+    return null;
+  }
+  tsRefWrite(cx, typed, site, elVar, cell) {
+    cell();
+    cx.b.emit(`.value = ${elVar}`);
+  }
+}
 
 // rip-ide-stub:emit/face.js
 var TsFace = null;
@@ -34378,7 +34143,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "b2eb5fd4e98f6b3b";
+var compilerBuild = () => "42208fabbc2ca162";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
