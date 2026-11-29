@@ -1276,6 +1276,12 @@ type 'a negative literal opening a parameter type', "interface I\n  m(a: -1): vo
 '''
 fail 'a method parameter is a name, never a literal', "interface I\n  m(-1): void", "2:5: Unexpected '-'"
 
+fail 'members on one line separate with a comma', 'x = {}\ny = x as {a: number b: string}', "2:21: members on one line separate with ','"
+fail 'members of an inline alias on one line separate with a comma', 'type X = {a: number b: string}', "1:21: members on one line separate with ','"
+fail 'members of a nested object type on one line separate with a comma', "type X =\n  a: {b: number c: string}", "2:17: members on one line separate with ','"
+type 'a member opening a line needs no comma', "type X = {a: Foo<B>\n  b: string}", '''
+  type X = {a: Foo<B>; b: string};
+'''
 fail 'an unclosed nested generic in an interface body rejects at the outer opener', "interface I\n  a: A<B<C>", "2:7: unclosed '<' in a type body"
 fail 'arithmetic after a generic close rejects', 'type X = Foo<B> - 1', "code expression ('-')"
 fail 'arithmetic after a double generic close rejects', 'type X = A<B<C>> - 1', "code expression ('-')"

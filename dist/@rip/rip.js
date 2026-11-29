@@ -6064,10 +6064,11 @@ var TYPE_STARTERS = new Set([
   "RESERVED"
 ]);
 var isReadonlyWord = (t) => (t?.kind === "IDENTIFIER" || t?.kind === "PROPERTY") && t.value === "readonly";
+var namesMember = (tokens, j) => tokens[j].kind === "PROPERTY" && !isReadonlyWord(tokens[j - 1]) && tokens[j - 1]?.kind !== "." && tokens[j - 1]?.kind !== "?.";
 var opensMemberRow = (tokens, j) => {
   const t = tokens[j];
   if (t.kind === "PROPERTY")
-    return !isReadonlyWord(tokens[j - 1]) && tokens[j - 1]?.kind !== "." && tokens[j - 1]?.kind !== "?.";
+    return t.newLine === true && namesMember(tokens, j);
   const after = tokens[j + 1];
   return isReadonlyWord(t) && t.newLine === true && (after?.kind === "PROPERTY" || after?.kind === "IDENTIFIER");
 };
@@ -6769,7 +6770,7 @@ var spelledName = (t) => {
   return typeof w === "string" && isIdentifierName(w) && !TAPE_LITERAL_KINDS.has(t.kind);
 };
 var opensMethodParams = (t) => t != null && (t.kind === "CALL_START" || t.kind === "ES6_OPTIONAL_CALL" || t.kind === "(" || t.kind === "COMPARE" && t.value === "<");
-var typeTape = (tokens, from, to, layout = false) => {
+var typeTape = (tokens, from, to, fail, layout = false) => {
   const tape = [];
   const groups = [];
   const nextAt = (k) => {
@@ -6848,11 +6849,12 @@ var typeTape = (tokens, from, to, layout = false) => {
       continue;
     if (TAPE_NAME_KINDS.has(kd)) {
       const after = next(k);
-      if (groups[groups.length - 1] === "{" && opensMemberRow(tokens, k)) {
-        const prev = tape[tape.length - 1];
-        if (prev && prev.kind !== "{" && prev.kind !== "," && prev.kind !== "TERMINATOR") {
+      const prev = tape[tape.length - 1];
+      if (groups[groups.length - 1] === "{" && prev && prev.kind !== "{" && prev.kind !== "," && prev.kind !== "TERMINATOR") {
+        if (opensMemberRow(tokens, k))
           tape.push({ kind: "TERMINATOR", value: "", start: t.start, end: t.start });
-        }
+        else if (namesMember(tokens, k))
+          fail("members on one line separate with ','", t.start);
       }
       const word = t.value;
       const startsType = after != null && TAPE_TYPE_STARTERS.has(after.kind);
@@ -7484,7 +7486,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
       fail("a function-type return on an arrow must be parenthesized as a whole — " + "`(x): ((a: T) => R) => body`, not `(x): (a: T) => R => body`", tokens[runStart].start);
     }
     const token = mint(kind, buildTypeString(run.parts), from.start, run.end, from);
-    payloads.set(token, typeTape(tokens, runStart, runStart + run.consumed));
+    payloads.set(token, typeTape(tokens, runStart, runStart + run.consumed, fail));
     out.push(token);
     return runStart + run.consumed - 1;
   };
@@ -7556,7 +7558,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
         const end = tokens[last].end;
         const token = mint("TYPE_DECL", text.slice(from.start, end).replace(/\r\n/g, `
 `), from.start, end, tok);
-        const tape = typeTape(tokens, i, last + 1, true);
+        const tape = typeTape(tokens, i, last + 1, fail, true);
         tape[0].kind = kd === "IDENTIFIER" ? "TYPE_WORD" : "INTERFACE";
         if (from !== tok)
           tape.unshift({ kind: "EXPORT", value: from.value, start: from.start, end: from.end });
@@ -7623,7 +7625,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map)
           }
           rejectValueMembers(tokens, i, j + 1, fail);
           const token = mint("TYPE_PARAMS", text.slice(tok.start, tokens[j].end), tok.start, tokens[j].end, tok);
-          payloads.set(token, typeTape(tokens, i, j + 1));
+          payloads.set(token, typeTape(tokens, i, j + 1, fail));
           out.push(token);
           i = j;
           continue;
@@ -34621,7 +34623,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "82471b01ef769069";
+var compilerBuild = () => "9ee6f8aebb7809c9";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

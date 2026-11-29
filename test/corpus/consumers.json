@@ -20543,6 +20543,22 @@
   "js": "1k6sc258p0nk3",
   "ts": "1k6sc258p0nk3"
  },
+ "row types.rip › fail members on one line separate with a comma": {
+  "js": "25hmfefovbm7x",
+  "ts": "25hmfefovbm7x"
+ },
+ "row types.rip › fail members of an inline alias on one line separate with a comma": {
+  "js": "2wgq2eandatoq",
+  "ts": "2wgq2eandatoq"
+ },
+ "row types.rip › fail members of a nested object type on one line separate with a comma": {
+  "js": "2ogfkogr1ux02",
+  "ts": "2ogfkogr1ux02"
+ },
+ "row types.rip › type a member opening a line needs no comma": {
+  "js": "27k1wwwhf13t",
+  "ts": "25n4d3ddav364"
+ },
  "row types.rip › fail an unclosed nested generic in an interface body rejects at the outer opener": {
   "js": "h68uo940z12w",
   "ts": "h68uo940z12w"

@@ -30815,6 +30815,30 @@
   "tolerant": "3vcy1sud3kph8",
   "complete": "16ulqgijf01rp"
  },
+ "row types.rip › fail members on one line separate with a comma": {
+  "tokens": "nar6duhmgol5",
+  "tree": "16x5n592nd5c4",
+  "tolerant": "fq7d8xrwrvpp",
+  "complete": "oesqn52stca3"
+ },
+ "row types.rip › fail members of an inline alias on one line separate with a comma": {
+  "tokens": "nar6duhmgol5",
+  "tree": "3sfi02sznuhgj",
+  "tolerant": "12wcbmlhr6zh4",
+  "complete": "2y0h6taov3w6s"
+ },
+ "row types.rip › fail members of a nested object type on one line separate with a comma": {
+  "tokens": "nar6duhmgol5",
+  "tree": "2e51953vdzq21",
+  "tolerant": "1mjopdithhy4l",
+  "complete": "ywxp7099rb15"
+ },
+ "row types.rip › type a member opening a line needs no comma": {
+  "tokens": "2lwz1163iiw23",
+  "tree": "2sffea5k4mfgi",
+  "tolerant": "nkd4er8ohyzy",
+  "complete": "6j7t1thlgyju"
+ },
  "row types.rip › fail an unclosed nested generic in an interface body rejects at the outer opener": {
   "tokens": "nar6duhmgol5",
   "tree": "3rdtsm9nn9pui",

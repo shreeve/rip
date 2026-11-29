@@ -90,17 +90,21 @@ const TYPE_STARTERS = new Set([
   'UNARY', 'RESERVED',
 ]);
 
-// Does tokens[j] open an object-type member row? A member name does
-// (the scanner key-tags it PROPERTY before its `:`), unless the member
-// modifier `readonly` opened the row before it or it names a member a
-// `.` reads (also PROPERTY: `Colors.on`); the modifier does when
-// it opens a line ahead of a member name. A `>`-ending member keeps its
-// line break from scanning a TERMINATOR, so the row it leaves needs a
-// separator the source never spelled.
+// Does tokens[j] open an object-type member row? A member name
+// (namesMember) opening a line does; members on one line separate with a
+// comma. The modifier `readonly` does when it opens a line ahead of a
+// member name. A `>`-ending member keeps its line break from scanning a
+// TERMINATOR, so the row it leaves needs a separator the source never
+// spelled.
+// A member name is a PROPERTY (the scanner key-tags it before its `:`)
+// that the modifier `readonly` does not precede and a `.` does not read
+// (also PROPERTY: `Colors.on`).
 const isReadonlyWord = (t) => (t?.kind === 'IDENTIFIER' || t?.kind === 'PROPERTY') && t.value === 'readonly';
+const namesMember = (tokens, j) =>
+  tokens[j].kind === 'PROPERTY' && !isReadonlyWord(tokens[j - 1]) && tokens[j - 1]?.kind !== '.' && tokens[j - 1]?.kind !== '?.';
 const opensMemberRow = (tokens, j) => {
   const t = tokens[j];
-  if (t.kind === 'PROPERTY') return !isReadonlyWord(tokens[j - 1]) && tokens[j - 1]?.kind !== '.' && tokens[j - 1]?.kind !== '?.';
+  if (t.kind === 'PROPERTY') return t.newLine === true && namesMember(tokens, j);
   const after = tokens[j + 1];
   return isReadonlyWord(t) && t.newLine === true && (after?.kind === 'PROPERTY' || after?.kind === 'IDENTIFIER');
 };
@@ -840,11 +844,12 @@ const opensMethodParams = (t) =>
 
 // The flat token records (kind, value, start, end) of tokens[from, to) that
 // a collapsed TYPE/CAST/SATISFIES/TYPE_DECL/TYPE_PARAMS token carries for
-// the grammar's types entry. Layout tokens drop unless `layout` keeps a
+// the grammar's types entry; `fail` rejects an unseparated member row.
+// Layout tokens drop unless `layout` keeps a
 // declaration's block layout; `>>`/`>>>` split into single `>`, bracket
 // and optional kinds rename to their plain spellings (TAPE_RENAMES), and
 // an optional marker before `:` joins it into OPTIONAL_COLON.
-export const typeTape = (tokens, from, to, layout = false) => {
+export const typeTape = (tokens, from, to, fail, layout = false) => {
   const tape = [];
   const groups = []; // open bracket kinds, innermost last
   const nextAt = (k) => {
@@ -902,12 +907,12 @@ export const typeTape = (tokens, from, to, layout = false) => {
          (groups.length > 0 && groups[groups.length - 1] !== '{'))) continue;
     if (TAPE_NAME_KINDS.has(kd)) {
       const after = next(k);
-      // The member-row seam the collector marks with ';' (collectTypeRun).
-      if (groups[groups.length - 1] === '{' && opensMemberRow(tokens, k)) {
-        const prev = tape[tape.length - 1];
-        if (prev && prev.kind !== '{' && prev.kind !== ',' && prev.kind !== 'TERMINATOR') {
-          tape.push({ kind: 'TERMINATOR', value: '', start: t.start, end: t.start });
-        }
+      // The member-row seam the collector marks with ';' (collectTypeRun);
+      // a member name left unseparated on its row's line rejects.
+      const prev = tape[tape.length - 1];
+      if (groups[groups.length - 1] === '{' && prev && prev.kind !== '{' && prev.kind !== ',' && prev.kind !== 'TERMINATOR') {
+        if (opensMemberRow(tokens, k)) tape.push({ kind: 'TERMINATOR', value: '', start: t.start, end: t.start });
+        else if (namesMember(tokens, k)) fail("members on one line separate with ','", t.start);
       }
       const word = t.value;
       const startsType = after != null && TAPE_TYPE_STARTERS.has(after.kind);
@@ -1764,7 +1769,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
       );
     }
     const token = mint(kind, buildTypeString(run.parts), from.start, run.end, from);
-    payloads.set(token, typeTape(tokens, runStart, runStart + run.consumed));
+    payloads.set(token, typeTape(tokens, runStart, runStart + run.consumed, fail));
     out.push(token);
     return runStart + run.consumed - 1;
   };
@@ -1872,7 +1877,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         // The VALUE normalizes \r\n to \n (the heredoc-value rule: a
         // CRLF file is the same program); the SPAN stays raw.
         const token = mint('TYPE_DECL', text.slice(from.start, end).replace(/\r\n/g, '\n'), from.start, end, tok);
-        const tape = typeTape(tokens, i, last + 1, true);
+        const tape = typeTape(tokens, i, last + 1, fail, true);
         tape[0].kind = kd === 'IDENTIFIER' ? 'TYPE_WORD' : 'INTERFACE';
         if (from !== tok) tape.unshift({ kind: 'EXPORT', value: from.value, start: from.start, end: from.end });
         const bare = bareTypeBlocks(tape);
@@ -1962,7 +1967,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
           }
           rejectValueMembers(tokens, i, j + 1, fail);
           const token = mint('TYPE_PARAMS', text.slice(tok.start, tokens[j].end), tok.start, tokens[j].end, tok);
-          payloads.set(token, typeTape(tokens, i, j + 1));
+          payloads.set(token, typeTape(tokens, i, j + 1, fail));
           out.push(token);
           i = j;
           continue;
