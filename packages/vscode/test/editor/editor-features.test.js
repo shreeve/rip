@@ -1009,6 +1009,30 @@ describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {
     }
   }, 30000);
 
+  test('a class field\'s declared type renames whole and defines from every copy: a promoted parameter, an assigned field', async () => {
+    // The face declares each field the constructor promotes or assigns
+    // (`seed: Foo; slot: Foo | undefined;`), a second copy of the author's
+    // annotation; every word in it maps to the word it copies.
+    await inWorkspace({}, async (api) => {
+      await api.open('holder.rip', [
+        'type Foo = { n: number }',
+        'class Holder',
+        '  constructor: (@seed: Foo) ->',
+        '    @slot: Foo | undefined = undefined',
+        '',
+      ].join('\n'));
+      const edit = await api.rename('holder.rip', 0, 5, 'Bar');
+      const edits = Object.values(edit.changes ?? {}).flat();
+      expect(edits.map((e) => [e.range.start.line, e.range.start.character])).toEqual([[0, 5], [2, 23], [3, 11]]);
+      for (const e of edits) expect(e.newText).toBe('Bar');
+      for (const [line, character] of [[2, 23], [3, 11]]) {
+        const defs = await api.definition('holder.rip', line, character);
+        expect(defs).toHaveLength(1);
+        expect(defs[0].range.start).toEqual({ line: 0, character: 5 });
+      }
+    });
+  }, 30000);
+
   test('a rename edit inside a face ECHO is dropped, not refused — the real copy carries the source', async () => {
     // A component's behavior object restates its computed bodies as a
     // TS-only echo. tsgo returns an edit in that restatement too; the

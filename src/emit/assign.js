@@ -4,7 +4,7 @@
 import { isNode, isNone, isStruct, wordOf, mkLeaf } from '../sexpr.js';
 import { PROTO_GENERIC_PARAMS, SPINE_HEADS } from './helpers.js';
 import { protoMemberTarget, isSpread, isObjectShape, isPattern } from './tree.js';
-import { aliasCopy, annotationText, checkExportedConstWrite, checkImportWrite, expr, head, hostGlobal, isIntegerLiteral, mark, positionedError, positionedErrorAt, registerVoidValue, repeatSafeValue, withDeopt, withExpression, withPattern, withTarget } from './core.js';
+import { aliasCopy, annotationValue, checkExportedConstWrite, checkImportWrite, expr, head, hostGlobal, isIntegerLiteral, mark, positionedError, positionedErrorAt, registerVoidValue, repeatSafeValue, withDeopt, withExpression, withPattern, withTarget } from './core.js';
 import { checkMemberWrite, isAmbientReadonly, isComputedName, isSeededName } from './reactive.js';
 import { loopTempName, patternNames } from './scope.js';
 import { isComponentDecl } from './components.js';
@@ -257,8 +257,8 @@ export function withBindingName(cx, owner, name, value, fn) {
     if (isNode(value) && value[0] === 'schema') cx.schemaBinding = name;
     if (isComponentDecl(cx, value)) {
       cx.componentBinding = name;
-      const text = annotationText(cx, owner, 'typeParams');
-      cx.componentTypeParams = text === null ? null : { text, owner };
+      const value = annotationValue(cx, owner, 'typeParams');
+      cx.componentTypeParams = value === null ? null : { value, owner };
     }
   }
   fn();
@@ -298,8 +298,7 @@ export function emitConstHead(cx, node, target, kind = null) {
 // the interface nothing to merge with.
 function protoAugmentation(cx, node) {
   const proto = protoMemberTarget(node);
-  const text = proto !== null ? annotationText(cx, node) : null;
-  if (text === null) return;
+  if (proto === null || annotationValue(cx, node) === null) return;
   const id = cx.stores.idOf(node);
   const protoError = (message) => {
     const row = id !== null ? cx.stores.role(id, 'annotation') : null;
@@ -314,10 +313,10 @@ function protoAugmentation(cx, node) {
       'only at a module\'s top level; move the write there or drop the annotation');
   }
   if (cx.moduleClassNames?.has(proto.head)) {
-    cx.face.tsAugment(cx, node, id, proto, `interface ${proto.head} { `, `: ${text} }\n`);
+    cx.face.tsAugment(cx, node, id, proto, `interface ${proto.head} { `, ' }\n');
   } else if (!cx.scopes[0].has(proto.head)) {
     const params = PROTO_GENERIC_PARAMS[proto.head] ?? '';
-    cx.face.tsAugment(cx, node, id, proto, `declare global { interface ${proto.head}${params} { `, `: ${text} } }\n`);
+    cx.face.tsAugment(cx, node, id, proto, `declare global { interface ${proto.head}${params} { `, ' } }\n');
   } else {
     throw protoError(
       `emitter: the annotation on \`${proto.head}::${proto.member}\` cannot augment — ` +
