@@ -14,7 +14,6 @@
 //   .card            → div.card          (implicit div for class-only)
 //   .                → div               (bare dot with children)
 //   . foo: bar       → div foo: bar      (dot + attribute line)
-//   data-lucide: "x" → "data-lucide": "x" (hyphenated keys re-join)
 //   ~fade            → __transition__: "fade"
 //   value <=> name   → __bind_value__: name  (two-way binding)
 //   .('a', b)        → div.__clsx('a', b) / tag.__clsx(...) /
@@ -806,29 +805,6 @@ export function rewriteRender(tokens, mintId, fail) {
           next !== null && (next.kind === 'IDENTIFIER' || next.kind === '@')) {
         prev.value = `__bind_${prev.value}__`;
         emit(gen(':', ':', t));
-        continue;
-      }
-    }
-
-    // ── Hyphenated attribute keys: `data-lucide:` / `aria-x:` →
-    // one STRING key (re-joined from the '-' operator split) ──
-    if (t.kind === 'IDENTIFIER' && next?.kind === '-' && !next.spaced && !inCode()) {
-      const parts = [t.value];
-      let j = i + 1;
-      let end = t.end;
-      while (j + 1 < tokens.length && tokens[j].kind === '-' && !tokens[j].spaced &&
-             (tokens[j + 1].kind === 'IDENTIFIER' || tokens[j + 1].kind === 'PROPERTY') &&
-             !tokens[j + 1].spaced) {
-        parts.push(tokens[j + 1].value);
-        end = tokens[j + 1].end;
-        const wasProperty = tokens[j + 1].kind === 'PROPERTY';
-        j += 2;
-        if (wasProperty) break;
-      }
-      if (parts.length > 1 && tokens[j - 1].kind === 'PROPERTY') {
-        const joined = parts.join('-');
-        emit({ ...t, kind: 'STRING', value: `"${joined}"`, end });
-        i = j - 1;
         continue;
       }
     }
