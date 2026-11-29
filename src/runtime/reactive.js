@@ -82,39 +82,60 @@ globalThis[__RIP_REACTIVE_SENTINEL] = true;
 let __currentEffect = null;        // the effect/computed currently evaluating
 const __computingStack = [];       // active computeds, outermost to innermost
 // Effects queued to run, drained shallowest owner depth first; within
-// one depth, queue insertion order. `low` is the shallowest bucket
-// that may hold an entry — a cursor, never a promise that it does.
-// A bucket drains through ONE iterator held across shifts: a Set keeps
-// a removed entry's slot until it rehashes, so a fresh iterator per
-// shift walks every slot already drained and the drain goes quadratic.
-// A Set iterator is live — it reaches entries added behind it and
-// steps over entries removed ahead of it.
+// one depth, queue insertion order. Each depth is an array drained from
+// a head index; a queued effect's `_slot` is its index there (-1 when
+// not queued), so membership, dedup and removal are O(1) field reads
+// with no hashing. Removal leaves a null hole the drain steps over; an
+// array that drains, or a queue whose last entry leaves, resets to
+// empty, so holes live only while the queue holds work. `low` is the
+// shallowest depth that may hold an entry — a cursor, never a promise
+// that it does.
 const __pendingEffects = {
-  buckets: [], cursors: [], size: 0, low: 0,
+  queues: [], heads: [], size: 0, low: 0,
   add(e) {
+    if (e._slot !== -1) return;
     const d = e.depth;
-    let b = this.buckets[d];
-    if (b === undefined) b = this.buckets[d] = new Set();
-    if (b.has(e)) return;
-    b.add(e); this.size++;
+    let q = this.queues[d];
+    if (q === undefined) { q = this.queues[d] = []; this.heads[d] = 0; }
+    e._slot = q.length;
+    q.push(e);
+    this.size++;
     if (d < this.low) this.low = d;
   },
   delete(e) {
-    const b = this.buckets[e.depth];
-    if (b !== undefined && b.delete(e)) this.size--;
+    if (e._slot === -1) return;
+    this.queues[e.depth][e._slot] = null;
+    e._slot = -1;
+    if (--this.size === 0) this.reset();
   },
-  clear() { this.buckets = []; this.cursors = []; this.size = 0; this.low = 0; },
+  // Abandon every queued effect: each leaves unqueued, so a later
+  // notify queues it afresh.
+  clear() {
+    for (let d = 0; d < this.queues.length; d++) {
+      const q = this.queues[d];
+      if (q === undefined) continue;
+      for (let i = this.heads[d]; i < q.length; i++) if (q[i] !== null) q[i]._slot = -1;
+    }
+    this.reset();
+  },
+  reset() { this.queues = []; this.heads = []; this.size = 0; this.low = 0; },
   shift() {
-    for (let d = this.low; d < this.buckets.length; d++) {
-      const b = this.buckets[d];
-      if (b === undefined || b.size === 0) continue;
-      this.low = d;
-      let step = (this.cursors[d] ??= b.values()).next();
-      if (step.done) step = (this.cursors[d] = b.values()).next();
-      const e = step.value;
-      b.delete(e); this.size--;
-      if (b.size === 0) this.cursors[d] = undefined;
-      return e;
+    for (let d = this.low; d < this.queues.length; d++) {
+      const q = this.queues[d];
+      if (q === undefined) continue;
+      let h = this.heads[d];
+      while (h < q.length) {
+        const e = q[h++];
+        if (e === null) continue;
+        if (h === q.length) { q.length = 0; h = 0; }
+        this.heads[d] = h;
+        this.low = d;
+        e._slot = -1;
+        this.size--;
+        return e;
+      }
+      q.length = 0;
+      this.heads[d] = 0;
     }
     return null;
   },
@@ -620,6 +641,7 @@ class Effect {
     // effects capture null.
     this._owner = owner;
     this.depth = owner ? owner.depth + 1 : 0;
+    this._slot = -1;   // index in its depth's pending queue; -1 when not queued
     this._depsHead = null;
     this._cursor = null;
     this._index = null;
@@ -726,8 +748,8 @@ class Effect {
     // already-empty dependencies.
     if (this._disposed) return;
     this._disposed = true;
-    // Proactive pending-set eviction. The flush-time guard also handles
-    // this, but evicting here keeps the set bounded across long batched
+    // Proactive pending-queue eviction. The flush-time guard also handles
+    // this, but evicting here releases the effect across long batched
     // cycles and makes disposal semantics direct rather than dependent
     // on flush ordering.
     __pendingEffects.delete(this);
