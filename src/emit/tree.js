@@ -272,12 +272,13 @@ function classBodyReject(stores, body, model) {
       const [, , key, value] = pair;
       if (accessor !== null) {
         // A thin arrow that neither awaits nor yields, a getter taking
-        // nothing and a setter one parameter.
+        // nothing and returning no predicate, and a setter one parameter.
         if (value[0] === '=>') return fail(`emitter: a ${accessor} accessor takes '->' — accessors are looked up on the instance, never bound`, pair, stmt);
         if (awaitsWithin(value[3], stores) || yieldsWithin(value[3])) {
           return fail(`emitter: a ${accessor} accessor cannot await or yield — JavaScript has no async or generator accessors`, pair, stmt);
         }
         if (accessor === 'get' && value[2].length !== 0) return fail('emitter: a getter takes no parameters (`get x: -> …`)', pair, stmt);
+        if (accessor === 'get' && stores.roleValue(value, 'returnType')?.[3]?.[0] === 'type-predicate') return fail("emitter: a getter's return is never a type predicate", pair, stmt);
         if (accessor === 'set' && value[2].length !== 1) return fail('emitter: a setter takes exactly one parameter (`set x: (v) -> …`)', pair, stmt);
       }
       if (isNode(key) && (key[0] === 'dynamicKey' || key[0] === '[]')) {

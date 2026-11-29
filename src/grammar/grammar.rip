@@ -111,16 +111,6 @@ IMPLICIT_PAIR_ASSIGN = '''
   }
 '''
 
-# TypeScript's predefined type names, which no declaration binds as a
-# type (`type string = …`, `<number>`).
-PREDEFINED_TYPE_NAME = '''
-  const name = $1[2];
-  if (["any", "unknown", "never", "number", "bigint", "boolean", "string", "symbol", "void", "object", "undefined"].includes(name)) {
-    const at = locs[locs.length - 1];
-    shared.reject("'" + name + "' is a predefined type, never a declared type's name", at.start, at.end);
-  }
-'''
-
 grammar =
 
   # ============================================================================
@@ -1521,7 +1511,7 @@ grammar =
   ]
 
   TypeVar: [
-    o '(CONST[modifier])? TypeBinding[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
+    o '(CONST[modifier])? IDENTIFIER[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
   ]
 
   TypeVariantGenerics: [
@@ -1535,7 +1525,7 @@ grammar =
   ]
 
   TypeVariantVar: [
-    o '(TypeVariance[modifier])? TypeBinding[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
+    o '(TypeVariance[modifier])? IDENTIFIER[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
   ]
 
   TypeVariance: [
@@ -1555,13 +1545,7 @@ grammar =
   ]
 
   TypePlainVar: [
-    o 'TypeBinding[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
-  ]
-
-  # A name a declaration binds as a type (a type variable, an alias, an
-  # interface) is never one of TypeScript's predefined types.
-  TypeBinding: [
-    o 'IDENTIFIER', 1, guard: PREDEFINED_TYPE_NAME
+    o 'IDENTIFIER[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
   ]
 
   # A leading `|` is TypeScript's too (`| A | B`).
@@ -1760,9 +1744,9 @@ grammar =
   # block) or `|` lines, never one bare type: a type starts on the line
   # that opens it, since `(`, `[` and `name<` would begin a member too.
   TypeDeclaration: [
-    o '(TYPE_EXPORT[exported])? TYPE_WORD TypeBinding[name] (TypeVariantGenerics[generics])? = Type[type]'                    , '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
-    o '(TYPE_EXPORT[exported])? TYPE_WORD TypeBinding[name] (TypeVariantGenerics[generics])? = INDENT TypeBlock[type] OUTDENT', '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
-    o '(TYPE_EXPORT[exported])? INTERFACE TypeBinding[name] (TypeVariantGenerics[generics])? (EXTENDS TypeReference[parent])? INDENT TypeBody[body] OUTDENT', '["type-interface", {exported: @exported?}, @name, @generics, @parent, @body]', 'type-interface: _, _, name, generics, parent, body'
+    o '(TYPE_EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeVariantGenerics[generics])? = Type[type]'                    , '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
+    o '(TYPE_EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeVariantGenerics[generics])? = INDENT TypeBlock[type] OUTDENT', '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
+    o '(TYPE_EXPORT[exported])? INTERFACE IDENTIFIER[name] (TypeVariantGenerics[generics])? (EXTENDS TypeReference[parent])? INDENT TypeBody[body] OUTDENT', '["type-interface", {exported: @exported?}, @name, @generics, @parent, @body]', 'type-interface: _, _, name, generics, parent, body'
   ]
 
   TypeBlock: [

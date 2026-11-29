@@ -22192,96 +22192,96 @@
   "ts": "1usrppqjjboxf"
  },
  "row types.rip › fail type arguments take no trailing comma": {
-  "js": "1ckttjyjcu8xz",
-  "ts": "1ckttjyjcu8xz"
+  "js": "3818v76xwkd3g",
+  "ts": "3818v76xwkd3g"
  },
  "row types.rip › fail an interface's parent takes no trailing comma": {
-  "js": "277x0gaqmd3vp",
-  "ts": "277x0gaqmd3vp"
+  "js": "3tkxmvibckrsl",
+  "ts": "3tkxmvibckrsl"
  },
  "row types.rip › type every type variable list may trail a comma": {
   "js": "37xjj9vmzrf0a",
   "ts": "1vrgz80nwa6ge"
  },
  "row types.rip › fail const leads no alias's type variable": {
-  "js": "2gypx8qgm42hn",
-  "ts": "2gypx8qgm42hn"
+  "js": "25v9btt6mxt5",
+  "ts": "25v9btt6mxt5"
  },
  "row types.rip › fail const leads no interface's type variable": {
-  "js": "fts49jamab9a",
-  "ts": "fts49jamab9a"
+  "js": "1bv3mhijaojwq",
+  "ts": "1bv3mhijaojwq"
  },
  "row types.rip › type const leads a signature's type variable": {
   "js": "27k1wwwhf13t",
   "ts": "28zdtnc4bcn5b"
  },
  "row types.rip › fail a def's type variable takes no variance": {
-  "js": "3kanlwnjmkvqc",
-  "ts": "3kanlwnjmkvqc"
+  "js": "31mhscc5nnuwc",
+  "ts": "31mhscc5nnuwc"
  },
  "row types.rip › fail a class method's type variable takes no variance": {
-  "js": "16r3gcw47smrr",
-  "ts": "16r3gcw47smrr"
+  "js": "389fwyrwguf2m",
+  "ts": "389fwyrwguf2m"
  },
  "row types.rip › fail a function type's type variable takes no variance": {
-  "js": "3b0eyv6yiez4x",
-  "ts": "3b0eyv6yiez4x"
+  "js": "3d5ioyq59h47m",
+  "ts": "3d5ioyq59h47m"
  },
  "row types.rip › fail a method signature's type variable takes no variance": {
-  "js": "3kanlwnjmkvqc",
-  "ts": "3kanlwnjmkvqc"
+  "js": "31mhscc5nnuwc",
+  "ts": "31mhscc5nnuwc"
  },
  "row types.rip › fail a construct signature's type variable takes no variance": {
-  "js": "2q5rnio14g021",
-  "ts": "2q5rnio14g021"
+  "js": "64pdgexlm47a",
+  "ts": "64pdgexlm47a"
  },
  "row types.rip › type a variance leads an alias's type variable": {
   "js": "27k1wwwhf13t",
   "ts": "3e88w0lw3kxcr"
  },
  "row types.rip › fail a component's type variable takes no const": {
-  "js": "2v807pedpt1me",
-  "ts": "2v807pedpt1me"
+  "js": "2pafxtmx75ssr",
+  "ts": "2pafxtmx75ssr"
  },
  "row types.rip › fail a component's type variable takes no variance": {
-  "js": "14r2mv148t045",
-  "ts": "14r2mv148t045"
+  "js": "1smo89tnnegtf",
+  "ts": "1smo89tnnegtf"
  },
  "row types.rip › type a component's type variables take constraints, defaults and a trailing comma": {
   "js": "1xgavr8le7u4c",
   "ts": "1tdc6gnge1x6v"
  },
  "row types.rip › fail unique symbol is no plain declaration's type": {
-  "js": "1a4cytv37cibe",
-  "ts": "1a4cytv37cibe"
+  "js": "14pwowun02h5r",
+  "ts": "14pwowun02h5r"
  },
  "row types.rip › fail unique symbol is no alias's type": {
-  "js": "2wqf0uwyjbp63",
-  "ts": "2wqf0uwyjbp63"
+  "js": "2jn243c6ns6h2",
+  "ts": "2jn243c6ns6h2"
  },
  "row types.rip › fail unique symbol is no writable member's type": {
-  "js": "2d690mt8tf8dq",
-  "ts": "2d690mt8tf8dq"
+  "js": "1mqvbezj2bpm4",
+  "ts": "1mqvbezj2bpm4"
  },
  "row types.rip › fail unique symbol is no parameter's type": {
-  "js": "2wqf0uwyjbp63",
-  "ts": "2wqf0uwyjbp63"
+  "js": "2jn243c6ns6h2",
+  "ts": "2jn243c6ns6h2"
  },
  "row types.rip › fail unique symbol is no part of a union": {
-  "js": "2p2hi1l6vky6x",
-  "ts": "2p2hi1l6vky6x"
+  "js": "10k4un4wvahe",
+  "ts": "10k4un4wvahe"
  },
  "row types.rip › fail unique symbol is no index signature's type": {
-  "js": "3uspgl72cqy4j",
-  "ts": "3uspgl72cqy4j"
+  "js": "1epr57figteex",
+  "ts": "1epr57figteex"
  },
  "row types.rip › fail unique symbol is no class field's type": {
-  "js": "2d0fy6vv9iier",
-  "ts": "2d0fy6vv9iier"
+  "js": "3rczjcprrucls",
+  "ts": "3rczjcprrucls"
  },
  "row types.rip › fail unique symbol is no component member's type": {
-  "js": "2d690mt8tf8dq",
-  "ts": "2d690mt8tf8dq"
+  "js": "1mqvbezj2bpm4",
+  "ts": "1mqvbezj2bpm4"
  },
  "row types.rip › type unique symbol types a constant or a readonly member, parenthesized or not": {
   "js": "doc7k4uksqsl",
@@ -22296,28 +22296,88 @@
   "ts": "2uf7u8ok9pco7"
  },
  "row types.rip › fail a getter returns no type predicate": {
-  "js": "gu40k78fd99y",
-  "ts": "gu40k78fd99y"
+  "js": "je9xu5b70rf2",
+  "ts": "je9xu5b70rf2"
+ },
+ "row types.rip › fail a getter returns no assertion": {
+  "js": "je9xu5b70rf2",
+  "ts": "je9xu5b70rf2"
+ },
+ "row types.rip › fail a computed-key getter returns no type predicate": {
+  "js": "7sbrmty4aba1",
+  "ts": "7sbrmty4aba1"
+ },
+ "row types.rip › fail a class getter returns no type predicate": {
+  "js": "xixpnzugb5n1",
+  "ts": "xixpnzugb5n1"
+ },
+ "row types.rip › code a class getter returns a type": {
+  "js": "421a0jv19a4e",
+  "ts": "a1rrmtisbhsd"
  },
  "row types.rip › type a method takes a this parameter and a getter returns this": {
   "js": "27k1wwwhf13t",
   "ts": "erulzgrlcked"
  },
  "row types.rip › fail a type variable never names a predefined type": {
-  "js": "2sscu1p2p799y",
-  "ts": "2sscu1p2p799y"
+  "js": "1m98d3sej773a",
+  "ts": "1m98d3sej773a"
  },
  "row types.rip › fail a function type's variable never names a predefined type": {
-  "js": "vtt3z1p7sedo",
-  "ts": "vtt3z1p7sedo"
+  "js": "26ujrbeevqukh",
+  "ts": "26ujrbeevqukh"
  },
  "row types.rip › fail an alias never names a predefined type": {
-  "js": "2w0cca0m94oke",
-  "ts": "2w0cca0m94oke"
+  "js": "1rsa1uv58gtg9",
+  "ts": "1rsa1uv58gtg9"
  },
  "row types.rip › fail an interface never names a predefined type": {
-  "js": "1lqcqkemjkmev",
-  "ts": "1lqcqkemjkmev"
+  "js": "3jyhlpbju1hhf",
+  "ts": "3jyhlpbju1hhf"
+ },
+ "row types.rip › fail a mapped key never names a predefined type": {
+  "js": "1rsa1uv58gtg9",
+  "ts": "1rsa1uv58gtg9"
+ },
+ "row types.rip › fail an inferred name is never a predefined type": {
+  "js": "iasv04rny92o",
+  "ts": "iasv04rny92o"
+ },
+ "row types.rip › fail a class never names a predefined type": {
+  "js": "3b3oos9nscso0",
+  "ts": "3b3oos9nscso0"
+ },
+ "row types.rip › fail a component never names a predefined type": {
+  "js": "7poms5w6aoqp",
+  "ts": "7poms5w6aoqp"
+ },
+ "row types.rip › fail a schema never names a predefined type": {
+  "js": "2ju4u6niirgqu",
+  "ts": "2ju4u6niirgqu"
+ },
+ "row types.rip › code a class value may bind a predefined type's name": {
+  "js": "1jardvh0xp61t",
+  "ts": "d05j14s9rug3"
+ },
+ "row types.rip › fail a type variable is never a reserved word": {
+  "js": "1dgvv1q0w7dq1",
+  "ts": "1dgvv1q0w7dq1"
+ },
+ "row types.rip › fail an interface's type variable is never a reserved word": {
+  "js": "3w6rlk2elywb",
+  "ts": "3w6rlk2elywb"
+ },
+ "row types.rip › fail a type variable is never a type operator": {
+  "js": "2qeigxudps9ut",
+  "ts": "2qeigxudps9ut"
+ },
+ "row types.rip › fail a function type's variable is never in": {
+  "js": "3235v76psthtx",
+  "ts": "3235v76psthtx"
+ },
+ "row types.rip › fail an alias's variable is never in": {
+  "js": "2v5hzczn9ua8j",
+  "ts": "2v5hzczn9ua8j"
  },
  "row types.rip › fail a clause after an alias rejects at the clause": {
   "js": "pwmto6iny1m2",
@@ -22509,7 +22569,7 @@
  },
  "row types.rip › type TypeScript coverage: generic heads, variance and const type parameters": {
   "js": "1zb6df3j7cmcp",
-  "ts": "12etfiiixk8h4"
+  "ts": "2ho6d8ji33bsy"
  },
  "row types.rip › type TypeScript coverage: predicates, assertions, casts, satisfies and unique symbol": {
   "js": "27fkzt2i31tom",
