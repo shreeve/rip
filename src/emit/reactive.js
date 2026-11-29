@@ -5,7 +5,7 @@
 import { isCall, isNode, isNone, isStruct, mkNode, wordOf } from '../sexpr.js';
 import { isAssignHead, EMPTY_FRAME } from './helpers.js';
 import { branchStmts, isFunc, isIf, isLoopNode, isUpdate, thisField, isObjectShape, isBlock, isModuleImportNode, isPattern } from './tree.js';
-import { containsAwait, containsYield, emitLeaf, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, positionedErrorAt, positionedErrorInMark, registerVoidValue, rowIdOf, withExpression, withFields } from './core.js';
+import { containsAwait, containsYield, emitLeaf, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, positionedErrorAt, positionedErrorInMark, registerVoidValue, rowIdOf, withExpression, withField } from './core.js';
 import { hoistLine, liveStmts, runtimeName, scopedHoist } from './scope.js';
 import { emitConstHead } from './assign.js';
 import { funcBlock, implicitReturn } from './functions.js';
@@ -408,7 +408,7 @@ export function emitBoundMethod(cx, name, leaf = null) {
 // Emit a reference position — a call's callee, a member access's
 // object (`go.call(…)`, `go.length`), a delete's operand — where a bare
 // or `@` method name is the method itself, not a value read.
-export function asReference(cx, callee, fn) { return withFields(cx, { calleeName: wordOf(callee) ?? thisField(callee) }, fn); }
+export function asReference(cx, callee, fn) { return withField(cx, 'calleeName', wordOf(callee) ?? thisField(callee), fn); }
 
 // A component-member read/write: `count` → `this.count.value`
 // (reactive) / `note` → `this.note` (plain) — the reactive rewrite's

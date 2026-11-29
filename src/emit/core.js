@@ -518,14 +518,14 @@ export function emitWordAt(cx, value, span) {
 // emitted, and a member name is a property, not a binding at all. Both
 // would resolve to the outer name and repaint it: `Color = class` would
 // make the parameter of `def paint(Color)` read `class`.
-export function withDeclaredName(cx, fn) { return withFields(cx, { declaringName: true }, fn); }
+export function withDeclaredName(cx, fn) { return withField(cx, 'declaringName', true, fn); }
 
-// Runs `fn` with each of `fields` set on cx, then restores the prior
-// values: the emission state a construct scopes to its own extent.
-export function withFields(cx, fields, fn) {
-  const prev = {};
-  for (const k in fields) { prev[k] = cx[k]; cx[k] = fields[k]; }
-  try { return fn(); } finally { Object.assign(cx, prev); }
+// Runs `fn` with cx[key] set to `value`, then restores the prior value:
+// the emission state a construct scopes to its own extent.
+export function withField(cx, key, value, fn) {
+  const prev = cx[key];
+  cx[key] = value;
+  try { return fn(); } finally { cx[key] = prev; }
 }
 
 // Record `word` inside `container` as consumed vocabulary. Anchors on an
@@ -603,7 +603,7 @@ export function registerVoidValue(cx, value, owner) {
 }
 
 // Runs `fn` as an assignment/update target.
-export function withTarget(cx, fn) { return withFields(cx, { inTarget: true }, fn); }
+export function withTarget(cx, fn) { return withField(cx, 'inTarget', true, fn); }
 
 // `binding` distinguishes the two pattern
 // classes: BINDING patterns (params, loop variables) accept the
@@ -611,18 +611,33 @@ export function withTarget(cx, fn) { return withFields(cx, { inTarget: true }, f
 // targets, catch bindings — catch lowers through an assignment)
 // reject it ("Cannot use 'rest' expression as a destructuring
 // target" — destructuring rest is spelled `...name`).
-export function withPattern(cx, fn, binding = false) { return withFields(cx, { inPattern: true, bindingPattern: binding }, fn); }
+export function withPattern(cx, fn, binding = false) {
+  withPatternMode(cx, true, binding, fn);
+}
 
 // Runs `fn` in plain expression mode, neither pattern class. Pairs with
 // withPattern.
-export function withExpression(cx, fn) { return withFields(cx, { inPattern: false, bindingPattern: false }, fn); }
+export function withExpression(cx, fn) {
+  withPatternMode(cx, false, false, fn);
+}
+
+// Sets cx.inPattern/cx.bindingPattern for `fn`'s extent.
+function withPatternMode(cx, inPattern, binding, fn) {
+  const prevPattern = cx.inPattern;
+  const prevBinding = cx.bindingPattern;
+  cx.inPattern = inPattern;
+  cx.bindingPattern = binding;
+  fn();
+  cx.inPattern = prevPattern;
+  cx.bindingPattern = prevBinding;
+}
 
 // True while emitting the TARGET spine of an optional-chain
 // assignment: every optional link lowers to its plain form (`?.` →
 // `.`, optindex → index) — JS forbids optional chains anywhere in an
 // assignment target, and the emitted guard already proved the spine
 // non-null. Off-spine positions (index keys) re-enter normal context.
-export function withDeopt(cx, fn) { return withFields(cx, { deopt: true }, fn); }
+export function withDeopt(cx, fn) { return withField(cx, 'deopt', true, fn); }
 
 // The row a mark, a rejection or a fact reads: a node's own. A word (a
 // leaf or a type value) opens no frame: it maps through emitLeaf.
