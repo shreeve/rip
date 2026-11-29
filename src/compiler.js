@@ -20,7 +20,7 @@ import { IDENT_SOURCE } from './ident.js';
 import { SourceFile } from './source.js';
 import { makeParserLexer } from './lexer.js';
 import { Parser } from './parser.js';
-import { emit, faceClass, requireSwitches } from './emit/emitter.js';
+import { emit, faceClass, requireSwitches, EMIT_DEFAULTS } from './emit/emitter.js';
 import { toSourceMap } from './sourcemap.js';
 import { Mappings } from './stores.js';
 // Declaration emission is IDE/CLI weight. The getter below stays sync
@@ -257,7 +257,10 @@ export function parseSource(source, { path = '<anonymous>', face = 'js', toleran
 // Emits a parse. `face`, `tolerant` and `path` must equal the parse's own, else
 // CompileError. Emitter rejections surface as positioned CompileErrors;
 // `map` is built lazily on first read.
-export function emitSource(parsed, { path = '<anonymous>', mappings = true, runtimeDelivery = 'inline', face = 'js', pins = null, strict = false, script = false, browserModule = false, ambientBindings = null, repl = false, tolerant = false, hmr = false, appStashSpec = null, routesUnion = null, routeParams = null } = {}) {
+export function emitSource(parsed, options = {}) {
+  // The public delivery default: a compile delivers its runtimes inline,
+  // where the bare emitter delivers none.
+  const { path = '<anonymous>', face = EMIT_DEFAULTS.face, tolerant = EMIT_DEFAULTS.tolerant, runtimeDelivery = 'inline' } = options;
   if (face !== parsed.face || tolerant !== parsed.tolerant || path !== parsed.path) {
     throw new CompileError(`emitSource: emits the parse it was given — face ${JSON.stringify(face)}, tolerant ${tolerant}, path ${JSON.stringify(path)} must match the parse (face ${JSON.stringify(parsed.face)}, tolerant ${parsed.tolerant}, path ${JSON.stringify(parsed.path)})`, { path });
   }
@@ -265,7 +268,7 @@ export function emitSource(parsed, { path = '<anonymous>', mappings = true, runt
 
   let emitted;
   try {
-    emitted = emit(result, { source, mappings, runtimeDelivery, face, pins, strict, script, browserModule, dataPayload, dataLine, ambientBindings, repl, hmr, tolerant, modulePath: path, appStashSpec, routesUnion, routeParams });
+    emitted = emit(result, { ...options, runtimeDelivery, source, dataPayload, dataLine, modulePath: path });
   } catch (err) {
     // Emitter rejections carry the offending node's offset span
     // (positionedError) and format like every other
@@ -300,154 +303,14 @@ export function emitSource(parsed, { path = '<anonymous>', mappings = true, runt
     get map() {
       return map ??= toSourceMap(emitted, { source, sourcePath: path, file: `${path}.js` });
     },
-    stores: emitted.stores,
+    // Every other emit field, under the name emit gave it.
+    ...emitted,
+    mappings: new Mappings(emitted.mappings),
     // The lexer's token tape, as the parse consumed it (beside `trivia`, the
     // lexer's other channel): the checker's gate and advisories read these
     // tokens rather than lexing the source again.
     tokens: result.tokens ?? null,
-    mappings: new Mappings(emitted.mappings),
-    // Source spans the compiler consumed as its OWN vocabulary — words that are
-    // syntax in their position and reach no face entity, each tagged with the
-    // kind that says why. TS face only; empty otherwise.
-    vocabulary: emitted.vocabulary ?? [],
-    // Source spans the EDITOR stays silent about. Distinct from
-    // `vocabulary` on purpose: these are real reads that DO reach a face
-    // entity and stay in the mapping population — a ref cell's name, a
-    // bind's right-hand name — silent only because at that position they
-    // are a channel's target, which the container the lowering wrote
-    // through does not honestly describe. TS face only; empty otherwise.
-    silences: emitted.silences ?? [],
-    // Component member DECLARATION name spans, each flagged `projected`
-    // where the face types the member through the lowering's behavior
-    // object. A declaration is the author's own vocabulary; a consumer
-    // holding an instance reads the container the face declares, and both
-    // resolve to the same face symbol — so the editor cannot tell them
-    // apart without this. TS face only; empty otherwise.
-    memberDecls: emitted.memberDecls ?? [],
-    // Source spans of a bare member read or passed under the branch that
-    // tested it (the editor drops the nullish arms there). TS face only.
-    narrowedDecls: emitted.narrowedDecls ?? [],
-    runtimes: emitted.runtimes,
-    // The runtime names generated code spells under a minted alias,
-    // [{name, local}], because a source binding claims the public name.
-    // Delivery binds them itself; a caller that supplies runtimes
-    // (runtimeDelivery 'none') binds each `local` to the runtime's
-    // `name`, or the program reads an unbound alias.
-    runtimeAliases: emitted.runtimeAliases,
-    // The program's top-level binding inventory: [{name, kind}] with
-    // kind plain / state / computed / effect / readonly / import /
-    // class / def — the REPL's `.vars` data and the ambient
-    // seed for its next line. Unconditional on every compile.
-    bindings: emitted.bindings,
-    // Every binding in every emitted scope, including parameters and
-    // destructuring names. Audit populations use this inventory to make
-    // spelling-based exclusions stand down without re-parsing bindings.
-    bindingNames: emitted.bindingNames,
-    // repl mode's minted result slot — the name the final expression,
-    // assignment, or declaration echo landed in; null when nothing
-    // captured (or when repl mode is off).
-    replResultName: emitted.replResultName,
-    // repl mode's minted import-resolver name — every dynamic-import
-    // specifier routes through `<name>(spec)`, and the evaluation
-    // environment binds it to a cwd-anchored resolver; null when the
-    // program has no import (or repl mode is off).
-    replImportResolver: emitted.replImportResolver,
-    tsRegions: emitted.tsRegions,
-    // Generated spans of face-ECHO text: TS-only re-carries of bodies
-    // the real lowering already emitted (the behavior objects). The
-    // diagnostic mapper drops a non-exact-mapped diagnostic born here —
-    // the real copy publishes the same claim at its own position.
-    echoSpans: emitted.echoSpans ?? [],
-    globalDecls: emitted.globalDecls ?? [],
-    pinnables: emitted.pinnables,
-    // Generated spans of a PIN's type text. A pin is the type the compiler
-    // inferred for a still-hoisted binding and wrote into the face itself,
-    // so nothing at those offsets is the author's claim — which is the one
-    // thing a reader asking whether a position is ANNOTATED has to know.
-    // TS face only; empty otherwise.
-    pinSpans: emitted.pinSpans ?? [],
-    // Generated spans of `:=` state names — writable in rip, `const` in the
-    // face. The editor clears TypeScript's `readonly` token modifier on these.
-    mutables: emitted.mutables,
-    // Generated spans of a HOISTED class-expression binding's declaration
-    // name. TypeScript classifies a binding from its declaration's
-    // initializer, and a forward reference splits the two — the editor
-    // repaints the construct the author declared. TS face only.
-    classDecls: emitted.classDecls,
-    // Generated spans of a RENDER loop's item/index binding names. The
-    // render lowering makes the binding a block-function parameter in the
-    // face, so tsgo classifies it `parameter`; the editor repaints the
-    // construct the author declared. TS face only.
-    loopVars: emitted.loopVars,
-    // Generated spans of a render loop variable's declaring parameters,
-    // every copy, for a variable some read in the program resolves to. The
-    // editor drops the unused hint there: a copy the lowering only threads
-    // through is no evidence the author's variable is unused. TS face only.
-    readLoopVarDecls: emitted.readLoopVarDecls,
-    // Generated spans of RENDER ATTRIBUTE names — a component call's prop
-    // keys. The editor suppresses semantic tokens on exactly these, so a
-    // plain prop and a two-way-bound prop read alike (the TextMate
-    // attribute scope). TS face only.
-    attrNames: emitted.attrNames,
-    // Generated key/value spans of the route-checked surfaces — the
-    // diagnostics road re-anchors a whole-value mismatch on an
-    // ATTRIBUTE wrap's key, the anchor every other attribute reports
-    // on; a ROUTER argument records with a null key and keeps tsgo's
-    // anchor, the literal. TS face only; empty otherwise.
-    routeWraps: emitted.routeWraps,
-    // Per member initializer, the name's source span and the lowered
-    // write's left-hand side — a complaint standing on exactly that
-    // side lands on the name. TS face only; empty otherwise.
-    memberInits: emitted.memberInits,
-    // Generated spans of the `__ripSourceKey`-wrapped literals and of
-    // the ambient `@stash.<name>` member names — the diagnostics road
-    // words a miss covering one from the record, never from the
-    // checker's sentence. TS face only; empty otherwise.
-    sourceKeys: emitted.sourceKeys,
-    stashMembers: emitted.stashMembers,
-    // Per `__ripIndexed(…)` wrap of an indexed loop's iterable — the
-    // diagnostics road reports a refused iterable once, on the loop's
-    // head, from the record. TS face only; empty otherwise.
-    indexedLoops: emitted.indexedLoops,
-    // The runtime import statements' generated spans: a diagnostic there
-    // reports at the file head (the runtime did not resolve).
-    runtimeImports: emitted.runtimeImports,
-    // A STASH MODULE's own top-level keys (`{ keys, complete }`), read
-    // off its binding's object literal; null for every other module.
-    // The diagnostics road of a DEPENDENT names these in a miss.
-    stashKeys: emitted.stashKeys,
-    renderPairs: emitted.renderPairs,
-    kinds: emitted.kinds,
-    // SOURCE spans of intrinsic-element positions the editor answers
-    // from the compiler's own record (RULINGS.md, the render rows): the
-    // element TAG word (its face position is a string literal — no
-    // symbol) and the `ref` channel word, each carrying the tag, its
-    // namespace, and for `ref` the cell's name. TS face only.
-    intrinsics: emitted.intrinsics ?? [],
-    // SOURCE span and spelling of every component tag's constructor reference.
-    componentUses: emitted.componentUses ?? [],
-    componentProps: emitted.componentProps ?? {},
-    // The names this module publishes as namespaces (`export * as X`).
-    namespaceExports: emitted.namespaceExports ?? [],
-    // The module-scope component bindings.
-    componentNames: emitted.componentNames ?? [],
-    // The exported object literals whose every value is one of those
-    // components (`export Controls = { Panel, Row }`) — a tag qualifies
-    // through such an object as it does through a module namespace.
-    partNames: emitted.partNames ?? [],
-    // Generated spans of every reference to an IMPORTED binding, each with
-    // its original exported name and module. One file's compile cannot
-    // know an imported name's kind — the editor resolves the specifier and
-    // asks the declaring module. TS face only; empty otherwise.
-    importedRefs: emitted.importedRefs,
-    // Generated spans of each free reference to a name runtime delivery
-    // injected, with the runtime's key and whether the face types it:
-    // `[start, end, name, runtime, typed]`. TS face only.
-    runtimeRefs: emitted.runtimeRefs,
-    // Emitted module-specifier spans, recorded at emission — the
-    // browser module loader splices resolved specifiers by offset.
-    imports: emitted.imports,
-    // The lexer's span-anchored trivia channel : comments and
+    // The lexer's span-anchored trivia channel: comments and
     // blank-line runs as {kind, start, end, text}, source order —
     // never fed to the parser, relayed for rewrite/LSP consumers
     // (span-based edits keep comment bytes untouched by construction).
