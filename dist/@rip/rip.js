@@ -5576,7 +5576,7 @@ function rewriteRender(tokens, mintId, fail) {
       const pt = out[out.length - 1]?.kind;
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === "IDENTIFIER" && LINE_STARTS.has(pt);
-      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t) && !(isHtmlTag(t.value) && moduleBindings.has(t.value));
+      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t);
       const clsxEnd = t.kind === "CALL_END" && isClsxCallEnd();
       let isTemplateElement = false;
       if (clsxEnd || isTagWord && !isAfterControlFlow) {
@@ -19776,7 +19776,17 @@ function renderAppend(cx, el, v) {
     cx.b.emit(`${guard}${el}.appendChild(${v})`);
   });
 }
+var VALUE_READINGS = new Set(["local", "loop", "loop-reactive", "reactive", "member", "value"]);
+function rejectBoundWordBlock(cx, args) {
+  for (const a of args) {
+    const word = isPlainCall(a) && a.slice(3).some(isChildren) ? wordOf(a[2]) : undefined;
+    if (word !== undefined && isHtmlTag(word) && VALUE_READINGS.has(wordReading(cx, a[2], false))) {
+      throw wordError(cx, a[2], `emitter: '${word}' names a binding here, so the block or \`->\` after it has no reading — ` + `write \`= ${word}\` on its own line for the value, or rename the binding to use the element`);
+    }
+  }
+}
 function renderChildrenOf(cx, el, args, owner) {
+  rejectBoundWordBlock(cx, args);
   for (let k = 0;k < args.length; k++) {
     const arg = args[k];
     if (isFunc(arg)) {
@@ -20525,6 +20535,7 @@ function renderChildComponent(cx, node, name, args) {
     }
     domItems.push(arg);
   };
+  rejectBoundWordBlock(cx, args);
   for (const arg of args) {
     if (isObjectShape(arg)) {
       rehomeObjectDirectives(arg);
@@ -33725,7 +33736,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "3490fdaa7fe6cbc4";
+var compilerBuild = () => "773187292bf43b77";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

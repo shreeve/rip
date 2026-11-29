@@ -1155,8 +1155,23 @@ function renderAppend(cx, el, v) {
   });
 }
 
+// A tag word heading an element nested on the line takes the line's block
+// or `->` (`p menu` + block becomes `p menu(-> …)`); when the program binds
+// the word, it reads as that value, which takes no children, so it rejects.
+const VALUE_READINGS = new Set(['local', 'loop', 'loop-reactive', 'reactive', 'member', 'value']);
+function rejectBoundWordBlock(cx, args) {
+  for (const a of args) {
+    const word = isPlainCall(a) && a.slice(3).some(isChildren) ? wordOf(a[2]) : undefined;
+    if (word !== undefined && isHtmlTag(word) && VALUE_READINGS.has(wordReading(cx, a[2], false))) {
+      throw wordError(cx, a[2], `emitter: '${word}' names a binding here, so the block or \`->\` after it has no reading — ` +
+        `write \`= ${word}\` on its own line for the value, or rename the binding to use the element`);
+    }
+  }
+}
+
 // The shared child/attribute walk for element argument lists.
 function renderChildrenOf(cx, el, args, owner) {
+  rejectBoundWordBlock(cx, args);
   for (let k = 0; k < args.length; k++) {
     const arg = args[k];
     if (isFunc(arg)) {
@@ -2354,6 +2369,7 @@ function renderChildComponent(cx, node, name, args) {
     }
     domItems.push(arg);
   };
+  rejectBoundWordBlock(cx, args);
   for (const arg of args) {
     if (isObjectShape(arg)) {
       rehomeObjectDirectives(arg);

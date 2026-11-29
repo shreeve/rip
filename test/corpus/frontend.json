@@ -9449,6 +9449,54 @@
   "tolerant": "2r8j8vyo8npbb",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a module binding spelled like a tag takes no block on its line": {
+  "tokens": "2e7d10vjbypcy",
+  "tree": "1c2l2vytnu65q",
+  "tolerant": "28h9dtxoh40go",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an import spelled like a tag takes no block on its line": {
+  "tokens": "2ymdzisaa8b4v",
+  "tree": "gexy5rxt380l",
+  "tolerant": "3otirasraq74g",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a destructured module binding spelled like a tag takes no block on its line": {
+  "tokens": "1vp21lyachbj8",
+  "tree": "1bu1r7jpgnzsq",
+  "tolerant": "1j5assa8477hm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a chained module binding spelled like a tag takes no block on its line": {
+  "tokens": "3uz144j41vj5w",
+  "tree": "1jtgrdn9y5yz7",
+  "tolerant": "22hw6joxk9jrm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a module binding spelled like a tag takes no arrow on its line": {
+  "tokens": "2ah13bw1c3vne",
+  "tree": "5g2rvzx6bags",
+  "tolerant": "3n2pxpceg0t04",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code an aliased import leaves the source name a tag": {
+  "tokens": "3uamhka5gixax",
+  "tree": "19bztlu57km8z",
+  "tolerant": "2njzqyell05ue",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a type import leaves its name a tag": {
+  "tokens": "1w1ny3bdussur",
+  "tree": "di1t4mw2130t",
+  "tolerant": "1ah7e7jkl62wx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a name read in a destructuring default or computed key stays a tag": {
+  "tokens": "166lgu1w6t481",
+  "tree": "2ava1ayndvzjz",
+  "tolerant": "1pq5eilwkomzy",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code a word before a children arrow is a text child, never a call of the children": {
   "tokens": "34jij7lfa709u",
   "tree": "14afx7le9tknm",
@@ -9555,6 +9603,12 @@
   "tokens": "dw0c7v5rzepx",
   "tree": "3i11w0v3eh4h3",
   "tolerant": "2pxcamwrj6qj2",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a directive after a hyphenated key on an attribute line": {
+  "tokens": "1xx3oohuarfu3",
+  "tree": "awl9krw218vr",
+  "tolerant": "114pmn8g7oq1z",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a transition after a value word heading its line rejects": {
