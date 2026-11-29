@@ -4,7 +4,7 @@
 import { isNode, isNone, isStruct, wordOf, mkLeaf } from '../sexpr.js';
 import { PROTO_GENERIC_PARAMS, SPINE_HEADS } from './helpers.js';
 import { protoMemberTarget, isSpread, isObjectShape, isPattern } from './tree.js';
-import { aliasCopy, annotationText, checkExportedConstWrite, checkImportWrite, expr, head, isIntegerLiteral, mark, positionedError, positionedErrorAt, registerVoidValue, repeatSafeValue, withDeopt, withExpression, withPattern, withTarget } from './core.js';
+import { aliasCopy, annotationText, checkExportedConstWrite, checkImportWrite, expr, head, hostGlobal, isIntegerLiteral, mark, positionedError, positionedErrorAt, registerVoidValue, repeatSafeValue, withDeopt, withExpression, withPattern, withTarget } from './core.js';
 import { checkMemberWrite, isAmbientReadonly, isComputedName, isSeededName } from './reactive.js';
 import { loopTempName, patternNames } from './scope.js';
 import { isComponentDecl } from './components.js';
@@ -449,7 +449,7 @@ export function sliceAssignStatement(cx, node) {
         if (isNone(from)) cx.b.emit('0'); else endExpr(from);
         cx.b.emit(', ');
         if (isNone(to)) {
-          cx.b.emit('Infinity');
+          cx.b.emit(hostGlobal(cx, 'Infinity'));
         } else if (int(to) !== null && (isNone(from) || int(from) !== null)) {
           cx.b.emit(String(int(to) - (isNone(from) ? 0 : int(from)) + (op === '..' ? 1 : 0)));
         } else {

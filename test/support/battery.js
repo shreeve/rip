@@ -28,6 +28,7 @@ import * as schemaRuntime from '../../src/runtime/schema.js';
 import * as ormRuntime from '../../src/runtime/orm.js';
 import * as componentsRuntime from '../../src/runtime/components.js';
 import * as intrinsicRuntime from '../../src/runtime/intrinsics.js';
+import * as globalsRuntime from '../../src/runtime/globals.js';
 import * as stdlibRuntime from '../../src/runtime/stdlib.js';
 
 // Lazy: the code-verb parse gate's JavaScript parser.
@@ -46,6 +47,7 @@ const RUNTIMES = {
   orm: ormRuntime,
   components: componentsRuntime,
   intrinsics: intrinsicRuntime,
+  globals: globalsRuntime,
 };
 
 // The names each runtime's GENERATED references spell. A source binding

@@ -129,6 +129,14 @@ describe('seeded names join the used-name registry and the bound set', () => {
   });
 });
 
+describe('a seeded host name claims it from the lowerings', () => {
+  test('a map literal under a seeded Map reaches the host\'s through the globals runtime', () => {
+    const r = seeded('m = *{ a: 1 }', [{ name: 'Map', kind: 'plain' }]);
+    expect(r.code).toBe('let m = new __global.Map([["a", 1]]);');
+    expect(r.runtimes).toContain('globals');
+  });
+});
+
 describe('identifier vocabulary and the readonly contract', () => {
   test('a Unicode identifier seeds — the lexer identifier vocabulary, never an ASCII-only guess', () => {
     const r = seeded('café + 1', [{ name: 'café', kind: 'state' }]);

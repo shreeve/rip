@@ -5,7 +5,7 @@
 import { isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { JS_OP } from './helpers.js';
 import { isBinary, isRubyNew, isChainLink, isRange, isFunc, isUpdate, isPostfixTernary, optionalGuard, isMembership } from './tree.js';
-import { beginMark, checkExportedConstWrite, checkImportWrite, emitsBareUnary, endMark, expr, grouped, head, isStrRepeat, jsTier, mark, needsGrouping, operand, positionedError, repeatSafeValue, ternaryHoists, withTarget } from './core.js';
+import { beginMark, checkExportedConstWrite, checkImportWrite, emitsBareUnary, endMark, expr, grouped, head, hostGlobal, isStrRepeat, jsTier, mark, needsGrouping, operand, positionedError, repeatSafeValue, ternaryHoists, withTarget } from './core.js';
 import { asReference, checkMemberWrite, isReactiveName, renderSyncGuard } from './reactive.js';
 import { runtimeName } from './scope.js';
 import { checkNameWrite, emitPlanCaptures, planTarget, refPlan } from './assign.js';
@@ -386,7 +386,7 @@ export function ternary(cx, node) {
 // ["//", {}, left, right] — floor division: Math.floor(left / right).
 export function floorDiv(cx, node) {
   mark(cx, node, '$self', () => {
-    cx.b.emit('Math.floor(');
+    cx.b.emit(`${hostGlobal(cx, 'Math')}.floor(`);
     operand(cx, node, 'left', node[2]);
     cx.b.emit(' ');
     mark(cx, node, 'operator', () => cx.b.emit('/'));
@@ -502,7 +502,7 @@ export function synthRespell(cx, node, target) {
   mark(cx, node, 'operator', () => cx.b.emit('='));
   cx.b.emit(' ');
   mark(cx, node, 'operator', () => {
-    cx.b.emit(floor ? 'Math.floor(' : `${runtimeName(cx, '__mod')}(`);
+    cx.b.emit(floor ? `${hostGlobal(cx, 'Math')}.floor(` : `${runtimeName(cx, '__mod')}(`);
     target();
     cx.b.emit(floor ? ' / ' : ', ');
     operand(cx, node, 'value', node[3]);

@@ -3,7 +3,7 @@
 // context loops and functions open.
 
 import { isNode, isNone, wordOf } from '../sexpr.js';
-import { isErasedStmt, isPattern, isTypedWrapper } from './tree.js';
+import { isErasedStmt, isPattern, isTypedWrapper, moduleDeclaration } from './tree.js';
 import { mark, positionedError, roleRow, rowIdOf } from './core.js';
 
 // Every name bound by a destructuring pattern (array/object targets,
@@ -49,7 +49,7 @@ export function classDeclNames(stmts) {
   const out = new Set();
   for (const s of stmts) {
     if (!isNode(s)) continue;
-    const t = s[0] === 'export' && isNode(s[2]) ? s[2] : s;
+    const t = moduleDeclaration(s);
     const name = t[0] === 'class' ? wordOf(t[2]) : undefined;
     if (name !== undefined) out.add(name);
   }

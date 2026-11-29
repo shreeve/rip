@@ -23,7 +23,7 @@ import { isCall, isList, isNode, isNone, isPlainCall, isStruct, mkNode, wordOf }
 import { isAssignHead, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
 import { isComprehensionNode, isFunc, isSpread, isChildren, thisField, isRenderBinding, renderReading, isBlock, isObjectShape, isValuePair, optionalGuard, templateClasses } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
-import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression, withFields } from './core.js';
+import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, hostGlobal, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression, withFields } from './core.js';
 import { asReference, bareRewrite, bindsName, firstAwaitIn, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead } from './reactive.js';
 import { inScope, loopTempName, runtimeName } from './scope.js';
 import { checkMatchSwitch, hasMatchArms, matchArmSexpr } from './match.js';
@@ -240,7 +240,7 @@ function recordVar(cx, name) {
 // The comment a root position with nothing to render stands as.
 function renderPlaceholder(cx) {
   const c = newRenderVar(cx, 'empty');
-  renderLine(cx, null, () => cx.b.emit(`${c} = document.createComment('')`));
+  renderLine(cx, null, () => cx.b.emit(`${c} = ${hostGlobal(cx, 'document')}.createComment('')`));
   return c;
 }
 
@@ -759,7 +759,7 @@ function walkRootStmts(cx, stmts, build) {
     return only;
   }
   const frag = newRenderVar(cx, 'frag');
-  renderLine(cx, null, () => cx.b.emit(`${frag} = document.createDocumentFragment()`));
+  renderLine(cx, null, () => cx.b.emit(`${frag} = ${hostGlobal(cx, 'document')}.createDocumentFragment()`));
   const children = [];
   for (const stmt of stmts) {
     const childVar = build(stmt);
@@ -795,22 +795,16 @@ function renderChildBlock(cx, body) {
 // (`convert`), left to the DOM elsewhere. Either way the face checks the
 // value by the one text rule (tsTextValue).
 function emitTextValue(cx, emitValue, convert) {
-  if (convert) cx.b.emit(`${stringName(cx)}(`);
+  if (convert) cx.b.emit(`${hostGlobal(cx, 'String')}(`);
   cx.face.tsTextValue(cx, emitValue);
   if (convert) cx.b.emit(')');
-}
-
-// How a text conversion spells String: the global, unless a source
-// binding claims the name here, which the intrinsic's minted alias dodges.
-function stringName(cx) {
-  return lexicallyBound(cx, 'String') ? runtimeName(cx, '__string') : 'String';
 }
 
 // A text node written once: `t = document.createTextNode(<value>)`.
 function renderStaticText(cx, node, emitValue, convert = false) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => {
-    cx.b.emit(`${t} = document.createTextNode(`);
+    cx.b.emit(`${t} = ${hostGlobal(cx, 'document')}.createTextNode(`);
     emitTextValue(cx, emitValue, convert);
     cx.b.emit(')');
   });
@@ -821,7 +815,7 @@ function renderStaticText(cx, node, emitValue, convert = false) {
 // (checkExpr as renderEffect takes it).
 function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
   const t = newRenderText(cx);
-  renderLine(cx, node, () => cx.b.emit(`${t} = document.createTextNode('')`));
+  renderLine(cx, node, () => cx.b.emit(`${t} = ${hostGlobal(cx, 'document')}.createTextNode('')`));
   renderEffect(cx, node, () => {
     cx.b.emit(`${t}.data = `);
     emitTextValue(cx, emitValue, convert);
@@ -921,7 +915,7 @@ function bindInheritedTarget(cx, node, tag, el, own) {
   R.frame.inheritedEl = el;
   renderLine(cx, node, () => cx.b.emit(`this._inheritedEl = ${el}`));
   if (own.length > 0) {
-    renderLine(cx, node, () => cx.b.emit(`this._inheritedOwn = new Set([${own.map((k) => JSON.stringify(k)).join(', ')}])`));
+    renderLine(cx, node, () => cx.b.emit(`this._inheritedOwn = new ${hostGlobal(cx, 'Set')}([${own.map((k) => JSON.stringify(k)).join(', ')}])`));
   }
   renderLine(cx, node, () => cx.b.emit('this._applyRestToInheritedEl()'));
 }
@@ -997,8 +991,8 @@ function renderElementPrologue(cx, node, tag) {
     const self = cx.renderSelf ?? 'this';
     cx.b.emit(`${el} = `);
     if (adopts) cx.b.emit(`${self}._asChild ? ${self}._adoptChild() : `);
-    if (isSvg) cx.b.emit(`document.createElementNS('${SVG_NS}', `);
-    else cx.b.emit(`document.createElement(`);
+    if (isSvg) cx.b.emit(`${hostGlobal(cx, 'document')}.createElementNS('${SVG_NS}', `);
+    else cx.b.emit(`${hostGlobal(cx, 'document')}.createElement(`);
     // The TAG word's face position is a string literal — no symbol
     // to hover — so its span joins the intrinsics channel and the
     // editor serves the ruled answer from the record (a selector-
@@ -2031,7 +2025,8 @@ function renderSlot(cx, node, args) {
     const c = childrenReadText(cx);
     cx.b.emit(`${v} = `);
     emitChildrenRead(cx, slotSpan);
-    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(${stringName(cx)}(${c})) : document.createComment(''))`);
+    const doc = hostGlobal(cx, 'document');
+    cx.b.emit(` instanceof ${hostGlobal(cx, 'Node')} ? ${c} : (${c} != null ? ${doc}.createTextNode(${hostGlobal(cx, 'String')}(${c})) : ${doc}.createComment(''))`);
   });
   return v;
 }
@@ -2868,7 +2863,7 @@ function renderCond(cx, node, markNode = node) {
   const elsePart = isNone(node[4]) ? null : node[4];
   checkBlockHead(cx, cond, markNode);
   const anchorVar = newRenderVar(cx, 'anchor');
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('if')`));
+  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('if')`));
   cx.narrowNext = narrowConjuncts(cx, cond);
   const thenRec = walkFactory(cx, thenPart, 'branch', markNode);
   const chained = isNode(elsePart) && elsePart[0] === 'if' && rowIdOf(cx, elsePart) === null;
@@ -2967,7 +2962,7 @@ function renderLoop(cx, node) {
     indexVar = ['i', 'j', 'k', 'l', 'm', 'n'].find((c) => !used.has(c)) ?? `__rip_idx${cx.rstate.sink.loopStack.length}`;
   }
   const anchorVar = newRenderVar(cx, 'anchor');
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('for')`));
+  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('for')`));
   const reactiveSource = renderReactive(cx, iter);
   const keyExpr = extractLoopKey(cx, body);
   const keySpan = keyExpr !== null ? (cx.rstate.keySpan ?? null) : null;
@@ -3397,7 +3392,7 @@ function emitFactory(cx, rec, ind, renderStmt) {
       cx.face.tsScaffoldType(cx);
       cx.b.emit(') {\n');
       if (rec.kidsVar !== null) {
-        cx.b.emit(`${p4}for (const ${kidC} of ${rec.kidsVar}) { try { ${kidC}.unmount?.({removeDOM: detaching}); } catch (${kidE}) { console.error('[Rip] factory child unmount error:', ${kidE}); } }\n`);
+        cx.b.emit(`${p4}for (const ${kidC} of ${rec.kidsVar}) { try { ${kidC}.unmount?.({removeDOM: detaching}); } catch (${kidE}) { ${hostGlobal(cx, 'console')}.error('[Rip] factory child unmount error:', ${kidE}); } }\n`);
         cx.b.emit(`${p4}${rec.kidsVar} = [];\n`);
       }
       if (hasFrame) cx.b.emit(`${p4}if (${frameVar}) { ${frameVar}.dispose(); ${frameVar} = null; }\n`);

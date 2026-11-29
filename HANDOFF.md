@@ -37,7 +37,7 @@ src/               the compiler: lexer.js, grammar/ (Rip source), parser.js (GEN
                    never hand-edited), emit/, types.js, loader.js (Bun preload that
                    compiles .rip on import), browser.js (in-browser compiler)
 src/cli/           check, explain, migrate, public, repl, run, schema
-src/runtime/       reactive, components, schema, orm, duckdb, stdlib, intrinsics, vocab
+src/runtime/       reactive, components, schema, orm, duckdb, stdlib, intrinsics, globals, vocab
 packages/          first-party packages, each a Bun workspace (see the table below)
 test/              rip/ (39 language suites, the syntax contract), lang/, mapping/, ui/,
                    schema/, toolchain/, corpus/ (emitted-output snapshots), spawn/

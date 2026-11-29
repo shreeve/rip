@@ -57,9 +57,9 @@ import { isAttrs, LEAF_KINDS, isNode, isNone, wordOf, isStruct } from '../sexpr.
 import { schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName } from '../ident.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { isChildren, isFunc, isPattern, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard } from './tree.js';
+import { isChildren, isFunc, isPattern, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration } from './tree.js';
 import { ASSIGNS as ASSIGN_HEADS, CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
-import { MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
+import { RENDER_HOSTS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
 // ── the mode word ────────────────────────────────────────────────────
 // RN: the free-reference walk's position (off, expression, binding
@@ -420,7 +420,8 @@ class Analysis {
     this.words = new Map();
     this.importBound = [];
     this.shadow = new Map();
-    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, intrinsic: false, matchRead: false };
+    this.trig = { schema: false, modelSchema: false, reactive: false, component: false, intrinsic: false, globals: false, matchRead: false };
+    this.hostSpelled = new Set(); // the host globals the program's lowerings spell
     // The ranges a loop bounds or a slice or match arm reads, which
     // spell no intrinsic.
     this.held = new WeakSet();
@@ -795,6 +796,8 @@ class Analysis {
       return this.visitWord(h === 'this' ? 'this' : x[2], m);
     }
     if (h === 'type' && x.length === 4 && typeof x[2] === 'string') return this.visitWord(x[2], m);
+    const host = hostSpelling(x);
+    if (host !== null) this.hostSpelled.add(host);
     if (h === 'none' || isSymbol(x)) return;
     switch (h) {
       case 'block': return this.visitBlock(x, m, cs, rs);
@@ -2927,10 +2930,7 @@ class Analysis {
       else if (hv === 'class' && wordOf(spec[2]) !== undefined) names.add(wordOf(spec[2]));
       else if ((hv === 'def' || hv === 'void-def') && wordOf(spec[2]) !== undefined) names.add(wordOf(spec[2]));
     };
-    for (const st of this.program.body) {
-      if (isNode(st) && st[0] === 'export') note(st[2]);
-      else note(st);
-    }
+    for (const st of this.program.body) note(moduleDeclaration(st));
     this.modBound = names;
     return names;
   }
@@ -3753,8 +3753,8 @@ class Analysis {
       if (name !== undefined) topLevel.push([name, kind, exported]);
     };
     for (const s of stmts) {
-      declare(s, false);
-      if (isNode(s) && s[0] === 'export') declare(s[2], true);
+      const d = moduleDeclaration(s);
+      declare(d, d !== s);
     }
 
     // Every name module-level emission declares: an injected runtime
@@ -3796,9 +3796,10 @@ class Analysis {
     for (const { name } of ambient) this.flag(name, W_ATOM);
     const words = this.words;
 
-    // The delivery decision. A component's text conversion spells String
-    // through the intrinsic when the program binds its own `String`.
-    if (this.trig.component && aliasUsed.has('String')) this.trig.intrinsic = true;
+    // The delivery decision. A lowering that spells a host global the
+    // program binds reaches it through the global object.
+    if (this.trig.component) for (const n of RENDER_HOSTS) this.hostSpelled.add(n);
+    for (const n of this.hostSpelled) if (aliasUsed.has(n)) this.trig.globals = true;
     const deliveryBound = new Set(bound);
     for (const { name } of ambient) deliveryBound.add(name);
     const runtimes = new Set();
@@ -4208,9 +4209,6 @@ function declaredNames(stmts) {
     const n = hv === 'class' || hv === 'def' || hv === 'void-def' ? wordOf(s[2]) : undefined;
     if (n !== undefined) names.push([n, s]);
   };
-  for (const s of stmts) {
-    declared(s);
-    if (isNode(s) && s[0] === 'export' && isStruct(s[2])) declared(s[2]);
-  }
+  for (const s of stmts) declared(moduleDeclaration(s));
   return names;
 }

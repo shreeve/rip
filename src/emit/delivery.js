@@ -33,15 +33,30 @@ export const RUNTIME_TABLE = locateRuntimes(RUNTIME_DIR);
 // directly.
 const RUNTIME_EXPORT_LINE = /^export \{([^}]*)\};\s*$/gm;
 const SIBLING_IMPORT_LINE = /^import \{[^}]*\} from '\.\/[a-z-]+\.js';\s*$/gm;
+// The host globals a body reads by bare name are a seam too, named on one
+// `// Host globals:` line: an inlined body shares the program's module
+// scope, so delivery rebinds each one the program binds there
+// (emitRuntimeUnit), and strips the line. test/lang/emitter-cases.test.js
+// holds each line to its module's free names.
+const RUNTIME_HOSTS_LINE = /^\/\/ Host globals: (.*)\n/m;
+
+const runtimeSources = new Map();
+const runtimeSource = (rt) => {
+  if (!runtimeSources.has(rt.key)) runtimeSources.set(rt.key, readFileSync(rt.url, 'utf8'));
+  return runtimeSources.get(rt.key);
+};
+
+// The host globals a runtime's body reads by bare name.
+export const runtimeHosts = (rt) => RUNTIME_HOSTS_LINE.exec(runtimeSource(rt))?.[1].split(' ') ?? [];
 
 // Inline-mode body text, lazily read and cached per runtime: the module
-// source minus its export line and sibling imports. Takes a RUNTIME_TABLE
-// row; throws when a top-level import/export survives the strips.
+// source minus its seam lines. Takes a RUNTIME_TABLE row; throws when a
+// top-level import/export survives the strips.
 const runtimeBodies = new Map();
 export const runtimeText = (rt) => {
   if (!runtimeBodies.has(rt.key)) {
-    const raw = readFileSync(rt.url, 'utf8');
-    const body = raw.replace(RUNTIME_EXPORT_LINE, '').replace(SIBLING_IMPORT_LINE, '').trimEnd();
+    const body = runtimeSource(rt).replace(RUNTIME_EXPORT_LINE, '').replace(SIBLING_IMPORT_LINE, '')
+      .replace(RUNTIME_HOSTS_LINE, '').trimEnd();
     // A surviving `import`/`export` is a syntax error in the shared IIFE
     // scope — and nothing downstream re-parses the output, so the compile
     // would SUCCEED and the program fail to load. Both strips are global

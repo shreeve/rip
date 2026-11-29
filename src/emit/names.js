@@ -9,6 +9,11 @@ import { isIdentifierName } from '../ident.js';
 // (undefined/NaN/Infinity are non-configurable globals in ES.)
 export const LITERAL_WORDS = new Set(['true', 'false', 'null', 'undefined', 'NaN', 'Infinity']);
 
+// The host globals a component's render spells (core.js hostGlobal): the
+// DOM's, a slot's node test, and its text conversions. The language's own
+// lowerings name theirs node by node (tree.js hostSpelling).
+export const RENDER_HOSTS = ['document', 'Node', 'String', 'Set', 'console'];
+
 // Mint a scaffold name that collides with nothing in `used`; the
 // pick joins `used` so sibling scaffold names stay distinct.
 export function mintName(base, used) {

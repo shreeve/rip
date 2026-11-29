@@ -149,6 +149,12 @@ describe('repl: runtime names a binding claims', () => {
     expect(results(r.stdout)).toEqual(['5', '[ true, 2, [ 1, 2 ], 5 ]', '10']);
   });
 
+  test('a host global a prior line binds leaves a later line\'s lowering the host\'s', () => {
+    const r = repl("Map = -> 'hijacked'\nSymbol = 5\n[*{ a: 1 }.get('a'), typeof :zz]\n");
+    expect(r.status).toBe(0);
+    expect(results(r.stdout).at(-1)).toBe("[ 1, 'symbol' ]");
+  });
+
   test('-e: a binding named __in leaves membership its runtime', () => {
     const r = repl(undefined, { args: ['-e', '__in = 1; [1 in [1], __in]'] });
     expect(r.stderr).toBe('');

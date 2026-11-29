@@ -1676,6 +1676,7 @@ function __schema(descriptor) {
 }
 
 
+// Host globals: Array Boolean Date Error JSON Map Number Object Promise RegExp Set String Symbol TypeError parseInt structuredClone
 export { __schema, SchemaError, SchemaRegistry, registerCoercer, SchemaDef, installPersistence };
 
 // Console doorbell: after a repl.rip loads an app, the REPL binds

@@ -368,8 +368,8 @@
   "ts": "ja5i7o5nmx2c"
  },
  "pkg packages/sites/bundle.rip": {
-  "js": "vxadlh9l5pe7",
-  "ts": "1gup07pnxe780"
+  "js": "2h1m6k9nwt700",
+  "ts": "p8zculfa93rj"
  },
  "pkg packages/sites/catalog.rip": {
   "js": "3e1mdynm2o8mr",
@@ -5628,28 +5628,28 @@
   "ts": "nlxh4xhqcqls"
  },
  "row components.rip › code a String binding moves a text conversion onto the intrinsic": {
-  "js": "1ui967q9g1lvl",
-  "ts": "h1u46zjl5ne0"
+  "js": "3i2htyjv8piya",
+  "ts": "s06si3dzowsq"
  },
  "row components.rip › test a module-level String binding cannot capture a text child": {
-  "js": "37l8e55j7rjhx",
-  "ts": "2fzn3g2r5ptin"
+  "js": "1y9pa8s94brwj",
+  "ts": "1aol3mfloaiyd"
  },
  "row components.rip › test a String binding in an enclosing function cannot capture a text child": {
-  "js": "3cajr9p9jbbvu",
-  "ts": "3cvp4k5e6ow9e"
+  "js": "vqum9cewdfaw",
+  "ts": "1a169vf4r0m2e"
  },
  "row components.rip › test a render loop variable named String cannot capture a text child": {
-  "js": "2wmej1irnh129",
-  "ts": "3kdretm96h4ga"
+  "js": "22bwt61dml4ip",
+  "ts": "3oue1zu9ax6st"
  },
  "row components.rip › test a render local named String cannot capture a text child above it": {
-  "js": "1w1qvwaodn704",
-  "ts": "3extpfz64hb0r"
+  "js": "1dfa4nvocvlh6",
+  "ts": "3p9bq8fkud231"
  },
  "row components.rip › test a module-level String binding cannot capture a slot's text": {
-  "js": "5k6oe84ul1ib",
-  "ts": "3kt27wwh9m2in"
+  "js": "ot9ibx8sqwo1",
+  "ts": "2aq7hrs80hzpv"
  },
  "row components.rip › code render: property access attr value with children": {
   "js": "3s0y7mtcuvglp",
@@ -10174,6 +10174,206 @@
  "row guards.rip › test not instanceof negates": {
   "js": "2to8fpc5ery08",
   "ts": "1678lxx4h93u4"
+ },
+ "row host-globals.rip › code a program that binds no Symbol spells a symbol literal bare": {
+  "js": "33poldc8xm048",
+  "ts": "mevnvp7vaslp"
+ },
+ "row host-globals.rip › code a Symbol binding moves a symbol literal onto the intrinsic": {
+  "js": "3u9pg73wg1jvd",
+  "ts": "1iqbwj2xe254w"
+ },
+ "row host-globals.rip › code an imported Symbol moves a symbol literal onto the intrinsic": {
+  "js": "1dueukn1yt4yy",
+  "ts": "1dueukn1yt4yy"
+ },
+ "row host-globals.rip › test a module-level Symbol binding cannot capture a symbol literal": {
+  "js": "k8wg58d3963z",
+  "ts": "37h3m9659i6q5"
+ },
+ "row host-globals.rip › test a function-local or parameter Symbol cannot capture a symbol literal": {
+  "js": "ps75estg1tit",
+  "ts": "166aibrktfo1b"
+ },
+ "row host-globals.rip › code a Map binding moves a map literal onto the intrinsic": {
+  "js": "1bn9yektzqtix",
+  "ts": "2c8bceoue77xt"
+ },
+ "row host-globals.rip › code an imported Map moves a map literal onto the intrinsic": {
+  "js": "3imx0jta6rpof",
+  "ts": "3imx0jta6rpof"
+ },
+ "row host-globals.rip › test a module-level Map binding cannot capture a map literal": {
+  "js": "30ayjxbq8eh8v",
+  "ts": "172feulkykz7a"
+ },
+ "row host-globals.rip › test a function-local or parameter Map cannot capture a map literal": {
+  "js": "h8qv66r8jhif",
+  "ts": "312ujuw5v92oo"
+ },
+ "row host-globals.rip › code an Object binding moves an own filter onto the intrinsic": {
+  "js": "obdejhl2ak4t",
+  "ts": "f72joj7zjim7"
+ },
+ "row host-globals.rip › code an imported Object moves an own filter onto the intrinsic": {
+  "js": "1hm822ncmtbij",
+  "ts": "1hm822ncmtbij"
+ },
+ "row host-globals.rip › test a module-level Object binding cannot capture an own filter": {
+  "js": "159048bhjnovr",
+  "ts": "2tr6lfi806bnq"
+ },
+ "row host-globals.rip › test a function-local or parameter Object cannot capture an own filter": {
+  "js": "2ckcpx5bdkxkz",
+  "ts": "2bc2zwyxun57h"
+ },
+ "row host-globals.rip › code a Math binding moves floor division onto the intrinsic": {
+  "js": "1ij98brj0knzq",
+  "ts": "1squqrhr4sryg"
+ },
+ "row host-globals.rip › code an imported Math moves floor division onto the intrinsic": {
+  "js": "1hw2qlj9vnuka",
+  "ts": "1hw2qlj9vnuka"
+ },
+ "row host-globals.rip › test a module-level Math binding cannot capture floor division": {
+  "js": "1oi1d712p0ba9",
+  "ts": "obpvwznm8xte"
+ },
+ "row host-globals.rip › test a function-local or parameter Math cannot capture floor division": {
+  "js": "1ds8a94rdx7cv",
+  "ts": "2lxejt639gagq"
+ },
+ "row host-globals.rip › code a RegExp binding moves an interpolated heregex onto the intrinsic": {
+  "js": "2s4g5y034tjlf",
+  "ts": "1aurhm6jhfjgw"
+ },
+ "row host-globals.rip › code an imported RegExp moves an interpolated heregex onto the intrinsic": {
+  "js": "2yzz353awguln",
+  "ts": "2yzz353awguln"
+ },
+ "row host-globals.rip › test a module-level RegExp binding cannot capture an interpolated heregex": {
+  "js": "1c70v8di622yy",
+  "ts": "l4rmc59u5ic7"
+ },
+ "row host-globals.rip › test a function-local or parameter RegExp cannot capture an interpolated heregex": {
+  "js": "ihzck3l8s1sn",
+  "ts": "3743ajomeernl"
+ },
+ "row host-globals.rip › code an Infinity binding moves an open slice write onto the intrinsic": {
+  "js": "1ocp6d679fk20",
+  "ts": "387199hvga1rl"
+ },
+ "row host-globals.rip › code an imported Infinity moves an open slice write onto the intrinsic": {
+  "js": "2j0khslrlner5",
+  "ts": "2j0khslrlner5"
+ },
+ "row host-globals.rip › test a module-level Infinity binding cannot capture an open slice write": {
+  "js": "1dk8w9e829v0v",
+  "ts": "16oub3ptl85aw"
+ },
+ "row host-globals.rip › test a function-local or parameter Infinity cannot capture an open slice write": {
+  "js": "ns587q4udnfj",
+  "ts": "39l5lrfc5l3wh"
+ },
+ "row host-globals.rip › code a document binding moves a render's DOM calls onto the intrinsic": {
+  "js": "2fqkapgzj79e2",
+  "ts": "2ehsjvsbfkpl6"
+ },
+ "row host-globals.rip › code an imported document moves a render's DOM calls onto the intrinsic": {
+  "js": "2nab09jjeixr9",
+  "ts": "2vtmu7n5wfm9b"
+ },
+ "row host-globals.rip › test a module-level document binding cannot capture a render": {
+  "js": "2dznqnos8ms6x",
+  "ts": "3bavyw1j2h6ff"
+ },
+ "row host-globals.rip › test a function-local or parameter document cannot capture a render": {
+  "js": "2ja9jibnr5bgi",
+  "ts": "cttzl32yzf7w"
+ },
+ "row host-globals.rip › code a Node binding moves a slot's node test onto the intrinsic": {
+  "js": "2kdi1biglpd75",
+  "ts": "2pvsoh4dc23wi"
+ },
+ "row host-globals.rip › code an imported Node moves a slot's node test onto the intrinsic": {
+  "js": "1nsvx9bcaohxa",
+  "ts": "3pzjuq6c3i0e2"
+ },
+ "row host-globals.rip › test a module-level Node binding cannot capture a slot": {
+  "js": "kv02um3ygjvv",
+  "ts": "1qn1xibw4h8ph"
+ },
+ "row host-globals.rip › test a function-local or parameter Node cannot capture a slot": {
+  "js": "1gg5lahupa0r",
+  "ts": "2xcpyw5r0x6ui"
+ },
+ "row host-globals.rip › code an imported String moves a text conversion onto the intrinsic": {
+  "js": "2zp80ojprae0",
+  "ts": "2qtved4ogigq9"
+ },
+ "row host-globals.rip › test a parameter String cannot capture a text child": {
+  "js": "2ubdg8rc7rrmd",
+  "ts": "3hdapqc7vbltn"
+ },
+ "row host-globals.rip › code a Set binding moves a host line's own keys onto the intrinsic": {
+  "js": "2wbnrnm1y67ku",
+  "ts": "1aeebsv5qpfrd"
+ },
+ "row host-globals.rip › code an imported Set moves a host line's own keys onto the intrinsic": {
+  "js": "16c2557dbltak",
+  "ts": "t47xqfqlloms"
+ },
+ "row host-globals.rip › test a module-level Set binding cannot capture a host line's own keys": {
+  "js": "1ohst5zpvpk6q",
+  "ts": "2jrs36zn8s1u6"
+ },
+ "row host-globals.rip › test a function-local or parameter Set cannot capture a host line's own keys": {
+  "js": "3aw3xadk4lecy",
+  "ts": "b1e1k4rnwudg"
+ },
+ "row host-globals.rip › test a module-level console binding cannot capture a factory child's unmount report": {
+  "js": "pt2re39k95pa",
+  "ts": "1ch22kqwdv8c6"
+ },
+ "row host-globals.rip › code an imported console moves a factory child's unmount report onto the intrinsic": {
+  "js": "38xrpx67tln79",
+  "ts": "tfyo74fgpck6"
+ },
+ "row host-globals.rip › test a function-local or parameter console cannot capture a factory child's unmount report": {
+  "js": "3bjr0hss1wlys",
+  "ts": "1zl0ugzakarju"
+ },
+ "row host-globals.rip › test a class named Map cannot capture a map literal": {
+  "js": "8aroaym8uzzr",
+  "ts": "nlu8fyqhyk3q"
+ },
+ "row host-globals.rip › test a def named Math cannot capture floor division": {
+  "js": "1condab2ibd4d",
+  "ts": "2djnoo13a4gjh"
+ },
+ "row host-globals.rip › test a destructured Symbol cannot capture a symbol literal": {
+  "js": "3hcuqgrw78dsu",
+  "ts": "1wmzb6ymvhyij"
+ },
+ "row host-globals.rip › test a catch binding named Object cannot capture an own filter": {
+  "js": "o2rd7gtpmu5w",
+  "ts": "86phndk8emro"
+ },
+ "row host-globals.rip › test a loop variable named RegExp cannot capture an interpolated heregex": {
+  "js": "2xuwewfm9p04f",
+  "ts": "1yz25h235mrz7"
+ },
+ "row host-globals.rip › test a component member named document cannot capture its render": {
+  "js": "2p3h8e2gzzlgb",
+  "ts": "52l2jus3opvx"
+ },
+ "row host-globals.rip › code an export default class named Math moves floor division onto the intrinsic": {
+  "js": "awun95g3ppht",
+  "ts": "1a5aeenfh8oi9"
+ },
+ "row host-globals.rip › code an export default def named Map moves a map literal onto the intrinsic": {
+  "js": "1ckyzn8ytnrrx",
+  "ts": "2p37pp7an5p34"
  },
  "row literals.rip › test integer literal": {
   "js": "17w7n17812p2n",
