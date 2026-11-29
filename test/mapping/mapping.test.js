@@ -255,6 +255,21 @@ describe('TS face: a type word maps where the renderer wrote it', () => {
     expect(rowsAt(rows, src.indexOf('ghost'), 'ghost')).toEqual([]);
   });
 
+  test('a string literal type is a leaf: verbatim it maps exact, respelled it covers', () => {
+    const src = "type Unit = 'ms' | 's'\ntype D = `${number}${Unit}` | 'ms'\n";
+    const { code, rows } = compileTS(src);
+    const literalAt = (text, from = 0) => {
+      const at = src.indexOf(text, from);
+      return rows.find((m) => m.role === 'literal' && m.sourceStart === at && m.sourceEnd === at + text.length);
+    };
+    const template = literalAt('`${number}${Unit}`');
+    expect(template.mappingKind).toBe('exact');
+    expect(code.slice(template.generatedStart, template.generatedEnd)).toBe('`${number}${Unit}`');
+    const ms = literalAt("'ms'", src.indexOf('type D'));
+    expect(ms.mappingKind).toBe('cover');
+    expect(code.slice(ms.generatedStart, ms.generatedEnd)).toBe('"ms"');
+  });
+
   test('a keyword the source copies keeps its row under a cover', () => {
     const src = "def keys(o: Box): Promise<keyof Box>\n  await o\n";
     const { code, rows } = compileTS(src);

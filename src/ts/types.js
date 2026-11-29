@@ -54,9 +54,9 @@ const HEREDOC_ESCAPES = { '"': '\\"', '\n': '\\n', '\r': '\\r', '\\`': '`', '\\$
 const heredocString = (value) => `"${value.slice(1, -1).replace(/\\[^]|["\n\r]/g, (m) => HEREDOC_ESCAPES[m] ?? m)}"`;
 
 // The renderer writes its text left to right and records each word as it
-// writes it (a `name`, `this` or `lit` leaf, or a keyword a gap copies):
-// [start, end) in the text beside the word's source span, so a consumer
-// maps every word from the write itself, never by matching finished text.
+// writes it (a leaf, or a keyword a gap copies): [start, end) in the text
+// beside the word's source span, so a consumer maps every word from the
+// write itself, never by matching the finished text.
 class TypeRenderer {
   constructor(stores, source) {
     this.stores = stores;
@@ -137,12 +137,10 @@ class TypeRenderer {
     const r = this.row(n);
     switch (n[0]) {
       case 'lit': return this.leaf(n[2], r.sourceStart, r.sourceEnd);
-      case 'name': case 'this': return this.leaf(this.source.slice(r.sourceStart, r.sourceEnd), r.sourceStart, r.sourceEnd);
-      case 'num': this.text += this.source.slice(r.sourceStart, r.sourceEnd); return;
+      case 'name': case 'num': case 'this': return this.leaf(this.source.slice(r.sourceStart, r.sourceEnd), r.sourceStart, r.sourceEnd);
       case 'string': {
         const text = this.source.slice(r.sourceStart, r.sourceEnd);
-        this.text += text.startsWith("'''") || text.startsWith('"""') ? heredocString(n[2]) : doubleQuoted(text);
-        return;
+        return this.leaf(text.startsWith("'''") || text.startsWith('"""') ? heredocString(n[2]) : doubleQuoted(text), r.sourceStart, r.sourceEnd);
       }
     }
     const kids = childrenOf(n);

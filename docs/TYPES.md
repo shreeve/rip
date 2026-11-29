@@ -167,9 +167,9 @@ structure and each leaf's span its spelling, the source between child
 spans keeps its punctuation with its trivia folded, and Rip's spellings
 lower at their leaves (`yes` → `true`, a single-quoted string literal
 double-quoted). The renderer records each word's offset as it writes it
-(`typeRendering`: a name, `this` or `lit` leaf, or a keyword a gap
-copies), so the face maps every type word from the write, never by
-matching the rendered text. Nothing re-reads type text: the `typeof` reads and the
+(`typeRendering`: every leaf, and each keyword a gap copies), so the
+face maps every type word from the write, never by matching the
+rendered text. Nothing re-reads type text: the `typeof` reads and the
 type-only import elision read the tree's name leaves, and `raw` is read
 only for the name of a declaration a tolerant parse could not read.
 

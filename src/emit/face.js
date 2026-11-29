@@ -2365,9 +2365,10 @@ export class TsFace extends JsFace {
   // ── directives and type declarations, face-only members ────────────
 
   // Type text under (node, role): plain strings and renderings
-  // (types.js typeRendering), every leaf a rendering recorded marking its
-  // own source bytes, so a rename or a diagnostic reaches the word the
-  // author wrote while the text around it (an async return's Promise, a
+  // (types.js typeRendering), every word a rendering recorded marking its
+  // own source bytes (an `identifier` row, a `literal` one for a string or
+  // a number), so a rename or a diagnostic reaches the word the author
+  // wrote while the text around it (an async return's Promise, a
   // container's slots) falls to the enclosing row.
   emitTypeText(cx, node, role, ...parts) {
     // A typed parameter a lowering rebuilt (the constructor's promoted-
@@ -2386,7 +2387,7 @@ export class TsFace extends JsFace {
         const word = p.text.slice(start, end);
         cx.b.emit(p.text.slice(at, start));
         if (id === null || cx.b.source === null) cx.b.emit(word);
-        else cx.b.markSpan(id, 'identifier', sourceStart, sourceEnd, () => this.tsNoteNameSpan(cx, word));
+        else cx.b.markSpan(id, isIdentifierName(word) ? 'identifier' : 'literal', sourceStart, sourceEnd, () => this.tsNoteNameSpan(cx, word));
         at = end;
       }
       cx.b.emit(p.text.slice(at));
