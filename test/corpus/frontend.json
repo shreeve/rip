@@ -32921,6 +32921,24 @@
   "tolerant": "170stgr8n0c4o",
   "complete": "6j7t1thlgyju"
  },
+ "row types.rip › type a string type with an escaped quote stays one string": {
+  "tokens": "bjiityptrvsp",
+  "tree": "203bnizzg0hwm",
+  "tolerant": "227chibx2h58f",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail a heredoc string type rejects": {
+  "tokens": "nar6duhmgol5",
+  "tree": "228sgfnkhgdjw",
+  "tolerant": "1cl7jgr6c6v2v",
+  "complete": "3btzjjrt3ypor"
+ },
+ "row types.rip › fail a double-quoted heredoc alias rejects": {
+  "tokens": "nar6duhmgol5",
+  "tree": "228sgfnkhgdjw",
+  "tolerant": "3i1t0gkkuol5q",
+  "complete": "3btzjjrt3ypor"
+ },
  "row types.rip › code a tuple wrapped inside an object type renders without separators": {
   "tokens": "374w60e6ooaih",
   "tree": "1rdafy8dbus17",

@@ -50,7 +50,7 @@ class TypeRenderer {
   constructor(stores, source) {
     this.stores = stores;
     this.source = source;
-    this.comments = stores.comments ?? [];
+    this.comments = stores.comments;
   }
 
   row(n) {

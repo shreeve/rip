@@ -21947,6 +21947,18 @@
   "js": "3togvyzmuuc6j",
   "ts": "vqbm77rfno8i"
  },
+ "row types.rip › type a string type with an escaped quote stays one string": {
+  "js": "27k1wwwhf13t",
+  "ts": "2aw2jgv2xxg7"
+ },
+ "row types.rip › fail a heredoc string type rejects": {
+  "js": "1l7lkgqza21br",
+  "ts": "1l7lkgqza21br"
+ },
+ "row types.rip › fail a double-quoted heredoc alias rejects": {
+  "js": "1l7lkgqza21br",
+  "ts": "1l7lkgqza21br"
+ },
  "row types.rip › code a tuple wrapped inside an object type renders without separators": {
   "js": "j89pdpxk2cq1",
   "ts": "2j68fp5big814"

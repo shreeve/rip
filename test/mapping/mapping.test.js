@@ -19,7 +19,7 @@ const compile = (src, options = {}) => {
   const r = parser.parse(src);
   expect(r.diagnostics).toEqual([]);
   const { code, mappings } = emit(r, { source: src, ...options });
-  return { code, rows: mappings, mappings: new Mappings(mappings), stores: new Stores(r.stores) };
+  return { code, rows: mappings, mappings: new Mappings(mappings), stores: new Stores(r.stores, r.trivia) };
 };
 
 const corpusDir = join(import.meta.dir, '../corpus');
@@ -1368,7 +1368,7 @@ describe('node identity survives emission', () => {
       const src = readFileSync(join(corpusDir, file), 'utf8');
       const r = parser.parse(src);
       const { mappings } = emit(r, { source: src });
-      const stores = new Stores(r.stores);
+      const stores = new Stores(r.stores, r.trivia);
       const reachable = new Set();
       const walk = (node) => {
         if (!Array.isArray(node)) return;
@@ -1386,7 +1386,7 @@ describe('node identity survives emission', () => {
     const src = readFileSync(join(corpusDir, 'mixed.rip'), 'utf8');
     const r = parser.parse(src);
     const mappings = new Mappings(emit(r, { source: src }).mappings);
-    const stores = new Stores(r.stores);
+    const stores = new Stores(r.stores, r.trivia);
     const walk = (node) => {
       if (!Array.isArray(node)) return;
       const id = stores.idOf(node);
@@ -1474,7 +1474,7 @@ describe('MappingBuilder', () => {
   // A parse's stores and the id of its first leaf spelled `text`.
   const leafOf = (src, text, face = 'ts') => {
     const parsed = parseSource(src, { face });
-    const stores = new Stores(parsed.result.stores);
+    const stores = new Stores(parsed.result.stores, parsed.result.trivia);
     let leaf = null;
     const find = (x) => {
       if (leaf !== null || !Array.isArray(x)) return;

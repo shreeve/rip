@@ -26,7 +26,7 @@ const compile = (src) => {
   const r = parser.parse(src);
   expect(r.diagnostics).toEqual([]);
   const { code, mappings } = emit(r, { source: src });
-  return { code, rows: mappings, mappings: new Mappings(mappings), stores: new Stores(r.stores), sexpr: r.sexpr };
+  return { code, rows: mappings, mappings: new Mappings(mappings), stores: new Stores(r.stores, r.trivia), sexpr: r.sexpr };
 };
 
 // The first line of a source's TS face.
@@ -1758,7 +1758,7 @@ describe('the types entry', () => {
     test('the side-band role\'s childNodeId names the value stores.entryValue returns', () => {
       const r = parse('x: Map<K, V> = 1');
       expect(r.sexpr).toEqual(['program', {}, ['=', {}, name('x'), ['num', {}, '1']]]);
-      const stores = new Stores(r.stores);
+      const stores = new Stores(r.stores, r.trivia);
       const assign = stores.idOf(r.sexpr[2]);
       const role = stores.role(assign, 'annotation');
       const value = stores.entryValue(role.childNodeId);

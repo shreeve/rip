@@ -2175,10 +2175,12 @@ var syncCounterFlag = () => {
 };
 
 // src/stores.js
-var commentsOf = (trivia) => (trivia ?? []).filter((t) => t.kind === "comment").sort((a, b) => a.start - b.start);
+var commentsOf = (trivia) => trivia.filter((t) => t.kind === "comment").sort((a, b) => a.start - b.start);
 
 class Stores {
-  constructor({ nodes, roles, nodeIds = null, entryValues = [] }, trivia = null) {
+  constructor({ nodes, roles, nodeIds = null, entryValues = [] }, trivia) {
+    if (!Array.isArray(trivia))
+      throw new Error("Stores: the trivia channel is required (its comment spans drop from rendered types)");
     this.nodes = nodes;
     this.comments = commentsOf(trivia);
     this.roles = roles;
@@ -6644,6 +6646,8 @@ var typeTape = (tokens, from, to, fail, layout = false) => {
       }
       continue;
     }
+    if (kd === "STRING" && t.value[0] === "`")
+      fail("a heredoc is no type — write a string literal type on one line", t.start, t.end);
     const members = groups.length === 0 ? layout : groups[groups.length - 1] === "{";
     const keywordName = members && !TAPE_NAME_KINDS.has(kd) && spelledName(t) && namesMemberAt(k) && !((kd === "DYNAMIC_IMPORT" || kd === "IMPORT") && next(nextAt(k))?.kind === "STRING");
     if (keywordName && t.newLine && TAPE_TYPE_ENDS.has(lastKind())) {
@@ -34394,7 +34398,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "b93486c3aef1a2c2";
+var compilerBuild = () => "5efc1baa25923763";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

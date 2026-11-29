@@ -27,12 +27,14 @@
 import { counter } from './counter.js';
 
 // The comment spans of a trivia channel, in source order.
-export const commentsOf = (trivia) => (trivia ?? []).filter((t) => t.kind === 'comment').sort((a, b) => a.start - b.start);
+export const commentsOf = (trivia) => trivia.filter((t) => t.kind === 'comment').sort((a, b) => a.start - b.start);
 
 export class Stores {
-  // `trivia` is the lexer's trivia channel: its comment spans, in source
-  // order, are the comments a type's rendering drops.
-  constructor({ nodes, roles, nodeIds = null, entryValues = [] }, trivia = null) {
+  // `trivia` is the lexer's trivia channel: its comment spans are the
+  // comments a type's rendering drops. It is required: without it a
+  // type's comments would render as type text.
+  constructor({ nodes, roles, nodeIds = null, entryValues = [] }, trivia) {
+    if (!Array.isArray(trivia)) throw new Error('Stores: the trivia channel is required (its comment spans drop from rendered types)');
     this.nodes = nodes;
     this.comments = commentsOf(trivia);
     this.roles = roles;

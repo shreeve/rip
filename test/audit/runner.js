@@ -2784,7 +2784,7 @@ if (RUN_GRAMMAR) {
         // tree's own stores; a lookup that fails names the read without it.
         let lineOf = () => null;
         try {
-          const st = new Stores(tree.stores);
+          const st = new Stores(tree.stores, tree.trivia);
           lineOf = (node) => { const id = st.idOf(node); const span = id === null ? null : st.selfSpan(id); return span ? offsetToPosition(lineStartsOf(text), span[0]).line + 1 : null; };
         } catch { /* decoration only */ }
         for (const { name, node } of sigil) {

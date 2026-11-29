@@ -2167,8 +2167,6 @@ fail "a keyword name with generics and no parameter list rejects", "interface I\
 fail "a member's generics in an object type need its parameter list", "x: {m<T>} = 1", "1:5: 'm<T>' declares a method's type parameters — its parameter list follows: 'm<T>(…)'"
 fail "a `|` line under an alias whose type began on its head rejects", "type X = A\n  | B", "2:3: a block of '|' lines opens from the alias '=' — move the first variant down under it, or keep the union on one line"
 
-# Member separators come from the tree: a tuple wrapped inside braces is
-# one member, never split by the braces' line breaks.
 # Every comment form drops from a rendered type: the renderer folds the
 # lexer's own comment spans, so a `###` block never ships as type text.
 type "block comments inside a type drop", '''
@@ -2242,6 +2240,16 @@ type "a rest parameter may be a parenthesized or readonly array type", '''
   export declare function s(...xs: readonly [a: string]): any;
 '''
 
+# A single-quoted string type respells double-quoted: an escaped `'`
+# loses its backslash, a bare `"` gains one, and an escaped `"` stays one
+# escape.
+type "a string type with an escaped quote stays one string", "export type Q = 'x\\\"y' | 'it\\'s \"q\"' | 'a\\\\'", "export type Q = \"x\\\"y\" | \"it's \\\"q\\\"\" | \"a\\\\\";"
+
+fail "a heredoc string type rejects", "def f(x: '''\n  a\n  ''')\n  x", "1:10: a heredoc is no type — write a string literal type on one line"
+fail "a double-quoted heredoc alias rejects", 'type T = """\n  b\n  """', "1:10: a heredoc is no type — write a string literal type on one line"
+
+# Member separators come from the tree: a tuple wrapped inside braces is
+# one member, never split by the braces' line breaks.
 code "a tuple wrapped inside an object type renders without separators", '''
   x: {
     a: [

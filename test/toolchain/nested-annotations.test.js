@@ -111,7 +111,7 @@ const parse = (src) => {
   parser.lexer = makeParserLexer('<nested>');
   const r = parser.parse(src);
   expect(r.diagnostics).toEqual([]);
-  return new Stores(r.stores);
+  return new Stores(r.stores, r.trivia);
 };
 
 test('an until loop registers its negation as a unary node the condition role points at', () => {
