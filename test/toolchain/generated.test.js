@@ -13,7 +13,7 @@ test('committed parser.js and parser-repair.js are current with grammar.rip + so
   expect(readFileSync(join(import.meta.dir, '../../src/parser-repair.js'), 'utf8')).toBe(gen.generateRepair());
 });
 
-// The tables ship encoded (run-length parse-table values, positional
+// The tables ship encoded (predicted parse-table cells, positional
 // semantic rows); decoding at load must rebuild exactly the generator's
 // objects, key order included.
 test('shipped parse and semantic tables decode to the generator tables', async () => {
@@ -23,6 +23,15 @@ test('shipped parse and semantic tables decode to the generator tables', async (
   const rows = gen.parseTable.map((row) => Object.fromEntries(Object.entries(row).filter(([, a]) => a != null).map(([k, a]) => [k, action(a)])));
   expect(JSON.stringify(parser.parseTable)).toBe(JSON.stringify(rows));
   expect(JSON.stringify(parser.semantics)).toBe(JSON.stringify(gen.semantics));
+});
+
+// A decoded row's cells are small integers stored as such: one -0 or other
+// double turns the row's storage to doubles and slows every lookup.
+test('decoded parse-table rows store int32 cells', async () => {
+  const { describe } = await import('bun:jsc');
+  const { parser } = await import('../../src/parser.js');
+  const bad = parser.parseTable.findIndex((row) => !describe(row).includes('NonArrayWithInt32') || Object.values(row).some((v) => !Number.isInteger(v) || Object.is(v, -0)));
+  expect(bad).toBe(-1);
 });
 
 test('a semantic row the positional encoding cannot carry rejects', () => {
