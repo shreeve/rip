@@ -8543,10 +8543,11 @@ fail 'an inline nested arrow cannot await', '''
         li a "t" -> b title: fn!
   ''', 'render body evaluates synchronously'
 
-# A line's block or `->` belongs to its head, never to a trailing word: a
-# word the program binds renders its value, whatever binds it, and the
-# block stays the line's; one that reads as markup rejects (R1).
-code 'a module binding spelled like a tag renders its value and keeps the block or `->` on the line', '''
+# A line's block belongs to its head, never to a trailing word that would
+# own it: a word the program binds renders its value, whatever binds it,
+# and the block stays the line's; one that reads as markup rejects (R1). A
+# one-line `->` after a bound word is that word's call.
+code 'a module binding spelled like a tag renders its value and keeps the block on the line', '''
   menu = 5
   import { nav } from './m.js'
   {data} = {data: 5}
@@ -8560,7 +8561,8 @@ code 'a module binding spelled like a tag renders its value and keeps the block 
           b "x"
         p data
           b "x"
-        p label -> b "x"
+        p label
+          b "x"
   ''', '''
   let label;
 
@@ -8612,13 +8614,20 @@ code 'a module binding spelled like a tag renders its value and keeps the block 
   };
   '''
 
+fail "a module binding's one-line arrow on its line is that word's call, which takes no children", '''
+  menu = 5
+  A = component
+    render
+      p menu -> b "x"
+  ''', ":4:7: emitter: 'menu' names a binding here, and a bound word's call takes no block or `->` — give the block to the line's head, or rename the binding to use the element"
+
 fail "a bound word's own call takes no block on its line", '''
   menu = 5
   A = component
     render
       p menu "t"
         b "x"
-  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
+  ''', ":4:7: emitter: 'menu' names a binding here, and a bound word's call takes no block or `->` — give the block to the line's head, or rename the binding to use the element"
 
 # A tag word with an id selector builds its element only while the
 # program binds nothing to it: a member, a module binding, a render local
@@ -9037,20 +9046,133 @@ fail 'a component before the block takes none of it', '''
         b "x"
   ''', ':6:7: emitter: a block or `->` belongs to the head of its line, not to `Card` — start a line with `Card` to nest it there'
 
-fail 'a component path before the block takes none of it', '''
+code 'a component path before the block leaves it to the head', '''
   import UI from './ui.js'
   A = component
     render
       p UI.Card
         b "x"
-  ''', ':4:7: emitter: a block or `->` belongs to the head of its line, not to `UI.Card` — start a line with `UI.Card` to nest it there'
+  ''', '''
+  import UI from './ui.js';
+  let A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      [this._inst1, this._el2] = __mountChild(this, 'UI.Card', () => new UI.Card({}));
+      this._el0.appendChild(this._el2);
+      this._el3 = document.createElement('b');
+      this._t0 = document.createTextNode("x");
+      this._el3.appendChild(this._t0);
+      this._el0.appendChild(this._el3);
+      return this._el0;
+    }
+    _setup() {
+      this._el2 = __setupChild(this._inst1, this._el2, 'UI.Card');
+    }
+  };
+  '''
 
-fail 'a selector before the block takes none of it', '''
+code 'a selector before the block leaves it to the head', '''
   A = component
     render
       li a.x
         b "x"
-  ''', ':3:8: emitter: a block or `->` belongs to the head of its line, not to `a.x` — start a line with `a.x` to nest it there'
+  ''', '''
+  let A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('li');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('a');
+      this._el1.className = 'x';
+      this._el0.appendChild(this._el1);
+      this._el2 = document.createElement('b');
+      this._t0 = document.createTextNode("x");
+      this._el2.appendChild(this._t0);
+      this._el0.appendChild(this._el2);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a comma the program wrote leaves the block to the head', '''
+  A = component
+    render
+      li a, -> b "x"
+  ''', '''
+  let A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('li');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('a');
+      this._el0.appendChild(this._el1);
+      this._el2 = document.createElement('b');
+      this._t0 = document.createTextNode("x");
+      this._el2.appendChild(this._t0);
+      this._el0.appendChild(this._el2);
+      return this._el0;
+    }
+  };
+  '''
+
+code "a nested element's own call leaves the block to the head", '''
+  A = component
+    render
+      p span("s"), -> b "x"
+      p a(href: "/x", "Home")
+        b "x"
+  ''', '''
+  let A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._el1 = document.createElement('p');
+      this._el2 = document.createElement('span');
+      this._t0 = document.createTextNode("s");
+      this._el2.appendChild(this._t0);
+      this._el1.appendChild(this._el2);
+      this._el3 = document.createElement('b');
+      this._t1 = document.createTextNode("x");
+      this._el3.appendChild(this._t1);
+      this._el1.appendChild(this._el3);
+      this._frag0.appendChild(this._el1);
+      this._el4 = document.createElement('p');
+      this._el5 = document.createElement('a');
+      this._el5.setAttribute('href', "/x");
+      this._t2 = document.createTextNode("Home");
+      this._el5.appendChild(this._t2);
+      this._el4.appendChild(this._el5);
+      this._el6 = document.createElement('b');
+      this._t3 = document.createTextNode("x");
+      this._el6.appendChild(this._t3);
+      this._el4.appendChild(this._el6);
+      this._frag0.appendChild(this._el4);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+  '''
+
+fail 'a word after a nested selector takes no block', '''
+  A = component
+    render
+      p a.btn i
+        b "x"
+  ''', ':3:13: emitter: a block or `->` belongs to the head of its line, not to `i` — start a line with `i` to nest it there'
+
+fail 'a word after a nested component path takes no block', '''
+  import UI from './ui.js'
+  A = component
+    render
+      p UI.Card i
+        b "x"
+  ''', ':4:15: emitter: a block or `->` belongs to the head of its line, not to `i` — start a line with `i` to nest it there'
 
 fail "a word after an inline branch's element takes no block", '''
   A = component
@@ -9066,14 +9188,14 @@ fail 'a loop variable heading a chain takes no `->`, naming the call', '''
     render
       for p in ps
         p.tags.map -> it.name
-  ''', ':5:18: emitter: a block or `->` here is children, and `p.tags.map` reads a value — write `= p.tags.map(-> it.name)` to call it'
+  ''', ':5:18: emitter: a block or `->` here falls inside a value, as an argument of `p.tags.map` — write `= p.tags.map(-> it.name)` to call it'
 
 fail 'a children arrow inside a value names the call', '''
   A = component
     v := 1
     render
       p v + data -> b "x"
-  ''', ':4:16: emitter: a block or `->` here is children, and `data` reads a value — write `= v + data(-> b "x")` to call it'
+  ''', ':4:16: emitter: a block or `->` here falls inside a value, as an argument of `data` — write `(v + data(-> b "x"))` to call it'
 
 fail 'a dynamic class on a value rejects', '''
   A = component
@@ -9088,6 +9210,102 @@ fail 'a dynamic class on an unbound word rejects', '''
     render
       foo.("a")
   ''', ":3:5: emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element"
+
+fail 'a dynamic class on a value in an attribute rejects', '''
+  A = component
+    v := 1
+    render
+      p title: v.("a")
+  ''', ":4:7: emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element"
+
+fail 'a dynamic class on a value in a prop rejects', '''
+  Card = component
+    @title := ""
+    render
+      slot
+  A = component
+    v := 1
+    render
+      Card title: v.("a")
+  ''', ":8:10: emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element"
+
+fail 'a dynamic class on a value in a handler rejects', '''
+  A = component
+    v := 1
+    render
+      p @click: v.("a")
+  ''', ":4:7: emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element"
+
+code "a dynamic class calls the runtime's __clsx past a user binding of the name", '''
+  __clsx = (x) -> x
+  A = component
+    ok := true
+    render
+      p class: .("b", ok)
+  ''', '''
+  let __clsx = function(x) {
+    return x;
+  };
+  let A = class extends __Component {
+    _init(__given) {
+      this.ok = __state(true);
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._el0.className = __clsx_(__clsx_("b", this.ok.value)); });
+    }
+  };
+  '''
+
+fail 'a transition in an attribute value rejects', '''
+  A = component
+    render
+      p title: a ~fade
+  ''', ':3:17: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`'
+
+fail 'a transition in a prop value rejects', '''
+  Card = component
+    @title := ""
+    render
+      slot
+  A = component
+    render
+      Card title: a ~fade
+  ''', ':7:20: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`'
+
+fail 'a two-way binding in an attribute value rejects', '''
+  A = component
+    v := 1
+    render
+      p title: a value <=> v
+  ''', ':4:16: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`'
+
+fail 'a two-way binding in a prop value rejects', '''
+  Card = component
+    @title := ""
+    render
+      slot
+  A = component
+    v := 1
+    render
+      Card title: a value <=> v
+  ''', ':8:19: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`'
+
+fail 'a children block in a prop value has no reading', '''
+  Card = component
+    @title := ""
+    render
+      slot
+  A = component
+    ok := true
+    render
+      Card title: if ok then p ->
+        b "x"
+  ''', ':8:30: emitter: a block or `->` here falls inside a value, as an argument of `p`'
 
 fail 'a line starting with a dot builds no div over a render local named div', '''
   A = component
@@ -9423,7 +9641,7 @@ fail 'a children block in a value has no reading', '''
     render
       span title: if ok then p ->
         b "x"
-  ''', 'a children block has no reading in a value'
+  ''', ':4:30: emitter: a block or `->` here falls inside a value, as an argument of `p`'
 
 code 'a nested tag word takes its own argument before the children arrow', '''
   export A = component
@@ -10402,7 +10620,7 @@ fail 'a render local heading its line takes no `->`, even below its sibling bloc
         code "x"
       section
         code -> await f()
-  ''', ':7:12: emitter: a block or `->` here is children, and `code` reads a value — write `= code(-> await f())` to call it'
+  ''', ':7:12: emitter: a block or `->` here falls inside a value, as an argument of `code` — write `= code(-> await f())` to call it'
 
 test 'an element under a postfix condition keeps its handler function', '''
   A = component

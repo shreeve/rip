@@ -5202,10 +5202,7 @@ function rewriteRender(tokens, mintId, fail) {
       return "children";
     if (prev.kind !== "IDENTIFIER" && prev.kind !== "PROPERTY")
       return "function";
-    const word = chainStart(k - 1);
-    if (namesElement(out[word]))
-      return argumentStarts(word) ? "separated" : "children";
-    return block ? "separated" : "function";
+    return namesElement(out[chainStart(k - 1)]) ? "children" : block ? "separated" : "function";
   };
   const inArrowBodyOnLine = () => top.arrow > lastBreak && !out[top.arrow].children;
   const inCode = () => top.code === true || valueLine !== null || codeLevels.length > 0 || textLine !== null || inExplicitGroup() || inArrowBodyOnLine();
@@ -19629,16 +19626,19 @@ function rejectValueMarks(cx, value, node, top = value) {
   if (key === "__transition__" || key !== undefined && bindTarget(key) !== null) {
     throw positionedError(cx, value, "emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`", node);
   }
-  if (wordOf(value) === "__clsx" && minted(cx, value)) {
+  if (wordOf(value) === "__clsx" && minted(cx, value) && !(isCall(top) && top[2] === value)) {
     throw positionedError(cx, value, "emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element", node);
   }
   const children = isCall(value) ? value.slice(3).find(isChildren) : undefined;
   if (children !== undefined) {
     const src = cx.b.source, [, callee] = spanOf(cx, value[2]), [, end] = spanOf(cx, value), [start, stop] = spanOf(cx, top);
     const arrow = src.slice(callee, end).trim();
+    const call = `${src.slice(start, callee)}(${arrow})${src.slice(end, stop)}`;
+    const line = src.slice(src.lastIndexOf(`
+`, start - 1) + 1, start).trim() === "";
     const fix = arrow.startsWith("->") && !src.slice(start, stop).includes(`
-`) ? ` — write \`= ${src.slice(start, callee)}(${arrow})${src.slice(end, stop)}\` to call it` : "";
-    throw positionedError(cx, children, `emitter: a block or \`->\` here is children, and \`${textOf(cx, value[2])}\` reads a value${fix}`, node);
+`) ? ` — write \`${line ? `= ${call}` : `(${call})`}\` to call it` : "";
+    throw positionedError(cx, children, `emitter: a block or \`->\` here falls inside a value, as an argument of \`${textOf(cx, value[2])}\`${fix}`, node);
   }
   for (const c of value)
     rejectValueMarks(cx, c, node, top);
@@ -19858,13 +19858,16 @@ function renderAppend(cx, el, v) {
 }
 var VALUE_READINGS = new Set(["local", "loop", "loop-reactive", "reactive", "member", "value"]);
 function rejectBlockOwners(cx, args) {
+  const markup = (x) => wordOf(x) !== undefined ? !x.parenthesized && MARKUP_READINGS.has(wordReading(cx, x, false)) : x[0] === "." && !x.parenthesized && renderNode(cx, x, true);
   args.forEach((a, k) => {
     const word = isPlainCall(a) && a.slice(3).some(isChildren) ? wordOf(a[2]) : undefined;
     if (word !== undefined && isHtmlTag(word) && VALUE_READINGS.has(wordReading(cx, a[2], false))) {
-      throw wordError(cx, a[2], `emitter: '${word}' names a binding here, so the block or \`->\` after it has no reading — ` + `write \`= ${word}\` on its own line for the value, or rename the binding to use the element`);
+      throw wordError(cx, a[2], `emitter: '${word}' names a binding here, and a bound word's call takes no block or \`->\` — ` + "give the block to the line's head, or rename the binding to use the element");
     }
-    if (isChildren(args[k + 1]) && (wordOf(a) !== undefined ? MARKUP_READINGS.has(wordReading(cx, a, false)) : isStruct(a) && !isObjectShape(a) && renderNode(cx, a, true))) {
-      throw wordError(cx, a, `emitter: a block or \`->\` belongs to the head of its line, not to \`${textOf(cx, a)}\` — start a line with \`${textOf(cx, a)}\` to nest it there`);
+    const next = args[k + 1];
+    const owner = isPlainCall(a) && a.length === 4 && isChildren(a[3]) ? a[2] : isChildren(next) && wordOf(a) !== undefined && !cx.b.source.slice(spanOf(cx, a)[1], spanOf(cx, next)[0]).includes(",") ? a : null;
+    if (owner !== null && markup(owner)) {
+      throw wordError(cx, owner, `emitter: a block or \`->\` belongs to the head of its line, not to \`${textOf(cx, owner)}\` — start a line with \`${textOf(cx, owner)}\` to nest it there`);
     }
   });
 }
@@ -19963,6 +19966,7 @@ function renderAttributes(cx, el, objExpr) {
       continue;
     const [, , keyNode, value] = pair;
     checkCrossScopeLocals(cx, value, pair);
+    rejectValueMarks(cx, value, pair);
     const rec = cx.face.tsPairRelationRecord(cx, pair);
     const site = (span) => {
       if (rec !== null && span !== null && span[1] > span[0])
@@ -20505,6 +20509,7 @@ function renderChildComponent(cx, node, name, args) {
     if (R.suppressedPairs.has(pair))
       return;
     const [, , keyNode, value] = pair;
+    rejectValueMarks(cx, value, pair);
     const event = thisField(keyNode);
     if (event !== null) {
       checkCrossScopeLocals(cx, value, pair);
@@ -24480,6 +24485,8 @@ function assignExpr(cx, node) {
   return assign(cx, node);
 }
 function leafExpr(cx, node, word) {
+  if (word === "__clsx" && cx.stores.selfSpan(cx.stores.idOf(node))?.every((o, i, s) => o === s[0]))
+    return emitLeafAs(cx, node, runtimeName(cx, word));
   const rewrite = bareRewrite(cx, word);
   if (rewrite === "reactive")
     return reactiveRead(cx, word, node);
@@ -33772,7 +33779,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "b92d7857c5626015";
+var compilerBuild = () => "a8ad031e20e75fcb";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

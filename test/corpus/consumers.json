@@ -6439,13 +6439,17 @@
   "js": "10sb7ktb6zbjz",
   "ts": "10sb7ktb6zbjz"
  },
- "row components.rip › code a module binding spelled like a tag renders its value and keeps the block or `->` on the line": {
+ "row components.rip › code a module binding spelled like a tag renders its value and keeps the block on the line": {
   "js": "2v5a82in9y0au",
   "ts": "3dvrev46ata1v"
  },
+ "row components.rip › fail a module binding's one-line arrow on its line is that word's call, which takes no children": {
+  "js": "1h8bkn2rruud",
+  "ts": "1h8bkn2rruud"
+ },
  "row components.rip › fail a bound word's own call takes no block on its line": {
-  "js": "2530ninj10e27",
-  "ts": "2530ninj10e27"
+  "js": "1h8bkn2rruud",
+  "ts": "1h8bkn2rruud"
  },
  "row components.rip › fail a component member spelled like a tag takes no id selector": {
   "js": "3b9zb3rl4o82k",
@@ -6539,25 +6543,41 @@
   "js": "q3kmm27vezro",
   "ts": "q3kmm27vezro"
  },
- "row components.rip › fail a component path before the block takes none of it": {
-  "js": "3kgrqp489lrhc",
-  "ts": "3kgrqp489lrhc"
+ "row components.rip › code a component path before the block leaves it to the head": {
+  "js": "rs6iaialy0eo",
+  "ts": "2opr2egi59ys3"
  },
- "row components.rip › fail a selector before the block takes none of it": {
-  "js": "2ju21zjgac3yl",
-  "ts": "2ju21zjgac3yl"
+ "row components.rip › code a selector before the block leaves it to the head": {
+  "js": "uu8kbll79do",
+  "ts": "30xyjvyp0qgev"
+ },
+ "row components.rip › code a comma the program wrote leaves the block to the head": {
+  "js": "se288je9r2rt",
+  "ts": "2mg9qdc4j0u3l"
+ },
+ "row components.rip › code a nested element's own call leaves the block to the head": {
+  "js": "1irawj84w0td9",
+  "ts": "3kadpvx13ka2w"
+ },
+ "row components.rip › fail a word after a nested selector takes no block": {
+  "js": "18olm1svlnt6v",
+  "ts": "18olm1svlnt6v"
+ },
+ "row components.rip › fail a word after a nested component path takes no block": {
+  "js": "259eodt4u5lyt",
+  "ts": "259eodt4u5lyt"
  },
  "row components.rip › fail a word after an inline branch's element takes no block": {
   "js": "20ikjxipgw0t1",
   "ts": "20ikjxipgw0t1"
  },
  "row components.rip › fail a loop variable heading a chain takes no `->`, naming the call": {
-  "js": "1pq4a7x04jaf7",
-  "ts": "1pq4a7x04jaf7"
+  "js": "v5x60brof9xd",
+  "ts": "v5x60brof9xd"
  },
  "row components.rip › fail a children arrow inside a value names the call": {
-  "js": "xpvsmohdc66d",
-  "ts": "xpvsmohdc66d"
+  "js": "3pfnxc5d3vlxp",
+  "ts": "3pfnxc5d3vlxp"
  },
  "row components.rip › fail a dynamic class on a value rejects": {
   "js": "2rucws95kj6el",
@@ -6566,6 +6586,42 @@
  "row components.rip › fail a dynamic class on an unbound word rejects": {
   "js": "2p3i4td7jmwkg",
   "ts": "2p3i4td7jmwkg"
+ },
+ "row components.rip › fail a dynamic class on a value in an attribute rejects": {
+  "js": "1ekk26t00b7kp",
+  "ts": "1ekk26t00b7kp"
+ },
+ "row components.rip › fail a dynamic class on a value in a prop rejects": {
+  "js": "1b595lixwaln1",
+  "ts": "1b595lixwaln1"
+ },
+ "row components.rip › fail a dynamic class on a value in a handler rejects": {
+  "js": "1ekk26t00b7kp",
+  "ts": "1ekk26t00b7kp"
+ },
+ "row components.rip › code a dynamic class calls the runtime's __clsx past a user binding of the name": {
+  "js": "2wqeaszvmqmx1",
+  "ts": "2p5wqvmcxvubv"
+ },
+ "row components.rip › fail a transition in an attribute value rejects": {
+  "js": "3sd3cgsc6bsoz",
+  "ts": "3sd3cgsc6bsoz"
+ },
+ "row components.rip › fail a transition in a prop value rejects": {
+  "js": "dwl7ixdlbm2i",
+  "ts": "dwl7ixdlbm2i"
+ },
+ "row components.rip › fail a two-way binding in an attribute value rejects": {
+  "js": "33rwwuoiwntkd",
+  "ts": "33rwwuoiwntkd"
+ },
+ "row components.rip › fail a two-way binding in a prop value rejects": {
+  "js": "2wwpixw3mbikd",
+  "ts": "2wwpixw3mbikd"
+ },
+ "row components.rip › fail a children block in a prop value has no reading": {
+  "js": "ymhtlh2176vu",
+  "ts": "ymhtlh2176vu"
  },
  "row components.rip › fail a line starting with a dot builds no div over a render local named div": {
   "js": "3vhdapl7l9cjz",
@@ -6628,8 +6684,8 @@
   "ts": "1sv559ki1mlki"
  },
  "row components.rip › fail a children block in a value has no reading": {
-  "js": "2f0718xqsl10l",
-  "ts": "2f0718xqsl10l"
+  "js": "iljxd4hyhxn9",
+  "ts": "iljxd4hyhxn9"
  },
  "row components.rip › code a nested tag word takes its own argument before the children arrow": {
   "js": "1j7dd16hyry5b",
@@ -6832,8 +6888,8 @@
   "ts": "10jz4sdrz9rir"
  },
  "row components.rip › fail a render local heading its line takes no `->`, even below its sibling block": {
-  "js": "9n0ajnz6600e",
-  "ts": "9n0ajnz6600e"
+  "js": "3a05scnr3sb99",
+  "ts": "3a05scnr3sb99"
  },
  "row components.rip › test an element under a postfix condition keeps its handler function": {
   "js": "7zd15yvv1paj",

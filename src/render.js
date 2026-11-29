@@ -8,10 +8,10 @@
 //   <tag> INDENT …   <tag>(CHILDREN INDENT …) (an element's children; a
 //                      written `div ->` is the same arrow, and the
 //                      matching CALL_END lands after the OUTDENT)
-//   <tag> w INDENT … <tag> w, CHILDREN INDENT … (the block is the line's
-//                      element's, whatever `w` spells: the emitter
-//                      renders a bound `w` and rejects one that reads
-//                      as markup)
+//   <tag> w INDENT … <tag> w, CHILDREN INDENT … (a word at an element
+//                      argument leaves the block to the line's element:
+//                      the emitter renders a bound `w` and rejects one
+//                      that reads as markup, which would own it)
 //   .card            → div.card          (implicit div for class-only)
 //   .                → div               (bare dot with children)
 //   . foo: bar       → div foo: bar      (dot + attribute line)
@@ -390,14 +390,13 @@ export function rewriteRender(tokens, mintId, fail) {
   // level of an element's line: after the head (`div ->`; a tag-spelled
   // head whatever binds it, which the emitter rejects when bound), a
   // comma (`div title: t, ->`), a literal (`div "hi" ->`), and inside the
-  // element's own parentheses (`li(-> b "x")`). After a tag word at an
-  // element argument it is the head's, separated (`li a ->`: the emitter
-  // rejects a word that reads as markup there); a tag word inside an
-  // expression keeps it (`p v + data ->`: the emitter rejects children in
-  // a value). After a value word only a block makes it the element's
-  // (`div hidden ->` + block); on one line `p later -> "x"` is the word's
-  // callback, as an arrow after `key:` or `=`, inside a juxtaposed call,
-  // or on a control-flow line is a function.
+  // element's own parentheses (`li(-> b "x")`). After a word heading a
+  // nested element it is that element's (`li a ->`, which the emitter
+  // rejects: a line's children belong to its head). After a value word
+  // only a block makes it the element's (`div hidden ->` + block); on one
+  // line `p later -> "x"` is the word's callback, as an arrow after `key:`
+  // or `=`, inside a juxtaposed call, or on a control-flow line is a
+  // function.
   const arrowReading = (t, block) => {
     const k = out.length;
     const prev = out[k - 1];
@@ -405,17 +404,16 @@ export function rewriteRender(tokens, mintId, fail) {
     const head = constructStart(t);
     if (out[head]?.kind !== 'IDENTIFIER') return 'function';
     const end = headEnd(head);
-    // An inline branch's element is its own block's head, where an
-    // enclosing render local is no name the emitter reads: it stays scoped.
+    // An inline branch's head keeps the scoped reading: the token pass sees
+    // an enclosing render local there, but the emitter reads the branch as a
+    // block of its own, where the local is no name, and would build the tag.
     const spelled = end === k - 1 && out[head - 1]?.kind !== 'THEN' && out[head - 1]?.kind !== 'ELSE';
     if (!headIsElement(head, end, !spelled)) return 'function';
     if (end === k - 1 || prev.transitionValue) return 'children';
     if (top.sep === ':' || top.sep === '=' || opensCall(end + 1, k - 1)) return 'function';
     if (prev.kind === ',' || ARROW_COMMA_AFTER.has(prev.kind)) return 'children';
     if (prev.kind !== 'IDENTIFIER' && prev.kind !== 'PROPERTY') return 'function';
-    const word = chainStart(k - 1);
-    if (namesElement(out[word])) return argumentStarts(word) ? 'separated' : 'children';
-    return block ? 'separated' : 'function';
+    return namesElement(out[chainStart(k - 1)]) ? 'children' : block ? 'separated' : 'function';
   };
 
   // Does a function arrow earlier on this physical line own the rest of
