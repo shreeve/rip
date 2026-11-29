@@ -241,10 +241,12 @@ function detectWorkspaceRoot(params) {
 // temp fallback when the workspace root is unwritable or does not exist.
 // Initialize only PLANS the path; nothing touches disk until the first
 // materialization (ensureMirrorRoot) — a session that never opens a .rip
-// document leaves the workspace untouched.
+// document leaves the workspace untouched. RIP_EDITOR_DIR renames the
+// directory under `.rip/`, so concurrent audits in one checkout each own
+// a private mirror tree instead of purging each other's.
 function planMirrorRoot() {
   if (workspaceRoot) {
-    mirrorRoot = path.join(workspaceRoot, '.rip', 'editor');
+    mirrorRoot = path.join(workspaceRoot, '.rip', process.env.RIP_EDITOR_DIR || 'editor');
     mirrorRootIsFallback = false;
   } else {
     mirrorRoot = null;

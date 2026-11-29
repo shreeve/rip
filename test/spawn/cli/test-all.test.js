@@ -405,6 +405,10 @@ test('the plan for this repository is one lane per packages/*/ suite plus root',
   expect(discovered.length).toBe(declared.length + 1); // packages + root
 });
 
+// Each wait below is bounded by its own condition; the test's budget is the
+// sum of those bounds, not bun's 5 s default, which a loaded box outruns.
+const INTERRUPT_TIMEOUT = 60_000;
+
 describe('an interrupted run takes its lanes down', () => {
   test('SIGTERM to the orchestrator stops a lane in flight and exits 143', async () => {
     const root = fixture({ parked: PARKED });
@@ -413,16 +417,17 @@ describe('an interrupted run takes its lanes down', () => {
       stdio: 'ignore',
       env: { ...process.env, CI: '', NO_COLOR: '1' },
     });
-    expect(await until(() => existsSync(pidFile), 15000)).toBe(true);
+    // The pid file exists before its bytes do: wait for the pid itself.
+    expect(await until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '', 15000)).toBe(true);
     const lane = Number(readFileSync(pidFile, 'utf8'));
     expect(alive(lane)).toBe(true);
     const exited = new Promise((resolve) => orchestrator.once('exit', (code, signal) => resolve({ code, signal })));
     orchestrator.kill('SIGTERM');
-    expect(await until(() => !alive(lane), 5000)).toBe(true);
+    expect(await until(() => !alive(lane), 15000)).toBe(true);
     const status = await exited;
     expect(status).toEqual({ code: 143, signal: null });
     rmSync(root, { recursive: true, force: true });
-  });
+  }, INTERRUPT_TIMEOUT);
 
   // `bun test --parallel` puts each worker in a process group of its own,
   // and a worker whose coordinator dies is re-parented and runs on. The
@@ -444,12 +449,12 @@ describe('an interrupted run takes its lanes down', () => {
       expect(alive(detached)).toBe(true);
       const exited = new Promise((resolve) => orchestrator.once('exit', (code, signal) => resolve({ code, signal })));
       orchestrator.kill('SIGTERM');
-      expect(await until(() => !alive(lane) && !alive(detached), 5000)).toBe(true);
+      expect(await until(() => !alive(lane) && !alive(detached), 15000)).toBe(true);
       expect(await exited).toEqual({ code: 143, signal: null });
     } finally {
       // Nothing outlives the test, whatever it found.
       for (const pid of [lane, detached]) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, INTERRUPT_TIMEOUT);
 });

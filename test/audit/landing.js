@@ -78,8 +78,7 @@ export function topLevelDecls(text) {
 // inside the preamble, which has no rip source to land on, so these leave
 // the population rather than count as silence.
 function runtimeNames(text, fp) {
-  let code
-  try { code = compile(text, { path: fp, face: 'ts' }).code } catch { return new Set() }
+  const { code } = compile(text, { path: fp, face: 'ts' })
   const declared = (src) => new Set([...src.matchAll(/^(?:export\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|def)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]))
   const face = declared(code), source = declared(text)
   return new Set([...face].filter((n) => !source.has(n)))
@@ -143,9 +142,11 @@ const flattenSymbols = (list, out = []) => {
 }
 
 export async function landing(wsRoot, files) {
-  const published = []
+  // The server's `[rip] settled <uri> v<n>` line is the refresh's last
+  // publish: the file's closure is mirrored, handed to tsgo and diagnosed.
+  const settled = new Set()
   const client = new LspClient('bun', [SERVER, '--stdio'], {
-    onNotification: (m, p) => { if (m === 'textDocument/publishDiagnostics') published.push(p) },
+    onNotification: (m, p) => { if (m === 'window/logMessage') { const s = /^\[rip\] settled (\S+) v1$/.exec(p.message ?? ''); if (s) settled.add(s[1]) } },
   })
   client.onServerRequest('workspace/configuration', (p) => (p.items ?? []).map(() => ({})))
   await client.request('initialize', {
@@ -184,11 +185,10 @@ export async function landing(wsRoot, files) {
     const text = fs.readFileSync(fp, 'utf8')
     texts.set(fp, { text, lineStarts: lineStartsOf(text) })
     const uri = pathToFileURL(fp).href
-    const before = published.length
     client.notify('textDocument/didOpen', { textDocument: { uri, languageId: 'rip', version: 1, text } })
-    for (let i = 0; i < 100 && !published.slice(before).some((p) => p.uri === uri); i++) {
-      await new Promise((r) => setTimeout(r, 100))
-    }
+    for (let i = 0; i < 600 && !settled.has(uri); i++) await new Promise((r) => setTimeout(r, 100))
+    if (!settled.has(uri)) throw new Error(`${rel}: the server never settled the file within 60s`)
+    const tallied = asked + served
     const lineStarts = lineStartsOf(text)
     const posOf = (off) => offsetToPosition(lineStarts, off)
     const srcLine = (line) => text.slice(lineStarts[line], (lineStarts[line + 1] ?? text.length + 1) - 1).trim().slice(0, 90)
@@ -203,21 +203,19 @@ export async function landing(wsRoot, files) {
     const census = censusStarts(text, fp)
     const ruled = ruledSilent(rel)
     const runtime = runtimeNames(text, fp)
-    let names = []
-    try {
-      for (const t of tokenize(text).tokens) {
-        if ((t.kind !== 'IDENTIFIER' && t.kind !== 'PROPERTY') || !census.has(t.start)) continue
-        const word = text.slice(t.start, t.end)
-        const { line, character } = posOf(t.start)
-        if (!/^[A-Za-z_$][\w$]*$/.test(word) || !authoredIn.get(rel).has(word)) continue
-        if (KEYWORD_MEMBERS.has(word) || RUNTIME_MEMBERS.has(word)) continue
-        if (ruled.has(`${line}:${character}`) || runtime.has(word)) continue
-        // A key of the router's query or params (`@router.query.q`) is a
-        // string-map lookup: TypeScript owns no declaration for it.
-        if (/@router\.(?:query|params)\.$/.test(text.slice(Math.max(0, t.start - 20), t.start))) continue
-        names.push({ off: t.start, word })
-      }
-    } catch { names = [] }
+    const names = []
+    for (const t of tokenize(text).tokens) {
+      if ((t.kind !== 'IDENTIFIER' && t.kind !== 'PROPERTY') || !census.has(t.start)) continue
+      const word = text.slice(t.start, t.end)
+      const { line, character } = posOf(t.start)
+      if (!/^[A-Za-z_$][\w$]*$/.test(word) || !authoredIn.get(rel).has(word)) continue
+      if (KEYWORD_MEMBERS.has(word) || RUNTIME_MEMBERS.has(word)) continue
+      if (ruled.has(`${line}:${character}`) || runtime.has(word)) continue
+      // A key of the router's query or params (`@router.query.q`) is a
+      // string-map lookup: TypeScript owns no declaration for it.
+      if (/@router\.(?:query|params)\.$/.test(text.slice(Math.max(0, t.start - 20), t.start))) continue
+      names.push({ off: t.start, word })
+    }
     const covers = (loc, off, len) => {
       if (loc.uri !== uri) return false
       const s = lineStarts[loc.range.start.line] + loc.range.start.character
@@ -325,6 +323,8 @@ export async function landing(wsRoot, files) {
         }
       }
     }
+    // Every name of the lexer's population is asked or served by record.
+    if (asked + served - tallied !== names.length) throw new Error(`${rel}: ${asked + served - tallied} names answered of ${names.length} in the census population`)
     // The outline and the workspace query, per top-level declaration.
     const decls = topLevelDecls(text)
     const outline = flattenSymbols(await client.request('textDocument/documentSymbol', { textDocument: { uri } }))
