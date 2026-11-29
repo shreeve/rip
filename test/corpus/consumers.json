@@ -17259,6 +17259,10 @@
   "js": "1d1oypynuyiub",
   "ts": "2vm36pmx7sx88"
  },
+ "row schema.rip › test @primary column disagreeing with the field's column is rejected": {
+  "js": "2kdm8clwqm6jy",
+  "ts": "9ev9nou6z2c5"
+ },
  "row schema.rip › test UPDATE WHERE uses original PK from snapshot, not the mutated in-memory id": {
   "js": "1vtkmtzclrwjk",
   "ts": "2n45glxm73mpu"
