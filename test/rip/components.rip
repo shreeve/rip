@@ -1180,6 +1180,47 @@ fail 'a component called in a try value names the construction spelling', '''
         = try Card(8) catch then 0
 ''', "components.rip>:7:13: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(8)` to construct one"
 
+# A component word ending a render line is a call the lexer wrote, so
+# the advice names the class and the instance, never a bare `.new` read.
+fail 'a component word ending a prop line names the class and instance spellings', '''
+  Card = component
+    render
+      span "x"
+  Wrap = component
+    @of := null
+    render
+      span "w"
+  App = component
+    render
+      Wrap of: Card
+''', "components.rip>:10:14: emitter: 'Card' is a component, and a component word ending a render line reads as a call of its class without `new` — write `(Card)` for the class, or `Card.new()` for an instance"
+
+test 'a component passed as a prop by its parenthesized name or constructed renders', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    Card = component
+      render
+        b "card"
+    Wrap = component
+      @of := null
+      render
+        i (if @of is Card then "class" else if @of instanceof Card then "instance" else "none")
+    App = component
+      render
+        div
+          Wrap of: (Card)
+          Wrap of: Card.new()
+    root = { appendChild: (c) -> root.el = c }
+    App.new().mount(root)
+    root.el.kids.map (k) -> k.kids[0].data
+  finally
+    globalThis.document = prior
+''', ['class', 'instance']
+
 test 'a component constructed in a value, or called through a shadowing parameter, renders the value', '''
   prior = globalThis.document
   globalThis.document =

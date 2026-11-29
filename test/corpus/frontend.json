@@ -7547,6 +7547,18 @@
   "tolerant": "gnblepha45nq",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a component word ending a prop line names the class and instance spellings": {
+  "tokens": "2fu5yreppek08",
+  "tree": "3d2dzcbppenca",
+  "tolerant": "2k0wvuogxstu2",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
+  "tokens": "1x586ml1z3og",
+  "tree": "33thpnvzf0824",
+  "tolerant": "l4vk2y9v1c1a",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a component constructed in a value, or called through a shadowing parameter, renders the value": {
   "tokens": "18t701yo47lj7",
   "tree": "l4acm7bs82nz",
