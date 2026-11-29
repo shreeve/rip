@@ -115,6 +115,18 @@ const throughWriters = (rel, acc, isKnown) => {
   ];
 };
 
+// A built-in field type's TS type, read off its JSON Schema fragment
+// (vocab.js FIELD_TYPES): date/datetime fields hold Date instances after
+// parse (the runtime coerces ISO strings), every stringy refinement
+// (email/url/uuid/phone/zip) is `string`, and the type-less fragments
+// are the opaque pair — `any` stays `any`, `json`/`variant` are `unknown`.
+export const intrinsicType = (name) => {
+  const j = FIELD_TYPES[name]?.json;
+  if (!j) return undefined;
+  if (name === 'any') return 'any';
+  return j.format?.startsWith('date') ? 'Date' : j.type === 'integer' ? 'number' : j.type ?? 'unknown';
+};
+
 // The reserved vocabulary, split by emission tier: a user declaration
 // collides only with the tier a module ACTUALLY emits (a user
 // `ModelSchema` beside validation-only schemas is legal — the
@@ -469,7 +481,7 @@ const fieldType = (entry, known) => {
   if (entry.typeName === 'literal-union' && entry.literals?.length) {
     return entry.literals.map((l) => JSON.stringify(l)).join(' | ') + nullable;
   }
-  let base = FIELD_TYPES[entry.typeName]?.ts ??
+  let base = intrinsicType(entry.typeName) ??
     (known && known.has(entry.typeName) ? entry.typeName : 'unknown');
   return (entry.array ? `${base}[]` : base) + nullable;
 };

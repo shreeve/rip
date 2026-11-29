@@ -132,12 +132,10 @@ function isLiteralColumn(col) {
 // One row per built-in field type, one column per layer that renders it:
 //   sql   the DuckDB column type (orm.js DDL; `VARCHAR` rows are the ones
 //         `schema.defaultMaxString` caps — `text` stays uncapped)
-//   ts    the TypeScript type its values have (src/ts/schema.js); everything
-//         stringy is `string` (email/url/uuid/phone/zip are validation
-//         refinements, not value shapes), date/datetime hold Date instances
-//         after parse, json/variant are opaque `unknown`
 //   json  the JSON Schema fragment (runtime/schema.js toJSONSchema; copied
 //         before use, constraints are written onto it)
+// The TypeScript type is derived from the json column (src/ts/schema.js),
+// so a new type is one row here.
 // The validators themselves are code, so they stay beside the validation
 // runtime (`types` in runtime/schema.js), keyed by these same names.
 //
@@ -149,21 +147,21 @@ const ZIP_RE = /^\d{5}(-\d{4})?$/;
 
 const FIELD_TYPES = {
   __proto__: null,
-  string:   { sql: 'VARCHAR',   ts: 'string',  json: { type: 'string' } },
-  text:     { sql: 'TEXT',      ts: 'string',  json: { type: 'string' } },
-  email:    { sql: 'VARCHAR',   ts: 'string',  json: { type: 'string', format: 'email' } },
-  url:      { sql: 'VARCHAR',   ts: 'string',  json: { type: 'string', format: 'uri' } },
-  uuid:     { sql: 'UUID',      ts: 'string',  json: { type: 'string', format: 'uuid' } },
-  phone:    { sql: 'VARCHAR',   ts: 'string',  json: { type: 'string', pattern: PHONE_RE.source } },
-  zip:      { sql: 'VARCHAR',   ts: 'string',  json: { type: 'string', pattern: ZIP_RE.source } },
-  number:   { sql: 'DOUBLE',    ts: 'number',  json: { type: 'number' } },
-  integer:  { sql: 'INTEGER',   ts: 'number',  json: { type: 'integer' } },
-  boolean:  { sql: 'BOOLEAN',   ts: 'boolean', json: { type: 'boolean' } },
-  date:     { sql: 'DATE',      ts: 'Date',    json: { type: 'string', format: 'date' } },
-  datetime: { sql: 'TIMESTAMP', ts: 'Date',    json: { type: 'string', format: 'date-time' } },
-  json:     { sql: 'JSON',      ts: 'unknown', json: {} },
-  variant:  { sql: 'VARIANT',   ts: 'unknown', json: {} },
-  any:      { sql: 'JSON',      ts: 'any',     json: {} },
+  string:   { sql: 'VARCHAR',   json: { type: 'string' } },
+  text:     { sql: 'TEXT',      json: { type: 'string' } },
+  email:    { sql: 'VARCHAR',   json: { type: 'string', format: 'email' } },
+  url:      { sql: 'VARCHAR',   json: { type: 'string', format: 'uri' } },
+  uuid:     { sql: 'UUID',      json: { type: 'string', format: 'uuid' } },
+  phone:    { sql: 'VARCHAR',   json: { type: 'string', pattern: PHONE_RE.source } },
+  zip:      { sql: 'VARCHAR',   json: { type: 'string', pattern: ZIP_RE.source } },
+  number:   { sql: 'DOUBLE',    json: { type: 'number' } },
+  integer:  { sql: 'INTEGER',   json: { type: 'integer' } },
+  boolean:  { sql: 'BOOLEAN',   json: { type: 'boolean' } },
+  date:     { sql: 'DATE',      json: { type: 'string', format: 'date' } },
+  datetime: { sql: 'TIMESTAMP', json: { type: 'string', format: 'date-time' } },
+  json:     { sql: 'JSON',      json: {} },
+  variant:  { sql: 'VARIANT',   json: {} },
+  any:      { sql: 'JSON',      json: {} },
 };
 
 // Lifecycle hook names — a `name: -> body` callable on a :model whose
