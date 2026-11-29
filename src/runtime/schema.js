@@ -670,7 +670,9 @@ class SchemaDef {
     // keep rejecting, with the same message, forever.
     if (this.kind === 'model') persistence.finishModelNorm(this, norm);
     // The fields each preparation stage acts on, in declaration order,
-    // so a stage no field asks for costs nothing per validation.
+    // so a stage no field asks for costs nothing per validation. Like
+    // the rest of the norm, the lists are fixed at first normalize: a
+    // field record is never edited after it.
     const entries = [...fields];
     norm.stages = {
       transform: entries.filter(([, f]) => f.transform),

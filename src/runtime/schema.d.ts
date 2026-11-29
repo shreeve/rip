@@ -114,7 +114,7 @@ export declare class SchemaDef {
   _applyDefaults(data: unknown): unknown;
   _applyTransforms(raw: unknown, working: unknown): unknown[];
   _applyCoercions(working: unknown, failed: unknown): unknown[];
-  _orderFieldErrors(...groups: unknown[]): unknown[];
+  _orderFieldErrors(early: unknown[], fieldErrors: unknown[]): unknown[];
   _validateEnum(data: unknown, collect: unknown): unknown;
   _materializeEnum(data: unknown): unknown;
   _runSync(data: unknown, opts: unknown): unknown;
