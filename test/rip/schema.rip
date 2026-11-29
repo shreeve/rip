@@ -6597,6 +6597,42 @@ fail 'a rest callable parameter rejects', '''
     greet: (...a) -> a
 ''', "2:11: 'greet': parameters must be plain identifiers, optionally typed ('name' or 'name: Type')"
 
+fail 'a this callable parameter rejects', '''
+  X = schema :shape
+    greet: (this: User) -> 1
+''', "2:11: 'greet': parameters must be plain identifiers, optionally typed ('name' or 'name: Type')"
+
+fail 'a callable parameter takes no default', '''
+  X = schema :shape
+    greet: (a: string = "x", b) -> a
+''', "2:21: Unexpected '=' — expected ,"
+
+fail 'a callable parameter list has no empty slot', '''
+  X = schema :shape
+    greet: (a, , b) -> a
+''', "2:14: Unexpected ',' — expected a name, this, ..."
+
+# A parameter's name is a value binding, never a type's use: an import
+# nothing uses stays. An import a parameter annotation alone uses is a
+# type's, and elides as any type-only import does.
+code 'a callable parameter named like an unused import keeps the import', '''
+  import { other } from './x.js'
+  export U = schema :shape
+    greet: (other) -> 1
+''', '''
+  import { other } from './x.js';
+  export const U = __schema({kind: "shape", name: "U", entries: [{tag: "method", name: "greet", fn: (function(other) { return 1; })}]});
+''', opts
+
+code 'an import only a parameter annotation uses elides', '''
+  import { H } from './x.js'
+  export U = schema :shape
+    greet: (other: H) -> 'hi'
+''', '''
+  import './x.js';
+  export const U = __schema({kind: "shape", name: "U", entries: [{tag: "method", name: "greet", fn: (function(other) { return "hi"; })}]});
+''', opts
+
 type 'a parameter annotation renders as every annotation does', '''
   export X = schema :shape
     greet: (a: 'x' | yes, b: Map<K,

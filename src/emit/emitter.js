@@ -100,7 +100,7 @@ export function emit(parseResult, options) {
   const Face = faceClass(face);
   const ambient = normalizeAmbient(ambientBindings);
   const tree = parseResult.sexpr;
-  const stores = new Stores(parseResult.stores);
+  const stores = new Stores(parseResult.stores, parseResult.trivia);
   const programId = stores.idOf(tree);
   // The editor face always maps: its consumers read the rows.
   const builder = new MappingBuilder(stores, source, { record: mappings || face === 'ts' });

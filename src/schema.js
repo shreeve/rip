@@ -64,6 +64,7 @@ const LITERAL_WORDS = { __proto__: null, true: true, yes: true, false: false, no
 import { isIdentifierName, identifierRunAt } from './ident.js';
 import { isNone, isPlainCall, leafValue } from './sexpr.js';
 import { renderType } from './ts/types.js';
+import { commentsOf } from './stores.js';
 // The schema vocabulary and naming rules, shared verbatim with the two
 // runtimes that also need them (src/runtime/schema.js validates
 // declared names, src/runtime/orm.js validates hand-built descriptors).
@@ -161,7 +162,7 @@ export function finishSchemas(result, source, tolerant = false) {
     ? (err) => result.diagnostics.push({ message: err.reason, start: err.start, end: err.end, expected: [], got: '' })
     : null;
   // The row lookups a parameter annotation renders through.
-  const rows = { idOf: (n) => stores.nodeIds.get(n) ?? null, node: (id) => stores.nodes[id - 1] };
+  const rows = { idOf: (n) => stores.nodeIds.get(n) ?? null, node: (id) => stores.nodes[id - 1], comments: commentsOf(result.trivia) };
   bodies.sort((a, b) => a[2].start - b[2].start);
   for (const v of bodies) readSchema(v[2], v[3], { fail, span, at: (n) => span(n)[0], tolerate, rows, text: source.text });
 }
@@ -193,7 +194,7 @@ function readSchema(descriptor, dsl, ctx) {
     const paramTokens = isNone(node) ? [] : scan.params.get(at(node)) ?? [];
     if (list === null || isNone(list)) return { params: [], paramTokens };
     const params = list.slice(2).map((p) => {
-      if (p[1].optional || p[1].rest || p[2][0] !== 'name') {
+      if (p[1].optional || p[1].rest || p[2][0] !== 'name' || p[2][2] === 'this') {
         fail(`${what}: parameters must be plain identifiers, optionally typed ('name' or 'name: Type')`, at(p));
       }
       return { name: p[2][2], type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };

@@ -26,9 +26,15 @@
 
 import { counter } from './counter.js';
 
+// The comment spans of a trivia channel, in source order.
+export const commentsOf = (trivia) => (trivia ?? []).filter((t) => t.kind === 'comment').sort((a, b) => a.start - b.start);
+
 export class Stores {
-  constructor({ nodes, roles, nodeIds = null, entryValues = [] }) {
+  // `trivia` is the lexer's trivia channel: its comment spans, in source
+  // order, are the comments a type's rendering drops.
+  constructor({ nodes, roles, nodeIds = null, entryValues = [] }, trivia = null) {
     this.nodes = nodes;
+    this.comments = commentsOf(trivia);
     this.roles = roles;
     this.nodeIds = nodeIds;
     this.entryValues = entryValues;

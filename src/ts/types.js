@@ -40,13 +40,17 @@ const childrenOf = (n) => {
   return out;
 };
 
+// A single-quoted string literal respelled double-quoted: an escaped `'`
+// loses its backslash, a bare `"` gains one, and every other escape
+// (an escaped `"` included) stands.
 const doubleQuoted = (text) =>
-  text[0] === "'" ? `"${text.slice(1, -1).replace(/\\'/g, "'").replace(/"/g, '\\"')}"` : text;
+  text[0] === "'" ? `"${text.slice(1, -1).replace(/\\[^]|"/g, (m) => (m === '"' ? '\\"' : m === "\\'" ? "'" : m))}"` : text;
 
 class TypeRenderer {
   constructor(stores, source) {
     this.stores = stores;
     this.source = source;
+    this.comments = stores.comments ?? [];
   }
 
   row(n) {
@@ -61,20 +65,28 @@ class TypeRenderer {
   }
 
   // The source in [from, to) with its trivia folded; `between` marks the
-  // gap between two members of a braced object type.
+  // gap between two members of a braced object type. The comments are the
+  // lexer's own spans, so every comment form drops.
   gap(from, to, between) {
     const src = this.source;
+    const comments = this.comments;
+    let c = 0;
+    for (let hi = comments.length; c < hi;) {
+      const mid = (c + hi) >> 1;
+      if (comments[mid].end <= from) c = mid + 1; else hi = mid;
+    }
     let out = '';
     let trivia = false;
     let lineBreak = false;
     let separated = false;
     for (let i = from; i < to; i++) {
-      const c = src[i];
-      if (c === '#') { while (i + 1 < to && src[i + 1] !== '\n') i++; trivia = true; continue; }
-      if (c === ' ' || c === '\t' || c === '\r' || c === '\n') { trivia = true; lineBreak ||= c === '\n'; continue; }
+      const ch = src[i];
+      while (c < comments.length && comments[c].end <= i) c++;
+      if (c < comments.length && i >= comments[c].start) { i = comments[c++].end - 1; trivia = true; continue; }
+      if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') { trivia = true; lineBreak ||= ch === '\n'; continue; }
       if (trivia) { out += ' '; trivia = false; }
-      separated ||= c === ',';
-      out += c;
+      separated ||= ch === ',';
+      out += ch;
     }
     if (trivia) out += ' ';
     return between && lineBreak && !separated ? '; ' : out;

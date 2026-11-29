@@ -220,7 +220,7 @@ function headOf(x) {
 // scope. The pass reads, and never mutates, the tree.
 export function analyze(parseResult, { source = '', face = 'js', ambientBindings = null, repl = false, stores = null, dataLine = null, reserved = [] } = {}) {
   if (!parseResult.sexpr) throw new Error('analyze: cannot analyze a failed parse');
-  const st = stores ?? new Stores(parseResult.stores);
+  const st = stores ?? new Stores(parseResult.stores, parseResult.trivia);
   const ambient = normalizeAmbient(ambientBindings);
   const a = new Analysis(st, { source, face, ambient, repl, dataLine, reserved });
   a.run(parseResult.sexpr);
@@ -3970,7 +3970,11 @@ class Analysis {
       if (t[0] === 'name') inTypes.add(t[2]);
       else for (const c of t) names(c);
     };
-    for (const v of this.stores.entryValues) if (v[0] === 'type') names(v[3]);
+    // A schema callable's parameter list counts its annotations alone: a
+    // parameter's name is a value binding, never a type's use.
+    for (const v of this.stores.entryValues) {
+      if (v[0] === 'type') names(v[3][0] === 'type-params' ? v[3].slice(2).map((p) => p[3]) : v[3]);
+    }
     for (const name of unused) if (inTypes.has(name)) out.add(name);
     return out;
   }

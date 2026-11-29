@@ -2169,6 +2169,79 @@ fail "a `|` line under an alias whose type began on its head rejects", "type X =
 
 # Member separators come from the tree: a tuple wrapped inside braces is
 # one member, never split by the braces' line breaks.
+# Every comment form drops from a rendered type: the renderer folds the
+# lexer's own comment spans, so a `###` block never ships as type text.
+type "block comments inside a type drop", '''
+  export type U =
+    | 'a'
+    ###
+    | 'c'
+    ###
+    | 'b'
+  export type V =
+    | 'a'
+    ###
+    doc for b | 'evil'
+    ###
+    | 'b'
+  export type W = {
+    a: string
+    ###
+    block: comment, here
+    ###
+    b: number  # tail
+  }
+  export f = (x: {
+    a: number,
+    ###
+    b, c
+    ###
+    d: string }) -> x
+''', '''
+  export type U = "a" | "b";
+  export type V = "a" | "b";
+  export type W = { a: string; b: number };
+  export declare function f(x: { a: number, d: string }): any;
+'''
+
+type "an async return that is no Promise application wraps whole", '''
+  export g = (x: Promise<number>): Promise<number> | null ->
+    await x
+''', '''
+  export declare function g(x: Promise<number>): Promise<Promise<number> | null>;
+'''
+
+type "a parenthesized Promise return is not wrapped again", '''
+  export h = (x: Promise<number>): (Promise<number>) ->
+    await x
+''', '''
+  export declare function h(x: Promise<number>): (Promise<number>);
+'''
+
+type "a generic list spells its string literals double-quoted", '''
+  export def k<T extends 'q' = 'q'>(x: T): T
+    x
+''', '''
+  export declare function k<T extends "q" = "q">(x: T): T;
+'''
+
+type "a template literal type keeps its spelling", '''
+  export def t(x: `a  b#c${string}`)
+    x
+''', '''
+  export declare function t(x: `a  b#c${string}`): any;
+'''
+
+type "a rest parameter may be a parenthesized or readonly array type", '''
+  export def r(...xs: (readonly string[]))
+    xs
+  export def s(...xs: readonly [a: string])
+    xs
+''', '''
+  export declare function r(...xs: (readonly string[])): any;
+  export declare function s(...xs: readonly [a: string]): any;
+'''
+
 code "a tuple wrapped inside an object type renders without separators", '''
   x: {
     a: [

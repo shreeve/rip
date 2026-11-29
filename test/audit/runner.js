@@ -3062,7 +3062,7 @@ if (RUN_GRAMMAR) {
         const p = Parser();
         p.lexer = makeParserLexer(path.basename(file), { tolerant: true });
         const result = p.parse(source, { tolerant: true });
-        const stores = new Stores(result.stores);
+        const stores = new Stores(result.stores, result.trivia);
         return result.stores.entryValues.filter((v) => v[0] === 'type' && !isNone(v[3])).map((v) => {
           const head = v[3][0];
           if (head === 'type-alias' || head === 'type-interface') return { kind: 'TYPE_DECL', value: renderDecl(stores, source, v).join('\n') };
