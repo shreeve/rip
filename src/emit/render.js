@@ -24,7 +24,7 @@ import { isAssignHead, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
 import { isComprehensionNode, isFunc, isSpread, isChildren, thisField, isRenderBinding, renderReading, isBlock, isObjectShape, isValuePair, optionalGuard, templateClasses } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
 import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, hostGlobal, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression, withField } from './core.js';
-import { asReference, bareRewrite, bindsName, firstAwaitIn, frameOwning, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead } from './reactive.js';
+import { asReference, bareRewrite, bindsName, firstAwaitIn, frameOwning, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead, thisComponentFrame } from './reactive.js';
 import { inScope, loopTempName, runtimeName } from './scope.js';
 import { checkMatchSwitch, hasMatchArms, matchArmSexpr } from './match.js';
 import { SVG_NS } from './components.js';
@@ -579,7 +579,7 @@ function rejectUnmountable(cx, leaf, word, call = null) {
   if (leaf.parenthesized) return;
   const own = renderVarKind(cx, name) !== null;
   const r = own ? null : resolveBareRead(cx, name);
-  if (!own && frameOwning(cx, name, 'components') !== null) {
+  if (!own && frameOwning(cx, name, 'ctors')?.ctors.get(name) === 'component') {
     if (!isComponentName(name)) {
       throw wordError(cx, leaf, `emitter: '${name}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
     }
@@ -597,36 +597,43 @@ function rejectUnmountable(cx, leaf, word, call = null) {
   }
 }
 
-// A call of a word whose binding only ever stores a component of this
-// module runs the class without `new`, so it rejects with the
-// construction spelling. The call emitter asks for every call a render
-// expression evaluates (text, attributes, props, conditions, loop
-// sources, render locals), so the scope that resolves the word is the
-// live one; a function nested in render is a value whose calls run
-// later, not the render's. A component word ending a render line is a
-// call the lexer wrote (no source parentheses), so its advice names the
-// class and instance spellings instead.
-export function rejectComponentCall(cx, call) {
-  const R = cx.rstate;
-  if (!R || cx.scopes.length !== R.scopeDepth || call[1].await === true) return;
-  const name = wordOf(call[2]);
-  if (name === undefined || renderVarKind(cx, name) !== null || frameOwning(cx, name, 'components') === null) return;
-  const fix = respelledCall(cx, call, `${name}.new`);
-  if (fix === `${name}.new`) {
-    throw wordError(cx, call[2], `emitter: '${name}' is a component, and a component word ending a render line reads as ` +
-      `a call of its class without \`new\` — write \`(${name})\` for the class, or \`${name}.new()\` for an instance`);
+// A call of a word whose binding only ever stores a class or a component
+// of this module runs the class without `new`, which throws, so it rejects
+// with the construction spelling; `@Inner(…)` does the same for a
+// component member. A nearer binding of the name (a render local or loop
+// variable, a parameter, a local) answers first. A write through an
+// instance (`app.Inner = f`) is out of the proof's sight, the accepted
+// cost of the member rule. A word ending a
+// render line is a call the lexer wrote (no source parentheses), so its
+// advice names the class and instance spellings; a handler's names a
+// function that constructs one per event.
+export function rejectClassCall(cx, call, at = call[2]) {
+  const member = thisField(at);
+  const name = member ?? wordOf(at);
+  if (name === undefined || (member === null && renderVarKind(cx, name) !== null)) return;
+  const kind = (member !== null ? thisComponentFrame(cx) : frameOwning(cx, name, 'ctors'))?.ctors.get(name);
+  if (kind === undefined) return;
+  const callee = member === null ? name : textOf(cx, at);
+  const its = kind === 'class' ? 'the' : 'its';
+  const fix = respelledCall(cx, call, `${callee}.new`, at);
+  const make = fix === `${callee}.new` ? `${callee}.new()` : fix ?? `${callee}.new(…)`;
+  const what = `emitter: '${callee}' is a ${kind}, and`;
+  if (cx.handler === call) throw wordError(cx, at, `${what} a handler that calls it runs ${its} class without \`new\` — write \`-> ${make}\` to construct one per event`);
+  if (fix === `${callee}.new`) {
+    throw wordError(cx, at, `${what} a ${kind} word ending a render line reads as a call of ${its} class without \`new\` — ` +
+      `write \`(${callee})\` for the class, or \`${make}\` for an instance`);
   }
-  throw wordError(cx, call[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` +
-    `write \`${fix ?? `${name}.new(…)`}\` to construct one`);
+  throw wordError(cx, at, `${what} calling it runs ${its} class without \`new\` — write \`${make}\` to construct one`);
 }
 
 // A one-line call respelled with its callee `callee` and any optional
 // mark dropped (`Card? x: 1` → `Card x: 1`, `P(1)` → `P.new(1)`); null
 // when the exact spelling is out of reach (a multi-line call, a
-// parenthesized callee).
-function respelledCall(cx, call, callee) {
-  const rest = cx.b.source.slice(spanOf(cx, call[2])[1], spanOf(cx, call)[1]);
-  return call[2].parenthesized || rest.includes('\n') ? null : callee + rest.replace(/^\?\.?/, '');
+// parenthesized callee). `at` is the callee's node (the word under an
+// awaited callee's `!`).
+function respelledCall(cx, call, callee, at = call[2]) {
+  const rest = cx.b.source.slice(spanOf(cx, at)[1], spanOf(cx, call)[1]);
+  return at.parenthesized || rest.includes('\n') ? null : callee + rest.replace(/^\?\.?/, '');
 }
 
 // Does `name` bind a value here? A name an `import type` binds is a
@@ -706,7 +713,7 @@ function unboundWordError(cx, leaf, word, read = `= ${word}`) {
 function wordError(cx, leaf, message) {
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
   const span = id === null ? null : cx.stores.selfSpan(id);
-  return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
+  return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate?.node);
 }
 
 // The main render-tree dispatch, by the node's reading (renderReading).
@@ -1521,7 +1528,7 @@ function renderAttributes(cx, el, objExpr) {
           // src/dom.js); a 2+-param or annotated literal keeps `as any`.
           const evType = cx.face.tsHandlerCastType(cx, value, known, known ?? 'any');
           cx.b.emit('(');
-          site(cx.face.tsHandlerCast(cx, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))), evType));
+          site(cx.face.tsHandlerCast(cx, () => handlerExpr(cx, value), evType));
           cx.b.emit(`)(${ev})`);
         }
         cx.b.emit('))');
@@ -2101,6 +2108,12 @@ function checkUserSpelledBind(cx, pair) {
       "emitter: '__bind_…__:' is the compiler's two-way-binding channel — spell the binding `name <=> container` " +
       '(`__`-prefixed names are the compiler/runtime namespace)', cx.rstate.node);
   }
+}
+
+// A listener's handler expression; `cx.handler` names it to the call
+// check, whose advice for a handler differs.
+function handlerExpr(cx, value) {
+  withField(cx, 'handler', value, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))));
 }
 
 // A listener's event parameter, minted against the handler's reads: a
@@ -2701,7 +2714,7 @@ function renderChildComponent(cx, node, name, args) {
       // The same handler shapes a native site casts to the event's
       // function type take the typed cast here (tsHandlerCast).
       const evType = cx.face.tsHandlerCastType(cx, value, listener?.known ?? null);
-      cx.face.tsHandlerCast(cx, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))), evType);
+      cx.face.tsHandlerCast(cx, () => handlerExpr(cx, value), evType);
       cx.b.emit(`)(${ev})))`);
     });
   }
