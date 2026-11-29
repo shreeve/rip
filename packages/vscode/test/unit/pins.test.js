@@ -1,7 +1,7 @@
 // Tier 3 pin probe — the probe builder and hover parser as units.
 // The LSP stdio half lives in test/editor/pins-lsp.test.js.
 import { test, expect, describe } from 'bun:test';
-import { buildProbe, parseProbeHover, buildVerify, refusedByVerify, probeBatches } from '../../src/pins.js';
+import { buildProbe, parseProbeHover, buildVerify, refusedByVerify } from '../../src/pins.js';
 
 describe('buildProbe', () => {
   test('splices a probe declaration above the first write, same indent', () => {
@@ -122,39 +122,3 @@ describe('refusedByVerify', () => {
     expect(refusedByVerify([null, {}, { range: null }, at(5, 2304)], lineOf)).toEqual(new Set([0]))
   })
 })
-
-describe('probeBatches', () => {
-  // Each file is [name, its imports]; reach is transitive.
-  const batches = (files, augmenting = []) => {
-    const imports = new Map(files);
-    const reaches = ([a], [b]) => {
-      const seen = new Set();
-      const walk = (n) => (imports.get(n) ?? []).some((d) => d === b || (!seen.has(d) && seen.add(d) && walk(d)));
-      return walk(a);
-    };
-    return probeBatches(files, reaches, ([name]) => augmenting.includes(name)).map((batch) => batch.map(([name]) => name));
-  };
-
-  test('files that cannot see each other probe together', () => {
-    expect(batches([['a', []], ['b', []], ['c', []]])).toEqual([['a', 'b', 'c']]);
-  });
-
-  test('a file probes after an earlier file it reaches, directly or through others', () => {
-    expect(batches([['dep', []], ['mid', ['dep']], ['top', ['mid']]])).toEqual([['dep'], ['mid'], ['top']]);
-    expect(batches([['dep', []], ['other', []], ['top', ['x']], ['x', ['dep']]])).toEqual([['dep', 'other'], ['top', 'x']]);
-  });
-
-  test('a file never probes before an earlier file that reaches it', () => {
-    // `top` comes first, so it must see `dep` unpinned: never a later round.
-    expect(batches([['top', ['dep']], ['dep', []]])).toEqual([['top', 'dep']]);
-    expect(batches([['a', []], ['top', ['a', 'dep']], ['dep', []]])).toEqual([['a'], ['top', 'dep']]);
-  });
-
-  test('an augmenting face probes alone, between everything before and after it', () => {
-    expect(batches([['a', []], ['g', []], ['b', []]], ['g'])).toEqual([['a'], ['g'], ['b']]);
-  });
-
-  test('an import cycle keeps its order', () => {
-    expect(batches([['a', ['b']], ['b', ['a']]])).toEqual([['a'], ['b']]);
-  });
-});

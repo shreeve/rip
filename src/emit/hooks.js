@@ -121,10 +121,6 @@ export class JsFace {
     // annotations it wrote itself. Two bindings can share one hoist line,
     // one pinned and one the author's, so the span is the unit.
     this.pinSpans = [];
-    // Whether the face AUGMENTS a scope its whole program shares — a
-    // `declare global` or a `declare module` — which every file sees
-    // without importing this one.
-    this.augments = false;
     // Generated `[start, end]` spans of RENDER ATTRIBUTE names — a
     // component call's prop keys, every spelling. A plain key survives
     // into the ctor object verbatim, so its `property` token maps and

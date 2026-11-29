@@ -316,7 +316,7 @@ function protoAugmentation(cx, node) {
     cx.face.tsAugment(cx, node, id, proto, `interface ${proto.head} { `, ' }\n');
   } else if (!cx.scopes[0].has(proto.head)) {
     const params = PROTO_GENERIC_PARAMS[proto.head] ?? '';
-    cx.face.tsAugment(cx, node, id, proto, `declare global { interface ${proto.head}${params} { `, ' } }\n', true);
+    cx.face.tsAugment(cx, node, id, proto, `declare global { interface ${proto.head}${params} { `, ' } }\n');
   } else {
     throw protoError(
       `emitter: the annotation on \`${proto.head}::${proto.member}\` cannot augment — ` +

@@ -27,7 +27,7 @@ import { parseSource, emitSource } from '../compiler.js';
 import { readProjectConfig } from '../config.js';
 import { identifierRunAt } from '../ident.js';
 import { startTsgo } from '../../packages/vscode/src/tsgo.js';
-import { buildProbe, parseProbeHover, buildVerify, refusedByVerify, probeBatches } from '../../packages/vscode/src/pins.js';
+import { buildProbe, parseProbeHover, buildVerify, refusedByVerify } from '../../packages/vscode/src/pins.js';
 import { mapTsDiagnostic, applyRipDirectives, isNoCheckPath, compileErrorInfo } from '../../packages/vscode/src/diagnostics.js';
 import { IMPLICIT_ANY_CODES, MISSING_TYPES_CODES, lineStartsOf, offsetToPosition, positionToOffset, generatedSpanToSource } from '../../packages/vscode/src/translate.js';
 import { scopeGateOf, typedExportsOf, typedImportsOf, importBindingsOf, namespaceImportsOf } from '../../packages/vscode/src/scopes.js';
@@ -888,12 +888,12 @@ while (queue.length) {
     pinnables: result.pinnables ?? [],
     faceOptions,
     parsed: result.pinnables?.length ? parsed : null,
-    // The spliced stash rides the closure like an import (closureImportsOf):
-    // a single-file check of a route must still compile the stash its face
-    // references.
-    imports: closureImportsOf(result.stores, source, fsPath, workspaceRoot, stashMemo),
   });
-  for (const imp of compiled.get(fsPath).imports) {
+  // The spliced stash rides the closure like an import (closureImportsOf):
+  // a single-file check of a route must still compile the stash its face
+  // references.
+  const closureImports = closureImportsOf(result.stores, source, fsPath, workspaceRoot, stashMemo);
+  for (const imp of closureImports) {
     if (!seen.has(imp)) queue.push(imp);
   }
 }
@@ -1073,21 +1073,23 @@ if (compiled.size > 0) {
     // program build is charged to one request, not a window of them.
     // Wide enough that the round-trips still overlap.
     const paced = pacer(16);
+    // The inherited-`any` walk, when one runs (below); settled to its
+    // failure or null, never rejected.
+    let inheriting = null;
     try {
-      // ── PIN PASS ── Tier-3 pins: splice probe declarations that tsgo can
-      // type NATIVELY (not evolving-`any`), hover them, and feed the
-      // answers back into a recompile — so a hoisted binding read across a
-      // closure resolves to its real type, as in the editor.
-      //
-      // Which pinnables land depends on source, never on timing: each
-      // file's probe sees the files before it in `compiled` order pinned
-      // and the files after it unpinned, in BATCHES that keep exactly that
-      // view (probeBatches). A pinned file recompiles, rewrites, and OPENS
-      // its face as a document before the next batch: tsgo resolves an
-      // import against an open document's text, not the disk (which it
-      // re-reads only at its own pace). A batch's probes are open together
-      // and their hovers overlap (paced — see `paced`), so the program
-      // updates per batch rather than per file.
+      // ── PIN PASS ── Tier-3 pins, per file: splice probe declarations
+      // that tsgo can type NATIVELY (not evolving-`any`), hover them, and
+      // feed the answers back into a recompile — so a hoisted binding
+      // read across a closure resolves to its real type, as in the editor.
+      // Files are probed ONE AT A TIME, in `compiled` order (a file's
+      // hovers overlap with each other, paced). A pinned file recompiles,
+      // rewrites, and OPENS its face as a document before the next file
+      // is probed: tsgo resolves an import against an open document's
+      // text, not the disk (which it re-reads only at its own pace), so
+      // every later probe sees every face the pass has pinned so far —
+      // deterministically. Probing files concurrently would race an
+      // importer's queued hovers against its dependency's didOpen, and
+      // which pinnables land would then depend on timing, not source.
       const repin = (entry, pins) => {
         const r = emitSource(entry.parsed, { ...entry.faceOptions, pins });
         entry.parsed = null;
@@ -1106,68 +1108,39 @@ if (compiled.size > 0) {
         tsgo.notify('textDocument/didOpen', { textDocument: { uri: entry.mirrorUri, languageId: 'typescript', version: 1, text: r.code } });
         entry.opened = true;
       };
-      const reach = new Map();   // fsPath -> every compiled file its import closure reaches
-      const reachOf = (fsPath) => {
-        if (!reach.has(fsPath)) {
-          const found = new Set();
-          for (const stack = [...compiled.get(fsPath).imports]; stack.length;) {
-            const dep = stack.pop();
-            if (found.has(dep) || !compiled.has(dep)) continue;
-            found.add(dep);
-            stack.push(...compiled.get(dep).imports);
-          }
-          reach.set(fsPath, found);
-        }
-        return reach.get(fsPath);
-      };
-      const probeBatch = async (batch) => {
-        const probes = batch.map(([, entry]) => {
-          const probePath = entry.mirrorPath.replace(/\.ts$/, '.__rip_probe__.ts');
-          return { entry, probePath, probeUri: pathToFileURL(probePath).href, ...buildProbe(entry.good.code, entry.pinnables) };
-        });
+      const probeOne = async ([, entry]) => {
+        const probePath = entry.mirrorPath.replace(/\.ts$/, '.__rip_probe__.ts');
+        const probeUri = pathToFileURL(probePath).href;
+        const { text, positions } = buildProbe(entry.good.code, entry.pinnables);
+        const pins = new Map();
         try {
-          for (const { probePath, probeUri, text } of probes) {
-            fs.writeFileSync(probePath, text);
-            tsgo.notify('textDocument/didOpen', { textDocument: { uri: probeUri, languageId: 'typescript', version: 1, text } });
-          }
-          // A dead tsgo or a timeout answers null — no pin, status quo.
-          await Promise.all(probes.map(async (probe) => {
-            probe.hovers = await Promise.all(probe.entry.pinnables.map((_, i) => (probe.positions[i]
-              ? paced(() => tsgo.request('textDocument/hover', { textDocument: { uri: probe.probeUri }, position: probe.positions[i] })).then(parseProbeHover, () => null)
-              : null)));
-          }));
+          fs.writeFileSync(probePath, text);
+          tsgo.notify('textDocument/didOpen', { textDocument: { uri: probeUri, languageId: 'typescript', version: 1, text } });
+          // The probe's hovers are in flight together (paced — see
+          // `paced`), so the round-trips overlap instead of queuing. A
+          // dead tsgo or a timeout answers null — no pin, status quo.
+          const hovers = await Promise.all(entry.pinnables.map((_, i) => (positions[i]
+            ? paced(() => tsgo.request('textDocument/hover', { textDocument: { uri: probeUri }, position: positions[i] })).then(parseProbeHover, () => null)
+            : Promise.resolve(null))));
           // Every answer is tried where the pin will live before it is
           // written (buildVerify). A pull that fails verifies nothing and
           // the answers stand — the hover round's own outcome.
-          for (const probe of probes) {
-            const { text, lineOf } = buildVerify(probe.text, probe.hovers);
-            probe.lineOf = lineOf;
-            if (!lineOf.size) continue;
-            fs.writeFileSync(probe.probePath, text);
-            tsgo.notify('textDocument/didChange', { textDocument: { uri: probe.probeUri, version: 2 }, contentChanges: [{ text }] });
-          }
-          await Promise.all(probes.map(async ({ probeUri, hovers, lineOf }) => {
-            if (!lineOf.size) return;
+          const { text: verifyText, lineOf } = buildVerify(text, hovers);
+          if (lineOf.size) {
+            fs.writeFileSync(probePath, verifyText);
+            tsgo.notify('textDocument/didChange', { textDocument: { uri: probeUri, version: 2 }, contentChanges: [{ text: verifyText }] });
             let items = null;
             try { items = (await paced(() => tsgo.request('textDocument/diagnostic', { textDocument: { uri: probeUri } }, { timeoutMs: 60000 })))?.items ?? []; } catch { items = null; }
             if (items !== null) for (const i of refusedByVerify(items, lineOf)) hovers[i] = null;
-          }));
-          for (const { probeUri } of probes) tsgo.notify('textDocument/didClose', { textDocument: { uri: probeUri } });
-        } finally {
-          for (const { probePath } of probes) {
-            try { fs.unlinkSync(probePath); } catch { /* already gone, or never written */ }
           }
-        }
-        for (const { entry, hovers } of probes) {
-          const pins = new Map();
           hovers.forEach((type, i) => { if (type !== null) pins.set(entry.pinnables[i].key, type); });
-          if (pins.size) repin(entry, pins);
+          tsgo.notify('textDocument/didClose', { textDocument: { uri: probeUri } });
+        } finally {
+          try { fs.unlinkSync(probePath); } catch { /* already gone */ }
         }
+        if (pins.size) repin(entry, pins);
       };
-      const pinnable = [...compiled].filter(([, entry]) => entry.pinnables.length);
-      for (const batch of probeBatches(pinnable, ([a], [b]) => reachOf(a).has(b), ([, entry]) => entry.result.augments)) {
-        await probeBatch(batch);
-      }
+      for (const item of compiled) if (item[1].pinnables.length) await probeOne(item);
 
       // A finding's origin in a compiled file arrives as a position in the
       // MIRROR; one in a runtime declaration is a position in that file's
@@ -1330,7 +1303,6 @@ if (compiled.size > 0) {
       // Scoped to what this project actually IMPORTS. The whole published
       // surface would be the same number for every consumer of a package,
       // and so would say nothing about any of them.
-      let inheriting = null;
       if (!publicAudit) {
         // A module imported as a NAMESPACE takes no named bindings, so
         // nothing narrows it: every export is reachable through the alias.
@@ -1481,7 +1453,7 @@ if (compiled.size > 0) {
           } finally {
             try { await session.close(); } catch { /* the server is going away anyway */ }
           }
-        })();
+        })().then(() => null, (err) => ({ err }));
       }
 
       // Index every mirror face by its URI so a diagnostic's secondary
@@ -1624,8 +1596,11 @@ if (compiled.size > 0) {
           });
         }
       }
-      await inheriting;
+      const walkFailure = await inheriting;
+      if (walkFailure) throw walkFailure.err;
     } finally {
+      // A pull that threw still lets the walk finish and close its session.
+      await inheriting;
       await session.client.stop().catch(() => {});
     }
   }
