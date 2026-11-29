@@ -133,7 +133,10 @@ export class TsFace extends JsFace {
     this.helperUsed = null;
     this.helper = (name) => {
       let minted = this.helpers.get(name);
-      if (minted === undefined) this.helpers.set(name, minted = mintName(name, this.helperUsed));
+      if (minted === undefined) {
+        this.helpers.set(name, minted = mintName(name, this.helperUsed));
+        if (minted !== name) this.faceNames.push([name, minted]);
+      }
       return minted;
     };
     // Bodiless overload signatures (def-sig) keyed by the implementing

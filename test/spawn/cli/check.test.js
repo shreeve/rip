@@ -842,7 +842,8 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
   // Every other name the face declares in the module — the render
   // surfaces and their aliases, the ref and narrowing helpers — is minted
   // the same way, against declared types as well as bindings: the module
-  // below gets no duplicate identifier and keeps every check, and a
+  // below gets no duplicate identifier and keeps every check, a minted
+  // name reads in a diagnostic as the canonical one does, and a
   // function-level `__ripRefCell` cannot stand in for the ref check.
   test('a program binding the face\'s other names keeps every surface and helper', async () => {
     const dir = workspace({
@@ -878,6 +879,7 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
         '      if found',
         '        Kid item: found',
         '      Btn type: "submit"',
+        '      Kid item: { n: 2 }, children: {}',
         '',
       ].join('\n'),
       'fn.rip': [
@@ -896,7 +898,9 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
       const { stdout, status } = await check(dir);
       expect(status).toBe(1);
       const errors = stdout.split('\n').filter((l) => /^\w+\.rip:\d+:\d+ - error/.test(l)).map((l) => l.replace(/ - error (TS\d+):.*/, ' $1'));
-      expect(errors).toEqual(['fn.rip:7:11 TS2345', 'mod.rip:28:9 TS2345']);
+      expect(errors).toEqual(['fn.rip:7:11 TS2345', 'mod.rip:28:9 TS2345', 'mod.rip:32:27 TS2322']);
+      // A minted name reads back through the compile's record (faceNames).
+      expect(stdout).toContain("Type '{}' is not assignable to type 'Children | undefined'.");
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 

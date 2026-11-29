@@ -10,7 +10,7 @@ import { collapseCellArms, collapseTypedHead, presentType, presentOutgoing, isIm
   generatedSpanToSource, generatedEditSpanToSource, generatedInsertionToSource,
   insertionAboveAttachedDirectives, wholeImportLinesEdit,
   exactSpanMapper, staleOffsetMap, generatedCopiesOfSpan,
-  isScaffoldingLabel, scrubFaceArtifacts, ripImportText,
+  isScaffoldingLabel, scrubFaceArtifacts, unmintFaceNames, ripImportText,
   diagnosticTagsFor, noUserSymbolSpans, inNoUserSymbolSpan, memberDeclKind,
   SCAFFOLD_FAMILIES, prettifyRouteUnion, hoverableSpans, SCHEMA_PAYLOADS, flattenHover, nearestSpelling,
 } from '../../src/translate.js';
@@ -424,6 +424,25 @@ describe('TS-face artifact filters', () => {
   test('scrubFaceArtifacts: the context reads name their provider and its offers, never the conditional that admits it', () => {
     expect(scrubFaceArtifacts('const getContext: <P extends __RipProvider, K extends keyof __RipOffers<P>>(provider: __RipProviding<P>, key: K) => __RipOffers<P>[K]'))
       .toBe('const getContext: <P extends Provider, K extends keyof Offers<P>>(provider: P, key: K) => Offers<P>[K]');
+  });
+
+  test('unmintFaceNames: a face name the program pushed off its spelling reads back from the compile\'s record', () => {
+    // The program takes the canonical names, so the face mints around them
+    // and reports each pair; the display reads tsgo's text back through the
+    // record and presents it as every other module's.
+    const { faceNames } = compile([
+      'type __RipChildren = number', 'type __RipEl_input = number', 'type __RipRest_button = number',
+      'export Btn = component extends button', '  render', '    button', '      slot',
+      'export A = component', '  render', '    input value: "x"', '',
+    ].join('\n'), { face: 'ts', runtimeDelivery: 'import' });
+    const minted = Object.fromEntries(faceNames);
+    expect(minted).toMatchObject({ __RipChildren: '__RipChildren_', __RipEl_input: '__RipEl_input_', __RipRest_button: '__RipRest_button_' });
+    const tsgo = `Type '{}' is not assignable to type '${minted.__RipChildren} | undefined'; (property) ${minted.__RipEl_input}.value; rest: ${minted.__RipRest_button}`;
+    expect(scrubFaceArtifacts(unmintFaceNames(tsgo, faceNames)))
+      .toBe("Type '{}' is not assignable to type 'Children | undefined'; (property) <input>.value; rest: Rest<button>");
+    // The program's own names stay its own, and a module that minted nothing passes through.
+    expect(unmintFaceNames('x: __RipChildren', faceNames)).toBe('x: __RipChildren');
+    expect(unmintFaceNames(tsgo, [])).toBe(tsgo);
   });
 
   test('scrubFaceArtifacts: a face name tsgo truncated mid-word leaves with the cut', () => {

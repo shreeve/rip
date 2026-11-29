@@ -587,56 +587,31 @@ code "a name passed to a function named cast keeps its import", '''
   let r = cast(a, b);
 '''
 
-# Only a type REFERENCE uses an import. A name that declares or labels (a
-# member key, a function type's parameter, a tuple label, an index or
-# mapped key variable, a predicate's subject, the property of `A.B`) is
-# no use, so an import nothing references stays.
-code "an object type's member key is no use of an import", '''
-  import { K } from './m.js'
+# Any mention in type code makes an import type-only, a name that only
+# declares or labels included: a member key, a function type's
+# parameter, a tuple label, an index or mapped key variable, a
+# predicate's subject, either name of `A.B`. Eliding keeps the module
+# loading; keeping the import of an export that is itself type-only (an
+# `export type K`) would fail it.
+code "a member key alone makes an import type-only", '''
+  import { K } from './m.rip'
   x: { K?: string } = {}
+  console.log 'ok'
 ''', '''
-  import { K } from './m.js';
+  import './m.rip';
   let x = {};
+  console.log('ok');
 '''
-code "a function type's parameter name is no use of an import", '''
-  import { P } from './m.js'
-  f: (P: number) => void = null
-''', '''
-  import { P } from './m.js';
-  let f = null;
-'''
-code "a tuple label is no use of an import", '''
-  import { L } from './m.js'
-  t: [L: string] = ['']
-''', '''
-  import { L } from './m.js';
-  let t = [""];
-'''
-code "a method key and its parameter are no use of an import", '''
-  import { m, q } from './m.js'
-  o: { m(q: number): void } = null
-''', '''
-  import { m, q } from './m.js';
-  let o = null;
-'''
-code "index and mapped key variables are no use of an import", '''
-  import { k, Z } from './m.js'
-  type R = { [k: string]: number }
-  type M<T> = { [Z in keyof T]: T }
-''', '''
-  import { k, Z } from './m.js';
-'''
-code "a predicate's subject is no use of an import", '''
-  import { x } from './m.js'
+code "labels, key variables and a predicate's subject make imports type-only", '''
+  import { P, L, m, q, k, Z, x, A, B } from './m.js'
+  type F = (P: number) => void
+  type T = [L: string]
+  type O = { m(q: number): void, [k: string]: number }
+  type M<W> = { [Z in keyof W]: W }
   type G = (y: unknown) => x is string
-''', '''
-  import { x } from './m.js';
-'''
-code "a member type uses its object alone", '''
-  import { A, B } from './m.js'
   v: A.B = 1
 ''', '''
-  import { B } from './m.js';
+  import './m.js';
   let v = 1;
 '''
 code "a computed member key uses its import", '''

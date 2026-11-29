@@ -85,12 +85,6 @@ const BLOCK_HEADS = new Set(['if', 'while', 'loop', 'for-in', 'for-of', 'for-as'
 const ASSIGNS = new Set(['void-assign', ...ASSIGN_HEADS]);
 // The type-payload nodes whose name declares a type.
 const DECLARES_TYPE = new Set(['type-alias', 'type-interface', 'type-var', 'type-mapped', 'type-infer']);
-// The type kinds whose first slot is a name that declares or labels
-// rather than references (typeOnlyImports): a declared type's, a member
-// key, a parameter or tuple label, an index signature's key variable, a
-// predicate's subject. A computed key is a node, not a name, so its
-// reference still counts; `A.B` references `A` alone.
-const NAMES_TYPE = new Set([...DECLARES_TYPE, 'type-prop', 'type-method', 'type-param', 'type-element', 'type-index-signature', 'type-predicate']);
 const AMBIENT_KINDS = new Set(['plain', 'state', 'computed', 'effect', 'readonly', 'import', 'class', 'def']);
 
 // The mode word with the free-reference walk, when it is on, at `rn`.
@@ -3969,13 +3963,14 @@ class Analysis {
   }
 
   // Imported names that appear in a type and nowhere as a value word:
-  // the value imports the walk met, against the names every type tree
-  // references (NAMES_TYPE skips the ones that declare or label). A
-  // name must be USED BY A TYPE to be elided, not merely unused: an import
-  // nobody references is dead code, the author's business, and removing
-  // it would rewrite the program. A type variable's references are the
-  // one inexact case: a def's generic list is its own payload, so no
-  // walk sees the scope of a variable that shares an imported name.
+  // the value imports the walk met, against the name leaves of every type
+  // tree. A name must APPEAR IN A TYPE to be elided, not merely be unused:
+  // an import nobody mentions is dead code, the author's business, and
+  // removing it would rewrite the program. Any appearance counts, a
+  // member key, a parameter or tuple label and a type variable sharing
+  // the name included: eliding an import type code only mentions keeps
+  // the module loading (its specifier still runs), where keeping it fails
+  // to load when the export is itself type-only.
   //
   // Both halves are deliberately conservative, and they fail the same
   // safe way. Every word in the value tree counts as a use, including
@@ -3991,9 +3986,13 @@ class Analysis {
     const names = (t) => {
       if (!Array.isArray(t)) return;
       if (t[0] === 'name') inTypes.add(t[2]);
-      else t.forEach((c, i) => (c[0] === 'name' && (i === 2 ? NAMES_TYPE.has(t[0]) : i === 3 && t[0] === 'type-member')) || names(c));
+      else for (const c of t) names(c);
     };
-    for (const v of this.stores.entryValues) if (v[0] === 'type') names(v[3]);
+    // A schema callable's parameter list counts its annotations alone: a
+    // parameter's name is a value binding, never a type's use.
+    for (const v of this.stores.entryValues) {
+      if (v[0] === 'type') names(v[3][0] === 'type-params' ? v[3].slice(2).map((p) => p[3]) : v[3]);
+    }
     for (const name of unused) if (inTypes.has(name)) out.add(name);
     return out;
   }
