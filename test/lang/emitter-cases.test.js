@@ -189,7 +189,7 @@ describe('intrinsic delivery', () => {
   test('inline delivery does not capture module bindings named for host globals', () => {
     const src = 'Reflect = null\nObject = null\nglobalThis = null\nArray = null\nMath = null\nout = {k: v for k, v of {a: 9}}\nmore = [1 in [1], [1..3], [3...0], -7 %% 3]';
     const code = compileDelivered(src, 'inline');
-    expect(code).toContain('const { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range } = (() => {');
+    expect(code).toContain('const { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range, __string } = (() => {');
     expect(code).not.toContain('Reflect.ownKeys');
     expect(code).not.toContain('Object.defineProperty');
     expect(new Function(`${code}\nreturn [out.a, more];`)()).toEqual([9, [true, [1, 2, 3], [3, 2, 1], 2]]);
@@ -198,7 +198,7 @@ describe('intrinsic delivery', () => {
   test('import delivery requests only the compiler intrinsic seam', () => {
     const code = compileDelivered('out = {k: v for k, v of src}', 'import');
     expect(code).toStartWith(
-      'import { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range } from '
+      'import { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range, __string } from '
     );
     expect(code).toContain('/src/runtime/intrinsics.js";');
   });

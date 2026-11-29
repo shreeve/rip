@@ -80,6 +80,7 @@ export const RUNTIME_TYPES = {
       __in: '<C>(key: [C] extends [readonly unknown[] | string] ? unknown : PropertyKey, container: C) => boolean',
       __mod: '(n: number, d: number) => number',
       __range: '(from: number, to: number, exclusive?: boolean) => number[]',
+      __string: '(value?: unknown) => string',
     },
   },
   schema: {
@@ -207,11 +208,6 @@ export const RUNTIME_TYPES = {
       __gateBind: '<T>(self: __Component, index: number) => { readonly value: T; read(): T }',
       __detach: '(node: Node | null | undefined) => void',
       __heldSlot: '(children: unknown) => Node',
-      // The one rule for a render text child: the face passes every text
-      // value through it. A string, number, bigint or boolean renders as
-      // its spelling at every text site; null, a symbol, an object or a
-      // function renders differently by site, or as no intended text.
-      __text: '(value: string | number | bigint | boolean) => string',
       // Unconstrained `T`: the props check stands on `new` inside `make`.
       __mountChild: '<T>(self: __Component, name: string, make: () => T, kids?: __Component[] | null, host?: __Component, own?: readonly string[] | null, project?: (receiver: T) => unknown) => [T | null, Node]',
       __setupChild: '(inst: __Component | null | undefined, node: Node, name: string, block?: object | null) => Node',

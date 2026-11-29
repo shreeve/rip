@@ -935,7 +935,7 @@ code 'a render loop variable named like a node head is typed on the TS face', ''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = __text(`${call}`); });
+            __effect(() => { _t0.data = __ripText(`${call}`); });
           } finally { __popOwner(__o); }
         },
         d(detaching: any) {
@@ -959,15 +959,16 @@ code 'a render loop variable named like a node head is typed on the TS face', ''
   }
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
+
+  declare function __ripText(value: string | number | bigint | boolean): string;
 ''', { face: 'ts' }
 
 # Every text child is typed by one rule on the TS face: its value passes
-# through the runtime's `__text`, whose parameter admits a string, number,
-# bigint or boolean. A site the DOM converts carries the call on the TS
-# face alone; a converting site (an expression, a member) carries it on
-# both faces; live text and a child component's children take the same
-# call.
-code 'every text child site passes its value through __text on the TS face', '''
+# through the face-only `__ripText`, whose parameter admits a string,
+# number, bigint or boolean. A converting site keeps its String call
+# around the check; live text and a child component's children take the
+# same check. The JS face never sees it.
+code 'every text child site passes its value through __ripText on the TS face', '''
   n = 5
   Kid = component
     render
@@ -1009,7 +1010,7 @@ code 'every text child site passes its value through __text on the TS face', '''
     private _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'Kid');
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       this._el0.appendChild(this._slot1);
       return this._el0;
     }
@@ -1050,15 +1051,15 @@ code 'every text child site passes its value through __text on the TS face', '''
     private _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(__text("s"));
+      this._t0 = document.createTextNode(__ripText("s"));
       this._el0.appendChild(this._t0);
-      this._t1 = document.createTextNode(__text(n));
+      this._t1 = document.createTextNode(__ripText(n));
       this._el0.appendChild(this._t1);
       this._el1 = document.createElement('p');
-      this._t2 = document.createTextNode(__text(n + 1));
+      this._t2 = document.createTextNode(String(__ripText(n + 1)));
       this._el1.appendChild(this._t2);
       this._el0.appendChild(this._el1);
-      this._t3 = document.createTextNode(__text(this.m));
+      this._t3 = document.createTextNode(String(__ripText(this.m)));
       this._el0.appendChild(this._t3);
       this._t4 = document.createTextNode('');
       this._el0.appendChild(this._t4);
@@ -1066,7 +1067,7 @@ code 'every text child site passes its value through __text on the TS face', '''
       this._el0.appendChild(this._anchor2);
       [this._inst4, this._el5] = __mountChild(this, 'Kid', () => new Kid({}), null, undefined, null, (__host) => {
         this._frag6 = document.createDocumentFragment();
-        this._t6 = document.createTextNode(__text(n));
+        this._t6 = document.createTextNode(__ripText(n));
         this._frag6.appendChild(this._t6);
         this._t7 = document.createTextNode('');
         this._frag6.appendChild(this._t7);
@@ -1076,7 +1077,7 @@ code 'every text child site passes its value through __text on the TS face', '''
       return this._el0;
     }
     private _setup() {
-      __effect(() => { this._t4.data = __text(this.c.value); });
+      __effect(() => { this._t4.data = __ripText(this.c.value); });
       {
         const __s: any = { blocks: [], keys: [] };
         __effect(() => {
@@ -1085,7 +1086,7 @@ code 'every text child site passes its value through __text on the TS face', '''
         __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
       }
       if (this._inst4) {
-        __effect(() => { this._t7.data = __text(this.c.value); });
+        __effect(() => { this._t7.data = __ripText(this.c.value); });
       }
       this._el5 = __setupChild(this._inst4, this._el5, 'Kid');
     }
@@ -1109,7 +1110,7 @@ code 'every text child site passes its value through __text on the TS face', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t5.data = __text(item); });
+            __effect(() => { _t5.data = __ripText(item); });
           } finally { __popOwner(__o); }
         },
         d(detaching: any) {
@@ -1135,6 +1136,8 @@ code 'every text child site passes its value through __text on the TS face', '''
   }
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
+
+  declare function __ripText(value: string | number | bigint | boolean): string;
 ''', { face: 'ts' }
 
 # A component's effects, computeds and render body bind no implicit `it`:
@@ -1875,7 +1878,7 @@ code 'a spaced hyphen at a child line start stays subtraction', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(__text(a - b));
+      this._t0 = document.createTextNode(String(a - b));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -3512,7 +3515,7 @@ code 'render = prefix: property access', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(__text(item.textContent));
+      this._t0 = document.createTextNode(String(item.textContent));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -3531,7 +3534,7 @@ code 'render = prefix: deep property (nav is HTML tag)', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(__text(nav.dataset.trigger));
+      this._t0 = document.createTextNode(String(nav.dataset.trigger));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -3550,30 +3553,31 @@ code 'render = prefix: link.href (link is HTML tag)', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(__text(link.href));
+      this._t0 = document.createTextNode(String(link.href));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
   };
   '''
 
-# A text child converts through the runtime's `__text`, never through the
-# bare global: a program's own `String`, at module level or in an
-# enclosing function, cannot capture the conversion, and a binding named
-# `__text` moves the runtime's name aside.
-code 'a String binding leaves a text child converting through the runtime', '''
+# A text child converts through the global `String`, unless the program
+# binds its own: then through the intrinsic's alias, minted against the
+# program's bindings (a binding named `__string` moves it aside). A
+# program's `String`, at module level or in an enclosing function,
+# cannot capture the conversion.
+code 'a String binding moves a text conversion onto the intrinsic', '''
   String = (x) -> "hijacked"
-  __text = 1
+  __string = 1
   export Test = component
     @n = 5
     render
       p n
   ''', '''
-  let String, __text;
+  let String, __string;
   String = function(x) {
     return "hijacked";
   };
-  __text = 1;
+  __string = 1;
   export const Test = class extends __Component {
     static __props = ["n"];
     _init(__given) {
@@ -3582,7 +3586,7 @@ code 'a String binding leaves a text child converting through the runtime', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(__text_(this.n));
+      this._t0 = document.createTextNode(__string_(this.n));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -3979,7 +3983,7 @@ code 'text output in loop with postfix if else', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = __text((item ? "Ready" : "No")); });
+            __effect(() => { _t0.data = String((item ? "Ready" : "No")); });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -4310,7 +4314,7 @@ code 'tag-named local shadows the HTML tag in a property chain', '''
         c() {
           code = ex;
           _el1 = document.createElement('div');
-          _t0 = document.createTextNode(__text(code.value));
+          _t0 = document.createTextNode(String(code.value));
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -4882,7 +4886,7 @@ code '@children slot rendering', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       this._el0.appendChild(this._slot1);
       return this._el0;
     }
@@ -4905,7 +4909,7 @@ code 'slot under a child component forwards the received children', '''
     _create() {
       this._el0 = document.createElement('section');
       this._el0.setAttribute('data-part', 'Section');
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       this._el0.appendChild(this._slot1);
       return this._el0;
     }
@@ -4951,7 +4955,7 @@ code 'a member named slot under a child component keeps its text reading', '''
     _create() {
       this._el0 = document.createElement('section');
       this._el0.setAttribute('data-part', 'Section');
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       this._el0.appendChild(this._slot1);
       return this._el0;
     }
@@ -4988,7 +4992,7 @@ code 'slot reads a declared @children cell by value', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._slot1 = this.children.value instanceof Node ? this.children.value : (this.children.value != null ? document.createTextNode(__text(this.children.value)) : document.createComment(''));
+      this._slot1 = this.children.value instanceof Node ? this.children.value : (this.children.value != null ? document.createTextNode(String(this.children.value)) : document.createComment(''));
       this._el0.appendChild(this._slot1);
       return this._el0;
     }
@@ -5010,7 +5014,7 @@ code '@prop rendered as text (readonly)', '''
     _create() {
       this._el0 = document.createElement('span');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(__text(this.name));
+      this._t0 = document.createTextNode(String(this.name));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -5028,7 +5032,7 @@ code 'static expression as text (2 + 3)', '''
     _create() {
       this._el0 = document.createElement('span');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(__text(2 + 3));
+      this._t0 = document.createTextNode(String(2 + 3));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -5215,7 +5219,7 @@ code 'component extends: the host line forks on asChild and the slot append is g
       this._applyRestToInheritedEl();
       this._el0.setAttribute('data-part', 'Trigger');
       this._el0.setAttribute('type', "button");
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       if (!this._asChild) this._el0.appendChild(this._slot1);
       this._el2 = document.createElement('button');
       this._t0 = document.createTextNode("inner");
@@ -5253,7 +5257,7 @@ code 'component extends: the host line merges class and style with the caller\'s
       this._applyRestToInheritedEl();
       this._el0.setAttribute('data-part', 'Btn');
       this._el0.setAttribute('type', "button");
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       if (!this._asChild) this._el0.appendChild(this._slot1);
       return this._el0;
     }
@@ -5280,7 +5284,7 @@ code 'component extends: a static class pair and style on the host line become e
       this._inheritedOwn = new Set(["class", "style", "className"]);
       this._applyRestToInheritedEl();
       this._el0.setAttribute('data-part', 'Tag');
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       if (!this._asChild) this._el0.appendChild(this._slot1);
       return this._el0;
     }
@@ -5307,7 +5311,7 @@ code 'component extends: a body that reads @rest.class owns the class list — n
       this._inheritedOwn = new Set(["class", "className"]);
       this._applyRestToInheritedEl();
       this._el0.setAttribute('data-part', 'Btn');
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       if (!this._asChild) this._el0.appendChild(this._slot1);
       return this._el0;
     }
@@ -5335,7 +5339,7 @@ code 'component extends: a body that reads @rest.style owns the style object —
       this._inheritedOwn = new Set(["style"]);
       this._applyRestToInheritedEl();
       this._el0.setAttribute('data-part', 'Btn');
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       if (!this._asChild) this._el0.appendChild(this._slot1);
       return this._el0;
     }
@@ -6108,7 +6112,7 @@ code 'outer auto-index avoids body-level render-local declaration', '''
         c() {
           i = 5;
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(__text(`${i}`));
+          _t0 = document.createTextNode(String(`${i}`));
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -6207,7 +6211,7 @@ code 'reactive iter var: literal-array source stays static', '''
         _s: true,
         c() {
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(__text(`${item.qty}`));
+          _t0 = document.createTextNode(String(`${item.qty}`));
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -6256,7 +6260,7 @@ code 'reactive iter var: alias is NOT tracked (deferred)', '''
         c() {
           local = item;
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(__text(`${local.qty}`));
+          _t0 = document.createTextNode(String(`${local.qty}`));
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -6305,7 +6309,7 @@ code 'render-local binding compiles to a hoisted `let`, not a textnode', '''
         c() {
           sum = item.a + item.b;
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(__text(`${sum}`));
+          _t0 = document.createTextNode(String(`${sum}`));
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -6358,7 +6362,7 @@ code 'compound assignment mutates a render-local without re-declaring', '''
           sum += item.b;
           sum *= 2;
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(__text(`${sum}`));
+          _t0 = document.createTextNode(String(`${sum}`));
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -7532,7 +7536,7 @@ code 'a one-line arrow after a value word is that word\'s callback', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(__text(later(() => "x")));
+      this._t0 = document.createTextNode(String(later(() => "x")));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -7656,7 +7660,7 @@ code 'an inline render takes the text form', '''
       return this._t0;
     }
     _setup() {
-      __effect(() => { this._t0.data = __text(this.x.value); });
+      __effect(() => { this._t0.data = String(this.x.value); });
     }
   };
   '''
@@ -8205,7 +8209,7 @@ code 'a parenthesized lowercase or one-letter word keeps its attribute reading, 
       this._el2.setAttribute('foo', '');
       this._frag0.appendChild(this._el2);
       this._el3 = document.createElement('p');
-      this._t0 = document.createTextNode(__text(globalThis.Nope));
+      this._t0 = document.createTextNode(String(globalThis.Nope));
       this._el3.appendChild(this._t0);
       this._frag0.appendChild(this._el3);
       this._nodes = [...this._frag0.childNodes];
@@ -8302,7 +8306,7 @@ code 'a member named slot under an element keeps its text reading', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(__text(this.slot));
+      this._t0 = document.createTextNode(String(this.slot));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -8783,7 +8787,7 @@ code 'a call on a render local passes a bare arrow as a callback', '''
       fmt = f => "x";
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(__text(fmt(async () => await load())));
+      this._t0 = document.createTextNode(String(fmt(async () => await load())));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -8861,7 +8865,7 @@ code 'a component tag through a member path constructs through the member', '''
       setContext('open', this.open);
     }
     _create() {
-      this._slot0 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__text(this.children)) : document.createComment(''));
+      this._slot0 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
       return this._slot0;
     }
   };
@@ -9099,7 +9103,7 @@ code 'a reactive binding named call does not make every render call live', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(__text(fmt(1)));
+      this._t0 = document.createTextNode(String(fmt(1)));
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -9121,7 +9125,7 @@ code 'an optional member call in render text stays static', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(__text(`${this.g?.(2)}`));
+      this._t0 = document.createTextNode(String(`${this.g?.(2)}`));
       this._el0.appendChild(this._t0);
       return this._el0;
     }

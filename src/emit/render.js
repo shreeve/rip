@@ -633,13 +633,11 @@ function renderWord(cx, leaf, word, reading) {
   }
 }
 
-// A word read the lowering spells longer than the word (`count` as
-// `this.count.value`), marked over the word, so a complaint about the
-// whole read lands on it.
+// A word read the lowering may spell longer than the word (`count` as
+// `this.count.value`); the face marks it over the word, so a complaint
+// about the whole read lands on it.
 function emitWordRead(cx, leaf) {
-  const id = cx.stores.idOf(leaf);
-  if (id === null) return expr(cx, leaf);
-  cx.b.mark(id, '$self', () => expr(cx, leaf));
+  cx.face.tsWordRead(cx, leaf, () => expr(cx, leaf));
 }
 
 // An unbound word reads nothing, as markup or as a value. `read` is the
@@ -866,16 +864,19 @@ function renderChildBlock(cx, body) {
   return renderNode(cx, body) ?? renderPlaceholder(cx);
 }
 
-// A text child's value, typed by one rule at every text site: it passes
-// through the runtime's `__text`, whose face parameter admits what renders
-// as intended text. A site that converts (`convert`) calls `__text`
-// (String) on both faces; at any other site the DOM converts the value,
-// so the call is the TS face's alone.
+// A text child's value: converted through String where the site converts
+// (`convert`), left to the DOM elsewhere. Either way the face checks the
+// value by the one text rule (tsTextValue).
 function emitTextValue(cx, emitValue, convert) {
-  if (!convert) return cx.face.tsTextValue(cx, emitValue);
-  cx.b.emit(`${runtimeName(cx, '__text')}(`);
-  emitValue();
-  cx.b.emit(')');
+  if (convert) cx.b.emit(`${stringName(cx)}(`);
+  cx.face.tsTextValue(cx, emitValue);
+  if (convert) cx.b.emit(')');
+}
+
+// How a text conversion spells String: the global, unless a source
+// binding claims the name here, which the intrinsic's minted alias dodges.
+function stringName(cx) {
+  return lexicallyBound(cx, 'String') || renderVarKind(cx, 'String') !== null ? runtimeName(cx, '__string') : 'String';
 }
 
 // A text node written once: `t = document.createTextNode(<value>)`.
@@ -2103,7 +2104,7 @@ function renderSlot(cx, node, args) {
     const c = childrenReadText(cx);
     cx.b.emit(`${v} = `);
     emitChildrenRead(cx, slotSpan);
-    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(${runtimeName(cx, '__text')}(${c})) : document.createComment(''))`);
+    cx.b.emit(` instanceof Node ? ${c} : (${c} != null ? document.createTextNode(${stringName(cx)}(${c})) : document.createComment(''))`);
   });
   return v;
 }

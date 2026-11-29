@@ -29,9 +29,9 @@ const NAMES = [
   '__schema', 'SchemaError', 'registerCoercer',
   '__Component', '__pushComponent', '__popComponent', 'setContext',
   'getContext', 'hasContext', '__clsx', '__lis', '__reconcile',
-  '__transition', '__handleComponentError', '__mountChild', '__setupChild', '__reportChildFailure', '__hostOf', '__detach', '__text', '__ownerFrame',
+  '__transition', '__handleComponentError', '__mountChild', '__setupChild', '__reportChildFailure', '__hostOf', '__detach', '__ownerFrame',
   '__pushOwner', '__popOwner', '__detachRef',
-  '__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range',
+  '__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range', '__string',
 ];
 
 // name → face type, unioned across the table's runtimes, and the alias

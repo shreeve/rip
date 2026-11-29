@@ -38,7 +38,7 @@ import { bindTarget, unquote, renderTagOf, rehomeDirectives, renderExpr, withRec
 import { annotationText, capturedExprText, chainHeadSlot, containsAwait, containsYield, emitKeyLeaf, emitLeaf, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, jsTier, mark, positionedError, roleRow, rowIdOf, takeTsDirectives } from './core.js';
 import { JsFace } from './hooks.js';
 import { binderOf, computedBody, frameOwning, importSpecOf, isComputedName, isReactiveName, isRenderLoopName, noteLoopVarRead } from './reactive.js';
-import { hoistName, inScope, runtimeName } from './scope.js';
+import { hoistName, inScope } from './scope.js';
 import { mintName } from './names.js';
 import { emitImportAttributes, emitImportClause, emitModuleSource, emitSpecifiers, importSpecs, specifierLocal } from './modules.js';
 import { emitMemberValue, gateChain, gateSource, isComponentDecl } from './components.js';
@@ -2009,9 +2009,16 @@ export class TsFace extends JsFace {
   }
 
   tsTextValue(cx, fn) {
-    this.tsEmit(cx, `${runtimeName(cx, '__text')}(`);
+    this.needs.add('text');
+    this.tsEmit(cx, '__ripText(');
     fn();
     this.tsEmit(cx, ')');
+  }
+
+  tsWordRead(cx, leaf, fn) {
+    const id = cx.stores.idOf(leaf);
+    if (id === null) return fn();
+    cx.b.mark(id, '$self', fn);
   }
 
   // The value checks against the surface's widened `propertyType |
@@ -3998,6 +4005,14 @@ function emitHelperDecls(cx) {
   // with narrows the claim's reads by control flow exactly as the tested
   // `if` would: a chain to its truthy part, a discriminant equality to
   // its arm.
+  // The one text rule: a text child's value is a string, number, bigint or
+  // boolean, each of which renders as its own spelling at every text site.
+  // null, undefined, a symbol, an object or a function renders differently
+  // by site (`createTextNode(null)` is "null", `.data = null` is "") or as
+  // no intended text.
+  if (face.needs.has('text')) {
+    builder.tsOnly(() => builder.emit('\ndeclare function __ripText(value: string | number | bigint | boolean): string;\n'));
+  }
   if (face.needs.has('narrow')) {
     builder.tsOnly(() => builder.emit('\ndeclare function __ripNarrow(c: unknown): asserts c;\n'));
   }

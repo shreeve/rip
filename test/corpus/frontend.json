@@ -7259,7 +7259,7 @@
   "tolerant": "1g9yi9sdyp2yi",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code every text child site passes its value through __text on the TS face": {
+ "row components.rip › code every text child site passes its value through __ripText on the TS face": {
   "tokens": "qaf07qjmkf2n",
   "tree": "2v23gpjsdmucm",
   "tolerant": "2lqt9mwfgzdd3",
@@ -8201,10 +8201,10 @@
   "tolerant": "28lgwbvuy3dl5",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a String binding leaves a text child converting through the runtime": {
-  "tokens": "17cfb60qryirb",
-  "tree": "1dfe1ihx85vo4",
-  "tolerant": "3qooa1er0s9rn",
+ "row components.rip › code a String binding moves a text conversion onto the intrinsic": {
+  "tokens": "1cbyqqhx314bm",
+  "tree": "mdqicf1fuusm",
+  "tolerant": "1npo8r1dgy12g",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a module-level String binding cannot capture a text child": {
