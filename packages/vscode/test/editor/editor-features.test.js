@@ -998,6 +998,72 @@ describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {
     });
   }, 30000);
 
+  test('a derived schema\'s member defines and renames through the field it copies, across modules', async () => {
+    // A derivation's companion restates its source's members; each is a
+    // copy of the field, so a use typed by a derivation reaches the field,
+    // and a rename from any end edits every use, whichever schema types it
+    // and whichever module holds it.
+    const models = [
+      'export Order = schema :model',
+      '  total! integer, 0..',
+      '  note? string',
+      '',
+      "export Brief = Order.pick('total').partial()",
+      "export Tiny = Brief.required('total')",
+      '',
+      'export sum = (b: Brief, o: Order) -> b.total + o.total',
+      '',
+    ].join('\n');
+    const app = "import { Order, Brief, Tiny } from './models.rip'\nf = (t: Tiny, b: Brief, o: Order) -> [t.total, b.total, o.total]\n";
+    const uses = (text, line) => [...text.split('\n')[line].matchAll(/\.total/g)].map((m) => [line, m.index + 1]);
+    const expected = {
+      'models.rip': [[1, 2], ...uses(models, 7)],
+      'app.rip': uses(app, 1),
+    };
+    const edited = (edit) => Object.fromEntries(Object.entries(edit.changes).map(([uri, edits]) => [
+      uri.split('/').pop(),
+      edits.map((e) => (expect(e.newText).toBe('amount'), [e.range.start.line, e.range.start.character])).sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+    ]));
+    await inWorkspace({ 'models.rip': models }, async (api) => {
+      await api.open('app.rip', app);
+      const [t, b] = uses(app, 1);
+      const defs = await api.definition('app.rip', ...t);
+      expect(defs.map((d) => [d.uri, d.range.start])).toEqual([[api.uriOf('models.rip'), { line: 1, character: 2 }]]);
+      expect(edited(await api.rename('app.rip', ...t, 'amount'))).toEqual(expected);
+      expect(edited(await api.rename('app.rip', ...b, 'amount'))).toEqual(expected);
+      await api.open('models.rip', models);
+      expect(edited(await api.rename('models.rip', 1, 2, 'amount'))).toEqual(expected);
+    });
+  }, 30000);
+
+  test('a name with more copies than a request asks at refuses the rename', async () => {
+    // Each derivation's member is one more symbol to ask at; past the
+    // limit an answer would be a partial rename.
+    const lines = ['export Order = schema :model', '  total! integer', ''];
+    for (let i = 0; i < 40; i++) lines.push(`export D${i} = Order.pick('total')`, `f${i} = (d: D${i}) -> d.total`);
+    await inWorkspace({}, async (api) => {
+      await api.open('models.rip', lines.join('\n') + '\n');
+      await expect(api.rename('models.rip', 1, 2, 'amount')).rejects.toThrow(/^rename refused: .*generated copies/);
+    });
+  }, 30000);
+
+  test('a field\'s references stay with its schema when another schema in another module shares its name', async () => {
+    // The runtime descriptor spells each field as a string (`name: "total"`);
+    // a copy there names no symbol, and asking at it would answer every
+    // equal string in the program.
+    const order = 'export Order = schema :model\n  total! integer\n';
+    const invoice = 'export Invoice = schema :model\n  total! integer\n\nexport due = (i: Invoice) -> i.total\n';
+    const app = "import { Order } from './order.rip'\nimport { Invoice } from './invoice.rip'\nf = (o: Order, i: Invoice) -> [o.total, i.total]\n";
+    await inWorkspace({ 'order.rip': order, 'invoice.rip': invoice }, async (api) => {
+      await api.open('app.rip', app);
+      const use = app.split('\n')[2].indexOf('o.total') + 2;
+      const at = (refs) => refs.map((r) => [r.uri.split('/').pop(), r.range.start.line, r.range.start.character]).sort();
+      expect(at(await api.references('app.rip', 2, use))).toEqual([['app.rip', 2, use], ['order.rip', 1, 2]]);
+      await api.open('order.rip', order);
+      expect(at(await api.references('order.rip', 1, 2))).toEqual([['app.rip', 2, use], ['order.rip', 1, 2]]);
+    });
+  }, 30000);
+
   test('an imported alias renames from a default import, and from a named list after one', async () => {
     // Every import spelling that binds a type name is copied alike.
     for (const [head, at] of [["import Tone from './tone.rip'", 7], ["import tones, { Tone } from './tone.rip'", 16]]) {

@@ -3221,7 +3221,8 @@ function emitSchemaAliasBlock(cx, block, exp, pad, tail) {
 }
 
 // Where each copy in an alias line maps, by what it copies:
-//   member  the entry's own name, on every line that carries it
+//   member  the entry's own name, on every line that carries it — a
+//           derivation's lines too, whose entries are its source's
 //   typeOf  the author's type word, where the member's type spells it
 //           (`hops: Hop[]`, `name: string`) — a use, not the declaration
 //   ref     the word the author wrote for the schema the entry names,
@@ -3231,8 +3232,8 @@ function emitSchemaAliasBlock(cx, block, exp, pad, tail) {
 //           own binding. Unmarked, one such copy refuses the whole
 //           rename of that declaration; a minted name marks nothing.
 //   types   type text the author wrote, whose declared names are copies
-// The first copy of each entry's member, type and reference also leaves
-// its hover record (recordSchemaAliasFacts).
+// In a schema's own block, the first copy of each entry's member, type
+// and reference also leaves its hover record (recordSchemaAliasFacts).
 function emitSchemaAliasLine(cx, block, line, nodeId) {
   const src = cx.b.source;
   const facts = block.facts ??= { refs: new Map(), members: new Map(), types: new Map() };
@@ -3242,16 +3243,10 @@ function emitSchemaAliasLine(cx, block, line, nodeId) {
     else cx.b.emit(text);
   };
   const nameCopy = (text) => copy(text, declared.get(text)?.[0] ?? null);
-  // A derivation's entries are its source schema's: its own block maps
-  // only the names it copies.
-  const own = block.story !== null;
   for (const seg of line) {
     if (typeof seg === 'string') { cx.b.emit(seg); continue; }
     const gen = cx.b.offset;
-    if (!own && seg.types === undefined) {
-      if (seg.name !== undefined || seg.ref !== undefined) nameCopy(seg.text);
-      else cx.b.emit(seg.text);
-    } else if (seg.member !== undefined) {
+    if (seg.member !== undefined) {
       const e = seg.member;
       if (!facts.members.has(e)) facts.members.set(e, { gen, optional: seg.optional });
       copy(seg.text, ownsSpans(e) ? e.start : null);
