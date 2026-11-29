@@ -58,6 +58,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const repoRoot = path.resolve(import.meta.dir, '..', '..')
+
+// Every server this audit run starts (and every engine importing this
+// file) shares ONE private mirror tree: concurrent audits in a checkout
+// would otherwise purge each other's `.rip/editor` mid-answer.
+const editorDir = `editor-${process.pid}`
+process.env.RIP_EDITOR_DIR = editorDir
+process.on('exit', () => fs.rmSync(path.join(repoRoot, '.rip', editorDir), { recursive: true, force: true }))
 const { LspClient } = await import(path.join(repoRoot, 'packages/vscode/src/tsgo.js'))
 const { tokenize } = await import(path.join(repoRoot, 'src/lexer.js'))
 const { compile } = await import(path.join(repoRoot, 'src/compiler.js'))
