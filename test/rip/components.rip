@@ -732,14 +732,14 @@ fail 'accept from a one-letter provider names the spelling rule', '''
     offer active := 1
   Child = component
     accept active from P
-''', "emitter: accept reads from a component bound in this module — 'P' is not one (needs a lowercase letter)"
+''', "emitter: accept reads from a component bound in this module — 'P' is not one (a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para')"
 
 fail 'accept from an ALLCAPS provider names the spelling rule', '''
   QR = component
     offer active := 1
   Child = component
     accept active from QR
-''', "'QR' is not one (needs a lowercase letter)"
+''', "'QR' is not one (a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para')"
 
 fail 'extends a one-letter host names the spelling rule', '''
   P = component
@@ -748,7 +748,189 @@ fail 'extends a one-letter host names the spelling rule', '''
   Child = component extends P
     render
       P
-''', "'P' is neither (needs a lowercase letter)"
+''', "'P' is neither (a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para')"
+
+# A bare render-line word bound to a component of this module whose
+# spelling cannot mount would render the class as text: it rejects at
+# the word. A mountable spelling mounts, an unbound tag word is its tag,
+# and any other value renders as text.
+fail 'a one-letter component on a render line names the spelling rule', '''
+  P = component
+    render
+      span "x"
+  App = component
+    render
+      div
+        P
+''', "components.rip>:7:7: emitter: 'P' is a component, but a template reads this spelling as a value (a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para')"
+
+fail 'an ALLCAPS component on a render line names the spelling rule', '''
+  UI = component
+    render
+      span "x"
+  App = component
+    render
+      UI
+''', "components.rip>:6:5: emitter: 'UI' is a component, but a template reads this spelling as a value (a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para')"
+
+fail 'a lowercase component on a render line names the spelling rule', '''
+  p = component
+    render
+      span "x"
+  App = component
+    render
+      div p
+''', "components.rip>:6:9: emitter: 'p' is a component, but a template reads this spelling as a value (a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para')"
+
+# The fact is the binding's: every write of the name stores a component,
+# wherever the binding stands or however it is spelled.
+fail 'a component bound in an if body names the spelling rule', '''
+  if true
+    P = component
+      render
+        span "x"
+  App = component
+    render
+      P
+''', "components.rip>:7:5: emitter: 'P' is a component"
+
+fail 'a component bound by ?= names the spelling rule', '''
+  P ?= component
+    render
+      span "x"
+  App = component
+    render
+      P
+''', "components.rip>:6:5: emitter: 'P' is a component"
+
+fail 'a readonly component names the spelling rule', '''
+  P =! component
+    render
+      span "x"
+  App = component
+    render
+      P
+''', "components.rip>:6:5: emitter: 'P' is a component"
+
+fail 'an export default component names the spelling rule', '''
+  export default P = component
+    render
+      span "x"
+  App = component
+    render
+      P
+''', "components.rip>:6:5: emitter: 'P' is a component"
+
+fail 'a component member names the spelling rule', '''
+  App = component
+    P = component
+      render
+        span "x"
+    render
+      P
+''', "components.rip>:6:5: emitter: 'P' is a component"
+
+fail 'a component in a nested scope names the spelling rule', '''
+  f = ->
+    P = component
+      render
+        span "x"
+    App = component
+      render
+        P
+''', "components.rip>:7:7: emitter: 'P' is a component"
+
+fail 'a non-ASCII or underscored component name hears the exact rule', '''
+  My_Card = component
+    render
+      span "x"
+  App = component
+    render
+      My_Card
+''', "components.rip>:6:5: emitter: 'My_Card' is a component, but a template reads this spelling as a value (a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para')"
+
+# The verdict is per binding: a write to another binding of the same
+# spelling never hides the rejection.
+fail 'a same-named binding in another function does not hide a component', '''
+  g = ->
+    P = "hi"
+    P
+  f = ->
+    P = component
+      render
+        span "x"
+    App = component
+      render
+        P
+''', "components.rip>:10:7: emitter: 'P' is a component"
+
+fail 'a module binding does not hide a same-named component member', '''
+  P = 1
+  App = component
+    P = component
+      render
+        span "x"
+    render
+      P
+''', "components.rip>:7:5: emitter: 'P' is a component"
+
+fail 'each name of a chained component binding names the spelling rule', '''
+  P = Q = component
+    render
+      span "x"
+  App = component
+    render
+      div
+        P
+''', "components.rip>:7:7: emitter: 'P' is a component"
+
+# A binding also written with a non-component keeps reading its value.
+test 'a component binding rewritten with a value renders the value', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    P = component
+      render
+        b "card"
+    P = 'hello'
+    f = -> P = 'hi'
+    App = component
+      render
+        div
+          P
+    root = { appendChild: (c) -> root.el = c }
+    App.new().mount(root)
+    root.el.kids.map (k) -> k.data
+  finally
+    globalThis.document = prior
+''', ['hello']
+
+test 'a mountable component mounts, an unbound tag word is its tag, and a value is text', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    P = 'hello'
+    Card = component
+      render
+        b "card"
+    App = component
+      render
+        div
+          Card
+          p
+          P
+    root = { appendChild: (c) -> root.el = c }
+    App.new().mount(root)
+    root.el.kids.map (k) -> k.tag ?? k.data
+  finally
+    globalThis.document = prior
+''', ['b', 'p', 'hello']
 
 test 'a two-letter provider is read by accept', '''
   result = null

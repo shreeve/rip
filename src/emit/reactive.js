@@ -47,6 +47,7 @@ export function pushReactiveFrame(cx, stmts, bound, owner = null) {
     handles: f.handles,
     bound: new Set([...bound, ...f.own.keys()]),
     classes: f.classes,
+    components: f.components,
     importSpecs: f.importSpecs,
     exportedConst: f.exportedConst,
   });
@@ -134,8 +135,8 @@ export function bindsName(cx, name) {
   return binderOf(cx, name) !== null;
 }
 
-// The innermost frame whose `own` set (`classes`, `loopVars`,
-// `importSpecs`) holds `name`, or null when another binding of the
+// The innermost frame whose `own` set (`classes`, `components`,
+// `loopVars`, `importSpecs`) holds `name`, or null when another binding of the
 // spelling answers first: an inner binding that re-uses the spelling
 // is not the outer class, loop variable or import. The frame's own set
 // is asked before its `bound`, because a render factory frame carries
