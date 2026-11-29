@@ -22217,8 +22217,8 @@ function withBindingName(cx, owner, name, value, fn) {
       cx.schemaBinding = name;
     if (isComponentDecl(cx, value)) {
       cx.componentBinding = name;
-      const text = annotationText(cx, owner, "typeParams");
-      cx.componentTypeParams = text === null ? null : { text, owner };
+      const value = annotationValue(cx, owner, "typeParams");
+      cx.componentTypeParams = value === null ? null : { value, owner };
     }
   }
   fn();
@@ -22236,8 +22236,7 @@ function emitConstHead(cx, node, target, kind = null) {
 }
 function protoAugmentation(cx, node) {
   const proto = protoMemberTarget(node);
-  const text = proto !== null ? annotationText(cx, node) : null;
-  if (text === null)
+  if (proto === null || annotationValue(cx, node) === null)
     return;
   const id = cx.stores.idOf(node);
   const protoError = (message) => {
@@ -22248,11 +22247,11 @@ function protoAugmentation(cx, node) {
     throw protoError("emitter: an annotated prototype member must be a module top-level statement — " + "the annotation manifests as an interface augmentation, which TypeScript admits " + "only at a module's top level; move the write there or drop the annotation");
   }
   if (cx.moduleClassNames?.has(proto.head)) {
-    cx.face.tsAugment(cx, node, id, proto, `interface ${proto.head} { `, `: ${text} }
+    cx.face.tsAugment(cx, node, id, proto, `interface ${proto.head} { `, ` }
 `);
   } else if (!cx.scopes[0].has(proto.head)) {
     const params = PROTO_GENERIC_PARAMS[proto.head] ?? "";
-    cx.face.tsAugment(cx, node, id, proto, `declare global { interface ${proto.head}${params} { `, `: ${text} } }
+    cx.face.tsAugment(cx, node, id, proto, `declare global { interface ${proto.head}${params} { `, ` } }
 `);
   } else {
     throw protoError(`emitter: the annotation on \`${proto.head}::${proto.member}\` cannot augment — ` + `\`${proto.head}\` is a module binding, not a class declaration, so the interface has ` + `nothing to merge with; declare \`class ${proto.head}\`, drop the annotation, or ` + "describe the member in a workspace .d.ts");
@@ -23602,10 +23601,13 @@ function roleRow(cx, node, role) {
   const id = cx.stores.idOf(node);
   return id === null ? null : cx.stores.role(id, role);
 }
+function annotationValue(cx, node, role = "annotation") {
+  const value = cx.b.source === null ? null : cx.stores.roleValue(node, role);
+  return value === null || role === "typeParams" && isNone(value[3]) ? null : value;
+}
 function annotationText(cx, node, role = "annotation") {
-  if (cx.b.source === null || role === "typeParams" && isNone(cx.stores.roleValue(node, role)?.[3]))
-    return null;
-  return roleType(cx.stores, cx.source, node, role);
+  const value = annotationValue(cx, node, role);
+  return value === null ? null : renderType(cx.stores, cx.source, value);
 }
 function rejectGuardReturn(cx, node, isAsync, isGen) {
   if (!isAsync && !isGen)
@@ -33718,7 +33720,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "12ec247c05274326";
+var compilerBuild = () => "0ccad6acfb4b72c0";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

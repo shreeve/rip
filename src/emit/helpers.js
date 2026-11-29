@@ -2,8 +2,6 @@
 // module-edge text helpers the declaration pipeline also reads. The tree
 // readers are src/emit/tree.js.
 
-import { identifierRunAt } from '../ident.js';
-
 // Component member vocabulary. The hooks (src/emit/names.js) are the
 // type story's too. The runtime fields are the instance slots
 // src/runtime/components.js owns: a member of that name would be
@@ -41,39 +39,6 @@ export const PATTERN_LITERALS = new Set(['true', 'false', 'null', 'undefined', '
 // The heads that shape a destructuring pattern rather than stand as one
 // of its write targets.
 export const PATTERN_HEADS = new Set(['array', 'object', 'rest', '...', 'default', '=', 'cast', 'satisfies', 'typed-var']);
-// Identifier tokens inside opaque type text. Strings and comments are skipped:
-// their word-shaped contents are values, not type-name occurrences. The caller
-// supplies the source-base offset when these become MappingStore spans.
-export const typeIdentifierTokens = (text, base = 0) => {
-  const out = [];
-  let quote = null;
-  for (let i = 0; i < text.length;) {
-    const ch = text[i];
-    if (quote !== null) {
-      if (ch === '\\') i += 2;
-      else { if (ch === quote) quote = null; i++; }
-      continue;
-    }
-    if (ch === '"' || ch === "'") { quote = ch; i++; continue; }
-    if (ch === '#' || (ch === '/' && text[i + 1] === '/')) {
-      while (i < text.length && text[i] !== '\n') i++;
-      continue;
-    }
-    const identifier = identifierRunAt(text, i);
-    if (identifier !== null) {
-      out.push({
-        value: identifier.value,
-        start: base + identifier.start,
-        end: base + identifier.end,
-      });
-      i = identifier.end;
-      continue;
-    }
-    i++;
-  }
-  return out;
-};
-
 // The four links a member/index spine is built from. A spine carrying
 // an optional link anywhere along it cannot be constructed THROUGH —
 // `new a?.b()` is a syntax error, not a runtime one — so it seals first;

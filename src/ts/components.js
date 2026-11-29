@@ -37,7 +37,7 @@
 // consumers, no drift.
 
 import { isIdentifierName } from '../ident.js';
-import { renderType, renderParams, signatureReader, returnTypeText, roleType } from './types.js';
+import { renderParams, signatureReader, returnTypeText, typeRendering } from './types.js';
 import { attributeNamesFor, BOOLEAN_ATTRS, SVG_ONLY_TAGS } from '../dom.js';
 import { componentPathText, restReadKeys } from '../render.js';
 import { isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
@@ -209,13 +209,14 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
     // `target` role, an `@name` target the member node's `property` role.
     const target = thisField(s) !== null ? s : s[2];
     const [nameNode, nameRole] = kind === 'accept' ? [s, 'name'] : s !== m.line ? [s, 'key'] : wordOf(target) !== undefined ? [s, 'target'] : [target, 'property'];
-    let annotation = declared || kind === 'plain' ? roleType(stores, source, s, 'annotation') : null;
-    if (typedProp) annotation = isNone(s[3]) ? '' : renderType(stores, source, s[3]);
+    let value = declared || kind === 'plain' ? roleValue(s, 'annotation') : null;
+    if (typedProp) value = isNone(s[3]) ? null : s[3];
+    const rendering = value === null || source === null ? null : typeRendering(stores, source, value);
     members.push({
       node: s, name, kind, isPublic: m.isPublic && !callable,
       optional: s[0] === '?' || ((declared || typedProp) && hasRole(s, 'optionalMarker')),
       hasDefault: kind !== 'accept' && kind !== 'prop',
-      annotation, nameNode, nameRole,
+      annotation: rendering?.text ?? (typedProp ? '' : null), rendering, nameNode, nameRole,
       // The stores' semanticKind decides component-ness (the emitter's
       // own doctrine).
       isComponentValued: (kind === 'readonly' || kind === 'plain') && semantic(m.value) === 'component',
@@ -264,6 +265,10 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
 // named pieces (mark() no-ops where the role has no store row — the
 // span-less optional glyphs), dts joins the text.
 export const segmentsText = (segs) => segs.map((s) => s.text).join('');
+
+// A member's type `t` as its annotation segment after `lead`. An author's
+// annotation carries its rendering, whose leaves the face maps one by one.
+const annotationSegment = (m, t, lead = '') => ({ text: lead + t, lead, rendering: m.rendering, node: m.node, role: 'annotation' });
 
 // Is a reactive-container member — its runtime slot is a `__state`
 // container ({ value: T; read(): T; touch(): void }).
@@ -315,8 +320,9 @@ export const anyArgsOf = (vars = []) => selfArgsOf(vars.map(() => 'any'));
 // would need the ambient-mode symbol and the inline-mode runtime's own
 // symbol to be the SAME type, which no spelling gives — `read` is
 // already on every real container's inferred type in every delivery.
-export const containerType = (t, ro = '', notify = TAKEN) =>
-  `{ ${ro}value: ${t}; read(): ${t}${ro === '' ? notify : ''} }`;
+// Its pieces put `t` at both type slots, for a face that maps each copy.
+export const containerParts = (t, ro = '', notify = TAKEN) => [`{ ${ro}value: `, t, '; read(): ', t, `${ro === '' ? notify : ''} }`];
+export const containerType = (t, ro, notify) => containerParts(t, ro, notify).join('');
 
 // What a caller may pass for an undeclared key: the value, or a
 // container of it (the rest view reads it through). The key is optional,
@@ -509,7 +515,7 @@ const memberTypeSegments = (m, lead, info = null) => {
   }
   const t = formTableType(m);
   const typed = t !== null
-    ? [{ text: `: ${t}`, node: m.node, role: 'annotation' }]
+    ? [annotationSegment(m, t, ': ')]
     : [{ text: ': any' }];
   const vt = t ?? 'any';
   // An accepted member is the provider's own OFFERED member, indexed
@@ -533,7 +539,7 @@ const memberTypeSegments = (m, lead, info = null) => {
   // carry its span: an unmarked one falls to whatever cover encloses the
   // line, which in the companion interface is the whole component.
   const readBack = (pre, post, group = false) => (t !== null
-    ? [{ text: `${pre}${group ? '(' : ''}` }, { text: vt, node: m.node, role: 'annotation' }, { text: `${group ? ')' : ''}${post}` }]
+    ? [{ text: `${pre}${group ? '(' : ''}` }, annotationSegment(m, vt), { text: `${group ? ')' : ''}${post}` }]
     : [{ text: `${pre}${vt}${post}` }]);
   if (containerish(m)) {
     const und = t !== null && widensToUndefined(m) ? ' | undefined' : '';
@@ -817,10 +823,10 @@ export function propsTypeSegments(info, { helper = null } = {}) {
     // On the props surface a container arm follows the type, so a
     // function type groups there and only there.
     const typed = m.annotation !== null
-      ? { text: `: ${t}`, node: m.node, role: 'annotation' }
+      ? annotationSegment(m, t, ': ')
       : { text: `: ${t}` };
     const typedGrouped = m.annotation !== null
-      ? [{ text: ': (' }, { text: t, node: m.node, role: 'annotation' }, { text: ')' }]
+      ? [{ text: ': (' }, annotationSegment(m, t), { text: ')' }]
       : [{ text: `: ${grouped}` }];
     if (t === null) segs.push({ text: ': any' });
     else if (containerish(m)) segs.push(...(group ? typedGrouped : [typed]), { text: ` | ${containerType(wide)}` });
@@ -873,7 +879,7 @@ export function propsTypeSegments(info, { helper = null } = {}) {
       { text: ' & ({ ' },
       { text: m.name, node: m.nameNode, role: m.nameRole },
       { text: `: ${group ? '(' : ''}` },
-      { text: t, node: m.node, role: 'annotation' },
+      annotationSegment(m, t),
       { text: `${group ? ')' : ''} | ${containerType(t)} } | { __bind_${m.name}__: ${containerType(t)} })` },
     );
   }

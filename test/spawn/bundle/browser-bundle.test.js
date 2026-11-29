@@ -216,7 +216,7 @@ const IDE_ONLY_MARKERS = [
   'satisfies boolean | undefined',
   'Record<string, string>',
   'emitSchemaAliasBlock',
-  'emitAnnotationWords',
+  'emitTypeParts',
   'declare function __ripNarrow',
   'declare static mount: never',
   'export type __RipStash',

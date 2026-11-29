@@ -21,20 +21,20 @@
 
 import { FOLD_ALGEBRA, behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, identifierMatches, isIdentifierName } from '../ident.js';
-import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, returnTypeText, typeVarNames, jsArityOptional, typeDeclName, unreadTypeDecl } from '../ts/types.js';
+import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, returnTypeText, typeRendering, typeVarNames, jsArityOptional, typeDeclName, wrapsInPromise } from '../ts/types.js';
 import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute, BOOLEAN_ATTRS } from '../dom.js';
 import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag } from '../ts/dom-types.js';
 import { buildSchemaTypeStory, isModuleShaped, SchemaTypeError } from '../ts/schema.js';
 import { RUNTIME_TYPES, faceRuntimeType, faceClassDecls } from '../ts/runtime-types.js';
-import { restAliasName, restOfComponentText, restViewOfComponentText, memberDeclareSegments, isDeclarableMember, ambientClassDeclares, OFFERS, offersRecordText, HOST, hostTypeText, propsTypeSegments, propsParamOptional, instanceTypeLines, restContainerType, runtimeApiDeclares, selfArgsOf, anyArgsOf, restPassthroughText, routeArgType, declaresContainer, componentCtorSegments, componentCtorMembers, componentTypeInfo, containerType, gateProjection, hookParamTypes, MINTED, plainBehaviorValued, propsTypeText, publicProps, readonlyCastType, stateBehaviorValued, syntacticLiteralType } from '../ts/components.js';
+import { restAliasName, restOfComponentText, restViewOfComponentText, memberDeclareSegments, isDeclarableMember, ambientClassDeclares, OFFERS, offersRecordText, HOST, hostTypeText, propsTypeSegments, propsParamOptional, instanceTypeLines, restContainerType, runtimeApiDeclares, selfArgsOf, anyArgsOf, restPassthroughText, routeArgType, declaresContainer, componentCtorSegments, componentCtorMembers, componentTypeInfo, containerParts, containerType, gateProjection, hookParamTypes, MINTED, plainBehaviorValued, propsTypeText, publicProps, readonlyCastType, stateBehaviorValued, syntacticLiteralType } from '../ts/components.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
-import { PATTERN_LITERALS, typeIdentifierTokens } from './helpers.js';
+import { PATTERN_LITERALS } from './helpers.js';
 import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importBindings, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isPostfixTypeIn, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField, isBlock, isObjectShape } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
 import { bareSpecifier } from './runtimes.js';
 import { SCHEMA_BODY_KINDS, schemaBodyReference } from './schema.js';
 import { bindTarget, unquote, renderTagOf, rehomeDirectives, renderExpr, withRecordContext } from './render.js';
-import { annotationText, capturedExprText, chainHeadSlot, containsAwait, containsYield, emitKeyLeaf, emitLeaf, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, jsTier, mark, positionedError, roleRow, rowIdOf, takeTsDirectives } from './core.js';
+import { annotationText, annotationValue, capturedExprText, chainHeadSlot, containsAwait, containsYield, emitKeyLeaf, emitLeaf, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, jsTier, mark, positionedError, roleRow, rowIdOf, takeTsDirectives } from './core.js';
 import { JsFace } from './hooks.js';
 import { binderOf, computedBody, frameOwning, importSpecOf, isComputedName, isReactiveName, isRenderLoopName, noteLoopVarRead } from './reactive.js';
 import { hoistName, inScope } from './scope.js';
@@ -509,10 +509,10 @@ export class TsFace extends JsFace {
           if (exported) cx.b.emit('export ');
           cx.b.emit('function ');
           mark(cx, sig, 'name', () => cx.b.emit(wordOf(sig[2])));
-          const tp = annotationText(cx, sig, 'typeParams');
-          if (tp !== null) mark(cx, sig, 'typeParams', () => this.emitTypeText(cx, sig, 'typeParams', tp));
+          const tp = annotationValue(cx, sig, 'typeParams');
+          if (tp !== null) mark(cx, sig, 'typeParams', () => this.emitTypeText(cx, sig, 'typeParams', renderingOf(cx, tp)));
           mark(cx, sig, 'params', () => cx.b.emit(params));
-          mark(cx, sig, 'returnType', () => this.emitTypeText(cx, sig, 'returnType', `: ${renderType(cx.stores, cx.source, sig[4])}`));
+          mark(cx, sig, 'returnType', () => this.emitTypeText(cx, sig, 'returnType', ': ', renderingOf(cx, sig[4])));
           cx.b.emit(';');
         });
         cx.b.emit('\n' + '  '.repeat(ind));
@@ -577,7 +577,7 @@ export class TsFace extends JsFace {
       // names only generated types. The `.d.ts` road spells the same
       // surface safely because a declaration is never checked against
       // an implementation; only here must the class satisfy it.
-      if (annotationText(cx, write, 'typeParams') !== null) continue;
+      if (annotationValue(cx, write, 'typeParams') !== null) continue;
       const info = componentTypeInfo(cx.stores, cx.source, v, cx.facts.components.get(v).members, `__${name}__computed`);
       info.appStashSpec = this.appStashSpec;
       info.routesUnion = this.routesUnion;
@@ -609,9 +609,9 @@ export class TsFace extends JsFace {
   // byte-equal to the JS emission.
   tsInlineAnnotation(cx, node) {
     const owner = cx.inlineOwners.get(node);
-    const text = annotationText(cx, node) ?? (owner !== undefined ? annotationText(cx, owner) : null);
-    if (text !== null) {
-      this.emitAnnotation(cx, owner ?? node, 'annotation', text);
+    const value = annotationValue(cx, node) ?? (owner !== undefined ? annotationValue(cx, owner) : null);
+    if (value !== null) {
+      this.emitAnnotation(cx, owner ?? node, 'annotation', renderingOf(cx, value));
       return;
     }
     const story = this.schemaStories?.get(node);
@@ -642,7 +642,7 @@ export class TsFace extends JsFace {
       cx.b.emit(head);
       if (decl !== undefined) cx.b.markSpan(id, 'identifier', decl[0], decl[1], () => cx.b.emit(proto.member));
       else cx.b.emit(proto.member);
-      this.emitTypeText(cx, node, 'annotation', tail);
+      this.emitTypeText(cx, node, 'annotation', ': ', renderingOf(cx, annotationValue(cx, node)), tail);
     }));
   }
 
@@ -676,16 +676,15 @@ export class TsFace extends JsFace {
   }
 
   tsAnnotation(cx, node) {
-    const text = annotationText(cx, node);
-    if (text !== null) this.emitAnnotation(cx, node, 'annotation', text);
+    const value = annotationValue(cx, node);
+    if (value !== null) this.emitAnnotation(cx, node, 'annotation', renderingOf(cx, value));
   }
 
   // A bare optional (`title?`) carries an empty annotation: the `?`
   // alone emits, and TS infers the rest.
   tsTyped(cx, node) {
     this.tsOptionalMarker(cx, node);
-    const text = typedText(cx, node);
-    if (text !== '') this.emitAnnotation(cx, node, 'annotation', text);
+    if (!isNone(node[3])) this.emitAnnotation(cx, node, 'annotation', renderingOf(cx, node[3]));
   }
 
   // A field's or parameter's `?` is the side-band optionalMarker role
@@ -719,10 +718,10 @@ export class TsFace extends JsFace {
   // spelled writes it (`: Generator<T>`, `: AsyncGenerator<T>`) and
   // that text passes through untouched, like any other annotation.
   tsReturnAnnotation(cx, node, isAsync, isVoid, isGen, voidOwner = node) {
-    const text = annotationText(cx, node, 'returnType');
-    if (text !== null) {
-      const spelled = returnTypeText(text, cx.stores.roleValue(node, 'returnType'), isAsync, isGen);
-      cx.b.tsOnly(() => mark(cx, node, 'returnType', () => this.emitTypeText(cx, node, 'returnType', `: ${spelled}`)));
+    const value = annotationValue(cx, node, 'returnType');
+    if (value !== null) {
+      const parts = wrapsInPromise(value, isAsync, isGen) ? [': Promise<', renderingOf(cx, value), '>'] : [': ', renderingOf(cx, value)];
+      cx.b.tsOnly(() => mark(cx, node, 'returnType', () => this.emitTypeText(cx, node, 'returnType', ...parts)));
       return;
     }
     if (isVoid && !isGen) {
@@ -733,8 +732,8 @@ export class TsFace extends JsFace {
   // A generic def's TYPE_PARAMS side-band role, re-emitted after its
   // name (`function wrap<T extends string>(…)`).
   tsTypeParams(cx, node) {
-    const tp = annotationText(cx, node, 'typeParams');
-    if (tp !== null) cx.b.tsOnly(() => mark(cx, node, 'typeParams', () => this.emitTypeText(cx, node, 'typeParams', tp)));
+    const tp = annotationValue(cx, node, 'typeParams');
+    if (tp !== null) cx.b.tsOnly(() => mark(cx, node, 'typeParams', () => this.emitTypeText(cx, node, 'typeParams', renderingOf(cx, tp))));
   }
 
   // JS ARITY. A bare parameter the author never annotated is optional,
@@ -766,7 +765,7 @@ export class TsFace extends JsFace {
   // which needs the parens too — `x? => …` does not parse.
   tsLoneArrowParam(cx, node, param, inArgs, isVoid) {
     const jsArity = !inArgs && wordOf(param) !== undefined;
-    const parens = isTypedWrapper(param) || annotationText(cx, node, 'returnType') !== null || isVoid || jsArity;
+    const parens = isTypedWrapper(param) || annotationValue(cx, node, 'returnType') !== null || isVoid || jsArity;
     if (parens) this.tsEmit(cx, '(');
     emitParam(cx, param);
     if (jsArity) this.tsEmit(cx, '?');
@@ -860,7 +859,6 @@ export class TsFace extends JsFace {
   // assignment forms whose JS-mode bytes emit bare here (`(a && b) as
   // T`, never `a && b as T`, which TS reads as `a && (b as T)`).
   tsPostfixType(cx, node) {
-    const spelled = `${node[0] === 'cast' ? 'as' : 'satisfies'} ${renderType(cx.stores, cx.source, node[3])}`;
     mark(cx, node, '$self', () => {
       cx.b.tsOnly(() => cx.b.emit('('));
       const wrapValue = jsTier(node[2]) !== 'primary';
@@ -869,7 +867,7 @@ export class TsFace extends JsFace {
       if (wrapValue) cx.b.tsOnly(() => cx.b.emit(')'));
       cx.b.tsOnly(() => {
         cx.b.emit(' ');
-        mark(cx, node, 'annotation', () => this.emitTypeText(cx, node, 'annotation', spelled));
+        mark(cx, node, 'annotation', () => this.emitTypeText(cx, node, 'annotation', `${node[0] === 'cast' ? 'as' : 'satisfies'} `, renderingOf(cx, node[3])));
       });
       cx.b.tsOnly(() => cx.b.emit(')'));
     });
@@ -1291,9 +1289,9 @@ export class TsFace extends JsFace {
   // No `satisfies` here: the type came FROM the value.
   tsReactiveAnnotation(cx, node, head, value) {
     const ro = head === 'computed' ? 'readonly ' : '';
-    const text = annotationText(cx, node);
-    if (text !== null) {
-      this.emitAnnotation(cx, node, 'annotation', containerType(text, ro, MINTED));
+    const type = annotationValue(cx, node);
+    if (type !== null) {
+      this.emitAnnotation(cx, node, 'annotation', ...containerParts(renderingOf(cx, type), ro, MINTED));
       return;
     }
     const t = syntacticLiteralType(value);
@@ -1332,9 +1330,9 @@ export class TsFace extends JsFace {
   // the lowering puts ours — so the audit derives both lines rather
   // than pinning them.
   tsEnforceType(cx, node) {
-    const text = annotationText(cx, node);
-    if (text === null) return;
-    cx.b.tsOnly(() => mark(cx, node, 'annotation', () => this.emitTypeText(cx, node, 'annotation', `<${text}>`)));
+    const value = annotationValue(cx, node);
+    if (value === null) return;
+    cx.b.tsOnly(() => mark(cx, node, 'annotation', () => this.emitTypeText(cx, node, 'annotation', '<', renderingOf(cx, value), '>')));
   }
 
   // ── schema ─────────────────────────────────────────────────────────
@@ -1444,11 +1442,7 @@ export class TsFace extends JsFace {
   // A declared parameter's annotation, each word at its own bytes in
   // the annotation the author wrote.
   tsSchemaParamType(cx, p) {
-    const typeId = cx.stores.idOf(p.param[3]);
-    cx.b.tsOnly(() => {
-      cx.b.emit(': ');
-      cx.face.emitTypeTextAt(cx, typeId, typeId === null ? null : cx.stores.node(typeId), p.type);
-    });
+    cx.b.tsOnly(() => cx.face.emitTypeParts(cx, cx.stores.idOf(p.param[3]), [': ', renderingOf(cx, p.param[3])]));
   }
 
   tsBodyFace() {
@@ -1474,9 +1468,9 @@ export class TsFace extends JsFace {
   // The binding's type parameters on the lowered class expression.
   tsComponentTypeParams(cx) {
     if (!cx.componentTypeParams) return;
-    const { text, owner } = cx.componentTypeParams;
+    const { value, owner } = cx.componentTypeParams;
     cx.b.tsOnly(() => mark(cx, owner, 'typeParams', () =>
-      this.emitTypeText(cx, owner, 'typeParams', text)));
+      this.emitTypeText(cx, owner, 'typeParams', renderingOf(cx, value))));
   }
 
   // The head's grammar words own no recorded positions, so their bytes
@@ -2236,50 +2230,6 @@ export class TsFace extends JsFace {
 
   // ── program and modules, face-only members ─────────────────────────
 
-  // An annotation segment the face re-renders around the author's type
-  // (`: { value: Item[]; read(): Item[]; … }` for the author's `Item[]`)
-  // is a cover of the annotation, so the type words inside it — copies
-  // of words the author wrote — map to their own occurrences in the
-  // annotation's source, and a rename of `Item` reaches every copy. A
-  // segment that repeats the source verbatim maps as one row already.
-  emitAnnotationWords(cx, s) {
-    if (s.role !== 'annotation') { cx.b.emit(s.text); return; }
-    const id = cx.stores.idOf(s.node);
-    const r = id !== null ? cx.stores.role(id, 'annotation') : null;
-    const src = r?.sourceStart != null && cx.b.source !== null ? cx.b.source.slice(r.sourceStart, r.sourceEnd) : null;
-    if (src === null || s.text.includes(src)) { this.noteImportedTypeWords(cx, s.text); return; }
-    const words = new Map();
-    for (const m of identifierMatches(src)) if (!words.has(m[0])) words.set(m[0], [r.sourceStart + m.index, r.sourceStart + m.index + m[0].length]);
-    let cursor = 0;
-    for (const m of identifierMatches(s.text)) {
-      const at = words.get(m[0]);
-      if (!at) continue;
-      cx.b.emit(s.text.slice(cursor, m.index));
-      cx.b.markSpan(id, 'identifier', at[0], at[1], () => this.noteImportedTypeWords(cx, m[0]));
-      cursor = m.index + m[0].length;
-    }
-    cx.b.emit(s.text.slice(cursor));
-  }
-
-  // Type text whose words that ROOT a path and name an import join the
-  // imported-reference channel: an annotation's words are reads whatever
-  // line declares around them, and a qualifier there (`Dialog.ClosedBy`)
-  // colors as the namespace it is only through that record.
-  noteImportedTypeWords(cx, text) {
-    const was = cx.declaringName;
-    cx.declaringName = false;
-    try {
-      let at = 0;
-      for (const token of typeIdentifierTokens(text)) {
-        if ((token.start > 0 && text[token.start - 1] === '.') || importSpecOf(cx, token.value) === null) continue;
-        cx.b.emit(text.slice(at, token.start));
-        this.tsNoteNameSpan(cx, token.value);
-        at = token.end;
-      }
-      cx.b.emit(text.slice(at));
-    } finally { cx.declaringName = was; }
-  }
-
   // The companion interface: a component binding is a VALUE (an
   // anonymous class expression), so an annotation naming it (`c:
   // Counter`) would find no type; the instance surface is the honest
@@ -2325,7 +2275,7 @@ export class TsFace extends JsFace {
           cx.b.emit('\n' + pad + '  ');
           const segs = () => {
             for (const s of l.segs) {
-              if (s.node !== undefined) mark(cx, s.node, s.role, () => this.emitAnnotationWords(cx, s));
+              if (s.node !== undefined) this.emitSegment(cx, s);
               else emitNamed(s.text);
             }
           };
@@ -2414,88 +2364,33 @@ export class TsFace extends JsFace {
 
   // ── directives and type declarations, face-only members ────────────
 
-  // Emit already-rendered type text while marking every source-backed
-  // identifier from the owning recorded span. Inserted identifiers (notably
-  // Promise around async returns) stay unmarked; source identifiers match in
-  // order, so repeated names retain occurrence identity without a query-time
-  // ordinal guess.
-  emitTypeText(cx, node, role, text) {
+  // Type text under (node, role): plain strings and renderings
+  // (types.js typeRendering), every leaf a rendering recorded marking its
+  // own source bytes, so a rename or a diagnostic reaches the word the
+  // author wrote while the text around it (an async return's Promise, a
+  // container's slots) falls to the enclosing row.
+  emitTypeText(cx, node, role, ...parts) {
     // A typed parameter a lowering rebuilt (the constructor's promoted-
     // parameter strip) has no row; its type value keeps the author's.
-    if (role === 'annotation' && isNode(node) && node[0] === 'typed-var' && node.length === 4 && rowIdOf(cx, node) === null) {
-      const typeId = cx.stores.idOf(node[3]);
-      if (typeId !== null) return this.emitTypeTextAt(cx, typeId, cx.stores.node(typeId), text);
-    }
-    const id = rowIdOf(cx, node);
-    const row = id === null ? null : role === '$self'
-      ? cx.stores.node(id) : cx.stores.role(id, role);
-    this.emitTypeTextAt(cx, id, row, text);
+    const rebuilt = role === 'annotation' && isNode(node) && node[0] === 'typed-var' && node.length === 4;
+    this.emitTypeParts(cx, rowIdOf(cx, node) ?? (rebuilt ? cx.stores.idOf(node[3]) : null), parts);
   }
 
-  // Type text placed against a row's source span: each identifier the
-  // generated text shares with the source maps to its own occurrence.
-  emitTypeTextAt(cx, id, row, text) {
-    const source = cx.b.source;
-    if (id === null || row?.sourceStart == null || source === null) {
-      // A node a lowering built has no row to place the type's names in.
-      cx.b.emit(text);
-      return;
-    }
-    const sourceTokens = typeIdentifierTokens(
-      source.slice(row.sourceStart, row.sourceEnd), row.sourceStart,
-    );
-    const generatedTokens = typeIdentifierTokens(text);
-    const n = sourceTokens.length;
-    const m = generatedTokens.length;
-    // The streams differ only where the emitter INSERTED tokens (the
-    // async Promise wrap, an augmentation's interface head) or dropped
-    // some. A greedy first match would let an inserted token steal a
-    // later source occurrence's span — the author's `Promise` marking the
-    // wrapper while every annotation token before it fell to the
-    // cover. So the pairing is an alignment, not a search: `still[i][j]`
-    // counts how many source tokens an in-order pairing can still match
-    // from sourceTokens[i:] against generatedTokens[j:], and the walk
-    // marks a generated token only when pairing it NOW is the only way
-    // to keep that count. A duplicate that could pair either way is
-    // treated as the insertion, because insertions are prefix-shaped —
-    // the author's own bytes are always the later occurrence. The
-    // identity case (no insertions — almost every annotation) skips
-    // the table entirely.
-    const aligned = n === m && sourceTokens.every((s, i) => s.value === generatedTokens[i].value);
-    let still = null;
-    if (!aligned) {
-      still = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-      for (let i = n - 1; i >= 0; i--) {
-        for (let j = m - 1; j >= 0; j--) {
-          still[i][j] = sourceTokens[i].value === generatedTokens[j].value
-            ? still[i + 1][j + 1] + 1
-            : Math.max(still[i][j + 1], still[i + 1][j]);
-        }
+  // The parts with each leaf marked on row `id`. A node a lowering built
+  // has no row to mark them on, and its text emits bare.
+  emitTypeParts(cx, id, parts) {
+    for (const p of parts) {
+      if (typeof p === 'string') { cx.b.emit(p); continue; }
+      let at = 0;
+      for (const [start, end, sourceStart, sourceEnd] of p.leaves) {
+        const word = p.text.slice(start, end);
+        cx.b.emit(p.text.slice(at, start));
+        if (id === null || cx.b.source === null) cx.b.emit(word);
+        else cx.b.markSpan(id, 'identifier', sourceStart, sourceEnd, () => this.tsNoteNameSpan(cx, word));
+        at = end;
       }
+      cx.b.emit(p.text.slice(at));
     }
-    let sourceAt = 0;
-    let generatedAt = 0;
-    for (let j = 0; j < m; j++) {
-      const token = generatedTokens[j];
-      cx.b.emit(text.slice(generatedAt, token.start));
-      if (still !== null) {
-        // Source tokens the generated text no longer carries fall away
-        // to the enclosing cover row.
-        while (sourceAt < n && sourceTokens[sourceAt].value !== token.value &&
-               still[sourceAt + 1][j] === still[sourceAt][j]) sourceAt++;
-      }
-      const pair = sourceAt < n && sourceTokens[sourceAt].value === token.value &&
-        (still === null || still[sourceAt][j + 1] < still[sourceAt][j]);
-      if (pair) {
-        const s = sourceTokens[sourceAt];
-        cx.b.markSpan(id, 'identifier', s.start, s.end, () => this.tsNoteNameSpan(cx, token.value));
-        sourceAt++;
-      } else {
-        this.tsNoteNameSpan(cx, token.value);
-      }
-      generatedAt = token.end;
-    }
-    cx.b.emit(text.slice(generatedAt));
   }
 
   // One rendered type/interface declaration as a TS-only cluster line.
@@ -2503,8 +2398,8 @@ export class TsFace extends JsFace {
     // A declaration the types entry could not read reached here only
     // through a tolerant parse, which recorded the rejection at its
     // token; it renders as its name over `any`.
-    const lines = isNone(s[2][3]) ? unreadTypeDecl(s[2][2]) : renderedType(cx, s, () => renderDecl(cx.stores, cx.source, s[2]));
-    if (lines.length === 0) return;
+    const decl = renderedType(cx, s, () => renderDecl(cx.stores, cx.source, s[2], '\n' + pad));
+    if (decl === null) return;
     // A directive above the declaration follows it to its cluster
     // line — ONLY when the rendered declaration is a single
     // line, where a genuine error suppresses there and an unused
@@ -2512,13 +2407,13 @@ export class TsFace extends JsFace {
     // alias, interface) declines: its errors land on inner lines
     // the directive cannot govern (place-or-decline).
     const directives = takeTsDirectives(cx, s);
-    if (directives !== undefined && lines.length === 1) {
+    if (directives !== undefined && !decl.text.includes('\n')) {
       for (const d of directives) directiveLine(cx, d, pad, true);
     }
     cx.b.tsOnly(() => {
       cx.b.emit(pad);
       mark(cx, s, '$self', () => mark(cx, s, 'declaration', () => {
-        this.emitTypeText(cx, s, 'declaration', lines.join('\n' + pad));
+        this.emitTypeText(cx, s, 'declaration', decl);
       }));
       cx.b.emit('\n');
     });
@@ -2530,8 +2425,8 @@ export class TsFace extends JsFace {
   // annotation's generated manifestation (one-to-many; exact when
   // the emitted bytes equal the recorded span verbatim, cover
   // otherwise — the builder decides, never a declaration).
-  emitAnnotation(cx, node, role, text) {
-    cx.b.tsOnly(() => mark(cx, node, role, () => this.emitTypeText(cx, node, role, `: ${text}`)));
+  emitAnnotation(cx, node, role, ...parts) {
+    cx.b.tsOnly(() => mark(cx, node, role, () => this.emitTypeText(cx, node, role, ': ', ...parts)));
   }
 
   // A generated text that repeats a declared NAME (`Schema<Hop, Hop>`
@@ -2736,9 +2631,18 @@ export class TsFace extends JsFace {
   // span-less optional glyphs), plain pieces emit bare.
   emitSegments(cx, segs) {
     for (const s of segs) {
-      if (s.node !== undefined) mark(cx, s.node, s.role, () => this.emitAnnotationWords(cx, s));
+      if (s.node !== undefined) this.emitSegment(cx, s);
       else this.emitDeclaredTypeCopies(cx, s.text);
     }
+  }
+
+  // A named segment under its row; an author's annotation maps each leaf
+  // of its rendering.
+  emitSegment(cx, s) {
+    mark(cx, s.node, s.role, () => {
+      if (s.rendering != null) this.emitTypeText(cx, s.node, s.role, s.lead, s.rendering);
+      else cx.b.emit(s.text);
+    });
   }
 
   // Generated text with no name of its OWN to copy — a props type's
@@ -3154,6 +3058,10 @@ function typedText(cx, node, missing = '') {
   return isNone(node[3]) ? missing : renderType(cx.stores, cx.source, node[3]);
 }
 
+function renderingOf(cx, value) {
+  return typeRendering(cx.stores, cx.source, value);
+}
+
 // ── names, kinds and spans, face-only helpers ──────────────────────
 
 // Does the face assert a signature for an injected runtime name?
@@ -3250,7 +3158,7 @@ class SchemaBodyFace extends JsFace {
     for (const k of BODY_SPAN_RECORDS) this[k] = [];
   }
 }
-for (const name of ['tsMappedLeafSpan', 'tsReadName', 'tsNoteNameSpan', 'tsNoteNameKind', 'leafSpan', 'emitTypeTextAt', 'tsSchemaSegments', 'tsSchemaWord', 'tsBodyFace', 'tsSpliceBody']) {
+for (const name of ['tsMappedLeafSpan', 'tsReadName', 'tsNoteNameSpan', 'tsNoteNameKind', 'leafSpan', 'emitTypeParts', 'tsSchemaSegments', 'tsSchemaWord', 'tsBodyFace', 'tsSpliceBody']) {
   SchemaBodyFace.prototype[name] = TsFace.prototype[name];
 }
 

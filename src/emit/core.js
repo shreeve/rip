@@ -11,7 +11,7 @@
 import { MappingBuilder } from './mapping.js';
 import { isIdentifierName } from '../ident.js';
 import { mintName, wordSafety } from './names.js';
-import { roleType } from '../ts/types.js';
+import { renderType } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
@@ -643,12 +643,17 @@ export function roleRow(cx, node, role) {
   return id === null ? null : cx.stores.role(id, role);
 }
 
-// The rendered type a node's role records. Null when the node carries
-// no such role (untyped constructs), and for an unread generic list,
-// which is no list: the name stands without one.
+// The type value a node's role records. Null when the node carries no
+// such role (untyped constructs), and for an unread generic list, which
+// is no list: the name stands without one.
+export function annotationValue(cx, node, role = 'annotation') {
+  const value = cx.b.source === null ? null : cx.stores.roleValue(node, role);
+  return value === null || (role === 'typeParams' && isNone(value[3])) ? null : value;
+}
+
 export function annotationText(cx, node, role = 'annotation') {
-  if (cx.b.source === null || (role === 'typeParams' && isNone(cx.stores.roleValue(node, role)?.[3]))) return null;
-  return roleType(cx.stores, cx.source, node, role);
+  const value = annotationValue(cx, node, role);
+  return value === null ? null : renderType(cx.stores, cx.source, value);
 }
 
 // A type predicate (`v is T`) is a plain function's return type only: an

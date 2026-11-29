@@ -53,15 +53,26 @@ const doubleQuoted = (text) =>
 const HEREDOC_ESCAPES = { '"': '\\"', '\n': '\\n', '\r': '\\r', '\\`': '`', '\\$': '$', '\\\n': '' };
 const heredocString = (value) => `"${value.slice(1, -1).replace(/\\[^]|["\n\r]/g, (m) => HEREDOC_ESCAPES[m] ?? m)}"`;
 
+// The renderer writes its text left to right and records each word as it
+// writes it (a `name`, `this` or `lit` leaf, or a keyword a gap copies):
+// [start, end) in the text beside the word's source span, so a consumer
+// maps every word from the write itself, never by matching finished text.
 class TypeRenderer {
   constructor(stores, source) {
     this.stores = stores;
     this.source = source;
     this.comments = stores.comments;
+    this.text = '';
+    this.leaves = [];
   }
 
   row(n) {
     return this.stores.node(this.stores.idOf(n));
+  }
+
+  leaf(text, sourceStart, sourceEnd) {
+    this.leaves.push([this.text.length, this.text.length + text.length, sourceStart, sourceEnd]);
+    this.text += text;
   }
 
   // Does the text at `at` open its line?
@@ -83,6 +94,7 @@ class TypeRenderer {
       if (comments[mid].end <= from) c = mid + 1; else hi = mid;
     }
     let out = '';
+    const words = [];
     let trivia = false;
     let lineBreak = false;
     let separated = false;
@@ -92,56 +104,81 @@ class TypeRenderer {
       if (c < comments.length && i >= comments[c].start) { i = comments[c++].end - 1; trivia = true; continue; }
       if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') { trivia = true; lineBreak ||= ch === '\n'; continue; }
       if (trivia) { out += ' '; trivia = false; }
+      const word = identifierRunAt(src, i);
+      if (word !== null) {
+        words.push([out.length, word.value, i]);
+        out += word.value;
+        i = word.end - 1;
+        continue;
+      }
       separated ||= ch === ',';
       out += ch;
     }
     if (trivia) out += ' ';
-    return between && lineBreak && !separated ? '; ' : out;
+    if (between && lineBreak && !separated) { this.text += '; '; return; }
+    const at = this.text.length;
+    for (const [offset, word, start] of words) this.leaves.push([at + offset, at + offset + word.length, start, start + word.length]);
+    this.text += out;
   }
 
   // [from, to) as its children's renders joined by the folded gaps.
   range(from, to, kids, members = false, dropLead = false) {
-    let out = '';
     let at = from;
     kids.forEach((c, i) => {
       const r = this.row(c);
-      if (i > 0 || !dropLead) out += this.gap(at, r.sourceStart, members && i > 0);
-      out += this.node(c);
+      if (i > 0 || !dropLead) this.gap(at, r.sourceStart, members && i > 0);
+      this.node(c);
       at = r.sourceEnd;
     });
-    return out + this.gap(at, to, false);
+    this.gap(at, to, false);
   }
 
   node(n) {
     const r = this.row(n);
     switch (n[0]) {
-      case 'lit': return n[2];
+      case 'lit': return this.leaf(n[2], r.sourceStart, r.sourceEnd);
+      case 'name': case 'this': return this.leaf(this.source.slice(r.sourceStart, r.sourceEnd), r.sourceStart, r.sourceEnd);
+      case 'num': this.text += this.source.slice(r.sourceStart, r.sourceEnd); return;
       case 'string': {
         const text = this.source.slice(r.sourceStart, r.sourceEnd);
-        return text.startsWith("'''") || text.startsWith('"""') ? heredocString(n[2]) : doubleQuoted(text);
+        this.text += text.startsWith("'''") || text.startsWith('"""') ? heredocString(n[2]) : doubleQuoted(text);
+        return;
       }
-      case 'name': case 'num': case 'this': return this.source.slice(r.sourceStart, r.sourceEnd);
     }
     const kids = childrenOf(n);
     const object = n[0] === 'type-object';
-    if (object && this.source[r.sourceStart] !== '{') return `{ ${kids.map((m) => this.node(m)).join('; ')} }`;
+    if (object && this.source[r.sourceStart] !== '{') {
+      this.text += '{ ';
+      kids.forEach((m, i) => { if (i > 0) this.text += '; '; this.node(m); });
+      this.text += ' }';
+      return;
+    }
     const lead = n[0] === 'type-union' && this.source[r.sourceStart] === '|' && this.opensLine(r.sourceStart);
-    return this.range(r.sourceStart, r.sourceEnd, kids, object, lead);
+    this.range(r.sourceStart, r.sourceEnd, kids, object, lead);
+  }
+
+  get rendering() {
+    return { text: this.text, leaves: this.leaves };
   }
 }
 
-// The text of a type value (["type", {}, raw, body]), or of any node of
-// its tree. `raw` is the type's source text, so the type spans the last
-// raw.length code units of the value's span (which opens at its ':', `as`
-// or `satisfies`). A type the tolerant parse could not read is `any`, so
-// it degrades alone.
-export const renderType = (stores, source, t) => {
+// The rendering ({ text, leaves }) of a type value (["type", {}, raw,
+// body]), or of any node of its tree. `raw` is the type's source text, so
+// the type spans the last raw.length code units of the value's span
+// (which opens at its ':', `as` or `satisfies`). A type the tolerant
+// parse could not read is `any`, so it degrades alone.
+export const typeRendering = (stores, source, t) => {
   const r = new TypeRenderer(stores, source);
-  if (t[0] !== 'type') return r.node(t);
-  if (isNone(t[3])) return 'any';
-  const end = r.row(t).sourceEnd;
-  return r.range(end - t[2].length, end, [t[3]]);
+  if (t[0] !== 'type') r.node(t);
+  else if (isNone(t[3])) r.text = 'any';
+  else {
+    const end = r.row(t).sourceEnd;
+    r.range(end - t[2].length, end, [t[3]]);
+  }
+  return r.rendering;
 };
+
+export const renderType = (stores, source, t) => typeRendering(stores, source, t).text;
 
 // The head of a declaration a tolerant parse could not read, off its raw
 // text (the tree holds no name for it): the export prefix, the keyword,
@@ -163,30 +200,41 @@ export const typeDeclName = (stores, value) => {
   return head === null ? null : { name: head.name, span: at === undefined ? null : [at + head.at, at + head.at + head.name.length] };
 };
 
-// The lines of a declaration a tolerant parse could not read: its head
-// with the body `any`, so importers still resolve the name while it is
-// being typed (an unread generic list drops with the body).
-export const unreadTypeDecl = (raw) => {
-  const head = unreadDeclHead(raw);
-  if (head === null) return [];
-  const { exported, keyword, name } = head;
-  return [keyword === 'type' ? `${exported}type ${name} = any;` : `${exported}interface ${name} { [key: string]: any }`];
-};
-
-// A `type`/`interface` declaration's TS lines (no trailing newline; the
-// caller owns layout): a block body prints one member per line, and any
-// other alias prints whole on one.
-export const renderDecl = (stores, source, value) => {
+// A `type`/`interface` declaration's rendering, its lines joined by `nl`
+// (no trailing one; the caller owns layout): a block body prints one
+// member per line, and any other alias prints whole on one. A declaration
+// a tolerant parse could not read renders its head over an `any` body, so
+// importers still resolve the name while it is being typed (an unread
+// generic list drops with the body); null while that head spells no name.
+export const renderDecl = (stores, source, value, nl = '\n') => {
   const r = new TypeRenderer(stores, source);
   const d = value[3];
+  if (isNone(d)) {
+    const head = unreadDeclHead(value[2]);
+    if (head === null) return null;
+    const { span } = typeDeclName(stores, value);
+    r.text = `${head.exported}${head.keyword} `;
+    if (span === null) r.text += head.name; else r.leaf(head.name, ...span);
+    r.text += head.keyword === 'type' ? ' = any;' : ' { [key: string]: any }';
+    return r.rendering;
+  }
   const kids = childrenOf(d);
   const body = kids.pop();
-  const start = r.row(d).sourceStart;
   const bodyStart = r.row(body).sourceStart;
-  const block = d[0] === 'type-interface' || (body[0] === 'type-object' && source[bodyStart] !== '{');
-  if (!block) return [`${r.node(d)};`];
-  const head = r.range(start, bodyStart, kids).trimEnd();
-  return [`${head} {`, ...childrenOf(body).map((m) => `  ${r.node(m)};`), d[0] === 'type-alias' ? '};' : '}'];
+  if (d[0] !== 'type-interface' && (body[0] !== 'type-object' || source[bodyStart] === '{')) {
+    r.node(d);
+    r.text += ';';
+    return r.rendering;
+  }
+  r.range(r.row(d).sourceStart, bodyStart, kids);
+  r.text = `${r.text.trimEnd()} {`;
+  for (const m of childrenOf(body)) {
+    r.text += `${nl}  `;
+    r.node(m);
+    r.text += ';';
+  }
+  r.text += d[0] === 'type-alias' ? `${nl}};` : `${nl}}`;
+  return r.rendering;
 };
 
 // Is a type value ARRAY-shaped, a shape a rest parameter's declared type
@@ -204,11 +252,12 @@ export const isArrayShapedType = (t) => {
 const isPromiseType = (t) =>
   t[0] === 'type' ? isPromiseType(t[3]) : t[0] === 'type-apply' && t[2][0] === 'name' && t[2][2] === 'Promise';
 
-// A function's return type `text` as its caller sees it: an async
-// function's wraps in a Promise unless its declared type `value` already
-// names one. A generator returns its iterator, never a Promise.
-export const returnTypeText = (text, value, isAsync, isGen) =>
-  isAsync && !isGen && !(value !== null && isPromiseType(value)) ? `Promise<${text}>` : text;
+// Does a function's return type wrap in a Promise as its caller sees it?
+// An async function's does unless its declared type `value` already names
+// one. A generator returns its iterator, never a Promise.
+export const wrapsInPromise = (value, isAsync, isGen) => isAsync && !isGen && !(value !== null && isPromiseType(value));
+
+export const returnTypeText = (text, value, isAsync, isGen) => (wrapsInPromise(value, isAsync, isGen) ? `Promise<${text}>` : text);
 
 // The names a type value's generic list declares (`<const T, U = V>` →
 // T, U), for the self-arguments a generic surface applies.
