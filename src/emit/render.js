@@ -602,15 +602,21 @@ function rejectUnmountable(cx, leaf, word, call = null) {
 // expression evaluates (text, attributes, props, conditions, loop
 // sources, render locals), so the scope that resolves the word is the
 // live one; a function nested in render is a value whose calls run
-// later, not the render's.
+// later, not the render's. A component word ending a render line is a
+// call the lexer wrote (no source parentheses), so its advice names the
+// class and instance spellings instead.
 export function rejectComponentCall(cx, call) {
   const R = cx.rstate;
   if (!R || cx.scopes.length !== R.scopeDepth || call[1].await === true) return;
   const name = wordOf(call[2]);
-  if (name !== undefined && renderVarKind(cx, name) === null && frameOwning(cx, name, 'components') !== null) {
-    throw wordError(cx, call[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` +
-      `write \`${respelledCall(cx, call, `${name}.new`) ?? `${name}.new(…)`}\` to construct one`);
+  if (name === undefined || renderVarKind(cx, name) !== null || frameOwning(cx, name, 'components') === null) return;
+  const fix = respelledCall(cx, call, `${name}.new`);
+  if (fix === `${name}.new`) {
+    throw wordError(cx, call[2], `emitter: '${name}' is a component, and a component word ending a render line reads as ` +
+      `a call of its class without \`new\` — write \`(${name})\` for the class, or \`${name}.new()\` for an instance`);
   }
+  throw wordError(cx, call[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` +
+    `write \`${fix ?? `${name}.new(…)`}\` to construct one`);
 }
 
 // A one-line call respelled with its callee `callee` and any optional

@@ -5031,6 +5031,14 @@
   "js": "2ujyz79b9wgwj",
   "ts": "2ujyz79b9wgwj"
  },
+ "row components.rip › fail a component word ending a prop line names the class and instance spellings": {
+  "js": "8b3f09lzxbmn",
+  "ts": "8b3f09lzxbmn"
+ },
+ "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
+  "js": "21dw5p4tnvuf7",
+  "ts": "bz9h257rt74j"
+ },
  "row components.rip › test a component constructed in a value, or called through a shadowing parameter, renders the value": {
   "js": "3hz277eqy96ix",
   "ts": "3mqcufv4rebz6"
