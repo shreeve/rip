@@ -3,8 +3,8 @@
 // (src/emit/face.js — TS-only member declares, the constructor's props
 // surface, the companion interface) and declaration emission
 // (src/ts/dts.js — the component's .d.ts shape). Both render from the
-// SAME recorded data: the member model read off the component node's
-// statements, annotation/optionalMarker spans from the side tables
+// SAME recorded data: the component's member model (componentMembers,
+// src/emit/tree.js), annotation/optionalMarker spans from the side tables
 // (side-band roles), never re-derived from generated code.
 //
 // The type conventions (settled):
@@ -41,22 +41,9 @@ import { tidyType, roleTypeText, splitTopLevel, renderParams, optionalReader } f
 import { attributeNamesFor, BOOLEAN_ATTRS, SVG_ONLY_TAGS } from '../dom.js';
 import { componentPathText, restReadKeys } from '../render.js';
 import { isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
-import { isBlock, isFunc, thisField, memberTarget, awaitsWithin, yieldsWithin } from '../emit/tree.js';
+import { isBlock, thisField, awaitsWithin, yieldsWithin } from '../emit/tree.js';
 import { CAMEL, CLASS_TYPE, STYLE_TYPE, CSS_PROPERTIES_TEXT, hostText } from './dom-types.js';
-import { COMPONENT_HOOKS } from '../emit/names.js';
 
-// ── the walker ───────────────────────────────────────────────────────
-// Reads a VALID component node (JS emission has already accepted it —
-// every rejection class fires before any type story renders) into the
-// member list the renderers consume. Statements that carry no type
-// story (render, effects) skip; anything unrecognized skips rather
-// than guessing (the JS emission is the rejection authority).
-// `behavior` names the face's per-component behavior object, or is
-// null on the road that has none (dts). Every member carries it, so
-// the segment assembly can read a computed's type through the body.
-// `spellable`, when given, decides which module names a `typeof`
-// spelling may root at — the declaration road passes the names its own
-// file binds; a refused root types the member `any`.
 // A render item's head: a tag word (selector included), a component
 // path, or the tag under a `.( … )` dynamic class.
 const headOf = (n) => {
@@ -178,7 +165,18 @@ const unionNeedsGroup = (text) => {
   return false;
 };
 
-export function componentTypeInfo(stores, source, node, behavior = null, { spellable = null } = {}) {
+// A component's type story over its member model (componentMembers):
+// each member that declares a name, with its annotation text, the
+// optionality and default the props surface reads, and the role its name
+// re-marks. An entry the model rejects declares nothing here (the face can
+// read a model before the emitter rejects it).
+// `behavior` names the face's per-component behavior object, or is
+// null on the road that has none (dts). Every member carries it, so
+// the segment assembly can read a computed's type through the body.
+// `spellable`, when given, decides which module names a `typeof`
+// spelling may root at — the declaration road passes the names its own
+// file binds; a refused root types the member `any`.
+export function componentTypeInfo(stores, source, node, entries, behavior = null, { spellable = null } = {}) {
   const [, , parent, body] = node;
   // The host: a tag, or a component the render constructs (JS emission
   // has already refused anything else; a component's name is capitalized
@@ -199,123 +197,34 @@ export function componentTypeInfo(stores, source, node, behavior = null, { spell
     const id = isStruct(n) ? stores.idOf(n) : null;
     return id !== null && stores.role(id, role) !== null;
   };
-  // The name's mark coordinates: a bare target re-marks the owning
-  // statement's `target` role; an `@name` target re-marks the member
-  // node's `property` role.
-  const nameMark = (stmt, t) =>
-    wordOf(t) !== undefined ? { nameNode: stmt, nameRole: 'target' } : { nameNode: t, nameRole: 'property' };
 
-  const classify = (stmt) => {
-    const kind = semantic(stmt);
-    if (kind === 'render' || kind === 'effect') return;
-    if (kind === 'offer') {
-      const from = members.length;
-      classify(stmt[2]);
-      for (let i = from; i < members.length; i++) members[i].offered = true;
-      return;
-    }
-    if (kind === 'accept' && wordOf(stmt[2]) !== undefined) {
-      members.push({
-        node: stmt, name: wordOf(stmt[2]), kind: 'accept', isPublic: false,
-        optional: false, hasDefault: false, annotation: null,
-        nameNode: stmt, nameRole: 'name', provider: wordOf(stmt[3]) ?? componentPathText(stmt[3]),
-      });
-      return;
-    }
-    if (((kind === 'state' || kind === 'computed' || kind === 'readonly') && stmt.length === 4) ||
-        (kind === 'gate' && stmt.length >= 4)) {
-      const t = memberTarget(stmt[2]);
-      if (t === null) return;
-      members.push({
-        node: stmt, name: t.name, kind, isPublic: t.isPublic,
-        optional: hasRole(stmt, 'optionalMarker'), hasDefault: true,
-        annotation: roleText(stmt, 'annotation'),
-        isComponentValued: kind === 'readonly' && semantic(stmt[3]) === 'component',
-        ...nameMark(stmt, stmt[2]),
-      });
-      return;
-    }
-    if (!isStruct(stmt)) return;
-    // `@x?` — the optional bare prop (an existence node over the
-    // member; the `?` glyph is the operator literal, span-less).
-    if (stmt[0] === '?' && stmt.length === 3) {
-      const t = memberTarget(stmt[2]);
-      if (t === null || !t.isPublic) return;
-      members.push({
-        node: stmt, name: t.name, kind: 'prop', isPublic: true,
-        optional: true, hasDefault: false, annotation: null,
-        nameNode: stmt[2], nameRole: 'property',
-      });
-      return;
-    }
-    // `@x: T` / `@x?: T` — the typed prop (a typed-var wrapper; the
-    // optionalMarker role carries the `?` span side-band).
-    if (stmt[0] === 'typed-var' && stmt.length === 4) {
-      const t = memberTarget(stmt[2]);
-      if (t === null || !t.isPublic) return;
-      members.push({
-        node: stmt, name: t.name, kind: 'prop', isPublic: true,
-        optional: hasRole(stmt, 'optionalMarker'), hasDefault: false,
-        annotation: roleText(stmt, 'annotation') ?? tidyType(isNone(stmt[3]) ? '' : stmt[3][2]),
-        ...nameMark(stmt, stmt[2]),
-      });
-      return;
-    }
-    // `@x` — the bare required prop.
-    const field = thisField(stmt);
-    if (field !== null) {
-      members.push({
-        node: stmt, name: field, kind: 'prop', isPublic: true,
-        optional: false, hasDefault: false, annotation: null,
-        nameNode: stmt, nameRole: 'property',
-      });
-      return;
-    }
-    // Plain assigns: fields, methods, hooks.
-    if (stmt[0] === '=' && stmt.length === 4) {
-      const t = memberTarget(stmt[2]);
-      if (t === null) return;
-      const isVoid = stmt[1].void === true;
-      if (isFunc(stmt[3])) {
-        members.push({
-          node: stmt, name: t.name,
-          kind: COMPONENT_HOOKS.has(t.name) ? 'hook' : 'method',
-          isPublic: false, optional: false, hasDefault: true, annotation: null,
-          func: stmt[3], isVoid,
-          ...nameMark(stmt, stmt[2]),
-        });
-        return;
-      }
-      if (isVoid) return;
-      members.push({
-        node: stmt, name: t.name, kind: 'plain', isPublic: t.isPublic,
-        optional: false, hasDefault: true,
-        annotation: roleText(stmt, 'annotation'),
-        // The stores' semanticKind decides component-ness (the emitter's
-        // own doctrine).
-        isComponentValued: semantic(stmt[3]) === 'component',
-        ...nameMark(stmt, stmt[2]),
-      });
-      return;
-    }
-    // Colon-method groups (`save: (e) -> …`).
-    if (stmt[0] === 'object') {
-      for (const pair of stmt.slice(2)) {
-        if (pair[0] !== ':' || pair[1].shorthand === true) continue;
-        const name = wordOf(pair[2]);
-        if (name === undefined || !isFunc(pair[3])) continue;
-        members.push({
-          node: pair, name,
-          kind: COMPONENT_HOOKS.has(name) ? 'hook' : 'method',
-          isPublic: false, optional: false, hasDefault: true, annotation: null,
-          func: pair[3], isVoid: pair[1].void === true,
-          nameNode: pair, nameRole: 'key',
-        });
-      }
-    }
-  };
-
-  for (const stmt of stmts) classify(stmt);
+  for (const m of entries) {
+    const { kind, name, node: s } = m;
+    if (m.reject !== null || name === undefined) continue;
+    const callable = kind === 'method' || kind === 'hook';
+    const declared = kind === 'state' || kind === 'computed' || kind === 'readonly' || kind === 'gate';
+    const typedProp = s[0] === 'typed-var';
+    // The name's mark coordinates: a colon pair re-marks its `key`, an
+    // accept its `name`; a bare target re-marks the owning statement's
+    // `target` role, an `@name` target the member node's `property` role.
+    const target = thisField(s) !== null ? s : s[2];
+    const [nameNode, nameRole] = kind === 'accept' ? [s, 'name'] : s !== m.line ? [s, 'key'] : wordOf(target) !== undefined ? [s, 'target'] : [target, 'property'];
+    let annotation = declared || kind === 'plain' ? roleText(s, 'annotation') : null;
+    if (typedProp) annotation = roleText(s, 'annotation') ?? tidyType(isNone(s[3]) ? '' : s[3][2]);
+    members.push({
+      node: s, name, kind, isPublic: m.isPublic && !callable,
+      optional: s[0] === '?' || ((declared || typedProp) && hasRole(s, 'optionalMarker')),
+      hasDefault: kind !== 'accept' && kind !== 'prop',
+      annotation, nameNode, nameRole,
+      // The stores' semanticKind decides component-ness (the emitter's
+      // own doctrine).
+      isComponentValued: (kind === 'readonly' || kind === 'plain') && semantic(m.value) === 'component',
+      offered: m.offer !== null || undefined,
+      provider: kind === 'accept' ? wordOf(s[3]) ?? componentPathText(s[3]) : undefined,
+      func: callable ? m.func : undefined,
+      isVoid: callable ? m.isVoid : undefined,
+    });
+  }
   // Sibling-name set for the typeof-spelling guard (a member's
   // initializer rooted at another member cannot spell module-scope
   // typeof).

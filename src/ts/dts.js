@@ -40,7 +40,7 @@ import {
   renderParams, paramTyped, optionalReader,
 } from './types.js';
 import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
-import { awaitsWithin, isFunc, isTypedWrapper, yieldsWithin } from '../emit/tree.js';
+import { awaitsWithin, componentMembers, isFunc, isTypedWrapper, yieldsWithin } from '../emit/tree.js';
 import { protoMemberTarget, PROTO_GENERIC_PARAMS, moduleSourceText, isModuleImportNode, ctorAtFields } from '../emit/emitter.js';
 import { isPlainCall, isList, isNode, isNone, isStruct, mkLeaf, mkNode, wordOf } from '../sexpr.js';
 import {
@@ -431,7 +431,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // constructor type — the props surface (src/ts/components.js, the
   // renderer the face marks through) plus the static mount mirror.
   const componentDecl = (node, name, exported, stmt) => {
-    const info = componentTypeInfo(stores, source, node, null, { spellable });
+    const info = componentTypeInfo(stores, source, node, componentMembers(stores, node[3]), null, { spellable });
     const exp = exported ? 'export ' : '';
     // A GENERIC component: the members already reference the parameter,
     // so the list has to reach both shipped declarations or the file
