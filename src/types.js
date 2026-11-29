@@ -248,8 +248,7 @@ const typeShaped = (tokens, a, b) => {
 };
 
 // Collect a type-expression run starting at tokens[j]. Returns
-// { parts, consumed, end } — parts are the value strings the type
-// string is built from; empty parts means "no type here" and the
+// { consumed, end }; nothing consumed means "no type here" and the
 // caller must not claim. Depth counts every bracket kind plus generics
 // (`<`/`>`); `>>`/`>>>` close two/three generic levels.
 //
@@ -263,7 +262,6 @@ const typeShaped = (tokens, a, b) => {
 // it must fail at claim time; what the claimed tokens spell is the
 // grammar's to judge.
 const collectTypeRun = (tokens, j, opts, fail) => {
-  const parts = [];
   const braceStack = []; // innermost open bracket kind: '{' '[' '(' '<'
   const angleOpens = []; // the open `<` tokens, innermost last
   let depth = 0;
@@ -312,14 +310,14 @@ const collectTypeRun = (tokens, j, opts, fail) => {
     // entry rejects in annotation runs).
     if (kd === 'SHIFT' && (t.value === '>>' || t.value === '>>>') && angleOpens.length > 0) {
       closeAngles(t, t.value === '>>' ? 2 : 3);
-      parts.push(t.value); end = t.end; j++;
+      end = t.end; j++;
       continue;
     }
 
     if (kd === 'COMPARE' && t.value === '>') {
       if (depth === 0) break; // the enclosing construct's closer
       closeAngles(t, 1);
-      parts.push(t.value); end = t.end; j++;
+      end = t.end; j++;
       continue;
     }
     const isOpen = RUN_OPENERS.has(kd) || (kd === 'COMPARE' && t.value === '<');
@@ -328,7 +326,7 @@ const collectTypeRun = (tokens, j, opts, fail) => {
       const bk = kd === '{' ? '{' : (kd === '[' || kd === 'INDEX_START') ? '[' : (kd === 'COMPARE') ? '<' : '(';
       braceStack.push(bk);
       if (bk === '<') angleOpens.push(t);
-      parts.push(t.value); end = t.end; j++;
+      end = t.end; j++;
       continue;
     }
     if (RUN_CLOSERS.has(kd)) {
@@ -340,7 +338,7 @@ const collectTypeRun = (tokens, j, opts, fail) => {
       }
       depth--;
       braceStack.pop();
-      parts.push(t.value); end = t.end; j++;
+      end = t.end; j++;
       continue;
     }
     // Literal-context closers (interpolation/string/heregex ends) can
@@ -364,43 +362,19 @@ const collectTypeRun = (tokens, j, opts, fail) => {
           }
         } else break;
       }
-    } else {
-      // Inside brackets, INDENT/OUTDENT are pure layout; TERMINATOR
-      // separates structural-type fields (emitted as ';' so the type
-      // string is valid TS), unless a comma already ended the field.
-      if (kd === 'INDENT' || kd === 'OUTDENT') { j++; continue; }
-      if (kd === 'TERMINATOR') {
-        const prev = parts[parts.length - 1];
-        if (prev !== ',' && prev !== ';') parts.push(';');
-        end = t.end; j++; continue;
-      }
-      // A member row the scanner left unseparated (opensMemberRow)
-      // takes the separator here.
-      if (braceStack[braceStack.length - 1] === '{' && opensMemberRow(tokens, j)) {
-        const prev = parts[parts.length - 1];
-        if (prev && prev !== '{' && prev !== ',' && prev !== ';') parts.push(';');
-      }
-    }
-
-    // Optional-member marker: an unspaced `?` directly before `:` glues
-    // to its name (`b?: string`), inside structural types and beyond.
-    if (kd === '?' && !t.spaced && tokens[j + 1]?.kind === ':' && parts.length) {
-      parts[parts.length - 1] += '?';
-      end = t.end; j++;
+    } else if (kd === 'INDENT' || kd === 'OUTDENT') {
+      // Inside brackets, INDENT/OUTDENT are pure layout.
+      j++;
       continue;
     }
-
-    // `is` is TypeScript's predicate operator in its admitted type
-    // position. Every other alias keeps its token value: boolean words
-    // therefore render as TypeScript's `true`/`false` literal types.
-    parts.push(t.word === 'is' ? t.word : t.value); end = t.end; j++;
+    end = t.end; j++;
   }
 
   // A run can only end with `<` still open at end-of-input or a
   // literal-context boundary — every depth-0 stop implies depth 0.
   if (angleOpens.length) unclosedAngle(angleOpens[0]);
 
-  return { parts, consumed: j - startJ, end };
+  return { consumed: j - startJ, end };
 };
 
 // The payload of one claimed run, tokens[from, to): the tokens the
@@ -622,20 +596,6 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
     push(TAPE_RENAMES.get(kd) ?? kd, t);
   }
   return tape;
-};
-
-// The type string: parts joined and whitespace-normalized (cast strings
-// land in the s-expression, pinned byte-for-byte by the tests). A member
-// read's `.` joins its names tight (`Colors.on`).
-const buildTypeString = (parts) => {
-  let s = parts.map((p, i) => (i === 0 || p === '.' || parts[i - 1] === '.' ? p : ` ${p}`)).join('').replace(/\s+/g, ' ').trim();
-  return s
-    .replace(/\s*<\s*/g, '<').replace(/\s*>\s*/g, '>')
-    .replace(/\s*\[\s*/g, '[').replace(/\s*\]\s*/g, ']')
-    .replace(/\s*\(\s*/g, '(').replace(/\s*\)\s*/g, ')')
-    .replace(/\s*,\s*/g, ', ')
-    .replace(/\s*=>\s*/g, ' => ')
-    .replace(/ : /g, ': ');
 };
 
 // Skip a balanced, unspaced generic group starting at tokens[j]
@@ -1433,7 +1393,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         from.start, tokens[runStart].end);
     }
     const run = collectTypeRun(tokens, runStart, opts, fail);
-    if (run.parts.length === 0) return -1;
+    if (run.consumed === 0) return -1;
     // A doubled colon INSIDE the claimed text (`x: typeof Array::slice
     // = v`) rejects at its own position: the scanner's prototype
     // expansion is unmistakable in the run — a `prototype` PROPERTY
@@ -1447,7 +1407,9 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
         fail("type annotations use a single ':' (e.g. `x: number`), not '::'", t.start, t.end);
       }
     }
-    const token = mint(kind, buildTypeString(run.parts), from.start, run.end, from);
+    // The value is the type's source text (renderType reads its extent
+    // off the token's span); the types entry parses the payload.
+    const token = mint(kind, text.slice(tokens[runStart].start, run.end), from.start, run.end, from);
     const tape = typeTape(tokens, runStart, runStart + run.consumed, recover);
     // Only a return type may be a predicate (`v is T`); the zero-width
     // RETURNS tells the types entry it reads one.
@@ -1522,9 +1484,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
       if (last >= 0) {
         const from = prev?.kind === 'EXPORT' ? out.pop() : tok;
         const end = tokens[last].end;
-        // The VALUE normalizes \r\n to \n (the heredoc-value rule: a
-        // CRLF file is the same program); the SPAN stays raw.
-        const token = mint('TYPE_DECL', text.slice(from.start, end).replace(/\r\n/g, '\n'), from.start, end, tok);
+        const token = mint('TYPE_DECL', text.slice(from.start, end), from.start, end, tok);
         const tape = typeTape(tokens, i, last + 1, recover, true);
         tape[0].kind = kd === 'IDENTIFIER' ? 'TYPE_WORD' : 'INTERFACE';
         if (from !== tok) tape.unshift({ kind: 'EXPORT', value: from.value, start: from.start, end: from.end });

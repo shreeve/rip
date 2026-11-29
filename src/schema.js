@@ -81,8 +81,7 @@ const LITERAL_WORDS = { __proto__: null, true: true, yes: true, false: false, no
 
 import { isIdentifierName, identifierRunAt } from './ident.js';
 import { isNone, isPlainCall, leafValue } from './sexpr.js';
-import { normalizeTypeText } from './ts/types.js';
-import { NESTING } from './implicit.js';
+import { renderType } from './ts/types.js';
 // The schema vocabulary and naming rules, shared verbatim with the two
 // runtimes that also need them (src/runtime/schema.js validates
 // declared names, src/runtime/orm.js validates hand-built descriptors).
@@ -178,8 +177,10 @@ export function finishSchemas(result, source, tolerant = false) {
   const tolerate = tolerant
     ? (err) => result.diagnostics.push({ message: err.reason, start: err.start, end: err.end, expected: [], got: '' })
     : null;
+  // The row lookups a parameter annotation renders through.
+  const rows = { idOf: (n) => stores.nodeIds.get(n) ?? null, node: (id) => stores.nodes[id - 1] };
   bodies.sort((a, b) => a[2].start - b[2].start);
-  for (const v of bodies) readSchema(v[2], v[3], { fail, span, at: (n) => span(n)[0], tolerate });
+  for (const v of bodies) readSchema(v[2], v[3], { fail, span, at: (n) => span(n)[0], tolerate, rows, text: source.text });
 }
 
 function readSchema(descriptor, dsl, ctx) {
@@ -194,7 +195,29 @@ function readSchema(descriptor, dsl, ctx) {
     trees.set(tokens, code);
     return tokens;
   };
-  ctx.params = (node) => (isNone(node) ? [] : scan.params.get(at(node)) ?? []);
+  // A callable's `(a, b)` list as the types entry read it (its PARAMS
+  // row): each a plain identifier, optionally typed (`other: Money`).
+  // The name is what the runtime spelling emits; the annotation is type
+  // surface only, rendered as every other annotation is. JS ARITY, the
+  // rule an ordinary function's parameters follow (emitParams): a
+  // TRAILING run the author never annotated is optional, because calling
+  // with fewer arguments is legal in rip as in JavaScript. The run stops
+  // at the first annotated one: TypeScript admits no required parameter
+  // after an optional one. The list's tokens ride along for the editor's
+  // hover model, which reads words off tokens.
+  ctx.params = (node, what) => {
+    const list = isNone(node) ? null : node[2][3];
+    const paramTokens = isNone(node) ? [] : scan.params.get(at(node)) ?? [];
+    if (list === null || isNone(list)) return { params: [], paramTokens };
+    const params = list.slice(2).map((p) => {
+      if (p[1].optional || p[1].rest || p[2][0] !== 'name') {
+        fail(`${what}: parameters must be plain identifiers, optionally typed ('name' or 'name: Type')`, at(p));
+      }
+      return { name: p[2][2], type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
+    });
+    for (let i = params.length - 1; i >= 0 && params[i].type === null; i--) params[i].optional = true;
+    return { params, paramTokens };
+  };
   const [, , kindNode, adapter, ...lines] = dsl;
 
   let kind = KIND_DEFAULT;
@@ -343,7 +366,7 @@ function readFieldedLine(line, entries, ctx) {
         entries.push({
           tag: 'ensure', name: 'ensure',
           message: p.message, field: p.field, fieldStart: p.fieldStart, async: line[1].async === true,
-          paramTokens: p.paramTokens, bodyTokens: p.bodyTokens,
+          params: p.params, paramTokens: p.paramTokens, bodyTokens: p.bodyTokens,
           start,
         });
       }
@@ -356,14 +379,14 @@ function readFieldedLine(line, entries, ctx) {
         if (!isNone(paramsNode)) fail(`@defaultScope takes no parameters — write '@defaultScope -> @where(...)'`, start);
         const bodyTokens = ctx.island(code);
         if (!bodyTokens.length) fail(`@defaultScope: function body is empty`, at(fn));
-        entries.push({ tag: 'defaultScope', name: 'defaultScope', paramTokens: [], bodyTokens, start });
+        entries.push({ tag: 'defaultScope', name: 'defaultScope', params: [], paramTokens: [], bodyTokens, start });
         return;
       }
       const name = sym[2];
       checkScopeName(name, at(sym) + 1, fail);
       const bodyTokens = ctx.island(code);
       if (!bodyTokens.length) fail(`@scope :${name}: function body is empty`, at(fn));
-      entries.push({ tag: 'scope', name, paramTokens: ctx.params(paramsNode), bodyTokens, start });
+      entries.push({ tag: 'scope', name, ...ctx.params(paramsNode, `'${name}'`), bodyTokens, start });
       return;
     }
     case 'schema-callable': {
@@ -379,7 +402,7 @@ function readFieldedLine(line, entries, ctx) {
       if (!isNone(paramsNode) && tag !== 'method') {
         fail(`'${name}': ${tag === 'computed' ? 'computed getters (~>)' : tag === 'derived' ? 'eager-derived fields (!>)' : 'lifecycle hooks'} take no parameters — only methods do`, ctx.span(nameLeaf)[1]);
       }
-      entries.push({ tag, name, paramTokens: ctx.params(paramsNode), bodyTokens: ctx.island(code), start });
+      entries.push({ tag, name, ...ctx.params(paramsNode, `'${name}'`), bodyTokens: ctx.island(code), start });
       return;
     }
     case 'schema-member':
@@ -753,7 +776,7 @@ function consumeEnsureTuples(parts, ctx) {
       message: stringValue(msg[2]),
       field: field ? field[2] : null,
       fieldStart: field ? at(field) + 1 : null,
-      paramTokens: ctx.params(fn[2]),
+      ...ctx.params(fn[2], '@ensure'),
       bodyTokens,
     });
   }
@@ -1040,47 +1063,6 @@ function fnMessage(rest, label, msg) {
   }
   if (rest[0].kind !== '->') return msg(`${label}: expected '->' to start the body`, rest[0]);
   return null;
-}
-
-// Each parameter of a captured `(a, b)` slice: a plain identifier,
-// optionally typed (`other: Money`). The name is what the runtime
-// spelling emits; the annotation is type-surface only and never reaches
-// the emitted JS, exactly like annotations everywhere else in the
-// language, so it reaches the face as a spliced segment instead. Its
-// text is sliced from SOURCE rather than rebuilt from tokens, and
-// lowers through normalizeTypeText like every other annotation — the
-// rip boolean spellings, single-quoted literals, and a comment inside
-// a wrapped annotation all read as TS on both roads.
-export function paramsOf(paramTokens, what, fail, source = null) {
-  if (!paramTokens.length) return [];
-  const params = paramsRaw(paramTokens, what, fail, source);
-  // JS ARITY, the same rule an ordinary function's parameters follow
-  // (emitParams): a TRAILING run of parameters the author never
-  // annotated is optional, because calling with fewer arguments is
-  // legal in rip as in JavaScript. A run stops at the first annotated
-  // parameter — TypeScript admits no required parameter after an
-  // optional one.
-  for (let i = params.length - 1; i >= 0 && params[i].type === null; i--) params[i].optional = true;
-  return params;
-}
-
-function paramsRaw(paramTokens, what, fail, source) {
-  const carries = (t) => t.kind !== 'TERMINATOR' && t.kind !== 'INDENT' && t.kind !== 'OUTDENT';
-  return splitTopLevelByComma(paramTokens).map((part) => {
-    const toks = part.filter((t) => carries(t) && t.kind !== 'TYPE');
-    // A typed parameter's name arrives as PROPERTY (the lexer's
-    // `word:` tagging) with the raw ':' following it.
-    const typed = toks.length >= 3 && (toks[0].kind === 'IDENTIFIER' || toks[0].kind === 'PROPERTY') && toks[1].kind === ':';
-    if (!typed && (toks.length !== 1 || toks[0].kind !== 'IDENTIFIER')) {
-      fail(`${what}: parameters must be plain identifiers, optionally typed ('name' or 'name: Type')`, (toks[0] ?? part[0]).start);
-    }
-    // The span runs to the last token the PART carries, not the last
-    // the filter kept — a TYPE token inside the annotation is dropped
-    // from the scan but still occupies source.
-    const last = typed ? [...part].filter(carries).pop() : null;
-    const type = typed && source !== null ? normalizeTypeText(source.slice(toks[1].end, last.end)).trim() : null;
-    return { name: toks[0].value, type, optional: false };
-  });
 }
 
 // The :model post-pass — the capability matrix plus the parse-time
@@ -1413,25 +1395,6 @@ function readModelDirectiveArgs(e, shape, ctx) {
     }
   }
   return null;
-}
-
-// ── shared token-slice helpers ───────────────────────────────────────
-
-function splitTopLevelByComma(tokens) {
-  const parts = [];
-  let cur = [];
-  let depth = 0;
-  for (const t of tokens) {
-    depth += NESTING[t.kind] ?? 0;
-    if (t.kind === ',' && depth === 0) {
-      if (cur.length) parts.push(cur);
-      cur = [];
-      continue;
-    }
-    cur.push(t);
-  }
-  if (cur.length) parts.push(cur);
-  return parts;
 }
 
 // ── descriptor serialization (emission side) ─────────────────────────

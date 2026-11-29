@@ -12,7 +12,7 @@ import { MappingBuilder } from './mapping.js';
 import { JsFace } from './hooks.js';
 import { isIdentifierName } from '../ident.js';
 import { mintName, wordSafety } from './names.js';
-import { normalizeTypeText } from '../ts/types.js';
+import { renderType } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
@@ -39,13 +39,16 @@ import { func } from './functions.js';
 // which a callable body must spell rather than the public helper names a
 // parameter or local may shadow; and the side tables and analysis facts
 // a nested schema inside the body reads.
-const SUB_SHARED = ['temps', 'runtimeAliases', 'schemaCode', 'facts', 'declaresInPlace', 'inlineOwners', 'splitDeclares', 'pinWrites'];
+const SUB_SHARED = ['source', 'temps', 'runtimeAliases', 'schemaCode', 'facts', 'declaresInPlace', 'inlineOwners', 'splitDeclares', 'pinWrites'];
 
 // One compile's emission state, which every lowering takes first.
 export class Context {
-  constructor(stores, builder, face, { script = false, browserModule = false, repl = false, hmr = false, tolerant = false, modulePath = null, dataPayload = null } = {}) {
+  constructor(stores, builder, face, { source = null, script = false, browserModule = false, repl = false, hmr = false, tolerant = false, modulePath = null, dataPayload = null } = {}) {
     this.stores = stores;
     this.b = builder;
+    // The module's source text, whichever builder is current (a capture's
+    // may hold none): a type's text renders from it.
+    this.source = source;
     // The face this compile emits (src/emit/hooks.js): the hooks every
     // shared lowering asks its TS-only questions through, and the records
     // only the editor reads.
@@ -657,16 +660,11 @@ export function roleRow(cx, node, role) {
   return id === null ? null : cx.stores.role(id, role);
 }
 
-// The recorded annotation text for (node, role): the role's source
-// slice, annotation sigil stripped, layout-normalized. Null when the
-// node carries no such role (untyped constructs) or the role is
-// literal-sourced (no span).
+// The rendered type a node's role records. Null when the node carries
+// no such role (untyped constructs).
 export function annotationText(cx, node, role = 'annotation') {
-  const id = rowIdOf(cx, node);
-  if (id === null) return null;
-  const row = cx.stores.role(id, role);
-  if (!row || row.sourceStart == null || cx.b.source === null) return null;
-  return normalizeTypeText(cx.b.source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, ''));
+  const value = cx.stores.roleValue(node, role);
+  return value === null || cx.b.source === null ? null : renderType(cx.stores, cx.source, value);
 }
 
 // A lowering's copy of a tree node: the original's id, so its marks

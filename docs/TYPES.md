@@ -88,14 +88,14 @@ export count: number := 0
 
 ## Front-end representation
 
-A type annotation is one token to the program grammar and a tree of its own to the grammar's types entry. So is a `type`/`interface` declaration and a generic parameter list; the declaration emitter renders a declaration from its raw text (`src/ts/dts.js`).
+A type annotation is one token to the program grammar and a tree of its own to the grammar's types entry. So is a `type`/`interface` declaration, a generic parameter list, and a schema callable's parameter list. Every TypeScript artifact renders a type from that tree and the source spans (`src/ts/types.js`).
 
 ### Lexer
 
 `rewriteTypes` (`src/types.js`, run as a tail pass by `tokenize`) folds
 each annotation into one `TYPE` token, each
 cast into one `CAST` token, and each `satisfies` into one `SATISFIES`
-token. The token carries the normalized type text and its exact span,
+token. The token carries the type's source text and its exact span,
 and the annotation's own tokens ride beside it as its payload
 (`typeTape`), renamed where a type reads them differently.
 
@@ -112,7 +112,7 @@ grammar's to judge. It owns structural decisions:
 
 The program grammar shifts the token as one terminal. Its payload
 parses first, from the grammar's `TypeAnnotation` entry, so the token's
-value is `["type", {}, raw, body]`: `raw` the normalized text, `body`
+value is `["type", {}, raw, body]`: `raw` the type's source text, `body`
 the type's tree of `type-*` nodes (a name, string, number, literal or
 `this` type is its leaf). The grammar is the only judge of type
 structure: a payload the entry cannot read rejects at its offending token
@@ -120,7 +120,8 @@ with the parser's own message, and the lexer's `explain` names the fix
 for the few shapes that message would mislead on (a bare function type
 as an arrow's return, an interpolated string, a member where an alias
 takes a type). Only a return type may be a predicate (`v is T`): a return
-position's payload opens with a zero-width `RETURNS`. In a tolerant
+position's payload opens with a zero-width `RETURNS`, and a schema
+callable's parameter list with a zero-width `PARAMS`. In a tolerant
 (editor) parse the payload instead keeps its raw text and the body
 `["none", {}]` and the rejection is recorded, so the buffer keeps its
 face; `test/lang/types.test.js` pins it.
@@ -131,11 +132,14 @@ records its span under a semantic role such as `annotation` or
 which the parse result's `entryValues` holds (`stores.entryValue`). The
 shapes that keep the annotation in the tree (a typed parameter, a cast,
 a `satisfies`, a bodiless signature's return) hold the value in their
-annotation slot. No output reads the payload's tree: the emitter and
-the declaration emitter read each type value as its raw text
-(`["type", {}, raw, body]`, never walking `body`), and render an
-annotation from its recorded source span or, for an in-tree annotation
-such as a def parameter's, from that raw text.
+annotation slot. Every TypeScript output renders a type value through
+`renderType` (and a declaration through `renderDecl`): the tree gives the
+structure and each leaf's span its spelling, the source between child
+spans keeps its punctuation with its trivia folded, and Rip's spellings
+lower at their leaves (`yes` → `true`, a single-quoted string literal
+double-quoted). Nothing re-reads type text: the `typeof` reads and the
+type-only import elision read the tree's name leaves, and `raw` is
+rendered only when a tolerant parse left the body `none`.
 
 ## Back-end artifacts
 
@@ -158,8 +162,8 @@ The normal emitter renders annotations, casts, declarations, overloads,
 reactive containers, schema intrinsics, and component types through
 TS-only regions.
 
-`src/ts/types.js` owns shared type-text and signature rendering so the
-face and declarations cannot drift structurally.
+`src/ts/types.js` owns the one type renderer and signature rendering, so
+the face and declarations cannot drift in structure or spelling.
 
 ## Ownership boundary
 

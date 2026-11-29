@@ -22,7 +22,7 @@
 
 import { behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
-import { TypeTextError, tidyType, renderTypeDecl, renderParams, optionalReader, jsArityOptional } from '../ts/types.js';
+import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, isPromiseType, typeVarNames, jsArityOptional } from '../ts/types.js';
 import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute, BOOLEAN_ATTRS } from '../dom.js';
 import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag } from '../ts/dom-types.js';
 import { buildSchemaTypeStory, isModuleShaped, SchemaTypeError } from '../ts/schema.js';
@@ -539,7 +539,7 @@ export class TsFace extends JsFace {
     if (!(isNode(node) && node[0] === '=' && node.length === 4 && node[1].void !== true)) return;
     const name = wordOf(node[2]);
     if (name !== undefined && this.componentInfo.has(node[3])) {
-      this.componentCompanion(cx, node[3], name, false, annotationText(cx, node, 'typeParams'));
+      this.componentCompanion(cx, node[3], name, false, cx.stores.roleValue(node, 'typeParams'));
     }
     this.schemaBehavior(cx, node[3]);
   }
@@ -557,7 +557,7 @@ export class TsFace extends JsFace {
   // binding as it rides the plain one — the alias lines name it either
   // way.
   tsExportTail(cx, value, name, spec) {
-    if (this.componentInfo.has(value)) this.componentCompanion(cx, value, name, true, annotationText(cx, spec, 'typeParams'));
+    if (this.componentInfo.has(value)) this.componentCompanion(cx, value, name, true, cx.stores.roleValue(spec, 'typeParams'));
     this.schemaBehavior(cx, value);
   }
 
@@ -653,7 +653,7 @@ export class TsFace extends JsFace {
       // The overload row reads the SAME optionalMarker role the face's
       // main param path and dts.js read, so the editor and the shipped
       // types agree on an optional parameter.
-      const params = renderedType(cx, sig, () => renderParams(sig[3], optionalReader(cx.stores)));
+      const params = renderedType(cx, sig, () => renderParams(sig[3], signatureReader(cx.stores, cx.source)));
       // A directive above the signature follows it to its overload
       // row — the line its diagnostics land on.
       for (const d of takeTsDirectives(cx, sig) ?? []) directiveLine(cx, d, '  '.repeat(ind));
@@ -665,7 +665,7 @@ export class TsFace extends JsFace {
           const tp = annotationText(cx, sig, 'typeParams');
           if (tp !== null) mark(cx, sig, 'typeParams', () => this.emitTypeText(cx, sig, 'typeParams', tp));
           mark(cx, sig, 'params', () => cx.b.emit(params));
-          mark(cx, sig, 'returnType', () => this.emitTypeText(cx, sig, 'returnType', `: ${tidyType(wordOf(sig[4]))}`));
+          mark(cx, sig, 'returnType', () => this.emitTypeText(cx, sig, 'returnType', `: ${renderType(cx.stores, cx.source, sig[4])}`));
           cx.b.emit(';');
         });
         cx.b.emit('\n' + '  '.repeat(ind));
@@ -731,7 +731,7 @@ export class TsFace extends JsFace {
       // surface safely because a declaration is never checked against
       // an implementation; only here must the class satisfy it.
       if (annotationText(cx, write, 'typeParams') !== null) continue;
-      const info = componentTypeInfo(cx.stores, cx.b.source, v, cx.facts.components.get(v).members, `__${name}__computed`);
+      const info = componentTypeInfo(cx.stores, cx.source, v, cx.facts.components.get(v).members, `__${name}__computed`);
       info.appStashSpec = this.appStashSpec;
       info.routesUnion = this.routesUnion;
       info.routeParams = this.routeParams;
@@ -874,7 +874,7 @@ export class TsFace extends JsFace {
   tsReturnAnnotation(cx, node, isAsync, isVoid, isGen, voidOwner = node) {
     const text = annotationText(cx, node, 'returnType');
     if (text !== null) {
-      const spelled = isAsync && !isGen && !/^Promise\s*</.test(text) ? `Promise<${text}>` : text;
+      const spelled = isAsync && !isGen && !isPromiseType(cx.stores.roleValue(node, 'returnType')) ? `Promise<${text}>` : text;
       cx.b.tsOnly(() => mark(cx, node, 'returnType', () => this.emitTypeText(cx, node, 'returnType', `: ${spelled}`)));
       return;
     }
@@ -1702,7 +1702,7 @@ export class TsFace extends JsFace {
   // keeps the form table.
   tsComponentTypeInfo(cx, node, moduleNamed, host) {
     const behavior = moduleNamed ? `__${cx.componentBinding}__computed` : null;
-    const info = componentTypeInfo(cx.stores, cx.b.source, node, cx.facts.components.get(node).members, behavior);
+    const info = componentTypeInfo(cx.stores, cx.source, node, cx.facts.components.get(node).members, behavior);
     if (info !== null) {
       info.hostSpan = host.hostSpan;
       info.hostNodeId = host.hostNodeId;
@@ -2472,7 +2472,8 @@ export class TsFace extends JsFace {
     // carries the declaration's type params, and self-references in
     // the instance surface apply the bare param NAMES (`mount():
     // Select<TOption>` — extends clauses stay on the header).
-    const selfArgs = selfArgsOf(typeParams);
+    const vars = typeVarNames(typeParams);
+    const selfArgs = selfArgsOf(vars);
     // The interface and the behavior object repeat the component's NAME;
     // each copy marks the binding's own declaration bytes — the nearest
     // whole-word occurrence ahead of the component expression — so a
@@ -2492,7 +2493,7 @@ export class TsFace extends JsFace {
       mark(cx, compNode, '$self', () => {
         cx.b.emit(`${exported ? 'export ' : ''}interface `);
         emitNamed(name);
-        cx.b.emit(`${typeParams ?? ''} {`);
+        cx.b.emit(`${typeParams === null ? '' : renderType(cx.stores, cx.source, typeParams)} {`);
         // Every segment carrying a node marks its own row nested inside
         // the $self cover, so a diagnostic born in this second rendering
         // of a member's type anchors at the member the author wrote
@@ -2530,7 +2531,7 @@ export class TsFace extends JsFace {
         `emitter: the module binds '${info.behavior}', the face-only name this component's ` +
         'computed types read through — rename the binding');
     }
-    const selfType = `${name}${anyArgsOf(typeParams)}`;
+    const selfType = `${name}${anyArgsOf(vars)}`;
     cx.b.tsOnly(() => cx.b.echo(() => {
       cx.b.emit('\n' + pad);
       mark(cx, compNode, '$self', () => {
@@ -2681,7 +2682,7 @@ export class TsFace extends JsFace {
     // through a tolerant parse, which recorded the rejection at its
     // token; the face renders the rest of the buffer without it.
     if (isNone(s[2][3])) return;
-    const lines = renderedType(cx, s, () => renderTypeDecl(s[2][2]));
+    const lines = renderedType(cx, s, () => renderDecl(cx.stores, cx.source, s[2]));
     // A directive above the declaration follows it to its cluster
     // line — ONLY when the rendered declaration is a single
     // line, where a genuine error suppresses there and an unused
@@ -3373,10 +3374,9 @@ function hoistDirectives(cx, forwards) {
 
 // ── type syntax, face-only helpers ─────────────────────────────────
 
-// The type text a typed form carries: its recorded annotation, else
-// the lexer's opaque type value, else `missing`.
+// The type text a typed form carries, else `missing`.
 function typedText(cx, node, missing = '') {
-  return annotationText(cx, node) ?? (isNone(node[3]) ? missing : tidyType(node[3][2]));
+  return isNone(node[3]) ? missing : renderType(cx.stores, cx.source, node[3]);
 }
 
 // A postfix type's spelling: the recorded source bytes (`as T` /
@@ -3387,7 +3387,7 @@ function postfixTypeSpelling(cx, node) {
   const row = roleRow(cx, node, 'annotation');
   return row && row.sourceStart != null && cx.b.source !== null
     ? cx.b.source.slice(row.sourceStart, row.sourceEnd)
-    : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${tidyType(node[3][2])}`;
+    : `${node[0] === 'cast' ? 'as' : 'satisfies'} ${renderType(cx.stores, cx.source, node[3])}`;
 }
 
 // ── names, kinds and spans, face-only helpers ──────────────────────
@@ -3799,7 +3799,7 @@ function schemaStory(cx, program, programId) {
   const { b: builder, stores, face } = cx;
   let story;
   try {
-    story = buildSchemaTypeStory(program, builder.source,
+    story = buildSchemaTypeStory(program,
       importedNames(program.slice(2).filter((s) => isModuleImportNode(s))),
       { boundary: (n) => scopeBoundary(cx, n), isBlock: (n) => isBlock(n) }, program);
   } catch (err) {

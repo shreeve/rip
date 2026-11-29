@@ -75,6 +75,14 @@ export class Stores {
     return this.entryValuesById.get(nodeId) ?? null;
   }
 
+  // The entry value a node's `role` reaches (a type annotation's
+  // value), or null.
+  roleValue(node, role) {
+    const id = this.idOf(node);
+    const row = id === null ? null : this.role(id, role);
+    return row?.childNodeId == null ? null : this.entryValue(row.childNodeId);
+  }
+
   nodesByKind(kind) {
     return this.nodes.filter(n => n.semanticKind === kind);
   }

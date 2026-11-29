@@ -29,6 +29,9 @@ const compile = (src) => {
   return { code, rows: mappings, mappings: new Mappings(mappings), stores: new Stores(r.stores), sexpr: r.sexpr };
 };
 
+// The first line of a source's TS face.
+const faceLine = (src) => compileSource(src, { runtimeDelivery: 'none', face: 'ts' }).code.split('\n')[0];
+
 // ── The erasure pair table ──────────────────────────────────────────
 // [typed source, stripped twin]. The gate: both compile to the SAME
 // BYTES.
@@ -723,13 +726,14 @@ describe('token fixtures: TYPE_DECL and bare-declaration tapes', () => {
     expect([tokens[0].start, tokens[0].end]).toEqual([0, 16]);
   });
 
-  test('an exported interface folds the EXPORT token in; the value normalizes CRLF', () => {
+  test('an exported interface folds the EXPORT token in; the value is its source text', () => {
     const src = 'export interface P\r\n  x: number\r\nz = 1';
     const { tokens } = tokenize(src);
     expect(tokens[0].kind).toBe('TYPE_DECL');
-    expect(tokens[0].value).toBe('export interface P\n  x: number');
+    expect(tokens[0].value).toBe('export interface P\r\n  x: number');
     expect(tokens[0].start).toBe(0);
     expect(src.slice(tokens[0].start, tokens[0].end)).toBe('export interface P\r\n  x: number');
+    expect(compileSource(src, { runtimeDelivery: 'none' }).declarations).toBe('export interface P {\n  x: number;\n}\n');
   });
 
   test('a bare declaration leaves `IDENTIFIER TYPE` on the tape', () => {
@@ -1648,22 +1652,19 @@ describe('the types entry', () => {
     });
 
     test('a modifier that opens a line a `>` kept from breaking takes the separator before it', () => {
-      const { tokens } = tokenize('x: {\n  a: Foo<X>\n  readonly b: B\n} = 1');
-      expect(tokens[1].value).toBe('{ a: Foo<X>; readonly b: B }');
+      expect(faceLine('x: {\n  a: Foo<X>\n  readonly b: B\n} = 1')).toBe('let x: { a: Foo<X>; readonly b: B } = 1;');
       expect(tape('x: {\n  a: Foo<X>\n  readonly b: B\n} = 1')).toEqual(['{ a : Foo < X > TERMINATOR READONLY b : B }']);
       expect(tape('x: {a: readonly string[], b: B} = 1')).toEqual(['{ a : READONLY string [ ] , b : B }']);
     });
 
     test('a line break after a trailing comma separates nothing more', () => {
-      const { tokens } = tokenize('x: {\n  a: A,\n  b: B\n} = 1');
-      expect(tokens[1].value).toBe('{ a: A, b: B }');
+      expect(faceLine('x: {\n  a: A,\n  b: B\n} = 1')).toBe('let x: { a: A, b: B } = 1;');
       expect(tape('x: {\n  a: A,\n  b: B\n} = 1')).toEqual(['{ a : A , b : B }']);
       expect(tape('x: [\n  A,\n  B\n] = 1')).toEqual(['[ A , B ]']);
     });
 
     test('a member modifier opens its row: no seam falls between `readonly` and the name', () => {
-      const { tokens } = tokenize('x: {readonly a: A} = v');
-      expect(tokens[1].value).toBe('{ readonly a: A }');
+      expect(faceLine('x: {readonly a: A} = v')).toBe('let x: {readonly a: A} = v;');
       expect(bodyOf('x: {readonly a: A} = v')).toEqual(['type-object', {}, ['type-prop', { readonly: true }, name('a'), name('A')]]);
     });
   });
@@ -1851,7 +1852,7 @@ describe('the types entry', () => {
       // The table never reads the kind registry; without one the gate it
       // drives is off, so the registry's type kinds need no unwinding.
       delete bare.kinds;
-      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS', 'RETURNS']) delete bare.displays[word];
+      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS', 'RETURNS', 'PARAMS']) delete bare.displays[word];
       delete bare.leaves.TYPE_TEMPLATE;
       const gen = new Generator(bare);
       expect(gen.parseTable.length).toBeLessThan(shipped.parseTable.length);

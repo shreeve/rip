@@ -153,7 +153,7 @@ emits JS alone, replaces face.js with a module whose `TsFace` is
 null, so face `'ts'` rejects there before the parse whatever the
 source, and none of face.js or the `src/ts/` modules it imports
 reaches the bundle. Two `src/ts/` modules are imported outside
-face.js: the annotation normalizer (`src/ts/types.js`, by
+face.js: the type renderer (`src/ts/types.js`, by
 `src/emit/core.js`, `src/emit/analyze.js` and `src/schema.js`), and
 declaration emission (`src/ts/dts.js`), which `src/compiler.js` imports
 statically for the synchronous `declarations` getter; the bundle stubs

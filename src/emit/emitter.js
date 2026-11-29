@@ -104,7 +104,7 @@ export function emit(parseResult, options) {
   const programId = stores.idOf(tree);
   // The editor face always maps: its consumers read the rows.
   const builder = new MappingBuilder(stores, source, { record: mappings || face === 'ts' });
-  const cx = new Context(stores, builder, new Face({ pins, strict, appStashSpec, routesUnion, routeParams }), { script, browserModule, repl, hmr, tolerant, modulePath, dataPayload });
+  const cx = new Context(stores, builder, new Face({ pins, strict, appStashSpec, routesUnion, routeParams }), { source, script, browserModule, repl, hmr, tolerant, modulePath, dataPayload });
   // The program's binding facts, its delivery decision and its scope
   // rejections, from one walk of the parser's tree. An hmr build exports
   // the component table under the renderer's contract: no module-scope

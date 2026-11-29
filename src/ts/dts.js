@@ -36,8 +36,7 @@
 
 import { IDENT_PART } from '../ident.js';
 import {
-  TypeTextError, tidyType, roleTypeText, renderTypeDecl,
-  renderParams, paramTyped, optionalReader,
+  TypeTextError, renderType, renderDecl, renderParams, paramTyped, signatureReader, isPromiseType, typeVarNames,
 } from './types.js';
 import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
 import { awaitsWithin, componentMembers, isFunc, isTypedWrapper, yieldsWithin } from '../emit/tree.js';
@@ -56,8 +55,6 @@ export class DtsError extends Error {
   }
 }
 
-// An annotation slot's text: a type value's raw text, '' when absent.
-const typeText = (t) => (isNone(t) ? '' : wordOf(t));
 // A class body statement's method pairs, every spelling read as the
 // pair form the emitter reads it as: a pair object's pairs, a `def`
 // (one pair, void when the def is), and a `get`/`set` accessor (a
@@ -117,7 +114,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // names reject here; JS output never carries them.
   let schemaStory = null;
   try {
-    schemaStory = buildSchemaTypeStory(sexpr, source,
+    schemaStory = buildSchemaTypeStory(sexpr,
       program.filter((s) => isModuleImportNode(s)).flatMap(importBoundNames), null, sexpr);
   } catch (err) {
     if (err instanceof SchemaTypeError) throw new DtsError(`declaration emission: ${err.message}`);
@@ -152,9 +149,17 @@ export function emitDeclarations({ sexpr, stores, source }) {
     }
   };
 
-  // The recorded span for (node, role), stripped of its annotation
-  // sigil (the leading ':' of a TYPE run) and layout-normalized.
-  const roleType = (node, role) => roleTypeText(stores, source, stores.idOf(node), role);
+  // The SHARED signature reader — the same one the TS face uses, so the
+  // declaration and the face cannot drift on `?` or on a type's spelling
+  // (see types.js).
+  const signature = signatureReader(stores, source);
+  // An annotation slot's text, '' when absent.
+  const typeText = (t) => (isNone(t) ? '' : signature.type(t));
+  // The rendered type a node's role records, or null.
+  const roleType = (node, role) => {
+    const value = stores.roleValue(node, role);
+    return value === null ? null : signature.type(value);
+  };
 
   // Whether a class member carries the `private` modifier (the
   // visibility side-band role). It declares as TypeScript's own emit
@@ -165,21 +170,11 @@ export function emitDeclarations({ sexpr, stores, source }) {
     return id !== null && stores.role(id, 'visibility') !== null;
   };
 
-  // The SHARED optionality reader — the same one the TS face uses, so
-  // the declaration and the face cannot drift on `?` (see types.js).
-  const isOptionalParam = optionalReader(stores);
-
   // ── declaring statements ───────────────────────────────────────────
 
   // A definition's generic parameter list (`def add<T>(…)`) rides the
-  // typeParams role — the declaration repeats it verbatim.
-  const typeParamsOf = (node) => {
-    const id = stores.idOf(node);
-    if (id === null) return '';
-    const row = stores.role(id, 'typeParams');
-    if (!row || row.sourceStart == null) return '';
-    return source.slice(row.sourceStart, row.sourceEnd);
-  };
+  // typeParams role.
+  const typeParamsOf = (node) => roleType(node, 'typeParams') ?? '';
 
   // A callable's declared return type, spelled the way the TS face
   // spells it (TsFace's tsReturnAnnotation). The two artifacts describe
@@ -199,11 +194,12 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // read as a reason to emit NO declaration at all — so every branch
   // that has something to say answers with a type, never null.
   const returnTypeOf = (fnNode, body, isVoid) => {
-    const declared = roleType(fnNode, 'returnType');
+    const value = stores.roleValue(fnNode, 'returnType');
     const isGen = yieldsWithin(body);
     const isAsync = awaitsWithin(body, stores);
-    if (declared !== null) {
-      return isAsync && !isGen && !/^Promise\s*</.test(declared) ? `Promise<${declared}>` : declared;
+    if (value !== null) {
+      const declared = signature.type(value);
+      return isAsync && !isGen && !isPromiseType(value) ? `Promise<${declared}>` : declared;
     }
     if (!isVoid) return null;
     if (isGen) return 'any';
@@ -214,7 +210,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const [, attrs, name, params, body] = node;
     const returnType = returnTypeOf(node, body, attrs.void === true);
     if (returnType === null && !params.some(paramTyped)) return;
-    pass.lines.push(`${exported ? 'export ' : ''}declare function ${wordOf(name)}${typeParamsOf(node)}${rendered(() => renderParams(params, isOptionalParam))}: ${returnType ?? 'any'};`);
+    pass.lines.push(`${exported ? 'export ' : ''}declare function ${wordOf(name)}${typeParamsOf(node)}${rendered(() => renderParams(params, signature))}: ${returnType ?? 'any'};`);
   };
 
   // An overload row is exported when its implementation is: TypeScript
@@ -223,7 +219,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const [, , nameNode, params, returnType] = node;
     const name = wordOf(nameNode);
     const exp = exportedDefs.has(name) ? 'export ' : '';
-    pass.lines.push(`${exp}declare function ${name}${typeParamsOf(node)}${rendered(() => renderParams(params, isOptionalParam))}: ${tidyType(wordOf(returnType))};`);
+    pass.lines.push(`${exp}declare function ${name}${typeParamsOf(node)}${rendered(() => renderParams(params, signature))}: ${signature.type(returnType)};`);
   };
 
   const assignDecl = (node, exported) => {
@@ -240,7 +236,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const returnType = returnTypeOf(value, value[3], attrs.void === true);
     const params = value[2];
     if (returnType === null && !params.some(paramTyped)) return;
-    pass.lines.push(`${exp}declare function ${target}${typeParamsOf(value)}${rendered(() => renderParams(params, isOptionalParam))}: ${returnType ?? 'any'};`);
+    pass.lines.push(`${exp}declare function ${target}${typeParamsOf(value)}${rendered(() => renderParams(params, signature))}: ${returnType ?? 'any'};`);
   };
 
   // A plain `=` (not the void definition) whose target is a name or an
@@ -331,7 +327,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
               const n = wordOf(x[3]);
               if (!declared.has(n)) {
                 declared.add(n);
-                members.push(`${n}: ${typed !== null ? tidyType(typeText(typed[3])) : 'any'};`);
+                members.push(`${n}: ${typed !== null ? typeText(typed[3]) : 'any'};`);
               }
               const plain = typed !== null ? mkNode('typed-var', mkLeaf('name', n), typed[3]) : mkLeaf('name', n);
               return dflt !== null ? mkNode('default', plain, dflt[3]) : plain;
@@ -350,7 +346,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
               const annotation = at.nodes.map((n) => roleType(n, 'annotation')).find((t) => t != null) ?? null;
               members.push(`${at.name}: ${annotation ?? 'any'};`);
             }
-            if (params.some(paramTyped)) members.push(`constructor${rendered(() => renderParams(params, isOptionalParam))};`);
+            if (params.some(paramTyped)) members.push(`constructor${rendered(() => renderParams(params, signature))};`);
             continue;
           }
           if (returnType === null && !params.some(paramTyped)) continue;
@@ -358,15 +354,15 @@ export function emitDeclarations({ sexpr, stores, source }) {
           // An accessor declares as one: `get x(): T;` / `set x(v: T);`
           // (a setter has no return type to declare).
           if (form === 'get') members.push(`${staticPrefix}get ${mName}(): ${returnType ?? 'any'};`);
-          else if (form === 'set') members.push(`${staticPrefix}set ${mName}${rendered(() => renderParams(params, isOptionalParam))};`);
-          else members.push(`${staticPrefix}${mName}${form === 'def' ? typeParamsOf(typed) : ''}${rendered(() => renderParams(params, isOptionalParam))}: ${returnType ?? 'any'};`);
+          else if (form === 'set') members.push(`${staticPrefix}set ${mName}${rendered(() => renderParams(params, signature))};`);
+          else members.push(`${staticPrefix}${mName}${form === 'def' ? typeParamsOf(typed) : ''}${rendered(() => renderParams(params, signature))}: ${returnType ?? 'any'};`);
         }
         continue;
       }
       if (isTypedWrapper(stmt) && (wordOf(stmt[2]) !== undefined || isStaticKey(stmt[2]))) {
         const staticPrefix = isStaticKey(stmt[2]) ? 'static ' : '';
         if (isPrivate(stmt)) members.push(`private ${staticPrefix}${memberName(stmt[2])};`);
-        else members.push(`${staticPrefix}${memberName(stmt[2])}: ${tidyType(typeText(stmt[3]))};`);
+        else members.push(`${staticPrefix}${memberName(stmt[2])}: ${typeText(stmt[3])};`);
         continue;
       }
       if (isFieldAssign(stmt)) {
@@ -441,12 +437,13 @@ export function emitDeclarations({ sexpr, stores, source }) {
     // because the binding it sits on is a value, not a type — the
     // same split the face's own companion makes.
     const typeParams = typeParamsOf(stmt);
-    const self = `${name}${selfArgsOf(typeParams)}`;
+    const vars = typeVarNames(stores.roleValue(stmt, 'typeParams'));
+    const self = `${name}${selfArgsOf(vars)}`;
     pass.lines.push(`${exp}interface ${name}${typeParams} {`);
     for (const l of rendered(() => instanceTypeLines(info, self))) pass.lines.push(`  ${segmentsText(l.segs)}`);
     pass.lines.push('}');
     pass.lines.push(`${exp}declare let ${name}: {`);
-    for (const m of componentCtorMembers(info, name, typeParams, self)) pass.lines.push(`  ${m}`);
+    for (const m of componentCtorMembers(info, name, typeParams, self, { vars })) pass.lines.push(`  ${m}`);
     pass.lines.push('};');
   };
 
@@ -555,9 +552,11 @@ export function emitDeclarations({ sexpr, stores, source }) {
       return;
     }
     const plainAssign = head === '=' && stmt.length === 4 && stmt[1].void !== true;
-    if (head === 'type-decl') pass.lines.push(...rendered(() => renderTypeDecl(stmt[2][2])));
-    else if (head === 'typed-var' && wordOf(stmt[2]) !== undefined) {
-      pass.lines.push(`declare let ${wordOf(stmt[2])}: ${tidyType(typeText(stmt[3]))};`);
+    if (head === 'type-decl') {
+      // A declaration the tolerant parse could not read declares nothing.
+      if (!isNone(stmt[2][3])) pass.lines.push(...rendered(() => renderDecl(stores, source, stmt[2])));
+    } else if (head === 'typed-var' && wordOf(stmt[2]) !== undefined) {
+      pass.lines.push(`declare let ${wordOf(stmt[2])}: ${typeText(stmt[3])};`);
     } else if (head === 'def-sig') defSigDecl(stmt);
     else if (head === 'def' && stmt.length === 5) defDecl(stmt, exported);
     else if (plainAssign && schemaByNode.has(stmt[3])) {

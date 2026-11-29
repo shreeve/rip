@@ -185,7 +185,7 @@
  },
  "pkg packages/csv/csv.rip": {
   "js": "1ia2bml756u1u",
-  "ts": "19fmtob1ogh4q"
+  "ts": "91nbrq241ows"
  },
  "pkg packages/csv/test.rip": {
   "js": "25b1n84chhso9",
@@ -193,7 +193,7 @@
  },
  "pkg packages/db/db.rip": {
   "js": "22fljyxagtt78",
-  "ts": "3x15ot7zeysk"
+  "ts": "us0qe0qlrqzz"
  },
  "pkg packages/db/example.rip": {
   "js": "28rj7k7pk9zb3",
@@ -281,7 +281,7 @@
  },
  "pkg packages/fake/fake.rip": {
   "js": "17mr743f06k4q",
-  "ts": "1pcvlwnt8cz06"
+  "ts": "22pmu4n4bc88t"
  },
  "pkg packages/fake/test.rip": {
   "js": "l6e4r68oh9j7",
@@ -557,7 +557,7 @@
  },
  "pkg packages/sites/site.rip": {
   "js": "ynou7bjouk1k",
-  "ts": "rv81jkwnfo3a"
+  "ts": "3qx0yd7nedrd5"
  },
  "pkg packages/sites/sites.rip": {
   "js": "17arscyrl0odj",
@@ -1289,7 +1289,7 @@
  },
  "pkg packages/ui/components/combobox.rip": {
   "js": "xj7glk0i2pv9",
-  "ts": "18g0mmx4338yk"
+  "ts": "34tmbocd5536l"
  },
  "pkg packages/ui/components/dialog.rip": {
   "js": "u525jrtscvz0",
@@ -1373,7 +1373,7 @@
  },
  "pkg packages/validate/validate.rip": {
   "js": "3ko3b94p60354",
-  "ts": "4lp4mc5qv7tm"
+  "ts": "2apd5jgpmou04"
  },
  "pkg packages/vim/test.rip": {
   "js": "1ll53pvgbpc6h",
@@ -18211,9 +18211,37 @@
   "js": "2o5l29iu4xfd2",
   "ts": "2o5l29iu4xfd2"
  },
- "row schema.rip › code a comma inside an interpolated parameter annotation does not split the list": {
-  "js": "qor0gs2al5qq",
-  "ts": "1tcrzv3gkkhrd"
+ "row schema.rip › fail an interpolated parameter annotation rejects": {
+  "js": "jxebtsdp7wp6",
+  "ts": "jxebtsdp7wp6"
+ },
+ "row schema.rip › fail a call in a parameter annotation rejects": {
+  "js": "1vfmf7zfty3h8",
+  "ts": "1vfmf7zfty3h8"
+ },
+ "row schema.rip › fail a member read in a parameter annotation rejects": {
+  "js": "vrbcy8hz9pfe",
+  "ts": "vrbcy8hz9pfe"
+ },
+ "row schema.rip › fail arithmetic in a parameter annotation rejects": {
+  "js": "35yww1pj4i862",
+  "ts": "35yww1pj4i862"
+ },
+ "row schema.rip › fail a predicate in a parameter annotation rejects": {
+  "js": "3u1dslam60b3k",
+  "ts": "3u1dslam60b3k"
+ },
+ "row schema.rip › fail an optional callable parameter rejects": {
+  "js": "oup7t9b7o1wu",
+  "ts": "oup7t9b7o1wu"
+ },
+ "row schema.rip › fail a rest callable parameter rejects": {
+  "js": "oup7t9b7o1wu",
+  "ts": "oup7t9b7o1wu"
+ },
+ "row schema.rip › type a parameter annotation renders as every annotation does": {
+  "js": "1n8m6mzxsa63q",
+  "ts": "1zghl4ap2ykxe"
  },
  "row semicolons.rip › code function declaration": {
   "js": "2ldduga4j5f4o",
