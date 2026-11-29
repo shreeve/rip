@@ -44,7 +44,7 @@ const ACCESSOR_HEAD = new RegExp(`^[ \\t]+(get|set)[ \\t]+(?=${IDENT_START.sourc
 // here.
 import {
   implicitBlocks, implicitObjects, implicitCalls,
-  NESTING, TernaryClaims, IMPLICIT_FUNC, closerOf, syntheticToken,
+  NESTING, TernaryClaims, IMPLICIT_FUNC, closerOf, sourceToken, syntheticToken,
 } from './implicit.js';
 // The type-annotation collapse pass, plus the four type-shape
 // predicates the SCANNER consults: a trailing `<` continues a line only
@@ -730,15 +730,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         start = prevTok.start;
       }
     }
-    const token = {
-      id: nextId++,
-      kind, value, start, end,
-      spaced: pendingSpaced,
-      newLine: pendingNewLine,
-      generated: false,
-      origin: null,
-      ...extra,
-    };
+    const token = { ...sourceToken(nextId++, kind, value, start, end, pendingSpaced, pendingNewLine), ...extra };
     tokens.push(token);
     ternary.step(kind);
     // Synthetic tokens' origin resolves to the ID of the first REAL
@@ -1449,10 +1441,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     closeFrom(f);
     const start = raw.length ? raw[0].start : f.entryStart;
     const end = raw.length ? raw[raw.length - 1].end : start;
-    const code = {
-      id: nextId++, kind: 'SCHEMA_CODE', value: text.slice(start, end), start, end,
-      spaced: true, newLine: false, generated: false, origin: null,
-    };
+    const code = sourceToken(nextId++, 'SCHEMA_CODE', text.slice(start, end), start, end, true);
     tokens.push(code);
     f.schema.islands.set(start, raw);
     islands.push({ code, raw });
@@ -1465,10 +1454,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     const start = raw[0].start;
     const list = raw.slice(1);
     f.schema.params.set(start, list);
-    const token = {
-      id: nextId++, kind: 'S_PARAMS', value: text.slice(start, end), start, end,
-      spaced: raw[0].spaced, newLine: false, generated: false, origin: null,
-    };
+    const token = sourceToken(nextId++, 'S_PARAMS', text.slice(start, end), start, end, raw[0].spaced);
     tokens.push(token);
     const listed = list.filter((t) => t.kind !== 'TERMINATOR' && t.kind !== 'INDENT' && t.kind !== 'OUTDENT');
     payloads.set(token, [{ kind: 'PARAMS', value: '', start, end: start }, ...typeTape(listed, 0, listed.length, recover)]);
@@ -1526,10 +1512,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     Object.defineProperty(descriptor, SCHEMA_SCAN, {
       value: { islands: f.islands, params: f.params, defaultMaxString: f.defaultMaxString, schemaStart: f.start },
     });
-    const body = {
-      id: nextId++, kind: 'SCHEMA_BODY', value: descriptor, start, end,
-      spaced: true, newLine: false, generated: false, origin: null,
-    };
+    const body = sourceToken(nextId++, 'SCHEMA_BODY', descriptor, start, end, true);
     tokens.push(body);
     payloads.set(body, payload);
   };
