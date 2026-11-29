@@ -1639,9 +1639,9 @@ export class TsFace extends JsFace {
   tsNarrowedReadNames(cx) {
     const names = new Set();
     for (const { node, roots } of activeNarrowed(cx)) {
-      const word = wordOf(node);
+      const chain = presence(node), word = wordOf(chain);
       if (word !== undefined && roots[0].owner === null) names.add(word);
-      else if (thisField(node) !== null) names.add(thisField(node));
+      else if (thisField(chain) !== null) names.add(thisField(chain));
     }
     return names;
   }
@@ -1686,7 +1686,7 @@ export class TsFace extends JsFace {
     return () => {
       // Read at emission, like tsNarrowGuard: the record open then is the
       // block whose branches were tested.
-      const narrowed = activeNarrowed(cx).some(({ node }) => wordOf(node) === name || thisField(node) === name);
+      const narrowed = activeNarrowed(cx).some(({ node }) => wordOf(presence(node)) === name || thisField(presence(node)) === name);
       if (!narrowed) return emitRef();
       this.needs.add('narrowed');
       cx.b.tsOnly(() => cx.b.emit(`${this.helper('__ripNarrowed')}(`));
@@ -2988,13 +2988,13 @@ export class TsFace extends JsFace {
   // the checker narrows on and what the editor's hover reports. Echoed:
   // the claim's reads already publish at the branch condition. The
   // runtime keeps the claim true: a block is built only after its
-  // condition held for the values it is called with, the flush runs an
-  // owner before anything it owns, so the swap disposes the block's
-  // effects before a binding under it re-runs, a row's re-bind disposes
-  // its frame and re-tests before any arm exists again, and a block
-  // leaving through a transition freezes its effects first (f()). A
-  // nested function body is not narrowed — a handler can fire after the
-  // flip while the leaving DOM lingers.
+  // condition held (failed, for an else block) for the values it is
+  // called with, the flush runs an owner before anything it owns, so
+  // the swap disposes the block's effects before a binding under it
+  // re-runs, a row's re-bind disposes its frame and re-tests before any
+  // arm exists again, and a block leaving through a transition freezes
+  // its effects first (f()). A nested function body is not narrowed — a
+  // handler can fire after the flip while the leaving DOM lingers.
   // The statement form spells `__ripNarrow(c); ` per claim; the
   // expression form spells `(__ripNarrow(c), ` per claim for an arrow
   // whose body is the one expression that follows, and
@@ -3513,6 +3513,10 @@ function activeNarrowed(cx) {
   }));
 }
 
+// A claim's tested chain: `found` under `found?` as under `found`, both of
+// which drop its nullish arms.
+const presence = (node) => (isNode(node) && node[0] === '?' && node.length === 3 ? node[2] : node);
+
 // ── render: elements and attributes, face-only helpers ─────────────
 
 // A SYNTACTICALLY `/`-leading string value — a quoted literal, or an
@@ -3920,19 +3924,19 @@ function emitHelperDecls(cx) {
     const indexed = face.helper('__RipIndexed');
     builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripIndexed')}<T>(xs: T & ${indexed}<T>): [T] extends [never] ? T : [${indexed}<T>] extends [never] ? ArrayLike<any> : T;\ntype ${indexed}<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;\n`));
   }
+  // The one text rule: a text child's value is a string, number, bigint or
+  // boolean, each of which renders as its own spelling at every text site.
+  // null and undefined render as "null", "", "undefined" or a comment by
+  // site, a symbol, an object or a function as no intended text; a guarded
+  // read reaches here narrowed by its branch's claims.
+  if (face.needs.has('text')) {
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripText')}(value: string | number | bigint | boolean): string;\n`));
+  }
   // The narrowing assertion — an assertion signature over the condition
   // itself, so each `__ripNarrow(claim)` a block's function body opens
   // with narrows the claim's reads by control flow exactly as the tested
   // `if` would: a chain to its truthy part, a discriminant equality to
-  // its arm.
-  // The one text rule: a text child's value is a string, number, bigint or
-  // boolean, each of which renders as its own spelling at every text site,
-  // or null or undefined, which a guard the face cannot see into (a branch
-  // closure narrows only some conditions) may have excluded. A symbol, an
-  // object or a function renders as no intended text.
-  if (face.needs.has('text')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripText')}(value: string | number | bigint | boolean | null | undefined): string;\n`));
-  }
+  // its arm, a negated claim to the rest.
   if (face.needs.has('narrow')) {
     builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripNarrow')}(c: unknown): asserts c;\n`));
   }

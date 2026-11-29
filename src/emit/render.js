@@ -2689,8 +2689,9 @@ function blockNodes(cx, rec) {
 
 // Walk a factory body (a conditional branch, a loop body) into its
 // own RECORD: fresh local scope, `ctx` self, emission deferred to
-// the factory method. Loop callers extend `loopEntry`.
-function walkFactory(cx, part, kind, originNode, loopEntry = null) {
+// the factory method. Loop callers extend `loopEntry`; a branch passes
+// the claims its condition proves for the body (narrowConjuncts).
+function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = []) {
   const R = cx.rstate;
   const parent = R.sink;
   const name = newBlockName(cx);
@@ -2762,9 +2763,8 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null) {
     readVars: new Set(),
     // The chains this block's reads may treat as non-null on the TS
     // face: every enclosing branch's tested chains plus this one's.
-    narrowed: [...(parent.narrowed ?? []), ...(cx.narrowNext ?? [])],
+    narrowed: [...(parent.narrowed ?? []), ...claims],
   };
-  cx.narrowNext = null;
   if (loopEntry !== null) loopEntry.owner = rec;
   R.records.push(rec);
   const prevSlot = R.transitionSlot;
@@ -2798,29 +2798,33 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null) {
 
 // The claims a branch condition proves for its body — each top-level
 // `and` operand the face can restate: a chain (`found`, `session.user`,
-// `@stash.user.profile`, a loop variable's `step.timer`), an equality
-// of a chain against a literal (a switch arm's `it.kind === "a"`), or
-// an `or` of such claims (an arm's test list). Anything else — a call,
-// an index, an optional link, a render local at the root, a comparison
-// the checker does not narrow on — proves nothing the face can spell.
+// `@stash.user.profile`, a loop variable's `step.timer`, an optional link's
+// `error.fields?.name`), an existence test (`found?`), an equality of a
+// chain against a literal (a switch arm's `it.kind === "a"`), or a `not`,
+// `and` or `or` of claims. A negated condition (`unless`, an else branch,
+// a `not`) claims each `or` operand's negation instead. Anything else — a
+// call, an index, a render local at the root, a comparison the checker
+// does not narrow on — proves nothing the face can spell.
 // A claim records each chain root's binding at the condition site (a
 // loop variable's owning record, or null for a member), so a record
 // that rebinds the name drops the claim instead of restating it
 // against the wrong value (activeNarrowed).
-function narrowConjuncts(cx, cond) {
-  if (isNode(cond) && cond[0] === '&&' && cond.length === 4) {
-    return [...narrowConjuncts(cx, cond[2]), ...narrowConjuncts(cx, cond[3])];
+function narrowConjuncts(cx, cond, negate = false) {
+  if (isNode(cond) && cond[0] === '!' && cond.length === 3) return narrowConjuncts(cx, cond[2], !negate);
+  if (isNode(cond) && cond[0] === (negate ? '||' : '&&') && cond.length === 4) {
+    return [...narrowConjuncts(cx, cond[2], negate), ...narrowConjuncts(cx, cond[3], negate)];
   }
   const roots = [];
-  return collectClaimRoots(cx, cond, roots) ? [{ node: cond, roots }] : [];
+  return collectClaimRoots(cx, cond, roots) ? [{ node: negate ? mkNode('!', cond) : cond, roots }] : [];
 }
 
 // Fills `roots` with the chain roots of a candidate claim; false where
 // any part of it is not a shape a claim admits.
 function collectClaimRoots(cx, x, roots) {
-  if (isNode(x) && x[0] === '||' && x.length === 4) {
+  if (isNode(x) && (x[0] === '||' || x[0] === '&&') && x.length === 4) {
     return collectClaimRoots(cx, x[2], roots) && collectClaimRoots(cx, x[3], roots);
   }
+  if (isNode(x) && (x[0] === '!' || x[0] === '?') && x.length === 3) return collectClaimRoots(cx, x[2], roots);
   if (isNode(x) && (x[0] === '==' || x[0] === '!=') && x.length === 4) {
     if (isNarrowLiteral(x[3])) return collectClaimRoots(cx, x[2], roots);
     if (isNarrowLiteral(x[2])) return collectClaimRoots(cx, x[3], roots);
@@ -2849,7 +2853,7 @@ function isNarrowLiteral(x) {
 }
 
 function isDotChain(n) {
-  if (!isNode(n) || n[0] !== '.' || n.length !== 4) return false;
+  if (!isNode(n) || (n[0] !== '.' && n[0] !== '?.') || n.length !== 4) return false;
   const property = wordOf(n[3]);
   if (property === undefined || property[0] === '"') return false;
   const o = wordOf(n[2]);
@@ -2872,11 +2876,11 @@ function renderCond(cx, node, markNode = node) {
   checkBlockHead(cx, cond, markNode);
   const anchorVar = newRenderVar(cx, 'anchor');
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('if')`));
-  cx.narrowNext = narrowConjuncts(cx, cond);
-  const thenRec = walkFactory(cx, thenPart, 'branch', markNode);
+  const elseClaims = narrowConjuncts(cx, cond, true);
+  const thenRec = walkFactory(cx, thenPart, 'branch', markNode, null, narrowConjuncts(cx, cond));
   const chained = isNode(elsePart) && elsePart[0] === 'if' && rowIdOf(cx, elsePart) === null;
   const elseRec = elsePart === null ? null
-    : withField(cx, 'chainMarkNode', chained ? markNode : cx.chainMarkNode, () => walkFactory(cx, elsePart, 'branch', markNode));
+    : withField(cx, 'chainMarkNode', chained ? markNode : cx.chainMarkNode, () => walkFactory(cx, elsePart, 'branch', markNode, null, elseClaims));
   const hasRef = thenRec.refs.length > 0 || (elseRec !== null && elseRec.refs.length > 0);
   const sink = cx.rstate.sink;
   // Both branches are called with one argument list, so each takes
