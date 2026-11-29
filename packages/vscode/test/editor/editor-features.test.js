@@ -932,38 +932,80 @@ describe.concurrent.skipIf(!tsgoAvailable)('references', () => {
   }, 30000);
 
   // A member that does not compile has an older face in tsgo's program, or
-  // none, so every answer would miss its sites: the symbol requests refuse,
-  // naming it, until it compiles. A broken file outside the program does not count.
-  test('a program member that does not compile refuses symbol requests until it compiles', async () => {
-    const BROKEN = 'export answer = 42\nexport def twice(n: number) n * 2\n';
-    const FIXED = 'export answer = 42\nexport def twice(n: number)\n  n * 2\n';
-    const refused = (what) => new RegExp(`^${what} refused: util\\.rip does not compile`);
+  // none, so an answer that can reach it would miss its sites: the request
+  // refuses, naming it, until it compiles. A broken file outside the
+  // program does not count.
+  const BROKEN = 'export answer = 42\nexport def twice(n: number) n * 2\n';
+  const FIXED = 'export answer = 42\nexport def twice(n: number)\n  n * 2\n';
+  const refused = (what, file = 'util') => new RegExp(`^${what} refused: ${file}\\.rip does not compile`);
+  const where = (refs) => (refs ?? []).map((r) => `${r.uri.split('/').pop()}:${r.range.start.line}:${r.range.start.character}`).sort();
+  // A rebuilt mirror refuses its first ask once (staleness); the retry answers.
+  const settled = (ask) => ask().catch((e) => { if (/— retry$/.test(e.message)) return ask(); throw e; });
+
+  test('a program member that does not compile refuses until it compiles, an unreported fix included', async () => {
     await inWorkspace({ ...THREE_FILES, 'util.rip': BROKEN, 'stray.rip': BROKEN }, async (api) => {
       await api.open('app.rip', 'import { answer } from "./util.rip"\nimport { aa } from "./a.rip"\nz = answer + aa\n');
       await expect(api.references('app.rip', 2, 5)).rejects.toThrow(refused('references'));
       await expect(api.definition('app.rip', 2, 5)).rejects.toThrow(refused('definition'));
       await expect(api.rename('app.rip', 2, 5, 'total')).rejects.toThrow(refused('rename'));
+      await expect(api.workspaceSymbol('answer')).rejects.toThrow(refused('workspace symbols'));
 
-      // A rebuilt mirror refuses its first ask once (staleness); the retry answers.
-      const ask = async () => (await api.references('app.rip', 2, 5)).map((r) => `${r.uri.split('/').pop()}:${r.range.start.line}:${r.range.start.character}`).sort();
-      const sites = () => ask().catch((e) => { if (/— retry$/.test(e.message)) return ask(); throw e; });
+      // Fixed with no watch event (the stdlib is never watched): each ask
+      // re-judges the source, so a refusal never outlives the breakage.
+      const sites = async () => where(await settled(() => api.references('app.rip', 2, 5)));
       const whole = ['a.rip:0:9', 'a.rip:1:12', 'app.rip:0:9', 'app.rip:2:4', 'util.rip:0:7'];
+      fs.writeFileSync(path.join(api.ws, 'util.rip'), FIXED);
+      expect(await sites()).toEqual(whole);
+
+      // Broken and fixed again, each with its watch event.
+      fs.writeFileSync(path.join(api.ws, 'util.rip'), BROKEN);
+      api.watched([['util.rip', 2]]);
+      await expect(api.references('app.rip', 2, 5)).rejects.toThrow(refused('references'));
       fs.writeFileSync(path.join(api.ws, 'util.rip'), FIXED);
       api.watched([['util.rip', 2]]);
       expect(await sites()).toEqual(whole);
 
-      // Broken again before its watch event: the answer touching util.rip
-      // learns it and refuses; fixed again, it answers whole.
-      fs.writeFileSync(path.join(api.ws, 'util.rip'), BROKEN);
-      await expect(api.references('app.rip', 2, 5)).rejects.toThrow(refused('references'));
-      fs.writeFileSync(path.join(api.ws, 'util.rip'), FIXED);
-      expect(await sites()).toEqual(whole);
-
       // An open buffer no compile has succeeded on refuses the same way.
       await api.open('c.rip', 'import { answer } from "./util.rip"\ncc = new Thing(answer)\n');
-      await expect(api.references('app.rip', 2, 5)).rejects.toThrow(/^references refused: c\.rip does not compile/);
+      await expect(api.references('app.rip', 2, 5)).rejects.toThrow(refused('references', 'c'));
       api.close('c.rip');
       expect(await sites()).toEqual(whole);
+    });
+  }, 30000);
+
+  // Definition reaches only through the asking file's imports, and only a
+  // search that can find a broken file's uses refuses: an unexported local
+  // binding has its every use in its own file.
+  test('what a broken member can reach: definition by import closure, searches unless the name is a local binding', async () => {
+    await inWorkspace({ 'util.rip': BROKEN, 'leaf.rip': 'export q = 1\n' }, async (api) => {
+      const APP = 'import { q } from "./leaf.rip"\ntotal = q + 1\nexport shown = total\ndef f(a)\n  y = a + 1\no = {foo: 1}\nk = o.foo\n\n';
+      await api.open('app.rip', APP);
+      await api.open('b.rip', 'import { answer } from "./util.rip"\nexport bb = answer\n');
+      expect(where(await api.definition('app.rip', 1, 9))).toEqual(['leaf.rip:0:7']);
+      await expect(api.definition('b.rip', 1, 13)).rejects.toThrow(refused('definition'));
+      expect(await api.definition('app.rip', 7, 0)).toBeNull(); // nothing asked, nothing to miss
+
+      expect(where(await api.references('app.rip', 1, 1))).toEqual(['app.rip:1:0', 'app.rip:2:15']);
+      expect(where(await api.references('app.rip', 3, 6))).toEqual(['app.rip:3:6', 'app.rip:4:6']);
+      expect(Object.keys((await api.rename('app.rip', 4, 2, 'z')).changes)).toEqual([api.uriOf('app.rip')]);
+      await expect(api.references('app.rip', 2, 8)).rejects.toThrow(refused('references')); // exported
+      await expect(api.references('app.rip', 6, 7)).rejects.toThrow(refused('references')); // a property
+      await expect(api.references('app.rip', 1, 9)).rejects.toThrow(refused('references')); // an import
+    });
+  }, 30000);
+
+  // An open buffer whose newest text fails keeps an older face: a search
+  // would miss whatever was written since, so it refuses; definition still
+  // maps through the older face as every mid-edit request does.
+  test('an open buffer whose newest compile failed refuses searches', async () => {
+    await inWorkspace({ 'util.rip': 'export answer = 42\n' }, async (api) => {
+      await api.open('app.rip', 'import { answer } from "./util.rip"\nz = answer\n');
+      await api.open('util.rip', 'export answer = 42\n');
+      expect(where(await api.references('app.rip', 1, 5))).toEqual(['app.rip:0:9', 'app.rip:1:4', 'util.rip:0:7']);
+      await api.change('util.rip', 'export answer = 42\ny = answer\nt = new Thing(1)\n');
+      await expect(api.references('app.rip', 1, 5)).rejects.toThrow(refused('references'));
+      await expect(api.rename('app.rip', 1, 5, 'total')).rejects.toThrow(refused('rename'));
+      expect(where(await api.definition('app.rip', 1, 5))).toEqual(['util.rip:0:7']);
     });
   }, 30000);
 });
