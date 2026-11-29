@@ -88,11 +88,14 @@ const __computingStack = [];       // active computeds, outermost to innermost
 // with no hashing. Removal leaves a null hole the drain steps over, and
 // the drain nulls each slot it takes. A depth whose array drains resets
 // it, and the whole queue resets the moment its size reaches 0, by a
-// shift or a removal: an empty queue holds no effect and no hole. `low`
-// is the shallowest depth that may hold an entry — a cursor, never a
-// promise that it does.
+// shift or a removal: an empty queue holds no effect and no hole. A
+// queue with no removal since its last reset (`holes` is 0) empties
+// only by draining, so every other depth has already reset and the
+// shift that empties it resets just its own array. `low` is the
+// shallowest depth that may hold an entry — a cursor, never a promise
+// that it does.
 const __pendingEffects = {
-  queues: [], heads: [], size: 0, low: 0,
+  queues: [], heads: [], size: 0, low: 0, holes: 0,
   add(e) {
     if (e._slot !== -1) return;
     const d = e.depth;
@@ -107,6 +110,7 @@ const __pendingEffects = {
     if (e._slot === -1) return;
     this.queues[e.depth][e._slot] = null;
     e._slot = -1;
+    this.holes++;
     if (--this.size === 0) this.reset();
   },
   // Abandon every queued effect: each leaves unqueued, so a later
@@ -127,6 +131,7 @@ const __pendingEffects = {
     }
     this.size = 0;
     this.low = 0;
+    this.holes = 0;
   },
   shift() {
     for (let d = this.low; d < this.queues.length; d++) {
@@ -138,7 +143,10 @@ const __pendingEffects = {
         q[h++] = null;
         if (e === null) continue;
         e._slot = -1;
-        if (--this.size === 0) { this.reset(); return e; }
+        if (--this.size === 0) {
+          if (this.holes === 0) { q.length = 0; this.heads[d] = 0; this.low = 0; } else this.reset();
+          return e;
+        }
         if (h === q.length) { q.length = 0; h = 0; }
         this.heads[d] = h;
         this.low = d;
