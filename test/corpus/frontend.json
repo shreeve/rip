@@ -15515,6 +15515,54 @@
   "tolerant": "28ydtf89e42c7",
   "complete": "6j7t1thlgyju"
  },
+ "row host-globals.rip › test a class named Map cannot capture a map literal": {
+  "tokens": "23ig4si4v4a71",
+  "tree": "1qsql889y1be3",
+  "tolerant": "35pgu0cdybkx1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a def named Math cannot capture floor division": {
+  "tokens": "138f60xel03a5",
+  "tree": "1eadusbfengkb",
+  "tolerant": "3iy8ffeae5rtp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a destructured Symbol cannot capture a symbol literal": {
+  "tokens": "1r6bf79aicbtu",
+  "tree": "19um0o20ade64",
+  "tolerant": "37p4z9zk6yvw8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a catch binding named Object cannot capture an own filter": {
+  "tokens": "20ukpvudwvqtl",
+  "tree": "3okba06zuswu3",
+  "tolerant": "jwx6wk2k0bfw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a loop variable named RegExp cannot capture an interpolated heregex": {
+  "tokens": "16cq2n8fks1lg",
+  "tree": "3nixwh78mkhw1",
+  "tolerant": "2umt4cyxwgprf",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › test a component member named document cannot capture its render": {
+  "tokens": "1lbljcrch80zk",
+  "tree": "24yno6ybegb0p",
+  "tolerant": "jrk21ihzwr1v",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an export default class named Math moves floor division onto the intrinsic": {
+  "tokens": "2vmse2d5celnn",
+  "tree": "sisnykttvyoj",
+  "tolerant": "2o8rydirzyj3n",
+  "complete": "6j7t1thlgyju"
+ },
+ "row host-globals.rip › code an export default def named Map moves a map literal onto the intrinsic": {
+  "tokens": "1rhzvkka014wk",
+  "tree": "8dopg23dynt3",
+  "tolerant": "2ql3ly9ikg7y4",
+  "complete": "6j7t1thlgyju"
+ },
  "row literals.rip › test integer literal": {
   "tokens": "qgwx5lh6w3be",
   "tree": "12qjx86ur3wg7",

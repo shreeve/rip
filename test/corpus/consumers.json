@@ -10343,6 +10343,38 @@
   "js": "3bjr0hss1wlys",
   "ts": "1zl0ugzakarju"
  },
+ "row host-globals.rip › test a class named Map cannot capture a map literal": {
+  "js": "8aroaym8uzzr",
+  "ts": "nlu8fyqhyk3q"
+ },
+ "row host-globals.rip › test a def named Math cannot capture floor division": {
+  "js": "1condab2ibd4d",
+  "ts": "2djnoo13a4gjh"
+ },
+ "row host-globals.rip › test a destructured Symbol cannot capture a symbol literal": {
+  "js": "3hcuqgrw78dsu",
+  "ts": "1wmzb6ymvhyij"
+ },
+ "row host-globals.rip › test a catch binding named Object cannot capture an own filter": {
+  "js": "o2rd7gtpmu5w",
+  "ts": "86phndk8emro"
+ },
+ "row host-globals.rip › test a loop variable named RegExp cannot capture an interpolated heregex": {
+  "js": "2xuwewfm9p04f",
+  "ts": "1yz25h235mrz7"
+ },
+ "row host-globals.rip › test a component member named document cannot capture its render": {
+  "js": "2p3h8e2gzzlgb",
+  "ts": "52l2jus3opvx"
+ },
+ "row host-globals.rip › code an export default class named Math moves floor division onto the intrinsic": {
+  "js": "awun95g3ppht",
+  "ts": "1a5aeenfh8oi9"
+ },
+ "row host-globals.rip › code an export default def named Map moves a map literal onto the intrinsic": {
+  "js": "1ckyzn8ytnrrx",
+  "ts": "2p37pp7an5p34"
+ },
  "row literals.rip › test integer literal": {
   "js": "17w7n17812p2n",
   "ts": "ifan8rbqk4e7"
