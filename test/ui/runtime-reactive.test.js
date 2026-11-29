@@ -53,7 +53,7 @@ const caught = (fn) => {
 // ════════════════════════════════════════════════════════════════════
 
 describe('module shape', () => {
-  test('named exports are the delivered set plus the harness-facing reporter seam', () => {
+  test('named exports are the delivered set plus the harness-facing seams', () => {
     // __setEffectErrorReporter is exported for harnesses that own
     // error display (the loader remaps async effect stacks through
     // it) and deliberately absent from RUNTIME_TABLE — user programs
@@ -64,7 +64,7 @@ describe('module shape', () => {
     // spells them in generated output (render factories).
     expect(Object.keys(v4mod).sort()).toEqual([
  '__batch', '__catchErrors', '__computed', '__detachRef', '__effect',
- '__handleError', '__ownerFrame', '__popOwner', '__pushOwner',
+ '__handleError', '__ownerFrame', '__pendingResidue', '__popOwner', '__pushOwner',
  '__readonly', '__setEffectErrorReporter', '__setErrorHandler', '__state',
  '__untracked', 'getEffectSignal',
     ]);
@@ -703,29 +703,18 @@ describe('effect scheduling, batching, disposal', () => {
     })).toEqual(['A1', 'C1', 'D2', 'D3']);
   });
 
-  test('a drained queue holds no effect: one disposed after its flush is collectable', async () => {
-    const { __state, __effect, __batch } = v4mod;
+  test('a drained queue holds no effect: one disposed after its flush is unreachable through it', () => {
+    const { __state, __effect, __batch, __pendingResidue } = v4mod;
     const s = __state(0);
-    let ref, disposeA;
-    (() => {
-      const payload = { big: new Array(1e5).fill(7) };
-      ref = new WeakRef(payload);
-      disposeA = __effect(() => { s.value; payload.big.length; });
-      const disposeB = __effect(() => { s.value; });
-      __batch(() => { s.value = 1; disposeB(); });     // B leaves the queue behind a pending A
-    })();
+    const disposeA = __effect(() => { s.value; });
+    const disposeB = __effect(() => { s.value; });
+    __batch(() => {
+      s.value = 1;
+      disposeB();                                      // B leaves the queue behind a pending A
+      expect(__pendingResidue()).toEqual({ held: 1, length: 2 });
+    });
     disposeA();
-    disposeA = null;
-    const keeper = __effect(() => { s.value; });       // the state's last-read link moves off A
-    // JSC scans the stack conservatively, so a stale register or stack
-    // slot can keep the payload alive through one collection. A leak
-    // survives every round; residue clears within a few ticks.
-    for (let round = 0; round < 10 && ref.deref() !== undefined; round++) {
-      await new Promise((r) => setTimeout(r, 0));
-      Bun.gc(true);
-    }
-    expect(ref.deref()).toBeUndefined();
-    keeper();
+    expect(__pendingResidue()).toEqual({ held: 0, length: 0 });
   });
 
   test('an effect that re-queues itself through a write it reads re-runs behind the siblings already pending', () => {

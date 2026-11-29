@@ -152,6 +152,7 @@ export const RUNTIME_EXPORT_TYPES = {
     decls: OWNER_FRAME_DECLS,
     types: {
       __setEffectErrorReporter: '(reporter: (label: string, error: unknown) => void) => (label: string, error: unknown) => void',
+      __pendingResidue: '() => { held: number; length: number }',
       __untracked: '<T>(fn: () => T) => T',
       ...OWNER_FRAME_TYPES,
     },
