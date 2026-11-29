@@ -2984,7 +2984,7 @@ function renderLoop(cx, node) {
     const used = new Set(loopVarNames(cx));
     used.add(itemVar);
     collectLeafNames(body, used, 'every-word');
-    indexVar = ['i', 'j', 'k', 'l', 'm', 'n'].find((c) => !used.has(c)) ?? `__rip_idx${cx.rstate.sink.loopStack.length}`;
+    indexVar = ['i', 'j', 'k', 'l', 'm', 'n'].find((c) => !used.has(c)) ?? mintName('__rip_idx', used);
   }
   const anchorVar = newRenderVar(cx, 'anchor');
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('for')`));
