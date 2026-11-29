@@ -4515,6 +4515,7 @@ var closerOf = (tokens, i) => {
   return i;
 };
 var syntheticToken = (id, kind, value, start, end, origin, spaced = false, newLine = false) => ({ id, kind, value, start, end, spaced, newLine, generated: true, origin });
+var sourceToken = (id, kind, value, start, end, spaced, newLine = false) => ({ id, kind, value, start, end, spaced, newLine, generated: false, origin: null });
 
 class TernaryClaims {
   #depths = [0];
@@ -6971,17 +6972,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map,
       runClaims.set(m.colon, full);
     return full;
   };
-  const mint = (kind, value, start, end, like) => ({
-    id: mintId(),
-    kind,
-    value,
-    start,
-    end,
-    spaced: like.spaced,
-    newLine: like.newLine,
-    generated: false,
-    origin: null
-  });
+  const mint = (kind, value, start, end, like) => sourceToken(mintId(), kind, value, start, end, like.spaced, like.newLine);
   const claim = (kind, from, runStart, opts) => {
     if (tokens[runStart]?.kind === ":") {
       fail("type annotations use a single ':' (e.g. `x: number`), not '::'", from.start, tokens[runStart].end);
@@ -7998,18 +7989,7 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
         start = prevTok.start;
       }
     }
-    const token = {
-      id: nextId++,
-      kind,
-      value,
-      start,
-      end,
-      spaced: pendingSpaced,
-      newLine: pendingNewLine,
-      generated: false,
-      origin: null,
-      ...extra
-    };
+    const token = Object.assign(sourceToken(nextId++, kind, value, start, end, pendingSpaced, pendingNewLine), extra);
     tokens.push(token);
     ternary.step(kind);
     if (!token.generated && pendingOrigin.length > 0) {
@@ -8544,17 +8524,7 @@ ${baseline}`).join(`
     closeFrom(f);
     const start = raw.length ? raw[0].start : f.entryStart;
     const end = raw.length ? raw[raw.length - 1].end : start;
-    const code = {
-      id: nextId++,
-      kind: "SCHEMA_CODE",
-      value: text.slice(start, end),
-      start,
-      end,
-      spaced: true,
-      newLine: false,
-      generated: false,
-      origin: null
-    };
+    const code = sourceToken(nextId++, "SCHEMA_CODE", text.slice(start, end), start, end, true);
     tokens.push(code);
     f.schema.islands.set(start, raw);
     islands.push({ code, raw });
@@ -8565,17 +8535,7 @@ ${baseline}`).join(`
     const start = raw[0].start;
     const list = raw.slice(1);
     f.schema.params.set(start, list);
-    const token = {
-      id: nextId++,
-      kind: "S_PARAMS",
-      value: text.slice(start, end),
-      start,
-      end,
-      spaced: raw[0].spaced,
-      newLine: false,
-      generated: false,
-      origin: null
-    };
+    const token = sourceToken(nextId++, "S_PARAMS", text.slice(start, end), start, end, raw[0].spaced);
     tokens.push(token);
     const listed = list.filter((t) => t.kind !== "TERMINATOR" && t.kind !== "INDENT" && t.kind !== "OUTDENT");
     payloads.set(token, [{ kind: "PARAMS", value: "", start, end: start }, ...typeTape(listed, 0, listed.length, recover)]);
@@ -8645,17 +8605,7 @@ ${baseline}`).join(`
     Object.defineProperty(descriptor, SCHEMA_SCAN, {
       value: { islands: f.islands, params: f.params, defaultMaxString: f.defaultMaxString, schemaStart: f.start }
     });
-    const body = {
-      id: nextId++,
-      kind: "SCHEMA_BODY",
-      value: descriptor,
-      start,
-      end,
-      spaced: true,
-      newLine: false,
-      generated: false,
-      origin: null
-    };
+    const body = sourceToken(nextId++, "SCHEMA_BODY", descriptor, start, end, true);
     tokens.push(body);
     payloads.set(body, payload);
   };
@@ -10149,16 +10099,10 @@ class MappingBuilder {
       if (kind === "cover" && NORMALIZED_ROLES.has(f.role))
         this.layoutTwin(f);
     }
-    this.rows.push({
-      nodeId: f.nodeId,
-      role: f.role,
-      mappingKind: kind,
-      sourceStart: f.sourceStart,
-      sourceEnd: f.sourceEnd,
-      generatedStart: f.generatedStart,
-      generatedEnd: this.length,
-      fileId: 0
-    });
+    this.row(f.nodeId, f.role, kind, f.sourceStart, f.sourceEnd, f.generatedStart, this.length);
+  }
+  row(nodeId, role, mappingKind, sourceStart, sourceEnd, generatedStart, generatedEnd) {
+    this.rows.push({ nodeId, role, mappingKind, sourceStart, sourceEnd, generatedStart, generatedEnd, fileId: 0 });
   }
   matches(f) {
     const src = this.source;
@@ -10228,16 +10172,7 @@ class MappingBuilder {
       let len = 0;
       while (si + len < src.length && !/\s/.test(src[si + len]))
         len++;
-      this.rows.push({
-        nodeId: f.nodeId,
-        role: f.role,
-        mappingKind: "exact",
-        sourceStart: f.sourceStart + si,
-        sourceEnd: f.sourceStart + si + len,
-        generatedStart: f.generatedStart + gi,
-        generatedEnd: f.generatedStart + gi + len,
-        fileId: 0
-      });
+      this.row(f.nodeId, f.role, "exact", f.sourceStart + si, f.sourceStart + si + len, f.generatedStart + gi, f.generatedStart + gi + len);
       si += len;
       gi += len;
     }
@@ -10271,16 +10206,7 @@ class MappingBuilder {
   syntheticRow(programId, role, generatedStart) {
     if (programId === null || !this.record)
       return;
-    this.rows.push({
-      nodeId: programId,
-      role,
-      mappingKind: "synthetic",
-      sourceStart: 0,
-      sourceEnd: 0,
-      generatedStart,
-      generatedEnd: this.offset,
-      fileId: 0
-    });
+    this.row(programId, role, "synthetic", 0, 0, generatedStart, this.offset);
   }
 }
 function bridges(chunks, m, f, delta, src) {
@@ -33733,7 +33659,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "bde6dfb52f8f60bd";
+var compilerBuild = () => "a91cee729b86f51b";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
