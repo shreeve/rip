@@ -1272,12 +1272,14 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   };
 
   // ── Template-literal types ─────────────────────────────────────────
-  // A backticked TYPE (`` `${number}${Unit}` ``) is scanned whole and
-  // pushed as ONE opaque token. The declaration re-slices its text
-  // from source, so the interior never needs tokens of its own — and
-  // keeping it unsplit is what stops a `>` or `{` inside a chunk from
-  // reaching the angle-balance and brace scanners that read the tape.
-  // Each of the three returns the offset PAST the construct it scans.
+  // A backticked TYPE (`` `${number}${Unit}` ``) tokenizes like an
+  // interpolated string: its literal text rides chunk tokens (one
+  // TYPE_TEMPLATE without an interpolation, else TYPE_TEMPLATE_HEAD,
+  // _MIDDLE…, _TAIL), each holding its `${` and `}`, so a `>` or `{` in
+  // the text never reaches the angle-balance and brace scanners, and
+  // each `${…}` body is tokenized as the type it is.
+  // scanTypeTemplateEnd first checks the whole literal; it and its two
+  // helpers return the offset PAST the construct they scan.
   // The literal stays on one line: consuming a newline here would
   // carry the scan past an indentation boundary the indent stack
   // never sees, and `insideTypeBody` reads that stack.
@@ -1337,6 +1339,25 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       i++;
     }
     fail('unterminated string', start, start + 1);
+  };
+
+  // One chunk of a template-literal type, from its backtick or from the
+  // `}` closing an interpolation, through the closing backtick or the
+  // next `${`, whose body the main loop tokenizes until its `}` resumes
+  // here. Where the main loop closes a body at another `}` than the one
+  // scanTypeTemplateEnd matched (a regex or an interpolated string in
+  // it), a chunk still stops at its line's end.
+  const scanTypeTemplateChunk = (from) => {
+    let i = from + 1;
+    while (text[i] !== '`' && !(text[i] === '$' && text[i + 1] === '{')) {
+      if (i >= text.length || lineBreakAt(i) || (text[i] === '\\' && lineBreakAt(i + 1))) fail(unfinishedTemplate(false), from, i);
+      i += text[i] === '\\' ? 2 : 1;
+    }
+    const open = text[i] === '$', end = i + (open ? 2 : 1);
+    const kind = text[from] === '`' ? (open ? 'TYPE_TEMPLATE_HEAD' : 'TYPE_TEMPLATE') : (open ? 'TYPE_TEMPLATE_MIDDLE' : 'TYPE_TEMPLATE_TAIL');
+    push(kind, text.slice(from, end), from, end);
+    if (open) openBracket('interp', i, { typeTemplate: true });
+    pos = end;
   };
 
   const closeBracket = () => {
@@ -2087,6 +2108,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     // id element at a child position (`#main` → div#main). A spaced
     // `# word` stays a comment.
     if (ch === '#') {
+      if (parens.some((f) => f.typeTemplate)) fail("a template-literal type's '${…}' holds a type, never a comment", pos);
       const prev = last();
       // A class's digit run (`div.p-4#x`, `div.p-4-2#x`) ends in a NUMBER
       // the gate joins into the class; the id glues onto it like onto a
@@ -2775,7 +2797,8 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       const open = closeBracket();
       if (open?.kind === 'interp') {
         // Close of an interpolated expression: resume chunk scanning
-        // in the enclosing literal (string or heregex).
+        // in the enclosing literal (template type, string or heregex).
+        if (open.typeTemplate) { scanTypeTemplateChunk(pos); continue; }
         eat('INTERPOLATION_END', ')');
         if (open.heregex) scanHeregexPart(open.ctx);
         else scanDoubleChunk(open.ctx);
@@ -2861,14 +2884,12 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       continue;
     }
 
-    // A backtick opens a template-literal type — TS type text Rip
-    // carries through verbatim. Strings are quote-based, so a backtick
-    // means nothing else; one left outside every type run after
-    // rewriteTypes rejects there.
+    // A backtick opens a template-literal type. Strings are quote-based,
+    // so a backtick means nothing else; one left outside every type run
+    // after rewriteTypes rejects there.
     if (ch === '`') {
-      const end = scanTypeTemplateEnd(pos);
-      push('TYPE_TEMPLATE', text.slice(pos, end), pos, end);
-      pos = end;
+      scanTypeTemplateEnd(pos);
+      scanTypeTemplateChunk(pos);
       continue;
     }
 
@@ -3007,7 +3028,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     // Reserved words and template-literal types are legal inside type
     // runs (absorbed above); one surviving in VALUE position rejects.
     rejectReservedWords(toks, text, fail, payloads);
-    const template = toks.find((t) => t.kind === 'TYPE_TEMPLATE');
+    const template = toks.find((t) => t.kind === 'TYPE_TEMPLATE' || t.kind === 'TYPE_TEMPLATE_HEAD');
     if (template) fail('a backtick opens a template literal type, which only a type position takes — Rip strings are quote-based', template.start, template.end);
     // Render blocks rewrite BEFORE the implicit-structure passes: every
     // INDENT the pass sees is a real scanner block (never a synthesized

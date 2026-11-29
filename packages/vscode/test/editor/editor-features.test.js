@@ -996,6 +996,24 @@ describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {
       const atDecl = await api.rename('tone.rip', 0, 12, 'Hue');
       expect(Object.keys(atDecl.changes ?? {}).length).toBe(2); // both files
     });
+
+    // Its only use inside a template literal type is a use like any other.
+    await inWorkspace({ 'tone.rip': "export type Tone = 'info' | 'warn'\n" }, async (api) => {
+      await api.open('tone.rip', "export type Tone = 'info' | 'warn'\n");
+      await api.open('tag.rip', [
+        "import { Tone } from './tone.rip'",
+        '',
+        'export Tag = component',
+        "  @tone?: `on${Tone}` := 'oninfo'",
+        '  render',
+        '    span tone',
+        '',
+      ].join('\n'));
+      const atUse = await api.rename('tag.rip', 0, 9, 'Shade');
+      expect(Object.values(atUse.changes ?? {}).flat().length).toBeGreaterThan(0);
+      const atDecl = await api.rename('tone.rip', 0, 12, 'Hue');
+      expect(Object.keys(atDecl.changes ?? {}).length).toBe(2);
+    });
   }, 30000);
 
   test('an imported alias renames from a default import, and from a named list after one', async () => {
