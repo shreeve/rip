@@ -1024,7 +1024,7 @@ export function buildSchemaTypeStory(programSexpr, imported = [], hooks = null, 
     // no call at all, so the value would otherwise vanish while its
     // type name shipped — a consumer could annotate `u: UserView` and
     // still not call `UserView.parse`.
-    derivations.push({ decl: d, aliasLines: story.aliasLines, constType: story.constType });
+    derivations.push({ decl: d, aliasLines: story.aliasLines, constType: story.constType, typeNames: story.typeNames });
   }
 
   return {

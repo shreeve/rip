@@ -18646,7 +18646,7 @@ function inHeader(cx, node, clause) {
     return [];
   }
   if (step !== null || vars.length === 2)
-    return [indexedHeader(cx, node, vars, iter, step)];
+    return [indexedHeader(cx, node, clause, step)];
   return forOfHeader(cx, node, vars[0], iter);
 }
 function rangedHeader(cx, node, markVar, vars, iter, step) {
@@ -18718,7 +18718,8 @@ function rangedHeader(cx, node, markVar, vars, iter, step) {
   advance();
   cx.b.emit(")");
 }
-function indexedHeader(cx, node, vars, iter, step) {
+function indexedHeader(cx, node, clause, step) {
+  const [, , vars, iter] = clause;
   const idx = vars.length === 2 ? wordOf(vars[1]) : liveTemp(cx, "_i");
   const declIdx = () => {
     if (vars.length === 2)
@@ -18732,7 +18733,7 @@ function indexedHeader(cx, node, vars, iter, step) {
     throw positionedError(cx, node, "emitter: a BY step of 0 never advances the loop");
   }
   const it = singleReadIterable(cx, iter) ? null : liveTemp(cx, "_ref");
-  const read = indexedReader(cx, node, vars, iter);
+  const read = indexedReader(cx, node, clause);
   const bind = () => {
     if (it) {
       cx.b.emit(`${it} = `);
@@ -18800,8 +18801,8 @@ function indexedHeader(cx, node, vars, iter, step) {
     cx.b.emit(`[${idx}];`);
   };
 }
-function indexedReader(cx, node, vars, iter) {
-  return cx.face.tsIndexedReader(cx, node, vars, iter) ?? (() => expr(cx, iter));
+function indexedReader(cx, node, clause) {
+  return cx.face.tsIndexedReader(cx, node, clause) ?? (() => expr(cx, clause[3]));
 }
 function collectValue(cx, node, ind, keySpec = null) {
   inLoop(cx, node, () => {
@@ -24957,7 +24958,7 @@ class JsFace {
     fn();
   }
   tsHead(cx) {}
-  tsCollectSourceChannels(cx) {}
+  tsCollectSourceFacts(cx) {}
   tsCollectValidatorRegistrations(cx) {}
   tsRuntimeUnitTypes(cx) {
     return null;
@@ -25283,7 +25284,7 @@ function emit(parseResult, options) {
   const reserved = hmr && modulePath ? [{ name: "__hmrComponents", kind: "the HMR component table" }] : [];
   const facts = analyze(parseResult, { source, face, ambientBindings: ambient, repl, stores, dataLine, reserved });
   useAnalysis(cx, facts);
-  cx.face.tsCollectSourceChannels(cx, parseResult.tokens ?? [], parseResult.trivia ?? []);
+  cx.face.tsCollectSourceFacts(cx, tree, parseResult.tokens ?? []);
   collectTsDirectives(cx, tree, parseResult.trivia ?? [], source);
   cx.face.tsCollectValidatorRegistrations(cx, tree);
   cx.face.tsHead(cx, programId);
@@ -34149,7 +34150,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "d50438311a1a0725";
+var compilerBuild = () => "6701fbe65e7ebf70";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

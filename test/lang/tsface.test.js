@@ -391,10 +391,10 @@ describe('route options: TS-only wraps, strip identity, JS indifference', () => 
   });
 
   test('an imported RoutePath wins in every spelling — multi-line lists included', () => {
-    // The guards run over the GENERATED face, where an import list is
-    // one statement whatever the source's line breaks — a formatter's
-    // multi-line list must suppress the alias exactly like the
-    // single-line spelling, or the face carries a TS2440 clash.
+    // The guard reads the import's bindings, whatever the source's line
+    // breaks — a formatter's multi-line list must suppress the alias
+    // exactly like the single-line spelling, or the face carries a
+    // TS2440 clash.
     for (const importText of [
       "import { RoutePath } from './nav.rip'\n",
       "import {\n  RoutePath,\n} from './nav.rip'\n",
@@ -402,6 +402,17 @@ describe('route options: TS-only wraps, strip identity, JS indifference', () => 
       const faced = compile(importText + "nav: RoutePath = '/cart'\n", routed({ runtimeDelivery: 'none', face: 'ts' }));
       expect(faced.code).not.toContain(`type RoutePath = ${ROUTES};`);
     }
+  });
+
+  test('a class or a component named RoutePath wins too, and a string spelling the name references nothing', () => {
+    // A class and a component's companion interface are types: an
+    // ambient alias beside either is a duplicate identifier (TS2300).
+    for (const declared of ['class RoutePath\n', "RoutePath = component\n  render\n    div 'x'\n"]) {
+      const faced = compile(declared + 'nav: RoutePath[] = []\n', routed({ runtimeDelivery: 'none', face: 'ts' }));
+      expect(faced.code).not.toContain(`type RoutePath = ${ROUTES};`);
+    }
+    const quoted = compile("label = 'RoutePath'\n", routed({ runtimeDelivery: 'none', face: 'ts' }));
+    expect(quoted.code).not.toContain('type RoutePath');
   });
 });
 
@@ -444,7 +455,7 @@ describe('indexed loops: the iterable wraps on the face, the record carries the 
     expect(faced.code).toContain('for (let _ref = __ripIndexed(rec.keys()), i = 0; i < _ref.length; i++) {\n  let y = _ref[i];');
     expect(faced.code.match(/__ripIndexed\(/g)).toHaveLength(12);
     // One record per read, the loop's head on each, the report on the
-    // first; the comprehension's head is its clause, read off the text.
+    // first; the comprehension's head is its whole clause.
     const heads = faced.indexedLoops.map((r) => [loops.slice(...r.head), faced.code.slice(...r.value), r.report]);
     expect(faced.indexedLoops.map((r) => faced.code.slice(...r.wrap))).toEqual(faced.indexedLoops.map((r) => `__ripIndexed(${faced.code.slice(...r.value)})`));
     expect(heads).toEqual([
@@ -474,6 +485,14 @@ describe('indexed loops: the iterable wraps on the face, the record carries the 
     expect(plain.code).not.toContain('__ripIndexed');
     expect(stripFace(faced.code, faced.tsRegions)).toBe(plain.code);
     expect(plain.indexedLoops).toEqual([]);
+  });
+
+  test("a comprehension in an indexed clause's iterable leaves the clause its own head", () => {
+    const src = 'rec: Record<string, number> = { a: 1 }\nys = (v for k, v in (z for z in rec))\n';
+    const faced = ts(src);
+    expect(faced.indexedLoops.filter((r) => r.report).map((r) => [src.slice(...r.head), r.construct, r.of])).toEqual([
+      ['for k, v in (z for z in rec)', 'for k, v in (z for z in rec)', 'for k, v of (z for z in rec)'],
+    ]);
   });
 
   test('a plain `for x in xs`, a range, and a `for … of` never wrap', () => {
@@ -1726,6 +1745,16 @@ describe('TS-face mapping rows (the same mark protocol)', () => {
     expect(src.slice(exact.sourceStart, exact.sourceEnd)).toBe(': number');
     expect(r.code.slice(exact.generatedStart, exact.generatedEnd)).toBe(': number');
     expect(rows.some((m) => m.mappingKind === 'cover')).toBe(true);
+  });
+
+  test("the stash type's `typeof` copy marks the binding the stash export names", () => {
+    for (const [src, local] of [['export stash = { n: 1 }\n', 'stash'], ['thing = { n: 1 }\nexport { thing as stash }\n', 'thing']]) {
+      const r = ts(src);
+      const at = r.code.indexOf(`__RipStash = typeof ${local};`) + '__RipStash = typeof '.length;
+      const row = r.mappings.rows.find((m) => m.role === 'identifier' && m.generatedStart === at);
+      expect(row).toBeDefined();
+      expect([row.sourceStart, row.sourceEnd]).toEqual([src.indexOf(local), src.indexOf(local) + local.length]);
+    }
   });
 
   test('a `style:` key owns an EXACT row on its own bytes, static and reactive', () => {

@@ -998,6 +998,17 @@ describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {
     });
   }, 30000);
 
+  test('an imported alias renames from a default import, and from a named list after one', async () => {
+    // Every import spelling that binds a type name is copied alike.
+    for (const [head, at] of [["import Tone from './tone.rip'", 7], ["import tones, { Tone } from './tone.rip'", 16]]) {
+      await inWorkspace({ 'tone.rip': "type Tone = 'info' | 'warn'\nexport default Tone\nexport { Tone }\n" }, async (api) => {
+        await api.open('tag.rip', [head, '', 'export Tag = component', "  @tone?: Tone := 'info'", '  render', '    span tone', ''].join('\n'));
+        const edit = await api.rename('tag.rip', 0, at, 'Shade');
+        expect(Object.values(edit.changes ?? {}).flat().length).toBeGreaterThan(0);
+      });
+    }
+  }, 30000);
+
   test('a rename edit inside a face ECHO is dropped, not refused — the real copy carries the source', async () => {
     // A component's behavior object restates its computed bodies as a
     // TS-only echo. tsgo returns an edit in that restatement too; the
