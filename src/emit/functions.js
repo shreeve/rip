@@ -3,7 +3,7 @@
 
 import { isNode, isNone, isStruct, wordOf, mkNode, mkLeaf } from '../sexpr.js';
 import { atParamName, ifIsSimple, inPlaceValue, isComprehensionNode, isFunc, isLoopNode, laysOutTail, statementOnly, isBlock, isObjectShape } from './tree.js';
-import { containsAwait, containsBareIt, containsYield, emitLeaf, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, statement, withDeclaredName, withExpression, withPattern } from './core.js';
+import { containsAwait, containsBareIt, containsYield, emitLeaf, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, statement, withDeclaredName, withExpression, withPattern, withFields } from './core.js';
 import { effectBranchWrites, effectTailWrites, firstAwaitIn, inComponent, pushReactiveFrame } from './reactive.js';
 import { bodyHoistLine, freshCtrl, liveStmts, loopTempName, scopedHoist } from './scope.js';
 import { assignInPlace, ifTernary, intoWrite, rejectEscapes, rejectYield, returnifyIf, returnifyLoop, switchArms, tryBranches } from './values.js';
@@ -128,13 +128,9 @@ export function emitParams(cx, params, injectedTypes = null, jsArity = true) {
 // arrow (single simple param drops its parens; a single-expression body
 // inlines, operand-grouped). Both bodies implicitly return their last
 // expression.
-export function func(cx, node) {
-  // A nested function body is not narrowed (a handler can fire after
-  // the flip), so no read inside it records.
-  const prev = cx.narrowedReads;
-  cx.narrowedReads = null;
-  try { return emitFunc(cx, node); } finally { cx.narrowedReads = prev; }
-}
+// A nested function body is not narrowed (a handler can fire after the
+// flip), so no read inside it records.
+export function func(cx, node) { return withFields(cx, { narrowedReads: null }, () => emitFunc(cx, node)); }
 
 // func's emission: `->` → `function`, `=>` → arrow, with the implicit-`it`
 // parameter, the component fat-arrow forcing, and the void-body rules.
@@ -327,15 +323,7 @@ function funcBlockCore(cx, node, block, stmts, ind, hoist, voidBody = false, eff
 // Runs a body's emission with its void state: `voidBody` suppresses
 // the implicit return, and `voidReason` names why for the messages
 // that reject a value return.
-export function withVoidBody(cx, voidBody, voidReason, fn) {
-  const prevSEO = cx.sideEffectOnly;
-  const prevReason = cx.voidReason;
-  cx.sideEffectOnly = voidBody;
-  cx.voidReason = voidReason;
-  fn();
-  cx.sideEffectOnly = prevSEO;
-  cx.voidReason = prevReason;
-}
+export function withVoidBody(cx, voidBody, voidReason, fn) { return withFields(cx, { sideEffectOnly: voidBody, voidReason }, fn); }
 
 // A void body's tail: every statement emitted as a statement, then a
 // bare `return;` — the function returns undefined by declaration.

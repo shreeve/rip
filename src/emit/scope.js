@@ -3,7 +3,7 @@
 // context loops and functions open.
 
 import { isNode, isNone, wordOf } from '../sexpr.js';
-import { isErasedStmt, isTypedWrapper } from './tree.js';
+import { isErasedStmt, isPattern, isTypedWrapper } from './tree.js';
 import { mark, positionedError, roleRow, rowIdOf } from './core.js';
 
 // Every name bound by a destructuring pattern (array/object targets,
@@ -25,11 +25,6 @@ export function patternNames(cx, p, out = []) {
   } else if (h === 'rest' || h === '...' || h === 'default' || (h === '=' && a.void !== true) ||
     h === 'cast' || h === 'satisfies' || h === 'typed-var') patternNames(cx, p[2], out);
   return out;
-}
-
-// True for an object or array destructuring pattern node.
-export function isPattern(x) {
-  return isNode(x) && (x[0] === 'object' || x[0] === 'array');
 }
 
 // A module carries ONE default export; the second rejects here —

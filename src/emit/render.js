@@ -21,9 +21,9 @@ import { SVG_ONLY_TAGS, BOOLEAN_ATTRS } from '../dom.js';
 import { mintName, RENDER_FUNC_CHILD, RENDER_LOCAL_HIDDEN } from './names.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, mkNode, wordOf } from '../sexpr.js';
 import { isAssignHead, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
-import { isComprehensionNode, isFunc, isSpread, isChildren, thisField, isRenderBinding, renderReading, isBlock, isObjectShape, isValuePair, optionalGuard } from './tree.js';
+import { isComprehensionNode, isFunc, isSpread, isChildren, thisField, isRenderBinding, renderReading, isBlock, isObjectShape, isValuePair, optionalGuard, templateClasses } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
-import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression } from './core.js';
+import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression, withFields } from './core.js';
 import { asReference, bareRewrite, bindsName, firstAwaitIn, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead } from './reactive.js';
 import { inScope, loopTempName, runtimeName } from './scope.js';
 import { checkMatchSwitch, hasMatchArms, matchArmSexpr } from './match.js';
@@ -139,18 +139,10 @@ function walkRenderRoot(cx, stmts) {
 // locals/loop variables as plain bindings (they shadow members —
 // the one-walk rule).
 export function withRecordContext(cx, rec, fn) {
-  const prevSelf = cx.renderSelf;
-  const prevRecord = cx.renderRecord;
-  cx.renderSelf = rec.self;
-  cx.renderRecord = rec;
-  pushReplayFrame(cx, rec);
-  try {
-    fn();
-  } finally {
-    cx.rframes.pop();
-    cx.renderSelf = prevSelf;
-    cx.renderRecord = prevRecord;
-  }
+  withFields(cx, { renderSelf: rec.self, renderRecord: rec }, () => {
+    pushReplayFrame(cx, rec);
+    try { fn(); } finally { cx.rframes.pop(); }
+  });
 }
 
 // A record's binding frame. Its `bindings` (the loop variables, own and
@@ -216,15 +208,7 @@ function replaySetups(cx, rec, pad) {
 
 // Emission under the active record's narrowed reads: the chains its
 // enclosing branches tested, which the face may read as non-null.
-function withNarrowedReads(cx, fn) {
-  const prev = cx.narrowedReads;
-  cx.narrowedReads = cx.face.tsNarrowedReadNames(cx);
-  try {
-    fn();
-  } finally {
-    cx.narrowedReads = prev;
-  }
-}
+const withNarrowedReads = (cx, fn) => withFields(cx, { narrowedReads: cx.face.tsNarrowedReadNames(cx) }, fn);
 
 // One generated line inside _create/_setup (or a factory's c()):
 // pad, an optional $self manifestation for the owning render node
@@ -617,10 +601,8 @@ function renderWord(cx, leaf, word, reading) {
       return renderChildComponent(cx, leaf, word, []);
     case 'slot':
       return renderSlot(cx, leaf, []);
-    case 'tag': {
-      const [tag, id] = word.split('#');
-      return renderElement(cx, leaf, { tag, id });
-    }
+    case 'tag':
+      return renderElement(cx, leaf, templateClasses(leaf));
     case 'unbound':
       throw unboundWordError(cx, leaf, word);
   }
@@ -2889,12 +2871,9 @@ function renderCond(cx, node, markNode = node) {
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('if')`));
   cx.narrowNext = narrowConjuncts(cx, cond);
   const thenRec = walkFactory(cx, thenPart, 'branch', markNode);
-  const prevChain = cx.chainMarkNode;
-  if (isNode(elsePart) && elsePart[0] === 'if' && rowIdOf(cx, elsePart) === null) {
-    cx.chainMarkNode = markNode;
-  }
-  const elseRec = elsePart !== null ? walkFactory(cx, elsePart, 'branch', markNode) : null;
-  cx.chainMarkNode = prevChain;
+  const chained = isNode(elsePart) && elsePart[0] === 'if' && rowIdOf(cx, elsePart) === null;
+  const elseRec = elsePart === null ? null
+    : withFields(cx, { chainMarkNode: chained ? markNode : cx.chainMarkNode }, () => walkFactory(cx, elsePart, 'branch', markNode));
   const hasRef = thenRec.refs.length > 0 || (elseRec !== null && elseRec.refs.length > 0);
   const sink = cx.rstate.sink;
   // Both branches are called with one argument list, so each takes

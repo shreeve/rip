@@ -231,6 +231,15 @@ if (cmd !== 'dump' && !migration.adapterConfigured()) {
     'or set RIP_DB_URL for the default duckdb-harbor adapter.');
 }
 
+// A run that applies migrations warns when the adapter cannot wrap them
+// in a transaction.
+function warnIfNoTransactions() {
+  if (typeof adapterFor(null).begin === 'function') return;
+  console.error(
+    'rip schema: warning — the adapter has no begin(): migrations apply WITHOUT transactions, ' +
+    'so an interrupted run leaves partial state (the failure report will say exactly what applied).');
+}
+
 function printSteps(steps) {
   if (!steps.length) {
     console.log('database matches the declared models — no changes');
@@ -307,12 +316,7 @@ try {
     }
 
   } else if (cmd === 'push') {
-    const adapter = adapterFor(null);
-    if (typeof adapter.begin !== 'function') {
-      console.error(
-        'rip schema: warning — the adapter has no begin(): migrations apply WITHOUT transactions, ' +
-        'so an interrupted run leaves partial state (the failure report will say exactly what applied).');
-    }
+    warnIfNoTransactions();
     const out = await migration.push({
       name,
       dir: flags.dir,
@@ -330,12 +334,7 @@ try {
     }
 
   } else if (cmd === 'migrate') {
-    const adapter = adapterFor(null);
-    if (typeof adapter.begin !== 'function') {
-      console.error(
-        'rip schema: warning — the adapter has no begin(): migrations apply WITHOUT transactions, ' +
-        'so an interrupted run leaves partial state (the failure report will say exactly what applied).');
-    }
+    warnIfNoTransactions();
     const out = await migration.migrate({
       dir: flags.dir,
       repair: flags.repair,

@@ -2,10 +2,10 @@
 // return, return guards and brace blocks.
 
 import { isList, isNode, isNone, mkNode, wordOf } from '../sexpr.js';
-import { inPlaceValue, isTypedWrapper, isBlock } from './tree.js';
+import { inPlaceValue, isTypedWrapper, isBlock, isPattern } from './tree.js';
 import { checkExportedConstWrite, checkImportWrite, containsAwait, containsYield, expr, grouped, jsTier, mark, needsGrouping, positionedError, rejectGuardReturn, statement, statements, withPattern } from './core.js';
 import { pushReactiveFrame, withBindings } from './reactive.js';
-import { bodyHoistLine, inCtrl, isPattern, liveStmts, loopTempName, scopedHoist } from './scope.js';
+import { bodyHoistLine, inCtrl, liveStmts, loopTempName, scopedHoist } from './scope.js';
 import { inLoop } from './loops.js';
 import { accumulateBlock, accumulateBody, ifChain, inPlaceAssign, loopHeader, returnInPlace } from './values.js';
 import { emitParam, emitParams, funcBlock } from './functions.js';

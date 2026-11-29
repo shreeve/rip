@@ -36,12 +36,13 @@
 
 import { IDENT_PART } from '../ident.js';
 import {
-  TypeTextError, renderType, renderDecl, renderParams, paramTyped, signatureReader, isPromiseType, typeVarNames, unreadTypeDecl,
+  TypeTextError, renderDecl, renderParams, paramTyped, signatureReader, returnTypeText, roleType, typeVarNames, unreadTypeDecl,
 } from './types.js';
 import { buildSchemaTypeStory, SchemaTypeError } from './schema.js';
-import { awaitsWithin, componentMembers, isFunc, isTypedWrapper, yieldsWithin } from '../emit/tree.js';
+import { awaitsWithin, classMethodForm, componentMembers, importBindings, importedNames, isBlock, isFunc, isObjectShape, isStaticKey, isTypedWrapper, memberName, yieldsWithin } from '../emit/tree.js';
+import { importSpecs, specifierLocal } from '../emit/modules.js';
 import { protoMemberTarget, PROTO_GENERIC_PARAMS, moduleSourceText, isModuleImportNode, ctorAtFields } from '../emit/emitter.js';
-import { isPlainCall, isList, isNode, isNone, isStruct, mkLeaf, mkNode, wordOf } from '../sexpr.js';
+import { isList, isNode, isNone, isStruct, mkLeaf, mkNode, wordOf } from '../sexpr.js';
 import {
   componentTypeInfo, componentCtorMembers, instanceTypeLines, containerType, MINTED, DOM_LIB_GLOBALS,
   segmentsText,
@@ -55,50 +56,14 @@ export class DtsError extends Error {
   }
 }
 
-// A class body statement's method pairs, every spelling read as the
-// pair form the emitter reads it as: a pair object's pairs, a `def`
-// (one pair, void when the def is), and a `get`/`set` accessor (a
-// call of that word on a one-pair object). Each comes with its form
-// and the node its type roles (return type, type parameters) hang on:
-// a def's own statement, otherwise the pair's function.
-const classMethodPairs = (stmt) => {
-  if (!isNode(stmt)) return [];
-  if (stmt[0] === 'object') return stmt.slice(2).map((pair) => ({ pair, form: null, typed: pair[3] }));
-  if (stmt[0] === 'def' && stmt.length === 5) {
-    return [{ pair: [':', stmt[1], stmt[2], mkNode('->', stmt[3], stmt[4])], form: 'def', typed: stmt }];
-  }
-  const form = isPlainCall(stmt) ? wordOf(stmt[2]) : undefined;
-  if ((form === 'get' || form === 'set') && stmt.length === 4 && isNode(stmt[3]) && stmt[3][0] === 'object' && stmt[3].length === 3) {
-    const pair = stmt[3][2];
-    if (isMethodPair(pair) && pair[1].void !== true && isFunc(pair[3])) return [{ pair, form, typed: pair[3] }];
-  }
-  return [];
-};
 // A `key: value` pair, void or not; neither a shorthand, a default nor
 // a spread.
 const isMethodPair = (pair) => isNode(pair) && pair[0] === ':' && pair[1].shorthand !== true && pair.length === 4;
-// `@name`, spelled `@name` or `this.name`.
-const isStaticKey = (k) => isNode(k) && k[0] === '.' && k.length === 4 && wordOf(k[2]) === 'this' && wordOf(k[3]) !== undefined;
-const memberName = (k) => (isStaticKey(k) ? wordOf(k[3]) : wordOf(k));
-// An ["as", {}, name, alias] specifier's two words, or a bare one's word
-// for both.
+// An ["as", {}, name, alias] specifier's exported name, or a bare one's
+// word.
 const specName = (s) => (isNode(s) && s[0] === 'as' ? wordOf(s[2]) : wordOf(s));
-const specAlias = (s) => (isNode(s) && s[0] === 'as' ? wordOf(s[3]) : wordOf(s));
 
 // ── declaration generation ───────────────────────────────────────────
-
-// An import node's specifiers (its default or namespace binding, its
-// braced list, and the extra one after a default), and the LOCAL names
-// it binds.
-const importSpecs = (node) => [node[2], node[3]].filter((s) => !isNone(s));
-const importBoundNames = (node) => {
-  const names = [];
-  for (const spec of importSpecs(node)) {
-    if (isList(spec)) for (const s of spec) names.push(specAlias(s));
-    else names.push(specAlias(spec));
-  }
-  return names;
-};
 
 // Returns the declaration text ('' when the program is not a `program` node
 // or declares nothing). Throws DtsError on a schema type-name collision or a
@@ -115,7 +80,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
   let schemaStory = null;
   try {
     schemaStory = buildSchemaTypeStory(sexpr,
-      program.filter((s) => isModuleImportNode(s)).flatMap(importBoundNames), null, sexpr);
+      importedNames(program.filter((s) => isModuleImportNode(s))), null, sexpr);
   } catch (err) {
     if (err instanceof SchemaTypeError) throw new DtsError(`declaration emission: ${err.message}`);
     throw err;
@@ -155,10 +120,16 @@ export function emitDeclarations({ sexpr, stores, source }) {
   const signature = signatureReader(stores, source);
   // An annotation slot's text, '' when absent.
   const typeText = (t) => (isNone(t) ? '' : signature.type(t));
-  // The rendered type a node's role records, or null.
-  const roleType = (node, role) => {
-    const value = stores.roleValue(node, role);
-    return value === null ? null : signature.type(value);
+  const annotationOf = (node) => roleType(stores, source, node, 'annotation');
+
+  // A class body statement's method pairs, every spelling read as the
+  // pair form the emitter reads it as (classMethodForm), each with its
+  // form and the node its type roles (return type, type parameters)
+  // hang on: a def's own statement, otherwise the pair's function.
+  const classMethodPairs = (stmt) => {
+    if (isObjectShape(stmt)) return stmt.slice(2).map((pair) => ({ pair, form: null, typed: pair[3] }));
+    const method = classMethodForm(stores, stmt);
+    return method === null ? [] : [{ pair: method.pair, form: method.form, typed: method.form === 'def' ? stmt : method.pair[3] }];
   };
 
   // Whether a class member carries the `private` modifier (the
@@ -200,13 +171,9 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const value = stores.roleValue(fnNode, 'returnType');
     const isGen = yieldsWithin(body);
     const isAsync = awaitsWithin(body, stores);
-    if (value !== null) {
-      const declared = signature.type(value);
-      return isAsync && !isGen && !isPromiseType(value) ? `Promise<${declared}>` : declared;
-    }
+    if (value !== null) return returnTypeText(signature.type(value), value, isAsync, isGen);
     if (!isVoid) return null;
-    if (isGen) return 'any';
-    return isAsync ? 'Promise<void>' : 'void';
+    return isGen ? 'any' : returnTypeText('void', null, isAsync, false);
   };
 
   const defDecl = (node, exported) => {
@@ -230,7 +197,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const target = wordOf(targetNode);
     if (target === undefined) return; // patterns/members declare nothing
     const exp = exported ? 'export ' : '';
-    const annotation = roleType(node, 'annotation');
+    const annotation = annotationOf(node);
     if (annotation !== null) {
       pass.lines.push(`${exp}declare let ${target}: ${annotation};`);
       return;
@@ -252,7 +219,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     const name = wordOf(nameNode);
     if (name === undefined) return;
     const members = [];
-    const stmts = isNode(body) && body[0] === 'block' ? body.slice(2) : isNone(body) ? [] : [body];
+    const stmts = isBlock(body) ? body.slice(2) : isNone(body) ? [] : [body];
     // Every field the BODY declares, scanned before any member is
     // pushed. A promoted parameter declares the field it implies unless
     // the body already does — and the body's declaration counts wherever
@@ -272,7 +239,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
         for (const { pair } of classMethodPairs(stmt)) {
           if (!isNode(pair) || isStaticKey(pair[2])) continue;
           const k = memberName(pair[2]);
-          if (k !== undefined) bodyFields.add(k);
+          if (typeof k === 'string') bodyFields.add(k);
         }
       }
     }
@@ -299,7 +266,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
           const value = pair[3];
           if (!isFunc(value)) continue;
           const mName = memberName(key);
-          if (mName === undefined) continue;
+          if (typeof mName !== 'string') continue;
           if (isPrivate(form === 'def' ? typed : pair)) {
             members.push(`private ${isStaticKey(key) ? 'static ' : ''}${mName};`);
             continue;
@@ -346,7 +313,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
               declared.add(at.name);
               // Any of the field's assignments can carry the author's
               // annotation — scan them all, exactly as the TS face does.
-              const annotation = at.nodes.map((n) => roleType(n, 'annotation')).find((t) => t != null) ?? null;
+              const annotation = at.nodes.map((n) => annotationOf(n)).find((t) => t != null) ?? null;
               members.push(`${at.name}: ${annotation ?? 'any'};`);
             }
             if (params.some(paramTyped)) members.push(`constructor${rendered(() => renderParams(params, signature))};`);
@@ -374,7 +341,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
           members.push(`private ${staticPrefix}${memberName(stmt[2])};`);
           continue;
         }
-        const annotation = roleType(stmt, 'annotation');
+        const annotation = annotationOf(stmt);
         if (annotation === null) continue;
         members.push(`${staticPrefix}${memberName(stmt[2])}: ${annotation};`);
       }
@@ -412,7 +379,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
   const reactiveDecl = (node, exported) => {
     const name = wordOf(node[2]);
     if (name === undefined) return;
-    const annotation = roleType(node, 'annotation');
+    const annotation = annotationOf(node);
     if (annotation === null) return;
     const ro = node[0] === 'computed' ? 'readonly ' : '';
     pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${containerType(annotation, ro, MINTED)};`);
@@ -456,7 +423,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
   const effectDecl = (node, exported) => {
     const name = wordOf(node[2]);
     if (name === undefined) return;
-    const annotation = roleType(node, 'annotation');
+    const annotation = annotationOf(node);
     if (annotation === null) return;
     pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${annotation};`);
   };
@@ -482,7 +449,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
   };
 
   const specListText = (list) =>
-    list.map((s) => (isNode(s) && s[0] === 'as' ? `${specName(s)} as ${specAlias(s)}` : wordOf(s))).join(', ');
+    list.map((s) => (isNode(s) && s[0] === 'as' ? `${specName(s)} as ${specifierLocal(s)}` : wordOf(s))).join(', ');
 
   // The attributes clause (`with { type: 'json' }`) is the import's
   // ["with", {}, object] node. The declaration keeps it after the source
@@ -502,7 +469,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
   const importText = (node) => {
     const specs = importSpecs(node).map((spec) => {
       if (isList(spec)) return spec.length === 0 ? '{}' : `{ ${specListText(spec)} }`;
-      if (spec[0] === 'as') return `* as ${specAlias(spec)}`;
+      if (spec[0] === 'as') return `* as ${specifierLocal(spec)}`;
       return wordOf(spec);
     });
     return `import ${specs.join(', ')} from ${moduleSourceText(wordOf(node[5]))}${importAttributesText(node)};`;
@@ -575,7 +542,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
       // concern); an untyped write declares nothing (no annotation, no
       // ambient spelling).
       const proto = protoMemberTarget(stmt);
-      const t = roleType(stmt, 'annotation');
+      const t = annotationOf(stmt);
       if (t !== null && !moduleHeads.has(proto.head)) {
         pass.lines.push(`declare global { interface ${proto.head}${PROTO_GENERIC_PARAMS[proto.head] ?? ''} { ${proto.member}: ${t} } }`);
       }
@@ -671,7 +638,7 @@ export function emitDeclarations({ sexpr, stores, source }) {
     return new RegExp(`(?<!${IDENT_PART.source}|\\.)${escaped}(?!${IDENT_PART.source})`).test(bodyText);
   };
   const keptImports = pendingImports
-    .filter((node) => importBoundNames(node).some(referenced))
+    .filter((node) => importBindings(node).some(([local]) => referenced(local)))
     .map(importText);
   if (keptImports.length > 0) lines.unshift(...keptImports);
 

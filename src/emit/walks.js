@@ -4,7 +4,7 @@
 import { isIdentifierName } from '../ident.js';
 import { isPlainCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { ASSIGNS, RENDER_BINDING_HEADS, isHtmlTag } from './helpers.js';
-import { childStart, isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop, isPostfixTypeIn } from './tree.js';
+import { childStart, isChildren, isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop, isPostfixTypeIn } from './tree.js';
 
 // Does the tree REFERENCE any of `names` as a free identifier?
 // Identifier references are words in VALUE position; the walk skips
@@ -65,7 +65,7 @@ export const referencesNames = (sexpr, names, stores) => {
     if (w !== undefined) return !isTagWord(w) && names.has(w);
     if (isBlock(x)) return x.slice(2).some(walkRender);
     if (isPlainCall(x) && isTagHead(x[2])) {
-      return x.slice(3).some((a) => (isNode(a) && a[0] === 'children' && a.length === 3 ? walkRender(a[2]) : walk(a)));
+      return x.slice(3).some((a) => (isChildren(a) ? walkRender(a[2]) : walk(a)));
     }
     if (isNode(x) && x[0] === '.' && isTagHead(x)) return false;
     if (isIf(x)) return walk(x[2]) || walkRender(x[3]) || walkRender(x[4]);

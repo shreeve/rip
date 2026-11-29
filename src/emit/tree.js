@@ -43,6 +43,8 @@ export const isIf = (x) => isNode(x) && x[0] === 'if' && x.length === 5;
 export const isRange = (x) => isNode(x) && (x[0] === '..' || x[0] === '...') && x.length === 4;
 export const isSpread = (x) => isNode(x) && x[0] === '...' && x.length === 3;
 export const isObjectShape = (x) => isNode(x) && x[0] === 'object';
+// An object or array destructuring pattern.
+export const isPattern = (x) => isNode(x) && (x[0] === 'object' || x[0] === 'array');
 export const isTypedWrapper = (x) => isNode(x) && x[0] === 'typed-var' && x.length === 4;
 // A whole statement that compiles to nothing: a type declaration, a bare
 // typed forward, an overload signature.
@@ -170,7 +172,7 @@ export const memberName = (key) => (isStaticKey(key) ? wordOf(key[3]) : wordOf(k
 // node, so its marks resolve to that node's rows (a def's `name` role
 // stands in for the pair's `key`). { form: 'def'|'get'|'set', pair }, or
 // null for any other statement.
-function classMethodForm(stores, stmt) {
+export function classMethodForm(stores, stmt) {
   if (!isStruct(stmt)) return null;
   if (stmt[0] === 'def' && stmt.length === 5) {
     const fn = stores.alias(mkNode('->', stmt[3], stmt[4]), stmt);
@@ -369,13 +371,7 @@ export function importBindings(x) {
     if (isNone(spec)) continue;
     const w = wordOf(spec);
     if (w !== undefined) { out.push([w, 'default']); continue; }
-    if (isNode(spec) && spec[0] === 'as') {
-      const name = wordOf(spec[2]);
-      const local = wordOf(spec[3]);
-      if (name === '*') out.push([local, '*']);
-      else out.push([name, name], [local, local]);
-      continue;
-    }
+    if (isNode(spec) && spec[0] === 'as') { out.push([wordOf(spec[3]), '*']); continue; }
     for (const s of spec) {
       if (isNode(s) && s[0] === 'as') out.push([wordOf(s[3]), wordOf(s[2])]);
       else out.push([wordOf(s), wordOf(s)]);

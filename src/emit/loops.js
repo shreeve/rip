@@ -378,8 +378,13 @@ function asHeader(cx, node, clause) {
   }
   // An awaited for-as carries its await in a flag, not a node.
   if (isAwait === true) renderSyncGuard(cx, node);
-  cx.b.emit(isAwait === true ? 'for await (let ' : 'for (let ');
-  markLoopVar(cx, node, vars[0]);
+  return forOfHeader(cx, node, vars[0], iter, isAwait === true);
+}
+
+// `for (let v of iter)`, `for await` when awaited; no setups.
+function forOfHeader(cx, node, v, iter, isAwait = false) {
+  cx.b.emit(isAwait ? 'for await (let ' : 'for (let ');
+  markLoopVar(cx, node, v);
   cx.b.emit(' of ');
   mark(cx, node, 'iterable', () => expr(cx, iter));
   cx.b.emit(')');
@@ -399,12 +404,7 @@ function inHeader(cx, node, clause) {
     return [];
   }
   if (step !== null || vars.length === 2) return [indexedHeader(cx, node, vars, iter, step)];
-  cx.b.emit('for (let ');
-  markLoopVar(cx, node, vars[0]);
-  cx.b.emit(' of ');
-  mark(cx, node, 'iterable', () => expr(cx, iter));
-  cx.b.emit(')');
-  return [];
+  return forOfHeader(cx, node, vars[0], iter);
 }
 
 // Ranged for, every form. Direction: a literal step's sign decides

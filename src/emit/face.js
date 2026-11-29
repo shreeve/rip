@@ -22,7 +22,7 @@
 
 import { behaviorObjectText, descriptorSegments } from '../schema.js';
 import { IDENT_PART, IDENT_SOURCE, IDENT_RE, identifierMatches, isIdentifierName } from '../ident.js';
-import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, isPromiseType, typeVarNames, jsArityOptional, unreadTypeDecl } from '../ts/types.js';
+import { TypeTextError, renderType, renderDecl, renderParams, signatureReader, returnTypeText, typeVarNames, jsArityOptional, unreadTypeDecl } from '../ts/types.js';
 import { DOM_EVENTS, SVG_ONLY_TAGS, TEMPLATE_TAGS, knownBareAttribute, suggestAttribute, BOOLEAN_ATTRS } from '../dom.js';
 import { attrValsName, domSurfaceDecls, elSurfaceName, hostText, surfaceableTag } from '../ts/dom-types.js';
 import { buildSchemaTypeStory, isModuleShaped, SchemaTypeError } from '../ts/schema.js';
@@ -874,13 +874,12 @@ export class TsFace extends JsFace {
   tsReturnAnnotation(cx, node, isAsync, isVoid, isGen, voidOwner = node) {
     const text = annotationText(cx, node, 'returnType');
     if (text !== null) {
-      const spelled = isAsync && !isGen && !isPromiseType(cx.stores.roleValue(node, 'returnType')) ? `Promise<${text}>` : text;
+      const spelled = returnTypeText(text, cx.stores.roleValue(node, 'returnType'), isAsync, isGen);
       cx.b.tsOnly(() => mark(cx, node, 'returnType', () => this.emitTypeText(cx, node, 'returnType', `: ${spelled}`)));
       return;
     }
     if (isVoid && !isGen) {
-      const spelled = isAsync ? 'Promise<void>' : 'void';
-      cx.b.tsOnly(() => mark(cx, voidOwner, 'voidMarker', () => cx.b.emit(`: ${spelled}`)));
+      cx.b.tsOnly(() => mark(cx, voidOwner, 'voidMarker', () => cx.b.emit(`: ${returnTypeText('void', null, isAsync, false)}`)));
     }
   }
 
@@ -3755,22 +3754,10 @@ function stashKeysOf(sexpr, local) {
 // the spelling's, unchecked against the vocabulary.
 function templateHeadTag(x) {
   if (!isStruct(x) || !isNode(x)) return null;
-  if (isCall(x)) {
-    const callee = x[2];
-    const word = wordOf(callee);
-    if (word !== undefined) return word.length > 0 ? word.split('#')[0] || 'div' : null;
-    if (!isStruct(callee)) return null;
-    const tagExpr = clsxTagExpr(callee);
-    if (tagExpr !== null) {
-      const tagWord = wordOf(tagExpr);
-      if (tagWord !== undefined) return tagWord.split('#')[0] || 'div';
-      return templateClasses(tagExpr).tag;
-    }
-    return templateClasses(callee).tag;
-  }
-  const head = x[0];
-  if (head === '.') return templateClasses(x).tag;
-  return head.length > 0 ? head.split('#')[0] || 'div' : null;
+  if (!isCall(x)) return x[0] === '.' ? templateClasses(x).tag : x[0];
+  const callee = x[2];
+  const word = wordOf(callee);
+  return word === '' || (word === undefined && !isStruct(callee)) ? null : templateClasses(clsxTagExpr(callee) ?? callee).tag;
 }
 
 // A member's minted word. The PROP test is the `@` sigil, not the operator:

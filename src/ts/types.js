@@ -180,10 +180,15 @@ export const isArrayShapedType = (t) => {
     (t[0] === 'type-apply' && t[2][0] === 'name' && (t[2][2] === 'Array' || t[2][2] === 'ReadonlyArray'));
 };
 
-// Is a type value a Promise application (`Promise<T>`)? An async
-// function's declared return already names what its caller awaits.
-export const isPromiseType = (t) =>
+// Is a type value a Promise application (`Promise<T>`)?
+const isPromiseType = (t) =>
   t[0] === 'type' ? isPromiseType(t[3]) : t[0] === 'type-apply' && t[2][0] === 'name' && t[2][2] === 'Promise';
+
+// A function's return type `text` as its caller sees it: an async
+// function's wraps in a Promise unless its declared type `value` already
+// names one. A generator returns its iterator, never a Promise.
+export const returnTypeText = (text, value, isAsync, isGen) =>
+  isAsync && !isGen && !(value !== null && isPromiseType(value)) ? `Promise<${text}>` : text;
 
 // The names a type value's generic list declares (`<const T, U = V>` →
 // T, U), for the self-arguments a generic surface applies.
@@ -250,6 +255,13 @@ const renderTarget = (target, type, optional) => `${renderPattern(target)}${opti
 // outputs type-check in isolation, so tsc can never catch that class — only
 // the two disagreeing can. A forgetful caller throws instead of silently
 // dropping the marker.
+// The rendered type a node's `role` records, or null when it records
+// none or there is no source to render it from.
+export const roleType = (stores, source, node, role) => {
+  const value = source === null ? null : stores.roleValue(node, role);
+  return value === null ? null : renderType(stores, source, value);
+};
+
 export const signatureReader = (stores, source) => ({
   optional: (p) => {
     const id = stores.idOf(p);

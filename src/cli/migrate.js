@@ -366,6 +366,20 @@ function foldSpec(spec) {
   return { ...spec, columns, indexes };
 }
 
+// A declared schema's tables, NAME-SORTED whatever the caller's order;
+// two declarations of one table reject (`who` names the caller). A
+// caller-built schema reaches here without canonicalDeclared()'s
+// model-level refusal, and a name-keyed map would silently keep the last.
+function sortedTables(declared, who) {
+  const tables = [...declared.tables].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (let i = 1; i < tables.length; i++) {
+    if (tables[i].name === tables[i - 1].name) {
+      throw new Error(`${who}: table '${tables[i].name}' is declared twice — one table has one declaration.`);
+    }
+  }
+  return tables;
+}
+
 function validateSchemaIdentifiers(schema, side) {
   const check = (name, what) => quoteIdent(name, null, side + ' ' + what);
   for (const table of schema.tables || []) {
@@ -567,17 +581,7 @@ export function diffSchemas(declared, deployed) {
   // Tables process NAME-SORTED here regardless of the caller's
   // ordering — determinism is this function's own contract, not a
   // property it borrows from canonicalDeclared().
-  const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  const declaredSorted = [...declared.tables].sort(byName);
-  // canonicalDeclared() refuses this at the model level; a
-  // caller-built `declared` reaches the same maps without passing
-  // through it, and the maps below would silently keep the last one.
-  for (let i = 1; i < declaredSorted.length; i++) {
-    if (declaredSorted[i].name === declaredSorted[i - 1].name) {
-      throw new Error("schema.plan: table '" + declaredSorted[i].name +
-        "' is declared twice — one table has one declaration.");
-    }
-  }
+  const declaredSorted = sortedTables(declared, 'schema.plan');
   // The fold is a COMPARISON normalization only — create-table steps
   // render from the raw spec, or the folded-away single-column
   // unique indexes would silently vanish from migration-created
@@ -1216,14 +1220,7 @@ export function renderDump(declared) {
   // control character could terminate the line — validate the complete
   // identifier surface before any text is rendered (renderPlan's rule).
   validateSchemaIdentifiers(declared, 'declared');
-  const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  const tables = [...declared.tables].sort(byName);
-  for (let i = 1; i < tables.length; i++) {
-    if (tables[i].name === tables[i - 1].name) {
-      throw new Error("schema.dump: table '" + tables[i].name +
-        "' is declared twice — one table has one declaration.");
-    }
-  }
+  const tables = sortedTables(declared, 'schema.dump');
   // FK-dependency order, name-tiebroken: the dump is executable DDL
   // (a collapsed baseline runs it verbatim), so a referenced table must
   // be created before its referrer — the same rule the planner's
