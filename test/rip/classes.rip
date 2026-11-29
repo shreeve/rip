@@ -450,10 +450,21 @@ fail 'a field index element of a constructor parameter pattern rejects', 'class 
 test 'a typed class field named it is no bare it', "f = (x) ->\n  class A\n    it: number\n  A.name\nf 3", 'A'
 test 'a class field named it is no bare it', "f = (x) ->\n  class A\n    it = 5\n    m: -> @it\n  A.new().m()\nf 3", 5
 fail 'a class field value reads a bare it', "f = (x) ->\n  class A\n    k = it\n  1", ":3:9: emitter: bare `it` has no binding here"
-# The class scan rejects a bound method with no constructor, or a second
-# constructor, before any member's own check runs.
+# Whichever rule a class body breaks, its verdict is the class's first
+# error: no parameter or bare-`it` check inside the body runs. A
+# rejection outside the body, or inside a method's scope, answers first.
 fail 'a bound method with no constructor rejects before its body is checked', "class A\n  m: => it", ":2:3: emitter: bound ('=>') class methods require an explicit constructor"
 fail 'a second constructor rejects before its body is checked', "class A\n  constructor: -> 1\n  constructor: -> it", ':3:3: emitter: a class has one constructor'
+fail 'a getter with parameters rejects before its body is checked', "class A\n  get x: (a) -> it", ':2:7: emitter: a getter takes no parameters'
+fail 'an awaiting constructor rejects before its body is checked', "class A\n  constructor: (a) -> await it", ':2:3: emitter: a constructor cannot await or yield'
+fail 'a bound accessor rejects before an earlier method body is checked', "class A\n  m: (a) -> it\n  get x: => 1", ":3:7: emitter: a get accessor takes '->'"
+fail 'a bound method needs a constructor before an earlier method body is checked', "class A\n  m: (a) -> it\n  b: => 1", ":3:3: emitter: bound ('=>') class methods require an explicit constructor"
+fail 'a bare it after a rejected class answers first', "class A\n  constructor: -> 1\n  constructor: -> 2\nf = (a) -> it", ':4:12: emitter: bare `it` has no binding here'
+fail 'a redeclaration in a rejected class answers first', "class A\n  constructor: -> 1\n  constructor: -> 2\n  m: ->\n    z = 1\n    z := 2", ":6:5: emitter: 'z' was already declared as plain on line 5"
+fail 'an earlier class member rejection answers before a later class verdict', "class B\n  x ~= 1\nclass A\n  constructor: -> 1\n  constructor: -> 2", ":2:3: emitter: a reactive declaration ('x ~= …') cannot be a class member"
+fail 'the class verdict answers before a member rejection above it', "class A\n  x ~= 1\n  constructor: -> 1\n  constructor: -> 2", ':4:3: emitter: a class has one constructor'
+fail 'the first broken class rule is the verdict', "class A\n  get x: (a) -> 1\n  constructor: -> 1\n  constructor: -> 2", ':2:7: emitter: a getter takes no parameters'
+fail 'a bound method without a constructor rejects before a field shadows an accessor', "class A\n  get x: -> 1\n  x = 1\n  b: => 1", ":4:3: emitter: bound ('=>') class methods require an explicit constructor"
 test 'a parameter default reads a field', '''
   class A
     k = 3

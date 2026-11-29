@@ -56,10 +56,9 @@ import { normalizeTypeText } from '../ts/types.js';
 import { isAttrs, LEAF_KINDS, isNode, isNone, wordOf, isStruct } from '../sexpr.js';
 import { schemaCodeSites, paramsOf, SCHEMA_TREES } from '../schema.js';
 import { identifierMatches, isIdentifierName } from '../ident.js';
-import { componentPathText, isComponentName } from '../render.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { clsxTagExpr, isTagHead, templateClasses, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard } from './tree.js';
-import { CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, RENDER_BINDING_HEADS, SPINE_HEADS } from './helpers.js';
+import { isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard } from './tree.js';
+import { CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
 import { MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
 // ── the mode word ────────────────────────────────────────────────────
@@ -148,9 +147,6 @@ const isComputedBlock = (x) => {
   const v = x[3];
   return x[0] === 'computed' && Array.isArray(v) && v[0] === 'block' && isAttrs(v[1]) && v.length > 3;
 };
-// The heads of the component body lines a member category takes; the
-// emitter rejects every other line as it classifies the body.
-const COMPONENT_LINE_HEADS = new Set(['offer', 'accept', 'gate', 'state', 'computed', 'readonly', 'effect', 'render', '?', 'typed-var', '.', '=', 'object']);
 
 // The first member or index target a binding's positions hold (the
 // binding itself, a rest's operand, a pattern's elements, a default's,
@@ -421,6 +417,7 @@ class Analysis {
     this.hscopes = [];       // every scope that hoists, in walk order
     this.fieldScopes = [];   // every class field value the planner reads
     this.components = new Map(); // component node → { members, initValues }
+    this.classes = new Map();    // class body → its model (classBody)
     this.hoistAt = new Map(); // a value walked by another scope's hoist
     // Node id → predicate bits.
     this.preds = new Uint8Array(stores.nodes.length + 1);
@@ -446,7 +443,7 @@ class Analysis {
     this.itFence = null;
     this.itFences = [];
     this.itQuiet = false;      // walking a catch name, which binds `it`
-    this.preempted = 0;        // inside a component line the emitter rejects first
+    this.preempted = 0;        // inside a class or component body whose model rejects
     this.pointErrs = [];       // rejections between two scopes' checks
     this.siteTrees = new Map();
     this.schemaBound = new Map();  // a schema code site's first statement → { own: every name its body binds, deep: own plus every nested schema site's }
@@ -1347,9 +1344,11 @@ class Analysis {
     // The planner reads a class's parent alone: each field value plans
     // in its own evaluation (visitClassField).
     const bm = inner & ~PLAN;
-    // A class the emitter rejects before it emits any member: no check
-    // inside its body runs.
-    const preempted = classRejectsFirst(body);
+    // A body the class model rejects throws before any member emits: no
+    // parameter or bare-`it` check inside it runs.
+    const model = classBody(this.stores, body);
+    this.classes.set(body, model);
+    const preempted = model.reject !== null;
     if (preempted) this.preempted++;
     if (rs !== null) rs.fieldDepth = (rs.fieldDepth ?? 0) + 1;
     this.visitClassBody(body, bm, rs);
@@ -1460,7 +1459,7 @@ class Analysis {
     // Every member name binds for the whole lowering; the member
     // initializers hoist into `_init`, where the body's effects emit.
     const env = this.env;
-    const { names, initValues, state } = this.memberModel(x);
+    const { names, initValues, state, rejected } = this.memberModel(x);
     // Under `extends`, `rest` is the component's view of the undeclared
     // caller props: a member no bare write declares over.
     if (parent !== null) names.add('rest');
@@ -1499,10 +1498,9 @@ class Analysis {
         else if (s[0] === ':') this.noteMethodPair(s);
         else if (s[0] === '=' && s.length === 4 && isFuncNode(s[3])) this.methodFuncs.add(s[3]);
       }
-      // A line no member category takes rejects as the emitter
-      // classifies the body, before any member's function emits: the
-      // parameter and bare-`it` checks inside it never run.
-      const preempted = isNode(s) && !COMPONENT_LINE_HEADS.has(s[0]);
+      // A line the member model rejects throws before any member's
+      // function emits: no parameter or bare-`it` check inside it runs.
+      const preempted = rejected.has(s);
       if (preempted) this.preempted++;
       this.visit(s, c, null, null);
       if (preempted) this.preempted--;
@@ -1514,12 +1512,15 @@ class Analysis {
   // emitter and the face; its member names (a hook names none); its
   // `_init` hoist list — the readonly, plain and state initializers, then
   // the computed values that are no multi-statement block, in the `_init`
-  // hoist order; and the state initializers alone.
+  // hoist order; the state initializers alone; and the lines whose
+  // entries break a shape rule.
   memberModel(x) {
     const members = componentMembers(this.stores, x[3]);
     const names = new Set();
     const ro = [], plain = [], state = [], derived = [];
+    const rejected = new Set();
     for (const m of members) {
+      if (m.reject !== null) rejected.add(m.line);
       if (m.name === undefined || m.kind === 'hook') continue;
       names.add(m.name);
       if (m.kind === 'readonly') ro.push(m.value);
@@ -1529,7 +1530,7 @@ class Analysis {
     }
     const initValues = [...ro, ...plain, ...state, ...derived];
     this.components.set(x, { members, initValues });
-    return { names, initValues, state };
+    return { names, initValues, state, rejected };
   }
 
   // ── declarations ───────────────────────────────────────────────────
@@ -2231,64 +2232,38 @@ class Analysis {
     else this.renderAt(body, sink);
   }
 
-  // A render child reached by the walk: its position is dropped (one-shot).
-  // A `=`-style binding adds a sink local; if/switch branches and a for-in
-  // body get child sinks (a loop adds its variables); a call registers its
-  // arguments as render positions when it is an element or component tag
-  // (never `slot`, a bound name, or a parenthesized branch).
+  // A render child reached by the walk (its position is one-shot), by
+  // its reading (renderReading): a binding adds a sink local; if/switch
+  // branches and a for-in body get child sinks (a loop adds its
+  // variables); a component's arguments and an element's, unless a sink
+  // name shadows its tag, stand at render positions.
   renderChild(x, sink) {
     this.renderPos.delete(x);
-    const hv = headOf(x);
-    // A render loop reconciles over its range as a list value.
-    if (hv === 'for-in' && isRange(x[3])) this.trig.intrinsic = true;
+    const r = renderReading(x);
     const branch = () => renderSink(new Set(), sink.loops, sink);
-    if (RENDER_BINDING_HEADS.has(hv) && x.length === 4 && isIdentifierName(wordOf(x[2]))) {
-      if (hv === '=') sink.locals.add(wordOf(x[2]));
-      return;
-    }
-    // A parenthesized branch is a value, no markup.
-    if ((hv === 'if' || hv === 'switch') && x.parenthesized) return;
-    if (hv === 'if') {
-      this.renderBlock(x[3], branch());
-      if (!isNone(x[4])) {
-        if (isNode(x[4]) && x[4][0] === 'if') this.renderAt(x[4], sink);
-        else this.renderBlock(x[4], branch());
+    switch (r.kind) {
+      case 'binding':
+        if (x[0] === '=') sink.locals.add(wordOf(x[2]));
+        return;
+      case 'if':
+        this.renderBlock(x[3], branch());
+        if (isIf(x[4])) this.renderAt(x[4], sink);
+        else if (!isNone(x[4])) this.renderBlock(x[4], branch());
+        return;
+      case 'switch':
+        for (const w of x[3]) if (isNode(w) && w[0] === 'when') this.renderBlock(w[3], branch());
+        if (!isNone(x[4])) this.renderBlock(x[4], branch());
+        return;
+      case 'loop': {
+        // A render loop reconciles over its range as a list value.
+        if (isRange(x[3])) this.trig.intrinsic = true;
+        if (isNone(x[6])) return;
+        const loops = [...sink.loops];
+        for (const v of x[2]) { const w = wordOf(v); if (w !== undefined) loops.push(w); }
+        return this.renderBlock(x[6], renderSink(new Set(), loops, sink));
       }
-      return;
-    }
-    if (hv === 'switch') {
-      for (const w of x[3]) if (isNode(w) && w[0] === 'when') this.renderBlock(w[3], branch());
-      if (!isNone(x[4])) this.renderBlock(x[4], branch());
-      return;
-    }
-    if (hv === 'for-in' && !isNone(x[6])) {
-      const loops = [...sink.loops];
-      for (const v of x[2]) { const w = wordOf(v); if (w !== undefined) loops.push(w); }
-      this.renderBlock(x[6], renderSink(new Set(), loops, sink));
-      return;
-    }
-    if (hv !== 'call' || x[1].opt === true || x[1].await === true) return;
-    const callee = x[2];
-    const name = wordOf(callee);
-    const args = x.slice(3);
-    if (name === 'slot') return;
-    if (name !== undefined && isComponentName(name)) return this.renderTagArgs(args, sink);
-    if (componentPathText(callee) !== null) return this.renderTagArgs(args, sink);
-    if (name !== undefined) {
-      if (isHtmlTag(name) && !sink.bound.has(name)) this.renderTagArgs(args, sink);
-      return;
-    }
-    const tagExpr = clsxTagExpr(callee);
-    if (tagExpr !== null) {
-      const t = wordOf(tagExpr);
-      const tag = t !== undefined ? (t.split('#')[0] || 'div') : templateClasses(tagExpr).tag;
-      if (tag !== null && isHtmlTag(tag)) this.renderTagArgs(args, sink);
-      return;
-    }
-    const { tag, classes } = templateClasses(callee);
-    if (tag !== null && isHtmlTag(tag) && !sink.bound.has(tag)) {
-      if (classes.length > 0 && classes[classes.length - 1] === '__clsx') return;
-      this.renderTagArgs(args, sink);
+      case 'component': return this.renderTagArgs(r.args, sink);
+      case 'element': if (r.shadow === null || !sink.bound.has(r.shadow)) this.renderTagArgs(r.args, sink);
     }
   }
 
@@ -3853,6 +3828,7 @@ class Analysis {
       schemaBound: this.schemaBound,
       fieldPlans: this.fieldScopes.filter((f) => f.plans.length !== 0).map((f) => ({ value: f.value, plans: f.plans })),
       components: this.components,
+      classes: this.classes,
       predicateBits: predicateReader(this.preds, this.predsFar),
     });
   }
@@ -4161,42 +4137,6 @@ function patternBindings(p, base = '', out = []) {
     }
   }
   return out;
-}
-
-// A bound (fat-arrow) function: of the two function heads, not `->`.
-const isBoundFunc = (x) => isFuncNode(x) && x[0] !== '->';
-
-// Does the emitter's class scan reject this class body before it emits
-// a member, in a case whose member is one a bare-`it` or parameter check
-// inside the body would otherwise answer first: a second instance
-// constructor, a bound (`=>`) method with no constructor, a bound method
-// whose key is no name, a bound accessor. The scan's other rejections
-// (accessor arity, an awaiting constructor or accessor, a field beside an
-// accessor of its name) are not modeled here.
-function classRejectsFirst(body) {
-  let ctors = 0;
-  let bound = false;
-  for (let i = 2; i < body.length; i++) {
-    const s = body[i];
-    if (!isNode(s)) continue;
-    if (s[0] === 'call' && s.length === 4 && (wordOf(s[2]) === 'get' || wordOf(s[2]) === 'set') && isNode(s[3]) && s[3][0] === 'object') {
-      for (let j = 2; j < s[3].length; j++) if (isNode(s[3][j]) && s[3][j][0] === ':' && isBoundFunc(s[3][j][3])) return true;
-      continue;
-    }
-    const pairs = s[0] === 'object' ? s.slice(2) : s[0] === ':' ? [s] : [];
-    for (const pair of pairs) {
-      if (!isNode(pair) || pair[0] !== ':' || pair[1].shorthand === true) continue;
-      const key = pair[2];
-      if (isNode(key) && key[0] === '.' && wordOf(key[2]) === 'this') continue;
-      const name = wordOf(key);
-      if (name === 'constructor') { ctors++; continue; }
-      if (isBoundFunc(pair[3])) {
-        if (name === undefined) return true;
-        bound = true;
-      }
-    }
-  }
-  return ctors > 1 || (bound && ctors === 0);
 }
 
 // The predicate bits of a subtree read on its own (no occurrences).

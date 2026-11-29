@@ -20,8 +20,8 @@ import { isComponentName, componentPathText, componentPathRoot } from '../render
 import { SVG_ONLY_TAGS, BOOLEAN_ATTRS } from '../dom.js';
 import { mintName, RENDER_FUNC_CHILD, RENDER_LOCAL_HIDDEN } from './names.js';
 import { isCall, isList, isNode, isNone, isPlainCall, isStruct, mkNode, wordOf } from '../sexpr.js';
-import { isAssignHead, RENDER_BINDING_HEADS, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
-import { isComprehensionNode, isFunc, isIf, isSpread, isChildren, thisField, clsxTagExpr, templateClasses, isBlock, isObjectShape, isValuePair, optionalGuard } from './tree.js';
+import { isAssignHead, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
+import { isComprehensionNode, isFunc, isSpread, isChildren, thisField, isRenderBinding, renderReading, isBlock, isObjectShape, isValuePair, optionalGuard } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
 import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression } from './core.js';
 import { asReference, bareRewrite, bindsName, firstAwaitIn, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, rejectBoundTagRoot, renderAmbiguity, renderSyncError, resolveBareRead } from './reactive.js';
@@ -380,13 +380,6 @@ function checkBlockHead(cx, value, node) {
   checkCrossScopeLocals(cx, value, node);
 }
 
-// A render local: `name = expr` declares, compound forms mutate.
-function isRenderBinding(stmt) {
-  if (!isNode(stmt) || !RENDER_BINDING_HEADS.has(stmt[0]) || stmt.length !== 4 || stmt[1].void === true) return false;
-  const name = wordOf(stmt[2]);
-  return name !== undefined && isIdentifierName(name);
-}
-
 // A render local: `name = expr` declares a create-phase `let` (a
 // create-time snapshot), compound forms mutate. Returns null — no DOM
 // child.
@@ -659,20 +652,13 @@ function wordError(cx, leaf, message) {
   return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
 }
 
-// The main render-tree dispatch. Returns the created node's var
-// name, or null for a statement with no DOM child (a render local).
-// `probe` asks the same dispatch without emitting: true when the node
-// would render as markup, false when as text; a rejection still throws.
+// The main render-tree dispatch, by the node's reading (renderReading).
+// Returns the created node's var name, or null for a statement with no
+// DOM child (a render local). `probe` asks the same dispatch without
+// emitting: true when the node would render as markup, false when as
+// text; a rejection still throws.
 function renderNode(cx, sexpr, probe = false) {
-  if (isRenderBinding(sexpr)) return probe || renderBinding(cx, sexpr);
   if (isSpread(sexpr)) throw renderSpreadError(cx, sexpr);
-  // Any OTHER assignment shape at a child position has no render
-  // reading: a member write belongs in a handler.
-  if (isNode(sexpr) && isAssignHead(sexpr[0]) && sexpr.length === 4) {
-    throw positionedError(cx, sexpr,
-      'emitter: an assignment at a render child position must declare a render local (`name = expr` / compound forms ' +
-      'on a plain name) — member and chain writes have no render reading here; put the write in a handler or method');
-  }
   const word = wordOf(sexpr);
   if (word !== undefined) {
     const reading = wordReading(cx, sexpr);
@@ -685,17 +671,47 @@ function renderNode(cx, sexpr, probe = false) {
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, 'emitter: unsupported render child');
   }
-
+  // Bare `@prop` as a child: never implicit text.
+  const field = thisField(sexpr);
+  if (field !== null) {
+    throw positionedError(cx, sexpr,
+      `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
+  }
+  // A parenthesized component path is a value, like a parenthesized
+  // component name; its root must name something, as a mounted path's
+  // does, or be `globalThis`, the spelling of a global read.
+  const memberTag = sexpr.parenthesized ? componentPathText(sexpr) : null;
+  if (memberTag !== null) {
+    const root = componentPathRoot(memberTag);
+    if (root !== 'globalThis' && !pathRootBound(cx, root)) {
+      throw positionedError(cx, sexpr, `emitter: '${root}' names nothing in scope, so \`(${memberTag})\` reads no value — ` +
+        `write \`(globalThis.${memberTag})\` to read a global`, cx.rstate.node);
+    }
+  }
+  const r = renderReading(sexpr);
+  switch (r.kind) {
+    case 'binding': return probe || renderBinding(cx, sexpr);
+    case 'if': return probe || renderCond(cx, sexpr);
+    case 'switch': return probe || renderSwitch(cx, sexpr);
+    case 'loop': return probe || renderLoop(cx, sexpr);
+    case 'slot': return probe || renderSlot(cx, sexpr, r.args);
+    case 'component': return probe || renderChildComponent(cx, sexpr, r.name, r.args);
+    case 'element':
+      // A render local, loop variable, member or binding shadows the
+      // tag reading (`code "hi"` after `code = fn` is a call, and
+      // `summary.total` after `summary := {…}` reads the member).
+      if (r.shadow !== null && renderVarKind(cx, r.shadow) !== null) break;
+      if (r.rooted) rejectBoundTagRoot(cx, sexpr, r.tag);
+      return probe || renderElement(cx, sexpr, r);
+  }
   const headStr = sexpr[0];
-  // A plain call is a tag, a component, a slot or the `= expr` text
-  // form by its callee.
-  const callee = isPlainCall(sexpr) ? sexpr[2] : null;
-  const calleeStr = callee !== null ? wordOf(callee) ?? null : null;
-  const args = callee !== null ? sexpr.slice(3) : null;
-
-  // Dynamic constructs: conditionals and for-in loops compile to block
-  // factories; the loop shapes with no reconcile reading reject loudly,
-  // named.
+  // Any OTHER assignment shape at a child position has no render
+  // reading: a member write belongs in a handler.
+  if (isAssignHead(headStr) && sexpr.length === 4) {
+    throw positionedError(cx, sexpr,
+      'emitter: an assignment at a render child position must declare a render local (`name = expr` / compound forms ' +
+      'on a plain name) — member and chain writes have no render reading here; put the write in a handler or method');
+  }
   // A parenthesized branch is a value (`p (if ok then a else 0)`), so
   // one whose branch the dispatch reads as markup has no reading.
   const branch = (headStr === 'if' || headStr === 'switch') && sexpr.parenthesized ? markupBranch(cx, sexpr) : null;
@@ -703,10 +719,8 @@ function renderNode(cx, sexpr, probe = false) {
     throw positionedError(cx, branch, 'emitter: a parenthesized branch is a value, and this branch reads as render ' +
       'markup — drop the parentheses and write the branch as a block to render it', sexpr);
   }
-  if (isIf(sexpr) && !sexpr.parenthesized) return probe || renderCond(cx, sexpr);
-  if (headStr === 'switch' && sexpr.length === 5 && !sexpr.parenthesized) return probe || renderSwitch(cx, sexpr);
+  // The loop shapes with no reconcile reading reject loudly, named.
   const over = headStr === 'loop' && sexpr.length === 7 ? sexpr[1].over : null;
-  if (over === 'in') return probe || renderLoop(cx, sexpr);
   if (over === 'of') {
     throw positionedError(cx, sexpr,
       'emitter: `for … of` (object iteration) has no reconcile reading inside render — ' +
@@ -727,76 +741,7 @@ function renderNode(cx, sexpr, probe = false) {
     throw positionedError(cx, sexpr,
       'emitter: declarations and effects have no render-body reading — declare members in the component body, above render');
   }
-  if (calleeStr === 'slot') return probe || renderSlot(cx, sexpr, args);
-  if (calleeStr !== null && isComponentName(calleeStr)) return probe || renderChildComponent(cx, sexpr, calleeStr, args);
-
-  // Bare `@prop` as a child: never implicit text.
-  const field = thisField(sexpr);
-  if (field !== null) {
-    throw positionedError(cx, sexpr,
-      `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
-  }
-
-  // A parenthesized component path is a value, like a parenthesized
-  // component name; its root must name something, as a mounted path's
-  // does, or be `globalThis`, the spelling of a global read.
-  const memberTag = componentPathText(sexpr);
-  if (memberTag !== null && sexpr.parenthesized) {
-    const root = componentPathRoot(memberTag);
-    if (root !== 'globalThis' && !pathRootBound(cx, root)) {
-      throw positionedError(cx, sexpr, `emitter: '${root}' names nothing in scope, so \`(${memberTag})\` reads no value — ` +
-        `write \`(globalThis.${memberTag})\` to read a global`, cx.rstate.node);
-    }
-  } else if (memberTag !== null) return probe || renderChildComponent(cx, sexpr, { text: memberTag, node: sexpr }, []);
-  const memberHead = callee !== null ? componentPathText(callee) : null;
-  if (memberHead !== null) return probe || renderChildComponent(cx, sexpr, { text: memberHead, node: callee }, args);
-
-  // Tag with classes: `div.card` / `.card` chains. A render local,
-  // loop variable, member or binding shadows the tag reading
-  // (`summary.total` after `summary := {…}` reads the member).
-  if (headStr === '.') {
-    const { tag, classes, id } = templateClasses(sexpr);
-    if (tag !== null && isHtmlTag(tag) && renderVarKind(cx, tag) === null) {
-      rejectBoundTagRoot(cx, sexpr, tag);
-      return probe || renderElement(cx, sexpr, { tag, id, classes });
-    }
-    return !probe && renderTextExpr(cx, sexpr);
-  }
-
   if (headStr === 'text') return !probe && renderTextExpr(cx, sexpr[2], sexpr, true);
-
-  // Call shapes: tag heads with args/children. A render local wins
-  // over the tag reading (`code "hi"` after `code = fn` is a call —
-  // rendered as text below; locals are plain identifiers, so a
-  // `#id`-carrying head can never be one).
-  if (calleeStr !== null && isHtmlTag(calleeStr.split('#')[0]) &&
-      renderVarKind(cx, calleeStr) === null) {
-    const [tagName, id] = calleeStr.split('#');
-    return probe || renderElement(cx, sexpr, { tag: tagName || 'div', id, args });
-  }
-  if (isStruct(callee)) {
-    // `tag.__clsx(...)` call with children: dynamic classes.
-    const tagExpr = clsxTagExpr(callee);
-    if (tagExpr !== null) {
-      const tagWord = wordOf(tagExpr);
-      const classExprs = callee.slice(3);
-      if (tagWord === undefined) {
-        const { tag, classes, id } = templateClasses(tagExpr);
-        if (tag !== null && isHtmlTag(tag)) return probe || renderElement(cx, sexpr, { tag, id, args, classes, classExprs });
-      } else if (isHtmlTag(tagWord.split('#')[0])) {
-        const [tagName, id] = tagWord.split('#');
-        return probe || renderElement(cx, sexpr, { tag: tagName || 'div', id, args, classExprs });
-      }
-    }
-    const { tag, classes, id } = templateClasses(callee);
-    if (tag !== null && isHtmlTag(tag) && renderVarKind(cx, tag) === null) {
-      if (classes.length > 0) rejectBoundTagRoot(cx, sexpr, tag);
-      if (classes.length > 0 && classes[classes.length - 1] === '__clsx') {
-        return probe || renderElement(cx, sexpr, { tag, id, classes: classes.slice(0, -1), classExprs: args });
-      }
-      return probe || renderElement(cx, sexpr, { tag, id, args, classes });
-    }
-  }
   if (isFunc(sexpr)) throw positionedError(cx, sexpr, RENDER_FUNC_CHILD, cx.rstate.node);
   return !probe && renderTextExpr(cx, sexpr);
 }

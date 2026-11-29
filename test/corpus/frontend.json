@@ -6335,6 +6335,66 @@
   "tolerant": "5q5dg8xd93uo",
   "complete": "6j7t1thlgyju"
  },
+ "row classes.rip › fail a getter with parameters rejects before its body is checked": {
+  "tokens": "o8dyrewoqers",
+  "tree": "339uz3t2f40p",
+  "tolerant": "4l8ytz9nceo3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail an awaiting constructor rejects before its body is checked": {
+  "tokens": "3fzru6jepcnp",
+  "tree": "wfz6btcdc7u4",
+  "tolerant": "34g5a865l7fob",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a bound accessor rejects before an earlier method body is checked": {
+  "tokens": "18u85ojir459z",
+  "tree": "1cl32o2j9kgo1",
+  "tolerant": "2ze57yizx0wx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a bound method needs a constructor before an earlier method body is checked": {
+  "tokens": "1jdpxv6ciz7wv",
+  "tree": "t26a8jxbex8j",
+  "tolerant": "bl1yykqpn4iq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a bare it after a rejected class answers first": {
+  "tokens": "3bvt752cnkx16",
+  "tree": "32e10yqt7f3hh",
+  "tolerant": "l0gkwai4em7m",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a redeclaration in a rejected class answers first": {
+  "tokens": "2yvfq949cysrc",
+  "tree": "2p77dz1nkb544",
+  "tolerant": "19plvg8zwmzd",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail an earlier class member rejection answers before a later class verdict": {
+  "tokens": "360kb172x4xhc",
+  "tree": "fos13ohxi773",
+  "tolerant": "nn4vji45b8nj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail the class verdict answers before a member rejection above it": {
+  "tokens": "3rtie51xdxz2d",
+  "tree": "wo1u1zb5ttgy",
+  "tolerant": "2a2dpbckt66mc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail the first broken class rule is the verdict": {
+  "tokens": "20ofj1fm1l15n",
+  "tree": "339js4hjjhj7u",
+  "tolerant": "10yhcp2wvozwg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row classes.rip › fail a bound method without a constructor rejects before a field shadows an accessor": {
+  "tokens": "1ms0tltnr4w68",
+  "tree": "1h6djmfjw4pof",
+  "tolerant": "l653ycwbp2p8",
+  "complete": "6j7t1thlgyju"
+ },
  "row classes.rip › test a parameter default reads a field": {
   "tokens": "2tagdj8ztwowz",
   "tree": "3qmzs5tffmw79",
@@ -7479,6 +7539,42 @@
   "tokens": "1zzb0cyfdyv0a",
   "tree": "33r65w1rne8js",
   "tolerant": "1s6ipxy230bx8",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a member chain line rejects before its function body is checked": {
+  "tokens": "1xmh5k528gv58",
+  "tree": "31q11t9luhzej",
+  "tolerant": "18wko1viyyzr6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a hook valued otherwise rejects before its value is checked": {
+  "tokens": "mqrlp8jdl6e6",
+  "tree": "ouvcfipcz70f",
+  "tolerant": "3dh0na9wwwnud",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a colon group with a bad pair rejects before a method body is checked": {
+  "tokens": "2x1pm53ni1acf",
+  "tree": "284b7bypmlhc1",
+  "tolerant": "1yjr5plp2o7ij",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a call line rejects before its argument is checked": {
+  "tokens": "15e84292k2dqc",
+  "tree": "193wkdvrx6lzx",
+  "tolerant": "2up48nhubzhe6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a bare it above a rejected line answers first": {
+  "tokens": "3iicqtj7v9lc8",
+  "tree": "2s68zghdgkgtv",
+  "tolerant": "1we75jc0lsi1v",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a bare it below a rejected line answers first": {
+  "tokens": "1e2cyg915bigp",
+  "tree": "1jnmjlfhpurzy",
+  "tolerant": "3mneyqymisk3w",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail an annotated offer is still a state declaration, not a readonly": {

@@ -4,8 +4,9 @@
 // both emissions answer from one predicate.
 
 import { isIdentifierName } from '../ident.js';
-import { isCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { BINOPS, ASSIGNS, COMPARISONS, isHtmlTag } from './helpers.js';
+import { isCall, isList, isNode, isNone, isPlainCall, isStruct, mkNode, wordOf } from '../sexpr.js';
+import { BINOPS, ASSIGNS, COMPARISONS, isHtmlTag, RENDER_BINDING_HEADS } from './helpers.js';
+import { componentPathText, isComponentName } from '../render.js';
 import { COMPONENT_HOOKS } from './names.js';
 
 const UNARY_HEADS = new Set(['-', '+', '!', '~', 'typeof', 'delete']);
@@ -154,6 +155,145 @@ export function componentMembers(stores, body) {
   };
   if (isBlock(body)) for (let i = 2; i < body.length; i++) classify(body[i], null);
   return out;
+}
+
+// A class body's `@name` key: a static member.
+export const isStaticKey = (key) => isNode(key) && key[0] === '.' && key.length === 4 && wordOf(key[2]) === 'this';
+// A member's name: a static key's property, or the key's own word. A
+// computed or symbol key is itself.
+export const memberName = (key) => (isStaticKey(key) ? wordOf(key[3]) : wordOf(key) ?? key);
+
+// A class body statement's method form beyond `name: -> …`: a `def` (its
+// `def @m` spelling static, `def m!` void) and the `get`/`set`
+// accessors (`get x: -> …`, which parse as a call of `get` on a one-pair
+// object). Each reads as the equivalent pair, which aliases the original
+// node, so its marks resolve to that node's rows (a def's `name` role
+// stands in for the pair's `key`). { form: 'def'|'get'|'set', pair }, or
+// null for any other statement.
+function classMethodForm(stores, stmt) {
+  if (!isStruct(stmt)) return null;
+  if (stmt[0] === 'def' && stmt.length === 5) {
+    const fn = stores.alias(mkNode('->', stmt[3], stmt[4]), stmt);
+    return { form: 'def', pair: stores.alias([':', stmt[1].void === true ? { void: true } : {}, stmt[2], fn], stmt) };
+  }
+  const accessor = isPlainCall(stmt) ? wordOf(stmt[2]) : undefined;
+  if ((accessor === 'get' || accessor === 'set') && stmt.length === 4 && isObjectShape(stmt[3]) && stmt[3].length === 3) {
+    const pair = stmt[3][2];
+    if (isNode(pair) && pair[0] === ':' && pair[1].void !== true && pair[1].shorthand !== true && isFunc(pair[3])) {
+      return { form: accessor, pair };
+    }
+  }
+  return null;
+}
+
+// A class body's model, from one walk: the one reading analysis records
+// (`classes` facts, keyed by the body) and the emitter lowers.
+//   stmts, forms     the body's statements and each one's method form
+//   bound            the bound (`=>`) instance methods' names, across
+//                    every method row (a field between two must not hide
+//                    an unbound `=>`)
+//   declared         the instance members the body names (every field
+//                    form and method key, statics excluded), wherever
+//                    they sit: the TS face's declarations
+//   ctorParams, ctorBody, methodBodies   the constructor's parameters
+//                    and body, and the instance method bodies
+//   reject           the first rule the body breaks, { message, node,
+//                    anchor }, or null
+// The rules span members: one constructor, bound methods need it, an
+// accessor's shape, a field shadowing an accessor. The emitter throws the
+// verdict before it emits a member, so analysis runs no parameter or
+// bare-`it` check inside a body it rejects.
+export function classBody(stores, body) {
+  const stmts = isBlock(body) ? body.slice(2) : [body];
+  const forms = new Map(stmts.map((stmt) => [stmt, classMethodForm(stores, stmt)]));
+  const model = { stmts, forms, bound: [], declared: new Set(), ctorParams: null, ctorBody: null, methodBodies: [], reject: null };
+  model.reject = classBodyReject(stores, body, model);
+  return model;
+}
+
+// Fill the model's facts in one walk over the body; answer its verdict.
+function classBodyReject(stores, body, model) {
+  const { stmts, forms, bound, declared, methodBodies } = model;
+  const fail = (message, node, anchor) => ({ message, node, anchor });
+  let firstBound = null;
+  let hasConstructor = false;
+  // Every field key and every accessor, statics keyed apart: a field and
+  // an accessor of one name is a JS class where the field wins silently
+  // (the instance's own property shadows the prototype's accessor), so
+  // the pair rejects.
+  const memberKey = (key) => (isStaticKey(key) ? `static ${wordOf(key[3])}` : memberName(key));
+  const fieldKeys = new Set();
+  const accessors = [];
+  for (const stmt of stmts) {
+    const form = forms.get(stmt);
+    const pairs = form !== null ? [form.pair] : isObjectShape(stmt) ? stmt.slice(2) : null;
+    if (pairs === null) {
+      const isField = (key) => wordOf(key) !== undefined || isStaticKey(key);
+      const fieldKey = isField(stmt) ? stmt
+        : isTypedWrapper(stmt) && isField(stmt[2]) ? stmt[2]
+        : isNode(stmt) && stmt[0] === '=' && stmt[1].void !== true && stmt.length === 4 && isField(stmt[2]) ? stmt[2]
+        : null;
+      if (fieldKey !== null) {
+        fieldKeys.add(memberKey(fieldKey));
+        if (!isStaticKey(fieldKey)) declared.add(memberName(fieldKey));
+      }
+      continue;
+    }
+    const accessor = form !== null && form.form !== 'def' ? form.form : null;
+    for (const pair of pairs) {
+      if (pair[0] !== ':' || pair[1].shorthand === true) return fail('emitter: class bodies support methods and fields only', pair, stmt);
+      const [, , key, value] = pair;
+      if (accessor !== null) {
+        // A thin arrow that neither awaits nor yields, a getter taking
+        // nothing and a setter one parameter.
+        if (value[0] === '=>') return fail(`emitter: a ${accessor} accessor takes '->' — accessors are looked up on the instance, never bound`, pair, stmt);
+        if (awaitsWithin(value[3], stores) || yieldsWithin(value[3])) {
+          return fail(`emitter: a ${accessor} accessor cannot await or yield — JavaScript has no async or generator accessors`, pair, stmt);
+        }
+        if (accessor === 'get' && value[2].length !== 0) return fail('emitter: a getter takes no parameters (`get x: -> …`)', pair, stmt);
+        if (accessor === 'set' && value[2].length !== 1) return fail('emitter: a setter takes exactly one parameter (`set x: (v) -> …`)', pair, stmt);
+      }
+      if (isNode(key) && (key[0] === 'dynamicKey' || key[0] === '[]')) {
+        return fail('emitter: computed class members are not supported yet', pair, stmt);
+      }
+      const mName = memberName(key);
+      const instance = !isStaticKey(key);
+      if (accessor !== null) {
+        if (mName === 'constructor') return fail(`emitter: a class constructor cannot be a ${accessor} accessor`, pair, stmt);
+        accessors.push({ pair, stmt, key: memberKey(key), form: accessor });
+      }
+      // A STATIC member named `constructor` is an ordinary static
+      // method; only the instance one is the class constructor.
+      if (mName === 'constructor' && instance) {
+        if (hasConstructor) return fail('emitter: a class has one constructor — JavaScript refuses a second at load', pair, stmt);
+        if (isFunc(value) && (awaitsWithin(value[3], stores) || yieldsWithin(value[3]))) {
+          return fail('emitter: a constructor cannot await or yield — JavaScript has no async or generator constructors (await in a static factory method instead)', pair, stmt);
+        }
+        hasConstructor = true;
+        if (isFunc(value)) { model.ctorParams = value[2]; model.ctorBody = value[3]; }
+        continue;
+      }
+      if (instance && typeof mName === 'string') declared.add(mName);
+      // A STATIC method is excluded: its `this` is the class, so what it
+      // assigns is not an instance property.
+      if (!isFunc(value) || !instance) continue;
+      methodBodies.push(value[3]);
+      if (value[0] === '=>') {
+        if (typeof mName !== 'string') {
+          return fail("emitter: a symbol-keyed method cannot be bound ('=>') — the constructor binds members by name; use '->'", pair, stmt);
+        }
+        bound.push(mName);
+        firstBound ??= pair;
+      }
+    }
+  }
+  if (bound.length > 0 && !hasConstructor) return fail("emitter: bound ('=>') class methods require an explicit constructor", firstBound, body);
+  for (const a of accessors) {
+    if (fieldKeys.has(a.key)) {
+      return fail(`emitter: field and ${a.form} accessor '${memberName(a.pair[2])}' share a name — the field would shadow the accessor on every instance; drop one`, a.pair, a.stmt);
+    }
+  }
+  return null;
 }
 // The leaves of a property path (`a.b.c`), root first: the words
 // gateChain reads.
@@ -511,6 +651,59 @@ export function templateClasses(sexpr) {
     }
   }
   return { tag: tag || 'div', classes: classes.filter((c) => c !== ''), id };
+}
+
+// A render local: `name = expr` declares, compound forms mutate.
+export const isRenderBinding = (x) => isNode(x) && RENDER_BINDING_HEADS.has(x[0]) && x.length === 4 && x[1].void !== true && isIdentifierName(wordOf(x[2]));
+
+const TEXT = { kind: 'text' };
+
+// How the render lowering reads a node at a render child position, by
+// shape: analysis registers render positions by it and the emitter
+// lowers by it. Kinds:
+//   binding            a render local's write (`name = e`, compound forms)
+//   if, switch, loop   a conditional or a `for … in`: block factories
+//   slot               `slot …`: the received children ({ args })
+//   component          a component mounted ({ name, args }): a name, or
+//                      { text, node } for a component path
+//   element            a tag ({ tag, id, classes, classExprs, args, shadow,
+//                      rooted }): a render local or loop variable named
+//                      `shadow` makes it text (none shadows a dynamic-class
+//                      tag), and `rooted` asks that its root name nothing
+//   text               anything else: a value, or a shape that rejects
+// A parenthesized branch or component path is a value; the element
+// readings follow the call shapes `p "a"`, `div.card "a"`, `div#id`,
+// `.card`, and the dynamic-class `div.__clsx(…)` and `div.a.__clsx`.
+export function renderReading(x) {
+  const h = x[0];
+  if (isRenderBinding(x)) return { kind: 'binding' };
+  if (!x.parenthesized && (isIf(x) || (h === 'switch' && x.length === 5))) return { kind: h };
+  if (h === 'loop' && x.length === 7 && x[1].over === 'in') return { kind: 'loop' };
+  const callee = isPlainCall(x) ? x[2] : null;
+  const args = callee === null ? [] : x.slice(3);
+  const name = callee === null ? undefined : wordOf(callee);
+  if (name === 'slot') return { kind: 'slot', args };
+  if (name !== undefined && isComponentName(name)) return { kind: 'component', name, args };
+  const path = componentPathText(x);
+  if (path !== null && !x.parenthesized) return { kind: 'component', name: { text: path, node: x }, args };
+  const head = callee !== null ? componentPathText(callee) : null;
+  if (head !== null) return { kind: 'component', name: { text: head, node: callee }, args };
+  const element = (tag, more) => ({ kind: 'element', tag, args, shadow: tag, ...more });
+  if (h === '.') {
+    const { tag, classes, id } = templateClasses(x);
+    return tag !== null && isHtmlTag(tag) ? element(tag, { id, classes, rooted: true }) : TEXT;
+  }
+  if (callee === null) return TEXT;
+  const tagExpr = clsxTagExpr(callee);
+  if (tagExpr !== null) {
+    const { tag, classes, id } = templateClasses(tagExpr);
+    if (tag !== null && isHtmlTag(wordOf(tagExpr) ?? tag)) return element(tag, { id, classes, classExprs: callee.slice(3), shadow: null });
+  }
+  const { tag, classes, id } = templateClasses(callee);
+  if (tag === null || !isHtmlTag(tag)) return TEXT;
+  if (classes.at(-1) === '__clsx') return element(tag, { id, classes: classes.slice(0, -1), classExprs: args, args: [], rooted: true });
+  // A tag word (`input#one`) is shadowed by its whole spelling.
+  return element(tag, { id, classes, rooted: classes.length > 0, shadow: isHtmlTag(name ?? '') ? name : tag });
 }
 
 // Does a call head name an HTML element: a tag word (`div`, `input#one`)
