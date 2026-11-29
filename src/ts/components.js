@@ -44,18 +44,6 @@ import { isNode, isNone, isPlainCall, isStruct, wordOf } from '../sexpr.js';
 import { isBlock, thisField, awaitsWithin, yieldsWithin } from '../emit/tree.js';
 import { CAMEL, CLASS_TYPE, STYLE_TYPE, CSS_PROPERTIES_TEXT, hostText } from './dom-types.js';
 
-// ── the walker ───────────────────────────────────────────────────────
-// Reads a VALID component node (JS emission has already accepted it —
-// every rejection class fires before any type story renders) into the
-// member list the renderers consume. Statements that carry no type
-// story (render, effects) skip; anything unrecognized skips rather
-// than guessing (the JS emission is the rejection authority).
-// `behavior` names the face's per-component behavior object, or is
-// null on the road that has none (dts). Every member carries it, so
-// the segment assembly can read a computed's type through the body.
-// `spellable`, when given, decides which module names a `typeof`
-// spelling may root at — the declaration road passes the names its own
-// file binds; a refused root types the member `any`.
 // A render item's head: a tag word (selector included), a component
 // path, or the tag under a `.( … )` dynamic class.
 const headOf = (n) => {
@@ -180,7 +168,14 @@ const unionNeedsGroup = (text) => {
 // A component's type story over its member model (componentMembers):
 // each member that declares a name, with its annotation text, the
 // optionality and default the props surface reads, and the role its name
-// re-marks. A line the emitter rejects declares nothing here.
+// re-marks. An entry the model rejects declares nothing here (the face can
+// read a model before the emitter rejects it).
+// `behavior` names the face's per-component behavior object, or is
+// null on the road that has none (dts). Every member carries it, so
+// the segment assembly can read a computed's type through the body.
+// `spellable`, when given, decides which module names a `typeof`
+// spelling may root at — the declaration road passes the names its own
+// file binds; a refused root types the member `any`.
 export function componentTypeInfo(stores, source, node, entries, behavior = null, { spellable = null } = {}) {
   const [, , parent, body] = node;
   // The host: a tag, or a component the render constructs (JS emission
@@ -205,8 +200,8 @@ export function componentTypeInfo(stores, source, node, entries, behavior = null
 
   for (const m of entries) {
     const { kind, name, node: s } = m;
+    if (m.reject !== null || name === undefined) continue;
     const callable = kind === 'method' || kind === 'hook';
-    if (name === undefined || (callable && m.func === null) || (kind === 'plain' && m.isVoid) || (kind === 'prop' && !m.isPublic)) continue;
     const declared = kind === 'state' || kind === 'computed' || kind === 'readonly' || kind === 'gate';
     const typedProp = s[0] === 'typed-var';
     // The name's mark coordinates: a colon pair re-marks its `key`, an

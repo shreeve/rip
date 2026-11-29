@@ -5031,7 +5031,7 @@
   "js": "2rqzsxtr3taaj",
   "ts": "2rqzsxtr3taaj"
  },
- "row components.rip › fail a colon method duplicates before a later pair rejects": {
+ "row components.rip › fail a colon method duplicates before a later pair in its group rejects": {
   "js": "2dfxalkrha6y7",
   "ts": "2dfxalkrha6y7"
  },
@@ -5039,7 +5039,19 @@
   "js": "2k1petoisr450",
   "ts": "2k1petoisr450"
  },
- "row components.rip › fail a colon pair named like a hook that is no method rejects as a body line": {
+ "row components.rip › fail a colon pair that is no method rejects as a body line": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a colon pair named like a hook that is no method rejects as a body line, not as the hook": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a private typed line is no prop": {
+  "js": "1z0zvgzm8aiak",
+  "ts": "1z0zvgzm8aiak"
+ },
+ "row components.rip › fail a private typed line named like a hook is no prop": {
   "js": "1z0zvgzm8aiak",
   "ts": "1z0zvgzm8aiak"
  },

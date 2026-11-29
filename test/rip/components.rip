@@ -1334,21 +1334,35 @@ fail 'a member after an offer duplicates the offered name', '''
     theme = 2
 ''', ":3:3: emitter: duplicate component member 'theme'"
 
-fail 'a colon method duplicates before a later pair rejects', '''
+fail 'a colon method duplicates before a later pair in its group rejects', '''
   A = component
     go = -> 1
-    go: -> 2
-    bad: 1
+    go: -> 2, bad: x + 1
 ''', ":3:3: emitter: duplicate component member 'go'"
 
 fail 'a colon pair that is no method rejects before a later pair duplicates', '''
   A = component
     go = -> 1
-    bad: 1
+    bad: x + 1
     go: -> 2
 ''', ':3:3: emitter: a component body line must be a member declaration'
 
-fail 'a colon pair named like a hook that is no method rejects as a body line', '''
+fail 'a colon pair that is no method rejects as a body line', '''
+  A = component
+    go: -> 1, bad: x + 1
+''', ':2:3: emitter: a component body line must be a member declaration'
+
+fail 'a colon pair named like a hook that is no method rejects as a body line, not as the hook', '''
+  A = component
+    go: -> 1, mounted: x + 1
+''', ':2:3: emitter: a component body line must be a member declaration'
+
+fail 'a private typed line is no prop', '''
+  A = component
+    bad: 1
+''', ':2:3: emitter: a component body line must be a member declaration'
+
+fail 'a private typed line named like a hook is no prop', '''
   A = component
     mounted: 5
 ''', ':2:3: emitter: a component body line must be a member declaration'

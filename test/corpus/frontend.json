@@ -7547,19 +7547,37 @@
   "tolerant": "3lxt9c5pr75b0",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a colon method duplicates before a later pair rejects": {
-  "tokens": "2y7iv6tfxilkm",
-  "tree": "1q3a5rjt8eb8b",
-  "tolerant": "ymcrhrgqyqa3",
+ "row components.rip › fail a colon method duplicates before a later pair in its group rejects": {
+  "tokens": "3pjn4hp039f1k",
+  "tree": "r5bk48ch238g",
+  "tolerant": "3tz46zniwef3c",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a colon pair that is no method rejects before a later pair duplicates": {
-  "tokens": "2715hm6h46qs3",
-  "tree": "poyb0p95mmn3",
-  "tolerant": "51db5ehrind4",
+  "tokens": "3imn5p8hobqfq",
+  "tree": "2m9qd2u88zrct",
+  "tolerant": "14xkmi1b4wy0k",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a colon pair named like a hook that is no method rejects as a body line": {
+ "row components.rip › fail a colon pair that is no method rejects as a body line": {
+  "tokens": "x2q5pnzl2k6d",
+  "tree": "1a3cmpbsop8x2",
+  "tolerant": "21pqof227poyr",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a colon pair named like a hook that is no method rejects as a body line, not as the hook": {
+  "tokens": "1enm78ohywjyy",
+  "tree": "34qxaf9anf79g",
+  "tolerant": "1jdttlt6n85d6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a private typed line is no prop": {
+  "tokens": "f9fdim3ke6ho",
+  "tree": "xi8ym0qnogsa",
+  "tolerant": "f4dr88bneuy",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a private typed line named like a hook is no prop": {
   "tokens": "3cnfgd3w5oksp",
   "tree": "xbimb2873k14",
   "tolerant": "1dzkr1brgu0mz",

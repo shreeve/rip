@@ -1472,7 +1472,7 @@ class Analysis {
     this.scopes.push(init);
     this.addHoist(init);
     // Each initializer hoists into a slot of its own, which the walk
-    // meets in source order and `_init` merges in the emitter's order.
+    // meets in source order and `_init` merges in hoist-list order.
     // A state slot is also the HMR thunk that re-runs it alone.
     init.slots = [];
     for (const v of initValues) {
@@ -1513,8 +1513,8 @@ class Analysis {
   // A component's member model (componentMembers), recorded for the
   // emitter and the face; its member names (a hook names none); its
   // `_init` hoist list — the readonly, plain and state initializers, then
-  // the computed values that are no multi-statement block, in the
-  // emitter's order; and the state initializers alone.
+  // the computed values that are no multi-statement block, in the `_init`
+  // hoist order; and the state initializers alone.
   memberModel(x) {
     const members = componentMembers(this.stores, x[3]);
     const names = new Set();
@@ -2698,7 +2698,7 @@ class Analysis {
     return entries;
   }
 
-  // `_init` hoists its initializers' slots in the emitter's order.
+  // `_init` hoists its initializers' slots in hoist-list order.
   mergeSlots(s) {
     for (const slot of s.slots) {
       for (const [n, node] of slot.targets) if (!s.targets.has(n)) s.targets.set(n, node);

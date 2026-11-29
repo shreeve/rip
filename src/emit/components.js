@@ -1,9 +1,9 @@
-// Components: the declaration and its member model.
+// Components: the declaration, checked and lowered from its member model.
 //
 // A component declaration lowers to an anonymous class extending the
-// runtime's __Component: analysis classifies the body into the member
-// model (componentMembers), which the emitter checks here; value
-// members initialize in SOURCE ORDER inside
+// runtime's __Component. Analysis classifies the body into the member
+// model (componentMembers, src/emit/tree.js); this module checks it
+// and lowers it. Value members initialize in SOURCE ORDER inside
 // _init(<props>), offers register next, and effects start last (a
 // reaction never fires against a half-built instance); methods and the
 // lifecycle hooks emit as class methods; the render block lowers to
@@ -13,9 +13,9 @@
 // declaration only.
 
 import { isComponentName, memberPathText, componentPathRoot, restReadKeys } from '../render.js';
-import { isNode, isNone, wordOf } from '../sexpr.js';
+import { isNone, wordOf } from '../sexpr.js';
 import { COMPONENT_RUNTIME_FIELDS, isHtmlTag } from './helpers.js';
-import { isFunc, chainLeaves, semanticKindIn, isBlock } from './tree.js';
+import { isFunc, chainLeaves, isComponentKind, isBlock } from './tree.js';
 import { capturedExprText, containsAwait, containsYield, emitLeaf, emitQuotedWord, expr, mark, noteSilence, noteVocabulary, positionedError, positionedErrorAt, roleRow, rowIdOf, withExpression } from './core.js';
 import { blockFunctionBody, computedBody, effectBodyYields, effectExpressionBody, effectValue, firstAwaitIn, importSpecOf, operandExpr } from './reactive.js';
 import { hoistLine, hoistOf, inScope, loopTempName, runtimeName, scopedHoist } from './scope.js';
@@ -26,18 +26,11 @@ import { emitParams } from './functions.js';
 // The namespace an `svg` subtree's elements are created in.
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 
-// The kind checks: a plumbing list can begin with the names `render`,
-// `offer` or `accept`, so the NodeStore semanticKind decides
-// everywhere (the head-naming convention).
-function componentKindOf(cx, x, kind, len) {
-  if (!isNode(x) || x[0] !== kind || x.length !== len) return false;
-  return semanticKindIn(cx.stores, x) === kind;
-}
-
-export function isComponentDecl(cx, x) { return componentKindOf(cx, x, 'component', 4); }
-export function isRenderNode(cx, x) { return componentKindOf(cx, x, 'render', 3); }
-export function isOfferNode(cx, x) { return componentKindOf(cx, x, 'offer', 3); }
-export function isAcceptNode(cx, x) { return componentKindOf(cx, x, 'accept', 4); }
+// The component constructs, by isComponentKind (src/emit/tree.js).
+export const isComponentDecl = (cx, x) => isComponentKind(cx.stores, x, 'component');
+export const isRenderNode = (cx, x) => isComponentKind(cx.stores, x, 'render');
+export const isOfferNode = (cx, x) => isComponentKind(cx.stores, x, 'offer');
+export const isAcceptNode = (cx, x) => isComponentKind(cx.stores, x, 'accept');
 
 // A property path's words, root first, or null when anything but a
 // word roots it.
@@ -317,7 +310,38 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
     throw positionedError(cx, at, message, stmt, node);
   };
 
+  // The shape rules the model recorded, each with its message.
+  const rejectShape = ({ kind, name, reject, line: stmt }) => {
+    switch (reject) {
+      case 'line': return rejectBody(stmt);
+      case 'offer':
+        throw positionedError(cx, stmt,
+          'emitter: offer takes a state declaration — `offer theme := v` — so every offered value is a ' +
+          'container an accept reads and writes', node);
+      case 'target':
+        throw positionedError(cx, stmt,
+          `emitter: a component ${kind} member takes a plain name or '@name' — ` +
+          'patterns and member chains have no member reading', node);
+      case 'gate-target':
+        return gateError(stmt, 'target', stmt[2],
+          "emitter: a render gate ('<~') target must be one private component name — patterns and member chains cannot name a gate");
+      case 'gate-public':
+        return gateError(stmt, 'target', stmt[2],
+          `emitter: render gate '${name}' must be private — '@${name} <~ …' would expose route-prefetched state as a caller prop; remove '@' and pass an explicit prop where public input is intended`);
+      case 'hook':
+        throw positionedError(cx, stmt,
+          `emitter: the lifecycle hook '${name}' takes a function value — \`${name} = -> …\``, node);
+      case 'void':
+        throw positionedError(cx, stmt, "emitter: the void marker (a trailing '!' on the defined name) requires a function value — `save! = ->`", node);
+      default: // 'bound'
+        throw positionedError(cx, stmt,
+          `emitter: a bound effect ('${wordOf(stmt[2]) ?? '…'} ~> …') has no component-body reading — ` +
+          'the handle would bind nothing; use a bare `~> …` effect, or bind the handle inside a method', node);
+    }
+  };
+
   for (const m of entries) {
+    if (m.reject !== null) rejectShape(m);
     const { kind, name, line: stmt } = m;
     switch (kind) {
       case 'render':
@@ -327,10 +351,6 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         }
         model.renderNode = stmt;
         break;
-      case 'offer':
-        throw positionedError(cx, stmt,
-          'emitter: offer takes a state declaration — `offer theme := v` — so every offered value is a ' +
-          'container an accept reads and writes', node);
       case 'accept': {
         cx.face.tsNoteHeadKeyword(cx, 'context-channel', 'accept', stmt);
         if (isNone(stmt[3])) {
@@ -355,14 +375,6 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         break;
       }
       case 'gate': {
-        if (name === undefined) {
-          gateError(stmt, 'target', stmt[2],
-            "emitter: a render gate ('<~') target must be one private component name — patterns and member chains cannot name a gate");
-        }
-        if (m.isPublic) {
-          gateError(stmt, 'target', stmt[2],
-            `emitter: render gate '${name}' must be private — '@${name} <~ …' would expose route-prefetched state as a caller prop; remove '@' and pass an explicit prop where public input is intended`);
-        }
         const source = gateSource(stmt);
         if (source.error === 'arity') {
           gateError(stmt, 'key', source.node,
@@ -382,11 +394,6 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
       }
       case 'state':
       case 'computed':
-        if (name === undefined) {
-          throw positionedError(cx, stmt,
-            `emitter: a component ${kind} member takes a plain name or '@name' — ` +
-            'patterns and member chains have no member reading', node);
-        }
         if (kind === 'state') rejectInitAwait(stmt, m.value, 'state');
         else if (containsAwait(cx, m.value)) {
           throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)", node);
@@ -397,19 +404,10 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         if (m.offer !== null) cx.face.tsNoteHeadKeyword(cx, 'context-channel', 'offer', m.offer);
         break;
       case 'readonly':
-        if (name === undefined) {
-          throw positionedError(cx, stmt,
-            "emitter: a component readonly member takes a plain name or '@name' — patterns and member chains have no member reading", node);
-        }
         rejectInitAwait(stmt, m.value, 'readonly');
         declare(name, 'readonly', stmt, false);
         break;
       case 'effect':
-        if (!isNone(stmt[2])) {
-          throw positionedError(cx, stmt,
-            `emitter: a bound effect ('${wordOf(stmt[2]) ?? '…'} ~> …') has no component-body reading — ` +
-            'the handle would bind nothing; use a bare `~> …` effect, or bind the handle inside a method', node);
-        }
         // The runtime calls the effect function, so a generator body
         // would never run. Component effects emit outside effectValue,
         // which makes the same check for every other effect position.
@@ -417,28 +415,12 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
           throw positionedError(cx, stmt, "emitter: an effect ('~>') body cannot yield — the runtime calls the effect function (make the generator a named function the effect calls)", stmt);
         }
         break;
-      case 'prop':
-        if (name === undefined || !m.isPublic) rejectBody(stmt);
-        declare(name, 'prop', stmt, true);
-        break;
-      case 'method':
-      case 'hook':
-        if (m.func === null) {
-          if (m.node !== stmt) rejectBody(stmt);
-          throw positionedError(cx, stmt,
-            `emitter: the lifecycle hook '${name}' takes a function value — \`${name} = -> …\``, node);
-        }
-        declare(name, kind, stmt, false);
-        break;
       case 'plain':
-        if (m.isVoid) {
-          throw positionedError(cx, stmt, "emitter: the void marker (a trailing '!' on the defined name) requires a function value — `save! = ->`", node);
-        }
         rejectInitAwait(stmt, m.value, 'member');
         declare(name, 'plain', stmt, false);
         break;
       default:
-        rejectBody(stmt);
+        declare(name, kind, stmt, kind === 'prop');
     }
   }
   // Declared props — the names a parent may pass; the runtime's
