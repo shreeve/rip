@@ -1043,7 +1043,24 @@ describe.concurrent.skipIf(!tsgoAvailable)('rename', () => {
     for (let i = 0; i < 40; i++) lines.push(`export D${i} = Order.pick('total')`, `f${i} = (d: D${i}) -> d.total`);
     await inWorkspace({}, async (api) => {
       await api.open('models.rip', lines.join('\n') + '\n');
-      await expect(api.rename('models.rip', 1, 2, 'amount')).rejects.toThrow(/generated copies/);
+      await expect(api.rename('models.rip', 1, 2, 'amount')).rejects.toThrow(/^rename refused: .*generated copies/);
+    });
+  }, 30000);
+
+  test('a field\'s references stay with its schema when another schema in another module shares its name', async () => {
+    // The runtime descriptor spells each field as a string (`name: "total"`);
+    // a copy there names no symbol, and asking at it would answer every
+    // equal string in the program.
+    const order = 'export Order = schema :model\n  total! integer\n';
+    const invoice = 'export Invoice = schema :model\n  total! integer\n\nexport due = (i: Invoice) -> i.total\n';
+    const app = "import { Order } from './order.rip'\nimport { Invoice } from './invoice.rip'\nf = (o: Order, i: Invoice) -> [o.total, i.total]\n";
+    await inWorkspace({ 'order.rip': order, 'invoice.rip': invoice }, async (api) => {
+      await api.open('app.rip', app);
+      const use = app.split('\n')[2].indexOf('o.total') + 2;
+      const at = (refs) => refs.map((r) => [r.uri.split('/').pop(), r.range.start.line, r.range.start.character]).sort();
+      expect(at(await api.references('app.rip', 2, use))).toEqual([['app.rip', 2, use], ['order.rip', 1, 2]]);
+      await api.open('order.rip', order);
+      expect(at(await api.references('order.rip', 1, 2))).toEqual([['app.rip', 2, use], ['order.rip', 1, 2]]);
     });
   }, 30000);
 

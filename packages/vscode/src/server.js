@@ -3678,7 +3678,7 @@ connection.onReferences(async (params) => {
   }, 'references');
   // Copies are found through their declarations, so the walk always asks
   // with them; a request without declarations re-asks at each copy.
-  const found = await acrossNameCopies(ctx, ask(true), flattenLocations);
+  const found = await acrossNameCopies(ctx, 'references', ask(true), flattenLocations);
   const answers = params.context?.includeDeclaration === false
     ? await Promise.all(found.map(({ uri, position }) => ask(false)(uri, position)))
     : found.map(({ answer }) => answer);
@@ -3693,8 +3693,8 @@ connection.onReferences(async (params) => {
   });
 });
 
-// The most copies one symbol request asks at. A name with more refuses
-// the request: an answer short of some copies would be a partial rename.
+// The most copies one symbol request asks at; a name with more refuses
+// the request rather than answer in part.
 const NAME_COPY_LIMIT = 32;
 
 // One Rip name can be several TypeScript symbols: a render loop variable
@@ -3705,14 +3705,14 @@ const NAME_COPY_LIMIT = 32;
 // asking at every other copy of a position its answers reach, in whichever
 // face holds it, until no unasked copy remains. A copy already among the
 // answers belongs to a symbol already asked about and is never asked again.
-async function acrossNameCopies(ctx, ask, locationsOf) {
+async function acrossNameCopies(ctx, what, ask, locationsOf) {
   const keyOf = (uri, at) => `${fsPathOfUri(uri) ?? uri}\0${at}`;
   const known = new Set([keyOf(ctx.state.tsUri, ctx.genExact)]);
   const queue = [{ uri: ctx.state.tsUri, face: ctx.good, at: ctx.genExact }];
   const found = [];
   while (queue.length > 0) {
     if (found.length === NAME_COPY_LIMIT) {
-      throw new ResponseError(ErrorCodes.InvalidRequest, `the name has more than ${NAME_COPY_LIMIT} generated copies — refused rather than answered in part`);
+      throw new ResponseError(ErrorCodes.InvalidRequest, `${what} refused: the name has more than ${NAME_COPY_LIMIT} generated copies, and an answer short of any would be partial`);
     }
     const { uri, face, at } = queue.shift();
     const position = offsetToPosition(face.genLineStarts, at);
@@ -4977,7 +4977,7 @@ connection.onRenameRequest(async (params) => {
     refuse('the buffer does not compile — fix the parse error and retry');
   }
   if (ctx.genExactPosition === null) refuse('the position does not map to the compiled document');
-  const found = await acrossNameCopies(ctx, (uri, position) => tsgoRequest('textDocument/rename', {
+  const found = await acrossNameCopies(ctx, 'rename', (uri, position) => tsgoRequest('textDocument/rename', {
     textDocument: { uri },
     position,
     newName: params.newName,

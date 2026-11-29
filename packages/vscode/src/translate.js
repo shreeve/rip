@@ -951,18 +951,21 @@ export function insertionAboveAttachedDirectives(mappings, at, source) {
 // that declares or reads one Rip name at several face positions (a render
 // loop variable is a parameter of every block it is threaded through)
 // makes each copy its own TypeScript symbol; these are the positions a
-// symbol request must also ask at to answer for the name.
+// symbol request must also ask at to answer for the name. A copy inside
+// a string literal (a schema descriptor's `name: "total"`) is no symbol:
+// asked there, references answer every equal string in the program, so
+// such a copy is never one, and a span inside one has none.
 export function generatedCopiesOfSpan(mappings, start, end, source, code) {
   const width = end - start;
   if (width <= 0) return [];
   const row = mappings.atGenerated(start).find((r) => r.mappingKind === 'exact' && r.generatedEnd >= end);
-  if (!row) return [];
+  if (!row || row.role === 'literal') return [];
   const srcStart = row.sourceStart + (start - row.generatedStart);
   const text = code.slice(start, end);
   if (source.slice(srcStart, srcStart + width) !== text) return [];
   const copies = new Set();
   for (const r of mappings.atSource(srcStart)) {
-    if (r.mappingKind !== 'exact' || r.sourceEnd < srcStart + width) continue;
+    if (r.mappingKind !== 'exact' || r.role === 'literal' || r.sourceEnd < srcStart + width) continue;
     const at = r.generatedStart + (srcStart - r.sourceStart);
     if (at + width <= r.generatedEnd && code.slice(at, at + width) === text) copies.add(at);
   }
