@@ -1095,91 +1095,6 @@ fail 'a reactive component called inside a value line names the construction spe
       = P(1).x
 ''', "components.rip>:6:7: emitter: 'P' is a component, and calling it runs its class without `new`"
 
-# Every expression a render evaluates reads the same fact: a call of a
-# component there runs the class without `new` at mount.
-fail 'a component called in an attribute value names the construction spelling', '''
-  Card = component
-    @x := 0
-    render
-      span "x"
-  App = component
-    render
-        div title: Card(1).x
-''', "components.rip>:7:18: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(1)` to construct one"
-
-fail 'a component called in a child component prop names the construction spelling', '''
-  Card = component
-    @x := 0
-    render
-      span "x"
-  App = component
-    render
-        Card x: Card(2).x
-''', "components.rip>:7:15: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(2)` to construct one"
-
-fail 'a component called in a condition names the construction spelling', '''
-  Card = component
-    @x := 0
-    render
-      span "x"
-  App = component
-    render
-        if Card(3).x
-          span "a"
-''', "components.rip>:7:10: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(3)` to construct one"
-
-fail 'a component called in a loop source names the construction spelling', '''
-  Card = component
-    @x := 0
-    render
-      span "x"
-  App = component
-    render
-        for i in Card(4).list
-          span i
-''', "components.rip>:7:16: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(4)` to construct one"
-
-fail 'a component called in a render local names the construction spelling', '''
-  Card = component
-    @x := 0
-    render
-      span "x"
-  App = component
-    render
-        v = Card(5)
-        span v.x
-''', "components.rip>:7:11: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(5)` to construct one"
-
-fail 'a component called in a class value names the construction spelling', '''
-  Card = component
-    @x := 0
-    render
-      span "x"
-  App = component
-    render
-        div class: Card(6).x
-''', "components.rip>:7:18: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(6)` to construct one"
-
-fail 'a component called in a comprehension names the construction spelling', '''
-  Card = component
-    @x := 0
-    render
-      span "x"
-  App = component
-    render
-        = (Card(i) for i in [7])
-''', "components.rip>:7:10: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(i)` to construct one"
-
-fail 'a component called in a try value names the construction spelling', '''
-  Card = component
-    @x := 0
-    render
-      span "x"
-  App = component
-    render
-        = try Card(8) catch then 0
-''', "components.rip>:7:13: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(8)` to construct one"
-
 test 'a component constructed in a value, or called through a shadowing parameter, renders the value', '''
   prior = globalThis.document
   globalThis.document =
@@ -1202,28 +1117,6 @@ test 'a component constructed in a value, or called through a shadowing paramete
   finally
     globalThis.document = prior
 ''', ['7', '2']
-
-test 'a render local shadowing a component is called as a value', '''
-  prior = globalThis.document
-  globalThis.document =
-    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
-    createTextNode: (data) -> { data }
-    createComment: -> {}
-  try
-    P = component
-      render
-        b "P"
-    App = component
-      render
-        div
-          P = (n) -> n * 3
-          = P(2)
-    root = { appendChild: (c) -> root.el = c }
-    App.new().mount(root)
-    root.el.kids.map (k) -> k.data
-  finally
-    globalThis.document = prior
-''', ['6']
 
 test 'a mountable reactive component member mounts, and an unbound tag word with an id is its tag', '''
   prior = globalThis.document

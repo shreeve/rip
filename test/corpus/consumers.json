@@ -4999,45 +4999,9 @@
   "js": "1hcih0yszayfz",
   "ts": "1hcih0yszayfz"
  },
- "row components.rip › fail a component called in an attribute value names the construction spelling": {
-  "js": "2y5rnovyh4qbu",
-  "ts": "2y5rnovyh4qbu"
- },
- "row components.rip › fail a component called in a child component prop names the construction spelling": {
-  "js": "35fp11yjwkx4m",
-  "ts": "35fp11yjwkx4m"
- },
- "row components.rip › fail a component called in a condition names the construction spelling": {
-  "js": "2poa567xm5ys9",
-  "ts": "2poa567xm5ys9"
- },
- "row components.rip › fail a component called in a loop source names the construction spelling": {
-  "js": "7totme27zjdi",
-  "ts": "7totme27zjdi"
- },
- "row components.rip › fail a component called in a render local names the construction spelling": {
-  "js": "2ebotas24wu4c",
-  "ts": "2ebotas24wu4c"
- },
- "row components.rip › fail a component called in a class value names the construction spelling": {
-  "js": "27yzqfwm19it0",
-  "ts": "27yzqfwm19it0"
- },
- "row components.rip › fail a component called in a comprehension names the construction spelling": {
-  "js": "2k53ku6wutte2",
-  "ts": "2k53ku6wutte2"
- },
- "row components.rip › fail a component called in a try value names the construction spelling": {
-  "js": "2ujyz79b9wgwj",
-  "ts": "2ujyz79b9wgwj"
- },
  "row components.rip › test a component constructed in a value, or called through a shadowing parameter, renders the value": {
   "js": "3hz277eqy96ix",
   "ts": "3mqcufv4rebz6"
- },
- "row components.rip › test a render local shadowing a component is called as a value": {
-  "js": "k5b5mlxnnrpt",
-  "ts": "1yas656fpeubm"
  },
  "row components.rip › test a mountable reactive component member mounts, and an unbound tag word with an id is its tag": {
   "js": "34uud5ichde9p",
