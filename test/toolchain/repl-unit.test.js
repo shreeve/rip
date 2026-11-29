@@ -17,6 +17,7 @@ import {
   RecallTracker, isHistoryNavKey, Osc11Matcher, preloadRepl,
 } from '../../src/cli/repl.js';
 import { identifierRuns } from '../../src/ident.js';
+import { tokenize } from '../../src/lexer.js';
 import { compile, CompileError } from '../../src/compiler.js';
 
 describe('wrapper generation', () => {
@@ -186,6 +187,19 @@ describe('live-highlight colorizer', () => {
   test('an open bracket and an open heredoc color too', () => {
     expect(stripAnsi(colorizeLastLine('f(1,', dark))).toBe('f(1,');
     expect(stripAnsi(colorizeLastLine('"""\nabc', dark))).toBe('abc');
+  });
+
+  // The repair appends the lexer's own `closer` fact, so every delimiter
+  // open at end of input repairs, nested brackets included.
+  test('every open-at-end delimiter repairs by its closer', () => {
+    const closerOf = (src) => { try { tokenize(src); } catch (err) { return err.closer; } };
+    for (const [src, closer] of [
+      ["'''\nabc", "'''"], ['///\nab', '///'], ['###\nnote', '###'], ['w = %w[a b', ']'],
+      ['a = [1, (2', ')]'], ['f([1, {a: "x #{y', '}'], ['type T = `a${', '}'], ['type T = `a', '`'],
+    ]) {
+      expect(closerOf(src)).toBe(closer);
+      expect(stripAnsi(colorizeLastLine(src, dark))).toBe(src.slice(src.lastIndexOf('\n') + 1));
+    }
   });
 
   test('only the LAST line of a multi-line buffer renders', () => {

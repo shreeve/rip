@@ -316,6 +316,7 @@ grammar =
   Expression: [
     o 'Value'
     o 'Code'
+    o 'DoIife'
     o 'Operation'
     o 'Assign'
     o 'ReactiveAssign'
@@ -342,7 +343,6 @@ grammar =
     o 'Parenthetical'
     o 'Range'
     o 'Invocation'
-    o 'DoIife'
     o 'This'
     o 'Super'
     o 'SuffixedCall'
@@ -584,10 +584,12 @@ grammar =
   # Subjectable — anything that can carry a postfix accessor chain. Code
   # joins Value so an arrow function is a chain subject too: a leading-dot
   # chain line binds a whole single-liner as its receiver
-  # (`x = -> f 1` + `.toString()` reads `(-> f(1)).toString()`).
+  # (`x = -> f 1` + `.toString()` reads `(-> f(1)).toString()`), and so
+  # does DoArrow, whose receiver is the invocation's result.
   Subjectable: [
     o 'Value'
     o 'Code'
+    o 'DoArrow'
   ]
 
   # ============================================================================
@@ -615,10 +617,16 @@ grammar =
   # as call arguments, default params pass their default value. The
   # function may stand in parentheses (`do (-> 1)`); the emitter rejects
   # anything else there. The lexer rejects a `do` heading anything but
-  # a function or a parenthesis.
+  # a function or a parenthesis. A do-IIFE is an Expression, not a Value:
+  # `do (…)` takes no call, member or index tail, which could apply before
+  # the invocation or after it — `(do (-> …)).x` says which.
   DoIife: [
-    o 'DO Code', '["do-iife", {}, 2]', 'doiife: _, _, func'
+    o 'DoArrow'
     o 'DO Parenthetical', '["do-iife", {}, 2]', 'doiife: _, _, func'
+  ]
+
+  DoArrow: [
+    o 'DO Code', '["do-iife", {}, 2]', 'doiife: _, _, func'
   ]
 
   # ============================================================================

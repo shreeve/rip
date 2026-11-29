@@ -298,36 +298,19 @@ function classifyToken(t) {
 }
 
 // The repaint path's tolerant tokenizer: an open delimiter at end of
-// input (the lexer's structured openAtEnd fact — exactly what a user
+// input (the lexer's structured `closer` fact — exactly what a user
 // mid-string or mid-bracket produces on every keystroke) repairs by
-// appending the inferred closer and retrying, so live coloring keeps
-// working INSIDE an open literal. Anything else re-throws to the
-// caller's fallback.
-const closerFor = (err, text) => {
-  const reason = err.reason ?? '';
-  if (reason.startsWith('unterminated string')) {
-    for (const delim of ['"""', "'''", '"', "'", '`']) {
-      if (text.startsWith(delim, err.start)) return delim;
-    }
-    return null;
-  }
-  if (reason.startsWith('missing ///')) return '///';
-  if (reason.startsWith('unclosed `###`')) return '###';
-  const m = /unclosed '(.+?)'/.exec(reason);
-  if (m) return { '(': ')', '[': ']', '{': '}', '#{': '}' }[m[1]] ?? null;
-  const w = /never closed by '(.)'/.exec(reason);
-  return w ? w[1] : null;
-};
-
+// appending that closer and retrying, so live coloring keeps working
+// INSIDE an open literal. Anything else re-throws to the caller's
+// fallback.
 const tokenizeRepaired = (source) => {
   let text = source;
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       return tokenize(text);
     } catch (err) {
-      const closer = err.openAtEnd === true ? closerFor(err, text) : null;
-      if (closer === null) throw err;
-      text += closer;
+      if (typeof err.closer !== 'string') throw err;
+      text += err.closer;
     }
   }
   return tokenize(text);

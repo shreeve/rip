@@ -4256,8 +4256,8 @@
   "ts": "295ce4xw34vmi"
  },
  "row classes.rip › fail a duplicate parameter in a rejected class answers first": {
-  "js": "rrogt3ao7gou",
-  "ts": "rrogt3ao7gou"
+  "js": "2x5xkraqe19gx",
+  "ts": "2x5xkraqe19gx"
  },
  "row classes.rip › fail a redeclaration in a rejected class answers first": {
   "js": "1w4hwmbr6a98d",
@@ -8164,8 +8164,8 @@
   "ts": "25pvfxjllj8xk"
  },
  "row control.rip › fail a do invocation at the head of the file rejects a tail": {
-  "js": "2bxi0hgair35q",
-  "ts": "2bxi0hgair35q"
+  "js": "33z82lkni9x8",
+  "ts": "33z82lkni9x8"
  },
  "row control.rip › code a block write read only in the block declares there": {
   "js": "2qeivzhtbk6mf",
@@ -15504,28 +15504,32 @@
   "ts": "3gfat55k31g1r"
  },
  "row redeclare.rip › fail duplicate params": {
-  "js": "1039xdmoknjsk",
-  "ts": "1039xdmoknjsk"
+  "js": "3j5tyrcjrinzd",
+  "ts": "3j5tyrcjrinzd"
  },
  "row redeclare.rip › fail duplicate in object pattern": {
-  "js": "1o1d8h52s7hxb",
-  "ts": "1o1d8h52s7hxb"
+  "js": "35oampecloyb5",
+  "ts": "35oampecloyb5"
  },
  "row redeclare.rip › fail duplicate in array pattern": {
-  "js": "1o1d8h52s7hxb",
-  "ts": "1o1d8h52s7hxb"
+  "js": "35oampecloyb5",
+  "ts": "35oampecloyb5"
  },
  "row redeclare.rip › fail duplicate in loop head": {
-  "js": "23d7z7253q7c3",
-  "ts": "23d7z7253q7c3"
+  "js": "k3wr052euw0l",
+  "ts": "k3wr052euw0l"
  },
  "row redeclare.rip › fail duplicate in comprehension clause": {
-  "js": "1whdf2pnp1q55",
-  "ts": "1whdf2pnp1q55"
+  "js": "opo1cjawuddo",
+  "ts": "opo1cjawuddo"
  },
  "row redeclare.rip › fail duplicate in catch pattern": {
-  "js": "26ckgjioeakk9",
-  "ts": "26ckgjioeakk9"
+  "js": "21rnz4b58wfji",
+  "ts": "21rnz4b58wfji"
+ },
+ "row redeclare.rip › fail duplicate in a schema callable's parameters": {
+  "js": "2t97b5qz80zx3",
+  "ts": "2t97b5qz80zx3"
  },
  "row redeclare.rip › test plain reassignment": {
   "js": "158yawqe9b588",
@@ -19719,37 +19723,45 @@
   "js": "1ykao2nse1m7a",
   "ts": "1ykao2nse1m7a"
  },
+ "row sweep.rip › test a chain line after do -> reads the invocation's result": {
+  "js": "869l0cu4znud",
+  "ts": "1q8vkg20hm3z"
+ },
+ "row sweep.rip › test a parenthesized do (…) takes a tail": {
+  "js": "1yqmty73kcr8m",
+  "ts": "1k9bq2kgla1pn"
+ },
  "row sweep.rip › fail do with a call tail rejects": {
-  "js": "29tajt9j4pp56",
-  "ts": "29tajt9j4pp56"
+  "js": "ecwvr2hvdg62",
+  "ts": "ecwvr2hvdg62"
  },
  "row sweep.rip › fail do with a juxtaposed argument rejects": {
-  "js": "sv89dw9xb8ub",
-  "ts": "sv89dw9xb8ub"
+  "js": "2za5rhdbgiw6t",
+  "ts": "2za5rhdbgiw6t"
  },
  "row sweep.rip › fail do with a member tail rejects": {
-  "js": "35vbz91cq8uub",
-  "ts": "35vbz91cq8uub"
+  "js": "27tz7t36mch5n",
+  "ts": "27tz7t36mch5n"
  },
  "row sweep.rip › fail do with an index tail rejects": {
-  "js": "5h1jwfjzjdwr",
-  "ts": "5h1jwfjzjdwr"
+  "js": "20w8gs808l3b0",
+  "ts": "20w8gs808l3b0"
  },
  "row sweep.rip › fail do with an optional call tail rejects": {
-  "js": "29tajt9j4pp56",
-  "ts": "29tajt9j4pp56"
+  "js": "31an6uq3vwgay",
+  "ts": "31an6uq3vwgay"
  },
  "row sweep.rip › fail do with a juxtaposed optional call rejects": {
-  "js": "29tajt9j4pp56",
-  "ts": "29tajt9j4pp56"
+  "js": "2v28e2555qgok",
+  "ts": "2v28e2555qgok"
  },
  "row sweep.rip › fail do with an optional tail rejects": {
-  "js": "18epwdmlfk1xt",
-  "ts": "18epwdmlfk1xt"
+  "js": "12t2h1hogo3db",
+  "ts": "12t2h1hogo3db"
  },
  "row sweep.rip › fail do with an existence tail rejects": {
-  "js": "29tajt9j4pp56",
-  "ts": "29tajt9j4pp56"
+  "js": "2v28e2555qgok",
+  "ts": "2v28e2555qgok"
  },
  "row sweep.rip › test a parenthesized do takes a tail": {
   "js": "2d4dm1d84uqx1",

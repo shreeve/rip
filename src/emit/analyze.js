@@ -552,7 +552,7 @@ class Analysis {
 
   // The names a pattern binds (the emitter's patternNames), rejecting a
   // target that cannot bind. `at` is the nearest enclosing pattern node.
-  patternNames(p, out = [], binding = false, at = null) {
+  patternNames(p, out = [], binding = false, at = null, leaves = null) {
     if (!isStruct(p)) {
       const w = wordOf(p);
       if (w !== undefined && !isNone(p)) {
@@ -561,6 +561,7 @@ class Analysis {
         }
         if (at !== null) this.rejectNonTarget(p, at);
         out.push(w);
+        leaves?.push(p);
       }
       return out;
     }
@@ -572,22 +573,29 @@ class Analysis {
     const h = headOf(p);
     if (at !== null) this.rejectNonTarget(p, at);
     if (h === 'array') {
-      for (let i = 2; i < p.length; i++) if (!isNone(p[i])) this.patternNames(p[i], out, binding, p);
+      for (let i = 2; i < p.length; i++) if (!isNone(p[i])) this.patternNames(p[i], out, binding, p, leaves);
     } else if (h === 'object') {
       for (let i = 2; i < p.length; i++) {
         const pair = p[i];
         if (!isStruct(pair)) continue;
         const ph = headOf(pair);
-        if (ph === ':') this.patternNames(pair[3], out, binding, p);
-        else if (ph === null || ph === '=' || ph === '...') this.patternNames(pair[2], out, binding, p);
+        if (ph === ':') this.patternNames(pair[3], out, binding, p, leaves);
+        else if (ph === null || ph === '=' || ph === '...') this.patternNames(pair[2], out, binding, p, leaves);
       }
     } else if (h === 'rest') {
       if (!binding) throw this.positioned("emitter: Cannot use 'rest' expression as a destructuring target (destructuring rest is spelled '...name')", p);
-      this.patternNames(p[2], out, binding, p);
+      this.patternNames(p[2], out, binding, p, leaves);
     } else if (h === '...' || h === 'default' || h === '=' || h === 'cast' || h === 'satisfies' || h === 'typed-var') {
-      this.patternNames(p[2], out, binding, p);
+      this.patternNames(p[2], out, binding, p, leaves);
     }
     return out;
+  }
+
+  // The name leaves a pattern binds, appended to `leaves`: a rejection
+  // names a binding by its own site.
+  patternLeaves(p, binding = false, leaves = []) {
+    this.patternNames(p, [], binding, null, leaves);
+    return leaves;
   }
 
   // The emitter's rejectNonTarget: a pattern element writes a name or a
@@ -1977,7 +1985,7 @@ class Analysis {
       if (pattern) {
         if (rs !== null) {
           try {
-            const names = this.dupIn(this.patternNames(binding), binding, 'catch pattern', rs);
+            const names = this.dupIn(this.patternLeaves(binding), binding, 'catch pattern', rs);
             for (const n of names) this.plain(rs, n, x);
             this.handlerDecls(handler, names, rs);
           } catch (err) {
@@ -2342,17 +2350,18 @@ class Analysis {
       if (program === undefined) throw new Error('emitter: a schema code site has no parsed body — the parse owns every SCHEMA_CODE payload');
       const stmts = program.slice(2);
       if (stmts.length === 0) continue;
-      this.visitSchemaBody(stmts, site.params.map((p) => p.name), site.value, site.tokens);
+      this.visitSchemaBody(stmts, site.params, site.value, site.tokens);
     }
   }
 
   // A schema callable body: its own delivery tree, and (when it is a
-  // callable rather than the adapter value) its own scope with the
-  // body parameters as plain names. A callable checks its bare `it`
-  // reads, as a def does.
-  visitSchemaBody(stmts, names, value, tokens) {
+  // callable rather than the adapter value) its own scope over the
+  // parameters' name leaves (a minted parameter is a plain name). A
+  // callable checks its bare `it` reads, as a def does.
+  visitSchemaBody(stmts, params, value, tokens) {
+    const names = params.map((p) => p.name);
     this.beginTree(names);
-    const scope = value ? null : this.openScope(null, stmts, names);
+    const scope = value ? null : this.openScope(null, stmts, params.map((p) => p.param?.[2] ?? p.name));
     if (scope !== null && this.preempted === 0) {
       this.itFence = { fn: null, stmts, span: islandSpan(tokens), params: names, scope, env: this.env, sub: true, rsink: this.rsink, hit: null, inParams: false, hitParam: false };
     }
@@ -2480,7 +2489,7 @@ class Analysis {
     if (tw !== undefined) return this.plain(scope, tw, x);
     if (hv !== '=' || !isPattern(x[2])) return;
     try {
-      for (const n of this.dupIn(this.patternNames(x[2]), x, 'destructuring pattern', scope)) this.plain(scope, n, x);
+      for (const n of this.dupIn(this.patternLeaves(x[2]), x, 'destructuring pattern', scope)) this.plain(scope, n, x);
     } catch (err) {
       scope.forms.push({ error: err });
     }
@@ -2490,26 +2499,30 @@ class Analysis {
   // (no member target), and no name twice; a rejection lands in place.
   bindingVars(vars, x, what, scope) {
     try {
-      const names = [];
-      for (const p of vars) this.patternNames(p, names, true);
+      const leaves = [];
+      for (const p of vars) this.patternLeaves(p, true, leaves);
       for (const p of vars) { const err = this.memberTargetErr(p, MEMBER_LOOP_VARIABLE); if (err !== null) throw err; }
-      this.dupIn(names, x, what, scope);
+      this.dupIn(leaves, x, what, scope);
     } catch (err) {
       scope.forms.push({ error: err });
     }
   }
 
-  // Reject a name bound twice within one pattern or list (`what` names it); returns `names`.
-  dupIn(names, node, what, scope) {
-    if (names.length < 2) return names;
-    const seen = new Set();
-    for (const n of names) {
-      if (seen.has(n)) {
-        throw this.positioned(`emitter: '${n}' is bound twice in one ${what} — one binding per name; rename or drop the duplicate`,
-          node, ...(scope.owner !== null ? [scope.owner] : []));
+  // Reject a name bound twice within one pattern or list (`what` names
+  // it) at its second leaf, naming the first one's line when it is
+  // another; returns the names.
+  dupIn(leaves, node, what, scope) {
+    const names = leaves.map(wordOf);
+    const first = new Map();
+    names.forEach((n, i) => {
+      if (first.has(n)) {
+        const line = this.nodeLine(first.get(n));
+        const elsewhere = line !== null && line !== this.nodeLine(leaves[i]) ? ` (first on line ${line})` : '';
+        throw this.positioned(`emitter: '${n}' is bound twice in one ${what}${elsewhere} — one binding per name; rename or drop the duplicate`,
+          leaves[i], node, ...(scope.owner !== null ? [scope.owner] : []));
       }
-      seen.add(n);
-    }
+      first.set(n, leaves[i]);
+    });
     return names;
   }
 
@@ -2533,14 +2546,14 @@ class Analysis {
     const pforms = [];
     let perr = null;
     try {
-      const names = [];
+      const leaves = [];
       const sites = [];
       for (const p of params ?? []) {
-        this.patternNames(p, names, true);
+        this.patternLeaves(p, true, leaves);
         const site = isStruct(p) ? p : params;
-        while (sites.length < names.length) sites.push(site);
+        while (sites.length < leaves.length) sites.push(site);
       }
-      this.dupIn(names, isStruct(params?.[0]) ? params[0] : owner, 'parameter list', scope);
+      const names = this.dupIn(leaves, isStruct(params?.[0]) ? params[0] : owner, 'parameter list', scope);
       names.forEach((n, i) => pforms.push({ name: n, kind: 'parameter', node: sites[i], auth: true }));
     } catch (err) {
       perr = err;
