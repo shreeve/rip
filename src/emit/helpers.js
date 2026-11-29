@@ -106,7 +106,7 @@ export const CTRL_BREAK = new Set(['break']);
 // The empty table; EMPTY_FRAME is the frame of a scope whose statements
 // are words alone (no declarations of any kind).
 export const NONE = new Map();
-export const EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, importSpecs: NONE, exportedConst: NONE };
+export const EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, components: NONE, importSpecs: NONE, exportedConst: NONE };
 
 // Render-DSL tag class: template tags come from the spec-derived
 // vocabulary (src/render.js).

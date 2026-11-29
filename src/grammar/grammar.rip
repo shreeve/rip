@@ -2126,19 +2126,19 @@ operators = """
 # Token Displays
 # ==============================================================================
 # User-facing displays for lexer-minted token kinds in parse
-# diagnostics: users type the glyph, never the internal kind name.
-# Solar validates each key names a grammar terminal. An empty display
+# diagnostics: users type the glyph, never the internal kind name. A
+# terminal without an entry displays as its name in lowercase (IF is
+# `if`, `=>` is itself). Solar validates each key names a grammar
+# terminal whose display is not that default. An empty display
 # keeps a terminal out of "expected" lists: the render-mode terminals
 # exist only inside render, so a parse anywhere else can never want one.
 
 displays =
   OPT_MARKER: '?'
   VOID_MARKER: '!'
-  PRIVATE: 'private'
   TYPE_ONLY: 'type'
   # Layout and lexer-classified kinds, in the words a reader knows.
   TERMINATOR: 'newline'
-  INDENT: 'indent'
   OUTDENT: 'dedent'
   STATEMENT: 'break/continue/debugger'
   TYPE_DECL: 'type/interface'
@@ -2147,10 +2147,6 @@ displays =
   TYPE_WORD: ''
   INTERFACE: ''
   TYPE_EXPORT: ''
-  GET: 'get'
-  SET: 'set'
-  CONST: 'const'
-  OUT: 'out'
   INFER_EXTENDS: 'extends'
   RETURNS: ''
   CONSTANT: ''
@@ -2185,59 +2181,20 @@ displays =
   SYMBOL: 'a :symbol'
   REGEX: 'a regex'
   BOOL: 'true/false'
-  UNDEFINED: 'undefined'
-  NULL: 'null'
-  THIS: 'this'
-  SUPER: 'super'
   NEW_TARGET: 'new.target'
   IMPORT_META: 'import.meta'
   # Keywords whose token kind is not their spelling.
-  DEF: 'def'
-  IMPORT: 'import'
-  EXPORT: 'export'
-  FROM: 'from'
-  AS: 'as'
-  WITH: 'with'
-  DEFAULT: 'default'
   DYNAMIC_IMPORT: 'import('
-  CLASS: 'class'
-  EXTENDS: 'extends'
-  SCHEMA: 'schema'
-  COMPONENT: 'component'
-  OFFER: 'offer'
-  ACCEPT: 'accept'
-  RENDER: 'render'
   TEXT: ''
   CHILDREN: ''
-  RETURN: 'return'
-  IF: 'if'
   POST_IF: 'if'
-  UNLESS: 'unless'
   POST_UNLESS: 'unless'
-  ELSE: 'else'
-  THEN: 'then'
   LOOSE_ELSE: 'else'
-  WHILE: 'while'
-  UNTIL: 'until'
-  LOOP: 'loop'
-  FOR: 'for'
   FORIN: 'in'
   FOROF: 'of'
   FORAS: 'as'
   FORASAWAIT: 'as!'
-  OWN: 'own'
-  BY: 'by'
-  WHEN: 'when'
-  SWITCH: 'switch'
-  TRY: 'try'
-  CATCH: 'catch'
-  FINALLY: 'finally'
-  THROW: 'throw'
-  AWAIT: 'await'
-  YIELD: 'yield'
-  DO: 'do'
   CAST: 'as'
-  SATISFIES: 'satisfies'
   # Glyphs the lexer classifies.
   CALL_START: '('
   CALL_END: ')'
@@ -2274,16 +2231,6 @@ displays =
   UNARY_MATH: '!/~'
   # The types entry's own terminals (typeTape in src/types.js).
   OPTIONAL_COLON: '?:'
-  KEYOF: 'keyof'
-  TYPEOF: 'typeof'
-  INFER: 'infer'
-  READONLY: 'readonly'
-  UNIQUE: 'unique'
-  ASSERTS: 'asserts'
-  IS: 'is'
-  IN: 'in'
-  NEW: 'new'
-  ABSTRACT: 'abstract'
 
 # ==============================================================================
 # Kind Registry

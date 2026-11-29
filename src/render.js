@@ -102,6 +102,10 @@ const isAssignKind = (kind) => kind !== undefined && /ASSIGN$|^=$/.test(kind);
 
 export const isHtmlTag = (name) => { const tag = String(name).split('#')[0]; return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag); };
 export const isComponentName = (name) => typeof name === 'string' && COMPONENT_RE.test(name);
+// A template reads an ALLCAPS or one-letter word as a constant or an
+// attribute, and a lowercase one as a tag or a value: the rule a
+// rejection names when a component's spelling cannot mount.
+export const COMPONENT_NAME_HINT = "a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para'";
 const isTemplateTag = (name) => isHtmlTag(name) || isComponentName(name);
 
 // A property read: [".", {}, object, property].
