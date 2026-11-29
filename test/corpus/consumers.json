@@ -17323,6 +17323,10 @@
   "js": "1d1oypynuyiub",
   "ts": "2vm36pmx7sx88"
  },
+ "row schema.rip › test @primary column disagreeing with the field's column is rejected": {
+  "js": "2kdm8clwqm6jy",
+  "ts": "9ev9nou6z2c5"
+ },
  "row schema.rip › test UPDATE WHERE uses original PK from snapshot, not the mutated in-memory id": {
   "js": "1vtkmtzclrwjk",
   "ts": "2n45glxm73mpu"
@@ -20871,57 +20875,57 @@
   "js": "a35l0s7c3i0r",
   "ts": "2n6uv0i6cwi75"
  },
- "row types.rip › fail an unclosed nested generic in an interface body rejects at the outer opener": {
-  "js": "h68uo940z12w",
-  "ts": "h68uo940z12w"
+ "row types.rip › fail an unclosed nested generic in an interface body rejects at the line end": {
+  "js": "11e43onsjifjp",
+  "ts": "11e43onsjifjp"
  },
  "row types.rip › fail arithmetic after a generic close rejects": {
-  "js": "1uzb2jhkzstjt",
-  "ts": "1uzb2jhkzstjt"
+  "js": "34jbolzooua8c",
+  "ts": "34jbolzooua8c"
  },
  "row types.rip › fail arithmetic after a double generic close rejects": {
-  "js": "15qi7lnjba21s",
-  "ts": "15qi7lnjba21s"
+  "js": "dhml84xo8u0d",
+  "ts": "dhml84xo8u0d"
  },
  "row types.rip › fail arithmetic after a triple generic close rejects": {
-  "js": "2e3yqf5xlxf2m",
-  "ts": "2e3yqf5xlxf2m"
+  "js": "3gwbjululvzm",
+  "ts": "3gwbjululvzm"
  },
  "row types.rip › fail a left shift in a type body rejects": {
-  "js": "j1zheo1zjbok",
-  "ts": "j1zheo1zjbok"
+  "js": "1fa3gy8m6p8t3",
+  "ts": "1fa3gy8m6p8t3"
  },
  "row types.rip › fail delete in a type body rejects": {
-  "js": "10d3gsltkddw5",
-  "ts": "10d3gsltkddw5"
+  "js": "467dn3t9qt26",
+  "ts": "467dn3t9qt26"
  },
  "row types.rip › fail a predicate on a non-name subject rejects": {
-  "js": "13vzngyj6uvlr",
-  "ts": "13vzngyj6uvlr"
+  "js": "1dmqngn3mmi0h",
+  "ts": "1dmqngn3mmi0h"
  },
  "row types.rip › fail a mapped row over a non-name parameter rejects": {
-  "js": "1dley9yzpwyau",
-  "ts": "1dley9yzpwyau"
+  "js": "1nogoyusa8soh",
+  "ts": "1nogoyusa8soh"
  },
  "row types.rip › fail a negative literal after a negative literal rejects": {
-  "js": "1tupkmlyd7y8l",
-  "ts": "1tupkmlyd7y8l"
+  "js": "20pjbxkalpq7d",
+  "ts": "20pjbxkalpq7d"
  },
  "row types.rip › fail a sign before an optional marker outside a mapped row rejects": {
-  "js": "15n2i5y88gy9l",
-  "ts": "15n2i5y88gy9l"
+  "js": "bsg33jry0ph2",
+  "ts": "bsg33jry0ph2"
  },
  "row types.rip › fail arithmetic after an array type rejects": {
-  "js": "17eg3p9bmldyk",
-  "ts": "17eg3p9bmldyk"
+  "js": "3trl1m684kz6j",
+  "ts": "3trl1m684kz6j"
  },
  "row types.rip › fail an assignment line in a block alias body rejects": {
-  "js": "3kly5file5n2x",
-  "ts": "3kly5file5n2x"
+  "js": "25b353ue1sop3",
+  "ts": "25b353ue1sop3"
  },
  "row types.rip › fail an asserts predicate as a whole alias body rejects": {
-  "js": "33to57ebuxqhn",
-  "ts": "33to57ebuxqhn"
+  "js": "1xhy1kz87w6mb",
+  "ts": "1xhy1kz87w6mb"
  },
  "row types.rip › test a cast to a multi-line object type": {
   "js": "325er90o1uhoh",
@@ -20998,6 +21002,34 @@
  "row types.rip › fail a colon after a parenthesized conditional type branch rejects": {
   "js": "7flq89pkkcnr",
   "ts": "7flq89pkkcnr"
+ },
+ "row types.rip › fail a bare function type returning void gets the fix": {
+  "js": "2q71aj93g565k",
+  "ts": "2q71aj93g565k"
+ },
+ "row types.rip › fail a bare function type returning void before a thin arrow gets the fix": {
+  "js": "7flq89pkkcnr",
+  "ts": "7flq89pkkcnr"
+ },
+ "row types.rip › fail a bare function type with an untyped first parameter gets the fix": {
+  "js": "7flq89pkkcnr",
+  "ts": "7flq89pkkcnr"
+ },
+ "row types.rip › fail a bare function type with a destructured parameter gets the fix": {
+  "js": "7flq89pkkcnr",
+  "ts": "7flq89pkkcnr"
+ },
+ "row types.rip › fail a malformed parenthesized arrow return keeps its own error": {
+  "js": "336oilh02weft",
+  "ts": "336oilh02weft"
+ },
+ "row types.rip › fail a malformed braced arrow return keeps its own error": {
+  "js": "3bcr5v3s8vlam",
+  "ts": "3bcr5v3s8vlam"
+ },
+ "row types.rip › fail a parenthesized arrow return before a void body is no function type": {
+  "js": "tu0gaevx4lxo",
+  "ts": "tu0gaevx4lxo"
  },
  "row types.rip › test a parenthesized single type is an arrow return": {
   "js": "34ab5ua65np6m",
@@ -21200,8 +21232,8 @@
   "ts": "1jkumjewdxotz"
  },
  "row types.rip › fail a method shorthand needs a member-row start": {
-  "js": "13ae6t5gja3x4",
-  "ts": "13ae6t5gja3x4"
+  "js": "zd2qxszze7gx",
+  "ts": "zd2qxszze7gx"
  },
  "row types.rip › fail a def head without a name rejects at the colon": {
   "js": "1z7jxsc0iif8q",
@@ -21471,6 +21503,10 @@
   "js": "21fk6e7hbivgy",
   "ts": "31qnqjwru5dza"
  },
+ "row types.rip › code types entry: a signed readonly in every mapped row": {
+  "js": "27k1wwwhf13t",
+  "ts": "2spjyxj8x72yd"
+ },
  "row types.rip › code types entry: a string member key": {
   "js": "21fk6e7hbivgy",
   "ts": "2704y9c5m9g6r"
@@ -21556,44 +21592,44 @@
   "ts": "luqta5a0xs0t"
  },
  "row types.rip › fail a member read off a string literal in an annotation rejects": {
-  "js": "h30yotpzc4qi",
-  "ts": "h30yotpzc4qi"
+  "js": "2uhwbh8r1hjof",
+  "ts": "2uhwbh8r1hjof"
  },
  "row types.rip › fail a member read off a tuple in a parameter type rejects": {
-  "js": "271t1i56tuezq",
-  "ts": "271t1i56tuezq"
+  "js": "13w96mghtd9k0",
+  "ts": "13w96mghtd9k0"
  },
  "row types.rip › fail a member read off a literal in a type alias rejects": {
-  "js": "3rczehwtn8fv8",
-  "ts": "3rczehwtn8fv8"
+  "js": "sfigtyao18l6",
+  "ts": "sfigtyao18l6"
  },
  "row types.rip › fail a member read off a literal in a class field type rejects": {
-  "js": "2y437h02u5m3t",
-  "ts": "2y437h02u5m3t"
+  "js": "1j5x8w9bz1am3",
+  "ts": "1j5x8w9bz1am3"
  },
  "row types.rip › fail a member read off a literal inside a union rejects": {
-  "js": "311kz377sflbw",
-  "ts": "311kz377sflbw"
+  "js": "1ler4x1aalrm4",
+  "ts": "1ler4x1aalrm4"
  },
  "row types.rip › fail a member read off a parenthesized literal rejects": {
-  "js": "1wdqk6b00rcq7",
-  "ts": "1wdqk6b00rcq7"
+  "js": "2hk2lauvzeo5c",
+  "ts": "2hk2lauvzeo5c"
  },
  "row types.rip › fail a member read off a boolean literal rejects": {
-  "js": "135a6izvlxo7v",
-  "ts": "135a6izvlxo7v"
+  "js": "20lpmmicxsme3",
+  "ts": "20lpmmicxsme3"
  },
  "row types.rip › fail a member read off a literal in a def parameter type rejects": {
-  "js": "3rczehwtn8fv8",
-  "ts": "3rczehwtn8fv8"
+  "js": "sfigtyao18l6",
+  "ts": "sfigtyao18l6"
  },
  "row types.rip › fail a member read off a literal in an as cast rejects": {
-  "js": "3rczehwtn8fv8",
-  "ts": "3rczehwtn8fv8"
+  "js": "sfigtyao18l6",
+  "ts": "sfigtyao18l6"
  },
  "row types.rip › fail an optional chain in a type rejects": {
-  "js": "30cvgc10h41rk",
-  "ts": "30cvgc10h41rk"
+  "js": "20wi0gwsa6vhp",
+  "ts": "20wi0gwsa6vhp"
  },
  "row types.rip › type a qualified name stays a type": {
   "js": "j89pdpxk2cq1",
@@ -21612,20 +21648,20 @@
   "ts": "tgn6tkzpib28"
  },
  "row types.rip › fail a member of this outside typeof in a type rejects": {
-  "js": "17ad6yy5aa7u",
-  "ts": "17ad6yy5aa7u"
+  "js": "20lpmmicxsme3",
+  "ts": "20lpmmicxsme3"
  },
  "row types.rip › fail a member read off a literal in a type alias generic rejects": {
-  "js": "105w1aom9zthv",
-  "ts": "105w1aom9zthv"
+  "js": "3da28ane6m25c",
+  "ts": "3da28ane6m25c"
  },
  "row types.rip › fail a member read off a literal in an interface generic default rejects": {
-  "js": "1ijzwm0p61j96",
-  "ts": "1ijzwm0p61j96"
+  "js": "1rb79e7gk65nb",
+  "ts": "1rb79e7gk65nb"
  },
  "row types.rip › fail a member read off a literal in a def generic rejects": {
-  "js": "1ijzwm0p61j96",
-  "ts": "1ijzwm0p61j96"
+  "js": "34cej2li0vusj",
+  "ts": "34cej2li0vusj"
  },
  "row types.rip › type typeof a member chain of this stays a type": {
   "js": "j89pdpxk2cq1",
@@ -21644,80 +21680,80 @@
   "ts": "1x19n40epx5jg"
  },
  "row types.rip › fail an operator in a variable annotation rejects": {
-  "js": "1cdd5oygbyk2y",
-  "ts": "1cdd5oygbyk2y"
+  "js": "3od94zg857iwt",
+  "ts": "3od94zg857iwt"
  },
  "row types.rip › fail a this-member in a variable annotation rejects": {
-  "js": "3925i1zoxhmts",
-  "ts": "3925i1zoxhmts"
+  "js": "3i87fdl0px99p",
+  "ts": "3i87fdl0px99p"
  },
  "row types.rip › fail an operator in a parameter annotation rejects": {
-  "js": "895vi3stmk19",
-  "ts": "895vi3stmk19"
+  "js": "55jxyuz7av20",
+  "ts": "55jxyuz7av20"
  },
  "row types.rip › fail a this-member in a def parameter annotation rejects": {
-  "js": "3fd8vo2i6gvut",
-  "ts": "3fd8vo2i6gvut"
+  "js": "1stkem6jhodg4",
+  "ts": "1stkem6jhodg4"
  },
  "row types.rip › fail an operator in an arrow return annotation rejects": {
-  "js": "12dyxcz76dk47",
-  "ts": "12dyxcz76dk47"
+  "js": "32fkcmobpz9fr",
+  "ts": "32fkcmobpz9fr"
  },
  "row types.rip › fail an operator in a def return annotation rejects": {
-  "js": "2hm4acy3dqxex",
-  "ts": "2hm4acy3dqxex"
+  "js": "1qat2iynn7b7y",
+  "ts": "1qat2iynn7b7y"
  },
  "row types.rip › fail an operator in a parameterless def return annotation rejects": {
-  "js": "3npenelfqo99i",
-  "ts": "3npenelfqo99i"
+  "js": "2gugxi829ryky",
+  "ts": "2gugxi829ryky"
  },
  "row types.rip › fail a call in a generic def return annotation rejects": {
-  "js": "2uxu1qlxwm98t",
-  "ts": "2uxu1qlxwm98t"
+  "js": "mcjwipez0us6",
+  "ts": "mcjwipez0us6"
  },
  "row types.rip › fail an operator inside a cast type's brackets rejects": {
-  "js": "17eg3p9bmldyk",
-  "ts": "17eg3p9bmldyk"
+  "js": "315axkej9xzxk",
+  "ts": "315axkej9xzxk"
  },
  "row types.rip › fail a call in a satisfies type rejects": {
-  "js": "21h6u1t2hxjo7",
-  "ts": "21h6u1t2hxjo7"
+  "js": "6l1dp5i50kpz",
+  "ts": "6l1dp5i50kpz"
  },
  "row types.rip › fail an operator in a class field annotation rejects": {
-  "js": "1c9c4o9zw5hi0",
-  "ts": "1c9c4o9zw5hi0"
+  "js": "3fj9k074s2ujv",
+  "ts": "3fj9k074s2ujv"
  },
  "row types.rip › fail an operator in a component prop annotation rejects": {
-  "js": "198uvr85f2y9v",
-  "ts": "198uvr85f2y9v"
+  "js": "29ryc2zr0z259",
+  "ts": "29ryc2zr0z259"
  },
  "row types.rip › fail a this-member in a catch binding annotation rejects": {
-  "js": "2vzwsi48rjuzm",
-  "ts": "2vzwsi48rjuzm"
+  "js": "3jg5dfwvtisfn",
+  "ts": "3jg5dfwvtisfn"
  },
  "row types.rip › fail an operator in a typed prototype member rejects": {
-  "js": "1631argluvtz3",
-  "ts": "1631argluvtz3"
+  "js": "morli7i2qkwg",
+  "ts": "morli7i2qkwg"
  },
  "row types.rip › fail a call in a function type's parameter annotation rejects": {
-  "js": "34wo45yko8ef4",
-  "ts": "34wo45yko8ef4"
+  "js": "bxqmk2cicwyu",
+  "ts": "bxqmk2cicwyu"
  },
  "row types.rip › fail a type predicate outside return position rejects": {
-  "js": "c37m88myg093",
-  "ts": "c37m88myg093"
+  "js": "3cxctu636nnf3",
+  "ts": "3cxctu636nnf3"
  },
  "row types.rip › fail an import type with a parenthesized argument rejects": {
-  "js": "38anjces3qxx5",
-  "ts": "38anjces3qxx5"
+  "js": "36g6cgcieo0p0",
+  "ts": "36g6cgcieo0p0"
  },
  "row types.rip › fail an import type with a name argument rejects": {
-  "js": "38anjces3qxx5",
-  "ts": "38anjces3qxx5"
+  "js": "30jf5vkfvoogo",
+  "ts": "30jf5vkfvoogo"
  },
  "row types.rip › fail an import type with a computed argument rejects": {
-  "js": "38anjces3qxx5",
-  "ts": "38anjces3qxx5"
+  "js": "937iw8skb65r",
+  "ts": "937iw8skb65r"
  },
  "row types.rip › code a bare import type erases": {
   "js": "j89pdpxk2cq1",
@@ -21736,36 +21772,148 @@
   "ts": "ddfbtprxetug"
  },
  "row types.rip › fail an asserts predicate outside return position rejects": {
-  "js": "2iokf8r8i2e2g",
-  "ts": "2iokf8r8i2e2g"
+  "js": "3pbqwk0y0jztn",
+  "ts": "3pbqwk0y0jztn"
  },
  "row types.rip › fail an asserts predicate in a type argument rejects": {
-  "js": "1gqm6h0t0s7am",
-  "ts": "1gqm6h0t0s7am"
+  "js": "i9fi63t1ky2m",
+  "ts": "i9fi63t1ky2m"
  },
  "row types.rip › fail an interpolated string in an annotation rejects": {
-  "js": "3emiqzul7d4l4",
-  "ts": "3emiqzul7d4l4"
+  "js": "2f2r59h2dvcjb",
+  "ts": "2f2r59h2dvcjb"
  },
  "row types.rip › fail a keyword-named member call in a value position rejects": {
-  "js": "28r477zt4gj7q",
-  "ts": "28r477zt4gj7q"
+  "js": "2uy62k930o0cc",
+  "ts": "2uy62k930o0cc"
  },
- "row types.rip › fail a keyword-named interface method needs a return type": {
-  "js": "3cngfwhfnlr5e",
-  "ts": "3cngfwhfnlr5e"
+ "row types.rip › code a keyword-named interface method may omit its return type": {
+  "js": "1s6y1g6b7tuqn",
+  "ts": "2x5guivnfyqh4"
  },
  "row types.rip › fail a keyword name with generics and no parameter list rejects": {
-  "js": "1qbdttwwevcor",
-  "ts": "1qbdttwwevcor"
+  "js": "1uh1ove6uhzvg",
+  "ts": "1uh1ove6uhzvg"
  },
  "row types.rip › fail a setter with no parameter rejects": {
-  "js": "1c7y5ipkerv0n",
-  "ts": "1c7y5ipkerv0n"
+  "js": "22rcdhvsze5n",
+  "ts": "22rcdhvsze5n"
  },
  "row types.rip › fail a keyword-named setter with no parameter rejects": {
-  "js": "zrpe4upynszc",
-  "ts": "zrpe4upynszc"
+  "js": "2kp6vxjb0pc7l",
+  "ts": "2kp6vxjb0pc7l"
+ },
+ "row types.rip › fail a getter takes no parameter": {
+  "js": "2nggxxda2u7h1",
+  "ts": "2nggxxda2u7h1"
+ },
+ "row types.rip › fail a setter takes exactly one parameter": {
+  "js": "u0hw9kmg9hwy",
+  "ts": "u0hw9kmg9hwy"
+ },
+ "row types.rip › fail a setter's parameter is never optional": {
+  "js": "2v2y6hcn21njq",
+  "ts": "2v2y6hcn21njq"
+ },
+ "row types.rip › fail a setter's parameter is never a rest": {
+  "js": "1xds3gzn134of",
+  "ts": "1xds3gzn134of"
+ },
+ "row types.rip › fail only a mapped type's readonly takes a sign": {
+  "js": "14vj41xvpl449",
+  "ts": "14vj41xvpl449"
+ },
+ "row types.rip › fail a property's readonly takes no sign": {
+  "js": "1usrppqjjboxf",
+  "ts": "1usrppqjjboxf"
+ },
+ "row types.rip › fail a clause after an alias rejects at the clause": {
+  "js": "pwmto6iny1m2",
+  "ts": "pwmto6iny1m2"
+ },
+ "row types.rip › fail a comma after an alias rejects at the comma": {
+  "js": "2i0oz278efnzu",
+  "ts": "2i0oz278efnzu"
+ },
+ "row types.rip › fail an alias needs a type after '='": {
+  "js": "2bo2eapw70nv0",
+  "ts": "2bo2eapw70nv0"
+ },
+ "row types.rip › fail an unclosed generic in an alias rejects at its opener": {
+  "js": "3n5kufmil0vum",
+  "ts": "3n5kufmil0vum"
+ },
+ "row types.rip › fail an annotation is no generic list": {
+  "js": "5k4w09rvluo7",
+  "ts": "5k4w09rvluo7"
+ },
+ "row types.rip › fail a parameter annotation is no generic list": {
+  "js": "37b9q1vybvx4k",
+  "ts": "37b9q1vybvx4k"
+ },
+ "row types.rip › fail an async function is no type guard": {
+  "js": "mz5g8zlyqdwl",
+  "ts": "mz5g8zlyqdwl"
+ },
+ "row types.rip › fail an async arrow is no type guard": {
+  "js": "3jqkgjkjf2a6c",
+  "ts": "3jqkgjkjf2a6c"
+ },
+ "row types.rip › fail a generator is no type guard": {
+  "js": "34ro8js874o40",
+  "ts": "34ro8js874o40"
+ },
+ "row types.rip › fail an async method is no type guard": {
+  "js": "1hj3wk3rrmd31",
+  "ts": "1hj3wk3rrmd31"
+ },
+ "row types.rip › code a predicate return stays in a cast's function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "te5rx4t660kf"
+ },
+ "row types.rip › code an asserts predicate return stays in a cast's function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "wop2q7ti7zwl"
+ },
+ "row types.rip › code a predicate return stays in a satisfies function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "2sn4jy0py35hp"
+ },
+ "row types.rip › code a predicate return stays in a typed declaration's function type": {
+  "js": "2xoeubmsi35jv",
+  "ts": "8bsc2jid6rq0"
+ },
+ "row types.rip › code an asserts predicate return stays in a typed declaration's function type": {
+  "js": "2xoeubmsi35jv",
+  "ts": "cjbw9nqhesuc"
+ },
+ "row types.rip › code an is after a cast's function type comparing a non-parameter stays a comparison": {
+  "js": "2p9t6l7r4cgto",
+  "ts": "2glce21wg2kl6"
+ },
+ "row types.rip › code an is after a cast's parameterless function type stays a comparison": {
+  "js": "2spexqczgc3ki",
+  "ts": "1to3wf6d33cck"
+ },
+ "row types.rip › code a this predicate stays in a cast's function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "2x90s9ft683mq"
+ },
+ "row types.rip › code a rest parameter's predicate stays in a cast's function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "2x9r8dhkeeyez"
+ },
+ "row types.rip › code a cast claims a generic function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "37jwd986bdhtu"
+ },
+ "row types.rip › code a satisfies claims a generic function type": {
+  "js": "a5i8dnhyqpho",
+  "ts": "7zelcitjn06r"
+ },
+ "row types.rip › code an is after a cast is still a comparison": {
+  "js": "3q9hbpdc52btb",
+  "ts": "1clwg23fn8n73"
  },
  "row types.rip › fail a single type on its own block line rejects": {
   "js": "3e75i3k41lr9w",
@@ -21790,6 +21938,10 @@
  "row types.rip › code an accessor pair in an annotation's object type erases": {
   "js": "21fk6e7hbivgy",
   "ts": "tokw5s83ibkj"
+ },
+ "row types.rip › code a setter's parameter may omit its type": {
+  "js": "21fk6e7hbivgy",
+  "ts": "255r1l05etcmw"
  },
  "row types.rip › code a computed-key method in an annotation erases": {
   "js": "21fk6e7hbivgy",
@@ -21856,8 +22008,8 @@
   "ts": "7alrs85qnmuu"
  },
  "row types.rip › code TypeScript coverage: every type form as a typed declaration": {
-  "js": "35dj8t24u2tta",
-  "ts": "cm6hsqn50rv7"
+  "js": "2gd9z141cjq8x",
+  "ts": "2ghahkgrsh3zz"
  },
  "row types.rip › type TypeScript coverage: every type form as a parameter type": {
   "js": "3jtg4n8agunyw",

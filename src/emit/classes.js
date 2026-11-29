@@ -3,7 +3,7 @@
 
 import { isSuperCall, isNode, isNone, isStruct, wordOf, mkNode } from '../sexpr.js';
 import { atParamName, isFunc, isTypedWrapper, isObjectShape, isBlock, isStaticKey, memberName } from './tree.js';
-import { aliasCopy, containsAwait, containsYield, emitLeaf, expr, grouped, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, roleRow, statement, withDeclaredName, withExpression } from './core.js';
+import { aliasCopy, containsAwait, containsYield, emitLeaf, expr, grouped, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, roleRow, statement, withDeclaredName, withExpression } from './core.js';
 import { pushReactiveFrame, withThisBoundary } from './reactive.js';
 import { bodyHoistLine, factNodes, freshCtrl, hoistLine, liveStmts, pushPlanTemps, scopedHoist } from './scope.js';
 import { callArg } from './chains.js';
@@ -262,6 +262,7 @@ function classMethod(cx, pair, stmt, origin, ind, pad, { bound, form }) {
     cx.b.emit(')');
     // Constructors take no return annotation in TS.
     if (!isCtor) {
+      rejectGuardReturn(cx, value, containsAwait(cx, value[3]), containsYield(cx, value[3]));
       cx.face.tsReturnAnnotation(cx, value, containsAwait(cx, value[3]), isVoidPair, containsYield(cx, value[3]), pair);
     }
     cx.b.emit(' ');

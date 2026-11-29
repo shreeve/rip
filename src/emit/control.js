@@ -3,7 +3,7 @@
 
 import { isList, isNode, isNone, mkNode, wordOf } from '../sexpr.js';
 import { inPlaceValue, isTypedWrapper, isBlock } from './tree.js';
-import { checkExportedConstWrite, checkImportWrite, containsAwait, containsYield, expr, grouped, jsTier, mark, needsGrouping, positionedError, statement, statements, withPattern } from './core.js';
+import { checkExportedConstWrite, checkImportWrite, containsAwait, containsYield, expr, grouped, jsTier, mark, needsGrouping, positionedError, rejectGuardReturn, statement, statements, withPattern } from './core.js';
 import { pushReactiveFrame, withBindings } from './reactive.js';
 import { bodyHoistLine, inCtrl, isPattern, liveStmts, loopTempName, scopedHoist } from './scope.js';
 import { inLoop } from './loops.js';
@@ -224,6 +224,7 @@ export function defStatement(cx, node, ind) {
       mark(cx, params, '$self', () => emitParams(cx, params));
       cx.b.emit(')');
     });
+    rejectGuardReturn(cx, node, isAsync, isGen);
     cx.face.tsReturnAnnotation(cx, node, isAsync, isVoid, isGen);
     cx.b.emit(' ');
     const all = isBlock(body) ? body.slice(2) : [body];

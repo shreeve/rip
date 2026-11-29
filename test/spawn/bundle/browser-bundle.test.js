@@ -222,7 +222,6 @@ const IDE_ONLY_MARKERS = [
   '__RipSchemaIssue',
   '__RipOwnerFrame',
   'schemaIntrinsicLines',
-  'INTRINSIC_FIELD_TYPES',
   'collectSchemaDecls',
   'unsupported object-pattern member',
   "the '...' expansion parameter has no declaration form",

@@ -19,7 +19,7 @@
 // with instructions. The shared module evaluates once per process
 // (module cache), so toolchain-path programs never trip it.
 
-import { isCanonicalName } from './vocab.js';
+import { isCanonicalName, FIELD_TYPES, PHONE_RE, ZIP_RE } from './vocab.js';
 
 const __RIP_SCHEMA_SENTINEL = Symbol.for('rip.runtime.schema');
 if (globalThis[__RIP_SCHEMA_SENTINEL]) {
@@ -77,22 +77,25 @@ function formatIssues(issues, name) {
 
 // Null-prototype: indexed by the user's field type name, so an
 // inherited Object.prototype member must never satisfy the lookup.
+const isString = (v) => typeof v === 'string';
+const isValidDate = (v) => v instanceof Date && !Number.isNaN(v.getTime());
+const isDefined = (v) => v !== undefined;
 const types = {
   __proto__: null,
-  string:   (v) => typeof v === 'string',
+  string:   isString,
+  text:     isString,
   number:   (v) => typeof v === 'number' && !Number.isNaN(v),
   integer:  (v) => Number.isInteger(v),
   boolean:  (v) => typeof v === 'boolean',
-  date:     (v) => v instanceof Date && !Number.isNaN(v.getTime()),
-  datetime: (v) => v instanceof Date && !Number.isNaN(v.getTime()),
-  email:    (v) => typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
-  url:      (v) => typeof v === 'string' && /^https?:\/\/.+/.test(v),
-  uuid:     (v) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
-  phone:    (v) => typeof v === 'string' && /^[\d\s\-+()]+$/.test(v),
-  zip:      (v) => typeof v === 'string' && /^\d{5}(-\d{4})?$/.test(v),
-  text:     (v) => typeof v === 'string',
-  json:     (v) => v !== undefined,
-  variant:  (v) => v !== undefined,
+  date:     isValidDate,
+  datetime: isValidDate,
+  email:    (v) => isString(v) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+  url:      (v) => isString(v) && /^https?:\/\/.+/.test(v),
+  uuid:     (v) => isString(v) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
+  phone:    (v) => isString(v) && PHONE_RE.test(v),
+  zip:      (v) => isString(v) && ZIP_RE.test(v),
+  json:     isDefined,
+  variant:  isDefined,
   any:      () => true,
 };
 
@@ -1502,32 +1505,12 @@ class SchemaDef {
 // unions to `oneOf` + a discriminator. Transforms and refinements
 // export as `description` annotations, never silently dropped.
 
-// Null-prototype: indexed by the user's field type name (see `types`).
-const JSON_TYPES = {
-  __proto__: null,
-  string:   () => ({ type: 'string' }),
-  text:     () => ({ type: 'string' }),
-  email:    () => ({ type: 'string', format: 'email' }),
-  url:      () => ({ type: 'string', format: 'uri' }),
-  uuid:     () => ({ type: 'string', format: 'uuid' }),
-  phone:    () => ({ type: 'string', pattern: '^[\\d\\s\\-+()]+$' }),
-  zip:      () => ({ type: 'string', pattern: '^\\d{5}(-\\d{4})?$' }),
-  number:   () => ({ type: 'number' }),
-  integer:  () => ({ type: 'integer' }),
-  boolean:  () => ({ type: 'boolean' }),
-  date:     () => ({ type: 'string', format: 'date' }),
-  datetime: () => ({ type: 'string', format: 'date-time' }),
-  json:     () => ({}),
-  variant:  () => ({}),
-  any:      () => ({}),
-};
-
 function fieldJSONSchema(f, ctx) {
   let s;
   if (f.typeName === 'literal-union' && f.literals?.length) {
     s = f.literals.length === 1 ? { const: f.literals[0] } : { enum: [...f.literals] };
-  } else if (JSON_TYPES[f.typeName]) {
-    s = JSON_TYPES[f.typeName]();
+  } else if (FIELD_TYPES[f.typeName]) {
+    s = { ...FIELD_TYPES[f.typeName].json };
   } else {
     const sub = SchemaRegistry.get(f.typeName);
     s = sub ? jSONSchemaRef(sub, ctx) : {};

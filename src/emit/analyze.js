@@ -53,7 +53,7 @@
 
 import { Stores } from '../stores.js';
 import { normalizeTypeText } from '../ts/types.js';
-import { isAttrs, LEAF_KINDS, isNode, isNone, wordOf, isStruct } from '../sexpr.js';
+import { isAttrs, LEAF_KINDS, isNode, isNone, unreadRole, wordOf, isStruct } from '../sexpr.js';
 import { schemaCodeSites, paramsOf, SCHEMA_TREES } from '../schema.js';
 import { identifierMatches, isIdentifierName } from '../ident.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
@@ -2475,6 +2475,7 @@ class Analysis {
     const id = this.idOf(node);
     const row = id === null ? null : this.stores.role(id, 'annotation');
     if (row == null || row.sourceStart == null || this.source === null) return null;
+    if (unreadRole(this.stores, row)) return 'any';
     const raw = this.source.slice(row.sourceStart, row.sourceEnd).replace(/^\s*:\s*/, '');
     try {
       return normalizeTypeText(raw);

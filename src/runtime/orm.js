@@ -29,7 +29,7 @@
 
 import { SchemaError, SchemaRegistry, registerCoercer, SchemaDef, installPersistence } from './schema.js';
 import { harborAdapter, decodeTemporal, isPlainObject } from './duckdb.js';
-import { snakeCase, camelCase, pluralize, fkName, accessorOf, isCanonicalTarget, isCanonicalName, attrValueError, MODEL_DIRECTIVES, ONCE_DIRECTIVES, RELATION_DIRECTIVES, FIELD_ATTRS, RELATION_ATTRS } from './vocab.js';
+import { snakeCase, camelCase, pluralize, fkName, accessorOf, isCanonicalTarget, isCanonicalName, attrValueError, nonCanonicalTarget, nonCanonicalProperty, FIELD_TYPES, HOOK_NAMES, MODEL_DIRECTIVES, ONCE_DIRECTIVES, RELATION_DIRECTIVES, FIELD_ATTRS, RELATION_ATTRS } from './vocab.js';
 
 // ── naming: the snake_case ↔ camelCase bijection ─────────────────────
 
@@ -89,7 +89,7 @@ function pageInt(n, what) {
 // `where({age: {gte: 18, lt: 65}})` reads an object VALUE as a map of
 // operators. That reading is off-limits for fields whose declared type
 // is itself an object: `json`, `any`, and array fields all render as
-// JSON (SQL_TYPES) and serialize stringifies an object
+// JSON (FIELD_TYPES' sql column) and serialize stringifies an object
 // written to them — so `where({prefs: {like: true}})` on a json column
 // is a legitimate EQUALITY test against that document, not an ILIKE.
 // The field's declared TYPE decides, never the value's shape.
@@ -197,17 +197,6 @@ const RESERVED = new Set([
   ...RESERVED_STATIC,
   ...RESERVED_INSTANCE,
   ...RESERVED_IMPLICIT,
-]);
-
-const HOOK_NAMES = new Set([
-  'beforeValidation', 'afterValidation',
-  'beforeSave', 'afterSave',
-  'beforeCreate', 'afterCreate',
-  'beforeUpdate', 'afterUpdate',
-  'beforeDestroy', 'afterDestroy',
-  // Transaction-aware: fire after the outermost COMMIT / ROLLBACK, or
-  // immediately after save/destroy when no transaction is open.
-  'afterCommit', 'afterRollback',
 ]);
 
 // The model directive vocabulary with each name's argument shape lives in
@@ -510,9 +499,7 @@ function validateDirectiveArgs(def, d) {
       // Relation targets carry the FK/accessor derivation; mixin
       // targets never derive names and keep the base resolution.
       if (d.name !== 'mixin' && !canonicalTarget(args[0].target)) {
-        bad("target '" + args[0].target + "' is not canonical PascalCase — use an uppercase-first, " +
-          "alphanumeric name with no consecutive uppercase letters (e.g. 'MdmUser' not 'MDMUser'); " +
-          'the derived FK column and accessor names ride the snake_case bijection');
+        bad(nonCanonicalTarget(args[0].target));
       }
       // The compiler validates these, but `__schema()` is also reached
       // directly (tests, generated descriptors), so the runtime holds
@@ -557,9 +544,7 @@ function validateDirectiveArgs(def, d) {
         bad('takes one property name');
       }
       if (!isCanonicalName(args[0].name)) {
-        bad("'" + args[0].name + "' is not canonical camelCase — lowercase-first, alphanumeric, " +
-          "no consecutive capitals ('patientId' not 'patientID'); the property, the snapshot key " +
-          'and the JSON key all ride the snake_case bijection');
+        bad(nonCanonicalProperty(args[0].name));
       }
       // Hand-built descriptors may leave the column implicit; the
       // compiler always writes it.
@@ -836,7 +821,7 @@ function finishModelNorm(def, norm) {
     const fieldColumn = columnOf.get(norm.primaryKey);
     if (primaryKey?.column !== undefined && primaryKey.column !== fieldColumn) {
       throw modelError(def, norm.primaryKey, 'primary',
-        "@primaryKey names column '" + primaryKey.column + "' but field '" + norm.primaryKey +
+        "@primary names column '" + primaryKey.column + "' but field '" + norm.primaryKey +
         "' reads column '" + fieldColumn + "' — state the column once, on the field");
     }
     norm.primaryKeyColumn = fieldColumn;
@@ -3403,17 +3388,6 @@ SchemaDef.prototype._getClass = function () {
 
 // ── DDL ───────────────────────────────────────────────────────────────
 
-// Null-prototype: indexed by the user's field type name, so an inherited
-// Object.prototype member never passes for an intrinsic and the unknown-
-// type rejection below stays reachable.
-const SQL_TYPES = {
-  __proto__: null,
-  string: 'VARCHAR', text: 'TEXT', integer: 'INTEGER', number: 'DOUBLE',
-  boolean: 'BOOLEAN', date: 'DATE', datetime: 'TIMESTAMP', email: 'VARCHAR',
-  url: 'VARCHAR', uuid: 'UUID', phone: 'VARCHAR', zip: 'VARCHAR', json: 'JSON', any: 'JSON',
-  variant: 'VARIANT',
-};
-
 // DuckDB spells an inline ENUM `ENUM('a', 'b')`, and reports it back
 // from `duckdb_columns()` in exactly that spelling — comma-space
 // between members, a doubled quote for an embedded one. Render it
@@ -3474,10 +3448,10 @@ function columnType(field, def) {
   // `json`/`any` document, a nested schema — has no list rendering, so
   // it stays a JSON document.
   if (field.array) {
-    const element = SQL_TYPES[field.typeName];
+    const element = FIELD_TYPES[field.typeName]?.sql;
     return element && element !== 'JSON' ? element + '[]' : 'JSON';
   }
-  const intrinsic = SQL_TYPES[field.typeName];
+  const intrinsic = FIELD_TYPES[field.typeName]?.sql;
   if (intrinsic) return intrinsic;
   // An inline literal union (`status! "draft" | ["published"]`) is a
   // closed set of strings — which is exactly what a DuckDB ENUM is,
@@ -3498,7 +3472,7 @@ function columnType(field, def) {
   if (!nested) {
     throw new Error("schema: unknown field type '" + field.typeName + "'" + where +
       ' — no schema declares it, and it is not one of: ' +
-      Object.keys(SQL_TYPES).sort().join(', ') +
+      Object.keys(FIELD_TYPES).sort().join(', ') +
       '. A type Rip cannot map has no column it could honestly render');
   }
   switch (nested.kind) {
