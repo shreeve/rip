@@ -2629,7 +2629,7 @@ function readSchema(descriptor, dsl, ctx) {
       if (p[1].optional || p[1].rest || p[2][0] !== "name" || p[2][2] === "this") {
         fail(`${what}: parameters must be plain identifiers, optionally typed ('name' or 'name: Type')`, at(p));
       }
-      return { name: p[2][2], node: p[2], type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
+      return { name: p[2][2], param: p, type: isNone(p[3]) ? null : renderType(ctx.rows, ctx.text, p[3]), optional: false };
     });
     for (let i = params.length - 1;i >= 0 && params[i].type === null; i--)
       params[i].optional = true;
@@ -23693,23 +23693,28 @@ function schemaFnCode(cx, site, story) {
   sub.scopes.push(scoped);
   const thisType = story?.thisTypes.get(index) ?? null;
   const ensureType = e.tag === "ensure" ? story?.ensureTypes?.get(index) ?? null : null;
-  const paramType = (p, k) => e.tag === "field" ? ": any" : e.tag === "ensure" ? k === 0 && ensureType !== null ? `: ${ensureType}` : null : p.type !== null ? `: ${p.type}` : p.optional ? "?" : null;
+  const insertAfter = (p, k) => e.tag === "field" ? ": any" : e.tag === "ensure" ? k === 0 && ensureType !== null ? `: ${ensureType}` : null : p.type === null && p.optional ? "?" : null;
+  sub.b.emit(`(${isAsync ? "async " : ""}function${isGen ? "*" : ""}(`);
+  if (thisType !== null)
+    cx.face.tsSchemaInsert(sub, `this: ${thisType}${params.length ? ", " : ""}`, story);
+  params.forEach((p, k) => {
+    if (k > 0)
+      sub.b.emit(", ");
+    if (p.param === undefined)
+      sub.b.emit(p.name);
+    else {
+      mark(sub, p.param, "$self", () => {
+        withDeclaredName(sub, () => emitLeaf(sub, p.param[2], p.name));
+        if (p.type !== null && e.tag !== "ensure")
+          cx.face.tsSchemaParamType(sub, p);
+      });
+    }
+    const t = insertAfter(p, k);
+    if (t !== null)
+      cx.face.tsSchemaInsert(sub, t, story);
+  });
+  sub.b.emit(") ");
   mark(sub, site.program, "$self", () => {
-    sub.b.emit(`(${isAsync ? "async " : ""}function${isGen ? "*" : ""}(`);
-    if (thisType !== null)
-      cx.face.tsSchemaInsert(sub, `this: ${thisType}${params.length ? ", " : ""}`, story);
-    params.forEach((p, k) => {
-      if (k > 0)
-        sub.b.emit(", ");
-      if (p.node === undefined)
-        sub.b.emit(p.name);
-      else
-        withDeclaredName(sub, () => emitLeaf(sub, p.node, p.name));
-      const t = paramType(p, k);
-      if (t !== null)
-        cx.face.tsSchemaInsert(sub, t, story);
-    });
-    sub.b.emit(") ");
     if (stmts.length === 0)
       sub.b.emit("{}");
     else if (stmts.length === 1) {
@@ -23744,8 +23749,8 @@ function schemaFnCode(cx, site, story) {
       });
       sub.b.emit("}");
     }
-    sub.b.emit(")");
   });
+  sub.b.emit(")");
   return { sub, isAsync };
 }
 function schemaValueCode(cx, site) {
@@ -25086,6 +25091,7 @@ class JsFace {
   }
   tsSchemaSegment(cx) {}
   tsSchemaInsert(cx) {}
+  tsSchemaParamType(cx) {}
   tsBodyFace() {
     return this;
   }
@@ -34143,7 +34149,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "42208fabbc2ca162";
+var compilerBuild = () => "d50438311a1a0725";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
