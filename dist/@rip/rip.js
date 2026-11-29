@@ -6851,9 +6851,9 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map,
   const out = [];
   const frames = [];
   const defParamEnds = new WeakSet;
-  const frameTop = () => frames[frames.length - 1] ?? null;
+  const frameTop = () => frames.length ? frames[frames.length - 1] : null;
   const blockFloors = [];
-  const floor = () => blockFloors[blockFloors.length - 1] ?? 0;
+  const floor = () => blockFloors.length ? blockFloors[blockFloors.length - 1] : 0;
   const atStatementLevel = () => frames.length === floor();
   const classIndents = [];
   const inClassBody = () => classIndents.length > 0 && !!classIndents[classIndents.length - 1];
@@ -7019,7 +7019,7 @@ function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = new Map,
     const tok = tokens[i];
     const kd = tok.kind;
     const prev = out[out.length - 1] ?? null;
-    if (atStatementLevel() && (kd === "IDENTIFIER" && tok.value === "type" || kd === "RESERVED" && tok.value === "interface") && (!prev || prev.kind === "TERMINATOR" || prev.kind === "INDENT" || prev.kind === "OUTDENT" || prev.kind === "EXPORT")) {
+    if ((kd === "IDENTIFIER" && tok.value === "type" || kd === "RESERVED" && tok.value === "interface") && atStatementLevel() && (!prev || prev.kind === "TERMINATOR" || prev.kind === "INDENT" || prev.kind === "OUTDENT" || prev.kind === "EXPORT")) {
       const last = kd === "IDENTIFIER" ? typeAliasEnd(i) : interfaceEnd(i);
       if (last >= 0) {
         const from = prev?.kind === "EXPORT" ? out.pop() : tok;
@@ -33726,7 +33726,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "82b2c0f88e1689dc";
+var compilerBuild = () => "9bc76c3eb1ac1900";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
