@@ -541,7 +541,7 @@ function renderSpreadError(cx, spread, component = null) {
 //   'reactive'   a reactive name or reactive member: live text
 //   'member'     a plain member: text
 //   'component'  a component name: it mounts (a render line spells one
-//                as a call, so only a parenthesized word meets it here)
+//                as a call; an inline branch body leaves it a word)
 //   'value'      any other value binding: text, even one spelled like
 //                a tag or `slot` — a name the program binds means its
 //                value
@@ -555,17 +555,23 @@ function renderSpreadError(cx, spread, component = null) {
 // rejects (renderNode), an element's child becomes its boolean
 // attribute (renderBareAttribute), and a child component's identifier
 // child reading 'unbound', 'tag' or 'literal' becomes a boolean prop.
-// With `leaf`, a render local of an enclosing scope rejects there.
-function wordReading(cx, word, leaf) {
+// Source parentheses make a component name a value: it reads its binding,
+// never a mount, and rejects when it binds nothing.
+// `scoped`: a render local of an enclosing scope rejects at `leaf`.
+function wordReading(cx, leaf, scoped = true) {
+  const word = wordOf(leaf);
   if (isNothing(word)) return 'nothing';
   const base = word.split('#')[0];
   if (/^["'`]/.test(word) || PATTERN_LITERALS.has(word) || !(isIdentifierName(base) || isHtmlTag(base))) return 'literal';
-  const kind = base === word ? renderVarKind(cx, word, leaf) : null;
+  const kind = base === word ? renderVarKind(cx, word, scoped ? leaf : undefined) : null;
   if (kind !== null) return kind;
   const r = resolveBareRead(cx, word);
   if (r === 'reactive' || r === 'member-reactive') return 'reactive';
   if (r === 'member') return 'member';
-  if (isComponentName(word)) return 'component';
+  if (isComponentName(word)) {
+    if (!leaf.parenthesized) return 'component';
+    if (!valueBound(cx, word)) throw unboundWordError(cx, leaf, word, true);
+  }
   if (valueBound(cx, word)) return 'value';
   if (word === 'slot') return 'slot';
   return isHtmlTag(base) ? 'tag' : 'unbound';
@@ -653,7 +659,7 @@ function renderNode(cx, sexpr, probe = false) {
   }
   const word = wordOf(sexpr);
   if (word !== undefined) {
-    const reading = wordReading(cx, word, sexpr);
+    const reading = wordReading(cx, sexpr);
     if (probe) {
       if (reading === 'unbound') throw unboundWordError(cx, sexpr, word, true);
       return MARKUP_READINGS.has(reading);
@@ -715,7 +721,8 @@ function renderNode(cx, sexpr, probe = false) {
       `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
   }
 
-  const memberTag = componentPathText(sexpr);
+  // A parenthesized member path is a value, like a parenthesized word.
+  const memberTag = sexpr.parenthesized ? null : componentPathText(sexpr);
   if (memberTag !== null) return probe || renderChildComponent(cx, sexpr, { text: memberTag, node: sexpr }, []);
   const memberHead = callee !== null ? componentPathText(callee) : null;
   if (memberHead !== null) return probe || renderChildComponent(cx, sexpr, { text: memberHead, node: callee }, args);
@@ -1275,7 +1282,7 @@ function renderBareAttribute(cx, el, name, siblings, k, owner) {
 function renderElementWord(cx, el, siblings, k, owner) {
   const leaf = siblings[k];
   const word = wordOf(leaf);
-  const reading = wordReading(cx, word, leaf);
+  const reading = wordReading(cx, leaf);
   if (reading === 'unbound') renderBareAttribute(cx, el, word, siblings, k, owner);
   else if (reading !== 'nothing') renderAppend(cx, el, renderWord(cx, leaf, word, reading));
 }
@@ -2334,13 +2341,13 @@ function renderChildComponent(cx, node, name, args) {
   // A word reading as text here: no element, slot or component.
   const isTextChild = (arg) => {
     const word = wordOf(arg);
-    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, word));
+    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, arg, false));
   };
   const classifyChild = (arg) => {
     if (arg == null) return;
     if (isSpread(arg)) throw renderSpreadError(cx, arg, name);
     const word = wordOf(arg);
-    const reading = word === undefined ? null : wordReading(cx, word);
+    const reading = word === undefined ? null : wordReading(cx, arg, false);
     if (reading === 'nothing') return;
     // A nested `slot` is the received children, forwarded — never
     // a boolean-shorthand prop named `slot`. Alone, it passes the
@@ -2386,13 +2393,20 @@ function renderChildComponent(cx, node, name, args) {
     }
   }
 
-  // ── The children build. A text child keeps the shape — no String()
-  // wrap; a reactive one binds live. ──
+  // ── The children build. A text child keeps its value's shape; a
+  // reactive one binds live. A static one passes createTextNode the bare
+  // value, which JavaScript stringifies; the TS face spells that String()
+  // so a non-string child type-checks. ──
   const buildChild = (arg) => {
     if (!isTextChild(arg)) return renderNode(cx, arg);
     checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
     const emitValue = () => renderExpr(cx, arg);
-    return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
+    if (renderReactive(cx, arg)) return renderLiveText(cx, markNode, emitValue, arg);
+    return renderStaticText(cx, markNode, () => {
+      cx.face.tsEmit(cx, 'String(');
+      emitValue();
+      cx.face.tsEmit(cx, ')');
+    });
   };
   // A body projection is built after the instance exists and under
   // it, so a part constructed inside it has the receiver on its

@@ -206,17 +206,14 @@ function emitFunc(cx, node) {
       // expression form, and the inline path would emit it as a
       // bare atom (`=> throw(e)`, `=> debugger` — invalid JS both).
       // A gap's tail parameters bind as statements, which an inline
-      // body has no room for. A lone construct the body's tail lays
-      // out in place takes the braced form too, keeping the
-      // rejections its value form makes.
+      // body has no room for. A lone construct a function tail lays
+      // out in place takes the braced form too: the body is a tail
+      // exactly as `->`'s is, so a `return` inside it returns from
+      // the arrow.
       const gap = params.some((p) => isNode(p) && p[0] === 'expansion');
-      let inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 &&
-        !statementOnly(stmts[0]) &&
+      const inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 &&
+        !statementOnly(stmts[0]) && !laysOutTail(stmts[0]) &&
         !(isNode(stmts[0]) && (['def', 'return', 'if', 'while'].includes(stmts[0][0]) || isBlock(stmts[0])));
-      if (inline && laysOutTail(stmts[0])) {
-        rejectEscapes(cx, stmts[0]);
-        inline = false;
-      }
       if (inline) {
         mark(cx, node, 'body', () => {
           // An inline body that IS an object literal must group:

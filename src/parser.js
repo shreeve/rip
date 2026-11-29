@@ -149,7 +149,8 @@ const parserInstance = {
       }
       const op = source.slice(at.start, at.end), key = source.slice(keyAt.start, keyAt.end);
       const typed = declares ? op : "=";
-      shared.reject("this line reads as an object, with the " + (declares ? "declaration" : "assignment") + " `" + op + "` as key `" + key + "`'s value — for a typed " + (declares ? "declaration" : "assignment") + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + typed + " v` indented below)" + (declares ? "" : ", or write explicit braces for an object (`{" + key + ": x " + op + " v}`)"), at.start, at.end);
+      const braces = !declares && (/^["']/.test(key) || !/^@|::/.test(key));
+      shared.reject("this line reads as an object, with the " + (declares ? "declaration" : "assignment") + " `" + op + "` as key `" + key + "`'s value — for a typed " + (declares ? "declaration" : "assignment") + ", put it on its own indented line (`f = ->`, then `" + key + ": T " + typed + " v` indented below)" + (braces ? ", or write explicit braces for an object (`{" + key + ": x " + op + " v}`)" : ""), at.start, at.end);
       }
       return ["object", {}, ...$[$0-2]];
       }

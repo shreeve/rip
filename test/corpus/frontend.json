@@ -9209,10 +9209,34 @@
   "tolerant": "1m8ax6pe1ee3t",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a parenthesized component name mounts the component at every word site": {
+ "row components.rip › code a parenthesized component name is its value at every word site, never a mount": {
   "tokens": "kcnq7zpsydot",
   "tree": "13e4l70jbxqqs",
   "tolerant": "2lhkz9pe2jc0d",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a parenthesized name or member path renders its value; the bare forms mount": {
+  "tokens": "2dj05ow1xm9x9",
+  "tree": "2gsomm2f7a6ru",
+  "tolerant": "3qsws50y5zqcg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a parenthesized component name that binds nothing rejects at the word, never mounts or becomes an attribute": {
+  "tokens": "1a1wrpinw7ukc",
+  "tree": "1hjibe39qk851",
+  "tolerant": "22ktqnk5yzi6t",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a static text child of a child component is String()-wrapped on the TS face": {
+  "tokens": "11ozymps0gbd6",
+  "tree": "33rg5pprspmx8",
+  "tolerant": "50w2z9w51hxm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a static text child of a child component passes its bare value on the JS face": {
+  "tokens": "11ozymps0gbd6",
+  "tree": "33rg5pprspmx8",
+  "tolerant": "50w2z9w51hxm",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code true and false are text at the root and under an element, never a bare attribute": {
@@ -12467,10 +12491,58 @@
   "tolerant": "elys0ck5a04g",
   "complete": "6j7t1thlgyju"
  },
- "row control.rip › fail a return in a concise arrow try still rejects": {
-  "tokens": "2hhwn6ekegwi6",
-  "tree": "81sl84w104ag",
-  "tolerant": "15q12ibio1ya3",
+ "row control.rip › code a return in a fat-arrow tail try returns from the arrow, as in a thin arrow": {
+  "tokens": "2p3tdftfg2jl8",
+  "tree": "26ybtqqew1t86",
+  "tolerant": "3f426djckqxw9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a return in a fat-arrow tail if returns from the arrow, as in a thin arrow": {
+  "tokens": "2pg7g2rkc7ufe",
+  "tree": "ph89xmbn6mfw",
+  "tolerant": "2aexxr97jd206",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › code a return in a fat-arrow tail switch returns from the arrow, as in a thin arrow": {
+  "tokens": "n0sjfmsygdqf",
+  "tree": "2rf6br9erp1k5",
+  "tolerant": "hm8yilhev1f",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a fat-arrow tail try returns from either arm": {
+  "tokens": "2mtmoa6fgw8gb",
+  "tree": "2dynvm8r2idin",
+  "tolerant": "35z79139lrqvp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a fat-arrow tail switch returns from a when or falls to else": {
+  "tokens": "8t7wrulwk7ez",
+  "tree": "2netq815o2n7n",
+  "tolerant": "27ooflh2kvhxn",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a fat-arrow tail loop returns from the arrow, as in a thin arrow": {
+  "tokens": "sigwr2oaneil",
+  "tree": "2htyn3fnauipf",
+  "tolerant": "2y19e2xtwqoru",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a parenthesized try written inside a fat arrow still rejects": {
+  "tokens": "j1o7ugxlbnwa",
+  "tree": "2wl6xevjdvlcu",
+  "tolerant": "1kcb4qnf66hqv",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a try passed as an argument from a fat-arrow tail still rejects": {
+  "tokens": "1ef26zonuvfqo",
+  "tree": "3cflua8eopje7",
+  "tolerant": "33qxhbumvna7l",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a return in a parenthesized try in value position still rejects": {
+  "tokens": "hfi0zdxo21ta",
+  "tree": "l8xgggr0kmgr",
+  "tolerant": "22c2m2y6b2hym",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › test a final comprehension is the program value": {
@@ -17824,6 +17896,12 @@
   "tree": "2qt56f5gn69cm",
   "tolerant": "mhac0w43av2a",
   "complete": "3n4c5n709qhki"
+ },
+ "row objects.rip › fail a compound key keeps the braces hint": {
+  "tokens": "rmjeshg48y8g",
+  "tree": "3nu8og1l2piv",
+  "tolerant": "34z6fu0f0blzt",
+  "complete": "hk8uv98gq5ez"
  },
  "row objects.rip › fail an implicit call argument rejects an assignment value": {
   "tokens": "3vg4yu5spgy4c",
@@ -30557,11 +30635,23 @@
   "tolerant": "1oq8n49tat743",
   "complete": "2vmthapakvstt"
  },
- "row types.rip › fail a prototype chain inside an implicit call is an object key": {
+ "row types.rip › fail a prototype chain inside an implicit call is an object key, with no braces hint": {
   "tokens": "27ctjtc2qxdp",
-  "tree": "2gq57zt9hi3hc",
-  "tolerant": "300p2kt85f0f8",
-  "complete": "2840xtigrnbr"
+  "tree": "205e8qcahve2j",
+  "tolerant": "2tl2bw1bby93x",
+  "complete": "kx702f1yxu0t"
+ },
+ "row types.rip › fail an @ key inside an implicit call gets no braces hint": {
+  "tokens": "21bcv8k2odvly",
+  "tree": "2er23vop8xhw6",
+  "tolerant": "kim1m3qg6z1l",
+  "complete": "3mlx6kecus9zf"
+ },
+ "row types.rip › fail a quoted key spelled with :: keeps the braces hint": {
+  "tokens": "3q6al39owmnnr",
+  "tree": "29su0997d9bbu",
+  "tolerant": "36pxpmc0t7scz",
+  "complete": "1dvtqxquu97zh"
  },
  "row types.rip › test a static class method with a typed parameter returning a name": {
   "tokens": "2lpce1ma64avi",

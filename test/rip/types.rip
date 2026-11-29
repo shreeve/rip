@@ -1004,10 +1004,20 @@ fail 'a `name: T = v` line inside an indented object body reads as an object', '
 # The TYPE claim does not read through a void marker, so a typed void
 # declaration lands in the object-pair rules and rejects.
 fail 'a typed void declaration reads as an object', 'save!: Number = -> 5', ":1:15: this line reads as an object, with the assignment `=` as key `save`'s value"
-fail 'a prototype chain inside an implicit call is an object key', '''
+# A key no object takes gets no braces hint: braces would key the string
+# "String.prototype.m", and an `@` key belongs to a class body alone.
+fail 'a prototype chain inside an implicit call is an object key, with no braces hint', '''
   f = (o) -> o
   r = f String::m: n = 1
-''', ":2:20: this line reads as an object, with the assignment `=` as key `String::m`'s value"
+''', ":2:20: this line reads as an object, with the assignment `=` as key `String::m`'s value — for a typed assignment, put it on its own indented line (`f = ->`, then `String::m: T = v` indented below)\n"
+fail 'an @ key inside an implicit call gets no braces hint', '''
+  f = (o) -> o
+  r = f @a: n = 1
+''', ":2:13: this line reads as an object, with the assignment `=` as key `@a`'s value — for a typed assignment, put it on its own indented line (`f = ->`, then `@a: T = v` indented below)\n"
+fail 'a quoted key spelled with :: keeps the braces hint', '''
+  f = (o) -> o
+  r = f "a::b": n = 1
+''', ":2:17: this line reads as an object, with the assignment `=` as key `\"a::b\"`'s value — for a typed assignment, put it on its own indented line (`f = ->`, then `\"a::b\": T = v` indented below), or write explicit braces for an object (`{\"a::b\": x = v}`)\n"
 
 test 'a static class method with a typed parameter returning a name', '''
   class A
