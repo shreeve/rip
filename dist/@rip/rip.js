@@ -2100,7 +2100,7 @@ function thenIntroducesBody(tokens, i) {
 function collectBlocks(tokens, mintId) {
   const insertions = [];
   const pending = [];
-  const commaInImplicitCall = (start, i) => {
+  const scanBackFromComma = (start, i, controlBlocks, verdictAt) => {
     let levels = 0;
     for (let j = i - 1;j >= start; j--) {
       if (counter.on)
@@ -2111,7 +2111,7 @@ function collectBlocks(tokens, mintId) {
         continue;
       }
       if (NESTING[k] === 1) {
-        if (k === "INDENT" && levels <= 1)
+        if (controlBlocks && k === "INDENT" && levels <= 1)
           return false;
         levels--;
         if (levels < 0)
@@ -2120,36 +2120,19 @@ function collectBlocks(tokens, mintId) {
       }
       if (levels > 0)
         continue;
-      if (startsImplicitCall(tokens, j))
-        return true;
+      const verdict = verdictAt(j, k);
+      if (verdict !== undefined)
+        return verdict;
     }
     return false;
   };
-  const commaInImplicitObject = (start, i) => {
-    let levels = 0;
-    for (let j = i - 1;j >= start; j--) {
-      if (counter.on)
-        counter.n++;
-      const k = tokens[j].kind;
-      if (NESTING[k] === -1) {
-        levels++;
-        continue;
-      }
-      if (NESTING[k] === 1) {
-        levels--;
-        if (levels < 0)
-          return false;
-        continue;
-      }
-      if (levels > 0)
-        continue;
-      if (k === ":" && tokens[j - 1]?.kind === "PROPERTY")
-        return looksObjectishAt(tokens, i + 1);
-      if (k === "TERMINATOR")
-        return false;
-    }
-    return false;
-  };
+  const commaInImplicitCall = (start, i) => scanBackFromComma(start, i, true, (j) => startsImplicitCall(tokens, j) ? true : undefined);
+  const commaInImplicitObject = (start, i) => scanBackFromComma(start, i, false, (j, k) => {
+    if (k === ":" && tokens[j - 1]?.kind === "PROPERTY")
+      return looksObjectishAt(tokens, i + 1);
+    if (k === "TERMINATOR")
+      return false;
+  });
   const BODY_BLOCK_CLAIMERS = new Set(["IF", "UNLESS", "TRY", "CATCH", "FINALLY", "SWITCH", "FOR", "CLASS"]);
   const bodyEnd = (start) => {
     let depth = 0;
@@ -3467,7 +3450,7 @@ function readEnsurePairs(items, start, ctx) {
   if (headOf(items[0]) === "schema-ensure-list") {
     if (items.length > 1)
       fail(`@ensure […] must be the only argument — extra tokens after ']'`, at(items[1]));
-    return consumeEnsureTuples(items[0].slice(2), items[0], ctx);
+    return consumeEnsureTuples(items[0].slice(2), ctx);
   }
   if (items.length < 2) {
     fail(`@ensure inline form must be 'message, (x) -> body' — did you forget the comma?`, at(items[0]));
@@ -3475,9 +3458,9 @@ function readEnsurePairs(items, start, ctx) {
   if (items.length > 3 || items.length === 3 && headOf(items[1]) !== "sym") {
     fail(`@ensure inline form takes 'message[, :field], fn' (got ${items.length} comma-separated parts) — use '@ensure […]' for multiple refinements`, at(items[0]));
   }
-  return consumeEnsureTuples(items, items[0], ctx);
+  return consumeEnsureTuples(items, ctx);
 }
-function consumeEnsureTuples(parts, anchor, ctx) {
+function consumeEnsureTuples(parts, ctx) {
   const { fail, at } = ctx;
   const pairs = [];
   let i = 0;
@@ -5668,7 +5651,6 @@ function rewriteRender(tokens, mintId, fail) {
     if (t.kind === "INDENT") {
       currentIndent++;
       if (inRender) {
-        const opener = tokens[i - 1]?.kind;
         if (valueLine !== null) {
           codeLevels.push(currentIndent);
         } else if (isArrow(tokens[i - 1]) && out[out.length - 1] === tokens[i - 1]) {
@@ -10636,85 +10618,17 @@ class Mappings {
   }
 }
 
-// src/emit/builder.js
-class Builder {
-  constructor() {
+// src/emit/mapping.js
+var NORMALIZED_ROLES = new Set(["annotation", "returnType"]);
+
+class MappingBuilder {
+  constructor(stores, source = null, { record = true, leaves = false, claims = false } = {}) {
     this.chunks = [];
     this.length = 0;
     this.frames = [];
     this.tsRegions = [];
     this.tsDepth = 0;
     this.echoSpans = [];
-  }
-  get offset() {
-    return this.length;
-  }
-  get code() {
-    if (this.frames.length !== 0)
-      return this.chunks.join("");
-    if (this.chunks.length !== 1) {
-      this.chunks = [this.chunks.join("")];
-      this.renumbered();
-    }
-    return this.chunks[0] ?? "";
-  }
-  renumbered() {}
-  get frameNode() {
-    const f = this.frames;
-    return f.length === 0 ? null : f[f.length - 2];
-  }
-  emit(text) {
-    this.chunks.push(text);
-    this.length += text.length;
-    return this;
-  }
-  beginMark(nodeId, role) {
-    this.frames.push(nodeId, role);
-  }
-  endMark() {
-    this.frames.length -= 2;
-  }
-  mark(nodeId, role, fn) {
-    this.beginMark(nodeId, role);
-    fn();
-    this.endMark();
-  }
-  markSpan(nodeId, role, sourceStart, sourceEnd, fn) {
-    spanRole(role);
-    this.beginMark(nodeId, role);
-    fn();
-    this.endMark();
-  }
-  leaf(leafId, text) {
-    this.emit(text);
-  }
-  tsOnly(fn) {
-    const start = this.length;
-    this.tsDepth++;
-    fn();
-    this.tsDepth--;
-    if (this.tsDepth === 0 && this.length > start)
-      this.tsRegions.push([start, this.length]);
-  }
-  echo(fn) {
-    const start = this.length;
-    fn();
-    if (this.length > start)
-      this.echoSpans.push([start, this.length]);
-  }
-}
-function spanRole(role) {
-  if (!CALLER_SPAN_ROLES.has(role)) {
-    throw new Error(`builder: markSpan role '${role}' is not in the TS-face trivia allowlist ` + `(${[...CALLER_SPAN_ROLES].join(", ")}) — every other role resolves through RoleStore`);
-  }
-}
-
-// src/emit/mapping.js
-var NORMALIZED_ROLES = new Set(["annotation", "returnType"]);
-
-class MappingBuilder extends Builder {
-  constructor(stores, source = null, { record = true, leaves = false, claims = false } = {}) {
-    super();
     this.stores = stores;
     this.source = source;
     this.record = record;
@@ -10724,6 +10638,23 @@ class MappingBuilder extends Builder {
     this.exactSourceSpans = new Set;
     this.suppressClaims = false;
     this.exact = new Map;
+  }
+  get offset() {
+    return this.length;
+  }
+  get code() {
+    if (this.frames.length !== 0)
+      return this.chunks.join("");
+    if (this.chunks.length !== 1) {
+      this.chunks = [this.chunks.join("")];
+      this.exact.clear();
+    }
+    return this.chunks[0] ?? "";
+  }
+  emit(text) {
+    this.chunks.push(text);
+    this.length += text.length;
+    return this;
   }
   get frameNode() {
     const f = this.frames;
@@ -10747,13 +10678,20 @@ class MappingBuilder extends Builder {
       this.openFrame(nodeId, role, r.sourceStart, r.sourceEnd, null);
     }
   }
+  mark(nodeId, role, fn) {
+    this.beginMark(nodeId, role);
+    fn();
+    this.endMark();
+  }
   markSpan(nodeId, role, sourceStart, sourceEnd, fn) {
     this.beginSpan(nodeId, role, sourceStart, sourceEnd);
     fn();
     this.endMark();
   }
   beginSpan(nodeId, role, sourceStart, sourceEnd) {
-    spanRole(role);
+    if (!CALLER_SPAN_ROLES.has(role)) {
+      throw new Error(`builder: markSpan role '${role}' is not in the TS-face trivia allowlist ` + `(${[...CALLER_SPAN_ROLES].join(", ")}) — every other role resolves through RoleStore`);
+    }
     this.openFrame(nodeId, role, sourceStart, sourceEnd, null);
   }
   openFrame(nodeId, role, sourceStart, sourceEnd, kind) {
@@ -10829,9 +10767,6 @@ class MappingBuilder extends Builder {
     this.beginSpan(this.frameNode, isIdentifierName(text) ? "identifier" : "literal", sourceStart, sourceEnd);
     this.emit(text);
     this.endMark();
-  }
-  renumbered() {
-    this.exact.clear();
   }
   matches(f) {
     const src = this.source;
@@ -10914,6 +10849,20 @@ class MappingBuilder extends Builder {
       si += len;
       gi += len;
     }
+  }
+  tsOnly(fn) {
+    const start = this.length;
+    this.tsDepth++;
+    fn();
+    this.tsDepth--;
+    if (this.tsDepth === 0 && this.length > start)
+      this.tsRegions.push([start, this.length]);
+  }
+  echo(fn) {
+    const start = this.length;
+    fn();
+    if (this.length > start)
+      this.echoSpans.push([start, this.length]);
   }
   syntheticRow(programId, role, generatedStart) {
     if (programId === null || !this.record)
@@ -12089,7 +12038,7 @@ class Analysis {
         return this.visitChildren(x, m, RN_EXPR);
       case "schema":
         if (this.kindOf(x) === "schema")
-          return this.visitSchema(x, m);
+          return this.visitSchema(x);
         break;
       case "do-iife":
         return this.visitDoIife(x, m, cs, rs);
@@ -13523,7 +13472,7 @@ class Analysis {
         this.renderAt(arg, sink);
     }
   }
-  visitSchema(x, m) {
+  visitSchema(x) {
     this.trig.schema = true;
     const body = x[2];
     const descriptor = body[2];
@@ -18177,13 +18126,7 @@ function switchArms(cx, node, ind, effect, into = null) {
       for (const when of cases) {
         const [, , conditions, body] = when;
         const braced = clauseDeclares(cx, body);
-        conditions.forEach((c, i) => {
-          cx.b.emit(`${pad}  case `);
-          expr(cx, c);
-          cx.b.emit(braced && i === conditions.length - 1 ? `: {
-` : `:
-`);
-        });
+        caseLabels(cx, conditions, braced, pad);
         returnCaseBody(cx, body, ind, effect, braced, into);
       }
       if (!isNone(dflt)) {
@@ -18363,16 +18306,7 @@ function plainLoopComprehension(cx, node, ind) {
   const guard = clause[5];
   const pad = "  ".repeat(ind);
   inLoop(cx, node, () => mark(cx, node, "$self", () => {
-    const setups = clauseHeader(cx, node, clause, pad);
-    cx.b.emit(` {
-`);
-    let inner = `${pad}  `;
-    emitSetups(cx, setups, inner);
-    if (!isNone(guard)) {
-      cx.b.emit(inner);
-      guardOpen(cx, guard);
-      inner += "  ";
-    }
+    const inner = clauseOpen(cx, node, clause, pad);
     cx.b.emit(inner);
     statement(cx, loopBody, ind + (isNone(guard) ? 1 : 2));
     cx.b.emit(`
@@ -18744,6 +18678,19 @@ function guardOpen(cx, guard) {
   cx.b.emit(`) {
 `);
 }
+function clauseOpen(cx, node, clause, pad) {
+  const setups = clauseHeader(cx, node, clause, pad);
+  cx.b.emit(` {
+`);
+  let inner = `${pad}  `;
+  emitSetups(cx, setups, inner);
+  if (!isNone(clause[5])) {
+    cx.b.emit(inner);
+    guardOpen(cx, clause[5]);
+    inner += "  ";
+  }
+  return inner;
+}
 function markLoopVar(cx, node, v) {
   mark(cx, node, "vars", () => wordOf(v) !== undefined ? emitLeaf(cx, v) : withPattern(cx, () => expr(cx, v), true));
 }
@@ -19019,16 +18966,7 @@ function comprehensionLoop(cx, node, ind, keySpec, acc) {
   };
   const keyExpr = keySpec?.expr ?? keySpec;
   const pad = "  ".repeat(ind);
-  const setups = clauseHeader(cx, node, clause, pad);
-  cx.b.emit(` {
-`);
-  let inner = `${pad}  `;
-  emitSetups(cx, setups, inner);
-  if (!isNone(guard)) {
-    cx.b.emit(inner);
-    guardOpen(cx, guard);
-    inner += "  ";
-  }
+  const inner = clauseOpen(cx, node, clause, pad);
   if (keyExpr === null) {
     cx.b.emit(`${inner}${acc}.push(`);
     emitValue();
@@ -19365,6 +19303,15 @@ function returnGuardStatement(cx, guard, assign) {
 }
 
 // src/emit/match.js
+function caseLabels(cx, conditions, braced, pad) {
+  conditions.forEach((c, k) => {
+    cx.b.emit(`${pad}  case `);
+    expr(cx, c);
+    cx.b.emit(braced && k === conditions.length - 1 ? `: {
+` : `:
+`);
+  });
+}
 function hasMatchArms(cases) {
   return cases.some((when) => when[2].some(isMatchArm));
 }
@@ -19492,13 +19439,7 @@ function switchStatement(cx, node, ind, into = null) {
           mark(cx, when, "$self", () => {
             const [, , conditions, body] = when;
             const braced = clauseDeclares(cx, body);
-            conditions.forEach((c, i) => {
-              cx.b.emit(`${pad}  case `);
-              expr(cx, c);
-              cx.b.emit(braced && i === conditions.length - 1 ? `: {
-` : `:
-`);
-            });
+            caseLabels(cx, conditions, braced, pad);
             caseBody(cx, body, ind, into, braced);
           });
         }
@@ -20474,11 +20415,7 @@ function renderChildrenOf(cx, el, args, owner) {
     }
   }
 }
-function renderTagOf(cx, el) {
-  return cx.rstate.tags.get(el) ?? "div";
-}
 function renderBareAttribute(cx, el, name, siblings, k, owner) {
-  const tag = renderTagOf(cx, el);
   const recv = cx.face.tsElReceiver(cx, el);
   const word = wordOf(siblings[k]);
   const at = word !== undefined && isNode(siblings[k]) ? cx.face.tsMappedLeafSpan(cx, siblings[k], word) : null;
@@ -21683,7 +21620,7 @@ function renderLoop(cx, node) {
   const anchorVar = newRenderVar(cx, "anchor");
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = document.createComment('for')`));
   const reactiveSource = renderReactive(cx, iter);
-  const keyExpr = extractLoopKey(cx, body, node);
+  const keyExpr = extractLoopKey(cx, body);
   const keySpan = keyExpr !== null ? cx.rstate.keySpan ?? null : null;
   if (keyExpr !== null)
     checkBlockHead(cx, keyExpr, node);
@@ -21706,7 +21643,7 @@ function renderLoop(cx, node) {
   });
   return anchorVar;
 }
-function extractLoopKey(cx, body, loopNode) {
+function extractLoopKey(cx, body) {
   const stmts = isBlock(body) ? body.slice(2) : [body];
   const first = stmts.find((s) => !isRenderBinding(s));
   if (!isStruct(first))
@@ -23526,7 +23463,7 @@ function computedBody(cx, node, value, ind) {
   }
   operandExpr(cx, value, true);
 }
-function readonlyDecl(cx, node, ind) {
+function readonlyDecl(cx, node) {
   const [, attrs, targetNode, value] = node;
   if (attrs.void === true)
     registerVoidValue(cx, value, node);
@@ -23937,7 +23874,7 @@ function exportDeclaration(cx, node, ind) {
     reactiveDecl(cx, spec, ind);
   } else if (isReadonlyDecl(cx, spec)) {
     cx.b.emit("export ");
-    readonlyDecl(cx, spec, ind);
+    readonlyDecl(cx, spec);
   } else if (isEffectDecl(cx, spec)) {
     if (isNone(spec[2])) {
       throw positionedError(cx, node, "emitter: a bare effect ('export ~> …') binds nothing to export — bind a dispose handle (`export h ~> …`) or drop the export (`export __effect(…)` would be invalid JS)");
@@ -24386,7 +24323,7 @@ function schemaExpr(cx, node) {
   if (cx.scopes.slice(1).some((s) => s.has("__schema"))) {
     throw positionedError(cx, node, "emitter: a function-scope binding of '__schema' shadows the schema runtime where this " + "schema declaration needs it — rename the local, or bind '__schema' at MODULE scope to " + "supply your own factory (the suppression hatch)");
   }
-  const schemaName = cx.schemaBinding ?? null;
+  const schemaName = cx.schemaBinding;
   const fns = new Map;
   for (const { entry: e, index: i, tokens, stmts, value } of schemaBodies(cx, descriptor, body[3])) {
     if (value) {
@@ -24394,7 +24331,7 @@ function schemaExpr(cx, node) {
       continue;
     }
     const params = schemaBodyParams(cx, e);
-    const fn = schemaFnCode(cx, params, stmts, islandSpan(tokens));
+    const fn = schemaFnCode(cx, params, stmts);
     if (e.tag === "ensure" && !e.async && fn.code.startsWith("(async ")) {
       schemaFail2(`@ensure: this check awaits, so it answers with a promise a plain @ensure reads as passing — declare it '@ensure!' to await it`, tokens[0]?.start ?? e.start);
     }
@@ -24459,7 +24396,7 @@ function schemaBodyParams(cx, entry) {
     return [{ name: "it", type: null }];
   return paramsOf(entry.paramTokens ?? [], entry.tag === "ensure" ? "@ensure" : `'${entry.name}'`, schemaFail2, cx.b.source);
 }
-function schemaFnCode(cx, params, stmts, span = null) {
+function schemaFnCode(cx, params, stmts) {
   const names = params.map((p) => p.name);
   if (stmts.length === 0) {
     const bound = new Set(names);
@@ -25048,7 +24985,7 @@ var STATEMENT_FORMS = {
   state: (cx, node, ind) => isReactiveDecl(cx, node) && (reactiveDecl(cx, node, ind), true),
   computed: (cx, node, ind) => isReactiveDecl(cx, node) && (reactiveDecl(cx, node, ind), true),
   effect: (cx, node, ind) => isEffectDecl(cx, node) && (effectStatement(cx, node, ind), true),
-  readonly: (cx, node, ind) => isReadonlyDecl(cx, node) && (readonlyDecl(cx, node, ind), true),
+  readonly: (cx, node) => isReadonlyDecl(cx, node) && (readonlyDecl(cx, node), true),
   import: (cx, node) => isModuleImportNode(node) && (importStatement(cx, node), true),
   export: (cx, node, ind) => (exportStatement(cx, node, ind), true),
   "export-default": (cx, node, ind) => (exportStatement(cx, node, ind), true),
@@ -34533,7 +34470,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "030d940cb5345587";
+var compilerBuild = () => "558debcc8e43e788";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
@@ -35275,7 +35212,6 @@ function compileToJS(source, options = {}) {
 export {
   exports_app as app,
   bootApp,
-  clearHmrOverlay,
   compile,
   compileToJS,
   createModuleLoader,
@@ -35284,6 +35220,5 @@ export {
   hmrOverlayElement,
   openModuleCache,
   processRipScripts,
-  runtimes,
-  showHmrOverlay
+  runtimes
 };

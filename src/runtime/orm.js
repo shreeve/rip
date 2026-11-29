@@ -1793,17 +1793,24 @@ function normalizeIncludes(specs) {
   return out;
 }
 
+// The relation an includes spec names on `def` and that relation's
+// registered target model; an unknown name or target rejects.
+function includeTarget(def, norm, spec) {
+  const rel = norm.relations.get(spec.name);
+  if (!rel) {
+    throw new Error(
+      "schema: includes('" + spec.name + "') — no such relation on " + (def.name || 'model') +
+      '. Declared relations: ' + ([...norm.relations.keys()].join(', ') || '(none)'));
+  }
+  const target = SchemaRegistry.get(rel.target);
+  if (!target) throw new Error('schema: unknown relation target "' + rel.target + '" from ' + (def.name || 'anon'));
+  return { rel, target };
+}
+
 function validateIncludes(def, specs) {
   const norm = def._normalize();
   for (const spec of specs) {
-    const rel = norm.relations.get(spec.name);
-    if (!rel) {
-      throw new Error(
-        "schema: includes('" + spec.name + "') — no such relation on " + (def.name || 'model') +
-        '. Declared relations: ' + ([...norm.relations.keys()].join(', ') || '(none)'));
-    }
-    const target = SchemaRegistry.get(rel.target);
-    if (!target) throw new Error('schema: unknown relation target "' + rel.target + '" from ' + (def.name || 'anon'));
+    const { rel, target } = includeTarget(def, norm, spec);
     validateRelationTarget(def, rel, target);
     if (spec.children.length) validateIncludes(target, spec.children);
   }
@@ -1844,7 +1851,7 @@ function joinModel(def, rel) {
 // NOT a JOIN — the same two-query shape every other relation uses, so
 // no row duplicates and no join-table columns leak into target
 // instances.
-async function throughPairs(def, rel, join, keys, identities) {
+async function throughPairs(join, keys, identities) {
   if (!identities.length) return [];
   // The join model's own read filters — @defaultScope and @softDelete
   // — apply here exactly as deleteAll applies them to the unlink:
@@ -1873,14 +1880,7 @@ async function preload(def, instances, specs) {
   if (!instances.length || !specs.length) return;
   const norm = def._normalize();
   for (const spec of specs) {
-    const rel = norm.relations.get(spec.name);
-    if (!rel) {
-      throw new Error(
-        "schema: includes('" + spec.name + "') — no such relation on " + (def.name || 'model') +
-        '. Declared relations: ' + ([...norm.relations.keys()].join(', ') || '(none)'));
-    }
-    const target = SchemaRegistry.get(rel.target);
-    if (!target) throw new Error('schema: unknown relation target "' + rel.target + '" from ' + (def.name || 'anon'));
+    const { rel, target } = includeTarget(def, norm, spec);
     const targetNorm = validateRelationTarget(def, rel, target);
     const children = [];
     // Identity-dedup for the recursion below. The belongsTo and
@@ -1923,7 +1923,7 @@ async function preload(def, instances, specs) {
       const join = joinModel(def, rel);
       const keys = throughKeys(def, rel, join);
       const ids = [...new Set([...requests.values()].map((r) => r.identity).filter((v) => v != null))];
-      const pairs = await throughPairs(def, rel, join, keys, ids);
+      const pairs = await throughPairs(join, keys, ids);
       const targetIds = [...new Set(pairs.map((p) => p[1]))];
       const rows = targetIds.length ? await target.findMany(targetIds) : [];
       const byId = new Map(rows.map((r) => [r[targetNorm.primaryKey], r]));
@@ -1986,7 +1986,7 @@ async function preload(def, instances, specs) {
 
 // The pieces every write needs: the join model, its two columns, the
 // owner's identity, and the target identities being named.
-function throughPlan(def, inst, rel, acc, items, api) {
+function throughPlan(def, inst, rel, items, api) {
   const join = joinModel(def, rel);
   const keys = throughKeys(def, rel, join);
   const identity = persistedIdentity(def, inst, api);
@@ -2012,8 +2012,8 @@ function throughPlan(def, inst, rel, acc, items, api) {
 }
 
 // The target identities this owner is already linked to.
-async function throughLinked(def, rel, plan) {
-  const pairs = await throughPairs(def, rel, plan.join, plan.keys, [plan.identity]);
+async function throughLinked(plan) {
+  const pairs = await throughPairs(plan.join, plan.keys, [plan.identity]);
   return new Set(pairs.map((p) => p[1]));
 }
 
@@ -2046,9 +2046,9 @@ function throughInvalidate(def, inst, rel, acc) {
 // something a JS-side guard can reach across processes.
 async function throughAdd(def, inst, rel, acc, items, attrs) {
   const api = 'add' + acc[0].toUpperCase() + acc.slice(1) + '()';
-  const plan = throughPlan(def, inst, rel, acc, items, api);
+  const plan = throughPlan(def, inst, rel, items, api);
   if (!plan.targetIds.length) return 0;
-  const linked = await throughLinked(def, rel, plan);
+  const linked = await throughLinked(plan);
   const fresh = plan.targetIds.filter((id) => !linked.has(id));
   if (!fresh.length) return 0;
   const joinNorm = plan.keys.joinNorm;
@@ -2078,7 +2078,7 @@ async function throughAdd(def, inst, rel, acc, items, attrs) {
         // tuples now exist, which is what the caller asked for); no
         // shrink means something else tripped a unique constraint (an
         // attrs column, say) — that violation rethrows untouched.
-        const nowLinked = await throughLinked(def, rel, plan);
+        const nowLinked = await throughLinked(plan);
         const missing = toLink.filter((id) => !nowLinked.has(id));
         if (missing.length === toLink.length) throw e;
         toLink = missing;
@@ -2101,9 +2101,9 @@ function isUniqueViolation(e) {
 
 async function throughRemove(def, inst, rel, acc, items) {
   const api = 'remove' + acc[0].toUpperCase() + acc.slice(1) + '()';
-  const plan = throughPlan(def, inst, rel, acc, items, api);
+  const plan = throughPlan(def, inst, rel, items, api);
   if (!plan.targetIds.length) return 0;
-  const removed = await throughUnlink(def, rel, plan, plan.targetIds);
+  const removed = await throughUnlink(plan, plan.targetIds);
   throughInvalidate(def, inst, rel, acc);
   return removed;
 }
@@ -2123,8 +2123,8 @@ async function throughSet(def, inst, rel, acc, items, attrs) {
     throw new Error('schema: ' + api + ' attrs must be a plain object of ' + rel.through +
       ' columns; got ' + (attrs === null ? 'null' : typeof attrs));
   }
-  const plan = throughPlan(def, inst, rel, acc, items, api);
-  const linked = await throughLinked(def, rel, plan);
+  const plan = throughPlan(def, inst, rel, items, api);
+  const linked = await throughLinked(plan);
   const wanted = new Set(plan.targetIds);
   const stale = [...linked].filter((id) => !wanted.has(id));
   const fresh = plan.targetIds.filter((id) => !linked.has(id));
@@ -2137,7 +2137,7 @@ async function throughSet(def, inst, rel, acc, items, attrs) {
   if (freshRows.length) await validateInsertRows(plan.join, freshRows);
   let removed = 0;
   try {
-    if (stale.length) removed = await throughUnlink(def, rel, plan, stale);
+    if (stale.length) removed = await throughUnlink(plan, stale);
     if (freshRows.length) await plan.join.insertMany(freshRows);
   } finally {
     if (stale.length || fresh.length) throughInvalidate(def, inst, rel, acc);
@@ -2148,7 +2148,7 @@ async function throughSet(def, inst, rel, acc, items, attrs) {
 // Through the join model's own query builder, so a `@softDelete` join
 // soft-deletes and a plain one really deletes — one rule, stated once,
 // in `deleteAll`.
-function throughUnlink(def, rel, plan, targetIds) {
+function throughUnlink(plan, targetIds) {
   const { joinNorm, ownerKey, targetKey } = plan.keys;
   const where = quoteIdent(ownerKey, joinNorm.columns, 'through owner key') + ' = ?' +
     ' AND ' + quoteIdent(targetKey, joinNorm.columns, 'through target key') +
@@ -2172,7 +2172,7 @@ async function resolveRelation(def, rel, identity) {
     const join = joinModel(def, rel);
     const keys = throughKeys(def, rel, join);
     const pairs = identity != null
-      ? await throughPairs(def, rel, join, keys, [identity])
+      ? await throughPairs(join, keys, [identity])
       : [];
     const targetIds = [...new Set(pairs.map((p) => p[1]))];
     const found = targetIds.length ? await target.findMany(targetIds) : [];
@@ -3790,7 +3790,7 @@ SchemaDef.prototype._tableSpec = function (options) {
   };
 };
 
-function renderColumn(spec, col, inlineUnique) {
+function renderColumn(col, inlineUnique) {
   const column = quoteIdent(col.name, null, 'column');
   const parts = ['  ' + column + ' ' + col.type];
   if (col.primary) {
@@ -3884,7 +3884,7 @@ function renderCreate(spec) {
   // own flag with no index left to read, so honour both spellings —
   // renderCreate is what rebuilds a table from its deployed shape.
   for (const c of spec.columns) if (c.unique && !c.primary) inlineUnique.add(c.name);
-  const lines = spec.columns.map((c) => renderColumn(spec, c, inlineUnique.has(c.name)));
+  const lines = spec.columns.map((c) => renderColumn(c, inlineUnique.has(c.name)));
   // A deployed composite UNIQUE constraint (hand-written DDL; the spec
   // cannot declare one) rides the spec in compositeUniques — a rebuild
   // or dump that dropped it would silently stop enforcing it.

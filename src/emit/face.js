@@ -2333,7 +2333,7 @@ export class TsFace extends JsFace {
     // param's, the alias first and then `typeof` the header param it
     // writes into, so one hole reports once.
     const header = (n, i) => (i === 0 ? 'this' : params.get(n));
-    const rebind = (n, i) => (i === 0 ? ctx : `typeof ${rec.paramNames[i - 1]}`);
+    const rebind = (_, i) => (i === 0 ? ctx : `typeof ${rec.paramNames[i - 1]}`);
     return { ctx, params, header, rebind };
   }
 

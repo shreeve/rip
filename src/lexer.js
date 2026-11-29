@@ -71,7 +71,7 @@ import {
 // them rewrites except by class — `(`/PARAM_START and INDEX_START/`[`
 // count alike in every depth scan — so walking them together retags
 // exactly as three walks in a row would.
-export function retagTape(tokens) {
+function retagTape(tokens) {
   const ternary = new TernaryClaims();
   for (let i = 0; i < tokens.length; i++) {
     if (counter.on) counter.n++;
@@ -201,7 +201,7 @@ export const ARROW_COMMA_AFTER = new Set([
 // spanning the written chain; the value concatenates the parts
 // (spacing around dots drops). A ternary's `:` never claims —
 // `a ? b.c : d` keeps its member read (TernaryClaims).
-export function tagCompoundKeys(tokens) {
+function tagCompoundKeys(tokens) {
   const identish = (x) => x !== undefined && (x.kind === 'IDENTIFIER' || x.kind === 'PROPERTY');
   const ternary = new TernaryClaims();
   for (let i = 0; i < tokens.length; i++) {
@@ -3091,7 +3091,7 @@ const closingOutdent = (tokens, at) => {
 
 // Every RESERVED token left after rewriteTypes rejects from its own
 // position.
-export function rejectReservedWords(tokens, text, fail) {
+function rejectReservedWords(tokens, text, fail) {
   for (const [i, t] of tokens.entries()) {
     if (t.kind !== 'RESERVED') continue;
     if (t.value === 'private') {

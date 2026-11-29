@@ -109,45 +109,40 @@ function collectBlocks(tokens, mintId) {
   // pre-insertion tape (implicitBlocks runs before
   // implicitObjects/implicitCalls, so those passes' frames do not
   // exist yet).
-  const commaInImplicitCall = (start, i) => {
+  // Walks back from the comma at `i` to the body's `start`, tracking
+  // bracket levels; `verdictAt(j, k)` judges each token at the comma's own
+  // level (true or false ends the scan, undefined goes on). With
+  // `controlBlocks`, an INDENT whose OUTDENT sat at the body's own level
+  // is a control block (`if f x` + block): calls in its head closed at its
+  // INDENT and own no comma after it. An INDENT nested in brackets
+  // (`f [` + indented elements + `], 2`) is only layout.
+  const scanBackFromComma = (start, i, controlBlocks, verdictAt) => {
     let levels = 0;
     for (let j = i - 1; j >= start; j--) {
       if (counter.on) counter.n++;
       const k = tokens[j].kind;
       if (NESTING[k] === -1) { levels++; continue; }
       if (NESTING[k] === 1) {
-        // A block whose OUTDENT sat at the body's own level is a control
-        // block (`if f x` + block): calls in its head closed at its
-        // INDENT and own no comma after it. An INDENT nested in brackets
-        // (`f [` + indented elements + `], 2`) is only layout.
-        if (k === 'INDENT' && levels <= 1) return false;
+        if (controlBlocks && k === 'INDENT' && levels <= 1) return false;
         levels--;
         if (levels < 0) return false;
         continue;
       }
       if (levels > 0) continue;
-      if (startsImplicitCall(tokens, j)) return true;
+      const verdict = verdictAt(j, k);
+      if (verdict !== undefined) return verdict;
     }
     return false;
   };
 
-  const commaInImplicitObject = (start, i) => {
-    let levels = 0;
-    for (let j = i - 1; j >= start; j--) {
-      if (counter.on) counter.n++;
-      const k = tokens[j].kind;
-      if (NESTING[k] === -1) { levels++; continue; }
-      if (NESTING[k] === 1) {
-        levels--;
-        if (levels < 0) return false;
-        continue;
-      }
-      if (levels > 0) continue;
+  const commaInImplicitCall = (start, i) =>
+    scanBackFromComma(start, i, true, (j) => startsImplicitCall(tokens, j) ? true : undefined);
+
+  const commaInImplicitObject = (start, i) =>
+    scanBackFromComma(start, i, false, (j, k) => {
       if (k === ':' && tokens[j - 1]?.kind === 'PROPERTY') return looksObjectishAt(tokens, i + 1);
       if (k === 'TERMINATOR') return false;
-    }
-    return false;
-  };
+    });
 
   // A body ends at the first depth-0 LINE end (a newline TERMINATOR —
   // semicolon TERMINATORs separate statements INSIDE the body, for

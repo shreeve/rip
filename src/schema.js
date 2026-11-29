@@ -719,7 +719,7 @@ function readEnsurePairs(items, start, ctx) {
   }
   if (headOf(items[0]) === 'schema-ensure-list') {
     if (items.length > 1) fail(`@ensure […] must be the only argument — extra tokens after ']'`, at(items[1]));
-    return consumeEnsureTuples(items[0].slice(2), items[0], ctx);
+    return consumeEnsureTuples(items[0].slice(2), ctx);
   }
   if (items.length < 2) {
     fail(`@ensure inline form must be 'message, (x) -> body' — did you forget the comma?`, at(items[0]));
@@ -727,10 +727,10 @@ function readEnsurePairs(items, start, ctx) {
   if (items.length > 3 || (items.length === 3 && headOf(items[1]) !== 'sym')) {
     fail(`@ensure inline form takes 'message[, :field], fn' (got ${items.length} comma-separated parts) — use '@ensure […]' for multiple refinements`, at(items[0]));
   }
-  return consumeEnsureTuples(items, items[0], ctx);
+  return consumeEnsureTuples(items, ctx);
 }
 
-function consumeEnsureTuples(parts, anchor, ctx) {
+function consumeEnsureTuples(parts, ctx) {
   const { fail, at } = ctx;
   const pairs = [];
   let i = 0;
@@ -1417,7 +1417,7 @@ function readModelDirectiveArgs(e, shape, ctx) {
 
 // ── shared token-slice helpers ───────────────────────────────────────
 
-export function splitTopLevelByComma(tokens) {
+function splitTopLevelByComma(tokens) {
   const parts = [];
   let cur = [];
   let depth = 0;

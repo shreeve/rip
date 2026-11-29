@@ -282,6 +282,21 @@ export function guardOpen(cx, guard) {
   cx.b.emit(') {\n');
 }
 
+// A comprehension clause's opening: the header, the brace, the setups and
+// the guard's `if (…) {`. Returns the indent of the body lines.
+export function clauseOpen(cx, node, clause, pad) {
+  const setups = clauseHeader(cx, node, clause, pad);
+  cx.b.emit(' {\n');
+  let inner = `${pad}  `;
+  emitSetups(cx, setups, inner);
+  if (!isNone(clause[5])) {
+    cx.b.emit(inner);
+    guardOpen(cx, clause[5]);
+    inner += '  ';
+  }
+  return inner;
+}
+
 // A loop variable's declaring occurrence: a name, or a pattern.
 function markLoopVar(cx, node, v) {
   mark(cx, node, 'vars', () => (wordOf(v) !== undefined ? emitLeaf(cx, v) : withPattern(cx, () => expr(cx, v), true)));
@@ -576,15 +591,7 @@ export function comprehensionLoop(cx, node, ind, keySpec, acc) {
   };
   const keyExpr = keySpec?.expr ?? keySpec;
   const pad = '  '.repeat(ind);
-  const setups = clauseHeader(cx, node, clause, pad);
-  cx.b.emit(' {\n');
-  let inner = `${pad}  `;
-  emitSetups(cx, setups, inner);
-  if (!isNone(guard)) {
-    cx.b.emit(inner);
-    guardOpen(cx, guard);
-    inner += '  ';
-  }
+  const inner = clauseOpen(cx, node, clause, pad);
   if (keyExpr === null) {
     cx.b.emit(`${inner}${acc}.push(`);
     emitValue();
