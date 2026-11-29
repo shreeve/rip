@@ -2118,19 +2118,19 @@ fail 'a member named like a tag in a chain rejects as ambiguous', '''
       p summary.total
   ''', "'summary' names both an element and a binding here"
 
-fail 'a module binding named like a tag in a chain rejects as ambiguous', '''
+fail 'a module binding named like a tag takes no hyphenated class', '''
   i = 1
   A = component
     render
       i.fa.fa-check
-  ''', "'i' names both an element and a binding here"
+  ''', ":4:5: emitter: `i` is a binding here, so `fa-check` names no property of it — write `= i.fa.fa - check` for the value, or rename the binding to build the element"
 
 fail 'a member named like a tag rejects a hyphenated class too', '''
   A = component
     label := "z"
     render
       label.foo-bar
-  ''', ":4:5: emitter: 'label' names both an element and a binding here"
+  ''', ":4:5: emitter: `label` is a binding here, so `foo-bar` names no property of it — write `= label.foo - bar` for the value, or rename the binding to build the element"
 
 # A render local or loop variable heading a line reads its value, so a
 # tight hyphen run glued to it names no property: it rejects rather than
@@ -2149,8 +2149,8 @@ fail 'a loop variable named like a tag takes no hyphenated class', '''
         label.foo-bar "t"
   ''', ":4:7: emitter: `label` is a loop variable here, so `foo-bar` names no property of it — write `= label.foo - bar \"t\"` for the value, or rename the loop variable to build the element"
 
-# A class word glued to an index or an arithmetic operator no class can hold
-# makes the line a value, whatever its head binds. A tight `-` is a class:
+# A class word glued to an index or an operator no class can hold makes the
+# line a value, whatever its head binds. A tight `-` is a class:
 # joined under an unbound tag, rejected under a bound one with the value's
 # spelling.
 code 'a head\'s class word glued to an index or an operator makes the line a value', '''
@@ -2162,6 +2162,10 @@ code 'a head\'s class word glued to an index or an operator makes the line a val
       line.n*2
       line.n/2
       line.n%2
+      line.n**2
+      line.xs?.length
+      line.n==2
+      line.n&&1
   ''', '''
   export const A = class extends __Component {
     _init(__given) {
@@ -2180,6 +2184,14 @@ code 'a head\'s class word glued to an index or an operator makes the line a val
       this._frag0.appendChild(this._t3);
       this._t4 = document.createTextNode(String(line.n % 2));
       this._frag0.appendChild(this._t4);
+      this._t5 = document.createTextNode(String(line.n ** 2));
+      this._frag0.appendChild(this._t5);
+      this._t6 = document.createTextNode(String(line.xs?.length));
+      this._frag0.appendChild(this._t6);
+      this._t7 = document.createTextNode(String(line.n === 2));
+      this._frag0.appendChild(this._t7);
+      this._t8 = document.createTextNode(String(line.n && 1));
+      this._frag0.appendChild(this._t8);
       this._nodes = [...this._frag0.childNodes];
       return this._frag0;
     }

@@ -697,16 +697,16 @@ function renderNode(cx, sexpr, probe = false) {
       // chain rejects as ambiguous (rejectBoundTagRoot). The shadowing
       // value takes no children, and a joined class names no property.
       const shadow = r.shadow === null ? null : renderVarKind(cx, r.shadow);
+      const what = shadow === null ? 'binding' : shadow === 'local' ? 'render local' : 'loop variable';
+      const glued = r.classes?.find((c) => !isIdentifierName(c));
+      if (glued && (shadow !== null || bindsName(cx, r.tag))) {
+        const span = cx.stores.selfSpan(cx.stores.idOf(sexpr));
+        const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split('-').join(' - ')}`);
+        throw positionedError(cx, sexpr, `emitter: \`${r.tag}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
+      }
       if (shadow !== null) {
-        const what = shadow === 'local' ? 'render local' : 'loop variable';
         const children = r.args.find(isChildren);
         if (children) throw positionedError(cx, children, `emitter: \`${r.shadow}\` is a ${what} here, which takes no children — render its call as text: \`= ${r.shadow}(-> …)\``, cx.rstate.node);
-        const glued = r.classes?.find((c) => !isIdentifierName(c));
-        if (glued) {
-          const span = cx.stores.selfSpan(cx.stores.idOf(sexpr));
-          const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split('-').join(' - ')}`);
-          throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
-        }
         break;
       }
       if (r.rooted) rejectBoundTagRoot(cx, sexpr, r.tag);

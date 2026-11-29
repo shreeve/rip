@@ -7991,7 +7991,7 @@
   "tolerant": "3by692m00e4fw",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a module binding named like a tag in a chain rejects as ambiguous": {
+ "row components.rip › fail a module binding named like a tag takes no hyphenated class": {
   "tokens": "1pt9t4nx0p4qw",
   "tree": "a5wue0vq2hdl",
   "tolerant": "2veioqe2xtbve",
@@ -8016,9 +8016,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a head's class word glued to an index or an operator makes the line a value": {
-  "tokens": "tzy1442hbp2g",
-  "tree": "26esg4em4dwbg",
-  "tolerant": "1bm4is79iyyo4",
+  "tokens": "e0eprp115uk6",
+  "tree": "4wbytbwpcml0",
+  "tolerant": "1erk6729rej5r",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a tight hyphen after an unbound tag is a class": {

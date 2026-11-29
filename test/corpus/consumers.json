@@ -5327,13 +5327,13 @@
   "js": "1ejmri4jm3rdp",
   "ts": "1ejmri4jm3rdp"
  },
- "row components.rip › fail a module binding named like a tag in a chain rejects as ambiguous": {
-  "js": "29o25jzhecik7",
-  "ts": "29o25jzhecik7"
+ "row components.rip › fail a module binding named like a tag takes no hyphenated class": {
+  "js": "21hp6x4en2tdy",
+  "ts": "21hp6x4en2tdy"
  },
  "row components.rip › fail a member named like a tag rejects a hyphenated class too": {
-  "js": "gnp14xu46vk3",
-  "ts": "gnp14xu46vk3"
+  "js": "atbwb0jl16j8",
+  "ts": "atbwb0jl16j8"
  },
  "row components.rip › fail a render local named like a tag takes no hyphenated class": {
   "js": "18ei8jpdd52ao",
@@ -5344,8 +5344,8 @@
   "ts": "3awv69924l8v9"
  },
  "row components.rip › code a head's class word glued to an index or an operator makes the line a value": {
-  "js": "24qsahrogx8xd",
-  "ts": "2jxeb92pojcaj"
+  "js": "3mog7200fxgqe",
+  "ts": "3lcortelb6o2w"
  },
  "row components.rip › code a tight hyphen after an unbound tag is a class": {
   "js": "3v914nq8h4qi1",

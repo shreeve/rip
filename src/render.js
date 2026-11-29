@@ -92,9 +92,6 @@ const CONTROL_FLOW_TAILS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'WHEN', 'F
 // Kinds that can end a nested element's head on a line a tag starts.
 const ELEMENT_TAILS = new Set(['PROPERTY', 'STRING', 'STRING_END', 'NUMBER', 'BOOL', 'CALL_END', ')', ']', 'INDEX_END', '}', 'MAYBE_DAMMIT']);
 
-// What, glued to a head's class word, no class holds: the line is a value.
-const VALUE_GLUE = new Set(['INDEX_START', '+', 'MATH']);
-
 const isArrow = (t) => t.kind === '->' || t.kind === '=>';
 
 export const isHtmlTag = (name) => { const tag = String(name).split('#')[0]; return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag); };
@@ -481,9 +478,10 @@ export function rewriteRender(tokens, mintId, fail) {
   // The `.class` chain of an element heading its line, from the `.` at j:
   // each class joins its tight `-` runs (a digit run, or a word after a
   // digit run, too) into one name; anything else glued on rejects. Under
-  // a tag word `root`, a class word glued to an index or an arithmetic
-  // operator no class can hold (`line.xs[0]`, `p.n+1`) makes the line a
-  // value: the walk stops and answers true. Glued in the source: one token
+  // a tag word `root`, a class word glued to an operator or an index no
+  // class can hold (`line.xs[0]`, `p.n+1`, `a.b?.c`; a `:` or `-` stays
+  // the selector's) makes the line a value: the walk stops and
+  // answers true. Glued in the source: one token
   // ends where the next begins (a line break or a space between them is
   // not).
   const touches = (x, y) => x && y && !y.generated && y.start === x.end;
@@ -509,12 +507,12 @@ export function rewriteRender(tokens, mintId, fail) {
         } else break;
       }
       const next = tokens[k];
-      if (root !== null && k === j + 2 && touches(cls, next) && VALUE_GLUE.has(next.kind)) return true;
       if (touches(tokens[k - 1], next) && (next.kind === 'STRING' || next.kind === 'STRING_START')) {
         fail("a space goes between an element's selector and its text", next.start);
       }
       const glued = touches(tokens[k - 1], next) && !LINE_BREAKS.has(next.kind) &&
         next.kind !== '.' && next.kind !== 'CALL_START' && next.kind !== '(' && next.kind !== ',';
+      if (glued && root !== null && k === j + 2 && next.kind !== ':' && !isHyphen(next)) return true;
       if (glued && next.kind === ':' && !touches(next, tokens[k + 1])) {
         fail("an element's `.class` takes no `:` — an attribute goes after a space (`div.card title: …`)", next.start);
       }
@@ -523,7 +521,7 @@ export function rewriteRender(tokens, mintId, fail) {
         for (let m = k; touches(tokens[m - 1], tokens[m]) && !LINE_BREAKS.has(tokens[m].kind) && tokens[m].kind !== 'STRING'; m++) {
           written += String(tokens[m].value);
         }
-        const value = chain === null ? '' : `, or \`= ${chain}.${written}\` to render a value`;
+        const value = chain === null || next.kind === ':' ? '' : `, or \`= ${chain}.${written}\` to render a value`;
         fail(`a class shorthand is letters, digits, \`-\` and \`_\` — write \`class: '${written}'\`${value}`, cls.start);
       }
       if (k > j + 2) tokens.splice(j + 1, k - (j + 1), { ...cls, value: name, end: tokens[k - 1].end });

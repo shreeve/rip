@@ -4949,7 +4949,6 @@ var VALUE_CONTINUATIONS = new Set(["ELSE", "CATCH", "FINALLY"]);
 var BLOCK_VALUE_HEADS = new Set(["IF", "UNLESS", "TRY", "SWITCH"]);
 var CONTROL_FLOW_TAILS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "WHEN", "FORIN", "FOROF", "FORAS", "FORASAWAIT", "BY"]);
 var ELEMENT_TAILS = new Set(["PROPERTY", "STRING", "STRING_END", "NUMBER", "BOOL", "CALL_END", ")", "]", "INDEX_END", "}", "MAYBE_DAMMIT"]);
-var VALUE_GLUE = new Set(["INDEX_START", "+", "MATH"]);
 var isArrow = (t) => t.kind === "->" || t.kind === "=>";
 var isHtmlTag = (name) => {
   const tag = String(name).split("#")[0];
@@ -5259,12 +5258,12 @@ function rewriteRender(tokens, mintId, fail) {
           break;
       }
       const next = tokens[k];
-      if (root !== null && k === j + 2 && touches(cls, next) && VALUE_GLUE.has(next.kind))
-        return true;
       if (touches(tokens[k - 1], next) && (next.kind === "STRING" || next.kind === "STRING_START")) {
         fail("a space goes between an element's selector and its text", next.start);
       }
       const glued = touches(tokens[k - 1], next) && !LINE_BREAKS.has(next.kind) && next.kind !== "." && next.kind !== "CALL_START" && next.kind !== "(" && next.kind !== ",";
+      if (glued && root !== null && k === j + 2 && next.kind !== ":" && !isHyphen(next))
+        return true;
       if (glued && next.kind === ":" && !touches(next, tokens[k + 1])) {
         fail("an element's `.class` takes no `:` — an attribute goes after a space (`div.card title: …`)", next.start);
       }
@@ -5273,7 +5272,7 @@ function rewriteRender(tokens, mintId, fail) {
         for (let m = k;touches(tokens[m - 1], tokens[m]) && !LINE_BREAKS.has(tokens[m].kind) && tokens[m].kind !== "STRING"; m++) {
           written += String(tokens[m].value);
         }
-        const value = chain === null ? "" : `, or \`= ${chain}.${written}\` to render a value`;
+        const value = chain === null || next.kind === ":" ? "" : `, or \`= ${chain}.${written}\` to render a value`;
         fail(`a class shorthand is letters, digits, \`-\` and \`_\` — write \`class: '${written}'\`${value}`, cls.start);
       }
       if (k > j + 2)
@@ -19318,17 +19317,17 @@ function renderNode(cx, sexpr, probe = false) {
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case "element":
       const shadow = r.shadow === null ? null : renderVarKind(cx, r.shadow);
+      const what = shadow === null ? "binding" : shadow === "local" ? "render local" : "loop variable";
+      const glued = r.classes?.find((c) => !isIdentifierName(c));
+      if (glued && (shadow !== null || bindsName(cx, r.tag))) {
+        const span = cx.stores.selfSpan(cx.stores.idOf(sexpr));
+        const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split("-").join(" - ")}`);
+        throw positionedError(cx, sexpr, `emitter: \`${r.tag}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
+      }
       if (shadow !== null) {
-        const what = shadow === "local" ? "render local" : "loop variable";
         const children = r.args.find(isChildren);
         if (children)
           throw positionedError(cx, children, `emitter: \`${r.shadow}\` is a ${what} here, which takes no children — render its call as text: \`= ${r.shadow}(-> …)\``, cx.rstate.node);
-        const glued = r.classes?.find((c) => !isIdentifierName(c));
-        if (glued) {
-          const span = cx.stores.selfSpan(cx.stores.idOf(sexpr));
-          const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split("-").join(" - ")}`);
-          throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
-        }
         break;
       }
       if (r.rooted)
@@ -33639,7 +33638,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "31ed7073ae43062d";
+var compilerBuild = () => "fe65affeb8140375";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
