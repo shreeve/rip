@@ -1501,6 +1501,8 @@ function renderAttributes(cx, el, objExpr) {
           cx.face.tsPropertyRoadKey(cx, () => emitKeyLeaf(cx, keyNode, 'className'));
         }
       };
+      const isSvg = R.svgDepth > 0;
+      const merges = mergesRestKey(cx, el, 'class');
       if (R.pendingClassArgs !== null && R.pendingClassEl === el) {
         checkSetupLocalRefs(cx, value, pair);
         cx.face.tsNoteMergedClassKey(cx, pair, key);
@@ -1509,10 +1511,8 @@ function renderAttributes(cx, el, objExpr) {
         // value's own stands there too; the diagnostics road tells
         // them apart by the complaint's family.
         R.pendingClassArgs.push(() => site(renderExpr(cx, value)));
-      } else if (renderReactive(cx, value) || mergesRestKey(cx, el, 'class')) {
-        const isSvg = R.svgDepth > 0;
+      } else if (renderReactive(cx, value) || merges) {
         const recv = cx.face.tsElReceiver(cx, el);
-        const merges = mergesRestKey(cx, el, 'class');
         renderEffect(cx, pair, () => {
           const clsx = runtimeName(cx, '__clsx');
           recv.emit();
@@ -1524,7 +1524,6 @@ function renderAttributes(cx, el, objExpr) {
           cx.b.emit(isSvg ? '));' : ');');
         }, value);
       } else {
-        const isSvg = R.svgDepth > 0;
         const compound = isStruct(value);
         const recv = cx.face.tsElReceiver(cx, el);
         renderLine(cx, pair, () => {
@@ -2125,6 +2124,7 @@ function renderChildComponent(cx, node, name, args) {
   const root = ref !== null ? componentPathRoot(ref.text) : name;
   // The name's own leaf: the bare word, or a call's callee.
   const nameLeaf = ref !== null ? null : isCall(node) ? node[2] : node;
+  const self = () => cx.renderSelf ?? 'this';
   const emitName = () => (wordOf(nameLeaf) === name ? emitLeaf(cx, nameLeaf, name) : emitWordAt(cx, name, null));
   // The constructor reference's source span, once it emits on the face.
   const use = { span: null };
@@ -2148,25 +2148,19 @@ function renderChildComponent(cx, node, name, args) {
       noteUse(pathId !== null ? cx.stores.selfSpan(pathId) : null);
       renderExpr(cx, ref.node);
     };
-  } else if (renderVarKind(cx, name) !== null) {
-    ctorRef = () => noteUse(emitName());
   } else {
-    const r = resolveBareRead(cx, name);
-    if (r === 'member' || r === 'member-reactive') {
-      ctorRef = () => {
-        cx.b.emit(`${cx.renderSelf ?? 'this'}.`);
-        noteUse(emitName());
-        if (r === 'member-reactive') cx.b.emit('.value');
-      };
-    } else if (r === 'reactive') {
-      ctorRef = () => { noteUse(emitName()); cx.b.emit('.value'); };
-    } else if (inScope(cx, name) || cx.facts.moduleBound.has(name)) {
-      ctorRef = () => noteUse(emitName());
-    } else {
+    const local = renderVarKind(cx, name) !== null;
+    const r = local ? null : resolveBareRead(cx, name);
+    if (!local && r === null && !inScope(cx, name) && !cx.facts.moduleBound.has(name)) {
       throw positionedError(cx, markNode ?? node,
         `emitter: component '${name}' is not defined in this module — a child component must be a module binding, ` +
         'an import, or a component member (an undefined name would degrade to a comment placeholder at mount)', cx.rstate.node);
     }
+    ctorRef = () => {
+      if (r === 'member' || r === 'member-reactive') cx.b.emit(`${self()}.`);
+      noteUse(emitName());
+      if (r === 'reactive' || r === 'member-reactive') cx.b.emit('.value');
+    };
   }
 
   // The instance/root slots allocate BEFORE the children walk, which
@@ -2250,12 +2244,6 @@ function renderChildComponent(cx, node, name, args) {
     if (cleanKey === 'key') {
       throw positionedError(cx, pair, LOOP_KEY_ELSEWHERE, cx.rstate.node);
     }
-    // `__bind_x__` (the `<=>` channel): the RHS must be able to
-    // carry a CONTAINER — the bare reactive member / module
-    // reactive name shares it; loop variables, locals, and chains
-    // pass through (row data may hold one); a statically-knowable
-    // non-container rejects (a one-shot binding would be silently
-    // dead).
     declareKey(cleanKey, pair);
     const boundName = bindTarget(cleanKey);
     if (boundName !== null) {
@@ -2266,11 +2254,24 @@ function renderChildComponent(cx, node, name, args) {
       // pair's cover describes as the minted props slot rather than as
       // itself.
       noteVocabulary(cx, 'render-channel', cleanKey, pair);
-      const container = childContainerRef(cx, value);
-      if (container !== null) {
-        props.push({ pair, key, fn: container });
-        return;
-      }
+    }
+    const merge = isHost && boundName === null ? hostMergeKey(cx, cleanKey) : null;
+    if (merge !== null) {
+      checkCrossScopeLocals(cx, value, pair);
+      props.push({ pair, key, fn: () => emitHostMerge(cx, merge, value) });
+      updaters.push({ pair, key, value, merge });
+      return;
+    }
+    const container = childContainerRef(cx, value);
+    if (container !== null) {
+      props.push({ pair, key, fn: container });
+      return;
+    }
+    // `__bind_x__` (the `<=>` channel): the RHS must be able to carry a
+    // CONTAINER; loop variables, locals, and chains pass through (row
+    // data may hold one); a statically-knowable non-container rejects
+    // (a one-shot binding would be silently dead).
+    if (boundName !== null) {
       const dead = (what, fix) => positionedError(cx, pair,
         `emitter: \`${boundName} <=> …\` on a child component shares a reactive CONTAINER, and ${what}; ${fix}`,
         cx.rstate.node);
@@ -2288,18 +2289,28 @@ function renderChildComponent(cx, node, name, args) {
       if (valueWord === undefined && !isChainNodeOf(value)) {
         throw dead('this expression is never a container', 'bind a reactive member or module reactive name');
       }
-      checkCrossScopeLocals(cx, value, pair);
-      props.push({ pair, key, fn: () => renderExpr(cx, value) });
-      return;
     }
-    const merge = isHost ? hostMergeKey(cx, cleanKey) : null;
-    if (merge !== null) {
-      checkCrossScopeLocals(cx, value, pair);
-      props.push({ pair, key, fn: () => emitHostMerge(cx, merge, value) });
-      updaters.push({ pair, key, value, merge });
-      return;
-    }
-    addChildProp(cx, props, updaters, pair, key, cleanKey, value);
+    checkCrossScopeLocals(cx, value, pair);
+    // An `href:` prop on a child component route-checks the same way an
+    // intrinsic anchor's does. A component's tag is invisible
+    // cross-module, so the PROP NAME is the key — `href` is a URL
+    // wherever it appears (a forwarding component types it plain
+    // `string`, which would otherwise let every literal escape). Only
+    // the ctor-object emission wraps; the `_updateProp` re-emission
+    // stays unwrapped — the construction site already reported the
+    // literal, once.
+    const routed = cleanKey === 'href' ? cx.face.tsRoutedProp(cx, pair, key, value) : null;
+    props.push(routed ?? { pair, key, fn: () => renderExpr(cx, value) });
+    // A reactive snapshot's _updateProp effect is never a bind's, and
+    // never a function literal's: its reads run when the CHILD calls the
+    // closure, not while the prop is evaluated, so the value cannot
+    // change and the effect would register no dependency (renderReactive's
+    // scan reaches into the body, but the body does not run inside the
+    // effect) and re-push an identical closure forever. The boundary is
+    // the function's VALUE position, not its body: `list.map((x) -> other)`
+    // invokes its callback while the prop is evaluated, so that read IS a
+    // dependency.
+    if (boundName === null && !isFunc(value) && renderReactive(cx, value)) updaters.push({ pair, key, value });
   };
 
   // A bare word resolving to NOTHING is boolean-prop shorthand
@@ -2336,16 +2347,17 @@ function renderChildComponent(cx, node, name, args) {
     if (attached === undefined) return;
     propDirs.set(pair, [...(propDirs.get(pair) ?? []), ...attached]);
   };
-  const rehomeObjectDirectives = (obj) => {
-    if (!cx.tsDirectiveMap.has(obj)) return;
+  const takeProps = (obj) => {
     // Re-homing is line-preserving or nothing: the directive sat
     // above the FIRST pair's line, so only that pair may take it. An
     // extracted loop `key:` first pair never emits a line of its own
     // — DECLINE (the comment stays ordinary) rather than govern a
     // sibling line the author never wrote it above.
     const firstPair = obj[2];
-    if (firstPair === undefined || R.suppressedPairs.has(firstPair)) return;
-    rehomeDirectives(cx, obj, firstPair);
+    if (cx.tsDirectiveMap.has(obj) && firstPair !== undefined && !R.suppressedPairs.has(firstPair)) {
+      rehomeDirectives(cx, obj, firstPair);
+    }
+    for (const pair of obj.slice(2)) addPair(pair);
   };
 
   // First pass: props classify in source order; DOM children
@@ -2353,11 +2365,6 @@ function renderChildComponent(cx, node, name, args) {
   // is child DOM).
   const domItems = [];
   let forwardSlot = false;
-  // A word reading as text here: no element, slot or component.
-  const isTextChild = (arg) => {
-    const word = wordOf(arg);
-    return word !== undefined && !MARKUP_READINGS.has(wordReading(cx, arg, false));
-  };
   const classifyChild = (arg) => {
     if (arg == null) return;
     if (isSpread(arg)) throw renderSpreadError(cx, arg, name);
@@ -2370,49 +2377,32 @@ function renderChildComponent(cx, node, name, args) {
     // content it materializes into the fragment like any slot line.
     // A `slot` that resolves to a value keeps the shadow-to-text
     // rule (its reading is that value's).
-    if (reading === 'slot') {
-      forwardSlot = true;
-      domItems.push(arg);
-      return;
-    }
     // Any other identifier naming nothing — an unbound tag word, or
     // `true`/`false`/`this` — is boolean-prop shorthand.
-    if (isIdentifierName(word) && (reading === 'unbound' || reading === 'tag' || reading === 'literal')) {
-      addBareWord(arg, word);
-      return;
-    }
+    if (reading === 'slot') forwardSlot = true;
+    else if (isIdentifierName(word) && (reading === 'unbound' || reading === 'tag' || reading === 'literal')) return addBareWord(arg, word);
     domItems.push(arg);
   };
+  // Objects are props, bare words follow the scope rule, everything
+  // else is child DOM — on the line and in its indented block alike.
+  const take = (arg) => (isObjectShape(arg) ? takeProps(arg) : classifyChild(arg));
   rejectBoundWordBlock(cx, args);
   for (const arg of args) {
-    if (isObjectShape(arg)) {
-      rehomeObjectDirectives(arg);
-      for (const pair of arg.slice(2)) addPair(pair);
-    } else if (isFunc(arg)) {
+    if (isFunc(arg)) {
       throw positionedError(cx, arg, arg[2].length > 0
         ? `emitter: a parameterized function is not a render child — the children of '${name}' arrive as a bare block ` +
           '(a callback the component should run is passed as a named prop)'
         : RENDER_FUNC_CHILD, cx.rstate.node);
-    } else if (isChildren(arg)) {
-      // Objects are props, bare words follow the scope rule, everything
-      // else is child DOM.
-      for (const child of arg[2].slice(2)) {
-        if (isObjectShape(child)) {
-          rehomeObjectDirectives(child);
-          for (const pair of child.slice(2)) addPair(pair);
-        } else {
-          classifyChild(child);
-        }
-      }
-    } else {
-      classifyChild(arg);
     }
+    if (isChildren(arg)) arg[2].slice(2).forEach(take);
+    else take(arg);
   }
 
   // ── The children build. A text child keeps the shape, unconverted;
   // a reactive one binds live. ──
   const buildChild = (arg) => {
-    if (!isTextChild(arg)) return renderNode(cx, arg);
+    // A word reading as text here: no element, slot or component.
+    if (wordOf(arg) === undefined || MARKUP_READINGS.has(wordReading(cx, arg, false))) return renderNode(cx, arg);
     checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
     const emitValue = () => emitWordRead(cx, arg);
     return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
@@ -2444,7 +2434,6 @@ function renderChildComponent(cx, node, name, args) {
   if (rec.kind !== 'class') rec.hasKids = true;
 
   const line = (fn) => renderLine(cx, markNode, fn, false);
-  const self = () => cx.renderSelf ?? 'this';
   // Inside another component's projection the receiver stays current
   // and the emitting component stays owner; outside, the emitting
   // component is both. The projection's own parts get the receiver as
@@ -2456,7 +2445,6 @@ function renderChildComponent(cx, node, name, args) {
   const param = cx.projectionParam?.rec === rec ? cx.projectionParam.name : null;
   const held = param ?? cx.projectionHost;
   if (param === null) threadProjectionHost(cx, held);
-  const host = () => held !== null && held.startsWith('this.') ? `${self()}.${held.slice(5)}` : held;
   let own = null;
   if (isHost) {
     // `class` and `className` are one key: the line passing either owns
@@ -2467,7 +2455,8 @@ function renderChildComponent(cx, node, name, args) {
     own = `[${[...ownKeys].map((k) => JSON.stringify(k)).join(', ')}]`;
   }
   const tail = () => {
-    const args = [rec.kind === 'class' ? 'null' : rec.kidsVar, held !== null ? host() : 'undefined', own ?? 'null'];
+    const host = held === null ? 'undefined' : held.startsWith('this.') ? `${self()}.${held.slice(5)}` : held;
+    const args = [rec.kind === 'class' ? 'null' : rec.kidsVar, host, own ?? 'null'];
     let n = args.length;
     if (projection === null) while (n > 0 && ['null', 'undefined'].includes(args[n - 1])) n--;
     return args.slice(0, n).map((a) => `, ${a}`).join('');
@@ -2503,7 +2492,7 @@ function renderChildComponent(cx, node, name, args) {
           cx.face.tsDirectiveLines(cx, dirs, inner, true);
           cx.b.emit(inner);
         } else if (i > 0) cx.b.emit(', ');
-        const emitPair = () => {
+        mark(cx, p.pair, '$self', () => {
           // `fn` emits the key and returns its source span.
           const recordAttr = (fn) => {
             const start = cx.b.offset;
@@ -2515,8 +2504,9 @@ function renderChildComponent(cx, node, name, args) {
           };
           if (cx.face.tsShorthandProp(cx, p, markNode, recordAttr)) return;
           const bound = bindTarget(p.key);
-          if (bound !== null) {
-            recordAttr(() => {
+          recordAttr(bound === null
+            ? () => (p.pair !== null ? emitLeaf(cx, p.pair[2], p.key) : emitWordAt(cx, p.key, null))
+            : () => {
               const gen = cx.b.offset;
               cx.b.emit('__bind_');
               const span = p.pair !== null ? emitLeafAs(cx, p.pair[2], bound) : (cx.b.emit(bound), null);
@@ -2524,13 +2514,9 @@ function renderChildComponent(cx, node, name, args) {
               cx.b.emit('__');
               return span;
             });
-          } else {
-            recordAttr(() => (p.pair !== null ? emitLeaf(cx, p.pair[2], p.key) : emitWordAt(cx, p.key, null)));
-          }
           cx.b.emit(': ');
           p.fn();
-        };
-        mark(cx, p.pair, '$self', emitPair);
+        });
       });
       cx.b.emit(multi ? `\n${cx.replayPad}}` : ' }');
     }
@@ -2655,38 +2641,6 @@ function renderChildComponent(cx, node, name, args) {
   }
 
   return elVar;
-}
-
-// An ordinary child-component prop: the bare reactive member /
-// module reactive name passes its CONTAINER; everything else snapshots,
-// and a reactive snapshot drives an _updateProp effect.
-//
-// A prop whose value IS a function literal never takes that effect.
-// Its reads run when the CHILD calls the closure, not while the prop
-// is evaluated, so the value cannot change: the effect would register
-// no dependency (renderReactive's scan reaches into the body, but the
-// body does not run inside the effect) and re-push an identical
-// closure forever. The boundary is the function's VALUE position, not
-// its body: `list.map((x) -> other)` invokes its callback while the
-// prop is evaluated, so that read IS a dependency and still counts.
-function addChildProp(cx, props, updaters, pair, key, cleanKey, value) {
-  const container = childContainerRef(cx, value);
-  if (container !== null) {
-    props.push({ pair, key, fn: container });
-    return;
-  }
-  checkCrossScopeLocals(cx, value, pair);
-  // An `href:` prop on a child component route-checks the same way an
-  // intrinsic anchor's does. A component's tag is invisible
-  // cross-module, so the PROP NAME is the key — `href` is a URL
-  // wherever it appears (a forwarding component types it plain
-  // `string`, which would otherwise let every literal escape). Only
-  // the ctor-object emission wraps; the `_updateProp` re-emission
-  // stays unwrapped — the construction site already reported the
-  // literal, once.
-  const routed = cleanKey === 'href' ? cx.face.tsRoutedProp(cx, pair, key, value) : null;
-  props.push(routed ?? { pair, key, fn: () => renderExpr(cx, value) });
-  if (!isFunc(value) && renderReactive(cx, value)) updaters.push({ pair, key, value });
 }
 
 // The container-passable spellings: a bare REACTIVE member (`name`
@@ -3344,18 +3298,13 @@ function emitFactory(cx, rec, ind, renderStmt) {
   // the author wrote — the line a directive there governs — never to
   // the render statement the factory's outer cover would collapse it
   // onto. Its type text is an echo: an error there restates the
-  // iterable's own, which reports at the reconcile call.
+  // iterable's own, which reports at the reconcile call. The factory
+  // parameter that carries a loop variable is its declaration.
   const paramNodes = new Map();
-  rec.loopStack.forEach((entry) => {
-    if (entry.node !== undefined) {
-      paramNodes.set(entry.itemVar, entry.node);
-      paramNodes.set(entry.indexVar, entry.node);
-    }
-  });
-  // The factory parameter that carries a loop variable is its declaration.
   const declSpans = new Map();
   for (const entry of rec.loopStack) {
     for (const [v, which] of [[entry.itemVar, 'item'], [entry.indexVar, 'index']]) {
+      if (entry.node !== undefined) paramNodes.set(v, entry.node);
       const decl = declSpans.has(v) ? null : loopVarDecl(cx, entry.node, v, entry.owner, which);
       if (decl !== null) declSpans.set(v, decl);
     }
