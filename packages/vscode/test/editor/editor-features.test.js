@@ -973,24 +973,46 @@ describe.concurrent.skipIf(!tsgoAvailable)('references', () => {
     });
   }, 30000);
 
-  // Definition reaches only through the asking file's imports, and only a
-  // search that can find a broken file's uses refuses: an unexported local
-  // binding has its every use in its own file.
-  test('what a broken member can reach: definition by import closure, searches unless the name is a local binding', async () => {
+  // Definition reaches only through the asking file's imports; a search
+  // reaches the whole program, so it refuses whatever name it asks about.
+  test('what a broken member can reach: definition by import closure, every search', async () => {
     await inWorkspace({ 'util.rip': BROKEN, 'leaf.rip': 'export q = 1\n' }, async (api) => {
-      const APP = 'import { q } from "./leaf.rip"\ntotal = q + 1\nexport shown = total\ndef f(a)\n  y = a + 1\no = {foo: 1}\nk = o.foo\n\n';
-      await api.open('app.rip', APP);
+      await api.open('app.rip', 'import { q } from "./leaf.rip"\ntotal = q + 1\n\n');
       await api.open('b.rip', 'import { answer } from "./util.rip"\nexport bb = answer\n');
       expect(where(await api.definition('app.rip', 1, 9))).toEqual(['leaf.rip:0:7']);
       await expect(api.definition('b.rip', 1, 13)).rejects.toThrow(refused('definition'));
-      expect(await api.definition('app.rip', 7, 0)).toBeNull(); // nothing asked, nothing to miss
+      expect(await api.definition('app.rip', 2, 0)).toBeNull(); // nothing asked, nothing to miss
+      await expect(api.references('app.rip', 1, 1)).rejects.toThrow(refused('references'));
+      await expect(api.rename('app.rip', 1, 1, 'sum')).rejects.toThrow(refused('rename'));
+    });
+  }, 30000);
 
-      expect(where(await api.references('app.rip', 1, 1))).toEqual(['app.rip:1:0', 'app.rip:2:15']);
-      expect(where(await api.references('app.rip', 3, 6))).toEqual(['app.rip:3:6', 'app.rip:4:6']);
-      expect(Object.keys((await api.rename('app.rip', 4, 2, 'z')).changes)).toEqual([api.uriOf('app.rip')]);
-      await expect(api.references('app.rip', 2, 8)).rejects.toThrow(refused('references')); // exported
-      await expect(api.references('app.rip', 6, 7)).rejects.toThrow(refused('references')); // a property
-      await expect(api.references('app.rip', 1, 9)).rejects.toThrow(refused('references')); // an import
+  // A member whose compile state is not yet known — just closed while
+  // another buffer settles, or forgotten by a discovery change — is
+  // materialized at the ask, never answered around.
+  test('a member closed while another buffer settles is judged at the ask', async () => {
+    await inWorkspace({ 'util.rip': BROKEN, 'b.rip': 'export bx = 1\n' }, async (api) => {
+      await api.open('app.rip', 'import { answer } from "./util.rip"\nimport { bx } from "./b.rip"\nz = answer + bx\n');
+      await api.open('util.rip', 'import { bx } from "./b.rip"\nexport answer = new Thing(bx)\n');
+      api.openNoWait('other.rip', 'w = 1\n');
+      api.close('util.rip');
+      await expect(api.references('app.rip', 2, 14)).rejects.toThrow(refused('references'));
+      await expect(api.rename('app.rip', 2, 14, 'by')).rejects.toThrow(refused('rename'));
+    });
+  }, 30000);
+
+  test('a discovery change forgets no broken member', async () => {
+    await inWorkspace({ 'util.rip': FIXED }, async (api) => {
+      await api.open('app.rip', 'import { answer } from "./util.rip"\nz = answer\n');
+      expect(where(await api.definition('app.rip', 1, 5))).toEqual(['util.rip:0:7']);
+      fs.writeFileSync(path.join(api.ws, 'util.rip'), BROKEN);
+      api.watched([['util.rip', 2]]);
+      await api.change('app.rip', 'import { answer } from "./util.rip"\nz = answer\nt = new Thing(1)\n');
+      await expect(api.definition('app.rip', 1, 5)).rejects.toThrow(refused('definition'));
+      fs.writeFileSync(path.join(api.ws, 'index.rip'), '');
+      api.watched([['index.rip', 1]]);
+      await expect(api.definition('app.rip', 1, 5)).rejects.toThrow(refused('definition'));
+      await expect(api.typeDefinition('app.rip', 1, 5)).rejects.toThrow(refused('type definition'));
     });
   }, 30000);
 

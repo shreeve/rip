@@ -144,6 +144,12 @@ describe('the extension activation contract', () => {
     await middleware.provideDefinition('doc', 'pos', 'tok', fail(refused));
     expect(captured.warnings).toHaveLength(2);
 
+    // Rename declines with the reason itself, in the editor's rename UI.
+    const renameRefused = { message: 'rename refused: util.rip does not compile, and an answer would miss whatever it holds' };
+    expect(() => client.handleFailedRequest({ method: 'textDocument/rename' }, undefined, renameRefused, null)).toThrow(renameRefused.message);
+    expect(captured.warnings).toHaveLength(2);
+    expect(captured.logged.at(-1)).toBe(renameRefused.message);
+
     // Any other failure keeps the client's own handling.
     expect(() => fail(new Error('boom'))()).toThrow('boom');
     expect(captured.failedUpstream).toBe('boom');

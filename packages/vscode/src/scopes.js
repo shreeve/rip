@@ -542,43 +542,6 @@ export function exportedNamesOf(stores, source) {
   return names;
 }
 
-// Whether [start, end) names a lexical binding no other file can reference:
-// a variable, parameter, loop or catch variable, destructured name, or def
-// or class name, declared in a function or at top level, and not exported.
-// An object key, a member, a field of a class, component or schema, a
-// render-loop variable, and any form not listed here answer false, so a
-// false is always the safe answer.
-const BINDING_OWNERS = new Set(['def', 'func', 'class', 'component', 'schema', 'object', 'pair', 'render', 'program']);
-const ASSIGNING = new Set(['assign', 'state', 'computed', 'readonly', 'typedvar']);
-export function isLocalBindingAt(stores, source, start, end) {
-  if (!stores?.nodes) return false;
-  const chain = stores.nodes
-    .filter((n) => n.semanticKind != null && typeof n.sourceStart === 'number' && n.sourceStart <= start && n.sourceEnd >= end)
-    .sort((a, b) => (a.sourceEnd - a.sourceStart) - (b.sourceEnd - b.sourceStart));
-  const [name, parent, above] = chain;
-  if (name?.semanticKind !== 'name' || name.sourceStart !== start || name.sourceEnd !== end || !parent) return false;
-  const role = (node, r) => {
-    const span = node && stores.role(node.nodeId, r);
-    return typeof span?.sourceStart === 'number' ? span : null;
-  };
-  const is = (span) => span?.sourceStart === start && span.sourceEnd === end;
-  const holds = (span) => span !== null && span.sourceStart <= start && span.sourceEnd >= end;
-  const kind = parent.semanticKind;
-  // A parameter binds inside its own function, wherever that function sits.
-  if ((kind === 'def' || kind === 'func') && holds(role(parent, 'params'))) return true;
-  let from;   // the chain index the owner search starts at
-  if (ASSIGNING.has(kind) && is(role(parent, 'target'))) from = 2;
-  else if ((kind === 'def' || kind === 'class') && is(role(parent, 'name'))) from = 2;   // binds in the enclosing scope
-  else if ((kind === 'default' && is(role(parent, 'name'))) || (kind === 'catch' && is(role(parent, 'binding')))) from = 2;
-  else if (kind.startsWith('for') && holds(role(parent, 'vars'))) from = 2;
-  else if (kind === 'array' && ASSIGNING.has(above?.semanticKind) && role(above, 'target')?.sourceStart === parent.sourceStart) from = 3;
-  else return false;
-  const owner = chain.slice(from).find((n) => BINDING_OWNERS.has(n.semanticKind));
-  if (owner && owner.semanticKind !== 'program') return owner.semanticKind === 'def' || owner.semanticKind === 'func';
-  const spelled = source.slice(start, end);
-  return !exportedNamesOf(stores, source).some(({ name }) => name === spelled);
-}
-
 // The bindings an IMPORT introduces: the local name, and the name it is
 // bound to in the exporting module.
 //

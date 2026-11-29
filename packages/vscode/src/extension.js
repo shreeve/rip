@@ -26,7 +26,8 @@ let client;
 // per gesture. Instead each refusal is logged and shown in the status bar
 // (hidden by the next answer), and a notification appears once per reason
 // until a whole-program search answers again. The request itself answers
-// empty — never a partial list.
+// empty — never a partial list — except rename, a deliberate gesture
+// whose editor shows a plain Error's message as the reason it declined.
 const REFUSAL = /^[a-z][a-z ]* refused: /;
 const SEARCHES = new Set(['provideReferences', 'provideRenameEdits', 'provideWorkspaceSymbols']);
 
@@ -35,13 +36,13 @@ function refusalReporter(outputChannel) {
   item.command = 'rip.showOutput';
   const notified = new Set();
   let refusals = 0;
-  const report = (message) => {
+  const report = (message, { notify = true } = {}) => {
     refusals++;
     outputChannel.warn(message);
     item.text = `$(warning) Rip: ${message.slice(message.indexOf('refused: ') + 'refused: '.length)}`;
     item.tooltip = message;
     item.show();
-    if (!notified.has(message)) {
+    if (notify && !notified.has(message)) {
       notified.add(message);
       vscode.window.showWarningMessage(message);
     }
@@ -96,8 +97,12 @@ async function activate(context) {
 class RipLanguageClient extends LanguageClient {
   handleFailedRequest(type, token, error, defaultValue, ...rest) {
     if (!REFUSAL.test(error?.message ?? '')) return super.handleFailedRequest(type, token, error, defaultValue, ...rest);
-    this.reportRefusal(error.message);
-    return defaultValue;
+    if (type.method !== 'textDocument/rename') {
+      this.reportRefusal(error.message);
+      return defaultValue;
+    }
+    this.reportRefusal(error.message, { notify: false });
+    throw new Error(error.message);
   }
 }
 

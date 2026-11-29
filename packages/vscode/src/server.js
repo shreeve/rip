@@ -76,7 +76,7 @@ import {
 } from './translate.js';
 import { mapTsDiagnostic, applyRipDirectives, isNoCheckPath, compileErrorInfo } from './diagnostics.js';
 import { FALLBACK_LEGEND, importRecordOf, importedKindInRecord, correctSemanticTokens } from './tokens.js';
-import { isLocalBindingAt, scopeGateOf, typedExportsOf, typedImportsOf } from './scopes.js';
+import { scopeGateOf, typedExportsOf, typedImportsOf } from './scopes.js';
 import { generatedMirror as buildGeneratedMirror, projectWrapper, nearestTsconfig, gitRootFor, HOST_FLOOR_NAME, mirrorRelForFsPath, ripImportsOf, scanExportNames, stubFacesFromScans, linkNestedNodeModules, linkExternalDeclarations, declarationImportsOf, configEarnsBoundary, appStashSpecFor, appRoutesFor, closureImportsOf, isStdlibPath, anchorStdlib, identifierRunAt, ripSpecifierTarget, stdlibSpellingOf } from './mirror.js';
 
 // The compiler: in-repo development resolves the repository's src/;
@@ -913,9 +913,10 @@ function isClosureMember(fsPath) {
 //
 // A program member tsgo holds an older face of, or none, would leave its
 // sites, declarations, and edits out of an answer. Each symbol request
-// names the members that can reach its answer (`reach`) and refuses while
-// any does not compile, naming them; that outranks staleness, which a
-// retry heals. A request that never asked tsgo had nothing to miss.
+// names the members its answer can reach (`reach`: definitionReach,
+// searchReach) and refuses while one of those is broken, naming them; that
+// outranks staleness, which a retry heals. A request that never asked tsgo
+// had nothing to miss.
 const requestScope = new AsyncLocalStorage();
 const mapsTsgoAnswers = (what, handler, reach = null) => (...args) => {
   const scope = { askedAt: null, stale: new Set(), broken: new Set() };
@@ -955,23 +956,15 @@ const definitionReach = (scope, params) => askerUncompiled(params) ?? (scope.ask
 ]);
 
 // References and rename search the whole program, and so do workspace
-// symbols. A buffer whose newest text failed counts too: its older face
-// lacks whatever was written since. The one name a broken file cannot
-// hold is an unexported lexical binding of the asking buffer's own
-// current face.
-const searchReach = async (scope, params) => {
-  const asker = params.textDocument ? askerUncompiled(params) : null;
-  if (asker) return asker;
-  if (scope.askedAt === null) return [];
-  const broken = [...new Set([...scope.broken, ...uncompiledIn(computeActiveClosure(), { stale: true })])];
-  return broken.length > 0 && params.textDocument && await localBindingAt(params) ? [] : broken;
-};
+// symbols: any broken member can hold a use. A buffer whose newest text
+// failed counts too, since its older face lacks whatever was written since.
+const searchReach = (scope, params) => (params.textDocument && askerUncompiled(params)) ?? (scope.askedAt === null ? [] : [
+  ...new Set([...scope.broken, ...uncompiledIn(computeActiveClosure(), { stale: true })]),
+]);
 
 // The files of a closure tsgo cannot see as they stand: an open buffer no
 // compile of which succeeded (or, with `stale`, whose newest one failed),
-// and a closed member whose source does not compile. A closed member's
-// failure is re-judged against its source on every ask, so a fix no
-// watch event reports (the stdlib is never watched) is never refused.
+// and a closed member whose source does not compile.
 function uncompiledIn(closure, { stale }) {
   const files = [];
   for (const file of closure) {
@@ -981,35 +974,26 @@ function uncompiledIn(closure, { stale }) {
   return files;
 }
 
+// A closed member is judged against its source on every ask. A recorded
+// failure whose source changed (a fix no watch event reports — the stdlib
+// is never watched) and a member whose state is unknown (just closed, or
+// forgotten by a discovery change, its re-materialization not yet run)
+// both materialize now, rather than answer from what tsgo last held.
 function stillFails(file) {
-  const failed = materializedMirrors.get(file)?.failed;
-  if (!failed) return false;
-  let source;
-  try { source = fs.readFileSync(file, 'utf8'); } catch { return false; }
-  if (hashText(source) === failed) return true;
-  // Rebuilt after tsgo answered: the answer in hand predates the face.
-  materializedMirrors.delete(file);
-  tellTouched(materializeClosure([file]).touched);
-  requestScope.getStore()?.stale.add(file);
+  if (pendingImports.has(file) || !materializable(file)) return false;
+  const entry = materializedMirrors.get(file);
+  if (entry && !entry.failed) return false;
+  if (entry) {
+    let source;
+    try { source = fs.readFileSync(file, 'utf8'); } catch { return false; }
+    if (hashText(source) === entry.failed) return true;
+    materializedMirrors.delete(file);
+  }
+  const { touched } = materializeClosure([file]);
+  tellTouched(touched);
+  // Written after tsgo answered: the answer in hand predates the face.
+  if (touched.includes(mirrorPathOf('file://' + file))) requestScope.getStore()?.stale.add(file);
   return Boolean(materializedMirrors.get(file)?.failed);
-}
-
-// Whether the symbol under the cursor is an unexported lexical binding
-// declared in the asking buffer's current face (isLocalBindingAt).
-async function localBindingAt(params) {
-  const ctx = requestContext(params);
-  if (!ctx || ctx.state.compileFailed || ctx.genExactPosition === null) return false;
-  const targets = flattenLocations(await tsgoRequest('textDocument/definition', {
-    textDocument: { uri: ctx.state.tsUri },
-    position: ctx.genExactPosition,
-  }, 'definition'));
-  if (targets.length !== 1 || stateByTsUri(targets[0].uri)?.state !== ctx.state) return false;
-  const range = faceRangeToSourceRange(ctx.good, targets[0].range, { strict: true });
-  if (!range) return false;
-  const { source, srcLineStarts, stores, globalDecls } = ctx.good;
-  const start = positionToOffset(srcLineStarts, source.length, range.start);
-  const end = positionToOffset(srcLineStarts, source.length, range.end);
-  return !globalDecls.includes(source.slice(start, end)) && isLocalBindingAt(stores, source, start, end);
 }
 
 function faceOf(fsPath) {
@@ -1220,7 +1204,7 @@ function materializeClosure(seeds) {
     // faces, so those faces must exist — and the subtree is finite, so
     // the runaway-`../`-chain concern the bound guards against does not
     // apply to it.
-    if (!workspaceRoot || (!file.startsWith(workspaceRoot + path.sep) && !isStdlibPath(file))) {
+    if (!materializable(file)) {
       connection.console.error(
         `[rip] closure truncated: ${file} resolves outside the workspace — not materialized (open it directly for single-file service)`,
       );
@@ -1277,6 +1261,9 @@ function materializeClosure(seeds) {
   }
   return { compiled, cached, failed, touched };
 }
+
+// The workspace bound, with the stdlib as its one sanctioned exception.
+const materializable = (file) => Boolean(workspaceRoot) && (file.startsWith(workspaceRoot + path.sep) || isStdlibPath(file));
 
 // The ACTIVE closure: the open buffers plus everything transitively
 // reachable from their recorded imports (through the manifest's import
@@ -2047,8 +2034,6 @@ async function refresh(document) {
   const good = {
     source: text,
     code: result.code,
-    // The globals the face installs (localBindingAt).
-    globalDecls: result.globalDecls ?? [],
     mappings: result.mappings,
     stores: result.stores,
     trivia: result.trivia,
