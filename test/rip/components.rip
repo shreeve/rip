@@ -3634,23 +3634,23 @@ code 'render = prefix: link.href (link is HTML tag)', '''
   '''
 
 # A text child converts through the global `String`, unless the program
-# binds its own: then through the intrinsic's alias, minted against the
-# program's bindings (a binding named `__string` moves it aside). A
-# program's `String`, at module level or in an enclosing function,
-# cannot capture the conversion.
+# binds its own: then through the intrinsic global object, its alias
+# minted against the program's bindings (a binding named `__global` moves
+# it aside). A program's `String`, at module level or in an enclosing
+# function, cannot capture the conversion.
 code 'a String binding moves a text conversion onto the intrinsic', '''
   String = (x) -> "hijacked"
-  __string = 1
+  __global = 1
   export Test = component
     @n = 5
     render
       p n
   ''', '''
-  let String, __string;
+  let String, __global;
   String = function(x) {
     return "hijacked";
   };
-  __string = 1;
+  __global = 1;
   export const Test = class extends __Component {
     static __props = ["n"];
     _init(__given) {
@@ -3659,7 +3659,7 @@ code 'a String binding moves a text conversion onto the intrinsic', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(__string_(this.n));
+      this._t0 = document.createTextNode(__global_.String(this.n));
       this._el0.appendChild(this._t0);
       return this._el0;
     }

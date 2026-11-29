@@ -17,6 +17,7 @@ import { isIdentifierName } from './ident.js';
 import { RUNTIME_DIR } from './runtime-dir.js';
 import { compile } from './compiler.js';
 import * as intrinsics from './runtime/intrinsics.js';
+import * as globals from './runtime/globals.js';
 import * as stdlib from './runtime/stdlib.js';
 import * as schema from './runtime/schema.js';
 import * as reactive from './runtime/reactive.js';
@@ -32,10 +33,11 @@ const { __hmrEmit } = components;
 // Runtimes — one frozen scope namespace (no ORM)
 // ---------------------------------------------------------------------------
 
-const RUNTIME_MODULES = { intrinsics, stdlib, schema, reactive, components };
+const RUNTIME_MODULES = { intrinsics, globals, stdlib, schema, reactive, components };
 
 export const runtimes = Object.freeze({
   ...intrinsics,
+  ...globals,
   ...stdlib,
   ...schema,
   ...reactive,
@@ -62,7 +64,7 @@ export { app, compile };
 const RUNTIME_PATHS = new Map(Object.keys(RUNTIME_MODULES).map(
   name => [new URL(`${name}.js`, RUNTIME_DIR).pathname, name],
 ));
-const RUNTIME_RE = /(?:^|\/)src\/runtime\/(intrinsics|stdlib|schema|reactive|components)\.js$/;
+const RUNTIME_RE = /(?:^|\/)src\/runtime\/(intrinsics|globals|stdlib|schema|reactive|components)\.js$/;
 const BRIDGE_KEY = '__ripModuleBridge';
 
 const unquote = specifier => specifier.slice(1, -1);

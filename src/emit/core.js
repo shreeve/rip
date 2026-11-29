@@ -18,7 +18,7 @@ import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, 
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
 import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple } from './tree.js';
 import { bareRewrite, binderOf, checkBareRest, effectStatement, effectValue, importSpecOf, memberRead, notePlainRenderRead, pushReactiveFrame, reactiveDecl, reactiveRead, readonlyDecl } from './reactive.js';
-import { applyDeclareInPlace, classDeclNames, hoistEntries, hoistLine, inScope, isPattern, liveStmts, patternNames, rejectDuplicateDefault } from './scope.js';
+import { applyDeclareInPlace, classDeclNames, hoistEntries, hoistLine, inScope, isPattern, liveStmts, patternNames, rejectDuplicateDefault, runtimeName } from './scope.js';
 import { exportStatement, importStatement } from './modules.js';
 import { schemaExpr } from './schema.js';
 import { defStatement, ifStatement, loopStatement, returnGuardStatement, returnStatement, throwStatement, tryStatement, whileStatement } from './control.js';
@@ -1585,11 +1585,12 @@ function exprCore(cx, node) {
         // string's content, so it claims its own occurrence there.
         const name = node[2];
         const quoted = JSON.stringify(name);
+        const symbolFor = `${hostGlobal(cx, 'Symbol')}.for(`;
         if (quoted === `"${name}"`) {
-          cx.b.emit('Symbol.for("');
+          cx.b.emit(`${symbolFor}"`);
           emitLeaf(cx, node, name);
           cx.b.emit('")');
-        } else cx.b.emit(`Symbol.for(${quoted})`);
+        } else cx.b.emit(`${symbolFor}${quoted})`);
       });
     case 'comprehension': if (isComprehensionNode(node)) return collectValue(cx, node, cx.ind); break;
     case 'do-iife': if (n === 3) return doIife(cx, node); break;
@@ -1762,6 +1763,15 @@ export function repeatSafeValue(cx, x, extra = null) {
 // hoist/param/import, or a module-level class/def/export binding?
 export function lexicallyBound(cx, name) {
   return binderOf(cx, name) !== null || inScope(cx, name) || cx.facts.moduleBound.has(name);
+}
+
+// How a lowering spells the host global `name`: bare, unless a source
+// binding claims the name here; then as a member of the global object the
+// globals runtime delivers, whose minted alias dodges every source binding. Analysis
+// delivers it where a source binding claims a name some lowering spells
+// (tree.js hostSpelling, names.js RENDER_HOSTS).
+export function hostGlobal(cx, name) {
+  return lexicallyBound(cx, name) ? `${runtimeName(cx, '__global')}.${name}` : name;
 }
 
 // An iterable a loop header re-reads must be repeat-safe, or a

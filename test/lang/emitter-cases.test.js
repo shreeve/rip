@@ -5,7 +5,9 @@ import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import parser from '../../src/parser.js';
 import { makeParserLexer } from '../../src/lexer.js';
-import { emit } from '../../src/emit/emitter.js';
+import { emit, _runtimeTable } from '../../src/emit/emitter.js';
+import { runtimeHosts } from '../../src/emit/delivery.js';
+import { identifierRuns } from '../../src/ident.js';
 import * as schemaRuntime from '../../src/runtime/schema.js';
 import * as reactiveRuntime from '../../src/runtime/reactive.js';
 import * as componentRuntime from '../../src/runtime/components.js';
@@ -189,7 +191,7 @@ describe('intrinsic delivery', () => {
   test('inline delivery does not capture module bindings named for host globals', () => {
     const src = 'Reflect = null\nObject = null\nglobalThis = null\nArray = null\nMath = null\nout = {k: v for k, v of {a: 9}}\nmore = [1 in [1], [1..3], [3...0], -7 %% 3]';
     const code = compileDelivered(src, 'inline');
-    expect(code).toContain('const { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range, __string } = (() => {');
+    expect(code).toContain('const { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range } = (() => {');
     expect(code).not.toContain('Reflect.ownKeys');
     expect(code).not.toContain('Object.defineProperty');
     expect(new Function(`${code}\nreturn [out.a, more];`)()).toEqual([9, [true, [1, 2, 3], [3, 2, 1], 2]]);
@@ -198,9 +200,38 @@ describe('intrinsic delivery', () => {
   test('import delivery requests only the compiler intrinsic seam', () => {
     const code = compileDelivered('out = {k: v for k, v of src}', 'import');
     expect(code).toStartWith(
-      'import { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range, __string } from '
+      'import { __toPropertyKey, __defineOwnDataProperty, __in, __mod, __range } from '
     );
     expect(code).toContain('/src/runtime/intrinsics.js";');
+  });
+
+  // The oracle: Bun's transpiler substitutes a `define` only at an
+  // unbound reference, so defining every word of a module marks exactly
+  // its free names, and a probe appended at module level marks the hosts
+  // no top-level declaration claims (a parameter of the inlined IIFE
+  // beside a body-level `const` of its name would not parse).
+  test('each runtime\'s Host globals line names exactly the host globals its body reads, none of them declared', () => {
+    const marked = (text, names) => {
+      const define = Object.fromEntries(names.map((n) => [n, JSON.stringify(`HOST:${n}`)]));
+      const out = new Bun.Transpiler({ loader: 'js', define }).transformSync(text);
+      return new Set([...out.matchAll(/["'`]HOST:([^"'`]+)["'`]/g)].map((m) => m[1]));
+    };
+    for (const rt of _runtimeTable()) {
+      const text = readFileSync(rt.url, 'utf8');
+      const free = marked(text, [...new Set(identifierRuns(text))]);
+      free.delete('globalThis');
+      free.delete('undefined');
+      const hosts = runtimeHosts(rt);
+      expect(hosts, rt.key).toEqual([...free].sort());
+      const probed = marked(`${text}\nexport const __hostProbe = [${hosts.join(', ')}];`, hosts);
+      expect(hosts.filter((n) => !probed.has(n)), rt.key).toEqual([]);
+    }
+  });
+
+  test('an inlined body reads the host\'s globals where the program binds their names at module level', () => {
+    const code = compileDelivered('Map = 1\nObject = 2\nn := 1', 'inline');
+    expect(code).toStartWith('const { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal } = ((Map = globalThis.Map, Object = globalThis.Object) => {\n');
+    expect(compileDelivered('n := 1', 'inline')).toStartWith('const { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal } = (() => {\n');
   });
 
   test('a loop bound, a slice, or a match arm range carries no intrinsic runtime', () => {

@@ -47,10 +47,19 @@ export const RUNTIMES = [
     // The helpers lowerings call: object comprehension keys, membership,
     // true modulo and value ranges.
     key: 'intrinsics',
-    names: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range', '__string'],
-    generatedNames: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range', '__string'],
+    names: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range'],
+    generatedNames: ['__toPropertyKey', '__defineOwnDataProperty', '__in', '__mod', '__range'],
     module: 'intrinsics.js',
     trigger: 'intrinsic',
+  },
+  {
+    // The global object a lowering reaches a host global through where a
+    // source binding claims the bare name.
+    key: 'globals',
+    names: ['__global'],
+    generatedNames: ['__global'],
+    module: 'globals.js',
+    trigger: 'globals',
   },
   {
     // The schema vocabulary: directive names, arg shapes, and the

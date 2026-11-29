@@ -3,7 +3,7 @@
 
 import { isIdentifierName } from '../ident.js';
 import { isNode, isNone, isList, isStruct, wordOf } from '../sexpr.js';
-import { containsAwait, containsYield, emitLeaf, emitOperand, escapeTemplate, expr, mark, needsGrouping, operand, positionedError, registerVoidValue, rejectGuardReturn, withExpression } from './core.js';
+import { containsAwait, containsYield, emitLeaf, emitOperand, escapeTemplate, expr, hostGlobal, mark, needsGrouping, operand, positionedError, registerVoidValue, rejectGuardReturn, withExpression } from './core.js';
 import { bareRewrite, withThisBoundary } from './reactive.js';
 import { collectValue, objectComprehension } from './loops.js';
 import { methodBlock } from './classes.js';
@@ -345,7 +345,7 @@ function templateChunks(cx, chunks) {
 export function heregex(cx, node) {
   const [, , flags, ...chunks] = node;
   mark(cx, node, '$self', () => {
-    cx.b.emit('RegExp(`');
+    cx.b.emit(`${hostGlobal(cx, 'RegExp')}(\``);
     templateChunks(cx, chunks);
     cx.b.emit('`');
     if (flags !== '') cx.b.emit(`, '${flags}'`);
@@ -391,11 +391,12 @@ export function taggedTemplate(cx, node) {
 export function mapLiteral(cx, node) {
   mark(cx, node, '$self', () => {
     const pairs = node.slice(2);
+    const map = `new ${hostGlobal(cx, 'Map')}(`;
     if (pairs.length === 0) {
-      cx.b.emit('new Map()');
+      cx.b.emit(`${map})`);
       return;
     }
-    cx.b.emit('new Map([');
+    cx.b.emit(`${map}[`);
     pairs.forEach((pair, i) => {
       if (i > 0) cx.b.emit(', ');
       if (isNode(pair) && pair[0] === '...' && pair.length === 3) {

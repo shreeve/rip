@@ -311,6 +311,7 @@ function attrValueError(kind, key, value) {
   return null;
 }
 
+// Host globals: Map Set String
 export {
   snakeCase,
   camelCase,

@@ -1,0 +1,752 @@
+# Test: host globals a lowering spells
+# A lowering that spells a host global (`Symbol.for`, `new Map`,
+# `Object.hasOwn`, `Math.floor`, `RegExp`, `Infinity`, and a render's
+# `document`, `Node`, `String`, `Set` and `console`) spells it bare,
+# unless a source binding claims the name: then as a member of the
+# intrinsic global object, `__global`, minted against the program's
+# bindings. A module-level, function-local, parameter or import binding
+# of the name never captures the lowering.
+
+import { test, code, fail, type } from '../support/testing.js'
+
+# ==============================================================================
+# Symbol — `:sym` literals
+# ==============================================================================
+
+code 'a program that binds no Symbol spells a symbol literal bare', '''
+  x = :foo
+''', '''
+  let x;
+  x = Symbol.for("foo");
+'''
+
+code 'a Symbol binding moves a symbol literal onto the intrinsic', '''
+  Symbol = null
+  x = :foo
+''', '''
+  let Symbol, x;
+  Symbol = null;
+  x = __global.Symbol.for("foo");
+'''
+
+code 'an imported Symbol moves a symbol literal onto the intrinsic', '''
+  import { Symbol } from './fake.js'
+  x = :foo
+''', '''
+  import { Symbol } from './fake.js';
+  let x;
+  x = __global.Symbol.for("foo");
+'''
+
+test 'a module-level Symbol binding cannot capture a symbol literal', '''
+  Symbol = { for: (s) -> "hijacked-#{s}" }
+  x = :foo
+  [typeof x, x is globalThis.Symbol.for("foo")]
+''', ['symbol', true]
+
+test 'a function-local or parameter Symbol cannot capture a symbol literal', '''
+  local = ->
+    Symbol = { for: -> "hijacked" }
+    :foo
+  param = (Symbol) -> :foo
+  [typeof local(), typeof param({ for: -> "hijacked" })]
+''', ['symbol', 'symbol']
+
+# ==============================================================================
+# Map — `*{…}` map literals
+# ==============================================================================
+
+code 'a Map binding moves a map literal onto the intrinsic', '''
+  Map = null
+  m = *{ a: 1 }
+  e = *{}
+''', '''
+  let Map, m, e;
+  Map = null;
+  m = new __global.Map([["a", 1]]);
+  e = new __global.Map();
+'''
+
+code 'an imported Map moves a map literal onto the intrinsic', '''
+  import { Map } from './fake.js'
+  m = *{ a: 1 }
+''', '''
+  import { Map } from './fake.js';
+  let m;
+  m = new __global.Map([["a", 1]]);
+'''
+
+test 'a module-level Map binding cannot capture a map literal', '''
+  Map = class
+    get: -> "hijacked"
+  m = *{ a: 1 }
+  [m instanceof globalThis.Map, m.get("a")]
+''', [true, 1]
+
+test 'a function-local or parameter Map cannot capture a map literal', '''
+  local = ->
+    Map = class
+    *{ a: 1 }
+  param = (Map) -> *{ a: 2 }
+  [local().get("a"), param(class).get("a")]
+''', [1, 2]
+
+# ==============================================================================
+# Object — `for own` filters
+# ==============================================================================
+
+code 'an Object binding moves an own filter onto the intrinsic', '''
+  Object = null
+  o = {}
+  for own k of o
+    k
+''', '''
+  let Object, o;
+  Object = null;
+  o = {};
+  for (let k in o) {
+    if (!__global.Object.hasOwn(o, k)) continue;
+    k;
+  }
+'''
+
+code 'an imported Object moves an own filter onto the intrinsic', '''
+  import { Object } from './fake.js'
+  o = {}
+  for own k of o
+    k
+''', '''
+  import { Object } from './fake.js';
+  let o;
+  o = {};
+  for (let k in o) {
+    if (!__global.Object.hasOwn(o, k)) continue;
+    k;
+  }
+'''
+
+test 'a module-level Object binding cannot capture an own filter', '''
+  Object = { hasOwn: -> true }
+  o = globalThis.Object.create({ inherited: 1 })
+  o.own = 2
+  (k for own k of o)
+''', ['own']
+
+test 'a function-local or parameter Object cannot capture an own filter', '''
+  o = globalThis.Object.create({ inherited: 1 })
+  o.own = 2
+  local = ->
+    Object = { hasOwn: -> true }
+    (k for own k of o)
+  param = (Object) -> (k for own k of o)
+  [local(), param({ hasOwn: -> true })]
+''', [['own'], ['own']]
+
+# ==============================================================================
+# Math — `//` and `//=`
+# ==============================================================================
+
+code 'a Math binding moves floor division onto the intrinsic', '''
+  Math = null
+  q = a // b
+  q //= 2
+''', '''
+  let Math, q;
+  Math = null;
+  q = __global.Math.floor(a / b);
+  q = __global.Math.floor(q / 2);
+'''
+
+code 'an imported Math moves floor division onto the intrinsic', '''
+  import { Math } from './fake.js'
+  q = a // b
+''', '''
+  import { Math } from './fake.js';
+  let q;
+  q = __global.Math.floor(a / b);
+'''
+
+test 'a module-level Math binding cannot capture floor division', '''
+  Math = { floor: -> "hijacked" }
+  q = 7 // 2
+  r = 9
+  r //= 2
+  [q, r]
+''', [3, 4]
+
+test 'a function-local or parameter Math cannot capture floor division', '''
+  local = ->
+    Math = { floor: -> "hijacked" }
+    7 // 2
+  param = (Math) -> 9 // 2
+  [local(), param({ floor: -> "hijacked" })]
+''', [3, 4]
+
+# ==============================================================================
+# RegExp — interpolated heregexes
+# ==============================================================================
+
+code 'a RegExp binding moves an interpolated heregex onto the intrinsic', '''
+  RegExp = null
+  re = ///a#{x}///i
+''', '''
+  let RegExp, re;
+  RegExp = null;
+  re = __global.RegExp(`a${x}`, 'i');
+'''
+
+code 'an imported RegExp moves an interpolated heregex onto the intrinsic', '''
+  import { RegExp } from './fake.js'
+  re = ///a#{x}///
+''', '''
+  import { RegExp } from './fake.js';
+  let re;
+  re = __global.RegExp(`a${x}`);
+'''
+
+test 'a module-level RegExp binding cannot capture an interpolated heregex', '''
+  RegExp = -> "hijacked"
+  x = "b"
+  ///a#{x}///.test("ab")
+''', true
+
+test 'a function-local or parameter RegExp cannot capture an interpolated heregex', '''
+  x = "b"
+  local = ->
+    RegExp = -> "hijacked"
+    ///a#{x}///.test("ab")
+  param = (RegExp) -> ///a#{x}///.test("ab")
+  [local(), param(-> "hijacked")]
+''', [true, true]
+
+# ==============================================================================
+# Infinity — an open-ended slice write
+# ==============================================================================
+
+code 'an Infinity binding moves an open slice write onto the intrinsic', '''
+  Infinity = 0
+  a[1..] = v
+''', '''
+  let Infinity;
+  Infinity = 0;
+  a.splice(1, __global.Infinity, ...[].concat(v));
+'''
+
+code 'an imported Infinity moves an open slice write onto the intrinsic', '''
+  import { Infinity } from './fake.js'
+  a[1..] = v
+''', '''
+  import { Infinity } from './fake.js';
+  a.splice(1, __global.Infinity, ...[].concat(v));
+'''
+
+test 'a module-level Infinity binding cannot capture an open slice write', '''
+  Infinity = 0
+  a = [1, 2, 3, 4]
+  a[1..] = [9]
+  a
+''', [1, 9]
+
+test 'a function-local or parameter Infinity cannot capture an open slice write', '''
+  local = ->
+    Infinity = 0
+    a = [1, 2, 3]
+    a[1..] = [9]
+    a
+  param = (Infinity) ->
+    a = [1, 2, 3]
+    a[1..] = [8]
+    a
+  [local(), param(0)]
+''', [[1, 9], [1, 8]]
+
+# ==============================================================================
+# document, Node, String, Set and console — a component's render
+# ==============================================================================
+# A component program that binds one of them reaches it through the
+# intrinsic; the rows stub the host's DOM on globalThis, which the
+# lowering reads at mount.
+
+code 'a document binding moves a render\'s DOM calls onto the intrinsic', '''
+  document = null
+  export Test = component
+    render
+      p "x"
+''', '''
+  let document;
+  document = null;
+  export const Test = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = __global.document.createElement('p');
+      this._el0.setAttribute('data-part', 'Test');
+      this._t0 = __global.document.createTextNode("x");
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+'''
+
+code 'an imported document moves a render\'s DOM calls onto the intrinsic', '''
+  import { document } from './fake.js'
+  export Test = component
+    render
+      p "x"
+''', '''
+  import { document } from './fake.js';
+  export const Test = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = __global.document.createElement('p');
+      this._el0.setAttribute('data-part', 'Test');
+      this._t0 = __global.document.createTextNode("x");
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+'''
+
+test 'a module-level document binding cannot capture a render', '''
+  document = { createElement: -> throw Error.new("hijacked") }
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    C = component
+      render
+        p "x"
+    root = { appendChild: (c) -> root.el = c }
+    C.new().mount(root)
+    [root.el.tag, root.el.kids[0].data]
+  finally
+    globalThis.document = prior
+''', ['p', 'x']
+
+test 'a function-local or parameter document cannot capture a render', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  local = ->
+    document = { createElement: -> throw Error.new("hijacked") }
+    component
+      render
+        p "x"
+  param = (document) ->
+    component
+      render
+        b "y"
+  try
+    mount = (C) ->
+      root = { appendChild: (c) -> root.el = c }
+      C.new().mount(root)
+      "#{root.el.tag}:#{root.el.kids[0].data}"
+    [mount(local()), mount(param(null))]
+  finally
+    globalThis.document = prior
+''', ['p:x', 'b:y']
+
+code 'a Node binding moves a slot\'s node test onto the intrinsic', '''
+  Node = null
+  export Kid = component
+    render
+      slot
+''', '''
+  let Node;
+  Node = null;
+  export const Kid = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._slot0 = this.children instanceof __global.Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
+      return this._slot0;
+    }
+  };
+'''
+
+code 'an imported Node moves a slot\'s node test onto the intrinsic', '''
+  import { Node } from './fake.js'
+  export Kid = component
+    render
+      slot
+''', '''
+  import { Node } from './fake.js';
+  export const Kid = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._slot0 = this.children instanceof __global.Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
+      return this._slot0;
+    }
+  };
+'''
+
+test 'a module-level Node binding cannot capture a slot', '''
+  Node = class
+  prior = [globalThis.document, globalThis.Node]
+  globalThis.Node = class
+  globalThis.document =
+    createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    Kid = component
+      render
+        div
+          slot
+    child = globalThis.Node.new()
+    root = { appendChild: (c) -> root.el = c }
+    Kid.new(children: child).mount(root)
+    root.el.kids[0] is child
+  finally
+    [globalThis.document, globalThis.Node] = prior
+''', true
+
+test 'a function-local or parameter Node cannot capture a slot', '''
+  prior = [globalThis.document, globalThis.Node]
+  globalThis.Node = class
+  globalThis.document =
+    createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  local = ->
+    Node = class
+    component
+      render
+        div
+          slot
+  param = (Node) ->
+    component
+      render
+        div
+          slot
+  try
+    held = (C) ->
+      child = globalThis.Node.new()
+      root = { appendChild: (c) -> root.el = c }
+      C.new(children: child).mount(root)
+      root.el.kids[0] is child
+    [held(local()), held(param(class))]
+  finally
+    [globalThis.document, globalThis.Node] = prior
+''', [true, true]
+
+code 'an imported String moves a text conversion onto the intrinsic', '''
+  import { String } from './fake.js'
+  export Test = component
+    @n = 5
+    render
+      p n
+''', '''
+  import { String } from './fake.js';
+  export const Test = class extends __Component {
+    static __props = ["n"];
+    _init(__given) {
+      this.n = __given.n ?? 5;
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'Test');
+      this._t0 = document.createTextNode(__global.String(this.n));
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+'''
+
+test 'a parameter String cannot capture a text child', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  make = (String) ->
+    component
+      @n = 5
+      render
+        p n
+  try
+    root = { appendChild: (c) -> root.el = c }
+    make(-> "hijacked").new().mount(root)
+    root.el.kids[0].data
+  finally
+    globalThis.document = prior
+''', '5'
+
+code 'a Set binding moves a host line\'s own keys onto the intrinsic', '''
+  Set = null
+  export Trigger = component extends button
+    render
+      button type: 'button'
+''', '''
+  let Set;
+  Set = null;
+  export const Trigger = class extends __Component {
+    static __extends = 'button';
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = this._asChild ? this._adoptChild() : document.createElement('button');
+      this._inheritedEl = this._el0;
+      this._inheritedOwn = new __global.Set(["type"]);
+      this._applyRestToInheritedEl();
+      this._el0.setAttribute('data-part', 'Trigger');
+      this._el0.setAttribute('type', "button");
+      return this._el0;
+    }
+  };
+'''
+
+code 'an imported Set moves a host line\'s own keys onto the intrinsic', '''
+  import { Set } from './fake.js'
+  export Trigger = component extends button
+    render
+      button type: 'button'
+''', '''
+  import { Set } from './fake.js';
+  export const Trigger = class extends __Component {
+    static __extends = 'button';
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = this._asChild ? this._adoptChild() : document.createElement('button');
+      this._inheritedEl = this._el0;
+      this._inheritedOwn = new __global.Set(["type"]);
+      this._applyRestToInheritedEl();
+      this._el0.setAttribute('data-part', 'Trigger');
+      this._el0.setAttribute('type', "button");
+      return this._el0;
+    }
+  };
+'''
+
+test 'a module-level Set binding cannot capture a host line\'s own keys', '''
+  Set = class
+    constructor: -> throw Error.new("hijacked")
+  prior = globalThis.document
+  globalThis.document =
+    createElement: -> { attrs: {}, setAttribute: ((k, v) -> @attrs[k] = v), removeAttribute: ((k) -> delete @attrs[k]) }
+  try
+    Trigger = component extends button
+      render
+        button type: 'button'
+    root = { appendChild: (c) -> root.el = c }
+    Trigger.new(type: 'submit', title: 'go').mount(root)
+    [root.el.attrs.type, root.el.attrs.title]
+  finally
+    globalThis.document = prior
+''', ['button', 'go']
+
+test 'a function-local or parameter Set cannot capture a host line\'s own keys', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: -> { attrs: {}, setAttribute: ((k, v) -> @attrs[k] = v), removeAttribute: ((k) -> delete @attrs[k]) }
+  local = ->
+    Set = class
+      has: -> false
+    component extends button
+      render
+        button type: 'button'
+  param = (Set) ->
+    component extends button
+      render
+        button type: 'reset'
+  try
+    mount = (C) ->
+      root = { appendChild: (c) -> root.el = c }
+      C.new(type: 'submit').mount(root)
+      root.el.attrs.type
+    [mount(local()), mount(param(class))]
+  finally
+    globalThis.document = prior
+''', ['button', 'reset']
+
+test 'a module-level console binding cannot capture a factory child\'s unmount report', '''
+  console = { error: -> throw Error.new("hijacked") }
+  prior = [globalThis.document, globalThis.console.error]
+  mk = ->
+    el = { kids: [], parentNode: null, setAttribute: (->) }
+    el.insertBefore = (c, a) ->
+      i = el.kids.indexOf(a)
+      if i < 0 then el.kids.push(c) else el.kids.splice(i, 0, c)
+      c.parentNode = el
+      c
+    el.appendChild = (c) -> el.insertBefore c, null
+    el.removeChild = (c) -> el.kids.splice(el.kids.indexOf(c), 1); c.parentNode = null; c
+    el.remove = -> el.parentNode?.removeChild el
+    Object.defineProperty el, 'nextSibling', get: ->
+      kids = el.parentNode?.kids ?? []
+      kids[kids.indexOf(el) + 1] ?? null
+    el
+  globalThis.document =
+    createElement: mk
+    createTextNode: (data) -> Object.assign mk(), { data }
+    createComment: mk
+    createDocumentFragment: mk
+  seen = []
+  globalThis.console.error = (label) -> seen.push label
+  try
+    Kid = component
+      render
+        p "k"
+    Kid.prototype.unmount = -> throw Error.new("boom")
+    P = component
+      show := true
+      render
+        div
+          if show
+            Kid
+    root = mk()
+    p = P.new()
+    p.mount(root)
+    p.show.value = false
+    seen
+  finally
+    [globalThis.document, globalThis.console.error] = prior
+''', ['[Rip] factory child unmount error:']
+
+code 'an imported console moves a factory child\'s unmount report onto the intrinsic', '''
+  import { console } from './fake.js'
+  Kid = component
+    render
+      p 'k'
+  export P = component
+    show := true
+    render
+      if show
+        Kid
+''', '''
+  import { console } from './fake.js';
+  let Kid = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'Kid');
+      this._t0 = document.createTextNode("k");
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  export const P = class extends __Component {
+    _init(__given) {
+      this.show = __state(true);
+    }
+    _create() {
+      this._anchor0 = document.createComment('if');
+      return this._anchor0;
+    }
+    _setup() {
+      {
+        const anchor = this._anchor0;
+        let currentBlock = null;
+        let showing = null;
+        __effect(() => {
+          const show_ = !!(this.show.value);
+          const want = show_ ? 'then' : null;
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_0(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+    }
+    create_block_0(ctx) {
+      let _inst1, _el2;
+      let _factoryChildren = [];
+      let __fr;
+      return {
+        c() {
+          [_inst1, _el2] = __mountChild(ctx, 'Kid', () => new Kid({}), _factoryChildren);
+          this._first = _el2;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el2, anchor);
+        },
+        p(ctx) {
+          if (__fr) __fr.dispose();
+          const __o = __pushOwner(__fr = __ownerFrame());
+          try {
+            _el2 = __setupChild(_inst1, _el2, 'Kid', this);
+          } finally { __popOwner(__o); }
+        },
+        f() { if (__fr) { __fr.dispose(); __fr = null; } },
+        d(detaching) {
+          for (const __c of _factoryChildren) { try { __c.unmount?.({removeDOM: detaching}); } catch (__e) { __global.console.error('[Rip] factory child unmount error:', __e); } }
+          _factoryChildren = [];
+          if (__fr) { __fr.dispose(); __fr = null; }
+          if (detaching) __detach(_el2);
+        }
+      };
+    }
+  };
+'''
+
+test 'a function-local or parameter console cannot capture a factory child\'s unmount report', '''
+  prior = [globalThis.document, globalThis.console.error]
+  mk = ->
+    el = { kids: [], parentNode: null, setAttribute: (->) }
+    el.insertBefore = (c, a) ->
+      i = el.kids.indexOf(a)
+      if i < 0 then el.kids.push(c) else el.kids.splice(i, 0, c)
+      c.parentNode = el
+      c
+    el.appendChild = (c) -> el.insertBefore c, null
+    el.removeChild = (c) -> el.kids.splice(el.kids.indexOf(c), 1); c.parentNode = null; c
+    el.remove = -> el.parentNode?.removeChild el
+    Object.defineProperty el, 'nextSibling', get: ->
+      kids = el.parentNode?.kids ?? []
+      kids[kids.indexOf(el) + 1] ?? null
+    el
+  globalThis.document =
+    createElement: mk
+    createTextNode: (data) -> Object.assign mk(), { data }
+    createComment: mk
+    createDocumentFragment: mk
+  seen = []
+  globalThis.console.error = (label) -> seen.push label
+  Kid = component
+    render
+      p "k"
+  Kid.prototype.unmount = -> throw Error.new("boom")
+  local = ->
+    console = { error: -> throw Error.new("hijacked") }
+    component
+      show := true
+      render
+        div
+          if show
+            Kid
+  param = (console) ->
+    component
+      show := true
+      render
+        div
+          if show
+            Kid
+  try
+    for C in [local(), param({ error: -> throw Error.new("hijacked") })]
+      p = C.new()
+      p.mount(mk())
+      p.show.value = false
+    seen.length
+  finally
+    [globalThis.document, globalThis.console.error] = prior
+''', 2

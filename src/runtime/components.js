@@ -1874,6 +1874,7 @@ function __hostOf(inst, event) {
 // so they ride the COMPONENTS delivered-name table — the reactive
 // table (and every reactive-only program's injected bytes) stays
 // untouched.
+// Host globals: Array Date Error JSON Map Math Node Object Proxy SVGElement Set String Symbol WeakMap WeakSet clearTimeout console document getComputedStyle parseFloat requestAnimationFrame setTimeout window
 export {
   __Component, __pushComponent, __popComponent, setContext, getContext, hasContext,
   __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot,

@@ -17,7 +17,7 @@ import { runtimeRequires } from './runtimes.js';
 import { Context, collectTsDirectives, program } from './core.js';
 import { useAnalysis } from './scope.js';
 import { mintName } from './names.js';
-import { RUNTIME_TABLE, runtimeText } from './delivery.js';
+import { RUNTIME_TABLE, runtimeHosts, runtimeText } from './delivery.js';
 import { JsFace } from './hooks.js';
 import { TsFace } from './face.js';
 
@@ -390,7 +390,10 @@ function inlineUnits(active) {
 }
 
 // One delivery unit's injection: the names it binds that the program
-// does not (a generated name always binds, under its minted alias).
+// does not (a generated name always binds, under its minted alias). An
+// inlined body reads the host's globals even where the program binds
+// the same names at module level: each such name is a parameter whose
+// default reads the host's.
 function emitRuntimeUnit(cx, programId, unit, bound) {
   const builder = cx.b;
   const generated = new Set(unit.runtimes.flatMap((rt) => rt.generatedNames ?? []));
@@ -411,9 +414,11 @@ function emitRuntimeUnit(cx, programId, unit, bound) {
     cx.runtimeImports.push([start, builder.offset]);
   } else {
     const types = cx.face.tsRuntimeUnitTypes(cx, unit, slots);
+    const hosts = [...new Set(unit.runtimes.flatMap(runtimeHosts))].filter((name) => bound.has(name))
+      .map((name) => `${name} = globalThis.${name}`).join(', ');
     builder.emit(`const { ${slots.map(({ name, local }) => name === local ? name : `${name}: ${local}`).join(', ')} }`);
     builder.emit(' = ');
-    cx.face.tsCast(cx, () => builder.emit(`(() => {\n${unit.body}\nreturn { ${unit.names.join(', ')} };\n})()`), types);
+    cx.face.tsCast(cx, () => builder.emit(`((${hosts}) => {\n${unit.body}\nreturn { ${unit.names.join(', ')} };\n})()`), types);
     builder.emit(';\n');
   }
   builder.syntheticRow(programId, 'runtime', start);

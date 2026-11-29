@@ -80,6 +80,25 @@ describe('component runtime: process pins', () => {
     }
   });
 
+  // An inlined body shares the program's module scope: an imported `Map`
+  // (bound before the body runs) and a module-level `Symbol` (in its TDZ
+  // while the body evaluates) are the program's, and the body reads the
+  // host's.
+  test('an inlined body reads the host\'s globals where the program binds their names at module level', () => {
+    const src = ["import { FakeMap as Map } from './fake.js'", 'Symbol = 1', RUN_SRC].join('\n');
+    const { code } = compile(src, { runtimeDelivery: 'inline' });
+    const dir = mkdtempSync(join(tmpdir(), 'rip-chosts-'));
+    try {
+      writeFileSync(join(dir, 'fake.js'), "export class FakeMap { get() { return 'hijacked'; } set() {} has() { return true; } }\n");
+      writeFileSync(join(dir, 'main.js'), code);
+      const r = spawnSync('bun', [join(dir, 'main.js')], { encoding: 'utf8' });
+      expect(r.stderr).toBe('');
+      expect(r.stdout.trim().split('\n')).toEqual(['dark', 'a b c']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("the components sentinel itself: a second components body meeting the shared module rejects with the component message", () => {
     // The shared modules evaluate first (module cache absorbs the
     // copy's reactive import), so the copy's COMPONENTS sentinel is
