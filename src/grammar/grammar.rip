@@ -111,6 +111,16 @@ IMPLICIT_PAIR_ASSIGN = '''
   }
 '''
 
+# TypeScript's predefined type names, which no declaration binds as a
+# type (`type string = …`, `<number>`).
+PREDEFINED_TYPE_NAME = '''
+  const name = $1[2];
+  if (["any", "unknown", "never", "number", "bigint", "boolean", "string", "symbol", "void", "object", "undefined"].includes(name)) {
+    const at = locs[locs.length - 1];
+    shared.reject("'" + name + "' is a predefined type, never a declared type's name", at.start, at.end);
+  }
+'''
+
 grammar =
 
   # ============================================================================
@@ -1413,16 +1423,32 @@ grammar =
 
   # Each payload kind is its own start: types.js opens a return position's
   # payload with the zero-width RETURNS (only a return type may be a
-  # predicate), a generic list's with the zero-width GENERICS and a schema
-  # callable's parameter list (S_PARAMS) with the zero-width PARAMS, and a
-  # declaration's opens with its head.
+  # predicate), a readonly declaration's annotation with the zero-width
+  # CONSTANT (only a constant may be a `unique symbol`), a def's generic
+  # list with the zero-width GENERICS and a component's with
+  # COMPONENT_GENERICS, a schema callable's parameter list (S_PARAMS) with
+  # the zero-width PARAMS, and a declaration's opens with its head.
 
   TypeAnnotation: [
     o 'Type'
     o 'RETURNS TypeReturn', 2
+    o 'CONSTANT TypeConstant', 2
     o 'TypeDeclaration'
     o 'GENERICS TypeGenerics', '["type-generics", {}, ...2]', 'type-generics: _, _, ...vars'
+    o 'COMPONENT_GENERICS TypePlainGenerics', '["type-generics", {}, ...2]', 'type-generics: _, _, ...vars'
     o 'PARAMS TypeParamList', '["type-params", {}, ...2]', 'type-params: _, _, ...params'
+  ]
+
+  # `unique symbol` is the whole type of a constant or a readonly member,
+  # never part of a larger type.
+  TypeConstant: [
+    o 'Type'
+    o 'TypeUniqueSymbol'
+  ]
+
+  TypeUniqueSymbol: [
+    o 'UNIQUE IDENTIFIER'   , '["type-unique", {}, 2]', 'type-unique: _, _, operand'
+    o '( TypeUniqueSymbol )', 2
   ]
 
   # `x is T`, `asserts x is T`, `asserts x` — a claim about a parameter
@@ -1477,7 +1503,13 @@ grammar =
     o '... IDENTIFIER : Type'          , '["type-param", {rest: true}, 2, 4]'               , 'type-param: _, _, name, type'
   ]
 
-  # `<T, U extends V = W>` — a generic function's own type variables.
+  # `<T, U extends V = W>` — a signature's own type variables (a def, a
+  # function or constructor type, a method, call or construct signature),
+  # which `const` may lead. An alias's or an interface's take a variance
+  # (`in`, `out`, `in out`) instead, and a component's neither: its faces
+  # carry the list on an interface, which refuses `const`, and on a
+  # construct signature, which refuses a variance. Every list may trail a
+  # comma; the modifier is a side role.
   TypeGenerics: [
     o '< TypeVars >'  , 2
     o '< TypeVars , >', 2
@@ -1488,17 +1520,48 @@ grammar =
     o 'TypeVars , TypeVar', '[...1, 3]', '~ type-variable plumbing; the function type owns the span'
   ]
 
-  # `const` (a function's type parameter) or a variance (`in`, `out`,
-  # `in out`) leads a type variable; the modifier is a side role.
   TypeVar: [
-    o '(TypeVarModifier[modifier])? IDENTIFIER[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
+    o '(CONST[modifier])? TypeBinding[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
   ]
 
-  TypeVarModifier: [
-    o 'CONST'
+  TypeVariantGenerics: [
+    o '< TypeVariantVars >'  , 2
+    o '< TypeVariantVars , >', 2
+  ]
+
+  TypeVariantVars: [
+    o 'TypeVariantVar'                  , '[1]'      , '~ type-variable plumbing; the declaration owns the span'
+    o 'TypeVariantVars , TypeVariantVar', '[...1, 3]', '~ type-variable plumbing; the declaration owns the span'
+  ]
+
+  TypeVariantVar: [
+    o '(TypeVariance[modifier])? TypeBinding[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
+  ]
+
+  TypeVariance: [
     o 'IN'
     o 'OUT'
     o 'IN OUT'
+  ]
+
+  TypePlainGenerics: [
+    o '< TypePlainVars >'  , 2
+    o '< TypePlainVars , >', 2
+  ]
+
+  TypePlainVars: [
+    o 'TypePlainVar'                , '[1]'      , '~ type-variable plumbing; the component owns the span'
+    o 'TypePlainVars , TypePlainVar', '[...1, 3]', '~ type-variable plumbing; the component owns the span'
+  ]
+
+  TypePlainVar: [
+    o 'TypeBinding[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
+  ]
+
+  # A name a declaration binds as a type (a type variable, an alias, an
+  # interface) is never one of TypeScript's predefined types.
+  TypeBinding: [
+    o 'IDENTIFIER', 1, guard: PREDEFINED_TYPE_NAME
   ]
 
   # A leading `|` is TypeScript's too (`| A | B`).
@@ -1533,7 +1596,6 @@ grammar =
     o 'TypePostfix'
     o 'KEYOF TypeOperand'   , '["type-keyof", {}, 2]'   , 'type-keyof: _, _, operand'
     o 'READONLY TypeOperand', '["type-readonly", {}, 2]', 'type-readonly: _, _, operand'
-    o 'UNIQUE TypeOperand'  , '["type-unique", {}, 2]'  , 'type-unique: _, _, operand'
     o 'INFER IDENTIFIER'    , '["type-infer", {}, 2]'   , 'type-infer: _, _, name'
     o 'INFER IDENTIFIER INFER_EXTENDS TypeOperand', '["type-infer", {}, 2, 4]', 'type-infer: _, _, name, constraint'
   ]
@@ -1569,10 +1631,10 @@ grammar =
 
   TypeReference: [
     o 'TypeName'
-    o 'TypeName < TypeArgs >'  , '["type-apply", {}, 1, ...3]', 'type-apply: _, _, base, ...args'
-    o 'TypeName < TypeArgs , >', '["type-apply", {}, 1, ...3]', 'type-apply: _, _, base, ...args'
+    o 'TypeName < TypeArgs >', '["type-apply", {}, 1, ...3]', 'type-apply: _, _, base, ...args'
   ]
 
+  # Unlike a generic list, an argument list never trails a comma.
   TypeArgs: [
     o 'Type'           , '[1]'      , '~ argument-list plumbing; the application owns the span'
     o 'TypeArgs , Type', '[...1, 3]', '~ argument-list plumbing; the application owns the span'
@@ -1611,9 +1673,11 @@ grammar =
   TypeMember: [
     o '(READONLY[readonly])? TypeKey[key] : TypeMemberType[type]'                                                                    , '["type-prop", {readonly: @readonly?}, @key, @type]'                                    , 'type-prop: _, _, key, type'
     o '(READONLY[readonly])? TypeKey[key] OPTIONAL_COLON TypeMemberType[type]'                                                       , '["type-prop", {readonly: @readonly?, optional: true}, @key, @type]'                    , 'type-prop: _, _, key, type'
+    o 'READONLY TypeKey[key] : TypeUniqueSymbol[type]'                                                                               , '["type-prop", {readonly: true}, @key, @type]'                                          , 'type-prop: _, _, key, type'
+    o 'READONLY TypeKey[key] OPTIONAL_COLON TypeUniqueSymbol[type]'                                                                  , '["type-prop", {readonly: true, optional: true}, @key, @type]'                          , 'type-prop: _, _, key, type'
     o 'TypeKey[key] (TypeGenerics[generics])? TypeMethodParams[params] (: TypeMemberReturn[returns])?'                               , '["type-method", {}, @key, @generics, @params, @returns]'                               , 'type-method: _, _, key, generics, params, returns'
     o 'TypeKey[key] ? (TypeGenerics[generics])? TypeMethodParams[params] (: TypeMemberReturn[returns])?'                             , '["type-method", {optional: true}, @key, @generics, @params, @returns]'                 , 'type-method: _, _, key, generics, params, returns'
-    o 'GET TypeKey[key] TypeGetterParams[params] (: TypeMemberReturn[returns])?'                                                     , '["type-method", {get: true}, @key, ["none", {}], @params, @returns]'                   , 'type-method: _, _, key, generics, params, returns'
+    o 'GET TypeKey[key] TypeGetterParams[params] (: TypeMemberType[returns])?'                                                       , '["type-method", {get: true}, @key, ["none", {}], @params, @returns]'                   , 'type-method: _, _, key, generics, params, returns'
     o 'SET TypeKey[key] TypeSetterParams[params]'                                                                                    , '["type-method", {set: true}, @key, ["none", {}], @params, ["none", {}]]'               , 'type-method: _, _, key, generics, params, returns'
     o '(TypeGenerics[generics])? ( TypeParamList[params] ) : TypeMemberReturn[returns]'                                              , '["type-call-signature", {}, @generics, @params, @returns]'                             , 'type-call-signature: _, _, generics, params, returns'
     o 'NEW (TypeGenerics[generics])? ( TypeParamList[params] ) : TypeMemberReturn[returns]'                                          , '["type-construct-signature", {}, @generics, @params, @returns]'                        , 'type-construct-signature: _, _, generics, params, returns'
@@ -1640,7 +1704,8 @@ grammar =
 
   # A method's parameter list: the scanner reads `m(` as a call's paren,
   # and the paren after a generic list (`m<T>(`) as a plain one. A getter
-  # takes no parameter and a setter exactly one, neither optional nor rest.
+  # takes no parameter and a setter exactly one, neither optional, rest
+  # nor `this`; neither returns a predicate.
   TypeMethodParams: [
     o 'CALL_START TypeParamList CALL_END', 2
     o '( TypeParamList )'                , 2
@@ -1657,8 +1722,8 @@ grammar =
   ]
 
   TypeSetterParam: [
-    o 'TypeSubject'       , '["type-param", {}, 1, ["none", {}]]', 'type-param: _, _, name, type'
-    o 'TypeSubject : Type', '["type-param", {}, 1, 3]'           , 'type-param: _, _, name, type'
+    o 'IDENTIFIER'       , '["type-param", {}, 1, ["none", {}]]', 'type-param: _, _, name, type'
+    o 'IDENTIFIER : Type', '["type-param", {}, 1, 3]'           , 'type-param: _, _, name, type'
   ]
 
   TypeKey: [
@@ -1695,9 +1760,9 @@ grammar =
   # block) or `|` lines, never one bare type: a type starts on the line
   # that opens it, since `(`, `[` and `name<` would begin a member too.
   TypeDeclaration: [
-    o '(TYPE_EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeGenerics[generics])? = Type[type]'                    , '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
-    o '(TYPE_EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeGenerics[generics])? = INDENT TypeBlock[type] OUTDENT', '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
-    o '(TYPE_EXPORT[exported])? INTERFACE IDENTIFIER[name] (TypeGenerics[generics])? (EXTENDS TypeReference[parent])? INDENT TypeBody[body] OUTDENT', '["type-interface", {exported: @exported?}, @name, @generics, @parent, @body]', 'type-interface: _, _, name, generics, parent, body'
+    o '(TYPE_EXPORT[exported])? TYPE_WORD TypeBinding[name] (TypeVariantGenerics[generics])? = Type[type]'                    , '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
+    o '(TYPE_EXPORT[exported])? TYPE_WORD TypeBinding[name] (TypeVariantGenerics[generics])? = INDENT TypeBlock[type] OUTDENT', '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
+    o '(TYPE_EXPORT[exported])? INTERFACE TypeBinding[name] (TypeVariantGenerics[generics])? (EXTENDS TypeReference[parent])? INDENT TypeBody[body] OUTDENT', '["type-interface", {exported: @exported?}, @name, @generics, @parent, @body]', 'type-interface: _, _, name, generics, parent, body'
   ]
 
   TypeBlock: [
@@ -2096,7 +2161,9 @@ displays =
   OUT: 'out'
   INFER_EXTENDS: 'extends'
   RETURNS: ''
+  CONSTANT: ''
   GENERICS: ''
+  COMPONENT_GENERICS: ''
   PARAMS: ''
   TYPE_TEMPLATE: 'a template literal type'
   TYPE: 'a type annotation'

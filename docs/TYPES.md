@@ -119,13 +119,27 @@ structure: a payload the entry cannot read rejects at its offending token
 with the parser's own message, and the lexer's `explain` names the fix
 for the few shapes that message would mislead on (a bare function type
 as an arrow's return, an interpolated string, a predicate outside a
-return type, a signed `readonly` outside a mapped row, an unclosed
-generic, an alias with no type or a member where it takes a type). Each
-payload kind is its own start: a return position's payload opens with a
-zero-width `RETURNS` (only a return type may be a predicate, `v is T`),
-a generic list's with a zero-width `GENERICS`, a schema callable's
-parameter list with a zero-width `PARAMS`, and a declaration's with its
-head. In a tolerant (editor) parse the payload instead keeps its raw
+return type, a signed `readonly` outside a mapped row, a misplaced type
+variable modifier or `unique symbol`, a trailing comma in type
+arguments, an unclosed generic, an alias with no type or a member where
+it takes a type). Each payload kind is its own start: a return
+position's payload opens with a zero-width `RETURNS` (only a return type
+may be a predicate, `v is T`), a readonly declaration's annotation with
+a zero-width `CONSTANT` (only a constant or a readonly member may be a
+`unique symbol`), a def's generic list with a zero-width `GENERICS` and a
+component's with `COMPONENT_GENERICS`, a schema callable's parameter list
+with a zero-width `PARAMS`, and a declaration's with its head.
+
+The grammar admits exactly the TypeScript the faces can carry. A
+signature's type variables (a def, a function or constructor type, a
+method, call or construct signature) take `const`; an alias's or an
+interface's take a variance (`in`, `out`, `in out`); a component's take
+neither, since its faces carry the list on an interface and on a
+construct signature. Every type-variable list may trail a comma, a
+type-argument list never. A getter returns no predicate and a setter's
+one parameter is never `this`. A declared type's name (a type variable,
+an alias, an interface) is never one of TypeScript's predefined types
+(`string`, `number`, …), which the `TypeBinding` row's guard rejects. In a tolerant (editor) parse the payload instead keeps its raw
 text and the body `["none", {}]` and the rejection is recorded. That
 type reads as `any` on every face, an unread generic list drops, and an
 unread `type`/`interface` keeps its name over `any`, so the declaration
