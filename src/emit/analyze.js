@@ -3939,10 +3939,10 @@ class Analysis {
   }
 
   // Imported names that appear in a type and nowhere as a value word:
-  // the value imports the walk met, against the name leaves of every
-  // type tree. A name must be USED BY A TYPE to be
-  // elided, not merely unused: an import nobody references is dead code,
-  // the author's business, and removing it would rewrite the program.
+  // the value imports the walk met, against the name leaves of every type
+  // tree. A name must be USED BY A TYPE to be elided, not merely unused:
+  // an import nobody references is dead code, the author's business, and
+  // removing it would rewrite the program.
   //
   // Both halves are deliberately conservative, and they fail the same
   // safe way. Every word in the value tree counts as a use, including

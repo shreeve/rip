@@ -143,8 +143,8 @@ structure and each leaf's span its spelling, the source between child
 spans keeps its punctuation with its trivia folded, and Rip's spellings
 lower at their leaves (`yes` → `true`, a single-quoted string literal
 double-quoted). Nothing re-reads type text: the `typeof` reads and the
-type-only import elision read the tree's name leaves, and `raw` is
-rendered only when a tolerant parse left the body `none`.
+type-only import elision read the tree's name leaves, and `raw` is never
+rendered.
 
 ## Back-end artifacts
 
