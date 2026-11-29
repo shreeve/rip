@@ -1270,6 +1270,17 @@ test 'a parameterless handler in render keeps its implicit it', '''
 ''', 'function'
 
 fail 'a def in a component body rejects as a body line before its bare it', "A = component\n  def m(x)\n    it", ':2:3: emitter: a component body line must be a member declaration'
+# A line the member model rejects answers before a bare `it` inside it
+# and before any error below it; an error above it answers first.
+fail 'a member chain line rejects before its function body is checked', "A = component\n  a.b = (x) -> it\n  render\n    div 'a'", ':2:3: emitter: a component body line must be a member declaration'
+fail 'a hook valued otherwise rejects before its value is checked', "A = component\n  mounted = foo((x) -> it)\n  render\n    div 'a'", ":2:3: emitter: the lifecycle hook 'mounted' takes a function value"
+fail 'a colon group with a bad pair rejects before a method body is checked', "A = component\n  go: (x) -> it, bad: 1\n  render\n    div 'a'", ':2:3: emitter: a component body line must be a member declaration'
+fail 'a call line rejects before its argument is checked', "A = component\n  foo((x) -> it)\n  render\n    div 'a'", ':2:3: emitter: a component body line must be a member declaration'
+fail 'a bare it above a rejected line answers first', "A = component\n  m = (x) -> it\n  foo()\n  render\n    div 'a'", ':2:14: emitter: bare `it` has no binding here'
+fail 'a rejected line answers before a bare it below it', "A = component\n  foo()\n  m = (x) -> it\n  render\n    div 'a'", ':2:3: emitter: a component body line must be a member declaration'
+fail 'a rejected call line answers before a bare it in a later method', "A = component\n  foo((a) -> it)\n  i9: (x) -> it\n  render\n    div 'a'", ':2:3: emitter: a component body line must be a member declaration'
+fail 'a rejected primitive line answers before a bare it below it', "A = component\n  \"str\"\n  m = (x) -> it\n  render\n    div 'a'", ':2:3: emitter: a component body line must be a member declaration'
+fail 'an offered member chain rejects before its value is checked', "A = component\n  offer foo.bar := (x) -> it\n  render\n    div 'a'", ":2:9: emitter: a component state member takes a plain name or '@name'"
 
 fail 'an annotated offer is still a state declaration, not a readonly', '''
   Root = component
