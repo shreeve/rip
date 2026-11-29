@@ -58,6 +58,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const repoRoot = path.resolve(import.meta.dir, '..', '..')
+
+// Every server this audit run starts (and every engine importing this
+// file) shares ONE private mirror tree: concurrent audits in a checkout
+// would otherwise purge each other's `.rip/editor` mid-answer.
+const editorDir = `editor-${process.pid}`
+process.env.RIP_EDITOR_DIR = editorDir
+process.on('exit', () => fs.rmSync(path.join(repoRoot, '.rip', editorDir), { recursive: true, force: true }))
 const { LspClient } = await import(path.join(repoRoot, 'packages/vscode/src/tsgo.js'))
 const { tokenize } = await import(path.join(repoRoot, 'src/lexer.js'))
 const { compile } = await import(path.join(repoRoot, 'src/compiler.js'))
@@ -183,17 +190,13 @@ export function ruledSilent(rel) {
 // is the one that knows which those are — it names the kind at the site
 // it consumes the word, so the census never has to guess from spelling.
 // `silences` are the spans a construct owns whole. A file the compiler
-// rejects has no census: the editor cannot type it either, so every
-// name in it declines, and rows there would say nothing about hover.
+// rejects throws: a census silently emptied would read as a green lane.
 export function censusStarts(text, fp) {
   const spans = nameSpans(text)
   if (spans.length === 0) return new Set()
-  let spent, silences
-  try {
-    const o = compile(text, { path: fp, face: 'ts' })
-    spent = new Set((o.vocabulary ?? []).map((v) => v.start))
-    silences = o.silences ?? []
-  } catch { return new Set() }
+  const o = compile(text, { path: fp, face: 'ts' })
+  const spent = new Set((o.vocabulary ?? []).map((v) => v.start))
+  const silences = o.silences ?? []
   return new Set(spans
     .filter(([a]) => !spent.has(a) && !silences.some(([s, e]) => a >= s && a < e))
     .map(([a]) => a))
