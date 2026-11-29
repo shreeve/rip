@@ -1002,6 +1002,37 @@ test "regex: combined with range", '''
   [Form.ok({code: "HELLO"}), Form.ok({code: "abc"}), Form.ok({code: "AB"})]
   ''', [true, false, false]
 
+test "regex: a class may hold a slash", '''
+  Form = schema
+    path! string, /^[/a-z]+$/
+  [Form.ok({path: "/a/b"}), Form.ok({path: "a-b"})]
+  ''', [true, false]
+
+test "regex: an escaped slash and the flags", '''
+  Form = schema
+    tag! string, /^a\\/B$/i
+  [Form.ok({tag: "A/b"}), Form.ok({tag: "AB"})]
+  ''', [true, false]
+
+test "regex: the u and s flags reach the pattern", '''
+  Form = schema
+    word! string, /^\\p{L}+$/u
+  [Form.ok({word: "é"}), Form.ok({word: "1"})]
+  ''', [true, false]
+
+code "regex: the compiled constraint keeps the lexer's pattern and flags", '''
+  Form = schema
+    path! string, /^[/a-z]+$/gi
+  ''', '''
+  let Form;
+  Form = __schema({kind: "input", name: "Form", entries: [{tag: "field", name: "path", modifiers: ["!"], typeName: "string", array: false, constraints: {regex: /^[/a-z]+$/gi}}]});
+  ''', opts
+
+fail "regex: a flag the lexer rejects is rejected", '''
+  X = schema
+    zip! string, /^a$/d
+  '''
+
 fail "regex: old bracket form [/.../] is rejected", '''
   X = schema
     zip! string, [/^\\d{5}$/]
