@@ -192,8 +192,8 @@ console.log('operators:', hostKey, frozen[0], locked.id, hostName, counts.hits)
 
 type Copy<T> = { [K in keyof T]: T[K] }
 
-type Optional<T> =
-  { [K in keyof T]?: T[K] }
+type Optional<T> = {
+  [K in keyof T]?: T[K] }
 
 copied: Copy<Host> = { name: 'edge', port: 80 }
 optional: Optional<Host> = {}

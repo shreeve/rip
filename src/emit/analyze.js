@@ -3441,7 +3441,7 @@ class Analysis {
         if (isNode(x[3]) && x[3][0] === 'type' && typeof x[3][2] === 'string') this.typeReads(x[3][2]);
         return predicateBits(x);
       }
-      case 'type-decl': if (typeof x[2] === 'string') this.typeReads(x[2]); return 0;
+      case 'type-decl': this.typeReads(x[2][2]); return 0;
       case 'call': {
         if (!isAttrs(a)) break;
         let bits = a.await === true ? P_AWAIT : 0;

@@ -12,6 +12,7 @@ import { describe, test, expect } from 'bun:test';
 import parser from '../../src/parser.js';
 import { makeParserLexer, tokenize } from '../../src/lexer.js';
 import { emit } from '../../src/emit/emitter.js';
+import { compile as compileSource } from '../../src/compiler.js';
 import { Stores, Mappings } from '../../src/stores.js';
 import { Parser, parser as shipped, ruleNames } from '../../src/parser.js';
 import { Generator } from '../../src/grammar/solar.rip';
@@ -537,13 +538,9 @@ describe('malformed type syntax rejects loudly', () => {
 
   test('a depth-0 colon inside a type run is collected, not a second annotation (conditional types need it)', () => {
     // `T extends U ? A : B` carries a legitimate depth-0 ':' — the
-    // collector cannot reject colons wholesale. Junk strings like
-    // 'T: U' stay opaque in ANNOTATION position; they surface as
-    // diagnosable text on the declaration artifact, where the tsc
-    // harness owns the verdict.
-    const r = parser.parse('f = (a: T: U) -> a');
-    expect(r.diagnostics).toEqual([]);
-    expect(JSON.stringify(r.sexpr)).toContain('"T: U"');
+    // collector cannot reject colons wholesale. The types entry rejects
+    // a junk run like 'T: U' at its stray colon.
+    expect(parser.parse('f = (a: T: U) -> a').diagnostics[0]).toMatchObject({ message: "Unexpected ':'", start: 9 });
   });
 
   test('an unterminated typed param list is loud', () => {
@@ -617,11 +614,11 @@ const STMT_PAIRS = [
   // generics WRAPPED across body lines: tail wraps at same and deeper
   // indents, `>>` wraps, union-variant wraps, MID-body wraps, and
   // interface-member wraps
-  ['type T =\n  Map<K,\n  V>\ny = 2', 'y = 2'],
-  ['type T =\n  A<B<K,\n  V>>\ny = 2', 'y = 2'],
+  ['type T =\n  m: Map<K,\n  V>\ny = 2', 'y = 2'],
+  ['type T =\n  m: A<B<K,\n  V>>\ny = 2', 'y = 2'],
   ['type R =\n  | Ok<A,\n  B>\ny = 2', 'y = 2'],
   ['type T =\n  Map<K,\n  V>\n  | Other\ny = 2', 'y = 2'],
-  ['type T =\n  Map<K,\n    V>\nobj.method\ny = 2', 'obj.method\ny = 2'],
+  ['type T =\n  m: Map<K,\n    V>\nobj.method\ny = 2', 'obj.method\ny = 2'],
   ['interface P\n  x: Map<K,\n  V>\ny = 2', 'y = 2'],
   // interface: plain, extends, exported, method shorthand
   ['interface Point\n  x: number\n  y: number\nz = 1', 'z = 1'],
@@ -688,13 +685,16 @@ describe('erased declarations add no imports and no preamble', () => {
 });
 
 describe('s-expressions: erased statements carry stable trees', () => {
-  test('type/interface declarations parse to erased type-decl statements (raw text as the value)', () => {
+  test('type/interface declarations parse to erased type-decl statements (raw text and tree as the value)', () => {
+    const none = ['none', {}];
+    const name = (n) => ['name', {}, n];
+    const tvar = (n) => ['type-var', {}, name(n), none, none];
     expect(JSON.stringify(parser.parse('type ID = string\nx = 5').sexpr))
-      .toBe(JSON.stringify(['program', {}, ['type-decl', {}, 'type ID = string'], ['=', {}, ['name', {}, 'x'], ['num', {}, '5']]]));
+      .toBe(JSON.stringify(['program', {}, ['type-decl', {}, ['type', {}, 'type ID = string', ['type-alias', {}, name('ID'), none, name('string')]]], ['=', {}, name('x'), ['num', {}, '5']]]));
     expect(JSON.stringify(parser.parse('export type Pair<A, B> = [A, B]').sexpr))
-      .toBe(JSON.stringify(['program', {}, ['type-decl', {}, 'export type Pair<A, B> = [A, B]']]));
+      .toBe(JSON.stringify(['program', {}, ['type-decl', {}, ['type', {}, 'export type Pair<A, B> = [A, B]', ['type-alias', { exported: true }, name('Pair'), [tvar('A'), tvar('B')], ['type-tuple', {}, name('A'), name('B')]]]]]));
     expect(JSON.stringify(parser.parse('interface Q extends P\n  z: number').sexpr))
-      .toBe(JSON.stringify(['program', {}, ['type-decl', {}, 'interface Q extends P\n  z: number']]));
+      .toBe(JSON.stringify(['program', {}, ['type-decl', {}, ['type', {}, 'interface Q extends P\n  z: number', ['type-interface', {}, name('Q'), none, name('P'), ['type-object', {}, ['type-prop', {}, name('z'), name('number')]]]]]]));
   });
 
   test('bare declarations and class fields carry the erased typed wrapper', () => {
@@ -913,11 +913,13 @@ describe('negative: malformed declarations reject loudly', () => {
     expect(parser.parse('interface P\n  m(x: number): void\nz = 1').diagnostics).toEqual([]);
     expect(parser.parse('type X =\n  m(x: number): void\nz = 1').diagnostics).toEqual([]);
     // The vocabulary's carve-outs stay legal: negative literal
-    // types, typeof, generic-parameter defaults.
-    for (const ok of ['type X = -1\nz = 1', 'type K = typeof config\nz = 1', 'type G = Foo<T = U>\nz = 1']) {
+    // types, typeof, generic-parameter defaults. A type argument takes
+    // no default.
+    for (const ok of ['type X = -1\nz = 1', 'type K = typeof config\nz = 1', 'type G<T = U> = T\nz = 1']) {
       const r = parser.parse(ok);
       expect(r.diagnostics).toEqual([]);
     }
+    expect(parser.parse('type G = Foo<T = U>\nz = 1').diagnostics[0]).toMatchObject({ message: "Unexpected '=' — expected ,, >", start: 15 });
   });
 
   test('a type declaration is not a class member — loud with the real cause named', () => {
@@ -1015,11 +1017,11 @@ describe('statement-erasure pins: aliases, empty blocks, generic tails', () => {
     // the dedent — a glue there would erase the next statement
     // silently when it fit the type vocabulary, or reject it falsely
     // when it did not. Every follower survives, whatever its shape:
-    expect(compile('type T =\n  Map<K, V>\nobj.method\ny = 2').code)
+    expect(compile('type T =\n  m: Map<K, V>\nobj.method\ny = 2').code)
       .toBe('obj.method;\nlet y = 2;');
-    expect(compile('type T =\n  Map<K, V>\nx: number\ny = 2').code)
+    expect(compile('type T =\n  m: Map<K, V>\nx: number\ny = 2').code)
       .toBe('({x: number});\nlet y = 2;');
-    expect(compile('type T =\n  Map<K, V>\ntype U = string\nz = 1').code)
+    expect(compile('type T =\n  m: Map<K, V>\ntype U = string\nz = 1').code)
       .toBe('let z = 1;');
     // Nested context: the body's tail also releases its enclosing
     // OUTDENTs.
@@ -1036,16 +1038,16 @@ describe('statement-erasure pins: aliases, empty blocks, generic tails', () => {
     // anything at or beyond a `type … =`/`interface` body indent,
     // wraps included. The silent-erasure shape (follower fits the
     // vocabulary):
-    expect(compile('type T =\n  Map<K,\n  V>\nobj.method\ny = 2').code)
+    expect(compile('type T =\n  m: Map<K,\n  V>\nobj.method\ny = 2').code)
       .toBe('obj.method;\nlet y = 2;');
     // Glued bare-decl shape: the follower claims (and erases) as its
     // own statement, never as body text.
-    expect(compile('type T =\n  Map<K,\n  V>\nr: number\nr = 5').code)
+    expect(compile('type T =\n  m: Map<K,\n  V>\nr: number\nr = 5').code)
       .toBe('let r = 5;');
     // False-rejection shape: union-variant wraps compile clean (both
     // byte-asserted against their twins in the gate).
     expect(compile('type R =\n  | Ok<A,\n  B>\ny = 2').code).toBe('let y = 2;');
-    expect(compile('type T =\n  A<B<K,\n  V>>\ny = 2').code).toBe('let y = 2;');
+    expect(compile('type T =\n  m: A<B<K,\n  V>>\ny = 2').code).toBe('let y = 2;');
     // Value-position wrapped generics keep their prior loud reading —
     // the floor never covers ordinary code.
     expect(parser.parse('x = a<b,\n c>').sexpr).toBeNull();
@@ -1092,10 +1094,10 @@ describe('structured-type validation', () => {
   test('unbalanced angle brackets in a type body are loud', () => {
     expect(() => tokenize('type R =\n  | Ok\n  a >\nz = 1')).toThrow(/unbalanced '>' in a type body/);
     expect(() => tokenize('interface P\n  x: number\n  a >\nz = 1')).toThrow(/unbalanced '>' in a type body/);
-    expect(() => tokenize('type T =\n  Map<K\ny = 2')).toThrow(/unclosed '<' in a type body/);
+    expect(() => tokenize('type T =\n  m: Map<K\ny = 2')).toThrow(/unclosed '<' in a type body/);
     // Balanced spellings — wraps, `>>` closes, strings with angles —
     // stay legal (re-pinned here at the boundary).
-    for (const ok of ['type W =\n  | Wrap<Inner<K>>\ny = 2', 'type S = "a>b" | C<D>\nz = 1', 'type T =\n  Map<K,\n  V>\ny = 2']) {
+    for (const ok of ['type W =\n  | Wrap<Inner<K>>\ny = 2', 'type S = "a>b" | C<D>\nz = 1', 'type T =\n  m: Map<K,\n  V>\ny = 2']) {
       expect(parser.parse(ok).diagnostics).toEqual([]);
     }
   });
@@ -1105,7 +1107,6 @@ describe('structured-type validation', () => {
     // the declaration's raw text carries it through verbatim.
     for (const ok of [
       'type T = `a${B}`\nz = 1',
-      'type T =\n  `a`\nz = 1',
       'type D = number | `${number}${U}` | `${number} ${U}`\nz = 1',
       'type S =\n  key: `x${Y}`\nz = 1',
       'interface P\n  k: `a${B}`\nz = 1',
@@ -1115,9 +1116,8 @@ describe('structured-type validation', () => {
     }
     expect(tokenize('type T = `a${B}`').tokens[0].value).toBe('type T = `a${B}`');
     // The other polarity: Rip strings are quote-based, so a backtick
-    // in VALUE position is not syntax at all and keeps the raw
-    // rejection — the admission is scoped to type positions.
-    expect(() => tokenize('x = `nope`')).toThrow(/cannot tokenize '`'/);
+    // in VALUE position is not syntax at all and rejects there.
+    expect(() => tokenize('x = `nope`')).toThrow(/1:5: a backtick opens a template literal type, which only a type position takes/);
     // The literal stays on one line: consuming a newline would carry
     // the scan past an indentation boundary the indent stack never
     // sees, and the `type` mode frame reads that stack.
@@ -1173,7 +1173,6 @@ describe('structured-type validation', () => {
       'type C<T> = { readonly [K in keyof T]?: T[K] }\nz = 1',
       'type D<T> = { -readonly [K in keyof T]: T[K] }\nz = 1',
       'type E<T> = { +readonly [K in keyof T]: T[K] }\nz = 1',
-      'type F<T> =\n  { [K in keyof T]?: T[K] }\nz = 1',
       'type G<T> = Array<{ [K in keyof T]: T[K] }>\nz = 1',
       'type H<T> = { a: number, [K in keyof T]: T[K] }\nz = 1',
       // The optionality modifiers — `-?` is the spelling behind TS's
@@ -1638,6 +1637,7 @@ describe('the types entry', () => {
     return p.parse(src, opts);
   };
   const values = (src, opts) => parse(src, opts).stores.entryValues;
+  const compileTolerant = (src) => compileSource(src, { runtimeDelivery: 'none', face: 'ts', tolerant: true });
   const bodyOf = (src) => {
     const [v] = values(src);
     return v[3];
@@ -1723,7 +1723,8 @@ describe('the types entry', () => {
       ['x: { (a: A): R, new (): Foo } = 1', ['type-object', {}, ['type-call-signature', {}, none, [['type-param', {}, name('a'), name('A')]], name('R')], ['type-construct-signature', {}, none, [], name('Foo')]]],
       ['x: Foo<A, B,> = 1', ['type-apply', {}, name('Foo'), name('A'), name('B')]],
       ['x: { [k: string]: V } = 1', ['type-object', {}, ['type-index-signature', {}, name('k'), name('string'), name('V')]]],
-      ['x: { [K in keyof T]?: V } = 1', ['type-object', {}, ['type-mapped', { optional: true }, name('K'), ['type-keyof', {}, name('T')], name('V')]]],
+      ['x: { [K in keyof T]?: V } = 1', ['type-object', {}, ['type-mapped', { optional: true }, name('K'), ['type-keyof', {}, name('T')], none, name('V')]]],
+      ['x: { [K in keyof T as Uppercase<K>]: V } = 1', ['type-object', {}, ['type-mapped', {}, name('K'), ['type-keyof', {}, name('T')], ['type-apply', {}, name('Uppercase'), name('K')], name('V')]]],
       ['x: [A, b?: B, ...C[]] = 1', ['type-tuple', {}, name('A'), ['type-element', { optional: true }, name('b'), name('B')], ['type-element', { rest: true }, none, ['type-array', {}, name('C')]]]],
       ['y = x as typeof z', ['type-query', {}, name('z')]],
       ['x: import("./m").T = 1', ['type-member', {}, ['type-import', {}, ['string', {}, '"./m"']], name('T')]],
@@ -1753,6 +1754,37 @@ describe('the types entry', () => {
     });
   });
 
+  describe('declarations and generic lists parse through the same entry', () => {
+    const decl = (src) => values(src).find((v) => /^(export )?(type|interface) /.test(v[2]))[3];
+    const prop = (key, type, attrs = {}) => ['type-prop', attrs, name(key), type];
+
+    test('a generic list is its type variables', () => {
+      expect(values('def f<T extends U = V, W>(x: T)\n  x')[0][3]).toEqual(
+        ['type-generics', {}, ['type-var', {}, name('T'), name('U'), name('V')], ['type-var', {}, name('W'), none, none]]);
+    });
+
+    test('a block body is member rows, nested blocks included, or `|` lines', () => {
+      expect(decl('export type X<T> =\n  a: T\n  b?:\n    c: number')).toEqual(
+        ['type-alias', { exported: true }, name('X'), [['type-var', {}, name('T'), none, none]],
+          ['type-object', {}, prop('a', name('T')), prop('b', ['type-object', {}, prop('c', name('number'))], { optional: true })]]);
+      expect(decl('type S =\n  | "a"\n  | "b" | "c"')).toEqual(
+        ['type-alias', {}, name('S'), none, ['type-union', {}, ['string', {}, '"a"'], ['type-union', {}, ['string', {}, '"b"'], ['string', {}, '"c"']]]]);
+      expect(decl('interface I extends P<T>\n  get a(): string\n  then(): void')).toEqual(
+        ['type-interface', {}, name('I'), none, ['type-apply', {}, name('P'), name('T')],
+          ['type-object', {}, ['type-method', { get: true }, name('a'), none, [], name('string')], ['type-method', {}, name('then'), none, [], name('void')]]]);
+    });
+
+    test('a block whose first row is a bare type joins its `|` rows onto the opening line', () => {
+      expect(decl('type T =\n  A\n  | B')).toEqual(decl('type T = A | B'));
+      expect(decl('interface I\n  b:\n    A\n    | B')).toEqual(decl('interface I\n  b: A | B'));
+    });
+
+    test('a block of one bare type rejects: the type belongs on the opening line', () => {
+      expect(() => tokenize('type T =\n  A | B')).toThrow(/2:3: a type block holds member rows or '\|' lines/);
+      expect(() => tokenize('interface I\n  b:\n    import("m").T')).toThrow(/3:5: a type block holds member rows or '\|' lines/);
+    });
+  });
+
   describe('a rule that erases an annotation still reaches its tree', () => {
     test('the side-band role\'s childNodeId names the value stores.entryValue returns', () => {
       const r = parse('x: Map<K, V> = 1');
@@ -1765,19 +1797,51 @@ describe('the types entry', () => {
     });
   });
 
-  describe('a run the grammar cannot read stays opaque', () => {
-    test('its body is none, its raw text intact, and the parse reports nothing', () => {
-      for (const src of ['f = (a: T: U) -> a', 'get: () => Foo<T = number> = -> 5']) {
-        const r = parse(src);
-        expect(r.diagnostics).toEqual([]);
-        const opaque = r.stores.entryValues.filter((v) => v[3][0] === 'none');
-        expect(opaque.length).toBe(1);
+  describe('a run the grammar cannot read', () => {
+    test('rejects the parse at its offending token', () => {
+      expect(parse('f = (a: T: U) -> a').diagnostics[0]).toMatchObject({ message: "Unexpected ':'", start: 9 });
+      expect(parse('interface I\n  m(-1): void\nz = 1').diagnostics[0]).toMatchObject({ start: 16, got: "'-'" });
+      expect(parse('def f<T extends>(x)\n  x').diagnostics[0]).toMatchObject({ start: 15, got: "'>'" });
+    });
+
+    test('in a tolerant parse keeps its raw text, records the rejection, and leaves the face', () => {
+      for (const [src, at] of [['f = (a: T: U) -> a', 9], ['interface I\n  m(-1): void\nz = 1', 16], ['class A\n  m: (\n', 14]]) {
+        const r = parse(src, { tolerant: true });
+        expect(r.sexpr).not.toBeNull();
+        expect(r.diagnostics.at(-1).start).toBe(at);
+        expect(r.stores.entryValues.filter((v) => v[3][0] === 'none').length).toBe(1);
       }
-      expect(values('f = (a: T: U) -> a')[0]).toEqual(['type', {}, 'T: U', none]);
+      expect(values('f = (a: T: U) -> a', { tolerant: true })[0]).toEqual(['type', {}, 'T: U', none]);
+      // The face renders the rest of the buffer without the declaration.
+      const r = compileTolerant('interface I\n  m(-1): void\nz = 1\n');
+      expect(r.code).toBe('let z = 1;\nexport {};\n');
+      expect(r.parseDiagnostics[0]).toMatchObject({ start: 16, message: expect.stringMatching(/^Unexpected '-'/) });
+    });
+
+    test('a tolerant compile keeps its face through the typing states a declaration passes', () => {
+      // Each state reports the rejection at its token, never a renderer
+      // error at the declaration's head, and the face keeps the rest.
+      for (const [src, at, message] of [
+        ['interface I\n  a:\nz = 1\n', 16, /^Unexpected 'dedent'/],
+        ['type T = a: number\nz = 1\n', 10, /brace it as '\{ a: number \}'/],
+        ['type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', 29, /^Unexpected ':'/],
+      ]) {
+        const r = compileTolerant(src);
+        expect(r.code).toBe('let z = 1;\nexport {};\n');
+        expect(r.parseDiagnostics[0]).toMatchObject({ start: at, message: expect.stringMatching(message) });
+      }
+      // A one-row block (typing the first row of a `|` union) and an
+      // unseparated member row record their rejection and keep the type.
+      const block = compileTolerant('type T =\n  A\nz = 3\n');
+      expect(block.code).toBe('type T = A;\nlet z = 3;\nexport {};\n');
+      expect(block.parseDiagnostics[0]).toMatchObject({ start: 11, message: expect.stringMatching(/^a type block holds member rows/) });
+      const row = compileTolerant('x: {a: number b: string} = 1\ny = x\n');
+      expect(row.code).toBe('let x: {a: number b: string} = 1;\nlet y = x;\nexport {};\n');
+      expect(row.parseDiagnostics[0]).toMatchObject({ start: 14, message: "members on one line separate with ','" });
     });
 
     test('the rows the rejected sub-parse built are rolled back', () => {
-      const r = parse('get: () => Foo<T = number> = -> 5');
+      const r = parse('get: () => Foo<T = number> = -> 5', { tolerant: true });
       const kinds = r.stores.nodes.map((n) => n.semanticKind);
       expect(kinds.filter((k) => k?.startsWith('type-'))).toEqual([]);
       expect(r.stores.nodes.every((n, i) => n.nodeId === i + 1)).toBe(true);
@@ -1788,42 +1852,18 @@ describe('the types entry', () => {
       const reduced = (src) => {
         const seen = [];
         const p = Parser({ onReduce: (id) => seen.push(ruleNames[id]) });
-        p.lexer = makeParserLexer('<types-entry>');
-        p.parse(src);
-        return seen.filter((n) => /^Type(?!Decl|dParamVar)/.test(n));
+        p.lexer = makeParserLexer('<types-entry>', { tolerant: true });
+        p.parse(src, { tolerant: true });
+        return seen.filter((n) => /^Type(?!Decl$|dParamVar)/.test(n));
       };
       expect(reduced('f = (a: {m<T>(x: T): T, b: B c}) -> a')).toEqual([]);
       expect(reduced('f = (a: {m<T>(x: T): T}) -> a')).toContain('TypeGenerics → < TypeVars >');
     });
 
-    test('the tolerant parse reads the same values', () => {
-      for (const src of ['f = (a: T: U) -> a', 'x: { a: A, b?: B } = 1']) {
+    test('the tolerant parse reads the same values as the strict one', () => {
+      for (const src of ['x: { a: A, b?: B } = 1', 'interface I<T> extends P\n  a: T\n  b:\n    c: number', 'type T =\n  A\n  | B', 'def f<T>(x: T)\n  x']) {
         expect(values(src, { tolerant: true })).toEqual(values(src));
       }
-    });
-
-    test('the consumer corpus holds exactly the pinned opaque runs', async () => {
-      // Each entry: the run's raw text, and why it is no type the grammar reads.
-      const PINNED = new Map([
-        ['() => Foo<T = number>', 'a default inside type arguments: the mutation-audit pin in test/rip/types.rip keeps it compiling, and the checker owns the verdict'],
-        ['import("m"). T', 'a member of an import type: the type grammar reads `import("m")` bare, and the face prints the member'],
-        ['import("m", { with: { "resolution-mode": "import" } }). T', 'an import type with attributes: the type grammar reads one string argument'],
-        ['typeof this . a . b', 'a type query on a member of this: the type grammar\'s query reads a name'],
-        ['{ get a(): string, set a(v: string)}', 'accessor signatures: the type grammar has no get/set member, and the face prints them'],
-        ['{ then(): void }', 'a method named by a keyword: the type grammar reads an identifier member name'],
-        ['{ then<R>(f :(v: T) => R): Promise<R>, catch(): void, import(): void, is(): void }', 'methods named by keywords and operator words: the type grammar reads an identifier member name'],
-        ['{[Symbol . iterator](): Iterator<number>}', 'a computed-key method: the type grammar reads a computed key only as an index signature or mapped row'],
-      ]);
-      const root = join(import.meta.dir, '../..');
-      const found = new Set();
-      for (const { src, path } of [...packageInputs(root), ...(await rowInputs(root))]) {
-        const p = Parser();
-        p.lexer = makeParserLexer(path);
-        let r;
-        try { r = p.parse(src); } catch { continue; }
-        for (const v of r.stores?.entryValues ?? []) if (v[3][0] === 'none') found.add(v[2]);
-      }
-      expect([...found].sort()).toEqual([...PINNED.keys()].sort());
     });
   });
 
@@ -1839,11 +1879,12 @@ describe('the types entry', () => {
     test('the program\'s table is the table without the entry, row for row', () => {
       const bare = structuredClone(grammar);
       delete bare.entries;
-      for (const lhs of Object.keys(bare.grammar)) if (/^Type(?!Decl|dParamVar)/.test(lhs)) delete bare.grammar[lhs];
+      for (const lhs of Object.keys(bare.grammar)) if (/^Type(?!Decl$|dParamVar)/.test(lhs)) delete bare.grammar[lhs];
       // The table never reads the kind registry; without one the gate it
       // drives is off, so the registry's type kinds need no unwinding.
       delete bare.kinds;
-      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT']) delete bare.displays[word];
+      for (const word of ['OPTIONAL_COLON', 'KEYOF', 'TYPEOF', 'INFER', 'READONLY', 'UNIQUE', 'ASSERTS', 'IS', 'IN', 'NEW', 'ABSTRACT', 'TYPE_WORD', 'INTERFACE', 'GET', 'SET', 'TYPE_TEMPLATE', 'CONST', 'OUT', 'INFER_EXTENDS']) delete bare.displays[word];
+      delete bare.leaves.TYPE_TEMPLATE;
       const gen = new Generator(bare);
       expect(gen.parseTable.length).toBeLessThan(shipped.parseTable.length);
       const rows = gen.parseTable.map((row) => JSON.stringify(Object.fromEntries(Object.entries(row).filter(([, a]) => a != null).map(([k, a]) => [k, Array.isArray(a) ? (a[0] === 1 ? a[1] : a[0] === 2 ? -a[1] : 0) : a]))));

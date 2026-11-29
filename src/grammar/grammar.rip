@@ -145,8 +145,8 @@ grammar =
   # ============================================================================
   # Erased type statements — whole statements that compile to
   # NOTHING. TYPE_DECL is a `type`/`interface` declaration the lexer
-  # collapsed into one token (raw text as its value — opaque to the
-  # grammar; declaration emission structures it, src/ts/dts.js);
+  # collapsed into one token, whose payload the types entry parses
+  # (TypeDeclaration below);
   # `Assignable TYPE` is a bare typed forward
   # declaration (`r: T` alone on its line — erased completely).
   # Both construct real nodes so their spans reach
@@ -1392,22 +1392,24 @@ grammar =
   # ============================================================================
   # Types — the types entry point (`entries` below)
   # ============================================================================
-  # A type annotation's payload. src/types.js claims each annotation's
-  # token run and collapses it into the one TYPE, CAST or SATISFIES token
-  # the rows above shift; the run itself rides beside that token, and the
-  # driver parses it from TypeAnnotation, so the token's value is
-  # ["type", {}, raw, body]. The run's tokens arrive renamed where a type
-  # reads them differently (typeTape in src/types.js): `<` and `>` are
-  # angle brackets (a `>>` is two), INDEX_START/INDEX_END are plain
-  # brackets, every name is an IDENTIFIER, a `?` before a `:` fuses with
-  # it into OPTIONAL_COLON, and the contextual type words are terminals
-  # of their own where they act as operators.
+  # A type's payload. src/types.js claims each annotation's token run and
+  # collapses it into the one TYPE, CAST or SATISFIES token the rows above
+  # shift, each `type`/`interface` declaration into one TYPE_DECL, and
+  # each generic parameter list into one TYPE_PARAMS; the run itself
+  # rides beside that token, and the driver parses it from
+  # TypeAnnotation, so the token's value is ["type", {}, raw, body]. The
+  # run's tokens arrive renamed where a type reads them differently
+  # (typeTape in src/types.js): `<` and `>` are angle brackets (a `>>` is
+  # two), INDEX_START/INDEX_END are plain brackets, every name is an
+  # IDENTIFIER, a `?` before a `:` fuses with it into OPTIONAL_COLON, and
+  # the contextual type words are terminals of their own where they act
+  # as operators.
   #
-  # A run this grammar rejects keeps its raw text and the body
-  # ["none", {}]: annotation text the grammar cannot read is the
-  # checker's to diagnose. The opaque runs the corpus holds are pinned
-  # by test/lang/types.test.js. Solar requires an entry's
-  # states to be conflict-free.
+  # A rejection is the parse's own error, at the offending token. In a
+  # tolerant (editor) parse the payload instead keeps its raw text with the
+  # body ["none", {}] and the rejection is recorded, so an unfinished type
+  # never costs the buffer its face. Solar requires an entry's states to
+  # be conflict-free.
 
   # One TYPE terminal serves every annotation position, so the entry
   # reads a predicate wherever an annotation sits; only a return type may
@@ -1416,6 +1418,8 @@ grammar =
   TypeAnnotation: [
     o 'Type'
     o 'TypePredicate'
+    o 'TypeDeclaration'
+    o 'TypeGenerics', '["type-generics", {}, ...1]', 'type-generics: _, _, ...vars'
   ]
 
   # `x is T`, `asserts x is T`, `asserts x` — a claim about a parameter
@@ -1437,6 +1441,7 @@ grammar =
     o 'TypeUnion'
     o 'TypeFunction'
     o 'TypeUnion EXTENDS TypeUnion ? Type : Type', '["type-conditional", {}, 1, 3, 5, 7]', 'type-conditional: _, _, check, extends, then, else'
+    o 'TypeUnion EXTENDS TypeFunction ? Type : Type', '["type-conditional", {}, 1, 3, 5, 7]', 'type-conditional: _, _, check, extends, then, else'
   ]
 
   TypeFunction: [
@@ -1480,8 +1485,17 @@ grammar =
     o 'TypeVars , TypeVar', '[...1, 3]', '~ type-variable plumbing; the function type owns the span'
   ]
 
+  # `const` (a function's type parameter) or a variance (`in`, `out`,
+  # `in out`) leads a type variable; the modifier is a side role.
   TypeVar: [
-    o 'IDENTIFIER[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
+    o '(TypeVarModifier[modifier])? IDENTIFIER[name] (EXTENDS Type[constraint])? (= Type[default])?', '["type-var", {}, @name, @constraint, @default]', 'type-var: _, _, name, constraint, default'
+  ]
+
+  TypeVarModifier: [
+    o 'CONST'
+    o 'IN'
+    o 'OUT'
+    o 'IN OUT'
   ]
 
   # A leading `|` is TypeScript's too (`| A | B`).
@@ -1497,9 +1511,12 @@ grammar =
     o 'TypeUnionList | TypeIntersection'   , '[...1, 3]', '~ member-list plumbing; the union owns the span'
   ]
 
+  # A leading `&` is TypeScript's too (`& A & B`).
   TypeIntersection: [
     o 'TypeOperand'
-    o 'TypeIntersectionList', '["type-intersection", {}, ...1]', 'type-intersection: _, _, ...members'
+    o '& TypeOperand'         , 2
+    o 'TypeIntersectionList'  , '["type-intersection", {}, ...1]', 'type-intersection: _, _, ...members'
+    o '& TypeIntersectionList', '["type-intersection", {}, ...2]', 'type-intersection: _, _, ...members'
   ]
 
   TypeIntersectionList: [
@@ -1515,6 +1532,7 @@ grammar =
     o 'READONLY TypeOperand', '["type-readonly", {}, 2]', 'type-readonly: _, _, operand'
     o 'UNIQUE TypeOperand'  , '["type-unique", {}, 2]'  , 'type-unique: _, _, operand'
     o 'INFER IDENTIFIER'    , '["type-infer", {}, 2]'   , 'type-infer: _, _, name'
+    o 'INFER IDENTIFIER INFER_EXTENDS TypeOperand', '["type-infer", {}, 2, 4]', 'type-infer: _, _, name, constraint'
   ]
 
   TypePostfix: [
@@ -1537,6 +1555,13 @@ grammar =
     o 'TypeObject'
     o 'TypeTuple'
     o 'TYPEOF TypeReference', '["type-query", {}, 2]'   , 'type-query: _, _, target'
+    o 'TYPEOF TypeThis'     , '["type-query", {}, 2]'   , 'type-query: _, _, target'
+    o 'TYPE_TEMPLATE'
+  ]
+
+  TypeThis: [
+    o 'THIS'
+    o 'TypeThis . IDENTIFIER', '["type-member", {}, 1, 3]', 'type-member: _, _, object, property'
   ]
 
   TypeReference: [
@@ -1554,6 +1579,9 @@ grammar =
     o 'IDENTIFIER'
     o 'TypeName . IDENTIFIER'                     , '["type-member", {}, 1, 3]', 'type-member: _, _, object, property'
     o 'DYNAMIC_IMPORT CALL_START STRING CALL_END', '["type-import", {}, 3]'   , 'type-import: _, _, source'
+    o 'DYNAMIC_IMPORT CALL_START STRING , TypeObject CALL_END', '["type-import", {}, 3, 5]'   , 'type-import: _, _, source, attributes'
+    o 'IMPORT ( STRING )', '["type-import", {}, 3]'   , 'type-import: _, _, source'
+    o 'IMPORT ( STRING , TypeObject )', '["type-import", {}, 3, 5]'   , 'type-import: _, _, source, attributes'
   ]
 
   # Members separate by a comma or a line break, and a separator may
@@ -1574,16 +1602,46 @@ grammar =
     o 'TypeMembers TypeSeparator TypeMember', '[...1, 3]', '~ member-list plumbing; the object type owns the span'
   ]
 
+  # In a declaration's block body a member's type may be the indented
+  # block beneath its bare `:` (TypeMemberType); inside braces layout never
+  # reaches the tape, so that alternative is a block body's alone.
   TypeMember: [
-    o '(READONLY[readonly])? TypeKey[key] : Type[type]'             , '["type-prop", {readonly: @readonly?}, @key, @type]'                , 'type-prop: _, _, key, type'
-    o '(READONLY[readonly])? TypeKey[key] OPTIONAL_COLON Type[type]', '["type-prop", {readonly: @readonly?, optional: true}, @key, @type]', 'type-prop: _, _, key, type'
-    o 'TypeKey[key] (TypeGenerics[generics])? TypeMethodParams[params] (: TypeReturn[returns])?', '["type-method", {}, @key, @generics, @params, @returns]', 'type-method: _, _, key, generics, params, returns'
-    o 'TypeKey[key] ? TypeMethodParams[params] (: TypeReturn[returns])?'                         , '["type-method", {optional: true}, @key, ["none", {}], @params, @returns]', 'type-method: _, _, key, generics, params, returns'
-    o '(TypeGenerics[generics])? ( TypeParamList[params] ) : TypeReturn[returns]'                , '["type-call-signature", {}, @generics, @params, @returns]', 'type-call-signature: _, _, generics, params, returns'
-    o 'NEW (TypeGenerics[generics])? ( TypeParamList[params] ) : TypeReturn[returns]'            , '["type-construct-signature", {}, @generics, @params, @returns]', 'type-construct-signature: _, _, generics, params, returns'
-    o '(READONLY[readonly])? [ IDENTIFIER[name] : Type[key] ] : Type[type]'                   , '["type-index-signature", {readonly: @readonly?}, @name, @key, @type]'          , 'type-index-signature: _, _, name, key, type'
-    o '(READONLY[readonly])? [ IDENTIFIER[name] IN Type[constraint] ] : Type[type]'             , '["type-mapped", {readonly: @readonly?}, @name, @constraint, @type]'            , 'type-mapped: _, _, name, constraint, type'
-    o '(READONLY[readonly])? [ IDENTIFIER[name] IN Type[constraint] ] OPTIONAL_COLON Type[type]', '["type-mapped", {readonly: @readonly?, optional: true}, @name, @constraint, @type]', 'type-mapped: _, _, name, constraint, type'
+    o '(TypeMapReadonly[readonly])? TypeKey[key] : TypeMemberType[type]'                                                             , '["type-prop", {readonly: @readonly?}, @key, @type]'                                    , 'type-prop: _, _, key, type'
+    o '(TypeMapReadonly[readonly])? TypeKey[key] OPTIONAL_COLON TypeMemberType[type]'                                                , '["type-prop", {readonly: @readonly?, optional: true}, @key, @type]'                    , 'type-prop: _, _, key, type'
+    o 'TypeKey[key] (TypeGenerics[generics])? TypeMethodParams[params] (: TypeMemberReturn[returns])?'                               , '["type-method", {}, @key, @generics, @params, @returns]'                               , 'type-method: _, _, key, generics, params, returns'
+    o 'TypeKey[key] ? (TypeGenerics[generics])? TypeMethodParams[params] (: TypeMemberReturn[returns])?'                             , '["type-method", {optional: true}, @key, @generics, @params, @returns]'                 , 'type-method: _, _, key, generics, params, returns'
+    o 'GET TypeKey[key] TypeMethodParams[params] (: TypeMemberReturn[returns])?'                                                     , '["type-method", {get: true}, @key, ["none", {}], @params, @returns]'                   , 'type-method: _, _, key, generics, params, returns'
+    o 'SET TypeKey[key] TypeMethodParams[params]'                                                                                    , '["type-method", {set: true}, @key, ["none", {}], @params, ["none", {}]]'               , 'type-method: _, _, key, generics, params, returns'
+    o '(TypeGenerics[generics])? ( TypeParamList[params] ) : TypeMemberReturn[returns]'                                              , '["type-call-signature", {}, @generics, @params, @returns]'                             , 'type-call-signature: _, _, generics, params, returns'
+    o 'NEW (TypeGenerics[generics])? ( TypeParamList[params] ) : TypeMemberReturn[returns]'                                          , '["type-construct-signature", {}, @generics, @params, @returns]'                        , 'type-construct-signature: _, _, generics, params, returns'
+    o '(TypeMapReadonly[readonly])? [ IDENTIFIER[name] : Type[key] ] : TypeMemberType[type]'                                         , '["type-index-signature", {readonly: @readonly?}, @name, @key, @type]'                  , 'type-index-signature: _, _, name, key, type'
+    o '(TypeMapReadonly[readonly])? [ IDENTIFIER[name] IN Type[constraint] (AS Type[remap])? ] : TypeMemberType[type]'                                 , '["type-mapped", {readonly: @readonly?}, @name, @constraint, @remap, @type]'                    , 'type-mapped: _, _, name, constraint, remap, type'
+    o '(TypeMapReadonly[readonly])? [ IDENTIFIER[name] IN Type[constraint] (AS Type[remap])? ] (TypeMapSign[sign])? OPTIONAL_COLON TypeMemberType[type]', '["type-mapped", {readonly: @readonly?, optional: true}, @name, @constraint, @remap, @type]', 'type-mapped: _, _, name, constraint, remap, type'
+  ]
+
+  TypeMemberType: [
+    o 'Type'
+    o 'INDENT TypeBlock OUTDENT', 2
+  ]
+
+  TypeMemberReturn: [
+    o 'TypeReturn'
+    o 'INDENT TypeBlock OUTDENT', 2
+  ]
+
+  # A mapped type's modifiers may carry a sign (`-readonly`, `-?:`). Every
+  # member shares the one readonly modifier, since a mapped row and an
+  # index signature part only at `in` or `:`; the `readonly` attribute
+  # records the modifier, signed or not, and the sign is its span's.
+  TypeMapReadonly: [
+    o 'READONLY'
+    o '- READONLY'
+    o '+ READONLY'
+  ]
+
+  TypeMapSign: [
+    o '-'
+    o '+'
   ]
 
   # A method's parameter list: the scanner reads `m(` as a call's paren,
@@ -1597,6 +1655,9 @@ grammar =
     o 'IDENTIFIER'
     o 'STRING'
     o 'NUMBER'
+    o '[ TypeName ]', '["type-computed", {}, 2]', 'type-computed: _, _, key'
+    o '[ STRING ]'  , '["type-computed", {}, 2]', 'type-computed: _, _, key'
+    o '[ NUMBER ]'  , '["type-computed", {}, 2]', 'type-computed: _, _, key'
   ]
 
   TypeTuple: [
@@ -1617,6 +1678,35 @@ grammar =
     o 'IDENTIFIER : Type'             , '["type-element", {}, 1, 3]'                         , 'type-element: _, _, name, type'
     o 'IDENTIFIER OPTIONAL_COLON Type', '["type-element", {optional: true}, 1, 3]'           , 'type-element: _, _, name, type'
     o '... IDENTIFIER : Type'         , '["type-element", {rest: true}, 2, 4]'               , 'type-element: _, _, name, type'
+  ]
+
+  # A `type`/`interface` statement's payload, which keeps its block layout
+  # (typeTape). A block body is member rows (a bare `:` opens a nested
+  # block) or `|` lines, never one bare type: a type starts on the line
+  # that opens it, since `(`, `[` and `name<` would begin a member too.
+  TypeDeclaration: [
+    o '(EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeGenerics[generics])? = Type[type]'                    , '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
+    o '(EXPORT[exported])? TYPE_WORD IDENTIFIER[name] (TypeGenerics[generics])? = INDENT TypeBlock[type] OUTDENT', '["type-alias", {exported: @exported?}, @name, @generics, @type]', 'type-alias: _, _, name, generics, type'
+    o '(EXPORT[exported])? INTERFACE IDENTIFIER[name] (TypeGenerics[generics])? (EXTENDS TypeReference[parent])? INDENT TypeBody[body] OUTDENT', '["type-interface", {exported: @exported?}, @name, @generics, @parent, @body]', 'type-interface: _, _, name, generics, parent, body'
+  ]
+
+  TypeBlock: [
+    o 'TypeBody'
+    o 'TypeBarLines', '["type-union", {}, ...1]', 'type-union: _, _, ...members'
+  ]
+
+  TypeBody: [
+    o 'TypeMembers', '["type-object", {}, ...1]', 'type-object: _, _, ...members'
+  ]
+
+  TypeBarLines: [
+    o '| TypeBarArm'                         , '[2]'      , '~ arm-list plumbing; the union owns the span'
+    o 'TypeBarLines TERMINATOR | TypeBarArm', '[...1, 4]', '~ arm-list plumbing; the union owns the span'
+  ]
+
+  TypeBarArm: [
+    o 'TypeIntersection'
+    o 'TypeUnionList', '["type-union", {}, ...1]', 'type-union: _, _, ...members'
   ]
 
   # ============================================================================
@@ -1985,6 +2075,14 @@ displays =
   OUTDENT: 'dedent'
   STATEMENT: 'break/continue/debugger'
   TYPE_DECL: 'type/interface'
+  TYPE_WORD: 'type'
+  INTERFACE: 'interface'
+  GET: 'get'
+  SET: 'set'
+  CONST: 'const'
+  OUT: 'out'
+  INFER_EXTENDS: 'extends'
+  TYPE_TEMPLATE: 'a template literal type'
   TYPE: 'a type annotation'
   TYPE_PARAMS: '<…>'
   SCHEMA_BODY: 'a schema body'
@@ -2119,8 +2217,8 @@ displays =
 # takes. This is the parser's tree contract: Solar checks every
 # annotated template against it and fails generation on drift in
 # either direction (a template no form admits, a declared kind, form or
-# side role no rule uses), and src/sexpr.js validates real parse trees
-# against the same registry.
+# side role no rule uses), and test/support/validate-sexpr.js validates
+# real parse trees against the same registry.
 #
 # Each kind lists its `forms`, one string per distinct node shape, and
 # its `side` roles: labeled tokens whose spans reach RoleStore while
@@ -2273,7 +2371,7 @@ kinds =
   'ternary':       forms: ['operator:"?:" attrs:{} condition:expr then:expr else:expr']
   'throw':         forms: ['"throw" attrs:{} value:expr']
   'try':           forms: ['"try" attrs:{} body:expr|block handler:catch|none finalizer:block|none']
-  'typedecl':      forms: ['"type-decl" attrs:{} declaration:leaf']
+  'typedecl':      forms: ['"type-decl" attrs:{} declaration:type']
   'typedvar':      forms: ['"typed-var" attrs:{} target:expr annotation:type|none'], side: ['optionalMarker', 'visibility']
   'unary':         forms: ['operator:leaf attrs:{} operand:expr']
   'update':        forms: ['operator:"++"|"--" attrs:{}|{postfix} target:expr']
@@ -2294,11 +2392,11 @@ kinds =
   'lit':           forms: ['"lit" attrs:{} raw:"true"|"false"|"null"|"undefined"']
   'this':          forms: ['"this" attrs:{} raw:"this"|"@"']
   'statement':     forms: ['"statement" attrs:{} raw:"break"|"continue"|"debugger"']
-  # The types entry (`entries` below): the driver builds each annotation
-  # token's value from its raw text and the payload's tree, `none` when
-  # the payload is no type the grammar reads. The rest are the payload's
+  # The types entry (`entries` below): the driver builds each type
+  # token's value from its raw text and the payload's tree, `none` when a
+  # tolerant parse could not read the payload. The rest are the payload's
   # nodes; a name, string, number, literal or `this` type is its leaf.
-  'type':                 forms: ['"type" attrs:{} raw:leaf body:expr|type-predicate|none']
+  'type':                 forms: ['"type" attrs:{} raw:leaf body:expr|type-predicate|type-alias|type-interface|type-generics|none']
   # The schema entry (`entries` below): a schema body token's value is its
   # descriptor and the tree of its DSL, whose embedded code sites are each
   # a `code` the program's own start symbol parsed. A projection folded
@@ -2335,28 +2433,32 @@ kinds =
   'type-constructor':     forms: ['"type-constructor" attrs:{}|{abstract} generics:[type-var]|none params:[type-param] returns:expr|type-predicate']
   'type-element':         forms: ['"type-element" attrs:{}|{optional}|{rest} name:name|none type:expr'], part: true
   'type-function':        forms: ['"type-function" attrs:{} generics:[type-var]|none params:[type-param] returns:expr|type-predicate']
-  'type-import':          forms: ['"type-import" attrs:{} source:string']
+  'type-import':          forms: ['"type-import" attrs:{} source:string', '"type-import" attrs:{} source:string attributes:type-object']
   'type-index':           forms: ['"type-index" attrs:{} object:expr index:expr']
   'type-index-signature': forms: ['"type-index-signature" attrs:{}|{readonly} name:name key:expr type:expr'], part: true
-  'type-infer':           forms: ['"type-infer" attrs:{} name:name']
+  'type-infer':           forms: ['"type-infer" attrs:{} name:name', '"type-infer" attrs:{} name:name constraint:expr']
   'type-intersection':    forms: ['"type-intersection" attrs:{} ...members:expr']
   'type-keyof':           forms: ['"type-keyof" attrs:{} operand:expr']
-  'type-mapped':          forms: ['"type-mapped" attrs:{}|{readonly}|{optional}|{optional readonly} name:name constraint:expr type:expr'], part: true
+  'type-mapped':          forms: ['"type-mapped" attrs:{}|{readonly}|{optional}|{optional readonly} name:name constraint:expr remap:expr|none type:expr'], part: true, side: ['sign']
   'type-member':          forms: ['"type-member" attrs:{} object:expr property:name']
-  'type-method':          forms: ['"type-method" attrs:{}|{optional} key:name|string|num generics:[type-var]|none params:[type-param] returns:expr|type-predicate|none'], part: true
+  'type-method':          forms: ['"type-method" attrs:{}|{optional}|{get}|{set} key:name|string|num|type-computed generics:[type-var]|none params:[type-param] returns:expr|type-predicate|none'], part: true
   'type-call-signature':  forms: ['"type-call-signature" attrs:{} generics:[type-var]|none params:[type-param] returns:expr|type-predicate'], part: true
   'type-construct-signature': forms: ['"type-construct-signature" attrs:{} generics:[type-var]|none params:[type-param] returns:expr|type-predicate'], part: true
   'type-negative':        forms: ['"type-negative" attrs:{} value:num']
   'type-object':          forms: ['"type-object" attrs:{} ...members:type-prop|type-method|type-call-signature|type-construct-signature|type-index-signature|type-mapped']
   'type-param':           forms: ['"type-param" attrs:{}|{optional}|{rest} name:name|this type:expr|none'], part: true
   'type-predicate':       forms: ['"type-predicate" attrs:{}|{asserts} subject:name|this type:expr|none'], part: true
-  'type-prop':            forms: ['"type-prop" attrs:{}|{readonly}|{optional}|{optional readonly} key:name|string|num type:expr'], part: true
-  'type-query':           forms: ['"type-query" attrs:{} target:expr']
+  'type-prop':            forms: ['"type-prop" attrs:{}|{readonly}|{optional}|{optional readonly} key:name|string|num|type-computed type:expr'], part: true
+  'type-query':           forms: ['"type-query" attrs:{} target:expr|this']
   'type-readonly':        forms: ['"type-readonly" attrs:{} operand:expr']
   'type-tuple':           forms: ['"type-tuple" attrs:{} ...elements:expr|type-element']
   'type-union':           forms: ['"type-union" attrs:{} ...members:expr']
   'type-unique':          forms: ['"type-unique" attrs:{} operand:expr']
-  'type-var':             forms: ['"type-var" attrs:{} name:name constraint:expr|none default:expr|none'], part: true
+  'type-var':             forms: ['"type-var" attrs:{} name:name constraint:expr|none default:expr|none'], part: true, side: ['modifier']
+  'type-computed':        forms: ['"type-computed" attrs:{} key:expr'], part: true
+  'type-alias':           forms: ['"type-alias" attrs:{}|{exported} name:name generics:[type-var]|none type:expr'], part: true
+  'type-interface':       forms: ['"type-interface" attrs:{}|{exported} name:name generics:[type-var]|none parent:expr|none body:type-object'], part: true
+  'type-generics':        forms: ['"type-generics" attrs:{} ...vars:type-var'], part: true
 
 # ==============================================================================
 # Expected Conflicts
@@ -2446,6 +2548,7 @@ leaves =
   PROPERTY: 'name'
   NUMBER: 'num'
   STRING: 'string'
+  TYPE_TEMPLATE: 'string'
   REGEX: 'regex'
   BOOL: 'lit'
   NULL: 'lit'
@@ -2469,8 +2572,8 @@ leaves =
 entries =
   TypeAnnotation:
     kind: 'type'
-    terminals: ['TYPE', 'CAST', 'SATISFIES']
-    opaque: true
+    terminals: ['TYPE', 'CAST', 'SATISFIES', 'TYPE_DECL', 'TYPE_PARAMS']
+    opaque: 'tolerant'
   SchemaBody:
     kind: 'schema-body'
     terminals: ['SCHEMA_BODY']

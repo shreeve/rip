@@ -1010,13 +1010,12 @@ describe('TS-face emission pins', () => {
       .toBe('function* numbers(): Generator<number> {\n  return yield 1;\n}' + MARKER);
   });
 
-  test('structured aliases: one-line, generic, block union, block object, wrapped single', () => {
+  test('structured aliases: one-line, generic, block union, block object', () => {
     expect(ts('type ID = string\nz = 1\n').code).toBe('type ID = string;\nlet z = 1;' + MARKER);
     expect(ts('type Pair<A, B> = [A, B]\nz = 1\n').code).toBe('type Pair<A, B> = [A, B];\nlet z = 1;' + MARKER);
     expect(ts('type R =\n  | Ok\n  | Err\nz = 1\n').code).toBe('type R = Ok | Err;\nlet z = 1;' + MARKER);
     expect(ts('type S =\n  x: number\n  y: string\nz = 1\n').code)
       .toBe('type S = {\n  x: number;\n  y: string;\n};\nlet z = 1;' + MARKER);
-    expect(ts('type W =\n  Map<K,\n  V>\nz = 1\n').code).toBe('type W = Map<K, V>;\nlet z = 1;' + MARKER);
     // A type-only export erases from the JS emission (the shipped
     // program has no export statement), so the marker still
     // appends — redundant TS-wise (the exported alias already makes
@@ -1094,7 +1093,7 @@ describe('TS-face emission pins', () => {
       .toBe('type X<K extends "a>b"> = A & { c: K };\nlet z = 1;' + MARKER);
   });
 
-  test('bare-colon members open nested layout blocks: object, union, wrapped single, recursive', () => {
+  test('bare-colon members open nested layout blocks: object, union, recursive', () => {
     // The value-level bare-colon nesting, at the type level: a member
     // whose line ends at its ':' takes its type from the indented
     // block beneath it. Member children brace into an inline object.
@@ -1107,9 +1106,8 @@ describe('TS-face emission pins', () => {
     // display double-quoted, the same normalization as everywhere).
     expect(ts("type U =\n  status?:\n    | 'a'\n    | 'b'\nz = 1\n").code)
       .toBe('type U = {\n  status?: "a" | "b";\n};\nlet z = 1;' + MARKER);
-    // A single non-member child is the annotation wrapped onto its own line.
-    expect(ts('type F =\n  fn?:\n    (e: Event) => void\nz = 1\n').code)
-      .toBe('type F = {\n  fn?: (e: Event) => void;\n};\nlet z = 1;' + MARKER);
+    // A single non-member child rejects: its type belongs on the key's line.
+    expect(() => ts('type F =\n  fn?:\n    (e: Event) => void\nz = 1\n')).toThrow(/3:5: a type block holds member rows or '\|' lines/);
     // A bracket-wrapped child stays one member of the sub-block.
     expect(ts('type G =\n  inner:\n    m: Map<K,\n      V>\nz = 1\n').code)
       .toBe('type G = {\n  inner: { m: Map<K, V> };\n};\nlet z = 1;' + MARKER);
@@ -1132,9 +1130,9 @@ describe('TS-face emission pins', () => {
     // A trailing comment on a bare-colon head is trivia, as at the value level.
     expect(ts('type C =\n  inner: # note\n    x: number\nz = 1\n').code)
       .toBe('type C = {\n  inner: { x: number };\n};\nlet z = 1;' + MARKER);
-    // A signature-shaped head opens its block (wrapped method shorthand).
-    expect(ts('interface P\n  addItem(item: string):\n    void\nz = 1\n').code)
-      .toBe('interface P {\n  addItem(item: string): void;\n}\nlet z = 1;' + MARKER);
+    // A signature-shaped head opens its block.
+    expect(ts('interface P\n  addItem(item: string):\n    a: string\nz = 1\n').code)
+      .toBe('interface P {\n  addItem(item: string): { a: string };\n}\nlet z = 1;' + MARKER);
     // An index key with nested brackets opens its block.
     expect(ts('type M =\n  [k: A[B]]:\n    x: number\nz = 1\n').code)
       .toBe('type M = {\n  [k: A[B]]: { x: number };\n};\nlet z = 1;' + MARKER);
@@ -2422,22 +2420,19 @@ describe('TS-face negatives', () => {
     expect(() => compile('x = 1', { face: 'wat' })).toThrow(/unknown face 'wat'/);
   });
 
-  test('a malformed block-alias body rejects POSITIONED in the TS face (the shared renderer, rule 5)', () => {
+  test('a malformed block-alias body rejects POSITIONED on every face (the types entry, rule 1)', () => {
     const src = 'z = 1\ntype B =\n  | Ok\n  x: number\nw = 2\n';
-    // JS mode erases the statement and never renders it — compiles.
-    expect(js(src).code).toBe('let z = 1;\nlet w = 2;');
-    let err = null;
-    try {
-      ts(src);
-    } catch (e) {
-      err = e;
+    for (const face of [js, ts]) {
+      let err = null;
+      try {
+        face(src);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(CompileError);
+      // At the member line mixed into the union's `|` lines.
+      expect(err.message).toMatch(/4:3: Unexpected 'x' — expected \|/);
     }
-    expect(err).toBeInstanceOf(CompileError);
-    // The offender is the variant mixed into the object reading — the
-    // same selection the dts consumer reports for this body.
-    expect(err.message).toMatch(/unrecognized member '\| Ok' in the block body of 'type B'/);
-    // Positioned on the declaration's own line, not the file head.
-    expect(err.line).toBe(2);
   });
 
   test('an empty member annotation rejects loudly, and `: type` is not the block opener', () => {
@@ -2448,36 +2443,28 @@ describe('TS-face negatives', () => {
       expect(err.message).toMatch(re);
     };
     // A bare ':' with nothing beneath it has no type at all.
-    rejects('type T =\n  inner?:\nz = 1\n', /carries no type/);
-    rejects('type T =\n  a: number\n  inner?:\nz = 1\n', /carries no type/);
-    rejects('interface P\n  inner?:\nz = 1\n', /carries no type/);
+    rejects('type T =\n  inner?:\nz = 1\n', /2:10: Unexpected 'dedent'/);
+    rejects('type T =\n  a: number\n  inner?:\nz = 1\n', /3:10: Unexpected 'dedent'/);
+    rejects('interface P\n  inner?:\nz = 1\n', /2:10: Unexpected 'dedent'/);
     // The block opener is the bare ':' — an annotation spelled `type` is not a keyword.
-    rejects('type T =\n  inner?: type\n    x: number\nz = 1\n', /drop the 'type' keyword/);
-    // A sub-block classifies like a block body: mixed shapes reject.
-    rejects('type T =\n  inner?:\n    x: number\n    | Err\nz = 1\n', /nested block of 'inner\?'/);
+    rejects('type T =\n  inner?: type\n    x: number\nz = 1\n', /2:11: a member's block opens from its bare ':' — drop the 'type' keyword/);
+    // A sub-block reads like a block body: mixed shapes reject.
+    rejects('type T =\n  inner?:\n    x: number\n    | Err\nz = 1\n', /4:5: Unexpected '\|'/);
     // A line that already carries a type takes no block: the members would
     // flatten into the parent and the line would emit a dangling operator.
-    rejects('type T =\n  inner?: number | false |\n    limit?: number\nz = 1\n', /opens only from a bare/);
-    rejects('type T =\n  inner?: Fetcher &\n    limit?: number\nz = 1\n', /opens only from a bare/);
+    rejects('type T =\n  inner?: number | false |\n    limit?: number\nz = 1\n', /3:10: Unexpected '\?:'/);
+    rejects('type T =\n  inner?: Fetcher &\n    limit?: number\nz = 1\n', /3:10: Unexpected '\?:'/);
     // The SAME judgment at the top level: an alias head that already
-    // carries a type takes no block either. The head reads as a
-    // wrapped type, and a member's colon is left stranded at depth 0
-    // where no type expression puts one — so it rejects here rather
-    // than shipping a face that does not parse, or guessing braces
-    // around the lines that happen to look like members.
-    rejects('type T = Fetcher &\n  limit?: number\nz = 1\n', /opens only from the alias '='/);
-    rejects('type T = number | false |\n  limit?: number\nz = 1\n', /opens only from the alias '='/);
-    // On one line the stray member colon has no block to blame.
-    rejects('type T = a: number\nz = 1\n', /'a: number' is a member — brace it as '\{ a: number \}'/);
-    // Inside BRACES the indentation is layout and no path folds it —
-    // the type run collapses INDENT/OUTDENT there, and the annotation
-    // and member paths render those lines as siblings. A bare colon
-    // there carries no type: it rejects, naming the rule, rather than
-    // emitting the dangling ':' TypeScript cannot parse.
-    rejects('type T = A & {\n  inner:\n    a: number\n}\nz = 1\n',
-            /member 'inner' carries no type — .*brace-free block body/);
-    rejects('type T = A & {\n  inner?:\n}\nz = 1\n',
-            /member 'inner\?' carries no type/);
+    // carries a type takes no block either; the wrapped line's member
+    // colon is where no type expression puts one.
+    rejects('type T = Fetcher &\n  limit?: number\nz = 1\n', /2:8: Unexpected '\?:'/);
+    rejects('type T = number | false |\n  limit?: number\nz = 1\n', /2:8: Unexpected '\?:'/);
+    // On one line the stray member colon rejects at itself.
+    rejects('type T = a: number\nz = 1\n', /1:11: 'a: number' is a member, and an alias takes a type — brace it as '\{ a: number \}'/);
+    // Inside BRACES the indentation is layout: a bare colon there
+    // carries no type, and the member below it is no type either.
+    rejects('type T = A & {\n  inner:\n    a: number\n}\nz = 1\n', /3:6: Unexpected ':'/);
+    rejects('type T = A & {\n  inner?:\n}\nz = 1\n', /3:1: Unexpected '}'/);
   });
 
   test('the wrapped alias reads every member shape — the untyped-colon guard has no false positives', () => {
@@ -2495,16 +2482,16 @@ describe('TS-face negatives', () => {
       'arr: Array<{ x: number }>; lit: "a: b"; tup: [x: string, y: number] };\nlet z = 1;' + MARKER);
   });
 
-  test("every `: type` block spelling rejects with the pointer — none flattens silently", () => {
+  test("every `: type` block spelling rejects at its block — none flattens silently", () => {
     const rejects = (src, re) => {
       let err = null;
       try { ts(src); } catch (e) { err = e; }
       expect(err).toBeInstanceOf(CompileError);
       expect(err.message).toMatch(re);
     };
-    rejects('interface P\n  m(x: number): type\n    label: string\nz = 1\n', /drop the 'type' keyword/);
-    rejects('type T =\n  inner: type # note\n    x: number\nz = 1\n', /drop the 'type' keyword/);
-    rejects('type M =\n  [k: A[B]]: type\n    x: number\nz = 1\n', /drop the 'type' keyword/);
+    rejects('interface P\n  m(x: number): type\n    label: string\nz = 1\n', /2:17: a member's block opens from its bare ':' — drop the 'type' keyword/);
+    rejects('type T =\n  inner: type # note\n    x: number\nz = 1\n', /2:10: a member's block opens from its bare ':' — drop the 'type' keyword/);
+    rejects('type M =\n  [k: A[B]]: type\n    x: number\nz = 1\n', /2:14: a member's block opens from its bare ':' — drop the 'type' keyword/);
   });
 
   test('a non-array rest annotation passes through the face — the checker flags it ON SOURCE (TS2370), unlike the shipped dts which rejects', () => {

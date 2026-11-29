@@ -12,8 +12,9 @@
 # options on a runtime call — nothing binds their `this`; use `=>` to
 # capture a component lexically.
 
-type Mutation<R, A extends unknown[]> =
-  ((...args: A) => Promise<R | undefined>) & { readonly pending: boolean, readonly succeeded: boolean, readonly error: unknown }
+type Mutation<R, A extends unknown[]> = ((...args: A) => Promise<R | undefined>) & {
+  readonly pending: boolean, readonly succeeded: boolean, readonly error: unknown
+}
 
 export def createMutation<R, A extends unknown[]>(fn: (...args: A) => Promise<R> | R, opts: { onSuccess?: (r: R) => void, onError?: (e: unknown) => unknown } = {}): Mutation<R, A>
   unless typeof fn is 'function'

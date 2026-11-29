@@ -135,6 +135,280 @@ code "multiple interfaces erased", '''
     write: (data: string) => boolean
   ''', ""
 
+# A member's name may be any word, keywords included, in every member
+# form: the line a keyword opens is still its own row (the scanner reads
+# `catch`/`else`/`finally` as continuing the line above)
+
+type "keyword-named interface members keep their names", '''
+    interface Thenable
+      then: (f: () => void) => Thenable
+      catch: (f: () => void) => Thenable
+      finally: (f: () => void) => Thenable
+      else: number
+      delete(k: string): boolean
+      typeof(): string
+      void(): void
+      not(): Thenable
+      true?: boolean
+      null?(): void
+      get if(): number
+      set for(v: number)
+      get new(): number
+  ''', '''
+  interface Thenable {
+    then: (f: () => void) => Thenable;
+    catch: (f: () => void) => Thenable;
+    finally: (f: () => void) => Thenable;
+    else: number;
+    delete(k: string): boolean;
+    typeof(): string;
+    void(): void;
+    not(): Thenable;
+    true?: boolean;
+    null?(): void;
+    get if(): number;
+    set for(v: number);
+    get new(): number;
+  }
+  export {};
+  '''
+
+type "keyword-named block alias members keep their names", '''
+    type Store =
+      size: number
+      catch: string
+      delete?(k: string): boolean
+      yes?: boolean
+  ''', '''
+  type Store = {
+    size: number;
+    catch: string;
+    delete?(k: string): boolean;
+    yes?: boolean;
+  };
+  export {};
+  '''
+
+code "keyword-named members of an annotation's object type erase", '''
+  v = {}
+  x: {first: number, delete(k: string): boolean, set else(v: number), get await(): number} = v
+  ''', '''
+  let v = {};
+  let x = v;
+  '''
+
+# Every declaration head: `export`, generic parameters, `extends`
+
+type "declaration heads", '''
+    export type A = string
+    export type B<T> = T[]
+    type C<T> =
+      a: T
+    export type D<T> =
+      a: T
+    interface E<T> extends P
+      a: T
+    export interface F extends P
+      a: string
+    export interface G<T>
+      a: T
+    export interface H<T> extends P<T>
+      a: T
+  ''', '''
+  export type A = string;
+  export type B<T> = T[];
+  type C<T> = {
+    a: T;
+  };
+  export type D<T> = {
+    a: T;
+  };
+  interface E<T> extends P {
+    a: T;
+  }
+  export interface F extends P {
+    a: string;
+  }
+  export interface G<T> {
+    a: T;
+  }
+  export interface H<T> extends P<T> {
+    a: T;
+  }
+  '''
+
+# A bare-colon key opens a nested block, whatever its modifiers
+
+type "nested blocks under every key form", '''
+    type N =
+      a:
+        x: number
+      readonly b:
+        x: number
+      c?:
+        x: number
+      readonly d?:
+        x: number
+  ''', '''
+  type N = {
+    a: { x: number };
+    readonly b: { x: number };
+    c?: { x: number };
+    readonly d?: { x: number };
+  };
+  export {};
+  '''
+
+type "a method or signature head opens a nested block", '''
+    interface P
+      m(x: number):
+        a: string
+      [k: string]:
+        b: number
+  ''', '''
+  interface P {
+    m(x: number): { a: string };
+    [k: string]: { b: number };
+  }
+  export {};
+  '''
+
+# A name a `.` reads is no member row's key, though the scanner tags it
+# like one
+
+type "a member read in an object type is one name, never a row seam", '''
+    export f = (p: {a: Colors.on}) -> p
+  ''', '''
+  export declare function f(p: { a: Colors.on }): any;
+  '''
+
+type "a bare first row before `|` lines joins into one union", '''
+    type U =
+      A
+      | B
+      | C
+  ''', '''
+  type U = A | B | C;
+  export {};
+  '''
+
+type "an optional method alone in a block is a member, not a bare type", '''
+    type T =
+      m?(): void
+  ''', '''
+  type T = {
+    m?(): void;
+  };
+  export {};
+  '''
+
+type "a bare first row may be a conditional whose true branch is parenthesized", '''
+    type T<X> =
+      X extends Y ? (A) : B
+      | C
+  ''', '''
+  type T<X> = X extends Y ? (A) : B | C;
+  export {};
+  '''
+
+type "keyword-named methods on any row: PromiseLike", '''
+    interface PromiseLike<T>
+      then(f: (v: T) => void): PromiseLike<T>
+      catch(f: (e: unknown) => void): PromiseLike<T>
+      finally(f: () => void): PromiseLike<T>
+  ''', '''
+  interface PromiseLike<T> {
+    then(f: (v: T) => void): PromiseLike<T>;
+    catch(f: (e: unknown) => void): PromiseLike<T>;
+    finally(f: () => void): PromiseLike<T>;
+  }
+  export {};
+  '''
+
+type "keyword-named optional members", '''
+    interface Options
+      default?: number
+      delete?<K>(k: K): boolean
+      new?: string
+      do?: boolean
+      switch?(): void
+  ''', '''
+  interface Options {
+    default?: number;
+    delete?<K>(k: K): boolean;
+    new?: string;
+    do?: boolean;
+    switch?(): void;
+  }
+  export {};
+  '''
+
+# `typeof x` is a type, so a bare `name: typeof x` line types its name: a
+# class field, or a forward declaration of a name written below
+
+type "a class field typed by a query", '''
+    class A
+      kind: typeof x
+  ''', '''
+  declare class A {
+    kind: typeof x;
+  }
+  export {};
+  '''
+
+code "a forward declaration typed by a query", '''
+  f = (x) ->
+    a: typeof x
+    a = 1
+    a
+  ''', '''
+  let f = function(x) {
+    let a = 1;
+    return a;
+  };
+  '''
+
+fail "infer outside a conditional's extends clause rejects", "class A\n  k: infer T", "2:6: 'infer' declares a type only inside a conditional type's extends clause"
+fail "infer in a constraint rejects", 'type H<T extends infer U> = T', "1:18: 'infer' declares a type only inside a conditional type's extends clause"
+fail "a variance modifier before extends leads no variable", 'type T<out extends string> = out', "1:12: Unexpected 'extends' — expected a name"
+type "out may name a type variable", 'type T<out> = out', '''
+  type T<out> = out;
+'''
+fail "an unclosed backtick in a value is no template type", "x = `hi\ny = 2", "1:5: unclosed '`' — Rip strings are quote-based"
+
+type "a block union line holds a union", '''
+    type U =
+      | A | B
+      | C
+  ''', '''
+  type U = A | B | C;
+  export {};
+  '''
+
+type "signed mapped modifiers", '''
+    type M<T> = {+readonly [K in keyof T]+?: T[K]}
+    type R<T> = {[K in keyof T]-?: T[K]}
+  ''', '''
+  type M<T> = {+readonly [K in keyof T]+?: T[K]};
+  type R<T> = {[K in keyof T]-?: T[K]};
+  export {};
+  '''
+
+type "a spaced import type with attributes", '''
+    type T = import ("m", { with: { "resolution-mode": "import" } }).T
+  ''', '''
+  type T = import ("m", { with: { "resolution-mode": "import" } }).T;
+  export {};
+  '''
+
+code "a getter in an annotation's object type needs no return type", '''
+  x = 1
+  y = x as {get a()}
+  ''', '''
+  let x = 1;
+  let y = x;
+  '''
+
 # ==============================================================================
 # `enum` is reserved — JavaScript reserves it, and a set of values is a
 # `type` union, runtime values a plain object
@@ -383,13 +657,15 @@ type "typed function dts", '''
 
 type "interface dts", '''
     interface Readable
-      read: => string
+      read: () => string
   ''', '''
   interface Readable {
-    read: => string;
+    read: () => string;
   }
   export {};
   '''
+
+fail "a bare arrow is no member type", "interface Readable\n  read: => string", "2:9: Unexpected '=>'"
 
 # The polymorphic `this` type rides the declaration verbatim
 
@@ -1144,9 +1420,7 @@ type 'a triple generic close in a type body', 'type X = A<B<C<D>>>', '''
 type 'a negative literal type argument', 'type X = Foo<-1>', '''
   type X = Foo<-1>;
 '''
-type 'a negative literal after typeof is in prefix position', 'type X = typeof -1', '''
-  type X = typeof -1;
-'''
+fail 'typeof takes a name, never a literal', 'type X = typeof -1', "1:17: Unexpected '-'"
 type 'a type predicate on a negative literal type', 'type G = (v: unknown) => v is -1', '''
   type G = (v: unknown) => v is -1;
 '''
@@ -1165,15 +1439,33 @@ type 'a tight readonly mapped row with an optionality modifier', 'type M = { rea
 type 'a tight -readonly mapped row with an optionality modifier', 'type M = { -readonly[K in keyof T]-?: T[K] }', '''
   type M = { -readonly[K in keyof T]-?: T[K] };
 '''
-type 'a negative literal after a generic default', 'type X = Foo<A = -1>', '''
-  type X = Foo<A = -1>;
+type 'a negative literal after a generic default', 'type X<A = -1> = A', '''
+  type X<A = -1> = A;
 '''
-type 'a negative literal opening a method parameter list', "interface I\n  m(-1): void", '''
+fail 'a type argument takes no default', 'type X = Foo<A = -1>', "1:16: Unexpected '='"
+type 'a negative literal opening a parameter type', "interface I\n  m(a: -1): void", '''
   interface I {
-    m(-1): void;
+    m(a: -1): void;
   }
 '''
+fail 'a method parameter is a name, never a literal', "interface I\n  m(-1): void", "2:5: Unexpected '-'"
 
+fail 'members on one line separate with a comma', 'x = {}\ny = x as {a: number b: string}', "2:21: members on one line separate with ','"
+fail 'members of an inline alias on one line separate with a comma', 'type X = {a: number b: string}', "1:21: members on one line separate with ','"
+fail 'members of a nested object type on one line separate with a comma', "type X =\n  a: {b: number c: string}", "2:17: members on one line separate with ','"
+type 'a member opening a line needs no comma', "type X = {a: Foo<B>\n  b: string}", '''
+  type X = {a: Foo<B>; b: string};
+'''
+type 'members on one line separate with a comma', 'type X = {a: number, b: string}', '''
+  type X = {a: number, b: string};
+'''
+type 'members on their own lines need no comma', "type X = {\n  a: number\n  b: string\n}", '''
+  type X = { a: number; b: string };
+'''
+code 'a comma separates annotation members on one line', 'x = {}\ny = x as {a: number, b: string}', '''
+  let x = {};
+  let y = x;
+'''
 fail 'an unclosed nested generic in an interface body rejects at the outer opener', "interface I\n  a: A<B<C>", "2:7: unclosed '<' in a type body"
 fail 'arithmetic after a generic close rejects', 'type X = Foo<B> - 1', "code expression ('-')"
 fail 'arithmetic after a double generic close rejects', 'type X = A<B<C>> - 1', "code expression ('-')"
@@ -1347,9 +1639,11 @@ test 'a tuple parameter in a fn-type-valued declaration', '''
 ''', 7
 
 test 'a generic default in a fn-type-valued declaration', '''
-  get: () => Foo<T = number> = -> 5
+  get: <T = number>() => T = -> 5
   get()
 ''', 5
+
+fail 'a type argument in a fn-type-valued declaration takes no default', "get: () => Foo<T = number> = -> 5", "1:18: Unexpected '='"
 
 test 'a fat arrow after a union member is no type, so the line stays an object', '''
   r = 0
@@ -1858,9 +2152,11 @@ fail "a keyword-named interface method needs a return type", "interface I\n  the
 fail "a keyword name with generics and no parameter list rejects", "interface I\n  if<T>\nz = 1", "types.rip>:2:3: code expression ('if') in a type body"
 fail "a setter with no parameter rejects", "x: {set a()} = 1", "types.rip>:1:9: a setter takes one parameter — `set a(v: T)`"
 fail "a keyword-named setter with no parameter rejects", "interface I\n  set then()\nz = 1", "types.rip>:2:7: a setter takes one parameter — `set then(v: T)`"
-code "an import type opening a block alias row erases", 'type T =\n  import("m").A | B\nz = 1', "let z = 1;"
-code "an import type with attributes opening a block alias row erases", 'type T =\n  import("m", {with: {a: "b"}}).T\nz = 1', "let z = 1;"
-code "an import type on an interface member's own line erases", 'interface I\n  b:\n    import("m").T\nz = 1', "let z = 1;"
+fail "a single type on its own block line rejects", 'type T =\n  import("m").A | B\nz = 1', "2:3: a type block holds member rows or '|' lines"
+fail "a single import type with attributes on its own block line rejects", 'type T =\n  import("m", {with: {a: "b"}}).T\nz = 1', "2:3: a type block holds member rows or '|' lines"
+fail "a single type on a member's own block line rejects", 'interface I\n  b:\n    import("m").T\nz = 1', "3:5: a type block holds member rows or '|' lines"
+code "an import type opening an alias erases", 'type T = import("m").A | B\nz = 1', "let z = 1;"
+code "an import type on an interface member's line erases", 'interface I\n  b: import("m").T\nz = 1', "let z = 1;"
 code "an accessor pair in an annotation's object type erases", "x: {get a(): string, set a(v: string)} = v", "let x = v;"
 code "a computed-key method in an annotation erases", "x: {[Symbol.iterator](): Iterator<number>} = v", "let x = v;"
 code "string- and number-keyed methods in an annotation erase", 'x: {"m"(): void, "n"?(): void, 1(): void} = v', "let x = v;"
@@ -1885,3 +2181,1537 @@ code "an asserts predicate on an arrow return erases", "f = (v): asserts v is Fo
 type "a return predicate reaches the declaration", "export def isFoo(v: unknown): v is Foo\n  true", '''
   export declare function isFoo(v: unknown): v is Foo;
   '''
+
+# ==============================================================================
+# TypeScript type-syntax coverage — every TS 5.x type form (116 type forms,
+# 32 member forms, 13 generic heads) as an inline alias, a block alias
+# member, an interface member, a typed declaration and a parameter type,
+# `unique symbol` where TypeScript takes it. Every form compiles; `enum`
+# is the one ruled rejection (pinned above).
+# ==============================================================================
+
+type "TypeScript coverage: every type form as an inline alias", '''
+    type X0 = string
+    type X1 = number
+    type X2 = boolean
+    type X3 = bigint
+    type X4 = symbol
+    type X5 = any
+    type X6 = unknown
+    type X7 = never
+    type X8 = void
+    type X9 = object
+    type X10 = null
+    type X11 = undefined
+    type X12 = "a"
+    type X13 = 'b'
+    type X14 = 1
+    type X15 = -1
+    type X16 = 0x1F
+    type X17 = 1.5
+    type X18 = true
+    type X19 = false
+    type X20 = yes
+    type X21 = `a${string}`
+    type X22 = `${number}px`
+    type X23 = `${Uppercase<K>}-x`
+    type X24 = A | B
+    type X25 = | A | B
+    type X26 = A & B
+    type X27 = & A & B
+    type X28 = & A
+    type X29 = (A | B)[]
+    type X30 = A | (B & C)
+    type X31 = T[]
+    type X32 = readonly T[]
+    type X33 = Array<T>
+    type X34 = ReadonlyArray<T>
+    type X35 = T[][]
+    type X36 = [A, B]
+    type X37 = [a: A, b?: B]
+    type X38 = [A, ...B[]]
+    type X39 = [...A[], B]
+    type X40 = readonly [A, B]
+    type X41 = [A?]
+    type X42 = []
+    type X43 = [...rest: T[]]
+    type X44 = [first: A, ...rest: B[]]
+    type X45 = (a: A) => B
+    type X46 = <T>(x: T) => T
+    type X47 = (...args: A[]) => void
+    type X48 = (this: Window, e: Event) => void
+    type X49 = new (x: A) => B
+    type X50 = abstract new () => B
+    type X51 = (a?: A) => void
+    type X52 = () => void
+    type X53 = <T extends object = {}>(x: T) => T
+    type X54 = <const T>(x: T) => T
+    type X55 = {a: A, b?: B}
+    type X56 = {a: A; b: B}
+    type X57 = {}
+    type X58 = {readonly a: A}
+    type X59 = {(x: A): B}
+    type X60 = {new (x: A): B}
+    type X61 = {m(x: A): B}
+    type X62 = {m?(): void}
+    type X63 = {<T>(x: T): T}
+    type X64 = {m<T>(x: T): T}
+    type X65 = {get a(): A, set a(v: A)}
+    type X66 = {[k: string]: V}
+    type X67 = {readonly [k: string]: V}
+    type X68 = {[k: `data-${string}`]: string}
+    type X69 = {[Symbol.iterator](): Iterator<T>}
+    type X70 = {["lit"]: A}
+    type X71 = {[0]: A}
+    type X72 = {"a-b": A}
+    type X73 = {0: A}
+    type X74 = {[K in keyof T]: T[K]}
+    type X75 = {readonly [K in keyof T]: T[K]}
+    type X76 = {-readonly [K in keyof T]-?: T[K]}
+    type X77 = {+readonly [K in keyof T]+?: T[K]}
+    type X78 = {[K in keyof T]?: T[K]}
+    type X79 = {[K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]}
+    type X80 = {[K in keyof T as Exclude<K, "x">]: T[K]}
+    type X81 = {readonly [K in keyof T as Uppercase<K>]: T[K]}
+    type X82 = {[K in keyof T as Uppercase<K>]?: T[K]}
+    type X83 = {[K in keyof T as Uppercase<K>]-?: T[K]}
+    type X84 = {readonly [K in keyof T as Uppercase<K>]?: T[K]}
+    type X85 = {-readonly [K in keyof T as Uppercase<K>]-?: T[K]}
+    type X86 = {m?<T>(x: T)}
+    type X87 = T extends U ? X : Y
+    type X88 = T extends U ? X : T extends V ? Y : Z
+    type X89 = T extends Array<infer U> ? U : never
+    type X90 = T extends [infer H, ...infer R] ? H : never
+    type X91 = T extends infer U extends string ? U : never
+    type X92 = T extends (...a: infer P) => infer R ? [P, R] : never
+    type X93 = keyof T
+    type X94 = keyof typeof obj
+    type X95 = typeof obj
+    type X96 = typeof obj.a.b
+    type X97 = typeof import("m")
+    type X98 = T[K]
+    type X99 = T["a"]
+    type X100 = T[number]
+    type X101 = T[keyof T]
+    type X102 = import("m").T
+    type X103 = import("m").T<X>
+    type X104 = import("m", { with: { "resolution-mode": "import" } }).T
+    type X105 = (x: unknown) => x is string
+    type X106 = (x: unknown) => asserts x is string
+    type X107 = (x: unknown) => asserts x
+    type X108 = Foo<A, B>
+    type X109 = Map<string, Array<Set<number>>>
+    type X110 = Uppercase<"a">
+    type X111 = NS.Type
+    type X112 = NS.Inner.Type<T>
+    type X113 = Promise<void>
+    type X114 = Record<string, unknown>
+    type X115 = Partial<Pick<T, "a" | "b">>
+  ''', '''
+  type X0 = string;
+  type X1 = number;
+  type X2 = boolean;
+  type X3 = bigint;
+  type X4 = symbol;
+  type X5 = any;
+  type X6 = unknown;
+  type X7 = never;
+  type X8 = void;
+  type X9 = object;
+  type X10 = null;
+  type X11 = undefined;
+  type X12 = "a";
+  type X13 = "b";
+  type X14 = 1;
+  type X15 = -1;
+  type X16 = 0x1F;
+  type X17 = 1.5;
+  type X18 = true;
+  type X19 = false;
+  type X20 = true;
+  type X21 = `a${string}`;
+  type X22 = `${number}px`;
+  type X23 = `${Uppercase<K>}-x`;
+  type X24 = A | B;
+  type X25 = | A | B;
+  type X26 = A & B;
+  type X27 = & A & B;
+  type X28 = & A;
+  type X29 = (A | B)[];
+  type X30 = A | (B & C);
+  type X31 = T[];
+  type X32 = readonly T[];
+  type X33 = Array<T>;
+  type X34 = ReadonlyArray<T>;
+  type X35 = T[][];
+  type X36 = [A, B];
+  type X37 = [a: A, b?: B];
+  type X38 = [A, ...B[]];
+  type X39 = [...A[], B];
+  type X40 = readonly [A, B];
+  type X41 = [A?];
+  type X42 = [];
+  type X43 = [...rest: T[]];
+  type X44 = [first: A, ...rest: B[]];
+  type X45 = (a: A) => B;
+  type X46 = <T>(x: T) => T;
+  type X47 = (...args: A[]) => void;
+  type X48 = (this: Window, e: Event) => void;
+  type X49 = new (x: A) => B;
+  type X50 = abstract new () => B;
+  type X51 = (a?: A) => void;
+  type X52 = () => void;
+  type X53 = <T extends object = {}>(x: T) => T;
+  type X54 = <const T>(x: T) => T;
+  type X55 = {a: A, b?: B};
+  type X56 = {a: A; b: B};
+  type X57 = {};
+  type X58 = {readonly a: A};
+  type X59 = {(x: A): B};
+  type X60 = {new (x: A): B};
+  type X61 = {m(x: A): B};
+  type X62 = {m?(): void};
+  type X63 = {<T>(x: T): T};
+  type X64 = {m<T>(x: T): T};
+  type X65 = {get a(): A, set a(v: A)};
+  type X66 = {[k: string]: V};
+  type X67 = {readonly [k: string]: V};
+  type X68 = {[k: `data-${string}`]: string};
+  type X69 = {[Symbol.iterator](): Iterator<T>};
+  type X70 = {["lit"]: A};
+  type X71 = {[0]: A};
+  type X72 = {"a-b": A};
+  type X73 = {0: A};
+  type X74 = {[K in keyof T]: T[K]};
+  type X75 = {readonly [K in keyof T]: T[K]};
+  type X76 = {-readonly [K in keyof T]-?: T[K]};
+  type X77 = {+readonly [K in keyof T]+?: T[K]};
+  type X78 = {[K in keyof T]?: T[K]};
+  type X79 = {[K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]};
+  type X80 = {[K in keyof T as Exclude<K, "x">]: T[K]};
+  type X81 = {readonly [K in keyof T as Uppercase<K>]: T[K]};
+  type X82 = {[K in keyof T as Uppercase<K>]?: T[K]};
+  type X83 = {[K in keyof T as Uppercase<K>]-?: T[K]};
+  type X84 = {readonly [K in keyof T as Uppercase<K>]?: T[K]};
+  type X85 = {-readonly [K in keyof T as Uppercase<K>]-?: T[K]};
+  type X86 = {m?<T>(x: T)};
+  type X87 = T extends U ? X : Y;
+  type X88 = T extends U ? X : T extends V ? Y : Z;
+  type X89 = T extends Array<infer U> ? U : never;
+  type X90 = T extends [infer H, ...infer R] ? H : never;
+  type X91 = T extends infer U extends string ? U : never;
+  type X92 = T extends (...a: infer P) => infer R ? [P, R] : never;
+  type X93 = keyof T;
+  type X94 = keyof typeof obj;
+  type X95 = typeof obj;
+  type X96 = typeof obj.a.b;
+  type X97 = typeof import("m");
+  type X98 = T[K];
+  type X99 = T["a"];
+  type X100 = T[number];
+  type X101 = T[keyof T];
+  type X102 = import("m").T;
+  type X103 = import("m").T<X>;
+  type X104 = import("m", { with: { "resolution-mode": "import" } }).T;
+  type X105 = (x: unknown) => x is string;
+  type X106 = (x: unknown) => asserts x is string;
+  type X107 = (x: unknown) => asserts x;
+  type X108 = Foo<A, B>;
+  type X109 = Map<string, Array<Set<number>>>;
+  type X110 = Uppercase<"a">;
+  type X111 = NS.Type;
+  type X112 = NS.Inner.Type<T>;
+  type X113 = Promise<void>;
+  type X114 = Record<string, unknown>;
+  type X115 = Partial<Pick<T, "a" | "b">>;
+  export {};
+  '''
+
+type "TypeScript coverage: every type form as a block alias member", '''
+    type B =
+      m0: string
+      m1: number
+      m2: boolean
+      m3: bigint
+      m4: symbol
+      m5: any
+      m6: unknown
+      m7: never
+      m8: void
+      m9: object
+      m10: null
+      m11: undefined
+      m12: "a"
+      m13: 'b'
+      m14: 1
+      m15: -1
+      m16: 0x1F
+      m17: 1.5
+      m18: true
+      m19: false
+      m20: yes
+      m21: `a${string}`
+      m22: `${number}px`
+      m23: `${Uppercase<K>}-x`
+      m24: A | B
+      m25: | A | B
+      m26: A & B
+      m27: & A & B
+      m28: & A
+      m29: (A | B)[]
+      m30: A | (B & C)
+      m31: T[]
+      m32: readonly T[]
+      m33: Array<T>
+      m34: ReadonlyArray<T>
+      m35: T[][]
+      m36: [A, B]
+      m37: [a: A, b?: B]
+      m38: [A, ...B[]]
+      m39: [...A[], B]
+      m40: readonly [A, B]
+      m41: [A?]
+      m42: []
+      m43: [...rest: T[]]
+      m44: [first: A, ...rest: B[]]
+      m45: (a: A) => B
+      m46: <T>(x: T) => T
+      m47: (...args: A[]) => void
+      m48: (this: Window, e: Event) => void
+      m49: new (x: A) => B
+      m50: abstract new () => B
+      m51: (a?: A) => void
+      m52: () => void
+      m53: <T extends object = {}>(x: T) => T
+      m54: <const T>(x: T) => T
+      m55: {a: A, b?: B}
+      m56: {a: A; b: B}
+      m57: {}
+      m58: {readonly a: A}
+      m59: {(x: A): B}
+      m60: {new (x: A): B}
+      m61: {m(x: A): B}
+      m62: {m?(): void}
+      m63: {<T>(x: T): T}
+      m64: {m<T>(x: T): T}
+      m65: {get a(): A, set a(v: A)}
+      m66: {[k: string]: V}
+      m67: {readonly [k: string]: V}
+      m68: {[k: `data-${string}`]: string}
+      m69: {[Symbol.iterator](): Iterator<T>}
+      m70: {["lit"]: A}
+      m71: {[0]: A}
+      m72: {"a-b": A}
+      m73: {0: A}
+      m74: {[K in keyof T]: T[K]}
+      m75: {readonly [K in keyof T]: T[K]}
+      m76: {-readonly [K in keyof T]-?: T[K]}
+      m77: {+readonly [K in keyof T]+?: T[K]}
+      m78: {[K in keyof T]?: T[K]}
+      m79: {[K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]}
+      m80: {[K in keyof T as Exclude<K, "x">]: T[K]}
+      m81: {readonly [K in keyof T as Uppercase<K>]: T[K]}
+      m82: {[K in keyof T as Uppercase<K>]?: T[K]}
+      m83: {[K in keyof T as Uppercase<K>]-?: T[K]}
+      m84: {readonly [K in keyof T as Uppercase<K>]?: T[K]}
+      m85: {-readonly [K in keyof T as Uppercase<K>]-?: T[K]}
+      m86: {m?<T>(x: T)}
+      m87: T extends U ? X : Y
+      m88: T extends U ? X : T extends V ? Y : Z
+      m89: T extends Array<infer U> ? U : never
+      m90: T extends [infer H, ...infer R] ? H : never
+      m91: T extends infer U extends string ? U : never
+      m92: T extends (...a: infer P) => infer R ? [P, R] : never
+      m93: keyof T
+      m94: keyof typeof obj
+      m95: typeof obj
+      m96: typeof obj.a.b
+      m97: typeof import("m")
+      m98: T[K]
+      m99: T["a"]
+      m100: T[number]
+      m101: T[keyof T]
+      m102: import("m").T
+      m103: import("m").T<X>
+      m104: import("m", { with: { "resolution-mode": "import" } }).T
+      m105: (x: unknown) => x is string
+      m106: (x: unknown) => asserts x is string
+      m107: (x: unknown) => asserts x
+      m108: Foo<A, B>
+      m109: Map<string, Array<Set<number>>>
+      m110: Uppercase<"a">
+      m111: NS.Type
+      m112: NS.Inner.Type<T>
+      m113: Promise<void>
+      m114: Record<string, unknown>
+      m115: Partial<Pick<T, "a" | "b">>
+  ''', '''
+  type B = {
+    m0: string;
+    m1: number;
+    m2: boolean;
+    m3: bigint;
+    m4: symbol;
+    m5: any;
+    m6: unknown;
+    m7: never;
+    m8: void;
+    m9: object;
+    m10: null;
+    m11: undefined;
+    m12: "a";
+    m13: "b";
+    m14: 1;
+    m15: -1;
+    m16: 0x1F;
+    m17: 1.5;
+    m18: true;
+    m19: false;
+    m20: true;
+    m21: `a${string}`;
+    m22: `${number}px`;
+    m23: `${Uppercase<K>}-x`;
+    m24: A | B;
+    m25: | A | B;
+    m26: A & B;
+    m27: & A & B;
+    m28: & A;
+    m29: (A | B)[];
+    m30: A | (B & C);
+    m31: T[];
+    m32: readonly T[];
+    m33: Array<T>;
+    m34: ReadonlyArray<T>;
+    m35: T[][];
+    m36: [A, B];
+    m37: [a: A, b?: B];
+    m38: [A, ...B[]];
+    m39: [...A[], B];
+    m40: readonly [A, B];
+    m41: [A?];
+    m42: [];
+    m43: [...rest: T[]];
+    m44: [first: A, ...rest: B[]];
+    m45: (a: A) => B;
+    m46: <T>(x: T) => T;
+    m47: (...args: A[]) => void;
+    m48: (this: Window, e: Event) => void;
+    m49: new (x: A) => B;
+    m50: abstract new () => B;
+    m51: (a?: A) => void;
+    m52: () => void;
+    m53: <T extends object = {}>(x: T) => T;
+    m54: <const T>(x: T) => T;
+    m55: {a: A, b?: B};
+    m56: {a: A; b: B};
+    m57: {};
+    m58: {readonly a: A};
+    m59: {(x: A): B};
+    m60: {new (x: A): B};
+    m61: {m(x: A): B};
+    m62: {m?(): void};
+    m63: {<T>(x: T): T};
+    m64: {m<T>(x: T): T};
+    m65: {get a(): A, set a(v: A)};
+    m66: {[k: string]: V};
+    m67: {readonly [k: string]: V};
+    m68: {[k: `data-${string}`]: string};
+    m69: {[Symbol.iterator](): Iterator<T>};
+    m70: {["lit"]: A};
+    m71: {[0]: A};
+    m72: {"a-b": A};
+    m73: {0: A};
+    m74: {[K in keyof T]: T[K]};
+    m75: {readonly [K in keyof T]: T[K]};
+    m76: {-readonly [K in keyof T]-?: T[K]};
+    m77: {+readonly [K in keyof T]+?: T[K]};
+    m78: {[K in keyof T]?: T[K]};
+    m79: {[K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]};
+    m80: {[K in keyof T as Exclude<K, "x">]: T[K]};
+    m81: {readonly [K in keyof T as Uppercase<K>]: T[K]};
+    m82: {[K in keyof T as Uppercase<K>]?: T[K]};
+    m83: {[K in keyof T as Uppercase<K>]-?: T[K]};
+    m84: {readonly [K in keyof T as Uppercase<K>]?: T[K]};
+    m85: {-readonly [K in keyof T as Uppercase<K>]-?: T[K]};
+    m86: {m?<T>(x: T)};
+    m87: T extends U ? X : Y;
+    m88: T extends U ? X : T extends V ? Y : Z;
+    m89: T extends Array<infer U> ? U : never;
+    m90: T extends [infer H, ...infer R] ? H : never;
+    m91: T extends infer U extends string ? U : never;
+    m92: T extends (...a: infer P) => infer R ? [P, R] : never;
+    m93: keyof T;
+    m94: keyof typeof obj;
+    m95: typeof obj;
+    m96: typeof obj.a.b;
+    m97: typeof import("m");
+    m98: T[K];
+    m99: T["a"];
+    m100: T[number];
+    m101: T[keyof T];
+    m102: import("m").T;
+    m103: import("m").T<X>;
+    m104: import("m", { with: { "resolution-mode": "import" } }).T;
+    m105: (x: unknown) => x is string;
+    m106: (x: unknown) => asserts x is string;
+    m107: (x: unknown) => asserts x;
+    m108: Foo<A, B>;
+    m109: Map<string, Array<Set<number>>>;
+    m110: Uppercase<"a">;
+    m111: NS.Type;
+    m112: NS.Inner.Type<T>;
+    m113: Promise<void>;
+    m114: Record<string, unknown>;
+    m115: Partial<Pick<T, "a" | "b">>;
+  };
+  export {};
+  '''
+
+type "TypeScript coverage: every type form as an interface member", '''
+    interface I
+      m0: string
+      m1: number
+      m2: boolean
+      m3: bigint
+      m4: symbol
+      m5: any
+      m6: unknown
+      m7: never
+      m8: void
+      m9: object
+      m10: null
+      m11: undefined
+      m12: "a"
+      m13: 'b'
+      m14: 1
+      m15: -1
+      m16: 0x1F
+      m17: 1.5
+      m18: true
+      m19: false
+      m20: yes
+      m21: `a${string}`
+      m22: `${number}px`
+      m23: `${Uppercase<K>}-x`
+      m24: A | B
+      m25: | A | B
+      m26: A & B
+      m27: & A & B
+      m28: & A
+      m29: (A | B)[]
+      m30: A | (B & C)
+      m31: T[]
+      m32: readonly T[]
+      m33: Array<T>
+      m34: ReadonlyArray<T>
+      m35: T[][]
+      m36: [A, B]
+      m37: [a: A, b?: B]
+      m38: [A, ...B[]]
+      m39: [...A[], B]
+      m40: readonly [A, B]
+      m41: [A?]
+      m42: []
+      m43: [...rest: T[]]
+      m44: [first: A, ...rest: B[]]
+      m45: (a: A) => B
+      m46: <T>(x: T) => T
+      m47: (...args: A[]) => void
+      m48: (this: Window, e: Event) => void
+      m49: new (x: A) => B
+      m50: abstract new () => B
+      m51: (a?: A) => void
+      m52: () => void
+      m53: <T extends object = {}>(x: T) => T
+      m54: <const T>(x: T) => T
+      m55: {a: A, b?: B}
+      m56: {a: A; b: B}
+      m57: {}
+      m58: {readonly a: A}
+      m59: {(x: A): B}
+      m60: {new (x: A): B}
+      m61: {m(x: A): B}
+      m62: {m?(): void}
+      m63: {<T>(x: T): T}
+      m64: {m<T>(x: T): T}
+      m65: {get a(): A, set a(v: A)}
+      m66: {[k: string]: V}
+      m67: {readonly [k: string]: V}
+      m68: {[k: `data-${string}`]: string}
+      m69: {[Symbol.iterator](): Iterator<T>}
+      m70: {["lit"]: A}
+      m71: {[0]: A}
+      m72: {"a-b": A}
+      m73: {0: A}
+      m74: {[K in keyof T]: T[K]}
+      m75: {readonly [K in keyof T]: T[K]}
+      m76: {-readonly [K in keyof T]-?: T[K]}
+      m77: {+readonly [K in keyof T]+?: T[K]}
+      m78: {[K in keyof T]?: T[K]}
+      m79: {[K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]}
+      m80: {[K in keyof T as Exclude<K, "x">]: T[K]}
+      m81: {readonly [K in keyof T as Uppercase<K>]: T[K]}
+      m82: {[K in keyof T as Uppercase<K>]?: T[K]}
+      m83: {[K in keyof T as Uppercase<K>]-?: T[K]}
+      m84: {readonly [K in keyof T as Uppercase<K>]?: T[K]}
+      m85: {-readonly [K in keyof T as Uppercase<K>]-?: T[K]}
+      m86: {m?<T>(x: T)}
+      m87: T extends U ? X : Y
+      m88: T extends U ? X : T extends V ? Y : Z
+      m89: T extends Array<infer U> ? U : never
+      m90: T extends [infer H, ...infer R] ? H : never
+      m91: T extends infer U extends string ? U : never
+      m92: T extends (...a: infer P) => infer R ? [P, R] : never
+      m93: keyof T
+      m94: keyof typeof obj
+      m95: typeof obj
+      m96: typeof obj.a.b
+      m97: typeof import("m")
+      m98: T[K]
+      m99: T["a"]
+      m100: T[number]
+      m101: T[keyof T]
+      m102: import("m").T
+      m103: import("m").T<X>
+      m104: import("m", { with: { "resolution-mode": "import" } }).T
+      m105: (x: unknown) => x is string
+      m106: (x: unknown) => asserts x is string
+      m107: (x: unknown) => asserts x
+      m108: Foo<A, B>
+      m109: Map<string, Array<Set<number>>>
+      m110: Uppercase<"a">
+      m111: NS.Type
+      m112: NS.Inner.Type<T>
+      m113: Promise<void>
+      m114: Record<string, unknown>
+      m115: Partial<Pick<T, "a" | "b">>
+  ''', '''
+  interface I {
+    m0: string;
+    m1: number;
+    m2: boolean;
+    m3: bigint;
+    m4: symbol;
+    m5: any;
+    m6: unknown;
+    m7: never;
+    m8: void;
+    m9: object;
+    m10: null;
+    m11: undefined;
+    m12: "a";
+    m13: "b";
+    m14: 1;
+    m15: -1;
+    m16: 0x1F;
+    m17: 1.5;
+    m18: true;
+    m19: false;
+    m20: true;
+    m21: `a${string}`;
+    m22: `${number}px`;
+    m23: `${Uppercase<K>}-x`;
+    m24: A | B;
+    m25: | A | B;
+    m26: A & B;
+    m27: & A & B;
+    m28: & A;
+    m29: (A | B)[];
+    m30: A | (B & C);
+    m31: T[];
+    m32: readonly T[];
+    m33: Array<T>;
+    m34: ReadonlyArray<T>;
+    m35: T[][];
+    m36: [A, B];
+    m37: [a: A, b?: B];
+    m38: [A, ...B[]];
+    m39: [...A[], B];
+    m40: readonly [A, B];
+    m41: [A?];
+    m42: [];
+    m43: [...rest: T[]];
+    m44: [first: A, ...rest: B[]];
+    m45: (a: A) => B;
+    m46: <T>(x: T) => T;
+    m47: (...args: A[]) => void;
+    m48: (this: Window, e: Event) => void;
+    m49: new (x: A) => B;
+    m50: abstract new () => B;
+    m51: (a?: A) => void;
+    m52: () => void;
+    m53: <T extends object = {}>(x: T) => T;
+    m54: <const T>(x: T) => T;
+    m55: {a: A, b?: B};
+    m56: {a: A; b: B};
+    m57: {};
+    m58: {readonly a: A};
+    m59: {(x: A): B};
+    m60: {new (x: A): B};
+    m61: {m(x: A): B};
+    m62: {m?(): void};
+    m63: {<T>(x: T): T};
+    m64: {m<T>(x: T): T};
+    m65: {get a(): A, set a(v: A)};
+    m66: {[k: string]: V};
+    m67: {readonly [k: string]: V};
+    m68: {[k: `data-${string}`]: string};
+    m69: {[Symbol.iterator](): Iterator<T>};
+    m70: {["lit"]: A};
+    m71: {[0]: A};
+    m72: {"a-b": A};
+    m73: {0: A};
+    m74: {[K in keyof T]: T[K]};
+    m75: {readonly [K in keyof T]: T[K]};
+    m76: {-readonly [K in keyof T]-?: T[K]};
+    m77: {+readonly [K in keyof T]+?: T[K]};
+    m78: {[K in keyof T]?: T[K]};
+    m79: {[K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]};
+    m80: {[K in keyof T as Exclude<K, "x">]: T[K]};
+    m81: {readonly [K in keyof T as Uppercase<K>]: T[K]};
+    m82: {[K in keyof T as Uppercase<K>]?: T[K]};
+    m83: {[K in keyof T as Uppercase<K>]-?: T[K]};
+    m84: {readonly [K in keyof T as Uppercase<K>]?: T[K]};
+    m85: {-readonly [K in keyof T as Uppercase<K>]-?: T[K]};
+    m86: {m?<T>(x: T)};
+    m87: T extends U ? X : Y;
+    m88: T extends U ? X : T extends V ? Y : Z;
+    m89: T extends Array<infer U> ? U : never;
+    m90: T extends [infer H, ...infer R] ? H : never;
+    m91: T extends infer U extends string ? U : never;
+    m92: T extends (...a: infer P) => infer R ? [P, R] : never;
+    m93: keyof T;
+    m94: keyof typeof obj;
+    m95: typeof obj;
+    m96: typeof obj.a.b;
+    m97: typeof import("m");
+    m98: T[K];
+    m99: T["a"];
+    m100: T[number];
+    m101: T[keyof T];
+    m102: import("m").T;
+    m103: import("m").T<X>;
+    m104: import("m", { with: { "resolution-mode": "import" } }).T;
+    m105: (x: unknown) => x is string;
+    m106: (x: unknown) => asserts x is string;
+    m107: (x: unknown) => asserts x;
+    m108: Foo<A, B>;
+    m109: Map<string, Array<Set<number>>>;
+    m110: Uppercase<"a">;
+    m111: NS.Type;
+    m112: NS.Inner.Type<T>;
+    m113: Promise<void>;
+    m114: Record<string, unknown>;
+    m115: Partial<Pick<T, "a" | "b">>;
+  }
+  export {};
+  '''
+
+type "TypeScript coverage: every member form in an interface", '''
+    interface I
+      a: A
+      a?: A
+      readonly a: A
+      readonly a?: A
+      m(x: A): B
+      m?(): void
+      m<T>(x: T): T
+      m?<T>(x: T): T
+      (x: A): B
+      <T>(x: T): T
+      new (x: A): B
+      new <T>(x: T): T
+      [k: string]: V
+      readonly [k: number]: V
+      get a(): A
+      set a(v: A)
+      [Symbol.iterator](): Iterator<T>
+      ["lit"]: A
+      [0]: A
+      "a-b": A
+      0: A
+      "m"(): void
+      chain(): this
+      isFoo(): this is Foo
+      check(): asserts this is Foo
+      over(x: string): string
+      m(...args: A[]): void
+      m(this: Window): void
+      cb: (e: Event) => void
+      nested: {a: A, b: B}
+      tuple: [a: A, b?: B]
+      readonly s: unique symbol
+  ''', '''
+  interface I {
+    a: A;
+    a?: A;
+    readonly a: A;
+    readonly a?: A;
+    m(x: A): B;
+    m?(): void;
+    m<T>(x: T): T;
+    m?<T>(x: T): T;
+    (x: A): B;
+    <T>(x: T): T;
+    new (x: A): B;
+    new <T>(x: T): T;
+    [k: string]: V;
+    readonly [k: number]: V;
+    get a(): A;
+    set a(v: A);
+    [Symbol.iterator](): Iterator<T>;
+    ["lit"]: A;
+    [0]: A;
+    "a-b": A;
+    0: A;
+    "m"(): void;
+    chain(): this;
+    isFoo(): this is Foo;
+    check(): asserts this is Foo;
+    over(x: string): string;
+    m(...args: A[]): void;
+    m(this: Window): void;
+    cb: (e: Event) => void;
+    nested: {a: A, b: B};
+    tuple: [a: A, b?: B];
+    readonly s: unique symbol;
+  }
+  export {};
+  '''
+
+type "TypeScript coverage: every member form in a block alias", '''
+    type B =
+      a: A
+      a?: A
+      readonly a: A
+      readonly a?: A
+      m(x: A): B
+      m?(): void
+      m<T>(x: T): T
+      m?<T>(x: T): T
+      (x: A): B
+      <T>(x: T): T
+      new (x: A): B
+      new <T>(x: T): T
+      [k: string]: V
+      readonly [k: number]: V
+      get a(): A
+      set a(v: A)
+      [Symbol.iterator](): Iterator<T>
+      ["lit"]: A
+      [0]: A
+      "a-b": A
+      0: A
+      "m"(): void
+      chain(): this
+      isFoo(): this is Foo
+      check(): asserts this is Foo
+      over(x: string): string
+      m(...args: A[]): void
+      m(this: Window): void
+      cb: (e: Event) => void
+      nested: {a: A, b: B}
+      tuple: [a: A, b?: B]
+      readonly s: unique symbol
+  ''', '''
+  type B = {
+    a: A;
+    a?: A;
+    readonly a: A;
+    readonly a?: A;
+    m(x: A): B;
+    m?(): void;
+    m<T>(x: T): T;
+    m?<T>(x: T): T;
+    (x: A): B;
+    <T>(x: T): T;
+    new (x: A): B;
+    new <T>(x: T): T;
+    [k: string]: V;
+    readonly [k: number]: V;
+    get a(): A;
+    set a(v: A);
+    [Symbol.iterator](): Iterator<T>;
+    ["lit"]: A;
+    [0]: A;
+    "a-b": A;
+    0: A;
+    "m"(): void;
+    chain(): this;
+    isFoo(): this is Foo;
+    check(): asserts this is Foo;
+    over(x: string): string;
+    m(...args: A[]): void;
+    m(this: Window): void;
+    cb: (e: Event) => void;
+    nested: {a: A, b: B};
+    tuple: [a: A, b?: B];
+    readonly s: unique symbol;
+  };
+  export {};
+  '''
+
+code "TypeScript coverage: every member form in an annotation object type", '''
+  v = 0
+  x0: {a: A} = v
+  x1: {a?: A} = v
+  x2: {readonly a: A} = v
+  x3: {readonly a?: A} = v
+  x4: {m(x: A): B} = v
+  x5: {m?(): void} = v
+  x6: {m<T>(x: T): T} = v
+  x7: {m?<T>(x: T): T} = v
+  x8: {(x: A): B} = v
+  x9: {<T>(x: T): T} = v
+  x10: {new (x: A): B} = v
+  x11: {new <T>(x: T): T} = v
+  x12: {[k: string]: V} = v
+  x13: {readonly [k: number]: V} = v
+  x14: {get a(): A} = v
+  x15: {set a(v: A)} = v
+  x16: {[Symbol.iterator](): Iterator<T>} = v
+  x17: {["lit"]: A} = v
+  x18: {[0]: A} = v
+  x19: {"a-b": A} = v
+  x20: {0: A} = v
+  x21: {"m"(): void} = v
+  x22: {chain(): this} = v
+  x23: {isFoo(): this is Foo} = v
+  x24: {check(): asserts this is Foo} = v
+  x25: {over(x: string): string} = v
+  x26: {m(...args: A[]): void} = v
+  x27: {m(this: Window): void} = v
+  x28: {cb: (e: Event) => void} = v
+  x29: {nested: {a: A, b: B}} = v
+  x30: {tuple: [a: A, b?: B]} = v
+  x31: {readonly s: unique symbol} = v
+  ''', '''
+  let v = 0;
+  let x0 = v;
+  let x1 = v;
+  let x2 = v;
+  let x3 = v;
+  let x4 = v;
+  let x5 = v;
+  let x6 = v;
+  let x7 = v;
+  let x8 = v;
+  let x9 = v;
+  let x10 = v;
+  let x11 = v;
+  let x12 = v;
+  let x13 = v;
+  let x14 = v;
+  let x15 = v;
+  let x16 = v;
+  let x17 = v;
+  let x18 = v;
+  let x19 = v;
+  let x20 = v;
+  let x21 = v;
+  let x22 = v;
+  let x23 = v;
+  let x24 = v;
+  let x25 = v;
+  let x26 = v;
+  let x27 = v;
+  let x28 = v;
+  let x29 = v;
+  let x30 = v;
+  let x31 = v;
+  '''
+
+code "TypeScript coverage: every type form as a typed declaration", '''
+  v = 0
+  x0: string = v
+  x1: number = v
+  x2: boolean = v
+  x3: bigint = v
+  x4: symbol = v
+  x5: any = v
+  x6: unknown = v
+  x7: never = v
+  x8: void = v
+  x9: object = v
+  x10: null = v
+  x11: undefined = v
+  x12: "a" = v
+  x13: 'b' = v
+  x14: 1 = v
+  x15: -1 = v
+  x16: 0x1F = v
+  x17: 1.5 = v
+  x18: true = v
+  x19: false = v
+  x20: yes = v
+  x21: `a${string}` = v
+  x22: `${number}px` = v
+  x23: `${Uppercase<K>}-x` = v
+  x24: A | B = v
+  x25: | A | B = v
+  x26: A & B = v
+  x27: & A & B = v
+  x28: & A = v
+  x29: (A | B)[] = v
+  x30: A | (B & C) = v
+  x31: T[] = v
+  x32: readonly T[] = v
+  x33: Array<T> = v
+  x34: ReadonlyArray<T> = v
+  x35: T[][] = v
+  x36: [A, B] = v
+  x37: [a: A, b?: B] = v
+  x38: [A, ...B[]] = v
+  x39: [...A[], B] = v
+  x40: readonly [A, B] = v
+  x41: [A?] = v
+  x42: [] = v
+  x43: [...rest: T[]] = v
+  x44: [first: A, ...rest: B[]] = v
+  x45: (a: A) => B = v
+  x46: <T>(x: T) => T = v
+  x47: (...args: A[]) => void = v
+  x48: (this: Window, e: Event) => void = v
+  x49: new (x: A) => B = v
+  x50: abstract new () => B = v
+  x51: (a?: A) => void = v
+  x52: () => void = v
+  x53: <T extends object = {}>(x: T) => T = v
+  x54: <const T>(x: T) => T = v
+  x55: {a: A, b?: B} = v
+  x56: {a: A; b: B} = v
+  x57: {} = v
+  x58: {readonly a: A} = v
+  x59: {(x: A): B} = v
+  x60: {new (x: A): B} = v
+  x61: {m(x: A): B} = v
+  x62: {m?(): void} = v
+  x63: {<T>(x: T): T} = v
+  x64: {m<T>(x: T): T} = v
+  x65: {get a(): A, set a(v: A)} = v
+  x66: {[k: string]: V} = v
+  x67: {readonly [k: string]: V} = v
+  x68: {[k: `data-${string}`]: string} = v
+  x69: {[Symbol.iterator](): Iterator<T>} = v
+  x70: {["lit"]: A} = v
+  x71: {[0]: A} = v
+  x72: {"a-b": A} = v
+  x73: {0: A} = v
+  x74: {[K in keyof T]: T[K]} = v
+  x75: {readonly [K in keyof T]: T[K]} = v
+  x76: {-readonly [K in keyof T]-?: T[K]} = v
+  x77: {+readonly [K in keyof T]+?: T[K]} = v
+  x78: {[K in keyof T]?: T[K]} = v
+  x79: {[K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]} = v
+  x80: {[K in keyof T as Exclude<K, "x">]: T[K]} = v
+  x81: {readonly [K in keyof T as Uppercase<K>]: T[K]} = v
+  x82: {[K in keyof T as Uppercase<K>]?: T[K]} = v
+  x83: {[K in keyof T as Uppercase<K>]-?: T[K]} = v
+  x84: {readonly [K in keyof T as Uppercase<K>]?: T[K]} = v
+  x85: {-readonly [K in keyof T as Uppercase<K>]-?: T[K]} = v
+  x86: {m?<T>(x: T)} = v
+  x87: T extends U ? X : Y = v
+  x88: T extends U ? X : T extends V ? Y : Z = v
+  x89: T extends Array<infer U> ? U : never = v
+  x90: T extends [infer H, ...infer R] ? H : never = v
+  x91: T extends infer U extends string ? U : never = v
+  x92: T extends (...a: infer P) => infer R ? [P, R] : never = v
+  x93: keyof T = v
+  x94: keyof typeof obj = v
+  x95: typeof obj = v
+  x96: typeof obj.a.b = v
+  x97: typeof import("m") = v
+  x98: T[K] = v
+  x99: T["a"] = v
+  x100: T[number] = v
+  x101: T[keyof T] = v
+  x102: import("m").T = v
+  x103: import("m").T<X> = v
+  x104: import("m", { with: { "resolution-mode": "import" } }).T = v
+  x105: (x: unknown) => x is string = v
+  x106: (x: unknown) => asserts x is string = v
+  x107: (x: unknown) => asserts x = v
+  x108: Foo<A, B> = v
+  x109: Map<string, Array<Set<number>>> = v
+  x110: Uppercase<"a"> = v
+  x111: NS.Type = v
+  x112: NS.Inner.Type<T> = v
+  x113: Promise<void> = v
+  x114: Record<string, unknown> = v
+  x115: Partial<Pick<T, "a" | "b">> = v
+  ''', '''
+  let v = 0;
+  let x0 = v;
+  let x1 = v;
+  let x2 = v;
+  let x3 = v;
+  let x4 = v;
+  let x5 = v;
+  let x6 = v;
+  let x7 = v;
+  let x8 = v;
+  let x9 = v;
+  let x10 = v;
+  let x11 = v;
+  let x12 = v;
+  let x13 = v;
+  let x14 = v;
+  let x15 = v;
+  let x16 = v;
+  let x17 = v;
+  let x18 = v;
+  let x19 = v;
+  let x20 = v;
+  let x21 = v;
+  let x22 = v;
+  let x23 = v;
+  let x24 = v;
+  let x25 = v;
+  let x26 = v;
+  let x27 = v;
+  let x28 = v;
+  let x29 = v;
+  let x30 = v;
+  let x31 = v;
+  let x32 = v;
+  let x33 = v;
+  let x34 = v;
+  let x35 = v;
+  let x36 = v;
+  let x37 = v;
+  let x38 = v;
+  let x39 = v;
+  let x40 = v;
+  let x41 = v;
+  let x42 = v;
+  let x43 = v;
+  let x44 = v;
+  let x45 = v;
+  let x46 = v;
+  let x47 = v;
+  let x48 = v;
+  let x49 = v;
+  let x50 = v;
+  let x51 = v;
+  let x52 = v;
+  let x53 = v;
+  let x54 = v;
+  let x55 = v;
+  let x56 = v;
+  let x57 = v;
+  let x58 = v;
+  let x59 = v;
+  let x60 = v;
+  let x61 = v;
+  let x62 = v;
+  let x63 = v;
+  let x64 = v;
+  let x65 = v;
+  let x66 = v;
+  let x67 = v;
+  let x68 = v;
+  let x69 = v;
+  let x70 = v;
+  let x71 = v;
+  let x72 = v;
+  let x73 = v;
+  let x74 = v;
+  let x75 = v;
+  let x76 = v;
+  let x77 = v;
+  let x78 = v;
+  let x79 = v;
+  let x80 = v;
+  let x81 = v;
+  let x82 = v;
+  let x83 = v;
+  let x84 = v;
+  let x85 = v;
+  let x86 = v;
+  let x87 = v;
+  let x88 = v;
+  let x89 = v;
+  let x90 = v;
+  let x91 = v;
+  let x92 = v;
+  let x93 = v;
+  let x94 = v;
+  let x95 = v;
+  let x96 = v;
+  let x97 = v;
+  let x98 = v;
+  let x99 = v;
+  let x100 = v;
+  let x101 = v;
+  let x102 = v;
+  let x103 = v;
+  let x104 = v;
+  ({x105: x => {
+    let string;
+    return (x === (string = v));
+  }, x106: x => {
+    let string;
+    return asserts(x === (string = v));
+  }, x107: x => asserts(x = v)});
+  let x108 = v;
+  let x109 = v;
+  let x110 = v;
+  let x111 = v;
+  let x112 = v;
+  let x113 = v;
+  let x114 = v;
+  let x115 = v;
+  '''
+
+type "TypeScript coverage: every type form as a parameter type", '''
+    export f0 = (p: string) -> p
+    export f1 = (p: number) -> p
+    export f2 = (p: boolean) -> p
+    export f3 = (p: bigint) -> p
+    export f4 = (p: symbol) -> p
+    export f5 = (p: any) -> p
+    export f6 = (p: unknown) -> p
+    export f7 = (p: never) -> p
+    export f8 = (p: void) -> p
+    export f9 = (p: object) -> p
+    export f10 = (p: null) -> p
+    export f11 = (p: undefined) -> p
+    export f12 = (p: "a") -> p
+    export f13 = (p: 'b') -> p
+    export f14 = (p: 1) -> p
+    export f15 = (p: -1) -> p
+    export f16 = (p: 0x1F) -> p
+    export f17 = (p: 1.5) -> p
+    export f18 = (p: true) -> p
+    export f19 = (p: false) -> p
+    export f20 = (p: yes) -> p
+    export f21 = (p: `a${string}`) -> p
+    export f22 = (p: `${number}px`) -> p
+    export f23 = (p: `${Uppercase<K>}-x`) -> p
+    export f24 = (p: A | B) -> p
+    export f25 = (p: | A | B) -> p
+    export f26 = (p: A & B) -> p
+    export f27 = (p: & A & B) -> p
+    export f28 = (p: & A) -> p
+    export f29 = (p: (A | B)[]) -> p
+    export f30 = (p: A | (B & C)) -> p
+    export f31 = (p: T[]) -> p
+    export f32 = (p: readonly T[]) -> p
+    export f33 = (p: Array<T>) -> p
+    export f34 = (p: ReadonlyArray<T>) -> p
+    export f35 = (p: T[][]) -> p
+    export f36 = (p: [A, B]) -> p
+    export f37 = (p: [a: A, b?: B]) -> p
+    export f38 = (p: [A, ...B[]]) -> p
+    export f39 = (p: [...A[], B]) -> p
+    export f40 = (p: readonly [A, B]) -> p
+    export f41 = (p: [A?]) -> p
+    export f42 = (p: []) -> p
+    export f43 = (p: [...rest: T[]]) -> p
+    export f44 = (p: [first: A, ...rest: B[]]) -> p
+    export f45 = (p: (a: A) => B) -> p
+    export f46 = (p: <T>(x: T) => T) -> p
+    export f47 = (p: (...args: A[]) => void) -> p
+    export f48 = (p: (this: Window, e: Event) => void) -> p
+    export f49 = (p: new (x: A) => B) -> p
+    export f50 = (p: abstract new () => B) -> p
+    export f51 = (p: (a?: A) => void) -> p
+    export f52 = (p: () => void) -> p
+    export f53 = (p: <T extends object = {}>(x: T) => T) -> p
+    export f54 = (p: <const T>(x: T) => T) -> p
+    export f55 = (p: {a: A, b?: B}) -> p
+    export f56 = (p: {a: A; b: B}) -> p
+    export f57 = (p: {}) -> p
+    export f58 = (p: {readonly a: A}) -> p
+    export f59 = (p: {(x: A): B}) -> p
+    export f60 = (p: {new (x: A): B}) -> p
+    export f61 = (p: {m(x: A): B}) -> p
+    export f62 = (p: {m?(): void}) -> p
+    export f63 = (p: {<T>(x: T): T}) -> p
+    export f64 = (p: {m<T>(x: T): T}) -> p
+    export f65 = (p: {get a(): A, set a(v: A)}) -> p
+    export f66 = (p: {[k: string]: V}) -> p
+    export f67 = (p: {readonly [k: string]: V}) -> p
+    export f68 = (p: {[k: `data-${string}`]: string}) -> p
+    export f69 = (p: {[Symbol.iterator](): Iterator<T>}) -> p
+    export f70 = (p: {["lit"]: A}) -> p
+    export f71 = (p: {[0]: A}) -> p
+    export f72 = (p: {"a-b": A}) -> p
+    export f73 = (p: {0: A}) -> p
+    export f74 = (p: {[K in keyof T]: T[K]}) -> p
+    export f75 = (p: {readonly [K in keyof T]: T[K]}) -> p
+    export f76 = (p: {-readonly [K in keyof T]-?: T[K]}) -> p
+    export f77 = (p: {+readonly [K in keyof T]+?: T[K]}) -> p
+    export f78 = (p: {[K in keyof T]?: T[K]}) -> p
+    export f79 = (p: {[K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]}) -> p
+    export f80 = (p: {[K in keyof T as Exclude<K, "x">]: T[K]}) -> p
+    export f81 = (p: {readonly [K in keyof T as Uppercase<K>]: T[K]}) -> p
+    export f82 = (p: {[K in keyof T as Uppercase<K>]?: T[K]}) -> p
+    export f83 = (p: {[K in keyof T as Uppercase<K>]-?: T[K]}) -> p
+    export f84 = (p: {readonly [K in keyof T as Uppercase<K>]?: T[K]}) -> p
+    export f85 = (p: {-readonly [K in keyof T as Uppercase<K>]-?: T[K]}) -> p
+    export f86 = (p: {m?<T>(x: T)}) -> p
+    export f87 = (p: T extends U ? X : Y) -> p
+    export f88 = (p: T extends U ? X : T extends V ? Y : Z) -> p
+    export f89 = (p: T extends Array<infer U> ? U : never) -> p
+    export f90 = (p: T extends [infer H, ...infer R] ? H : never) -> p
+    export f91 = (p: T extends infer U extends string ? U : never) -> p
+    export f92 = (p: T extends (...a: infer P) => infer R ? [P, R] : never) -> p
+    export f93 = (p: keyof T) -> p
+    export f94 = (p: keyof typeof obj) -> p
+    export f95 = (p: typeof obj) -> p
+    export f96 = (p: typeof obj.a.b) -> p
+    export f97 = (p: typeof import("m")) -> p
+    export f98 = (p: T[K]) -> p
+    export f99 = (p: T["a"]) -> p
+    export f100 = (p: T[number]) -> p
+    export f101 = (p: T[keyof T]) -> p
+    export f102 = (p: import("m").T) -> p
+    export f103 = (p: import("m").T<X>) -> p
+    export f104 = (p: import("m", { with: { "resolution-mode": "import" } }).T) -> p
+    export f105 = (p: (x: unknown) => x is string) -> p
+    export f106 = (p: (x: unknown) => asserts x is string) -> p
+    export f107 = (p: (x: unknown) => asserts x) -> p
+    export f108 = (p: Foo<A, B>) -> p
+    export f109 = (p: Map<string, Array<Set<number>>>) -> p
+    export f110 = (p: Uppercase<"a">) -> p
+    export f111 = (p: NS.Type) -> p
+    export f112 = (p: NS.Inner.Type<T>) -> p
+    export f113 = (p: Promise<void>) -> p
+    export f114 = (p: Record<string, unknown>) -> p
+    export f115 = (p: Partial<Pick<T, "a" | "b">>) -> p
+  ''', '''
+  export declare function f0(p: string): any;
+  export declare function f1(p: number): any;
+  export declare function f2(p: boolean): any;
+  export declare function f3(p: bigint): any;
+  export declare function f4(p: symbol): any;
+  export declare function f5(p: any): any;
+  export declare function f6(p: unknown): any;
+  export declare function f7(p: never): any;
+  export declare function f8(p: void): any;
+  export declare function f9(p: object): any;
+  export declare function f10(p: null): any;
+  export declare function f11(p: undefined): any;
+  export declare function f12(p: "a"): any;
+  export declare function f13(p: "b"): any;
+  export declare function f14(p: 1): any;
+  export declare function f15(p: - 1): any;
+  export declare function f16(p: 0x1F): any;
+  export declare function f17(p: 1.5): any;
+  export declare function f18(p: true): any;
+  export declare function f19(p: false): any;
+  export declare function f20(p: true): any;
+  export declare function f21(p: `a${string}`): any;
+  export declare function f22(p: `${number}px`): any;
+  export declare function f23(p: `${Uppercase<K>}-x`): any;
+  export declare function f24(p: A | B): any;
+  export declare function f25(p:  | A | B): any;
+  export declare function f26(p: A & B): any;
+  export declare function f27(p: & A & B): any;
+  export declare function f28(p: & A): any;
+  export declare function f29(p: (A | B)[]): any;
+  export declare function f30(p: A | (B & C)): any;
+  export declare function f31(p: T[]): any;
+  export declare function f32(p: readonly T[]): any;
+  export declare function f33(p: Array<T>): any;
+  export declare function f34(p: ReadonlyArray<T>): any;
+  export declare function f35(p: T[][]): any;
+  export declare function f36(p: [A, B]): any;
+  export declare function f37(p: [a: A, b?: B]): any;
+  export declare function f38(p: [A, ... B[]]): any;
+  export declare function f39(p: [... A[], B]): any;
+  export declare function f40(p: readonly[A, B]): any;
+  export declare function f41(p: [A ?]): any;
+  export declare function f42(p: []): any;
+  export declare function f43(p: [... rest: T[]]): any;
+  export declare function f44(p: [first: A, ... rest: B[]]): any;
+  export declare function f45(p: (a: A) => B): any;
+  export declare function f46(p: <T>(x: T) => T): any;
+  export declare function f47(p: (... args: A[]) => void): any;
+  export declare function f48(p: (this: Window, e: Event) => void): any;
+  export declare function f49(p: new(x: A) => B): any;
+  export declare function f50(p: abstract new() => B): any;
+  export declare function f51(p: (a?: A) => void): any;
+  export declare function f52(p: () => void): any;
+  export declare function f53(p: <T extends object = { }>(x: T) => T): any;
+  export declare function f54(p: <const T>(x: T) => T): any;
+  export declare function f55(p: { a: A, b?: B }): any;
+  export declare function f56(p: { a: A ; b: B }): any;
+  export declare function f57(p: { }): any;
+  export declare function f58(p: { readonly a: A }): any;
+  export declare function f59(p: {(x: A): B }): any;
+  export declare function f60(p: { new(x: A): B }): any;
+  export declare function f61(p: { m(x: A): B }): any;
+  export declare function f62(p: { m ?(): void }): any;
+  export declare function f63(p: {<T>(x: T): T }): any;
+  export declare function f64(p: { m<T>(x: T): T }): any;
+  export declare function f65(p: { get a(): A, set a(v: A)}): any;
+  export declare function f66(p: {[k: string]: V }): any;
+  export declare function f67(p: { readonly[k: string]: V }): any;
+  export declare function f68(p: {[k: `data-${string}`]: string }): any;
+  export declare function f69(p: {[Symbol.iterator](): Iterator<T>}): any;
+  export declare function f70(p: {["lit"]: A }): any;
+  export declare function f71(p: {[0]: A }): any;
+  export declare function f72(p: { "a-b": A }): any;
+  export declare function f73(p: { 0: A }): any;
+  export declare function f74(p: {[K in keyof T]: T[K]}): any;
+  export declare function f75(p: { readonly[K in keyof T]: T[K]}): any;
+  export declare function f76(p: { - readonly[K in keyof T]-?: T[K]}): any;
+  export declare function f77(p: { + readonly[K in keyof T]+?: T[K]}): any;
+  export declare function f78(p: {[K in keyof T]?: T[K]}): any;
+  export declare function f79(p: {[K in keyof T as `get${Capitalize<string & K>}`]:() => T[K]}): any;
+  export declare function f80(p: {[K in keyof T as Exclude<K, "x">]: T[K]}): any;
+  export declare function f81(p: { readonly[K in keyof T as Uppercase<K>]: T[K]}): any;
+  export declare function f82(p: {[K in keyof T as Uppercase<K>]?: T[K]}): any;
+  export declare function f83(p: {[K in keyof T as Uppercase<K>]-?: T[K]}): any;
+  export declare function f84(p: { readonly[K in keyof T as Uppercase<K>]?: T[K]}): any;
+  export declare function f85(p: { - readonly[K in keyof T as Uppercase<K>]-?: T[K]}): any;
+  export declare function f86(p: { m ?<T>(x: T)}): any;
+  export declare function f87(p: T extends U ? X: Y): any;
+  export declare function f88(p: T extends U ? X: T extends V ? Y: Z): any;
+  export declare function f89(p: T extends Array<infer U>? U: never): any;
+  export declare function f90(p: T extends[infer H, ... infer R]? H: never): any;
+  export declare function f91(p: T extends infer U extends string ? U: never): any;
+  export declare function f92(p: T extends(... a: infer P) => infer R ?[P, R]: never): any;
+  export declare function f93(p: keyof T): any;
+  export declare function f94(p: keyof typeof obj): any;
+  export declare function f95(p: typeof obj): any;
+  export declare function f96(p: typeof obj.a.b): any;
+  export declare function f97(p: typeof import("m")): any;
+  export declare function f98(p: T[K]): any;
+  export declare function f99(p: T["a"]): any;
+  export declare function f100(p: T[number]): any;
+  export declare function f101(p: T[keyof T]): any;
+  export declare function f102(p: import("m").T): any;
+  export declare function f103(p: import("m").T<X>): any;
+  export declare function f104(p: import("m", { with: { "resolution-mode": "import" } }).T): any;
+  export declare function f105(p: (x: unknown) => x is string): any;
+  export declare function f106(p: (x: unknown) => asserts x is string): any;
+  export declare function f107(p: (x: unknown) => asserts x): any;
+  export declare function f108(p: Foo<A, B>): any;
+  export declare function f109(p: Map<string, Array<Set<number>>>): any;
+  export declare function f110(p: Uppercase<"a">): any;
+  export declare function f111(p: NS.Type): any;
+  export declare function f112(p: NS.Inner.Type<T>): any;
+  export declare function f113(p: Promise<void>): any;
+  export declare function f114(p: Record<string, unknown>): any;
+  export declare function f115(p: Partial<Pick<T, "a" | "b">>): any;
+  '''
+
+type "TypeScript coverage: generic heads, variance and const type parameters", '''
+    type A0<T> = T
+    interface I0<T>
+      a: T
+    type A1<T extends string> = T
+    interface I1<T extends string>
+      a: T
+    type A2<T = number> = T
+    interface I2<T = number>
+      a: T
+    type A3<T extends object = {}> = T
+    interface I3<T extends object = {}>
+      a: T
+    type A4<K extends keyof T, T> = T
+    interface I4<K extends keyof T, T>
+      a: T
+    type A5<in T> = T
+    interface I5<in T>
+      a: T
+    type A6<out T> = T
+    interface I6<out T>
+      a: T
+    type A7<in out T> = T
+    interface I7<in out T>
+      a: T
+    type A8<out T = unknown> = T
+    interface I8<out T = unknown>
+      a: T
+    type A9<in T extends object = {}> = T
+    interface I9<in T extends object = {}>
+      a: T
+    export def f0<T>(x: T): T
+      x
+    export def f1<T extends string>(x: T): T
+      x
+    export def f2<T = number>(x: T): T
+      x
+    export def f3<T extends object = {}>(x: T): T
+      x
+    export def f4<K extends keyof T, T>(x: T): T
+      x
+    export def f5<const T>(x: T): T
+      x
+    export def f6<const T extends readonly unknown[]>(x: T): T
+      x
+    export def f7<const T extends string = "a">(x: T): T
+      x
+  ''', '''
+  type A0<T> = T;
+  interface I0<T> {
+    a: T;
+  }
+  type A1<T extends string> = T;
+  interface I1<T extends string> {
+    a: T;
+  }
+  type A2<T = number> = T;
+  interface I2<T = number> {
+    a: T;
+  }
+  type A3<T extends object = {}> = T;
+  interface I3<T extends object = {}> {
+    a: T;
+  }
+  type A4<K extends keyof T, T> = T;
+  interface I4<K extends keyof T, T> {
+    a: T;
+  }
+  type A5<in T> = T;
+  interface I5<in T> {
+    a: T;
+  }
+  type A6<out T> = T;
+  interface I6<out T> {
+    a: T;
+  }
+  type A7<in out T> = T;
+  interface I7<in out T> {
+    a: T;
+  }
+  type A8<out T = unknown> = T;
+  interface I8<out T = unknown> {
+    a: T;
+  }
+  type A9<in T extends object = {}> = T;
+  interface I9<in T extends object = {}> {
+    a: T;
+  }
+  export declare function f0<T>(x: T): T;
+  export declare function f1<T extends string>(x: T): T;
+  export declare function f2<T = number>(x: T): T;
+  export declare function f3<T extends object = {}>(x: T): T;
+  export declare function f4<K extends keyof T, T>(x: T): T;
+  export declare function f5<const T>(x: T): T;
+  export declare function f6<const T extends readonly unknown[]>(x: T): T;
+  export declare function f7<const T extends string = "a">(x: T): T;
+  '''
+
+type "TypeScript coverage: predicates, assertions, casts, satisfies and unique symbol", '''
+    export def isText(x: unknown): x is string
+      typeof x is "string"
+    export def check(x: unknown): asserts x is string
+      x
+    export def ok(x: unknown): asserts x
+      x
+    v = 0
+    export a = v as unknown as Record<string, number>
+    export b = {n: 1} satisfies Record<string, number>
+    export s: unique symbol =! Symbol()
+  ''', '''
+  export declare function isText(x: unknown): x is string;
+  export declare function check(x: unknown): asserts x is string;
+  export declare function ok(x: unknown): asserts x;
+  export declare const s: unique symbol;
+  '''
+
