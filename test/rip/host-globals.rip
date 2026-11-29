@@ -750,3 +750,85 @@ test 'a function-local or parameter console cannot capture a factory child\'s un
   finally
     [globalThis.document, globalThis.console.error] = prior
 ''', 2
+
+# ==============================================================================
+# Every binding form claims the name
+# ==============================================================================
+# A class, a def, a destructured name, a catch binding, a loop variable,
+# a component member and an export default each claim a host name the
+# way a plain write does (the REPL's seeded names are pinned in
+# test/lang/ambient-bindings.test.js and over the pipe in
+# test/spawn/repl/repl.test.js).
+
+test 'a class named Map cannot capture a map literal', '''
+  class Map
+    get: -> "hijacked"
+  *{ a: 1 }.get("a")
+''', 1
+
+test 'a def named Math cannot capture floor division', '''
+  def Math
+    "hijacked"
+  7 // 2
+''', 3
+
+test 'a destructured Symbol cannot capture a symbol literal', '''
+  { Symbol } = { Symbol: { for: -> "hijacked" } }
+  typeof :foo
+''', 'symbol'
+
+test 'a catch binding named Object cannot capture an own filter', '''
+  o = globalThis.Object.create({ inherited: 1 })
+  o.own = 2
+  out = null
+  try
+    throw { hasOwn: -> true }
+  catch Object
+    out = (k for own k of o)
+  out
+''', ['own']
+
+test 'a loop variable named RegExp cannot capture an interpolated heregex', '''
+  x = "b"
+  (///a#{x}///.test("ab") for RegExp in [-> "hijacked"])
+''', [true]
+
+test 'a component member named document cannot capture its render', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    C = component
+      document = { createElement: -> throw Error.new("hijacked") }
+      render
+        p "x"
+    root = { appendChild: (c) -> root.el = c }
+    C.new().mount(root)
+    [root.el.tag, root.el.kids[0].data]
+  finally
+    globalThis.document = prior
+''', ['p', 'x']
+
+code 'an export default class named Math moves floor division onto the intrinsic', '''
+  export default class Math
+  q = 7 // 2
+''', '''
+  export default class Math {
+  };
+  let q;
+  q = __global.Math.floor(7 / 2);
+'''
+
+code 'an export default def named Map moves a map literal onto the intrinsic', '''
+  export default def Map
+    null
+  m = *{ a: 1 }
+''', '''
+  export default function Map() {
+    return null;
+  };
+  let m;
+  m = new __global.Map([["a", 1]]);
+'''

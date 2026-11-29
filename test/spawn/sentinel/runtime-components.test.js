@@ -99,6 +99,21 @@ describe('component runtime: process pins', () => {
     }
   });
 
+  test('an inlined body reads the host\'s Map where the program\'s default export claims the name', () => {
+    const src = ['export default class Map', '  get: -> "hijacked"', RUN_SRC].join('\n');
+    const { code } = compile(src, { runtimeDelivery: 'inline' });
+    expect(code).toContain('(Map = globalThis.Map) => {');
+    const dir = mkdtempSync(join(tmpdir(), 'rip-chosts-default-'));
+    try {
+      writeFileSync(join(dir, 'main.js'), code);
+      const r = spawnSync('bun', [join(dir, 'main.js')], { encoding: 'utf8' });
+      expect(r.stderr).toBe('');
+      expect(r.stdout.trim().split('\n')).toEqual(['dark', 'a b c']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("the components sentinel itself: a second components body meeting the shared module rejects with the component message", () => {
     // The shared modules evaluate first (module cache absorbs the
     // copy's reactive import), so the copy's COMPONENTS sentinel is

@@ -57,7 +57,7 @@ import { isAttrs, LEAF_KINDS, isNode, isNone, unreadRole, wordOf, isStruct } fro
 import { schemaCodeSites, paramsOf, SCHEMA_TREES } from '../schema.js';
 import { identifierMatches, isIdentifierName } from '../ident.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling } from './tree.js';
+import { isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration } from './tree.js';
 import { CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
 import { RENDER_HOSTS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
@@ -2958,10 +2958,7 @@ class Analysis {
       else if (hv === 'class' && wordOf(spec[2]) !== undefined) names.add(wordOf(spec[2]));
       else if ((hv === 'def' || hv === 'void-def') && wordOf(spec[2]) !== undefined) names.add(wordOf(spec[2]));
     };
-    for (const st of this.program.body) {
-      if (isNode(st) && st[0] === 'export') note(st[2]);
-      else note(st);
-    }
+    for (const st of this.program.body) note(moduleDeclaration(st));
     this.modBound = names;
     return names;
   }
@@ -3786,8 +3783,8 @@ class Analysis {
       if (name !== undefined) topLevel.push([name, kind, exported]);
     };
     for (const s of stmts) {
-      declare(s, false);
-      if (isNode(s) && s[0] === 'export') declare(s[2], true);
+      const d = moduleDeclaration(s);
+      declare(d, d !== s);
     }
 
     // Every name module-level emission declares: an injected runtime
@@ -4244,9 +4241,6 @@ function declaredNames(stmts) {
     const n = hv === 'class' || hv === 'def' || hv === 'void-def' ? wordOf(s[2]) : undefined;
     if (n !== undefined) names.push([n, s]);
   };
-  for (const s of stmts) {
-    declared(s);
-    if (isNode(s) && s[0] === 'export' && isStruct(s[2])) declared(s[2]);
-  }
+  for (const s of stmts) declared(moduleDeclaration(s));
   return names;
 }

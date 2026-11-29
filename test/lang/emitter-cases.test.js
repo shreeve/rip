@@ -206,24 +206,33 @@ describe('intrinsic delivery', () => {
   });
 
   // The oracle: Bun's transpiler substitutes a `define` only at an
-  // unbound reference, so defining every word of a module marks exactly
-  // its free names, and a probe appended at module level marks the hosts
-  // no top-level declaration claims (a parameter of the inlined IIFE
-  // beside a body-level `const` of its name would not parse).
+  // unbound reference, so defining every word of a module as a marker
+  // identifier marks exactly its free names. An identifier (a string
+  // would constant-fold `typeof X`) with dead-code elimination off keeps
+  // a read behind a `typeof X === 'function'` guard. A probe appended at
+  // module level marks the hosts no top-level declaration claims (a
+  // parameter of the inlined IIFE beside a body-level `const` of its name
+  // would not parse).
+  const freeNames = (text, names = [...new Set(identifierRuns(text))]) => {
+    const define = Object.fromEntries(names.map((n) => [n, `HOST$${n}`]));
+    const out = new Bun.Transpiler({ loader: 'js', define, deadCodeElimination: false }).transformSync(text);
+    const free = new Set([...out.matchAll(/HOST\$([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
+    free.delete('globalThis');
+    free.delete('undefined');
+    return free;
+  };
+
+  test('the free-name oracle sees a read behind a typeof guard, and no bound or member name', () => {
+    const text = "const Local = 1;\nif (typeof Guarded === 'function') new Guarded(Local.Member);\n";
+    expect([...freeNames(text)]).toEqual(['Guarded']);
+  });
+
   test('each runtime\'s Host globals line names exactly the host globals its body reads, none of them declared', () => {
-    const marked = (text, names) => {
-      const define = Object.fromEntries(names.map((n) => [n, JSON.stringify(`HOST:${n}`)]));
-      const out = new Bun.Transpiler({ loader: 'js', define }).transformSync(text);
-      return new Set([...out.matchAll(/["'`]HOST:([^"'`]+)["'`]/g)].map((m) => m[1]));
-    };
     for (const rt of _runtimeTable()) {
       const text = readFileSync(rt.url, 'utf8');
-      const free = marked(text, [...new Set(identifierRuns(text))]);
-      free.delete('globalThis');
-      free.delete('undefined');
       const hosts = runtimeHosts(rt);
-      expect(hosts, rt.key).toEqual([...free].sort());
-      const probed = marked(`${text}\nexport const __hostProbe = [${hosts.join(', ')}];`, hosts);
+      expect(hosts, rt.key).toEqual([...freeNames(text)].sort());
+      const probed = freeNames(`${text}\nexport const __hostProbe = [${hosts.join(', ')}];`, hosts);
       expect(hosts.filter((n) => !probed.has(n)), rt.key).toEqual([]);
     }
   });

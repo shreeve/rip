@@ -58,6 +58,11 @@ export const isSymbol = (x) => isNode(x) && x[0] === 'symbol' && x.length === 3;
 // guard and body sit at 2–6; a comprehension's clause has no body.
 export const isSourceLoop = (x) => isNode(x) && x[0] === 'loop' && x.length === 7 &&
   (x[1].over === 'in' || x[1].over === 'of' || x[1].over === 'as');
+// The declaration a module-level statement carries: an exported one's
+// (`export …`, `export default …`), else the statement itself. Every
+// question about the module's own bindings reads through it.
+export const moduleDeclaration = (st) => (isNode(st) && (st[0] === 'export' || st[0] === 'export-default') ? st[2] : st);
+
 // The host global a language lowering of `x` spells (core.js hostGlobal),
 // or null: a `:sym` literal, a `*{…}` map, floor division, an interpolated
 // heregex, an own loop or clause, an open-ended slice write.
