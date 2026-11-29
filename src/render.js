@@ -8,9 +8,10 @@
 //   <tag> INDENT …   <tag>(CHILDREN INDENT …) (an element's children; a
 //                      written `div ->` is the same arrow, and the
 //                      matching CALL_END lands after the OUTDENT)
-//   <tag> p INDENT … <tag> p, CHILDREN INDENT … (a trailing word the
-//                      program binds is a value, whatever tag it
-//                      spells; the block stays the line's element's)
+//   <tag> w INDENT … <tag> w, CHILDREN INDENT … (the block is the line's
+//                      element's, whatever `w` spells: the emitter
+//                      renders a bound `w` and rejects one that reads
+//                      as markup)
 //   .card            → div.card          (implicit div for class-only)
 //   .                → div               (bare dot with children)
 //   . foo: bar       → div foo: bar      (dot + attribute line)
@@ -333,12 +334,13 @@ export function rewriteRender(tokens, mintId, fail) {
   // Does the head out[from..to] name an element: a component, or a tag
   // word or selector chain that no render local of the current block and
   // no enclosing loop variable shadows (the emitter's tag rule: members
-  // and module bindings never shadow a tag heading a line)?
-  const headIsElement = (from, to) => {
+  // and module bindings never shadow a tag heading a line)? `scoped`
+  // false asks the spelling alone.
+  const headIsElement = (from, to, scoped = true) => {
     if (isComponentName(out[to].value)) return true;
     const root = String(out[from].value).split('#')[0];
     const scope = renderScopes[renderScopes.length - 1];
-    return isHtmlTag(root) && !scope?.names.has(root) && !renderScopes.some((s) => s.loops?.has(root));
+    return isHtmlTag(root) && (!scoped || (!scope?.names.has(root) && !renderScopes.some((s) => s.loops?.has(root))));
   };
   // Does a word after the line's head start an element nested in the
   // line: a tag or a component the program binds no value to? (A word
@@ -383,16 +385,19 @@ export function rewriteRender(tokens, mintId, fail) {
 
   // ── The template gate ──
   // How an arrow the program wrote reads: as an element's 'children', as
-  // its children 'separated' from the value word before it by a comma,
-  // or as a 'function' (its body is code). It opens children at the
-  // argument level of an element's line: after the head (`div ->`), a
-  // comma (`div title: t, ->`), a literal (`div "hi" ->`), inside the
-  // element's own parentheses (`li(-> b "x")`), and after a word heading
-  // a nested element (`li a ->`, that element's children). After a value
-  // word only a block makes it the element's (`div hidden ->` + block);
-  // on one line `p later -> "x"` is the word's callback, as an arrow
-  // after `key:` or `=`, inside a juxtaposed call, or on a control-flow
-  // line is a function.
+  // its children 'separated' from the word before it by a comma, or as a
+  // 'function' (its body is code). It opens children at the argument
+  // level of an element's line: after the head (`div ->`; a tag-spelled
+  // head whatever binds it, which the emitter rejects when bound), a
+  // comma (`div title: t, ->`), a literal (`div "hi" ->`), and inside the
+  // element's own parentheses (`li(-> b "x")`). After a tag word at an
+  // element argument it is the head's, separated (`li a ->`: the emitter
+  // rejects a word that reads as markup there); a tag word inside an
+  // expression keeps it (`p v + data ->`: the emitter rejects children in
+  // a value). After a value word only a block makes it the element's
+  // (`div hidden ->` + block); on one line `p later -> "x"` is the word's
+  // callback, as an arrow after `key:` or `=`, inside a juxtaposed call,
+  // or on a control-flow line is a function.
   const arrowReading = (t, block) => {
     const k = out.length;
     const prev = out[k - 1];
@@ -400,12 +405,17 @@ export function rewriteRender(tokens, mintId, fail) {
     const head = constructStart(t);
     if (out[head]?.kind !== 'IDENTIFIER') return 'function';
     const end = headEnd(head);
-    if (!headIsElement(head, end)) return 'function';
+    // An inline branch's element is its own block's head, where an
+    // enclosing render local is no name the emitter reads: it stays scoped.
+    const spelled = end === k - 1 && out[head - 1]?.kind !== 'THEN' && out[head - 1]?.kind !== 'ELSE';
+    if (!headIsElement(head, end, !spelled)) return 'function';
     if (end === k - 1 || prev.transitionValue) return 'children';
     if (top.sep === ':' || top.sep === '=' || opensCall(end + 1, k - 1)) return 'function';
     if (prev.kind === ',' || ARROW_COMMA_AFTER.has(prev.kind)) return 'children';
     if (prev.kind !== 'IDENTIFIER' && prev.kind !== 'PROPERTY') return 'function';
-    return namesElement(out[chainStart(k - 1)]) ? 'children' : block ? 'separated' : 'function';
+    const word = chainStart(k - 1);
+    if (namesElement(out[word])) return argumentStarts(word) ? 'separated' : 'children';
+    return block ? 'separated' : 'function';
   };
 
   // Does a function arrow earlier on this physical line own the rest of
@@ -912,7 +922,9 @@ export function rewriteRender(tokens, mintId, fail) {
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === 'IDENTIFIER' && LINE_STARTS.has(pt);
 
-      const isTagWord = (atLineStart && isTemplateTag(t.value)) || namesElement(t);
+      // A line's block belongs to its head: a word at an element argument
+      // takes it only through the comma (arrowReading's rule).
+      const isTagWord = (atLineStart && isTemplateTag(t.value)) || (namesElement(t) && !argumentStarts(out.length));
 
       const clsxEnd = t.kind === 'CALL_END' && isClsxCallEnd();
       let isTemplateElement = false;

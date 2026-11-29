@@ -9588,39 +9588,21 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail an inline nested arrow cannot await": {
-  "tokens": "190gpe40xv4tm",
-  "tree": "21uf8w8xxqa13",
-  "tolerant": "2r8j8vyo8npbb",
+  "tokens": "rdc3ntl27xbp",
+  "tree": "1nltoi3fcrvxs",
+  "tolerant": "39wd72oixijw",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a module binding spelled like a tag takes no block on its line": {
-  "tokens": "2e7d10vjbypcy",
-  "tree": "1c2l2vytnu65q",
-  "tolerant": "28h9dtxoh40go",
+ "row components.rip › code a module binding spelled like a tag renders its value and keeps the block or `->` on the line": {
+  "tokens": "1r9q588q1yfla",
+  "tree": "2oa9z7kbck4h3",
+  "tolerant": "2dozmre97na8p",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail an import spelled like a tag takes no block on its line": {
-  "tokens": "2ymdzisaa8b4v",
-  "tree": "gexy5rxt380l",
-  "tolerant": "3otirasraq74g",
-  "complete": "6j7t1thlgyju"
- },
- "row components.rip › fail a destructured module binding spelled like a tag takes no block on its line": {
-  "tokens": "1vp21lyachbj8",
-  "tree": "1bu1r7jpgnzsq",
-  "tolerant": "1j5assa8477hm",
-  "complete": "6j7t1thlgyju"
- },
- "row components.rip › fail a chained module binding spelled like a tag takes no block on its line": {
-  "tokens": "3uz144j41vj5w",
-  "tree": "1jtgrdn9y5yz7",
-  "tolerant": "22hw6joxk9jrm",
-  "complete": "6j7t1thlgyju"
- },
- "row components.rip › fail a module binding spelled like a tag takes no arrow on its line": {
-  "tokens": "2ah13bw1c3vne",
-  "tree": "5g2rvzx6bags",
-  "tolerant": "3n2pxpceg0t04",
+ "row components.rip › fail a bound word's own call takes no block on its line": {
+  "tokens": "4fp3cqf7te3w",
+  "tree": "32vhgc0senpgk",
+  "tolerant": "1v882j3lxgws1",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a component member spelled like a tag takes no id selector": {
@@ -9648,21 +9630,21 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code an aliased import leaves the source name a tag": {
-  "tokens": "3uamhka5gixax",
-  "tree": "19bztlu57km8z",
-  "tolerant": "2njzqyell05ue",
+  "tokens": "yvl39kzxqnhz",
+  "tree": "1mvav2gmuwpog",
+  "tolerant": "11p7mufoqwjki",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a type import leaves its name a tag": {
-  "tokens": "1w1ny3bdussur",
-  "tree": "di1t4mw2130t",
-  "tolerant": "1ah7e7jkl62wx",
+  "tokens": "zvb2npos5llf",
+  "tree": "1v5o6xzztjdr7",
+  "tolerant": "27dovheun52xx",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a name read in a destructuring default or computed key stays a tag": {
-  "tokens": "166lgu1w6t481",
-  "tree": "2ava1ayndvzjz",
-  "tolerant": "1pq5eilwkomzy",
+  "tokens": "2hczyw6vli1m0",
+  "tree": "9gmg15ebtyo9",
+  "tolerant": "2q5slljqde3cj",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a state member spelled like a tag renders its value and keeps the block on the line": {
@@ -9743,10 +9725,76 @@
   "tolerant": "2tbimbpageyry",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a written arrow after a nested tag word opens that element's children": {
-  "tokens": "1vycz3v8mwtmm",
-  "tree": "zf8fbbctytz9",
-  "tolerant": "1ydsgaekfw7zt",
+ "row components.rip › fail a written arrow after a nested tag word belongs to the line's head": {
+  "tokens": "1gafrga6i7enx",
+  "tree": "2y3pnpnd0t57n",
+  "tolerant": "1sa7hxcbgbltk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a tag word ending its line takes no block: the block is the head's": {
+  "tokens": "1mrytie1irshu",
+  "tree": "2w7ah2cqpwa4",
+  "tolerant": "15br0dqxaii78",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component before the block takes none of it": {
+  "tokens": "14czlbsxr459n",
+  "tree": "3a9fzrwhj27qp",
+  "tolerant": "3m0g9u3nk9hgn",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component path before the block takes none of it": {
+  "tokens": "1trssgx55ic2a",
+  "tree": "1yhsq6txaf130",
+  "tolerant": "3qkyga6q6b7mf",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a selector before the block takes none of it": {
+  "tokens": "e49pvgzhzh4a",
+  "tree": "2i1uqfld1rb5h",
+  "tolerant": "365h1ljxxm21o",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a word after an inline branch's element takes no block": {
+  "tokens": "1w9q2otn0btot",
+  "tree": "17ain1rbm7uq3",
+  "tolerant": "2i55fa794f2b2",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a loop variable heading a chain takes no `->`, naming the call": {
+  "tokens": "lmrfylsydjnj",
+  "tree": "2vuedrnjtpv09",
+  "tolerant": "2nu3xx3nrrwff",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a children arrow inside a value names the call": {
+  "tokens": "nxfvk8g5uxxj",
+  "tree": "28guvspyecckr",
+  "tolerant": "32k91max1flvi",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a dynamic class on a value rejects": {
+  "tokens": "3dm92ccwz59db",
+  "tree": "rjj81oz4qw2t",
+  "tolerant": "isf8ilwwzotj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a dynamic class on an unbound word rejects": {
+  "tokens": "o55bb5w97wkc",
+  "tree": "2dcr8v772igqv",
+  "tolerant": "3w56g33erytje",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a line starting with a dot builds no div over a render local named div": {
+  "tokens": "i8dgcqaoj0ea",
+  "tree": "2jz2s1ozna37o",
+  "tolerant": "2zao16g4sshqf",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a dot line builds no div over a loop variable named div": {
+  "tokens": "3rx1b9g7kk0aq",
+  "tree": "e79624ybapbx",
+  "tolerant": "2tdb3lmdu6ul2",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code an arrow in a render loop head is a function": {
@@ -9815,6 +9863,12 @@
   "tolerant": "3lf9iuqdwi3cs",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a listener key on a value line rejects": {
+  "tokens": "3db0343vw2yrb",
+  "tree": "2gqdvrxesygy5",
+  "tolerant": "3day98cit8ycl",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code a tilde inside a bound name's parentheses is a bitwise not": {
   "tokens": "ge2wzd9x5csp",
   "tree": "1db9n3afrqqs7",
@@ -9833,10 +9887,10 @@
   "tolerant": "35lj2nbbm36dm",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a nested tag word heads the next nested element before a one-line arrow": {
-  "tokens": "2vnt2ubqcd2fr",
-  "tree": "3ps5iv4jasumt",
-  "tolerant": "1wtoxuivcwch9",
+ "row components.rip › fail a word nested in a nested element takes no one-line arrow": {
+  "tokens": "jmqho39evfr7",
+  "tree": "2mf1t9k5pfe6",
+  "tolerant": "36stt12ba144p",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a literal standing as a render child is text, never a tag": {
@@ -10127,10 +10181,10 @@
   "tolerant": "9280i7e4y827",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › test a render local declared in an earlier sibling block still takes a callback": {
-  "tokens": "317okd2100mxn",
-  "tree": "1f4p4hbc31xsc",
-  "tolerant": "u7054u6vpoea",
+ "row components.rip › fail a render local heading its line takes no `->`, even below its sibling block": {
+  "tokens": "f2wrjakbs33m",
+  "tree": "2rw3mn3bswq5b",
+  "tolerant": "1cyaomyp5ug83",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test an element under a postfix condition keeps its handler function": {
@@ -10164,9 +10218,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a render local that shadows a tag name is a call, and its callback awaits": {
-  "tokens": "2w2xif5z1be19",
-  "tree": "1ufy9k18o3gjq",
-  "tolerant": "kdbet7t3tnj1",
+  "tokens": "1wso39ohn3a8z",
+  "tree": "1zy14arqtv8q4",
+  "tolerant": "1esytj9gxdqp4",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a call on a loop variable passes a bare arrow as a callback": {

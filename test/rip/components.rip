@@ -8392,51 +8392,84 @@ fail 'an inline nested arrow cannot await', '''
   A = component
     render
       ul
-        li a -> b title: fn!
+        li a "t" -> b title: fn!
   ''', 'render body evaluates synchronously'
 
-# A tag word nested on the line takes its block or `->` only while the
-# program binds nothing to it: a binding the emitter resolves (module `=`,
-# an import, a destructured or chained declaration) rejects, naming the
-# value form. Render locals, loop variables, members and module reactive
-# names never nest: their value renders and the block stays the line's.
-fail 'a module binding spelled like a tag takes no block on its line', '''
+# A line's block or `->` belongs to its head, never to a trailing word: a
+# word the program binds renders its value, whatever binds it, and the
+# block stays the line's; one that reads as markup rejects (R1).
+code 'a module binding spelled like a tag renders its value and keeps the block or `->` on the line', '''
+  menu = 5
+  import { nav } from './m.js'
+  {data} = {data: 5}
+  x = label = 5
+  export A = component
+    render
+      div
+        p menu
+          b "x"
+        p nav
+          b "x"
+        p data
+          b "x"
+        p label -> b "x"
+  ''', '''
+  let label;
+
+  let menu = 5;
+  import { nav } from './m.js';
+
+  let {data} = {data: 5};
+  let x = label = 5;
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('p');
+      this._t0 = document.createTextNode(menu);
+      this._el1.appendChild(this._t0);
+      this._el2 = document.createElement('b');
+      this._t1 = document.createTextNode("x");
+      this._el2.appendChild(this._t1);
+      this._el1.appendChild(this._el2);
+      this._el0.appendChild(this._el1);
+      this._el3 = document.createElement('p');
+      this._t2 = document.createTextNode(nav);
+      this._el3.appendChild(this._t2);
+      this._el4 = document.createElement('b');
+      this._t3 = document.createTextNode("x");
+      this._el4.appendChild(this._t3);
+      this._el3.appendChild(this._el4);
+      this._el0.appendChild(this._el3);
+      this._el5 = document.createElement('p');
+      this._t4 = document.createTextNode(data);
+      this._el5.appendChild(this._t4);
+      this._el6 = document.createElement('b');
+      this._t5 = document.createTextNode("x");
+      this._el6.appendChild(this._t5);
+      this._el5.appendChild(this._el6);
+      this._el0.appendChild(this._el5);
+      this._el7 = document.createElement('p');
+      this._t6 = document.createTextNode(label);
+      this._el7.appendChild(this._t6);
+      this._el8 = document.createElement('b');
+      this._t7 = document.createTextNode("x");
+      this._el8.appendChild(this._t7);
+      this._el7.appendChild(this._el8);
+      this._el0.appendChild(this._el7);
+      return this._el0;
+    }
+  };
+  '''
+
+fail "a bound word's own call takes no block on its line", '''
   menu = 5
   A = component
     render
-      p menu
+      p menu "t"
         b "x"
-  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
-
-fail 'an import spelled like a tag takes no block on its line', '''
-  import { menu } from './m.js'
-  A = component
-    render
-      p menu
-        b "x"
-  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
-
-fail 'a destructured module binding spelled like a tag takes no block on its line', '''
-  {menu} = {menu: 5}
-  A = component
-    render
-      p menu
-        b "x"
-  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
-
-fail 'a chained module binding spelled like a tag takes no block on its line', '''
-  x = menu = 5
-  A = component
-    render
-      p menu
-        b "x"
-  ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
-
-fail 'a module binding spelled like a tag takes no arrow on its line', '''
-  menu = 5
-  A = component
-    render
-      p menu -> "x"
   ''', ":4:7: emitter: 'menu' names a binding here, so the block or `->` after it has no reading — write `= menu` on its own line for the value, or rename the binding to use the element"
 
 # A tag word with an id selector builds its element only while the
@@ -8482,7 +8515,6 @@ code 'an aliased import leaves the source name a tag', '''
   export A = component
     render
       p menu
-        b "x"
   ''', '''
   import { menu as m } from './m.js';
   export const A = class extends __Component {
@@ -8492,10 +8524,6 @@ code 'an aliased import leaves the source name a tag', '''
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
       this._el1 = document.createElement('menu');
-      this._el2 = document.createElement('b');
-      this._t0 = document.createTextNode("x");
-      this._el2.appendChild(this._t0);
-      this._el1.appendChild(this._el2);
       this._el0.appendChild(this._el1);
       return this._el0;
     }
@@ -8507,7 +8535,6 @@ code 'a type import leaves its name a tag', '''
   export A = component
     render
       p menu
-        b "x"
   ''', '''
   export const A = class extends __Component {
     _init(__given) {
@@ -8516,10 +8543,6 @@ code 'a type import leaves its name a tag', '''
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
       this._el1 = document.createElement('menu');
-      this._el2 = document.createElement('b');
-      this._t0 = document.createTextNode("x");
-      this._el2.appendChild(this._t0);
-      this._el1.appendChild(this._el2);
       this._el0.appendChild(this._el1);
       return this._el0;
     }
@@ -8533,7 +8556,6 @@ code 'a name read in a destructuring default or computed key stays a tag', '''
   export A = component
     render
       p menu
-        b "x"
   ''', '''
   let {q = menu} = {};
   let [r = menu] = [];
@@ -8545,10 +8567,6 @@ code 'a name read in a destructuring default or computed key stays a tag', '''
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
       this._el1 = document.createElement('menu');
-      this._el2 = document.createElement('b');
-      this._t0 = document.createTextNode("x");
-      this._el2.appendChild(this._t0);
-      this._el1.appendChild(this._el2);
       this._el0.appendChild(this._el1);
       return this._el0;
     }
@@ -8848,27 +8866,95 @@ code 'a one-line arrow after a value word is that word\'s callback', '''
   };
   '''
 
-code 'a written arrow after a nested tag word opens that element\'s children', '''
+fail "a written arrow after a nested tag word belongs to the line's head", '''
   export A = component
     render
       li a -> b "x"
-  ''', '''
-  export const A = class extends __Component {
-    _init(__given) {
-    }
-    _create() {
-      this._el0 = document.createElement('li');
-      this._el0.setAttribute('data-part', 'A');
-      this._el1 = document.createElement('a');
-      this._el2 = document.createElement('b');
-      this._t0 = document.createTextNode("x");
-      this._el2.appendChild(this._t0);
-      this._el1.appendChild(this._el2);
-      this._el0.appendChild(this._el1);
-      return this._el0;
-    }
-  };
-  '''
+  ''', ':3:8: emitter: a block or `->` belongs to the head of its line, not to `a` — start a line with `a` to nest it there'
+
+fail "a tag word ending its line takes no block: the block is the head's", '''
+  A = component
+    render
+      li a
+        b "x"
+  ''', ':3:8: emitter: a block or `->` belongs to the head of its line, not to `a` — start a line with `a` to nest it there'
+
+fail 'a component before the block takes none of it', '''
+  Card = component
+    render
+      slot
+  A = component
+    render
+      p Card
+        b "x"
+  ''', ':6:7: emitter: a block or `->` belongs to the head of its line, not to `Card` — start a line with `Card` to nest it there'
+
+fail 'a component path before the block takes none of it', '''
+  import UI from './ui.js'
+  A = component
+    render
+      p UI.Card
+        b "x"
+  ''', ':4:7: emitter: a block or `->` belongs to the head of its line, not to `UI.Card` — start a line with `UI.Card` to nest it there'
+
+fail 'a selector before the block takes none of it', '''
+  A = component
+    render
+      li a.x
+        b "x"
+  ''', ':3:8: emitter: a block or `->` belongs to the head of its line, not to `a.x` — start a line with `a.x` to nest it there'
+
+fail "a word after an inline branch's element takes no block", '''
+  A = component
+    ok := true
+    render
+      if ok then p a
+        b "x"
+  ''', ':4:18: emitter: a block or `->` belongs to the head of its line, not to `a` — start a line with `a` to nest it there'
+
+fail 'a loop variable heading a chain takes no `->`, naming the call', '''
+  A = component
+    ps := []
+    render
+      for p in ps
+        p.tags.map -> it.name
+  ''', ':5:18: emitter: a block or `->` here is children, and `p.tags.map` reads a value — write `= p.tags.map(-> it.name)` to call it'
+
+fail 'a children arrow inside a value names the call', '''
+  A = component
+    v := 1
+    render
+      p v + data -> b "x"
+  ''', ':4:16: emitter: a block or `->` here is children, and `data` reads a value — write `= v + data(-> b "x")` to call it'
+
+fail 'a dynamic class on a value rejects', '''
+  A = component
+    xs := []
+    render
+      for code in xs
+        code.("a")
+  ''', ":5:7: emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element"
+
+fail 'a dynamic class on an unbound word rejects', '''
+  A = component
+    render
+      foo.("a")
+  ''', ":3:5: emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element"
+
+fail 'a line starting with a dot builds no div over a render local named div', '''
+  A = component
+    render
+      div = {card: 1}
+      .card
+  ''', ':4:6: emitter: a line starting with `.` builds a <div>, and `div` is a render local here — rename the render local'
+
+fail 'a dot line builds no div over a loop variable named div', '''
+  A = component
+    xs := []
+    render
+      for div in xs
+        . title: "x"
+  ''', ':5:7: emitter: a line starting with `.` builds a <div>, and `div` is a loop variable here — rename the loop variable'
 
 code 'an arrow in a render loop head is a function', '''
   export A = component
@@ -9118,6 +9204,13 @@ fail 'a two-way binding after a render local heading its line rejects', '''
       code v <=> w
   ''', ":5:10: emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`"
 
+fail 'a listener key on a value line rejects', '''
+  A = component
+    render
+      code = (x) -> x
+      code @sl-change: go
+  ''', ':4:10: emitter: @-keys are only supported in class bodies'
+
 code 'a tilde inside a bound name\'s parentheses is a bitwise not', '''
   mask = 6
   export A = component
@@ -9209,29 +9302,11 @@ code 'a nested tag word takes its own argument before the children arrow', '''
   };
   '''
 
-code 'a nested tag word heads the next nested element before a one-line arrow', '''
+fail 'a word nested in a nested element takes no one-line arrow', '''
   export A = component
     render
       p a b -> span "k"
-  ''', '''
-  export const A = class extends __Component {
-    _init(__given) {
-    }
-    _create() {
-      this._el0 = document.createElement('p');
-      this._el0.setAttribute('data-part', 'A');
-      this._el1 = document.createElement('a');
-      this._el2 = document.createElement('b');
-      this._el3 = document.createElement('span');
-      this._t0 = document.createTextNode("k");
-      this._el3.appendChild(this._t0);
-      this._el2.appendChild(this._el3);
-      this._el1.appendChild(this._el2);
-      this._el0.appendChild(this._el1);
-      return this._el0;
-    }
-  };
-  '''
+  ''', ':3:9: emitter: a block or `->` belongs to the head of its line, not to `b` — start a line with `b` to nest it there'
 
 code 'a literal standing as a render child is text, never a tag', '''
   export A = component
@@ -10171,7 +10246,7 @@ fail 'a render local cannot hold an awaited value', '''
       div total
   ''', 'render body evaluates synchronously'
 
-test 'a render local declared in an earlier sibling block still takes a callback', '''
+fail 'a render local heading its line takes no `->`, even below its sibling block', '''
   A = component
     render
       div
@@ -10179,8 +10254,7 @@ test 'a render local declared in an earlier sibling block still takes a callback
         code "x"
       section
         code -> await f()
-  typeof A
-  ''', 'function'
+  ''', ':7:12: emitter: a block or `->` here is children, and `code` reads a value — write `= code(-> await f())` to call it'
 
 test 'an element under a postfix condition keeps its handler function', '''
   A = component
@@ -10258,7 +10332,7 @@ test 'a render local that shadows a tag name is a call, and its callback awaits'
     render
       code = (f) -> "x"
       div
-        code -> load!
+        = code(-> load!)
   typeof A
   ''', 'function'
 

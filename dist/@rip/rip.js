@@ -5149,12 +5149,12 @@ function rewriteRender(tokens, mintId, fail) {
       j += 2;
     return j;
   };
-  const headIsElement = (from, to) => {
+  const headIsElement = (from, to, scoped = true) => {
     if (isComponentName(out[to].value))
       return true;
     const root = String(out[from].value).split("#")[0];
     const scope = renderScopes[renderScopes.length - 1];
-    return isHtmlTag(root) && !scope?.names.has(root) && !renderScopes.some((s) => s.loops?.has(root));
+    return isHtmlTag(root) && (!scoped || !scope?.names.has(root) && !renderScopes.some((s) => s.loops?.has(root)));
   };
   const namesElement = (tok) => tok.kind === "IDENTIFIER" && isTemplateTag(tok.value) && !readsAsValue(tok.value);
   const argumentStarts = (j) => {
@@ -5191,7 +5191,8 @@ function rewriteRender(tokens, mintId, fail) {
     if (out[head]?.kind !== "IDENTIFIER")
       return "function";
     const end = headEnd(head);
-    if (!headIsElement(head, end))
+    const spelled = end === k - 1 && out[head - 1]?.kind !== "THEN" && out[head - 1]?.kind !== "ELSE";
+    if (!headIsElement(head, end, !spelled))
       return "function";
     if (end === k - 1 || prev.transitionValue)
       return "children";
@@ -5201,7 +5202,10 @@ function rewriteRender(tokens, mintId, fail) {
       return "children";
     if (prev.kind !== "IDENTIFIER" && prev.kind !== "PROPERTY")
       return "function";
-    return namesElement(out[chainStart(k - 1)]) ? "children" : block ? "separated" : "function";
+    const word = chainStart(k - 1);
+    if (namesElement(out[word]))
+      return argumentStarts(word) ? "separated" : "children";
+    return block ? "separated" : "function";
   };
   const inArrowBodyOnLine = () => top.arrow > lastBreak && !out[top.arrow].children;
   const inCode = () => top.code === true || valueLine !== null || codeLevels.length > 0 || textLine !== null || inExplicitGroup() || inArrowBodyOnLine();
@@ -5581,7 +5585,7 @@ function rewriteRender(tokens, mintId, fail) {
       const pt = out[out.length - 1]?.kind;
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === "IDENTIFIER" && LINE_STARTS.has(pt);
-      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t);
+      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t) && !argumentStarts(out.length);
       const clsxEnd = t.kind === "CALL_END" && isClsxCallEnd();
       let isTemplateElement = false;
       if (clsxEnd || isTagWord && !isAfterControlFlow) {
@@ -11567,12 +11571,22 @@ class Analysis {
     if (this.renderPos.size !== 0) {
       const sink = this.renderPos.get(x);
       if (sink !== undefined) {
-        this.renderChild(x, sink);
+        const rejects = this.renderChild(x, sink);
         const saved = this.rsink;
         const env = this.env;
         this.rsink = { sink, env };
         this.env = { block: sink.bound, next: env };
+        const fence = this.itFence;
+        if (rejects) {
+          this.preempted++;
+          this.itFence = null;
+          this.verdictAfter(x, null);
+        }
         this.visit(x, m, cs, rs);
+        if (rejects) {
+          this.preempted--;
+          this.itFence = fence;
+        }
         this.env = env;
         this.rsink = saved;
         return;
@@ -13015,8 +13029,9 @@ class Analysis {
       case "component":
         return this.renderTagArgs(r.args, sink);
       case "element":
-        if (r.shadow === null || !sink.bound.has(r.shadow))
-          this.renderTagArgs(r.args, sink);
+        if (r.shadow !== null && sink.bound.has(r.shadow))
+          return r.args.some(isChildren);
+        this.renderTagArgs(r.args, sink);
     }
   }
   renderTagArgs(args, sink) {
@@ -19368,9 +19383,7 @@ function rejectComponentCall(cx, x) {
 }
 var NAME_BINDERS = new Set(["def", "class", "try", "schema"]);
 function respelledCall(cx, call, callee) {
-  const end = cx.stores.selfSpan(cx.stores.idOf(call))[1];
-  const from = cx.stores.selfSpan(cx.stores.idOf(call[2]))[1];
-  const rest = cx.b.source.slice(from, end);
+  const rest = cx.b.source.slice(spanOf(cx, call[2])[1], spanOf(cx, call)[1]);
   return call[2].parenthesized || rest.includes(`
 `) ? null : callee + rest.replace(/^\?\.?/, "");
 }
@@ -19470,11 +19483,13 @@ function renderNode(cx, sexpr, probe = false) {
     case "element":
       const shadow = r.shadow === null ? null : renderVarKind(cx, r.shadow);
       if (shadow !== null) {
+        const what = shadow === "local" ? "render local" : "loop variable";
+        if (minted(cx, tagLeaf(sexpr, r.tag))) {
+          throw positionedError(cx, sexpr, `emitter: a line starting with \`.\` builds a <div>, and \`div\` is a ${what} here — rename the ${what}`, cx.rstate.node);
+        }
         const glued = r.classes?.find((c) => !isIdentifierName(c));
         if (glued) {
-          const span = cx.stores.selfSpan(cx.stores.idOf(isCall(sexpr) ? sexpr[2] : sexpr));
-          const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split("-").join(" - ")}`);
-          const what = shadow === "local" ? "render local" : "loop variable";
+          const text = textOf(cx, isCall(sexpr) ? sexpr[2] : sexpr).replace(`.${glued}`, `.${glued.split("-").join(" - ")}`);
           throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
         }
         break;
@@ -19591,7 +19606,7 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 }
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
-  rejectValueDirective(cx, value, node);
+  rejectValueMarks(cx, value, node);
   rejectComponentCall(cx, value);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   const exprMark = (fn) => {
@@ -19605,16 +19620,30 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
   }
   return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
 }
-function rejectValueDirective(cx, value, node) {
+function rejectValueMarks(cx, value, node, top = value) {
   if (!Array.isArray(value))
     return;
   const key = value[0] === ":" && value.length === 4 ? wordOf(value[2]) : undefined;
   if (key === "__transition__" || key !== undefined && bindTarget(key) !== null) {
     throw positionedError(cx, value, "emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`", node);
   }
+  if (wordOf(value) === "__clsx" && minted(cx, value)) {
+    throw positionedError(cx, value, "emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element", node);
+  }
+  const children = isCall(value) ? value.slice(3).find(isChildren) : undefined;
+  if (children !== undefined) {
+    const src = cx.b.source, [, callee] = spanOf(cx, value[2]), [, end] = spanOf(cx, value), [start, stop] = spanOf(cx, top);
+    const arrow = src.slice(callee, end).trim();
+    const fix = arrow.startsWith("->") && !src.slice(start, stop).includes(`
+`) ? ` — write \`= ${src.slice(start, callee)}(${arrow})${src.slice(end, stop)}\` to call it` : "";
+    throw positionedError(cx, children, `emitter: a block or \`->\` here is children, and \`${textOf(cx, value[2])}\` reads a value${fix}`, node);
+  }
   for (const c of value)
-    rejectValueDirective(cx, c, node);
+    rejectValueMarks(cx, c, node, top);
 }
+var spanOf = (cx, x) => cx.stores.selfSpan(cx.stores.idOf(x));
+var textOf = (cx, x) => cx.b.source.slice(...spanOf(cx, x));
+var minted = (cx, leaf) => leaf !== null && textOf(cx, leaf) !== wordOf(leaf);
 function isInheritedTarget(cx, tag) {
   const R = cx.rstate;
   return R.frame.extendsTag === tag && R.sink.kind === "class" && R.frame.inheritedBound !== true;
@@ -19826,16 +19855,19 @@ function renderAppend(cx, el, v) {
   });
 }
 var VALUE_READINGS = new Set(["local", "loop", "loop-reactive", "reactive", "member", "value"]);
-function rejectBoundWordBlock(cx, args) {
-  for (const a of args) {
+function rejectBlockOwners(cx, args) {
+  args.forEach((a, k) => {
     const word = isPlainCall(a) && a.slice(3).some(isChildren) ? wordOf(a[2]) : undefined;
     if (word !== undefined && isHtmlTag(word) && VALUE_READINGS.has(wordReading(cx, a[2], false))) {
       throw wordError(cx, a[2], `emitter: '${word}' names a binding here, so the block or \`->\` after it has no reading — ` + `write \`= ${word}\` on its own line for the value, or rename the binding to use the element`);
     }
-  }
+    if (isChildren(args[k + 1]) && (wordOf(a) !== undefined ? MARKUP_READINGS.has(wordReading(cx, a, false)) : isStruct(a) && !isObjectShape(a) && renderNode(cx, a, true))) {
+      throw wordError(cx, a, `emitter: a block or \`->\` belongs to the head of its line, not to \`${textOf(cx, a)}\` — start a line with \`${textOf(cx, a)}\` to nest it there`);
+    }
+  });
 }
 function renderChildrenOf(cx, el, args, owner) {
-  rejectBoundWordBlock(cx, args);
+  rejectBlockOwners(cx, args);
   for (let k = 0;k < args.length; k++) {
     const arg = args[k];
     if (isFunc(arg)) {
@@ -20571,7 +20603,7 @@ function renderChildComponent(cx, node, name, args) {
     domItems.push(arg);
   };
   const take = (arg) => isObjectShape(arg) ? takeProps(arg) : classifyChild(arg);
-  rejectBoundWordBlock(cx, args);
+  rejectBlockOwners(cx, args);
   for (const arg of args) {
     if (isFunc(arg)) {
       throw positionedError(cx, arg, arg[2].length > 0 ? `emitter: a parameterized function is not a render child — the children of '${name}' arrive as a bare block ` + "(a callback the component should run is passed as a named prop)" : RENDER_FUNC_CHILD, cx.rstate.node);
@@ -33738,7 +33770,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "44a17b934176573a";
+var compilerBuild = () => "80dfafec96636586";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

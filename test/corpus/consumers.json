@@ -6392,26 +6392,14 @@
   "ts": "30ybpkq593lln"
  },
  "row components.rip › fail an inline nested arrow cannot await": {
-  "js": "rmnsg8li0l0k",
-  "ts": "rmnsg8li0l0k"
+  "js": "10sb7ktb6zbjz",
+  "ts": "10sb7ktb6zbjz"
  },
- "row components.rip › fail a module binding spelled like a tag takes no block on its line": {
-  "js": "2530ninj10e27",
-  "ts": "2530ninj10e27"
+ "row components.rip › code a module binding spelled like a tag renders its value and keeps the block or `->` on the line": {
+  "js": "2v5a82in9y0au",
+  "ts": "3dvrev46ata1v"
  },
- "row components.rip › fail an import spelled like a tag takes no block on its line": {
-  "js": "2530ninj10e27",
-  "ts": "2530ninj10e27"
- },
- "row components.rip › fail a destructured module binding spelled like a tag takes no block on its line": {
-  "js": "2530ninj10e27",
-  "ts": "2530ninj10e27"
- },
- "row components.rip › fail a chained module binding spelled like a tag takes no block on its line": {
-  "js": "2530ninj10e27",
-  "ts": "2530ninj10e27"
- },
- "row components.rip › fail a module binding spelled like a tag takes no arrow on its line": {
+ "row components.rip › fail a bound word's own call takes no block on its line": {
   "js": "2530ninj10e27",
   "ts": "2530ninj10e27"
  },
@@ -6432,16 +6420,16 @@
   "ts": "18jol5z5o8ed6"
  },
  "row components.rip › code an aliased import leaves the source name a tag": {
-  "js": "224zsqhmn64vc",
-  "ts": "2ns4lpd383uwy"
+  "js": "bbrui546kwy6",
+  "ts": "3m7vu0u9uytil"
  },
  "row components.rip › code a type import leaves its name a tag": {
-  "js": "3vrdns44dkoti",
-  "ts": "2ukpbgnfsx12d"
+  "js": "11k92mta4oacc",
+  "ts": "16n9nbo5aziy4"
  },
  "row components.rip › code a name read in a destructuring default or computed key stays a tag": {
-  "js": "efekrl475pwu",
-  "ts": "2bqyyntb40g7c"
+  "js": "d6dl1pdsu4eg",
+  "ts": "1w88l83jevn5"
  },
  "row components.rip › code a state member spelled like a tag renders its value and keeps the block on the line": {
   "js": "1owau178ba35a",
@@ -6495,9 +6483,53 @@
   "js": "vyzwb0ok6twx",
   "ts": "292sulw52tps2"
  },
- "row components.rip › code a written arrow after a nested tag word opens that element's children": {
-  "js": "vxpowy44ao20",
-  "ts": "2s0p0xammvwhw"
+ "row components.rip › fail a written arrow after a nested tag word belongs to the line's head": {
+  "js": "2ebdgrkt3mxsl",
+  "ts": "2ebdgrkt3mxsl"
+ },
+ "row components.rip › fail a tag word ending its line takes no block: the block is the head's": {
+  "js": "2ebdgrkt3mxsl",
+  "ts": "2ebdgrkt3mxsl"
+ },
+ "row components.rip › fail a component before the block takes none of it": {
+  "js": "q3kmm27vezro",
+  "ts": "q3kmm27vezro"
+ },
+ "row components.rip › fail a component path before the block takes none of it": {
+  "js": "3kgrqp489lrhc",
+  "ts": "3kgrqp489lrhc"
+ },
+ "row components.rip › fail a selector before the block takes none of it": {
+  "js": "2ju21zjgac3yl",
+  "ts": "2ju21zjgac3yl"
+ },
+ "row components.rip › fail a word after an inline branch's element takes no block": {
+  "js": "20ikjxipgw0t1",
+  "ts": "20ikjxipgw0t1"
+ },
+ "row components.rip › fail a loop variable heading a chain takes no `->`, naming the call": {
+  "js": "1pq4a7x04jaf7",
+  "ts": "1pq4a7x04jaf7"
+ },
+ "row components.rip › fail a children arrow inside a value names the call": {
+  "js": "xpvsmohdc66d",
+  "ts": "xpvsmohdc66d"
+ },
+ "row components.rip › fail a dynamic class on a value rejects": {
+  "js": "2rucws95kj6el",
+  "ts": "2rucws95kj6el"
+ },
+ "row components.rip › fail a dynamic class on an unbound word rejects": {
+  "js": "2p3i4td7jmwkg",
+  "ts": "2p3i4td7jmwkg"
+ },
+ "row components.rip › fail a line starting with a dot builds no div over a render local named div": {
+  "js": "3vhdapl7l9cjz",
+  "ts": "3vhdapl7l9cjz"
+ },
+ "row components.rip › fail a dot line builds no div over a loop variable named div": {
+  "js": "12lln6a9jj3jc",
+  "ts": "12lln6a9jj3jc"
  },
  "row components.rip › code an arrow in a render loop head is a function": {
   "js": "235jz3a2pexn",
@@ -6543,6 +6575,10 @@
   "js": "iwmjmk7nb0r6",
   "ts": "iwmjmk7nb0r6"
  },
+ "row components.rip › fail a listener key on a value line rejects": {
+  "js": "21fxxp3rqnvuj",
+  "ts": "21fxxp3rqnvuj"
+ },
  "row components.rip › code a tilde inside a bound name's parentheses is a bitwise not": {
   "js": "3pl0o6zc1jgtl",
   "ts": "1sv559ki1mlki"
@@ -6555,9 +6591,9 @@
   "js": "1j7dd16hyry5b",
   "ts": "1dsm9zs448aax"
  },
- "row components.rip › code a nested tag word heads the next nested element before a one-line arrow": {
-  "js": "1odcvij2qf2vk",
-  "ts": "26umx87ku6eht"
+ "row components.rip › fail a word nested in a nested element takes no one-line arrow": {
+  "js": "1wnittxfbjyst",
+  "ts": "1wnittxfbjyst"
  },
  "row components.rip › code a literal standing as a render child is text, never a tag": {
   "js": "3re033wdxas9h",
@@ -6751,9 +6787,9 @@
   "js": "10jz4sdrz9rir",
   "ts": "10jz4sdrz9rir"
  },
- "row components.rip › test a render local declared in an earlier sibling block still takes a callback": {
-  "js": "1bc62ms2o8syu",
-  "ts": "km83exqih6lb"
+ "row components.rip › fail a render local heading its line takes no `->`, even below its sibling block": {
+  "js": "9n0ajnz6600e",
+  "ts": "9n0ajnz6600e"
  },
  "row components.rip › test an element under a postfix condition keeps its handler function": {
   "js": "7zd15yvv1paj",

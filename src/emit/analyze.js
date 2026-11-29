@@ -796,7 +796,9 @@ class Analysis {
     if (this.renderPos.size !== 0) {
       const sink = this.renderPos.get(x);
       if (sink !== undefined) {
-        this.renderChild(x, sink);
+        // A head a sink name shadows reads a value, whose children block
+        // the emitter rejects (rejectValueMarks) before any check inside it.
+        const rejects = this.renderChild(x, sink);
         // Below a render child its factory's locals and loop variables
         // are in scope, between the scopes inside the child and the env
         // the child stands in: a handler that writes one writes the
@@ -805,7 +807,10 @@ class Analysis {
         const env = this.env;
         this.rsink = { sink, env };
         this.env = { block: sink.bound, next: env };
+        const fence = this.itFence;
+        if (rejects) { this.preempted++; this.itFence = null; this.verdictAfter(x, null); }
         this.visit(x, m, cs, rs);
+        if (rejects) { this.preempted--; this.itFence = fence; }
         this.env = env;
         this.rsink = saved;
         return;
@@ -2293,7 +2298,8 @@ class Analysis {
   // its reading (renderReading): a binding adds a sink local; if/switch
   // branches and a for-in body get child sinks (a loop adds its
   // variables); a component's arguments and an element's, unless a sink
-  // name shadows its tag, stand at render positions.
+  // name shadows its tag, stand at render positions. True when a shadowed
+  // head carries a children block.
   renderChild(x, sink) {
     this.renderPos.delete(x);
     const r = renderReading(x);
@@ -2320,7 +2326,9 @@ class Analysis {
         return this.renderBlock(x[6], renderSink(new Set(), loops, sink));
       }
       case 'component': return this.renderTagArgs(r.args, sink);
-      case 'element': if (r.shadow === null || !sink.bound.has(r.shadow)) this.renderTagArgs(r.args, sink);
+      case 'element':
+        if (r.shadow !== null && sink.bound.has(r.shadow)) return r.args.some(isChildren);
+        this.renderTagArgs(r.args, sink);
     }
   }
 
