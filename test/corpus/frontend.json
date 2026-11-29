@@ -29885,6 +29885,66 @@
   "tolerant": "b0dxbgb4bojl",
   "complete": "6j7t1thlgyju"
  },
+ "row types.rip › type a bare first row may be a conditional whose true branch is parenthesized": {
+  "tokens": "271dn6yf3u4f8",
+  "tree": "3bvevjw2llngd",
+  "tolerant": "3h3zu7r0ajhkx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type keyword-named methods on any row: PromiseLike": {
+  "tokens": "15pckos22jbqt",
+  "tree": "3avd59vnclkar",
+  "tolerant": "196rb8o75uwbv",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type keyword-named optional members": {
+  "tokens": "28at5mwg59b7c",
+  "tree": "302dz7y0twq07",
+  "tolerant": "1t80ibyuhqd8l",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › type a class field typed by a query": {
+  "tokens": "scwyyi00w8by",
+  "tree": "1oj5jom0sfc1o",
+  "tolerant": "8t1lzgsd32e6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › code a forward declaration typed by a query": {
+  "tokens": "2jw5yppc30024",
+  "tree": "1smzxqv50lyqh",
+  "tolerant": "9gly202vyopw",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail infer outside a conditional's extends clause rejects": {
+  "tokens": "nar6duhmgol5",
+  "tree": "69sficec2jol",
+  "tolerant": "trh429hbodxt",
+  "complete": "2kte2ai06ua8e"
+ },
+ "row types.rip › fail infer in a constraint rejects": {
+  "tokens": "nar6duhmgol5",
+  "tree": "cubg913z4leg",
+  "tolerant": "m6pug7zedf07",
+  "complete": "2gvfyffh22diu"
+ },
+ "row types.rip › fail a variance modifier before extends leads no variable": {
+  "tokens": "1t9pmjcxlgwy1",
+  "tree": "ogdpgdekpy3",
+  "tolerant": "1mgm6501ywvk0",
+  "complete": "1mgtb6frvyhmf"
+ },
+ "row types.rip › type out may name a type variable": {
+  "tokens": "mty5jii56vdt",
+  "tree": "2vua5tl6le06d",
+  "tolerant": "eph9ab97pypv",
+  "complete": "6j7t1thlgyju"
+ },
+ "row types.rip › fail an unclosed backtick in a value is no template type": {
+  "tokens": "nar6duhmgol5",
+  "tree": "279412kuzfbhd",
+  "tolerant": "3f1wuqmdbjnqd",
+  "complete": "3ttmgcd2bwlr1"
+ },
  "row types.rip › type a block union line holds a union": {
   "tokens": "1x5uf761sltpn",
   "tree": "3lo7rz9a9nymu",
@@ -32526,51 +32586,51 @@
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type TypeScript coverage: every type form as an inline alias": {
-  "tokens": "172azyabmzhif",
-  "tree": "2cq6hdljhnw2x",
-  "tolerant": "k8iuc3itb4ag",
+  "tokens": "2qlgoqwqpnl2s",
+  "tree": "2zewj3xydc89k",
+  "tolerant": "3fhnhkhfv2p6y",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type TypeScript coverage: every type form as a block alias member": {
-  "tokens": "82ia6o0b4td",
-  "tree": "qn479hp6w253",
-  "tolerant": "2ah5c0p332k6i",
+  "tokens": "24pbk22d2nukg",
+  "tree": "1wmdmhgokby7w",
+  "tolerant": "pu4o20fqjpy6",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type TypeScript coverage: every type form as an interface member": {
-  "tokens": "38vjrdk53ydik",
-  "tree": "1oht7jfu3168z",
-  "tolerant": "s19wop8vjzxz",
+  "tokens": "1zdvbbb2nt1xl",
+  "tree": "25fhd3yqqxwgs",
+  "tolerant": "2ic9ysjvmkwh6",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type TypeScript coverage: every member form in an interface": {
-  "tokens": "2osl03e1duchn",
-  "tree": "3sm3zo4jrgzjj",
-  "tolerant": "2vp6w7v6qnvls",
+  "tokens": "dqdo6azsamu2",
+  "tree": "11mj26haj8ccl",
+  "tolerant": "kc51wt1ahxa5",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type TypeScript coverage: every member form in a block alias": {
-  "tokens": "1ki5309uyvjgn",
-  "tree": "3pp45yr169wia",
-  "tolerant": "7h1qynfyaitu",
+  "tokens": "3m2uadmlh3fz0",
+  "tree": "2niy6zk99h6r9",
+  "tolerant": "1jay8hv2lb2a3",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › code TypeScript coverage: every member form in an annotation object type": {
-  "tokens": "1k4np1ik9tac7",
-  "tree": "1b7r1p2g8w65y",
-  "tolerant": "bqv7fbotev3a",
+  "tokens": "2nz56hevlk71n",
+  "tree": "2ka6sen4qnkvx",
+  "tolerant": "3hbr5g1258us7",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › code TypeScript coverage: every type form as a typed declaration": {
-  "tokens": "1hjs791zem5bm",
-  "tree": "2jxsk70w22rul",
-  "tolerant": "19ws98rnwr9wq",
+  "tokens": "z5mzy8do7bik",
+  "tree": "36wiyuk5e0gvd",
+  "tolerant": "1n4d74t9g0r05",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type TypeScript coverage: every type form as a parameter type": {
-  "tokens": "2tzalyatsjdyf",
-  "tree": "hok0jgrcd15l",
-  "tolerant": "jea58krcft72",
+  "tokens": "e07nuh8onnpm",
+  "tree": "q47i5zu9tu7c",
+  "tolerant": "3j8y5w4wip5n1",
   "complete": "6j7t1thlgyju"
  },
  "row types.rip › type TypeScript coverage: generic heads, variance and const type parameters": {
@@ -32579,10 +32639,10 @@
   "tolerant": "3oe8psr7h4yj5",
   "complete": "6j7t1thlgyju"
  },
- "row types.rip › type TypeScript coverage: predicates, assertions, casts and satisfies": {
-  "tokens": "12hjkxyurnwv4",
-  "tree": "2225u5e001ngv",
-  "tolerant": "1ydx7l9rcyjw1",
+ "row types.rip › type TypeScript coverage: predicates, assertions, casts, satisfies and unique symbol": {
+  "tokens": "10k2cfhu9yx0c",
+  "tree": "djjpqa3a8nhu",
+  "tolerant": "28onvnkv54ql9",
   "complete": "6j7t1thlgyju"
  },
  "row value-words.rip › fail annotated declaration": {

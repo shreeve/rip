@@ -294,7 +294,9 @@ const assertTypeVocabulary = (tokens, from, to, fail, opts = {}) => {
         (before.value === 'get' || before.value === 'set')) {
       return memberRowStart(tokens, at - 1, from);
     }
-    return memberRowStart(tokens, at, from);
+    // A keyword-named member opening its own line starts a row though
+    // the scanner gave `catch`/`else`/`finally` no TERMINATOR.
+    return memberRowStart(tokens, at, from) || tokens[at].newLine === true;
   };
   // A return annotation's colon at tokens[k]: the one that follows a
   // parameter list's close (a type body puts no other colon there).
@@ -328,7 +330,9 @@ const assertTypeVocabulary = (tokens, from, to, fail, opts = {}) => {
     if (!TYPE_VOCAB.has(kd) && memberRows() && isIdentifierName(t.word ?? t.value) && headsMember(j) &&
         !((kd === 'DYNAMIC_IMPORT' || kd === 'IMPORT') && tokens[j + 2]?.kind === 'STRING')) {
       let open = j + 1;
-      if (tokens[open]?.kind === 'ES6_OPTIONAL_CALL') open++;
+      if (tokens[open]?.kind === 'ES6_OPTIONAL_CALL' || tokens[open]?.kind === '?') open++;
+      // An optional property named by the word (`default?: T`).
+      if (open === j + 2 && tokens[open]?.kind === ':') { atomEnd = false; continue; }
       // Generics on the name close before the parameter list.
       if (tokens[open]?.kind === 'COMPARE' && tokens[open].value === '<') {
         open = skipAngleGroup(tokens, open);
@@ -857,7 +861,8 @@ const opensMethodParams = (t) =>
 // The flat token records (kind, value, start, end) of tokens[from, to) that
 // a collapsed TYPE/CAST/SATISFIES/TYPE_DECL/TYPE_PARAMS token carries for
 // the grammar's types entry; `fail` rejects an unseparated member row (a
-// tolerant scan records it, and the tape separates the row anyway).
+// tolerant scan records it, and the tape separates the row anyway) and an
+// `infer` outside a conditional's extends clause.
 // Layout tokens drop unless `layout` keeps a
 // declaration's block layout; `>>`/`>>>` split into single `>`, bracket
 // and optional kinds rename to their plain spellings (TAPE_RENAMES), and
@@ -884,6 +889,20 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
   const kept = []; // per open INDENT: whether the tape holds it (its OUTDENT follows suit)
   const mapped = new Set(); // depths of the open brackets holding a mapped type's `in`
   const params = new Set(); // indices of the `)` closing a function type's parameters
+  const extendsClauses = []; // [extends, ?] token indices of the conditionals opened so far
+  // Does the `extends` at tokens[k] open a conditional's extends clause:
+  // does its `?` follow at the same bracket depth before the type ends?
+  const noteConditional = (k) => {
+    let depth = 0;
+    for (let j = k + 1; j < to; j++) {
+      const kd = tokens[j].kind;
+      if (RUN_OPENERS.has(kd) || (kd === 'COMPARE' && tokens[j].value === '<')) depth++;
+      else if (RUN_CLOSERS.has(kd) || (kd === 'COMPARE' && tokens[j].value === '>')) { if (--depth < 0) return; }
+      else if (depth === 0 && (kd === '?' || kd === 'TERNARY')) { extendsClauses.push([k, j]); return; }
+      else if (depth === 0 && [',', '=', ':', 'TERMINATOR', 'INDENT', 'OUTDENT'].includes(kd)) return;
+    }
+  };
+  const inExtendsClause = (k) => extendsClauses.some(([from, until]) => from < k && k < until);
   // A plain `(` whose `)` an `=>` follows opens a function type's
   // parameters (the scanner tags only an arrow's own as PARAM_START).
   const opensFunctionType = (k) => {
@@ -947,6 +966,7 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
     if (kd === 'UNARY' && t.value === 'typeof') { push('TYPEOF', t); continue; }
     if (kd === 'RELATION' && t.value === 'in') { mapped.add(groups.length); push('IN', t); continue; }
     if (kd === 'EXTENDS' && lastKind() === 'IDENTIFIER' && tape[tape.length - 2]?.kind === 'INFER') { push('INFER_EXTENDS', t); continue; }
+    if (kd === 'EXTENDS') noteConditional(k);
     // A line break separates members directly inside braces (or a
     // declaration's rows) and nowhere else: never after a comma
     // (collectTypeRun), at a block's opening, or inside other brackets.
@@ -971,9 +991,11 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
         push(word === 'get' ? 'GET' : 'SET', t);
         continue;
       }
-      // A type variable's modifier leads it in a generic list.
+      // A type variable's modifier leads it in a generic list; before
+      // `extends` it is the modifier still (TypeScript reads it so), and
+      // the variable it leads is missing.
       const varStart = groups[groups.length - 1] === '<' && (lastKind() === '<' || lastKind() === ',' || lastKind() === 'IN');
-      if (varStart && (word === 'const' || word === 'out') && after != null && TAPE_NAME_KINDS.has(after.kind)) {
+      if (varStart && (word === 'const' || word === 'out') && after != null && (TAPE_NAME_KINDS.has(after.kind) || after.kind === 'EXTENDS')) {
         push(word === 'const' ? 'CONST' : 'OUT', t);
         continue;
       }
@@ -981,7 +1003,11 @@ export const typeTape = (tokens, from, to, fail, layout = false) => {
       if (word === 'as' && mapped.has(groups.length) && TAPE_TYPE_ENDS.has(lastKind())) { push('AS', t); continue; }
       if (word === 'keyof' && startsType) { push('KEYOF', t); continue; }
       if (word === 'readonly' && startsType) { push('READONLY', t); continue; }
-      if (word === 'infer' && after != null && TAPE_NAME_KINDS.has(after.kind)) { push('INFER', t); continue; }
+      if (word === 'infer' && after != null && TAPE_NAME_KINDS.has(after.kind)) {
+        if (!inExtendsClause(k)) fail("'infer' declares a type only inside a conditional type's extends clause", t.start, t.end);
+        push('INFER', t);
+        continue;
+      }
       if (word === 'asserts' && after != null && (TAPE_NAME_KINDS.has(after.kind) || after.kind === 'THIS')) { push('ASSERTS', t); continue; }
       if (word === 'unique' && after?.value === 'symbol') { push('UNIQUE', t); continue; }
       if (word === 'abstract' && after?.kind === 'RESERVED' && after.value === 'new') { push('ABSTRACT', t); continue; }
@@ -1569,9 +1595,9 @@ const VALUE_WORDS = new Map([
 // than a member or a `|` line: an INDENT the alias `=` or a member's bare
 // colon opens, over a first row that leads with no `|` or GET/SET and
 // holds no member colon at bracket depth 0 (a conditional's `:` answers
-// its `?`; an optional method's `?(` asks nothing), any later row leading
-// with `|` (`type T =` ⏎ `A` ⏎ `| B`).
-// Each is the tape indices of its INDENT, row TERMINATORs and OUTDENT.
+// its `?`; the `?(` of a row-leading optional method asks nothing), any
+// later row leading with `|` (`type T =` ⏎ `A` ⏎ `| B`). Each is the
+// tape indices of its INDENT, row TERMINATORs and OUTDENT.
 // The grammar reads a block as member rows or `|` lines only, so the
 // declaration site joins a union's rows into the one type they spell,
 // on the line that opens the block; a block of one bare type rejects,
@@ -1595,7 +1621,7 @@ const bareTypeBlocks = (tape) => {
         bare = tape[j + 1].kind === '|';
       } else if (k === '<' || RUN_OPENERS.has(k)) depth++;
       else if (k === '>' || RUN_CLOSERS.has(k)) depth--;
-      else if (depth === 0 && k === '?' && !OPENS_PARAMS.has(tape[j + 1].kind)) asks++;
+      else if (depth === 0 && k === '?' && !(j === i + 2 && OPENS_PARAMS.has(tape[j + 1].kind))) asks++;
       else if (depth === 0 && k === ':' && layout.length === 1) {
         if (asks === 0) bare = false;
         else asks--;

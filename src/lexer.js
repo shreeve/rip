@@ -1296,19 +1296,24 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // takes a whole statement into the erased type with it.
   const lineBreakAt = (j) => text[j] === '\n' || text[j] === '\r';
 
+  // Where the scanner knows a type position (a type body, an alias head)
+  // an unfinished backtick is an unfinished template-literal type;
+  // anywhere else it is just an unclosed backtick.
+  const unfinishedTemplate = (atEnd) => (!(insideTypeBody() || aliasHeadOpen()) ? "unclosed '`' — Rip strings are quote-based"
+    : atEnd ? "unclosed '`' — the template-literal type never closes" : 'a template-literal type stays on one line');
   const scanTypeTemplateEnd = (start) => {
     let i = start + 1;
     while (i < text.length) {
       const c = text[i];
       if (lineBreakAt(i) || (c === '\\' && lineBreakAt(i + 1))) {
-        fail('a template-literal type stays on one line', start, i);
+        fail(unfinishedTemplate(false), start, i);
       }
       if (c === '\\') { i += 2; continue; }
       if (c === '`') return i + 1;
       if (c === '$' && text[i + 1] === '{') { i = scanTypeInterpEnd(i + 2); continue; }
       i++;
     }
-    failOpenAtEnd("unclosed '`' — the template-literal type never closes", start, start + 1);
+    failOpenAtEnd(unfinishedTemplate(true), start, start + 1);
   };
 
   // One `${…}` interpolation: ends past the brace matching its opener.
@@ -1319,7 +1324,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     while (i < text.length) {
       const c = text[i];
       if (lineBreakAt(i) || (c === '\\' && lineBreakAt(i + 1))) {
-        fail('a template-literal type stays on one line', start - 2, i);
+        fail(unfinishedTemplate(false), start - 2, i);
       }
       if (c === '\\') { i += 2; continue; }
       if (c === '`') { i = scanTypeTemplateEnd(i); continue; }
@@ -2735,6 +2740,13 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           eat('?', '?');
           continue;
         }
+        // A member named by a keyword (`default?: T`, `delete?<K>(k: K)`)
+        // marks itself optional as any name does; outside type text the
+        // pair has no reading, and a later pass rejects it.
+        if (prev && !prev.generated && (text[pos + 1] === ':' || text[pos + 1] === '<') && isIdentifierName(prev.word ?? prev.value)) {
+          eat('?', '?');
+          continue;
+        }
         fail("unspaced '?' needs a value before it (postfix existence) — write ' ? ' for a ternary", pos);
       }
       eat('TERNARY', '?');
@@ -3027,8 +3039,12 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     // (the emitter rejects anything else inside). A DO before anything
     // else heads no function — and a line break cannot supply one, so a
     // trailing `do` is an error, never an unfinished line.
+    // A tight `?` or `<` after `do` names a member in type text
+    // (`do?: T`, `do<X>(): T`); rewriteTypes claims it.
     for (let i = 0; i < toks.length; i++) {
       if (toks[i].kind !== 'DO' || DO_HEADS.has(toks[i + 1]?.kind)) continue;
+      const after = toks[i + 1];
+      if (after && !after.spaced && (after.kind === '?' || after.kind === '?.' || after.kind === 'ES6_OPTIONAL_CALL' || (after.kind === 'COMPARE' && after.value === '<'))) continue;
       fail('`do` invokes a function literal (`do ->`, `do (x) ->`, `do (-> …)`); call any other value directly: `f()`', toks[i].start, toks[i].end);
     }
     rewriteTypes(toks, mintId, text, fail, payloads, bodyKinds, recover);
