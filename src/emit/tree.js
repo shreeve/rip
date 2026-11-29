@@ -6,6 +6,7 @@
 import { isIdentifierName } from '../ident.js';
 import { isCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, ASSIGNS, COMPARISONS, isHtmlTag } from './helpers.js';
+import { COMPONENT_HOOKS } from './names.js';
 
 const UNARY_HEADS = new Set(['-', '+', '!', '~', 'typeof', 'delete']);
 const RELATION_HEADS = new Set(['in', 'of', 'instanceof', '!in', '!of', '!instanceof']);
@@ -79,6 +80,81 @@ export const memberTarget = (t) => {
   const field = thisField(t);
   return field === null ? null : { name: field, isPublic: true };
 };
+
+// A component construct by head, arity and NodeStore semanticKind: a
+// plumbing list can begin with the names `render`, `offer` or `accept`,
+// so the kind decides everywhere (the head-naming convention).
+const COMPONENT_ARITY = { component: 4, render: 3, offer: 3, accept: 4 };
+export const isComponentKind = (stores, x, kind) =>
+  isNode(x) && x[0] === kind && x.length === COMPONENT_ARITY[kind] && semanticKindIn(stores, x) === kind;
+
+// A component body's members, in source order: the one classification
+// analysis records (`components` facts), the emitter checks and lowers,
+// and both type surfaces read. An entry is
+//   { kind, name, isPublic, node, line, value, func, isVoid, offer, reject }
+// where `node` declares the member (a colon pair, an offer's payload),
+// `line` is the node a rejection blames (the body line; an offered
+// state's payload), `name` is undefined when the target names no member,
+// and `offer` is the offer around a payload. Kinds follow the line's
+// shape alone: render, effect, accept, gate, state, computed, readonly,
+// prop (`@x`, `@x?`, `@x: T`), method, hook, plain, `offer` (around
+// anything but a state declaration, ahead of its payload's entries) and
+// `line` (no category takes it). `reject` is the shape rule an entry
+// breaks, or null: line (no member declaration), offer, target (no
+// member name), gate-target, gate-public, hook (a hook valued otherwise),
+// void (a void marker on a value), bound (a bound effect). The emitter
+// rejects in entry order, so the first broken rule in source order is
+// the error; a rejected entry still names its member for analysis.
+export function componentMembers(stores, body) {
+  const out = [];
+  const add = (kind, node, t = null, more = {}) =>
+    out.push({ kind, name: t?.name, isPublic: t?.isPublic ?? false, node, line: node, value: undefined, func: null, isVoid: false, offer: null, reject: null, ...more });
+  const classify = (s, offer) => {
+    if (!isNode(s)) return add('line', s, null, { reject: 'line' });
+    const h = s[0];
+    const kinded = semanticKindIn(stores, s) === h;
+    if (isComponentKind(stores, s, 'render')) return add('render', s);
+    if (kinded && h === 'effect') return add('effect', s, null, { reject: isNone(s[2]) ? null : 'bound' });
+    if (isComponentKind(stores, s, 'offer')) {
+      const payload = s[2];
+      if (!isNode(payload) || payload[0] !== 'state' || semanticKindIn(stores, payload) !== 'state') add('offer', s, null, { reject: 'offer' });
+      return classify(payload, s);
+    }
+    if (isComponentKind(stores, s, 'accept')) return add('accept', s, { name: wordOf(s[2]), isPublic: false });
+    if (kinded && h === 'gate') {
+      const t = memberTarget(s[2]);
+      return add('gate', s, t, { reject: t === null ? 'gate-target' : t.isPublic ? 'gate-public' : null });
+    }
+    if (kinded && (h === 'state' || h === 'computed' || h === 'readonly')) {
+      const t = memberTarget(s[2]);
+      return add(h, s, t, { value: s[3], offer, reject: t === null ? 'target' : null });
+    }
+    if ((h === '?' && s.length === 3) || isTypedWrapper(s) || thisField(s) !== null) {
+      const t = memberTarget(thisField(s) !== null ? s : s[2]);
+      return add('prop', s, t, { reject: t?.isPublic ? null : 'line' });
+    }
+    if (h === '=' && s.length === 4) {
+      const t = memberTarget(s[2]);
+      if (t === null) return add('line', s, null, { reject: 'line' });
+      const func = isFunc(s[3]) ? s[3] : null;
+      const isVoid = s[1].void === true;
+      const kind = COMPONENT_HOOKS.has(t.name) ? 'hook' : func !== null ? 'method' : 'plain';
+      const reject = kind === 'hook' && func === null ? 'hook' : kind === 'plain' && isVoid ? 'void' : null;
+      return add(kind, s, t, { value: s[3], func, isVoid, reject });
+    }
+    if (h !== 'object') return add('line', s, null, { reject: 'line' });
+    // A colon-method group: `save: (e) -> …` lines wrap into one object.
+    for (let i = 2; i < s.length; i++) {
+      const p = s[i];
+      const name = isNode(p) ? wordOf(p[2]) : undefined;
+      const method = isNode(p) && p[0] === ':' && p[1].shorthand !== true && name !== undefined && isFunc(p[3]);
+      add(COMPONENT_HOOKS.has(name) ? 'hook' : 'method', p, { name, isPublic: false },
+        { line: s, func: method ? p[3] : null, isVoid: method && p[1].void === true, reject: method ? null : 'line' });
+    }
+  };
+  if (isBlock(body)) for (let i = 2; i < body.length; i++) classify(body[i], null);
+  return out;
+}
 // The leaves of a property path (`a.b.c`), root first: the words
 // gateChain reads.
 export const chainLeaves = (node) => {

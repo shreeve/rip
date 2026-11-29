@@ -311,8 +311,8 @@ export class TsFace extends JsFace {
     // declarations, so the displaced line still governs its uses.
     this.pendingTypeDecls = [];
     // Component type stories: component node → the walked member/props
-    // info. Populated by componentExpr (the one place the member model
-    // is authoritative), consumed by the companion-interface emission
+    // info. Populated by componentExpr (after the member model's checks),
+    // consumed by the companion-interface emission
     // after the binding statement.
     this.componentInfo = new Map();
     this.schemaFns = new Map();
@@ -731,7 +731,7 @@ export class TsFace extends JsFace {
       // surface safely because a declaration is never checked against
       // an implementation; only here must the class satisfy it.
       if (annotationText(cx, write, 'typeParams') !== null) continue;
-      const info = componentTypeInfo(cx.stores, cx.b.source, v, `__${name}__computed`);
+      const info = componentTypeInfo(cx.stores, cx.b.source, v, cx.facts.components.get(v).members, `__${name}__computed`);
       info.appStashSpec = this.appStashSpec;
       info.routesUnion = this.routesUnion;
       info.routeParams = this.routeParams;
@@ -1702,7 +1702,7 @@ export class TsFace extends JsFace {
   // keeps the form table.
   tsComponentTypeInfo(cx, node, moduleNamed, host) {
     const behavior = moduleNamed ? `__${cx.componentBinding}__computed` : null;
-    const info = componentTypeInfo(cx.stores, cx.b.source, node, behavior);
+    const info = componentTypeInfo(cx.stores, cx.b.source, node, cx.facts.components.get(node).members, behavior);
     if (info !== null) {
       info.hostSpan = host.hostSpan;
       info.hostNodeId = host.hostNodeId;
