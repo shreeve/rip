@@ -11834,6 +11834,8 @@ class Analysis {
     if (hv === "switch")
       for (const range of testedRanges(x))
         this.held.add(range);
+    if (hv === "++" || hv === "--" || hv === "//=" || hv === "%%=")
+      this.bindable(wordOf(x[2]), x[2]);
     if (rs !== null && (hv === "++" || hv === "--") && x.length === 3) {
       const w = wordOf(x[2]);
       if (w !== undefined && !(rs.heads?.has(w) ?? false) && !(rs.fieldDepth > 0))
@@ -19308,9 +19310,7 @@ function wordReading(cx, leaf, scoped = true) {
   const r = resolveBareRead(cx, word);
   if (r === "reactive" || r === "member-reactive")
     return "reactive";
-  if (!leaf.parenthesized && !isComponentName(word) && frameOwning(cx, word, "components") !== null) {
-    throw wordError(cx, leaf, `emitter: '${word}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
-  }
+  rejectUnmountable(cx, leaf, word);
   if (r === "member")
     return "member";
   if (isComponentName(word)) {
@@ -19324,6 +19324,12 @@ function wordReading(cx, leaf, scoped = true) {
   if (word === "slot")
     return "slot";
   return isHtmlTag(base) ? "tag" : "unbound";
+}
+function rejectUnmountable(cx, leaf, word) {
+  const r = resolveBareRead(cx, word);
+  if (r !== "reactive" && r !== "member-reactive" && !leaf.parenthesized && !isComponentName(word) && frameOwning(cx, word, "components") !== null) {
+    throw wordError(cx, leaf, `emitter: '${word}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
+  }
 }
 function valueBound(cx, name) {
   return lexicallyBound(cx, name) && importSpecOf(cx, name)?.typeOnly !== true;
@@ -19390,6 +19396,9 @@ function renderNode(cx, sexpr, probe = false) {
   if (!isNode(sexpr)) {
     throw positionedError(cx, sexpr, "emitter: unsupported render child");
   }
+  const head = isPlainCall(sexpr) ? wordOf(sexpr[2]) : undefined;
+  if (head !== undefined && renderVarKind(cx, head) === null)
+    rejectUnmountable(cx, sexpr[2], head);
   const field = thisField(sexpr);
   if (field !== null) {
     throw positionedError(cx, sexpr, `emitter: bare \`@${field}\` is not rendered as text — use \`= @${field}\` to render it`);
@@ -33701,7 +33710,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "4015810b2044910f";
+var compilerBuild = () => "50e886bbb799cbaa";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

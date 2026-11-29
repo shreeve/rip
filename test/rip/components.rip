@@ -884,6 +884,65 @@ fail 'each name of a chained component binding names the spelling rule', '''
         P
 ''', "components.rip>:7:7: emitter: 'P' is a component"
 
+# A word heading a render line reads the same fact: with arguments or a
+# children block it would call the class without `new` or build the tag
+# it is spelled like, so it rejects at the word.
+fail 'a one-letter component heading a line with arguments names the spelling rule', '''
+  P = component
+    render
+      span "x"
+  App = component
+    render
+      P x: 1
+''', "components.rip>:6:5: emitter: 'P' is a component, but a template reads this spelling as a value (a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para')"
+
+fail 'a lowercase component heading a line with text names the spelling rule', '''
+  card = component
+    render
+      span "x"
+  App = component
+    render
+      card "text"
+''', "components.rip>:6:5: emitter: 'card' is a component"
+
+fail 'a tag-named component heading a line never builds its tag', '''
+  p = component
+    render
+      span "x"
+  App = component
+    render
+      div
+        p "text"
+''', "components.rip>:7:7: emitter: 'p' is a component"
+
+fail 'a tag-named component heading a children block never builds its tag', '''
+  div = component
+    render
+      span "x"
+  App = component
+    render
+      div
+        span "y"
+''', "components.rip>:6:5: emitter: 'div' is a component"
+
+fail 'a component member heading an inline child names the spelling rule', '''
+  App = component
+    P = component
+      render
+        span "x"
+    render
+      div P 1
+''', "components.rip>:6:9: emitter: 'P' is a component"
+
+fail 'a parenthesized call of a component that cannot mount names the spelling rule', '''
+  P = component
+    render
+      span "x"
+  App = component
+    render
+      (P 1)
+''', "components.rip>:6:6: emitter: 'P' is a component"
+
 # A binding also written with a non-component keeps reading its value.
 test 'a component binding rewritten with a value renders the value', '''
   prior = globalThis.document
@@ -931,6 +990,43 @@ test 'a mountable component mounts, an unbound tag word is its tag, and a value 
   finally
     globalThis.document = prior
 ''', ['b', 'p', 'hello']
+
+test 'a head word keeps its reading unless its binding is a component that cannot mount', '''
+  prior = globalThis.document
+  globalThis.document =
+    createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
+    createTextNode: (data) -> { data }
+    createComment: -> {}
+  try
+    P = component
+      render
+        b "P"
+    i = component
+      render
+        b "i"
+    i = 1
+    card = component
+      render
+        b "card"
+    Card = component
+      @x = 0
+      render
+        b "card"
+    App = component
+      render
+        div
+          Card x: 1
+          p "tag"
+          i "rewritten"
+          (P)
+          card = (s) -> s
+          card "local"
+    root = { appendChild: (c) -> root.el = c }
+    App.new().mount(root)
+    root.el.kids.map (k) -> k.tag ?? k.data.name ?? k.data
+  finally
+    globalThis.document = prior
+''', ['b', 'p', 'i', 'P', 'local']
 
 test 'a two-letter provider is read by accept', '''
   result = null

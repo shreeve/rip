@@ -4915,6 +4915,30 @@
   "js": "2opgjpdi8z69x",
   "ts": "2opgjpdi8z69x"
  },
+ "row components.rip › fail a one-letter component heading a line with arguments names the spelling rule": {
+  "js": "85wom62152uq",
+  "ts": "85wom62152uq"
+ },
+ "row components.rip › fail a lowercase component heading a line with text names the spelling rule": {
+  "js": "13f77ert9ecjn",
+  "ts": "13f77ert9ecjn"
+ },
+ "row components.rip › fail a tag-named component heading a line never builds its tag": {
+  "js": "du5ijo4gq363",
+  "ts": "du5ijo4gq363"
+ },
+ "row components.rip › fail a tag-named component heading a children block never builds its tag": {
+  "js": "31dfquasisds7",
+  "ts": "31dfquasisds7"
+ },
+ "row components.rip › fail a component member heading an inline child names the spelling rule": {
+  "js": "1hvqdb8hlb3yb",
+  "ts": "1hvqdb8hlb3yb"
+ },
+ "row components.rip › fail a parenthesized call of a component that cannot mount names the spelling rule": {
+  "js": "lr413quxqsi2",
+  "ts": "lr413quxqsi2"
+ },
  "row components.rip › test a component binding rewritten with a value renders the value": {
   "js": "2vxq1y8v7jxr6",
   "ts": "3s2l50qd74yu7"
@@ -4922,6 +4946,10 @@
  "row components.rip › test a mountable component mounts, an unbound tag word is its tag, and a value is text": {
   "js": "zmk9p1qbcg3u",
   "ts": "2idi8qd6foogz"
+ },
+ "row components.rip › test a head word keeps its reading unless its binding is a component that cannot mount": {
+  "js": "36k86ntwu8p7g",
+  "ts": "3ik8jdlqj2oo4"
  },
  "row components.rip › test a two-letter provider is read by accept": {
   "js": "2jdpe6vgl1m2n",
@@ -10480,8 +10508,8 @@
   "ts": "241yfcyy8iwlp"
  },
  "row host-globals.rip › test a member write and a read of globalThis stay legal": {
-  "js": "2i6w884gbkdx6",
-  "ts": "2yq4zzseqzqdh"
+  "js": "2eka2hp9jo842",
+  "ts": "31xllisdzk2o"
  },
  "row host-globals.rip › fail a compound assignment cannot bind globalThis": {
   "js": "1rx68l8dt8ebe",
@@ -10530,6 +10558,38 @@
  "row host-globals.rip › fail a render loop variable cannot bind globalThis": {
   "js": "1uo7gfm1650li",
   "ts": "1uo7gfm1650li"
+ },
+ "row host-globals.rip › fail a postfix update cannot write globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail a prefix update cannot write globalThis": {
+  "js": "241yfcyy8iwlp",
+  "ts": "241yfcyy8iwlp"
+ },
+ "row host-globals.rip › fail a postfix decrement in a function cannot write globalThis": {
+  "js": "itvffs3jq54z",
+  "ts": "itvffs3jq54z"
+ },
+ "row host-globals.rip › fail a prefix decrement in a method cannot write globalThis": {
+  "js": "2ylqr8z1x4qcm",
+  "ts": "2ylqr8z1x4qcm"
+ },
+ "row host-globals.rip › fail an assignment in a method cannot write globalThis": {
+  "js": "nacs1s9qdb07",
+  "ts": "nacs1s9qdb07"
+ },
+ "row host-globals.rip › fail a logical assignment cannot write globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail a floor-division assignment cannot write globalThis": {
+  "js": "1rx68l8dt8ebe",
+  "ts": "1rx68l8dt8ebe"
+ },
+ "row host-globals.rip › fail a modulo assignment in a handler cannot write globalThis": {
+  "js": "2vkmca1bv31cj",
+  "ts": "2vkmca1bv31cj"
  },
  "row literals.rip › test integer literal": {
   "js": "17w7n17812p2n",

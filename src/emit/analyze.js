@@ -1015,6 +1015,7 @@ class Analysis {
     // An update writes its name and declares nothing: the block rule and
     // the write-before-declaration rule read it. One in a class field's
     // value runs at construction, after the scope's declarations.
+    if (hv === '++' || hv === '--' || hv === '//=' || hv === '%%=') this.bindable(wordOf(x[2]), x[2]);
     if (rs !== null && (hv === '++' || hv === '--') && x.length === 3) {
       const w = wordOf(x[2]);
       if (w !== undefined && !(rs.heads?.has(w) ?? false) && !(rs.fieldDepth > 0)) rs.forms.push({ name: w, kind: 'update', node: x, auth: false, update: true });
@@ -2447,7 +2448,8 @@ class Analysis {
   }
 
   // `globalThis` stays the host's global object: the runtimes and the
-  // host-global lowerings read it by name, so no source form binds it.
+  // host-global lowerings read it by name, so no source form binds or
+  // writes it.
   bindable(name, ...at) {
     if (name === 'globalThis') throw this.positioned("emitter: 'globalThis' is reserved for the host's global object — choose a different name", ...at);
   }
