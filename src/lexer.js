@@ -403,9 +403,11 @@ const CLOSERS = {
   ']': { frameKind: 'index', plain: 'array', endKind: 'INDEX_END' },
 };
 
-// A bracket frame's opening glyph and the closer kind that ends it.
+// A bracket frame's opening glyph, the closer kind that ends it, and
+// the source text that closes it.
 const FRAME_GLYPH = { call: '(', group: '(', index: '[', array: '[', object: '{', interp: '#{' };
 const FRAME_CLOSER = { call: 'CALL_END', group: ')', index: 'INDEX_END', array: ']', object: '}' };
+const FRAME_CLOSE_TEXT = { call: ')', group: ')', index: ']', array: ']', object: '}', interp: '}' };
 
 // Token kinds a `:` directly after is structural (a key, annotation or
 // ternary colon), never the start of a symbol literal.
@@ -690,15 +692,12 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // The end-state variant: the input ENDED while a delimiter was
   // still open (an unclosed bracket, an unterminated string/heredoc,
   // an open heregex), so more input can complete the program. The
-  // structured fact classifyCompleteness consumes — the span still
-  // points at the opener, never a pretend position at end of input.
-  const failOpenAtEnd = (message, at, end = at) => {
-    try {
-      fail(message, at, end);
-    } catch (err) {
-      err.openAtEnd = true;
-      throw err;
-    }
+  // error carries `closer`, the source text that closes the delimiter:
+  // the structured fact classifyCompleteness and the REPL's repaint
+  // consume. The span still points at the opener, never a pretend
+  // position at end of input.
+  const failOpenAtEnd = (message, closer, at, end = at) => {
+    throw Object.assign(source.error(message, at, end), { closer });
   };
 
   const push = (kind, value, start, end, extra = {}) => {
@@ -968,7 +967,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (text[pos] === '\\') pos++;
       pos++;
     }
-    if (pos >= text.length) failOpenAtEnd('unterminated string', opener);
+    if (pos >= text.length) failOpenAtEnd('unterminated string', delim, opener);
     const content = text.slice(contentStart, pos);
     pos += delim.length;
     return content;
@@ -1050,7 +1049,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       }
       pos++;
     }
-    if (pos >= text.length) failOpenAtEnd('unterminated string', ctx.opener);
+    if (pos >= text.length) failOpenAtEnd('unterminated string', ctx.delim, ctx.opener);
 
     const rawChunk = text.slice(chunkStart, hash === -1 ? pos : hash);
     if (hash === -1 && !ctx.started) {
@@ -1199,7 +1198,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       // The chunk scan stops only at the closer, an interpolation, or
       // end of input — reaching here without the closer IS end of
       // input, so continuation input can still close the literal.
-      failOpenAtEnd('missing /// (unclosed heregex)', ctx.opener);
+      failOpenAtEnd('missing /// (unclosed heregex)', '///', ctx.opener);
     }
     const bodyEnd = pos;
     pos += 3;
@@ -1313,7 +1312,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (c === '$' && text[i + 1] === '{') { i = scanTypeInterpEnd(i + 2); continue; }
       i++;
     }
-    failOpenAtEnd(unfinishedTemplate(true), start, start + 1);
+    failOpenAtEnd(unfinishedTemplate(true), '`', start, start + 1);
   };
 
   // One `${…}` interpolation: ends past the brace matching its opener.
@@ -1333,7 +1332,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (c === '}') { if (--depth === 0) return i + 1; i++; continue; }
       i++;
     }
-    failOpenAtEnd("unclosed '${' — the interpolation never closes", start - 2, start);
+    failOpenAtEnd("unclosed '${' — the interpolation never closes", '}', start - 2, start);
   };
 
   const scanTypeQuoteEnd = (start) => {
@@ -1926,7 +1925,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         // `####…` is a line comment like any other.
         if (text.startsWith('###', pos) && text[pos + 3] !== '#') {
           const close = text.indexOf('###', pos + 3);
-          if (close < 0) failOpenAtEnd('unclosed `###` block comment — close it with `###`', pos, pos + 3);
+          if (close < 0) failOpenAtEnd('unclosed `###` block comment — close it with `###`', '###', pos, pos + 3);
           end = close + 3;
           let after = skipBlanks(text, end);
           if (after < text.length && text[after] !== '\n' && text[after] !== '\r' && text[after] !== '#') {
@@ -2530,7 +2529,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           if (ch === closer) depth--;
           if (depth > 0) i++;
         }
-        if (depth !== 0) failOpenAtEnd(`unclosed %w${opener} — never closed by '${closer}'`, pos, pos + 3);
+        if (depth !== 0) failOpenAtEnd(`unclosed %w${opener} — never closed by '${closer}'`, closer, pos, pos + 3);
         push('[', '[', pos, pos + 3);
         const wordRe = /(?:\\\s|\S)+/g;
         wordRe.lastIndex = pos + 3;
@@ -2909,7 +2908,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     if (!tolerable) {
       const open = parens[0];
       const glyph = FRAME_GLYPH[open.kind];
-      failOpenAtEnd(`unclosed '${glyph}' — never closed by end of input`, open.at, open.at + glyph.length);
+      // The closer shuts the frames innermost first, through the
+      // innermost interpolation: past it the string scanner resumes.
+      const inner = parens.slice(Math.max(parens.findLastIndex((f) => f.kind === 'interp'), 0));
+      const closer = inner.map((f) => FRAME_CLOSE_TEXT[f.kind]).reverse().join('');
+      failOpenAtEnd(`unclosed '${glyph}' — never closed by end of input`, closer, open.at, open.at + glyph.length);
     }
     // Everything synthesized here anchors where the CURSOR pauses — past
     // trailing intraline whitespace, before trailing newlines — so a
@@ -2975,7 +2978,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // at the top level, or a header that never opened a body.
   for (let t = dslTop(); t !== null; t = dslTop()) {
     if (t.kind === 'schema') closeSchema(t);
-    else if (t.exit === 'params') failOpenAtEnd("unclosed '(' — never closed by end of input", t.at, t.at + 1);
+    else if (t.exit === 'params') failOpenAtEnd("unclosed '(' — never closed by end of input", ')', t.at, t.at + 1);
     else closeIsland(t);
   }
 

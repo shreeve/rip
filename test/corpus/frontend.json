@@ -5083,7 +5083,7 @@
  },
  "row basic.rip › fail a comment cannot interrupt a compound key": {
   "tokens": "nar6duhmgol5",
-  "tree": "2rwnofuacfek0",
+  "tree": "2t50lmbqxuyqj",
   "tolerant": "2rjq9zi7jfurg",
   "complete": "1y6sdjhya4h2"
  },
@@ -5113,8 +5113,8 @@
  },
  "row basic.rip › fail an unclosed block comment rejects at its opener": {
   "tokens": "nar6duhmgol5",
-  "tree": "6wgbvs9bhfg8",
-  "tolerant": "1kv4krmpcznk1",
+  "tree": "qamrrtzjnfr7",
+  "tolerant": "33df5pj1xvstz",
   "complete": "1y6sdjhya4h2"
  },
  "row basic.rip › fail code after a closing ### rejects": {
@@ -15829,8 +15829,8 @@
  },
  "row literals.rip › fail %w rejects an unclosed literal": {
   "tokens": "nar6duhmgol5",
-  "tree": "3lgchonl21d1w",
-  "tolerant": "1s457jlu81iyt",
+  "tree": "bhtqye81fq0n",
+  "tolerant": "29qhrzbdmhxn7",
   "complete": "1y6sdjhya4h2"
  },
  "row loops.rip › test for-in array": {
