@@ -805,9 +805,10 @@ class Effect {
   // depth alike: an effect built where its value was first needed (a
   // child prop's updater, run while the parent's props build) belongs to
   // the frame its consumer's setup runs under. A queued effect re-queues
-  // at its new depth.
+  // at its new depth. With no frame current nothing could dispose it.
   adopt() {
     const owner = __currentOwner;
+    if (owner === null) throw new Error('reactive runtime: adopt() needs a current owner frame');
     if (this._disposed || owner === this._owner) return;
     this._owner?.remove(this._disposer);
     const queued = this._slot !== -1;
@@ -815,7 +816,14 @@ class Effect {
     this._owner = owner;
     this.depth = owner ? owner.depth + 1 : 0;
     if (queued) __pendingEffects.add(this);
-    owner?.add(this._disposer);
+    owner.add(this._disposer);
+  }
+
+  // Disposes the effect and leaves its owner frame's list, so a frame
+  // that outlives it holds no dead disposer.
+  release() {
+    this._owner?.remove(this._disposer);
+    this.dispose();
   }
 }
 Effect.prototype._isComputed = false;

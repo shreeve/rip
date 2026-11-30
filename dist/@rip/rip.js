@@ -27655,6 +27655,8 @@ class Effect {
   }
   adopt() {
     const owner = __currentOwner;
+    if (owner === null)
+      throw new Error("reactive runtime: adopt() needs a current owner frame");
     if (this._disposed || owner === this._owner)
       return;
     this._owner?.remove(this._disposer);
@@ -27665,7 +27667,11 @@ class Effect {
     this.depth = owner ? owner.depth + 1 : 0;
     if (queued)
       __pendingEffects.add(this);
-    owner?.add(this._disposer);
+    owner.add(this._disposer);
+  }
+  release() {
+    this._owner?.remove(this._disposer);
+    this.dispose();
   }
 }
 Effect.prototype._isComputed = false;
@@ -28449,14 +28455,20 @@ function __runProp(cell) {
 function __freeProps(cells) {
   if (cells)
     for (const cell of cells)
-      cell.effect.dispose();
+      cell.effect.release();
 }
 function __armProps(inst) {
   const cells = inst._propCells;
   if (inst._state !== "mounted")
     return __freeProps(cells);
+  try {
+    for (const cell of cells)
+      inst._propTarget(cell.name);
+  } catch (error) {
+    __freeProps(cells);
+    throw error;
+  }
   for (const cell of cells) {
-    inst._propTarget(cell.name);
     if (cell.inst !== null) {
       cell.effect = __seedEffect(() => __runProp(cell));
       continue;
@@ -28464,7 +28476,7 @@ function __armProps(inst) {
     cell.inst = inst;
     cell.effect.adopt();
     if (cell.runs > 1)
-      inst._updateProp(cell.name, cell.value);
+      __batch(cell.push);
   }
 }
 function __mountChild(self, name, make, kids, host, own, project) {
@@ -33908,7 +33920,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "2c4dbb8fd91510eb";
+var compilerBuild = () => "a832998737abd0a2";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

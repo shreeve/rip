@@ -5179,6 +5179,14 @@
   "js": "2cqsqxskoi3zf",
   "ts": "2aljdiqj3tlfm"
  },
+ "row components.rip › test failing children leave no updater behind on the parent frame": {
+  "js": "3lrncsbpaug1t",
+  "ts": "cgscgjczpp2q"
+ },
+ "row components.rip › test a child reaction writing back a pushed prop keeps its write": {
+  "js": "20mbkcj43w3kn",
+  "ts": "1uimjnb8cuse5"
+ },
  "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
   "js": "dxejw3lxlrco",
   "ts": "2opa5ilft6saf"

@@ -939,7 +939,7 @@ function __runProp(cell) {
 }
 
 function __freeProps(cells) {
-  if (cells) for (const cell of cells) cell.effect.dispose();
+  if (cells) for (const cell of cells) cell.effect.release();
 }
 
 // A block re-patching disposed the frame its updaters were adopted
@@ -948,15 +948,20 @@ function __freeProps(cells) {
 function __armProps(inst) {
   const cells = inst._propCells;
   if (inst._state !== 'mounted') return __freeProps(cells);
+  try {
+    for (const cell of cells) inst._propTarget(cell.name);
+  } catch (error) {
+    __freeProps(cells);
+    throw error;
+  }
   for (const cell of cells) {
-    inst._propTarget(cell.name);
     if (cell.inst !== null) {
       cell.effect = __seedEffect(() => __runProp(cell));
       continue;
     }
     cell.inst = inst;
     cell.effect.adopt();
-    if (cell.runs > 1) inst._updateProp(cell.name, cell.value);
+    if (cell.runs > 1) __batch(cell.push);
   }
 }
 

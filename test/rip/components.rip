@@ -1267,8 +1267,9 @@ test 'a reactive child prop evaluates once at mount and once per change, in clas
     globalThis.document = prior
 ''', ['mount 4/4', 'change 4/4', 'row added 1/1', 'row replaced 3/1', 'branch hidden 4/4', 'cells 4', 'unmounted 0/0']
 
-# Each evaluation is boxed, so every re-evaluation reaches the child as a
-# direct read did: an identical value re-asserts over a child's own write,
+# The updater re-runs on every dependency change, so every re-evaluation
+# reaches the child as a direct read did: an identical value re-asserts
+# over a child's own write,
 # an in-place-mutated object writes (a declared prop's state refuses the
 # identical object; the rest road touches), and a value the constructor
 # took is never written twice.
@@ -1748,6 +1749,136 @@ test 'one write drives the updaters of three thousand rows', '''
   finally
     globalThis.document = prior
 ''', 5
+
+# A child that never stands, or whose setup fails, releases its updaters
+# from the frame they were born on: a parent re-rendering failing
+# children holds a steady frame. A loud target check at arm releases
+# every updater of that child.
+test 'failing children leave no updater behind on the parent frame', '''
+  prior = globalThis.document
+  priorError = console.error
+  console.error = ->
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      if c.tag is '#fragment'
+        n.insertBefore(k, ref) for k in c.childNodes.slice()
+        return c
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) ->
+      n.childNodes.splice(n.childNodes.indexOf(c), 1)
+      c.parentNode = null
+      c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')), createDocumentFragment: (-> mk('#fragment')) }
+  subs = (s) ->
+    k = 0
+    l = s._subsHead
+    while l
+      k += 1
+      l = l.nextSub
+    k
+  try
+    InitFail = component
+      @v := 0
+      boom = (-> throw Error.new('init'))()
+      render
+        b "x"
+    SetupFail = component
+      @v := 0
+      ~> throw Error.new('setup') if @v > 0
+      render
+        b "x"
+    NonReactive = component
+      @v = 0
+      @w := 0
+      render
+        b "#{@w}"
+    Toggle = component
+      n := 1
+      show := true
+      render
+        div
+          if show
+            InitFail v: n * 2
+            SetupFail v: n * 3
+    Rows = component
+      n := 1
+      xs := [1]
+      render
+        div
+          for x in xs
+            InitFail v: n + x
+    Later = component
+      n := 1
+      xs := []
+      render
+        div
+          for x in xs
+            NonReactive v: n + 0, w: n + x
+    toggle = Toggle.new()
+    toggle.mount(mk('root'))
+    before = toggle._frame.size
+    for k in [1..20]
+      toggle.show.value = not toggle.show.value
+    rows = Rows.new()
+    rows.mount(mk('root'))
+    rowsBefore = rows._frame.size
+    for k in [1..20]
+      rows.xs.value = [k]
+    later = Later.new()
+    later.mount(mk('root'))
+    loud = 'quiet'
+    try
+      later.xs.value = [1]
+    catch e
+      loud = e.message.split(' — ')[0]
+    ["#{before}->#{toggle._frame.size} #{subs(toggle.n)}", "#{rowsBefore}->#{rows._frame.size} #{subs(rows.n)}", loud, subs(later.n)]
+  finally
+    globalThis.document = prior
+    console.error = priorError
+''', ['3->3 0', '3->3 0', "NonReactive: prop 'v' is non-reactive", 0]
+
+# The push lands after `_updateProp` returns, outside the prop state's
+# notification, so a child's reaction that writes the pushed prop back
+# keeps its write.
+test 'a child reaction writing back a pushed prop keeps its write', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: 1, setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) -> c.parentNode = n; n.childNodes.push c; c
+    n.removeChild = (c) -> n.childNodes.splice(n.childNodes.indexOf(c), 1); c.parentNode = null; c
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')) }
+  try
+    Clamp = component
+      @v := 0
+      ~> @v = Math.min(@v, 10)
+      render
+        b "#{@v}"
+    App = component
+      n := 1
+      render
+        div
+          Clamp v: n * 5
+    app = App.new()
+    app.mount(mk('root'))
+    seen = [app._children[0].v.value]
+    app.n.value = 4
+    seen.push app._children[0].v.value
+    app.n.value = 1
+    seen.push app._children[0].v.value
+    seen
+  finally
+    globalThis.document = prior
+''', [5, 10, 5]
 
 test 'a component passed as a prop by its parenthesized name or constructed renders', '''
   prior = globalThis.document

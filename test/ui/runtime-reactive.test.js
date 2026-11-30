@@ -1179,6 +1179,23 @@ describe('__seedEffect: an effect adopted by a later frame', () => {
     expect(runs).toEqual([0, 1]);
   });
 
+  test('release leaves the creation frame; adopt with no current frame rejects', () => {
+    const { __state, __seedEffect, __ownerFrame, __pushOwner, __popOwner } = v4mod;
+    const s = __state(0);
+    const runs = [];
+    const born = __ownerFrame({ nested: false });
+    const tok = __pushOwner(born);
+    const kept = __seedEffect(() => runs.push(s.value));
+    const freed = __seedEffect(() => runs.push(-s.value));
+    __popOwner(tok);
+    freed.release();
+    expect(born.size).toBe(1);
+    expect(() => kept.adopt()).toThrow('reactive runtime: adopt() needs a current owner frame');
+    s.value = 1;
+    expect(runs).toEqual([0, -0, 1]);
+    born.dispose();
+  });
+
   test('an effect queued when it is adopted runs once, at its new depth', () => {
     const { __state, __seedEffect, __effect, __batch, __ownerFrame, __pushOwner, __popOwner } = v4mod;
     const s = __state(0);

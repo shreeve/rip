@@ -61,5 +61,6 @@ export declare const __untracked: <T>(fn: () => T) => T;
 
 export declare const __seedEffect: (fn: () => unknown) => {
   adopt(): void;
+  release(): void;
   dispose(): void;
 };
