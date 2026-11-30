@@ -113,6 +113,7 @@ __export(exports_components, {
   __ownerFrame: () => __ownerFrame,
   __popComponent: () => __popComponent,
   __popOwner: () => __popOwner,
+  __prop: () => __prop,
   __pushComponent: () => __pushComponent,
   __pushOwner: () => __pushOwner,
   __reconcile: () => __reconcile,
@@ -10313,6 +10314,7 @@ var RUNTIMES = [
       "__heldSlot",
       "__mountChild",
       "__setupChild",
+      "__prop",
       "__reportChildFailure",
       "__hostOf",
       "__ownerFrame",
@@ -10326,6 +10328,7 @@ var RUNTIMES = [
       "__Component",
       "__mountChild",
       "__setupChild",
+      "__prop",
       "__clsx",
       "__style",
       "__reconcile",
@@ -20490,7 +20493,18 @@ function renderChildComponent(cx, node, name, args) {
   if (isHost)
     R.frame.inheritedBound = true;
   const props = [];
-  const updaters = [];
+  const propCell = (key, value, fn) => () => {
+    cx.b.emit(`${runtimeName(cx, "__prop")}('${unquote(key)}', () => `);
+    const narrowed = cx.face.tsNarrowGuard(cx, "thunk");
+    const group = isObjectShape(value);
+    if (group)
+      cx.b.emit("(");
+    cx.face.tsCellValue(cx, value, fn);
+    if (group)
+      cx.b.emit(")");
+    cx.face.tsNarrowGuardClose(cx, narrowed, "thunk");
+    cx.b.emit(")");
+  };
   const eventBindings = [];
   const seenKeys = new Map;
   let childrenFrom = null;
@@ -20546,8 +20560,7 @@ function renderChildComponent(cx, node, name, args) {
     const merge = isHost && boundName === null ? hostMergeKey(cx, cleanKey) : null;
     if (merge !== null) {
       checkCrossScopeLocals(cx, value, pair);
-      props.push({ pair, key, fn: () => emitHostMerge(cx, merge, value) });
-      updaters.push({ pair, key, value, merge });
+      props.push({ pair, key, fn: propCell(key, null, () => emitHostMerge(cx, merge, value)) });
       return;
     }
     const container = childContainerRef(cx, value);
@@ -20575,9 +20588,10 @@ function renderChildComponent(cx, node, name, args) {
     }
     checkCrossScopeLocals(cx, value, pair);
     const routed = cleanKey === "href" ? cx.face.tsRoutedProp(cx, pair, key, value) : null;
-    props.push(routed ?? { pair, key, fn: () => renderExpr(cx, value) });
+    const prop = routed ?? { pair, key, fn: () => renderExpr(cx, value) };
     if (boundName === null && !isFunc(value) && renderReactive(cx, value))
-      updaters.push({ pair, key, value });
+      prop.fn = propCell(key, value, prop.fn);
+    props.push(prop);
   };
   const addBareWord = (leaf, word) => {
     declareKey(word, null);
@@ -20814,16 +20828,6 @@ ${cx.replayPad}}` : " }");
 `);
     }
   });
-  for (const { pair, key, value, merge = null } of updaters) {
-    renderEffect(cx, pair, () => {
-      cx.b.emit(`if (${instVar}) ${instVar}._updateProp('${unquote(key)}', `);
-      if (merge !== null)
-        emitHostMerge(cx, merge, value);
-      else
-        renderExpr(cx, value);
-      cx.b.emit(");");
-    }, value);
-  }
   return elVar;
 }
 function childContainerRef(cx, value) {
@@ -24835,6 +24839,9 @@ class JsFace {
   tsRoutedProp(cx) {
     return null;
   }
+  tsCellValue(cx, value, fn) {
+    fn();
+  }
   tsLoopItemTypeText(cx) {
     return null;
   }
@@ -28358,12 +28365,48 @@ function __nameOf(ctor) {
 function __unknownProp(ctor, what, name) {
   return new Error(`${__nameOf(ctor)}: ${what} '${name}' — declared props are [${(ctor.__props ?? []).join(", ")}]`);
 }
+var __propCells = null;
+function __prop(name, fn) {
+  const box = () => ({ v: fn() });
+  const cell = { name, box, c: __computed(box), held: null, armed: false };
+  (__propCells ??= []).push(cell);
+  cell.held = __untracked(() => cell.c.value);
+  return cell.held.v;
+}
+function __freeProps(cells) {
+  if (cells)
+    for (const cell of cells)
+      cell.c.free();
+}
+function __armProps(inst) {
+  const cells = inst._propCells;
+  if (inst._state !== "mounted")
+    return __freeProps(cells);
+  __ownerFrame().add(() => __freeProps(cells));
+  for (const cell of cells) {
+    inst._propTarget(cell.name);
+    if (cell.armed)
+      cell.c = __computed(cell.box);
+    cell.armed = true;
+    __effect(() => {
+      const box = cell.c.value;
+      if (box === cell.held)
+        return;
+      cell.held = box;
+      inst._updateProp(cell.name, box.v);
+    });
+  }
+}
 function __mountChild(self, name, make, kids, host, own, project) {
   const prev = host === undefined ? __pushComponent(self) : host._beginProjection(self);
+  const outerCells = __propCells;
+  __propCells = null;
+  let stands = false;
   try {
     const inst = make();
     if (inst && inst._initFailed)
       return [null, document.createComment(`rip:child-init-failed: ${name}`)];
+    inst._propCells = __propCells;
     if (project) {
       const token = inst._beginProjection(self);
       let children;
@@ -28381,11 +28424,15 @@ function __mountChild(self, name, make, kids, host, own, project) {
       self._inheritedOwn = new Set(own);
     }
     (kids ?? (self._children ||= [])).push(inst);
+    stands = true;
     return [inst, inst._root];
   } catch (error) {
     __reportChildFailure(name, error);
     return [null, document.createComment(`rip:child-error: ${name}`)];
   } finally {
+    if (!stands)
+      __freeProps(__propCells);
+    __propCells = outerCells;
     if (host === undefined)
       __popComponent(prev);
     else
@@ -28393,11 +28440,15 @@ function __mountChild(self, name, make, kids, host, own, project) {
   }
 }
 function __setupChild(inst, node, name, block) {
-  if (!inst || inst._state !== "mounting")
+  if (!inst)
     return node;
-  node = inst._mountSetup(document.createComment(`rip:child-error: ${name}`));
-  if (block)
-    block._first = node;
+  if (inst._state === "mounting") {
+    node = inst._mountSetup(document.createComment(`rip:child-error: ${name}`));
+    if (block)
+      block._first = node;
+  }
+  if (inst._propCells)
+    __armProps(inst);
   return node;
 }
 function __handleComponentError(error, component) {
@@ -28711,19 +28762,24 @@ class __Component {
   _updateProp(name, value) {
     if (this._state === "failed" || this._state === "unmounted")
       return;
+    const member = this._propTarget(name);
+    if (member === null)
+      this._setRestProp(name, value);
+    else
+      member.value = value;
+  }
+  _propTarget(name) {
     const declared = this.constructor.__props ?? [];
     if (!declared.includes(name)) {
-      if (this.constructor.__extends) {
-        this._setRestProp(name, value);
-        return;
-      }
-      throw __unknownProp(this.constructor, "cannot update unknown prop", name);
+      if (!this.constructor.__extends)
+        throw __unknownProp(this.constructor, "cannot update unknown prop", name);
+      if (name === "asChild")
+        throw new Error(`${__nameOf(this.constructor)}: asChild is fixed at construction and takes no update`);
+      return null;
     }
     const member = this[name];
-    if (member && typeof member === "object" && "value" in member) {
-      member.value = value;
-      return;
-    }
+    if (member && typeof member === "object" && "value" in member)
+      return member;
     throw new Error(`${__nameOf(this.constructor)}: prop '${name}' is non-reactive — parent updates ` + `cannot reach it (declare it with ':=' to receive updates)`);
   }
   _setRestProp(key, value) {
@@ -28731,9 +28787,6 @@ class __Component {
       return;
     if (this._state === "failed" || this._state === "unmounted")
       return;
-    if (key === "asChild") {
-      throw new Error(`${__nameOf(this.constructor)}: asChild is fixed at construction and takes no update`);
-    }
     key = __restKey(key);
     this._rest || (this._rest = {});
     if (value == null)
@@ -33785,7 +33838,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "6eb26902be70a93b";
+var compilerBuild = () => "dce5f009b683ef39";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -232,16 +232,16 @@
   "ts": "2estvlvwhdk77"
  },
  "pkg packages/email/preview/app/routes/[...rest].rip": {
-  "js": "3v8x0lme37oom",
-  "ts": "2su1eik1opbvr"
+  "js": "2cwwrawraj8iu",
+  "ts": "16x5dy3aodpxb"
  },
  "pkg packages/email/preview/app/routes/_layout.rip": {
   "js": "2lw1491zvw9z0",
   "ts": "59f59k0h9cn9"
  },
  "pkg packages/email/preview/app/routes/index.rip": {
-  "js": "tg4yn8enims3",
-  "ts": "y0wpgpja6ik4"
+  "js": "104rbotry693e",
+  "ts": "2b66briimhz35"
  },
  "pkg packages/email/preview/app/source.rip": {
   "js": "3qfvegondt4c7",
@@ -416,8 +416,8 @@
   "ts": "3s37n4a4zyj9a"
  },
  "pkg packages/sites/demos/cart/app/routes/cart.rip": {
-  "js": "1mavjgjjynzyo",
-  "ts": "omdptngjbci0"
+  "js": "1i52x2q3m49sg",
+  "ts": "1i5tudhxmkg25"
  },
  "pkg packages/sites/demos/cart/app/routes/index.rip": {
   "js": "mln5xkui5wwd",
@@ -432,8 +432,8 @@
   "ts": "za601ac370vx"
  },
  "pkg packages/sites/demos/cart/app/routes/profile.rip": {
-  "js": "tqg4zk3njy9j",
-  "ts": "3ag8v9rmjsc6i"
+  "js": "2wgl39y8bxo8n",
+  "ts": "3vot8l4qcmlji"
  },
  "pkg packages/sites/demos/cart/app/stash.rip": {
   "js": "3nytc21isg7kr",
@@ -500,8 +500,8 @@
   "ts": "2oua2m2gjqs3u"
  },
  "pkg packages/sites/demos/pulse/app/routes/index.rip": {
-  "js": "1ltmhyagl3uum",
-  "ts": "37wy5y6kuwxlq"
+  "js": "3jrdsz449wmhd",
+  "ts": "2rxanem55kiyy"
  },
  "pkg packages/sites/demos/pulse/app/stash.rip": {
   "js": "2ql5etli5mkue",
@@ -888,8 +888,8 @@
   "ts": "20fruqrdnmbo1"
  },
  "pkg packages/tui/bench/keys.rip": {
-  "js": "1ngh232ncq6mr",
-  "ts": "13ar0o3efwxrl"
+  "js": "iiz8ul9epfn3",
+  "ts": "1yx4yctd67qg9"
  },
  "pkg packages/tui/bench/lines.rip": {
   "js": "1gu6z7y3a1r4h",
@@ -904,24 +904,24 @@
   "ts": "3n5orwp2s0pnb"
  },
  "pkg packages/tui/bench/tui.rip": {
-  "js": "100r9eda5520c",
-  "ts": "23lzkyfgbcddy"
+  "js": "1t51rqu2bjto9",
+  "ts": "3u0j9talh90yn"
  },
  "pkg packages/tui/demo/counter.rip": {
   "js": "2v1sgvxo0xk6v",
   "ts": "wbq174ejuxbt"
  },
  "pkg packages/tui/demo/files.rip": {
-  "js": "2a1be3fyt1ba",
-  "ts": "nkg0ggrg80np"
+  "js": "1yiinlk23ijsx",
+  "ts": "1w2nr1b6ifldp"
  },
  "pkg packages/tui/demo/hn/api.rip": {
   "js": "a8zxoij2u9gw",
   "ts": "2xz884fsqtx5w"
  },
  "pkg packages/tui/demo/hn/app.rip": {
-  "js": "1sa4fw0yeoxy",
-  "ts": "1suw4nlc1jhr7"
+  "js": "1a96cco93jvp6",
+  "ts": "3su7f7kzppjd7"
  },
  "pkg packages/tui/demo/hn/fake.rip": {
   "js": "3j9zrg7kwj99o",
@@ -940,12 +940,12 @@
   "ts": "2yk4twzsorl44"
  },
  "pkg packages/tui/demo/hn/overlays.rip": {
-  "js": "2hsfh4ggm1zdc",
-  "ts": "1gth6vbzfd1ot"
+  "js": "he560q4swnxs",
+  "ts": "3voh42l23kjs5"
  },
  "pkg packages/tui/demo/hn/spinner.rip": {
-  "js": "2mfogalvzd61k",
-  "ts": "2k8xahnpx8m3j"
+  "js": "1s0l1shwh3urq",
+  "ts": "3mfps5fbjwb84"
  },
  "pkg packages/tui/demo/hn/store.rip": {
   "js": "167opqn73d16h",
@@ -956,8 +956,8 @@
   "ts": "3sxiblvg2o2n1"
  },
  "pkg packages/tui/demo/hn/views.rip": {
-  "js": "14usdegf70d34",
-  "ts": "1828fdnj1c4p4"
+  "js": "2ovaa3n35xnnm",
+  "ts": "1msqve3qg0kld"
  },
  "pkg packages/tui/demo/hn/wipe.rip": {
   "js": "3t5wtr5z7tbgn",
@@ -980,16 +980,16 @@
   "ts": "1kzhdit4osjqa"
  },
  "pkg packages/tui/demo/input.rip": {
-  "js": "hjua6hysqxh0",
-  "ts": "2rbr3faedvnt5"
+  "js": "3pgi5fzau5ins",
+  "ts": "31rkwts7oc0eu"
  },
  "pkg packages/tui/demo/log.rip": {
   "js": "15v32xj683b8w",
   "ts": "sfm9goxujd3f"
  },
  "pkg packages/tui/demo/panes.rip": {
-  "js": "1o5e0qmipey2b",
-  "ts": "3mr5nj1fpa2lj"
+  "js": "3vg4rk36fmukd",
+  "ts": "2blt1aguzb81r"
  },
  "pkg packages/tui/document.rip": {
   "js": "1obp9wmjimf3m",
@@ -1024,16 +1024,16 @@
   "ts": "1390pqnchl9p0"
  },
  "pkg packages/tui/test.rip": {
-  "js": "1nbhcmww8m9j9",
-  "ts": "1jiqmnqlk73in"
+  "js": "36gtgjyv0oq4j",
+  "ts": "mcffmf15zwcm"
  },
  "pkg packages/tui/test/cost.rip": {
   "js": "1gpbnz7a7x9cx",
   "ts": "34ft30esgku66"
  },
  "pkg packages/tui/test/damage.rip": {
-  "js": "8vtgwyelrha4",
-  "ts": "2t3dulabwl7ng"
+  "js": "3pjip0r6v0pq4",
+  "ts": "313he9wpgn9oo"
  },
  "pkg packages/tui/test/demo.rip": {
   "js": "36iyq97yjdqpp",
@@ -1044,16 +1044,16 @@
   "ts": "1la7m84fedk88"
  },
  "pkg packages/tui/test/events.rip": {
-  "js": "1ffjwuoa2cu0j",
-  "ts": "1n00k4f0vl85k"
+  "js": "1ga6snv0648x2",
+  "ts": "t8brxhgq9a5j"
  },
  "pkg packages/tui/test/events/harness.rip": {
   "js": "21cwv1nj10nff",
   "ts": "3c9vu5fwxkhbg"
  },
  "pkg packages/tui/test/events/ink.rip": {
-  "js": "2bj4lzhbcb4s",
-  "ts": "gn92zocdndj7"
+  "js": "ctza0gbxw3e",
+  "ts": "2ag76tmvmyqx9"
  },
  "pkg packages/tui/test/fuzz.rip": {
   "js": "2rgn2vsvlcmd6",
@@ -1180,8 +1180,8 @@
   "ts": "3v27s8pjdqe84"
  },
  "pkg packages/tui/test/ink/static.rip": {
-  "js": "1wulr1bhw16j5",
-  "ts": "24uutyub6aivk"
+  "js": "1tl8de1lenshy",
+  "ts": "16mz4ezzwfp67"
  },
  "pkg packages/tui/test/ink/style-update-consistency.rip": {
   "js": "3vip2v6d19tb0",
@@ -1204,8 +1204,8 @@
   "ts": "3s1r0iodaf6jh"
  },
  "pkg packages/tui/test/ink/update.rip": {
-  "js": "3seogpg2apqwc",
-  "ts": "y4bdr7u7brk2"
+  "js": "3l8vblj4358qu",
+  "ts": "3g4s7yr5m2yud"
  },
  "pkg packages/tui/test/ink/width-height.rip": {
   "js": "oqwhwrui1wny",
@@ -1244,8 +1244,8 @@
   "ts": "1rqgrle0828oa"
  },
  "pkg packages/tui/test/mouse.rip": {
-  "js": "3ai295gmhdhx",
-  "ts": "1vk39hfhu7uof"
+  "js": "1cyxx1oksdzkv",
+  "ts": "i9o04q3wmovo"
  },
  "pkg packages/tui/test/terminal.rip": {
   "js": "382cfa4b8f75n",
@@ -1296,8 +1296,8 @@
   "ts": "2yz2usjrvlq14"
  },
  "pkg packages/ui/components/drawer.rip": {
-  "js": "25qhgnzb282co",
-  "ts": "367vfd5qmzvzo"
+  "js": "23mgk0xo5q3nr",
+  "ts": "2emx83nvc09u"
  },
  "pkg packages/ui/components/menu.rip": {
   "js": "3j6gx1y2c4c2y",
@@ -1316,32 +1316,32 @@
   "ts": "quxfuol29t83"
  },
  "pkg packages/ui/demo/app/components/page.rip": {
-  "js": "2opz8melirb6o",
-  "ts": "2iv5b3opy37p2"
+  "js": "2xph1negs8297",
+  "ts": "1nehetfqhzbko"
  },
  "pkg packages/ui/demo/app/routes/_layout.rip": {
-  "js": "1b7qkaywkfiej",
-  "ts": "rk9cs36wbywd"
+  "js": "15ia4i2g3fe2x",
+  "ts": "3dwobtmc1agen"
  },
  "pkg packages/ui/demo/app/routes/combobox.rip": {
-  "js": "21w1d54oku6gn",
-  "ts": "3jpr32guauv7i"
+  "js": "171lrsjydj4t9",
+  "ts": "3tzgcjv0kh6ov"
  },
  "pkg packages/ui/demo/app/routes/dialog.rip": {
-  "js": "3r582w9e9r1cv",
-  "ts": "cc7lxdc194n0"
+  "js": "2bc2ft9xxvyns",
+  "ts": "3eu8gi6f4t2vw"
  },
  "pkg packages/ui/demo/app/routes/drawer.rip": {
-  "js": "37gd4uk66ati9",
-  "ts": "f4hwjy2c1fqq"
+  "js": "3dg7wuke30agv",
+  "ts": "2p8mym95y4gr6"
  },
  "pkg packages/ui/demo/app/routes/index.rip": {
   "js": "3oga1jx4kvodh",
   "ts": "2gwbkhl8jtcd9"
  },
  "pkg packages/ui/demo/app/routes/menu.rip": {
-  "js": "19gdm94kzvud4",
-  "ts": "6325l3hx5kc9"
+  "js": "225mxnh4ftri7",
+  "ts": "3teppi8o309dl"
  },
  "pkg packages/ui/demo/index.rip": {
   "js": "1biytczj9fs8c",
@@ -4668,8 +4668,8 @@
   "ts": "3ubm04z2mn3s0"
  },
  "row components.rip › test tag-named local passed as a child component prop compiles": {
-  "js": "m0ggnzd0qcph",
-  "ts": "pb5j75u3ay9c"
+  "js": "3pdkrelc06pyf",
+  "ts": "1hl7k6y72fy64"
  },
  "row components.rip › test duplicate render-local assignments don't double-declare": {
   "js": "1qhbnd8sglv5",
@@ -5035,9 +5035,17 @@
   "js": "8b3f09lzxbmn",
   "ts": "8b3f09lzxbmn"
  },
+ "row components.rip › test a reactive child prop evaluates once at mount and once per change, in class, conditional and loop sites": {
+  "js": "2zs39an93wrxx",
+  "ts": "o16jsyfij0a1"
+ },
+ "row components.rip › test a reactive child prop pushes every re-evaluation and never the constructed value": {
+  "js": "33lepgis0zlhy",
+  "ts": "3w2ff8bfnwd6m"
+ },
  "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
-  "js": "21dw5p4tnvuf7",
-  "ts": "bz9h257rt74j"
+  "js": "dxejw3lxlrco",
+  "ts": "2opa5ilft6saf"
  },
  "row components.rip › test a component constructed in a value, or called through a shadowing parameter, renders the value": {
   "js": "3hz277eqy96ix",
@@ -6028,8 +6036,8 @@
   "ts": "14bu5tsbo46qr"
  },
  "row components.rip › code component extends a component: the wrapper line merges class and style with the caller's": {
-  "js": "1siwv5dl9w3t0",
-  "ts": "2xakfr4z335uu"
+  "js": "1tb30tati9ye9",
+  "ts": "297vb8rlexa48"
  },
  "row components.rip › fail asChild is reserved on an extends component": {
   "js": "3tlfpz9qqalpg",

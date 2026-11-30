@@ -69,6 +69,8 @@
 //                               the channel)
 //   __mountChild(self, name, ...) / __setupChild(inst, node, name, block)
 //                             - a render site's child, create and setup
+//   __prop(name, fn)          - a reactive child prop's value, inside a
+//                               __mountChild construction
 //   __reportChildFailure(name, e) - the report for a child the construct
 //                               site contained (no boundary took its
 //                               error); prints and continues unless a
@@ -901,6 +903,52 @@ function __unknownProp(ctor, what, name) {
   return new Error(`${__nameOf(ctor)}: ${what} '${name}' — declared props are [${(ctor.__props ?? []).join(', ')}]`);
 }
 
+// A reactive child prop evaluates once at construction and once per
+// change: `__prop` evaluates `fn` inside a computed while `make` builds
+// the props, and every `__setupChild` call arms one updater effect per
+// cell under the current owner, which pushes each later evaluation
+// through `_updateProp`. The constructor read is untracked: the prop's
+// dependencies belong to its cell, never to the block effect building
+// the child. Each evaluation is boxed, so every re-evaluation reaches
+// the updater: an identical or in-place-mutated result still writes,
+// exactly as a direct read in the effect would, and the box the
+// constructor took is the one write an updater skips.
+let __propCells = null;   // the cells the construction in progress evaluated
+
+function __prop(name, fn) {
+  const box = () => ({ v: fn() });
+  const cell = { name, box, c: __computed(box), held: null, armed: false };
+  // Listed before the evaluation: a throwing one has tracked reads to free.
+  (__propCells ??= []).push(cell);
+  cell.held = __untracked(() => cell.c.value);
+  return cell.held.v;
+}
+
+function __freeProps(cells) {
+  if (cells) for (const cell of cells) cell.c.free();
+}
+
+// The cells die with the owner the updaters were armed under. A block
+// re-patching disposes that frame (freeing them) and arms again: its
+// loop bindings moved, so each cell re-evaluates in a fresh computed and
+// the updater's first run pushes the result.
+function __armProps(inst) {
+  const cells = inst._propCells;
+  if (inst._state !== 'mounted') return __freeProps(cells);
+  __ownerFrame().add(() => __freeProps(cells));
+  for (const cell of cells) {
+    inst._propTarget(cell.name);
+    if (cell.armed) cell.c = __computed(cell.box);
+    cell.armed = true;
+    __effect(() => {
+      const box = cell.c.value;
+      if (box === cell.held) return;
+      cell.held = box;
+      inst._updateProp(cell.name, box.v);
+    });
+  }
+}
+
 // `make` runs while `self` (or, inside a projection, the receiver `host`)
 // is current, so prop expressions evaluate once, under the right parent,
 // inside the containment. `kids` is a render block's array, else
@@ -915,9 +963,17 @@ function __mountChild(self, name, make, kids, host, own, project) {
   // Absent is undefined: a null receiver throws here, outside the
   // containment, rather than mount the part under `self`.
   const prev = host === undefined ? __pushComponent(self) : host._beginProjection(self);
+  // This construction's cells collect until `finally` restores the
+  // outer list (a nested construction restores ours the same way); a
+  // construction that does not stand frees them there.
+  const outerCells = __propCells;
+  __propCells = null;
+  let stands = false;
   try {
     const inst = make();
     if (inst && inst._initFailed) return [null, document.createComment(`rip:child-init-failed: ${name}`)];
+    // Unconditional: an instance HMR adopted may hold a previous construction's cells.
+    inst._propCells = __propCells;
     if (project) {
       const token = inst._beginProjection(self);
       let children;
@@ -934,11 +990,14 @@ function __mountChild(self, name, make, kids, host, own, project) {
       self._inheritedOwn = new Set(own);
     }
     (kids ?? (self._children ||= [])).push(inst);
+    stands = true;
     return [inst, inst._root];
   } catch (error) {
     __reportChildFailure(name, error);
     return [null, document.createComment(`rip:child-error: ${name}`)];
   } finally {
+    if (!stands) __freeProps(__propCells);
+    __propCells = outerCells;
     if (host === undefined) __popComponent(prev);
     else host._endProjection(prev);
   }
@@ -946,10 +1005,15 @@ function __mountChild(self, name, make, kids, host, own, project) {
 
 // Setup runs once; its node (the marker, should it fail) stands at the
 // site, and a render `block` the child heads moves `_first` with it.
+// Every call arms the child's reactive props (a block re-patching
+// calls again).
 function __setupChild(inst, node, name, block) {
-  if (!inst || inst._state !== 'mounting') return node;
-  node = inst._mountSetup(document.createComment(`rip:child-error: ${name}`));
-  if (block) block._first = node;
+  if (!inst) return node;
+  if (inst._state === 'mounting') {
+    node = inst._mountSetup(document.createComment(`rip:child-error: ${name}`));
+    if (block) block._first = node;
+  }
+  if (inst._propCells) __armProps(inst);
   return node;
 }
 
@@ -1333,30 +1397,28 @@ class __Component {
     above._setChildren(this._root);
   }
   // The first-class prop updater: the child
-  // emission's prop-updater effects call this instead of guessing at
-  // member shapes. A signal-shaped member takes the .value write; a
-  // non-reactive member is a declaration-level fact the parent's
-  // update can never reach — loud, naming the fix. Rest routing under
-  // `extends` extends this seam.
+  // emission's prop updaters call this instead of guessing at
+  // member shapes. Rest routing under `extends` extends this seam.
   _updateProp(name, value) {
     if (this._state === 'failed' || this._state === 'unmounted') return;
+    const member = this._propTarget(name);
+    if (member === null) this._setRestProp(name, value);
+    else member.value = value;
+  }
+  // What a parent's update of `name` writes: a signal-shaped member, or
+  // null for an undeclared prop under `extends`, whose updates forward
+  // onto the inherited element. A non-reactive member (or `asChild`) is
+  // a declaration-level fact the update can never reach — loud, naming
+  // the fix, and checked when the updater arms, before any change.
+  _propTarget(name) {
     const declared = this.constructor.__props ?? [];
     if (!declared.includes(name)) {
-      // Rest routing under `extends`: an undeclared prop's updates
-      // forward onto the inherited element through the same seam
-      // (the emitted updater guesses at `_setRestProp` presence;
-      // here the routing is the declaration-level fact).
-      if (this.constructor.__extends) {
-        this._setRestProp(name, value);
-        return;
-      }
-      throw __unknownProp(this.constructor, 'cannot update unknown prop', name);
+      if (!this.constructor.__extends) throw __unknownProp(this.constructor, 'cannot update unknown prop', name);
+      if (name === 'asChild') throw new Error(`${__nameOf(this.constructor)}: asChild is fixed at construction and takes no update`);
+      return null;
     }
     const member = this[name];
-    if (member && typeof member === 'object' && 'value' in member) {
-      member.value = value;
-      return;
-    }
+    if (member && typeof member === 'object' && 'value' in member) return member;
     throw new Error(
       `${__nameOf(this.constructor)}: prop '${name}' is non-reactive — parent updates ` +
       `cannot reach it (declare it with ':=' to receive updates)`,
@@ -1370,9 +1432,6 @@ class __Component {
   _setRestProp(key, value) {
     if (key.startsWith('__bind_')) return;
     if (this._state === 'failed' || this._state === 'unmounted') return;
-    if (key === 'asChild') {
-      throw new Error(`${__nameOf(this.constructor)}: asChild is fixed at construction and takes no update`);
-    }
     key = __restKey(key);
     this._rest || (this._rest = {});
     if (value == null) delete this._rest[key];
@@ -1878,7 +1937,7 @@ function __hostOf(inst, event) {
 export {
   __Component, __pushComponent, __popComponent, setContext, getContext, hasContext,
   __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot,
-  __mountChild, __setupChild, __reportChildFailure, __setChildFailureReporter, __hostOf,
+  __mountChild, __setupChild, __prop, __reportChildFailure, __setChildFailureReporter, __hostOf,
   __ownerFrame, __pushOwner, __popOwner, __detachRef, __claimGateConstructor,
   __hmrRegistry, __hmrLookup, __hmrEntries, __hmrRegisterDefinition, __hmrClassify, __hmrMigrateDiff, __hmrInitDiff,
   __hmrPreserveState, __hmrEmit, __hmrEvents, __hmrPatch, __hmrMigrateRemount, __hmrSnapshotUi, __hmrRestoreUi,

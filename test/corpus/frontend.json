@@ -7553,6 +7553,18 @@
   "tolerant": "2k0wvuogxstu2",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a reactive child prop evaluates once at mount and once per change, in class, conditional and loop sites": {
+  "tokens": "21qxda9a53jta",
+  "tree": "2ot9sq2q8go9z",
+  "tolerant": "35bnogcgd7v1k",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a reactive child prop pushes every re-evaluation and never the constructed value": {
+  "tokens": "z1rk6xgo3uea",
+  "tree": "pswu2n8lch7a",
+  "tolerant": "13ndxlucbu58i",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
   "tokens": "1x586ml1z3og",
   "tree": "33thpnvzf0824",
