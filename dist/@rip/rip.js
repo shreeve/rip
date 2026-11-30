@@ -27106,16 +27106,22 @@ function __pendingResidue() {
   return { held, length };
 }
 function __flushEffects() {
-  try {
-    while (__pendingEffects.size > 0) {
-      const next = __pendingEffects.shift();
-      if (!next._disposed)
-        next.run();
+  let failed = false, error;
+  while (__pendingEffects.size > 0) {
+    const next = __pendingEffects.shift();
+    if (next._disposed)
+      continue;
+    try {
+      next.run();
+    } catch (e) {
+      if (!failed) {
+        failed = true;
+        error = e;
+      }
     }
-  } catch (e) {
-    __pendingEffects.clear();
-    throw e;
   }
+  if (failed)
+    throw error;
 }
 var __runCounter = 0;
 
@@ -27484,7 +27490,12 @@ class Computed extends Source {
       throw new Error("reactive runtime: computed value read during its own evaluation — " + "recursive computed reads are not supported");
     }
     if (this._dirty === CHECK && !this._locked) {
-      this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN;
+      try {
+        this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN;
+      } catch (e) {
+        this._dirty = FAILED;
+        throw e;
+      }
     }
     if (this._dirty >= DIRTY && !this._locked) {
       beginRun(this);
@@ -33836,7 +33847,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "9c5559589bcb9bc4";
+var compilerBuild = () => "67fc40c80c51a051";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
