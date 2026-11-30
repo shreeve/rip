@@ -10400,7 +10400,7 @@ var COMPARISONS = new Set(["<", ">", "<=", ">=", "==", "!="]);
 var CTRL_ALL = new Set(["break", "continue", "return"]);
 var CTRL_BREAK = new Set(["break"]);
 var NONE = new Map;
-var EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, components: NONE, importSpecs: NONE, exportedConst: NONE };
+var EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, ctors: NONE, importSpecs: NONE, exportedConst: NONE };
 function moduleSourceText(s) {
   const inner = String(s).slice(1, -1).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   return `'${inner}'`;
@@ -11856,8 +11856,14 @@ class Analysis {
     if (hv === "switch")
       for (const range of testedRanges(x))
         this.held.add(range);
-    if (hv === "++" || hv === "--" || hv === "//=" || hv === "%%=")
-      this.bindable(wordOf(x[2]), x[2]);
+    if (hv === "++" || hv === "--" || hv === "//=" || hv === "%%=") {
+      const w = wordOf(x[2]);
+      this.bindable(w, x[2]);
+      if (w !== undefined)
+        this.writes.push([w, false, this.env]);
+      else
+        this.memberWrites(x[2]);
+    }
     if (rs !== null && (hv === "++" || hv === "--") && x.length === 3) {
       const w = wordOf(x[2]);
       if (w !== undefined && !(rs.heads?.has(w) ?? false) && !(rs.fieldDepth > 0))
@@ -12356,7 +12362,7 @@ class Analysis {
         continue;
       names.add(m.name);
       this.bindable(m.name, m.kind === "accept" ? m.node[2] : m.node);
-      this.fold(entry, m.name, this.storesComponent(m.name, m.node));
+      this.fold(entry, m.name, !m.isPublic && m.offer === null && this.storedClass(m.name, m.node));
       if (m.kind === "readonly")
         ro.push(m.value);
       else if (m.kind === "plain")
@@ -12500,13 +12506,13 @@ class Analysis {
     const target = x[2];
     const tw = wordOf(target);
     if (tw !== undefined) {
-      this.writes.push([tw, this.storesComponent(tw, x), this.env]);
+      this.writes.push([tw, this.storedClass(tw, x), this.env]);
       this.rabName(tw, m);
     } else if (isPattern(target))
       for (const n of this.rabPattern(target, m))
         this.writes.push([n, false, this.env]);
-    else if (isStaticKey(target))
-      this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (tw === undefined)
+      this.memberWrites(target);
     this.assignedTypeName(target, x[3]);
     if (m & HOIST && !this.headWrite(tw)) {
       if (tw !== undefined) {
@@ -13112,7 +13118,7 @@ class Analysis {
   auth(scope, name, kind, node, at = node) {
     if (typeof name === "string") {
       this.bindable(name, at);
-      this.fold(scope, name, this.storesComponent(name, node));
+      this.fold(scope, name, this.storedClass(name, node));
       scope.forms.push({ name, kind, node, auth: true });
     }
   }
@@ -13122,27 +13128,51 @@ class Analysis {
       scope.forms.push({ name, kind: "plain", node, auth: false });
     }
   }
-  storesComponent(name, node) {
-    let v = isNode(node) && wordOf(node[2]) === name ? node[3] : undefined;
+  storedClass(name, node) {
+    if (!isNode(node) || node[0] === "computed")
+      return false;
+    let v = node[0] === "class" ? node : wordOf(node[2]) === name ? node[3] : undefined;
     while (isNode(v) && v[0] === "=" && v.length === 4)
       v = v[3];
-    return isNode(v) && this.isComponentDecl(v);
+    return isNode(v) && (v[0] === "class" ? "class" : this.isComponentDecl(v) && "component");
   }
   fold(owner, name, stores) {
-    if (owner !== null)
-      (owner.comp ??= new Map).set(name, owner.comp.get(name) !== false && stores);
+    if (owner === null)
+      return;
+    const prior = (owner.comp ??= new Map).get(name);
+    owner.comp.set(name, prior === undefined || prior === stores ? stores : prior && stores && "class");
+  }
+  memberWrites(target, inPattern = false) {
+    if (!isStruct(target))
+      return;
+    if (isStaticKey(target))
+      return this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (!isNode(target) || target[0] !== "[]" || wordOf(target[2]) !== "this") {
+      if (inPattern || isPattern(target))
+        for (let i = 2;i < target.length; i++)
+          this.memberWrites(target[i], true);
+      return;
+    }
+    const owner = this.writeOwner(null, this.env);
+    const key = isNode(target[3]) && target[3][0] === "string" ? wordOf(target[3]) : "";
+    if (/^(["'])[^\\]*\1$/.test(key))
+      this.fold(owner, key.slice(1, -1), false);
+    else if (owner !== null)
+      owner.unprovable = true;
   }
   writeOwner(name, env) {
     for (let f = env;f !== null; f = f.next) {
-      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && f.scope?.names?.has(name))
+      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && (f.scope?.names?.has(name) || f.scope?.decls?.get(name)?.kind === "class"))
         return f.owner ?? f.scope;
       if (name !== null && (f.block ?? f.ambient)?.has(name))
         return null;
     }
     return null;
   }
-  componentOnly(owner, names) {
-    return new Set([...names].filter((n) => owner.comp?.get(n) === true));
+  ctorsOf(owner, names) {
+    if (owner.unprovable)
+      return EMPTY_MAP;
+    return new Map([...names].map((n) => [n, owner.comp?.get(n)]).filter(([, k]) => k));
   }
   bindable(name, ...at) {
     if (name === "globalThis")
@@ -14713,7 +14743,7 @@ class Analysis {
       this.fold(this.writeOwner(n, env), n, stores);
     const scopes = this.scopes.filter((s) => !s.frameless).map((s) => this.scopeFacts(s));
     for (const c of this.components.values())
-      c.components = this.componentOnly(c, c.names);
+      c.ctors = this.ctorsOf(c, c.names);
     return withAtoms(words, {
       bindings,
       bindingNames: [...aliasUsed],
@@ -14772,6 +14802,8 @@ class Analysis {
       const spec = st[2];
       if (isStruct(spec))
         this.noteDeclared(scope, spec);
+      if (isNode(spec) && spec[0] === "state")
+        this.fold(scope, wordOf(spec[2]), false);
       if (isNode(spec)) {
         const hv = headOf2(spec);
         if ((hv === "=" || hv === "void-assign") && spec.length === 4 && wordOf(spec[2]) !== undefined) {
@@ -14836,7 +14868,7 @@ class Analysis {
       handles: s.handles,
       own,
       classes: s.classes,
-      components: this.componentOnly(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...s.reactive.keys(), ...s.readonly.keys(), ...s.exportedConst.keys()]),
+      ctors: this.ctorsOf(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...(s.declared ?? EMPTY_ARRAY).map(([n]) => n), ...s.reactive.keys(), ...s.readonly.keys(), ...s.exportedConst.keys()]),
       importSpecs: s.importSpecs.size ? s.importSpecs : EMPTY_MAP,
       exportedConst: s.exportedConst,
       decls: s.decls === null ? null : s.decls.size === 0 ? EMPTY_MAP : new Map([...s.decls].filter(([, f]) => f.auth).map(([n, f]) => [n, { kind: f.kind, nodeId: this.idOf(f.node) }]))
@@ -16955,6 +16987,7 @@ function doIife(cx, node) {
 }
 function dammit(cx, node) {
   renderSyncGuard(cx, node);
+  rejectClassCall(cx, node);
   const callee = node[2];
   mark(cx, node, "$self", () => {
     mark(cx, node, "operator", () => cx.b.emit("await"));
@@ -16970,6 +17003,7 @@ function dammit(cx, node) {
 }
 function maybeDammit(cx, node) {
   renderSyncGuard(cx, node);
+  rejectClassCall(cx, node);
   const callee = node[2];
   if (isRubyNew(callee)) {
     throw positionedError(cx, node, "emitter: maybe dammit has no reading on a constructor — `?!` on a construction would make the " + "constructor an optional callee; construct and await with `X.new!`");
@@ -17060,7 +17094,7 @@ function chain(cx, node) {
       else
         f.role = beginMark(cx, n, "object");
     } else {
-      rejectComponentCall(cx, n);
+      rejectClassCall(cx, n);
       f.self = beginMark(cx, n, "$self");
       if (isInner)
         asReference(cx, n[2], () => head(cx, n, "callee", n[2]));
@@ -17318,6 +17352,7 @@ function call(cx, node) {
 }
 function dammitCalleeCall(cx, node, callee) {
   renderSyncGuard(cx, node);
+  rejectClassCall(cx, node, callee[2]);
   if (callee.parenthesized) {
     mark(cx, node, "$self", () => {
       cx.b.emit("(");
@@ -19357,7 +19392,7 @@ function rejectUnmountable(cx, leaf, word, call = null) {
     return;
   const own = renderVarKind(cx, name) !== null;
   const r = own ? null : resolveBareRead(cx, name);
-  if (!own && frameOwning(cx, name, "components") !== null) {
+  if (!own && frameOwning(cx, name, "ctors")?.ctors.get(name) === "component") {
     if (!isComponentName(name)) {
       throw wordError(cx, leaf, `emitter: '${name}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
     }
@@ -19373,22 +19408,29 @@ function rejectUnmountable(cx, leaf, word, call = null) {
     throw wordError(cx, leaf, `emitter: '${name}' names a binding here, so \`${word}\` could build a <${name}> or read the binding — ` + (outer ? "" : `write \`= ${name}\` on its own line for the value, or `) + "rename the binding to build the element");
   }
 }
-function rejectComponentCall(cx, call) {
-  const R = cx.rstate;
-  if (!R || cx.scopes.length !== R.scopeDepth || call[1].await === true)
+function rejectClassCall(cx, call, at = call[2]) {
+  const member = thisField(at);
+  const name = member ?? wordOf(at);
+  if (name === undefined || member === null && renderVarKind(cx, name) !== null)
     return;
-  const name = wordOf(call[2]);
-  if (name === undefined || renderVarKind(cx, name) !== null || frameOwning(cx, name, "components") === null)
+  const kind = (member !== null ? thisComponentFrame(cx) : frameOwning(cx, name, "ctors"))?.ctors.get(name);
+  if (kind === undefined)
     return;
-  const fix = respelledCall(cx, call, `${name}.new`);
-  if (fix === `${name}.new`) {
-    throw wordError(cx, call[2], `emitter: '${name}' is a component, and a component word ending a render line reads as ` + `a call of its class without \`new\` — write \`(${name})\` for the class, or \`${name}.new()\` for an instance`);
+  const callee = member === null ? name : textOf(cx, at);
+  const its = kind === "class" ? "the" : "its";
+  const fix = respelledCall(cx, call, `${callee}.new`, at);
+  const make = fix === `${callee}.new` ? `${callee}.new()` : fix ?? `${callee}.new(…)`;
+  const what = `emitter: '${callee}' is a ${kind}, and`;
+  if (cx.handler === call)
+    throw wordError(cx, at, `${what} a handler that calls it runs ${its} class without \`new\` — write \`-> ${make}\` to construct one per event`);
+  if (fix === `${callee}.new`) {
+    throw wordError(cx, at, `${what} a ${kind} word ending a render line reads as a call of ${its} class without \`new\` — ` + `write \`(${callee})\` for the class, or \`${make}\` for an instance`);
   }
-  throw wordError(cx, call[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` + `write \`${fix ?? `${name}.new(…)`}\` to construct one`);
+  throw wordError(cx, at, `${what} calling it runs ${its} class without \`new\` — write \`${make}\` to construct one`);
 }
-function respelledCall(cx, call, callee) {
-  const rest = cx.b.source.slice(spanOf(cx, call[2])[1], spanOf(cx, call)[1]);
-  return call[2].parenthesized || rest.includes(`
+function respelledCall(cx, call, callee, at = call[2]) {
+  const rest = cx.b.source.slice(spanOf(cx, at)[1], spanOf(cx, call)[1]);
+  return at.parenthesized || rest.includes(`
 `) ? null : callee + rest.replace(/^\?\.?/, "");
 }
 function valueBound(cx, name) {
@@ -19438,7 +19480,7 @@ function unboundWordError(cx, leaf, word, read = `= ${word}`) {
 function wordError(cx, leaf, message) {
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
   const span = id === null ? null : cx.stores.selfSpan(id);
-  return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
+  return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate?.node);
 }
 function renderNode(cx, sexpr, probe = false) {
   if (isSpread(sexpr))
@@ -20003,7 +20045,7 @@ function renderAttributes(cx, el, objExpr) {
         } else {
           const evType = cx.face.tsHandlerCastType(cx, value, known, known ?? "any");
           cx.b.emit("(");
-          site(cx.face.tsHandlerCast(cx, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))), evType));
+          site(cx.face.tsHandlerCast(cx, () => handlerExpr(cx, value), evType));
           cx.b.emit(`)(${ev})`);
         }
         cx.b.emit("))");
@@ -20394,6 +20436,9 @@ function checkUserSpelledBind(cx, pair) {
   if (cx.b.source.slice(row.sourceStart, row.sourceEnd).startsWith("__bind_")) {
     throw positionedError(cx, pair, "emitter: '__bind_…__:' is the compiler's two-way-binding channel — spell the binding `name <=> container` " + "(`__`-prefixed names are the compiler/runtime namespace)", cx.rstate.node);
   }
+}
+function handlerExpr(cx, value) {
+  withField(cx, "handler", value, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))));
 }
 function eventParamName(handler) {
   const used = new Set;
@@ -20809,7 +20854,7 @@ ${cx.replayPad}}` : " }");
       cx.face.tsScaffoldType(cx);
       cx.b.emit(`) => ${runtimeName(cx, "__batch")}(() => (`);
       const evType = cx.face.tsHandlerCastType(cx, value, listener?.known ?? null);
-      cx.face.tsHandlerCast(cx, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))), evType);
+      cx.face.tsHandlerCast(cx, () => handlerExpr(cx, value), evType);
       cx.b.emit(`)(${ev})))`);
     });
   }
@@ -21842,7 +21887,7 @@ function componentExpr(cx, node) {
   const pad = "  ".repeat(ind + 1);
   const ipad = pad + "  ";
   cx.cframes.push(frame);
-  cx.rframes.push({ reactive: new Set, bound: new Set, members, memberReactive, memberKinds, components: cx.facts.components.get(node).components });
+  cx.rframes.push({ reactive: new Set, bound: new Set, members, memberReactive, memberKinds, ctors: cx.facts.components.get(node).ctors });
   const prevMethod = cx.methodName;
   cx.methodName = null;
   const initFacts = hoistOf(cx, initValues);
@@ -22477,7 +22522,7 @@ function pushReactiveFrame(cx, stmts, bound, owner = null) {
     handles: f.handles,
     bound: new Set([...bound, ...f.own.keys()]),
     classes: f.classes,
-    components: f.components,
+    ctors: f.ctors,
     importSpecs: f.importSpecs,
     exportedConst: f.exportedConst
   });
@@ -22579,13 +22624,14 @@ function memberKindOf(cx, name) {
   return f === null || f.reactive.has(name) || f.bound.has(name) ? null : f.members.get(name);
 }
 function thisMemberKindOf(cx, name) {
+  return thisComponentFrame(cx)?.members.get(name) ?? null;
+}
+function thisComponentFrame(cx) {
   if (thisRebound(cx))
     return null;
-  for (let i = cx.rframes.length - 1;i >= 0; i--) {
-    const f = cx.rframes[i];
-    if (f.members !== undefined)
-      return f.members.has(name) ? f.members.get(name) : null;
-  }
+  for (let i = cx.rframes.length - 1;i >= 0; i--)
+    if (cx.rframes[i].members !== undefined)
+      return cx.rframes[i];
   return null;
 }
 function targetsRestView(t) {
@@ -23476,6 +23522,7 @@ class Context {
     this.renderSelf = null;
     this.projectionHost = null;
     this.projectionParam = null;
+    this.handler = null;
   }
 }
 function isReactiveDecl(cx, x) {
@@ -33838,7 +33885,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "dce5f009b683ef39";
+var compilerBuild = () => "4c58a59d938af04e";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

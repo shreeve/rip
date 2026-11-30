@@ -503,7 +503,7 @@ export function componentExpr(cx, node) {
   const pad = '  '.repeat(ind + 1);
   const ipad = pad + '  ';
   cx.cframes.push(frame);
-  cx.rframes.push({ reactive: new Set(), bound: new Set(), members, memberReactive, memberKinds, components: cx.facts.components.get(node).components });
+  cx.rframes.push({ reactive: new Set(), bound: new Set(), members, memberReactive, memberKinds, ctors: cx.facts.components.get(node).ctors });
   const prevMethod = cx.methodName;
   cx.methodName = null;
 

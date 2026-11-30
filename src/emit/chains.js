@@ -18,7 +18,7 @@ import { inScope, liveReserve, liveScope, liveTemp } from './scope.js';
 import { dammit, maybeDammit, ownKeyText, regexIndex } from './operators.js';
 import { negativeLiteralKey } from './literals.js';
 import { superCall } from './classes.js';
-import { rejectComponentCall } from './render.js';
+import { rejectClassCall } from './render.js';
 
 // A return GUARD: `x or return e`. The return must target the
 // enclosing function, so no expression lowering exists — the guard
@@ -124,7 +124,7 @@ export function chain(cx, node) {
       else f.role = beginMark(cx, n, 'object');
     } else {
       // A call: ["call", attrs, callee, ...args].
-      rejectComponentCall(cx, n);
+      rejectClassCall(cx, n);
       f.self = beginMark(cx, n, '$self');
       if (isInner) asReference(cx, n[2], () => head(cx, n, 'callee', n[2]));
       else f.role = beginMark(cx, n, 'callee');
@@ -463,6 +463,7 @@ export function call(cx, node) {
 // (`(f!)(a)` → `(await f())(a)`, not `await f(a)`).
 function dammitCalleeCall(cx, node, callee) {
   renderSyncGuard(cx, node);
+  rejectClassCall(cx, node, callee[2]);
   if (callee.parenthesized) {
     mark(cx, node, '$self', () => {
       cx.b.emit('(');

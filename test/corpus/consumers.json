@@ -3823,6 +3823,58 @@
   "js": "2ivy1mdvjlcsk",
   "ts": "pp8ss90hnrcg"
  },
+ "row classes.rip › fail a class called without new rejects": {
+  "js": "191ncp2n4wg94",
+  "ts": "191ncp2n4wg94"
+ },
+ "row classes.rip › fail a class value called in a function rejects": {
+  "js": "2wvs6wz9vetja",
+  "ts": "2wvs6wz9vetja"
+ },
+ "row classes.rip › fail a class called in its own method rejects": {
+  "js": "1bny19a5w92ir",
+  "ts": "1bny19a5w92ir"
+ },
+ "row classes.rip › fail an awaited class call rejects": {
+  "js": "1htola3gzm1se",
+  "ts": "1htola3gzm1se"
+ },
+ "row classes.rip › fail an optional class call rejects": {
+  "js": "191ncp2n4wg94",
+  "ts": "191ncp2n4wg94"
+ },
+ "row classes.rip › test a reassigned class is called": {
+  "js": "2evf1eya34ygh",
+  "ts": "1cnu1aatz0kvm"
+ },
+ "row classes.rip › test an updated class binding is no class": {
+  "js": "2jd9nsmgjlxuh",
+  "ts": "34qclxd62qx37"
+ },
+ "row classes.rip › test a class value reassigned to a function is called": {
+  "js": "136rbk7trxpby",
+  "ts": "2kg67ju5ych9k"
+ },
+ "row classes.rip › test a parameter shadowing a class is called": {
+  "js": "3rc3ff6j54her",
+  "ts": "2iws36jsixjpm"
+ },
+ "row classes.rip › test a comprehension variable shadowing a class is called": {
+  "js": "20w2swpemfx",
+  "ts": "3cv3ris3kqzhe"
+ },
+ "row classes.rip › test a factory named like a class is called": {
+  "js": "1s6ky3rqoeiut",
+  "ts": "2aijotovqvazj"
+ },
+ "row classes.rip › test a class's statics and Function methods are calls": {
+  "js": "syn51f31htie",
+  "ts": "35isrgzs7qe4n"
+ },
+ "row classes.rip › code an imported class call compiles unchanged": {
+  "js": "1yp4nqugkr3fc",
+  "ts": "1yp4nqugkr3fc"
+ },
  "row classes.rip › fail class with member-access name does not parse": {
   "js": "10upq8nfuux0l",
   "ts": "10upq8nfuux0l"
@@ -5042,6 +5094,78 @@
  "row components.rip › test a reactive child prop pushes every re-evaluation and never the constructed value": {
   "js": "33lepgis0zlhy",
   "ts": "3w2ff8bfnwd6m"
+ },
+ "row components.rip › fail a component called in a handler function names the construction spelling": {
+  "js": "27xo38dfhvq6w",
+  "ts": "27xo38dfhvq6w"
+ },
+ "row components.rip › fail a component word as a handler names a constructing function": {
+  "js": "3ao637q6p802o",
+  "ts": "3ao637q6p802o"
+ },
+ "row components.rip › fail a component call as a handler names a constructing function": {
+  "js": "40bs5581elww",
+  "ts": "40bs5581elww"
+ },
+ "row components.rip › fail a component word as a child component handler names a constructing function": {
+  "js": "2adk6wx8jdhxy",
+  "ts": "2adk6wx8jdhxy"
+ },
+ "row components.rip › fail a component called in a method names the construction spelling": {
+  "js": "1nz0kdh7xcxfx",
+  "ts": "1nz0kdh7xcxfx"
+ },
+ "row components.rip › fail a component called in a computed names the construction spelling": {
+  "js": "205pvzt6rdoex",
+  "ts": "205pvzt6rdoex"
+ },
+ "row components.rip › fail a component called in an effect names the construction spelling": {
+  "js": "1xrjkz9nak2ed",
+  "ts": "1xrjkz9nak2ed"
+ },
+ "row components.rip › fail a component called in module code names the construction spelling": {
+  "js": "2jwy117rjucdq",
+  "ts": "2jwy117rjucdq"
+ },
+ "row components.rip › fail a component member called through this names the construction spelling": {
+  "js": "18dyrzdmofxov",
+  "ts": "18dyrzdmofxov"
+ },
+ "row components.rip › fail a component member called by name names the construction spelling": {
+  "js": "1ri0k4n536273",
+  "ts": "1ri0k4n536273"
+ },
+ "row components.rip › fail a component member called through this echoes the spelling": {
+  "js": "1a7j8b90q1250",
+  "ts": "1a7j8b90q1250"
+ },
+ "row components.rip › test a member written through this in any spelling is called": {
+  "js": "vzlrmm8cmh51",
+  "ts": "2jz9jtyifn97k"
+ },
+ "row components.rip › test a computed write through this leaves every member unproven": {
+  "js": "hbnrd9jbhr69",
+  "ts": "3gadjvnb974z"
+ },
+ "row components.rip › code an exported state holding a class is called": {
+  "js": "141ie1n9mbg6i",
+  "ts": "141ie1n9mbg6i"
+ },
+ "row components.rip › test an offered or accepted state and a prop state holding a class are called": {
+  "js": "1tfyf1pbhop1g",
+  "ts": "2pyui5iigt06d"
+ },
+ "row components.rip › test a computed holding a class is called": {
+  "js": "2tnlduv7rz9e4",
+  "ts": "vsht8kp4tkjk"
+ },
+ "row components.rip › fail a sealed state member holding a class rejects": {
+  "js": "1bh7yned5pjlp",
+  "ts": "1bh7yned5pjlp"
+ },
+ "row components.rip › test a call through this of a non-member, a shadowing parameter and constructing handlers compile": {
+  "js": "2tgtebdsywu76",
+  "ts": "3q9hp18yuzhkq"
  },
  "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
   "js": "dxejw3lxlrco",

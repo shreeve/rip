@@ -412,8 +412,8 @@ class Analysis {
     this.curTop = null;      // the statement of `hs` being walked
     this.hscopes = [];       // every scope that hoists, in walk order
     this.fieldScopes = [];   // every class field value the planner reads
-    this.components = new Map(); // component node → { members, initValues, names, comp, components }
-    this.writes = [];        // [name, stores a component, env] per word write, resolved once scopes settle
+    this.components = new Map(); // component node → { members, initValues, names, comp, ctors }
+    this.writes = [];        // [name, what it stores (storedClass), env] per word write, resolved once scopes settle
     this.classes = new Map();    // class body → its model (classBody)
     this.hoistAt = new Map(); // a value walked by another scope's hoist
     // Node id → predicate bits.
@@ -1020,7 +1020,12 @@ class Analysis {
     // An update writes its name and declares nothing: the block rule and
     // the write-before-declaration rule read it. One in a class field's
     // value runs at construction, after the scope's declarations.
-    if (hv === '++' || hv === '--' || hv === '//=' || hv === '%%=') this.bindable(wordOf(x[2]), x[2]);
+    if (hv === '++' || hv === '--' || hv === '//=' || hv === '%%=') {
+      const w = wordOf(x[2]);
+      this.bindable(w, x[2]);
+      if (w !== undefined) this.writes.push([w, false, this.env]);
+      else this.memberWrites(x[2]);
+    }
     if (rs !== null && (hv === '++' || hv === '--') && x.length === 3) {
       const w = wordOf(x[2]);
       if (w !== undefined && !(rs.heads?.has(w) ?? false) && !(rs.fieldDepth > 0)) rs.forms.push({ name: w, kind: 'update', node: x, auth: false, update: true });
@@ -1595,7 +1600,9 @@ class Analysis {
       if (m.name === undefined || m.kind === 'hook') continue;
       names.add(m.name);
       this.bindable(m.name, m.kind === 'accept' ? m.node[2] : m.node);
-      this.fold(entry, m.name, this.storesComponent(m.name, m.node));
+      // Code this module cannot see writes a prop state (`@x := v`, the
+      // parent's push) and an offered one (its acceptors).
+      this.fold(entry, m.name, !m.isPublic && m.offer === null && this.storedClass(m.name, m.node));
       if (m.kind === 'readonly') ro.push(m.value);
       else if (m.kind === 'plain') plain.push(m.value);
       else if (m.kind === 'state') state.push(m.value);
@@ -1760,9 +1767,9 @@ class Analysis {
     // Every write is kept with its environment and folds into the
     // binding it resolves to once the scopes settle; `@name` folds into
     // the enclosing component.
-    if (tw !== undefined) { this.writes.push([tw, this.storesComponent(tw, x), this.env]); this.rabName(tw, m); }
+    if (tw !== undefined) { this.writes.push([tw, this.storedClass(tw, x), this.env]); this.rabName(tw, m); }
     else if (isPattern(target)) for (const n of this.rabPattern(target, m)) this.writes.push([n, false, this.env]);
-    else if (isStaticKey(target)) this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (tw === undefined) this.memberWrites(target);
     this.assignedTypeName(target, x[3]);
     if ((m & HOIST) && !this.headWrite(tw)) {
       if (tw !== undefined) {
@@ -2415,7 +2422,7 @@ class Analysis {
   // ── redeclaration ──────────────────────────────────────────────────
   // Record an authoritative declaring form (a second one for a name rejects in endScope).
   auth(scope, name, kind, node, at = node) {
-    if (typeof name === 'string') { this.bindable(name, at); this.fold(scope, name, this.storesComponent(name, node)); scope.forms.push({ name, kind, node, auth: true }); }
+    if (typeof name === 'string') { this.bindable(name, at); this.fold(scope, name, this.storedClass(name, node)); scope.forms.push({ name, kind, node, auth: true }); }
   }
 
   // Record a plain write; a loop-head or catch name written inside its loop or handler is not a form of the scope.
@@ -2423,37 +2430,61 @@ class Analysis {
     if (typeof name === 'string' && !(scope.heads?.has(name) ?? false)) { this.bindable(name, node); scope.forms.push({ name, kind: 'plain', node, auth: false }); }
   }
 
-  // Does this write of `name` store a component, through a chain
-  // (`P = Q = component`) too?
-  storesComponent(name, node) {
-    let v = isNode(node) && wordOf(node[2]) === name ? node[3] : undefined;
+  // What this write of `name` stores, through a chain (`P = Q = component`)
+  // too: 'component', 'class' (its own class declaration included), or
+  // false. A computed (`~=`) is never proven to hold one.
+  storedClass(name, node) {
+    if (!isNode(node) || node[0] === 'computed') return false;
+    let v = node[0] === 'class' ? node : wordOf(node[2]) === name ? node[3] : undefined;
     while (isNode(v) && v[0] === '=' && v.length === 4) v = v[3];
-    return isNode(v) && this.isComponentDecl(v);
+    return isNode(v) && (v[0] === 'class' ? 'class' : this.isComponentDecl(v) && 'component');
   }
 
   // Folds a write into its binding's owner (a scope or a component's
-  // member entry): `comp` keeps, per name, whether every write stores a
-  // component. A render word bound to one that does rejects rather than
-  // read the class as text.
+  // member entry): `comp` keeps, per name, what every write stores — a
+  // 'component', a 'class' (a mix of the two too), or false. A render word
+  // bound to a component rejects rather than read the class as text, and a
+  // call of either rejects rather than run the class without `new`.
   fold(owner, name, stores) {
-    if (owner !== null) (owner.comp ??= new Map()).set(name, owner.comp.get(name) !== false && stores);
+    if (owner === null) return;
+    const prior = (owner.comp ??= new Map()).get(name);
+    owner.comp.set(name, prior === undefined || prior === stores ? stores : prior && stores && 'class');
+  }
+
+  // A write through `this` (`@x`, `this['x']`, either as a pattern
+  // element) folds into the enclosing component's member. A computed key
+  // (`this[k]`) could write any member, so none of the component's members
+  // is provably a class.
+  memberWrites(target, inPattern = false) {
+    if (!isStruct(target)) return;
+    if (isStaticKey(target)) return this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (!isNode(target) || target[0] !== '[]' || wordOf(target[2]) !== 'this') {
+      if (inPattern || isPattern(target)) for (let i = 2; i < target.length; i++) this.memberWrites(target[i], true);
+      return;
+    }
+    const owner = this.writeOwner(null, this.env);
+    const key = isNode(target[3]) && target[3][0] === 'string' ? wordOf(target[3]) : '';
+    if (/^(["'])[^\\]*\1$/.test(key)) this.fold(owner, key.slice(1, -1), false);
+    else if (owner !== null) owner.unprovable = true;
   }
 
   // The owner a write of `name` from `env` folds into: the nearest
-  // settled scope or component that binds it; null for a loop or catch
-  // variable or the REPL's seed. A null name asks for the nearest
-  // component.
+  // settled scope (by a hoisted name or a class declaration) or
+  // component that binds it; null for a loop or catch variable or the
+  // REPL's seed. A null name asks for the nearest component.
   writeOwner(name, env) {
     for (let f = env; f !== null; f = f.next) {
-      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && f.scope?.names?.has(name)) return f.owner ?? f.scope;
+      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && (f.scope?.names?.has(name) || f.scope?.decls?.get(name)?.kind === 'class')) return f.owner ?? f.scope;
       if (name !== null && (f.block ?? f.ambient)?.has(name)) return null;
     }
     return null;
   }
 
-  // The names among `names` whose every write stores a component.
-  componentOnly(owner, names) {
-    return new Set([...names].filter((n) => owner.comp?.get(n) === true));
+  // The names among `names` whose every write stores a class or a
+  // component, each with what it stores.
+  ctorsOf(owner, names) {
+    if (owner.unprovable) return EMPTY_MAP;
+    return new Map([...names].map((n) => [n, owner.comp?.get(n)]).filter(([, k]) => k));
   }
 
   // `globalThis` stays the host's global object: the runtimes and the
@@ -3907,7 +3938,7 @@ class Analysis {
 
     for (const [n, stores, env] of this.writes) this.fold(this.writeOwner(n, env), n, stores);
     const scopes = this.scopes.filter((s) => !s.frameless).map((s) => this.scopeFacts(s));
-    for (const c of this.components.values()) c.components = this.componentOnly(c, c.names);
+    for (const c of this.components.values()) c.ctors = this.ctorsOf(c, c.names);
     return withAtoms(words, {
       bindings,
       bindingNames: [...aliasUsed],
@@ -3957,6 +3988,8 @@ class Analysis {
     if (h === 'export') {
       const spec = st[2];
       if (isStruct(spec)) this.noteDeclared(scope, spec);
+      // An importer writes an exported state.
+      if (isNode(spec) && spec[0] === 'state') this.fold(scope, wordOf(spec[2]), false);
       if (isNode(spec)) {
         const hv = headOf(spec);
         if ((hv === '=' || hv === 'void-assign') && spec.length === 4 && wordOf(spec[2]) !== undefined) {
@@ -4015,8 +4048,8 @@ class Analysis {
       handles: s.handles,
       own,
       classes: s.classes,
-      // The names this scope binds by a write that only ever store a component.
-      components: this.componentOnly(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...s.reactive.keys(), ...s.readonly.keys(), ...s.exportedConst.keys()]),
+      // The names this scope binds that only ever store a class or a component.
+      ctors: this.ctorsOf(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...(s.declared ?? EMPTY_ARRAY).map(([n]) => n), ...s.reactive.keys(), ...s.readonly.keys(), ...s.exportedConst.keys()]),
       importSpecs: s.importSpecs.size ? s.importSpecs : EMPTY_MAP,
       exportedConst: s.exportedConst,
       decls: s.decls === null ? null : s.decls.size === 0 ? EMPTY_MAP

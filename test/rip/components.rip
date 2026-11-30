@@ -1372,6 +1372,218 @@ test 'a reactive child prop pushes every re-evaluation and never the constructed
     globalThis.SVGElement = priorSvg
 ''', ['in place 1', 'rest 1/2', 'merge 1/2', 're-asserted 1', 'built 1']
 
+# Outside render the same call runs the class without `new`: a handler, a
+# method, a computed, an effect, plain code. A handler that is itself the
+# call takes a function that constructs one per event.
+fail 'a component called in a handler function names the construction spelling', '''
+  Card = component
+    render
+      span "x"
+  App = component
+    render
+      button @click: -> Card(1)
+''', "components.rip>:6:23: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(1)` to construct one"
+
+fail 'a component word as a handler names a constructing function', '''
+  Card = component
+    render
+      span "x"
+  App = component
+    render
+      button @click: Card
+''', "components.rip>:6:20: emitter: 'Card' is a component, and a handler that calls it runs its class without `new` — write `-> Card.new()` to construct one per event"
+
+fail 'a component call as a handler names a constructing function', '''
+  Card = component
+    render
+      span "x"
+  App = component
+    render
+      button @click: Card(1)
+''', "components.rip>:6:20: emitter: 'Card' is a component, and a handler that calls it runs its class without `new` — write `-> Card.new(1)` to construct one per event"
+
+fail 'a component word as a child component handler names a constructing function', '''
+  Card = component
+    render
+      span "x"
+  Kid = component
+    render
+      span "k"
+  App = component
+    render
+      Kid @click: Card
+''', "components.rip>:9:17: emitter: 'Card' is a component, and a handler that calls it runs its class without `new` — write `-> Card.new()` to construct one per event"
+
+fail 'a component called in a method names the construction spelling', '''
+  Card = component
+    render
+      span "x"
+  App = component
+    go: -> Card(1)
+    render
+      span "a"
+''', "components.rip>:5:10: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(1)` to construct one"
+
+fail 'a component called in a computed names the construction spelling', '''
+  Card = component
+    render
+      span "x"
+  App = component
+    x ~= Card(1)
+    render
+      span "a"
+''', "components.rip>:5:8: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(1)` to construct one"
+
+fail 'a component called in an effect names the construction spelling', '''
+  Card = component
+    render
+      span "x"
+  App = component
+    ~> Card(1)
+    render
+      span "a"
+''', "components.rip>:5:6: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new(1)` to construct one"
+
+fail 'a component called in module code names the construction spelling', '''
+  Card = component
+    render
+      span "x"
+  f = -> Card x: 1
+''', "components.rip>:4:8: emitter: 'Card' is a component, and calling it runs its class without `new` — write `Card.new x: 1` to construct one"
+
+fail 'a component member called through this names the construction spelling', '''
+  App = component
+    Inner = component
+      render
+        span "i"
+    go: -> @Inner(1)
+    render
+      span "a"
+''', "components.rip>:5:10: emitter: '@Inner' is a component, and calling it runs its class without `new` — write `@Inner.new(1)` to construct one"
+
+fail 'a component member called by name names the construction spelling', '''
+  App = component
+    Inner = component
+      render
+        span "i"
+    go: -> Inner(1)
+    render
+      span "a"
+''', "components.rip>:5:10: emitter: 'Inner' is a component, and calling it runs its class without `new` — write `Inner.new(1)` to construct one"
+
+fail 'a component member called through this echoes the spelling', '''
+  App = component
+    Inner = component
+      render
+        span "i"
+    go: -> this.Inner(1)
+    render
+      span "a"
+''', "components.rip>:5:10: emitter: 'this.Inner' is a component, and calling it runs its class without `new` — write `this.Inner.new(1)` to construct one"
+
+# A member written through `this` is no proven class: as a pattern element,
+# through a string key, or updated. A computed key on `this` could write
+# any member. A state that code outside the module can write (exported,
+# offered or accepted, a prop state) is never proven, nor is a computed.
+test 'a member written through this in any spelling is called', '''
+  App = component
+    A = class
+    B = class
+    C = class
+    D = class
+    E = class
+    swap: (p) ->
+      [@A] = [(x) -> x + 1]
+      {k: @B} = {k: (x) -> x + 2}
+      [@C, @n] = p
+      this['D'] = (x) -> x + 4
+    go: -> [@A(1), @B(1), C(1), @D(1)]
+    render
+      span "a"
+  o = {}
+  App.prototype.swap.call o, [((x) -> x + 3), 0]
+  App.prototype.go.call o
+''', [2, 3, 4, 5]
+
+test 'a computed write through this leaves every member unproven', '''
+  App = component
+    A = class
+    swap: (k) -> this[k] = (x) -> x * 2
+    go: -> @A(4)
+    render
+      span "a"
+  o = {}
+  App.prototype.swap.call o, 'A'
+  App.prototype.go.call o
+''', 8
+
+code 'an exported state holding a class is called', '''
+  export Foo := class
+  f = -> Foo(1)
+''', '''
+  export const Foo = __state(class {
+  });
+  let f = function() {
+    return Foo.value(1);
+  };
+'''
+
+test 'an offered or accepted state and a prop state holding a class are called', '''
+  Shell = component
+    offer Maker := class
+    go: -> Maker(1)
+    render
+      span "a"
+  Kid = component
+    accept Maker from Shell
+    swap: -> Maker = (x) -> x
+    make: -> Maker(2)
+    render
+      span "k"
+  Box = component
+    @Item := class
+    go: -> @Item(3)
+    render
+      span "b"
+  [typeof Shell, typeof Kid, typeof Box]
+''', ['function', 'function', 'function']
+
+test 'a computed holding a class is called', '''
+  App = component
+    K ~= class
+    go: -> K(1)
+    render
+      span "a"
+  typeof App
+''', 'function'
+
+fail 'a sealed state member holding a class rejects', '''
+  App = component
+    K := class
+    go: -> K(1)
+    render
+      span "a"
+''', "components.rip>:3:10: emitter: 'K' is a class, and calling it runs the class without `new` — write `K.new(1)` to construct one"
+
+# `@Inner` names the component's own member: a module-level component of
+# that name is no member. A parameter shadows a member, and the
+# construction spelling compiles in a handler and through `this`.
+test 'a call through this of a non-member, a shadowing parameter and constructing handlers compile', '''
+  Inner = component
+    render
+      span "i"
+  App = component
+    Kid = component
+      render
+        span "k"
+    viaThis: -> @Inner(1)
+    viaParam: (Kid) -> Kid(2)
+    make: -> @Kid.new()
+    render
+      button @click: -> Inner.new()
+  [typeof App, App.prototype.viaParam((n) -> n * 4)]
+''', ['function', 8]
+
 test 'a component passed as a prop by its parenthesized name or constructed renders', '''
   prior = globalThis.document
   globalThis.document =
