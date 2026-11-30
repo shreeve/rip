@@ -277,6 +277,33 @@ describe('computed: laziness, caching, invalidation', () => {
     })).toEqual([['throw', 'Error', 'cboom'], ['throw', 'Error', 'cboom'], 6, 3]);
   });
 
+  test('a computed that threw notifies its subscribers on the next dependency change', () => {
+    const outcome = both((rt) => {
+      const n = rt.__state(1);
+      let calls = 0;
+      const c = rt.__computed(() => { calls++; if (n.value === 2) throw new Error('cboom'); return n.value * 10; });
+      const seen = [];
+      rt.__effect(() => { seen.push(c.value); });
+      const write = caught(() => { n.value = 2; });
+      n.value = 3;
+      return [write, seen, calls];
+    });
+    expect(outcome).toEqual([['throw', 'Error', 'cboom'], [10, 30], 3]);
+  });
+
+  test('a throwing computed recomputes once per dependency change, never on an idle write', () => {
+    const outcome = both((rt) => {
+      const n = rt.__state(1);
+      let calls = 0;
+      const c = rt.__computed(() => { calls++; if (n.value === 2) throw new Error('cboom'); return n.value; });
+      rt.__effect(() => { c.value; });
+      caught(() => { n.value = 2; });
+      n.value = 2;
+      return calls;
+    });
+    expect(outcome).toBe(2);
+  });
+
   test('a SELF-REFERENCING computed rejects precisely instead of recursing', () => {
     const outcome = both((rt) => {
       const c = rt.__computed(() => c.value + 1);

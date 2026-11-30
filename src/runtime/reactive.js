@@ -494,7 +494,9 @@ function __state(initialValue) {
   return new State(initialValue);
 }
 
-const CLEAN = 0, CHECK = 1, DIRTY = 2;
+// FAILED: DIRTY whose last evaluation threw. Its subscribers were not
+// notified by that run, so the next invalidation must notify them.
+const CLEAN = 0, CHECK = 1, DIRTY = 2, FAILED = 3;
 
 // Pull-check: did any computed this consumer read last run actually
 // change its output since? Recomputes those computeds on demand
@@ -557,8 +559,8 @@ class Computed extends Source {
     if (this._dead || this._locked) return;
     if (this._computing) throw new Error(DEPENDENCY_WRITE);
     const was = this._dirty;
-    if (hard) this._dirty = DIRTY; else if (was === CLEAN) this._dirty = CHECK;
-    if (was !== CLEAN) return;
+    if (hard || was === FAILED) this._dirty = DIRTY; else if (was === CLEAN) this._dirty = CHECK;
+    if (was !== CLEAN && was !== FAILED) return;
     for (let l = this._subsHead; l !== null; l = l.nextSub) {
       if (!live(l)) continue;
       const sub = l.sub;
@@ -586,7 +588,7 @@ class Computed extends Source {
     if (this._dirty === CHECK && !this._locked) {
       this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN;
     }
-    if (this._dirty === DIRTY && !this._locked) {
+    if (this._dirty >= DIRTY && !this._locked) {
       beginRun(this);
       this._written = null;
       __currentEffect = this;
@@ -597,6 +599,9 @@ class Computed extends Source {
         if (next !== this._value) this.version++;
         this._value = next;
         this._dirty = CLEAN;
+      } catch (e) {
+        this._dirty = FAILED;
+        throw e;
       } finally {
         this._computing = false;
         __computingStack.pop();
