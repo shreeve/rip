@@ -27399,6 +27399,7 @@ function __state(initialValue) {
 var CLEAN = 0;
 var CHECK = 1;
 var DIRTY = 2;
+var FAILED = 3;
 function __computedDepsChanged(consumer) {
   const prev = __currentEffect;
   __currentEffect = null;
@@ -27454,11 +27455,11 @@ class Computed extends Source {
     if (this._computing)
       throw new Error(DEPENDENCY_WRITE);
     const was = this._dirty;
-    if (hard)
+    if (hard || was === FAILED)
       this._dirty = DIRTY;
     else if (was === CLEAN)
       this._dirty = CHECK;
-    if (was !== CLEAN)
+    if (was !== CLEAN && was !== FAILED)
       return;
     for (let l = this._subsHead;l !== null; l = l.nextSub) {
       if (!live(l))
@@ -27485,7 +27486,7 @@ class Computed extends Source {
     if (this._dirty === CHECK && !this._locked) {
       this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN;
     }
-    if (this._dirty === DIRTY && !this._locked) {
+    if (this._dirty >= DIRTY && !this._locked) {
       beginRun(this);
       this._written = null;
       __currentEffect = this;
@@ -27497,6 +27498,9 @@ class Computed extends Source {
           this.version++;
         this._value = next;
         this._dirty = CLEAN;
+      } catch (e) {
+        this._dirty = FAILED;
+        throw e;
       } finally {
         this._computing = false;
         __computingStack.pop();
@@ -33832,7 +33836,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "9056025b9e6393aa";
+var compilerBuild = () => "9c5559589bcb9bc4";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
