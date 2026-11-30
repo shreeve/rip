@@ -494,8 +494,8 @@ function __state(initialValue) {
   return new State(initialValue);
 }
 
-// FAILED: DIRTY whose last evaluation threw. Its subscribers were not
-// notified by that run, so the next invalidation must notify them.
+// FAILED: DIRTY whose last evaluation (or dependency check) threw. It never
+// returned to CLEAN, so the next invalidation must propagate again.
 const CLEAN = 0, CHECK = 1, DIRTY = 2, FAILED = 3;
 
 // Pull-check: did any computed this consumer read last run actually
@@ -554,7 +554,7 @@ class Computed extends Source {
 
   // hard: a state dependency changed (must recompute). soft: an
   // upstream computed was invalidated (recompute only if it turns out
-  // to have changed). Propagation happens once, on CLEAN → not.
+  // to have changed). Propagation happens once, on CLEAN or FAILED → not.
   markDirty(hard) {
     if (this._dead || this._locked) return;
     if (this._computing) throw new Error(DEPENDENCY_WRITE);
@@ -586,7 +586,8 @@ class Computed extends Source {
         'recursive computed reads are not supported');
     }
     if (this._dirty === CHECK && !this._locked) {
-      this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN;
+      try { this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN; }
+      catch (e) { this._dirty = FAILED; throw e; }
     }
     if (this._dirty >= DIRTY && !this._locked) {
       beginRun(this);

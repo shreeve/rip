@@ -291,6 +291,37 @@ describe('computed: laziness, caching, invalidation', () => {
     expect(outcome).toEqual([['throw', 'Error', 'cboom'], [10, 30], 3]);
   });
 
+  test('a computed chain through a computed that threw notifies on the next change', () => {
+    const outcome = both((rt) => {
+      const n = rt.__state(1);
+      const a = rt.__computed(() => { if (n.value === 2) throw new Error('boom'); return n.value * 100; });
+      const b = rt.__computed(() => a.value + 1);
+      const seen = [];
+      rt.__effect(() => { seen.push(b.value); });
+      const write = caught(() => { n.value = 2; });
+      n.value = 3;
+      n.value = 4;
+      return [write[0], seen];
+    });
+    expect(outcome).toEqual(['throw', [101, 301, 401]]);
+  });
+
+  test('a diamond through a computed that threw notifies on the next change', () => {
+    const outcome = both((rt) => {
+      const n = rt.__state(1);
+      const a = rt.__computed(() => { if (n.value === 2) throw new Error('boom'); return n.value; });
+      const l = rt.__computed(() => a.value + 1);
+      const r = rt.__computed(() => a.value * 2);
+      const seen = [];
+      rt.__effect(() => { seen.push(l.value + ',' + r.value); });
+      caught(() => { n.value = 2; });
+      n.value = 3;
+      n.value = 4;
+      return seen;
+    });
+    expect(outcome).toEqual(['2,2', '4,6', '5,8']);
+  });
+
   test('a throwing computed recomputes once per dependency change, never on an idle write', () => {
     const outcome = both((rt) => {
       const n = rt.__state(1);
