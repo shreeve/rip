@@ -277,6 +277,80 @@ describe('computed: laziness, caching, invalidation', () => {
     })).toEqual([['throw', 'Error', 'cboom'], ['throw', 'Error', 'cboom'], 6, 3]);
   });
 
+  test('a computed that threw notifies its subscribers on the next dependency change', () => {
+    const outcome = both((rt) => {
+      const n = rt.__state(1);
+      let calls = 0;
+      const c = rt.__computed(() => { calls++; if (n.value === 2) throw new Error('cboom'); return n.value * 10; });
+      const seen = [];
+      rt.__effect(() => { seen.push(c.value); });
+      const write = caught(() => { n.value = 2; });
+      n.value = 3;
+      return [write, seen, calls];
+    });
+    expect(outcome).toEqual([['throw', 'Error', 'cboom'], [10, 30], 3]);
+  });
+
+  test('a computed chain through a computed that threw notifies on the next change', () => {
+    const outcome = both((rt) => {
+      const n = rt.__state(1);
+      const a = rt.__computed(() => { if (n.value === 2) throw new Error('boom'); return n.value * 100; });
+      const b = rt.__computed(() => a.value + 1);
+      const seen = [];
+      rt.__effect(() => { seen.push(b.value); });
+      const write = caught(() => { n.value = 2; });
+      n.value = 3;
+      n.value = 4;
+      return [write[0], seen];
+    });
+    expect(outcome).toEqual(['throw', [101, 301, 401]]);
+  });
+
+  test('a diamond through a computed that threw notifies on the next change', () => {
+    const outcome = both((rt) => {
+      const n = rt.__state(1);
+      const a = rt.__computed(() => { if (n.value === 2) throw new Error('boom'); return n.value; });
+      const l = rt.__computed(() => a.value + 1);
+      const r = rt.__computed(() => a.value * 2);
+      const seen = [];
+      rt.__effect(() => { seen.push(l.value + ',' + r.value); });
+      caught(() => { n.value = 2; });
+      n.value = 3;
+      n.value = 4;
+      return seen;
+    });
+    expect(outcome).toEqual(['2,2', '4,6', '5,8']);
+  });
+
+  test('two bindings, one through a chain that threw, both follow later writes', () => {
+    const outcome = both((rt) => {
+      const n = rt.__state(1);
+      const a = rt.__computed(() => { if (n.value === 2) throw new Error('boom'); return n.value * 10; });
+      const b = rt.__computed(() => a.value + 1);
+      const seen = [];
+      rt.__effect(() => { seen.push('a' + a.value); });
+      rt.__effect(() => { seen.push('b' + b.value); });
+      const write = caught(() => { n.value = 2; });
+      n.value = 3;
+      n.value = 4;
+      return [write[0], seen];
+    });
+    expect(outcome).toEqual(['throw', ['a10', 'b11', 'a30', 'b31', 'a40', 'b41']]);
+  });
+
+  test('a throwing computed recomputes once per dependency change, never on an idle write', () => {
+    const outcome = both((rt) => {
+      const n = rt.__state(1);
+      let calls = 0;
+      const c = rt.__computed(() => { calls++; if (n.value === 2) throw new Error('cboom'); return n.value; });
+      rt.__effect(() => { c.value; });
+      caught(() => { n.value = 2; });
+      n.value = 2;
+      return calls;
+    });
+    expect(outcome).toBe(2);
+  });
+
   test('a SELF-REFERENCING computed rejects precisely instead of recursing', () => {
     const outcome = both((rt) => {
       const c = rt.__computed(() => c.value + 1);
@@ -1285,13 +1359,7 @@ describe('divergence: a throwing flush must not brick the state', () => {
     ]);
   });
 
-  test('both: effects still pending in an aborted flush snapshot are dropped (pinned as-is)', () => {
-    // The abandonment itself is shared behavior — the flush loop stops
-    // at the throwing effect and the snapshot's tail never runs. (In
-    // this BATCHED case the flush runs from __batch's finally, outside
-    // any state's notify window, so no state bricks in the old runtime either and a
-    // later notify re-queues the dropped tail in both runtimes; the
-    // unbatched sibling facet below is where recovery diverges.)
+  test('both: an effect that throws does not stop the flush — the rest run, then the first error propagates', () => {
     expect(both((rt) => {
       const s = rt.__state(1);
       const seen = [];
@@ -1299,13 +1367,10 @@ describe('divergence: a throwing flush must not brick the state', () => {
       rt.__effect(() => { seen.push('B' + s.value); });
       const t = caught(() => rt.__batch(() => { s.value = 2; }));
       return [t, seen];
-    })).toEqual([['throw', 'Error', 'A'], ['A1', 'B1', 'A-throw']]);
+    })).toEqual([['throw', 'Error', 'A'], ['A1', 'B1', 'A-throw', 'B2']]);
   });
 
-  test('sibling facet: an UNBATCHED throw drops the sibling too — the next write resurrects it', () => {
-    // The dropped sibling B is not merely skipped once: in the old runtime the
-    // bricked state can never notify again, so B is dead FOREVER; in
-    // this side the next write re-queues it.
+  test('sibling facet: an UNBATCHED throw does not drop the sibling', () => {
     const scenario = (rt) => {
       const s = rt.__state(1);
       const seen = [];
@@ -1318,10 +1383,7 @@ describe('divergence: a throwing flush must not brick the state', () => {
     expect(scenario(RT)).toEqual([
       ['throw', 'Error', 'boom'],
       ['value', undefined],
-      // The write re-queues BOTH. B now runs FIRST: A's throwing
-      // re-run removed and re-added it to the subscriber set (the
-      // per-run re-track), moving it behind B in insertion order.
-      ['A1', 'B1', 'B3', 'A3'], 3,
+      ['A1', 'B1', 'B2', 'A3', 'B3'], 3,
     ]);
   });
 
