@@ -41,16 +41,26 @@ function loadExtension() {
   const src = fs.readFileSync(path.join(PKG_DIR, pkg.main), 'utf8');
   const captured = {};
 
+  captured.warnings = [];
+  captured.logged = [];
+  captured.item = { visible: false, show() { this.visible = true; }, hide() { this.visible = false; }, dispose() {} };
   const vscodeStub = {
-    window: { createOutputChannel: () => ({ appendLine() {}, dispose() {} }) },
+    window: {
+      createOutputChannel: () => ({ appendLine() {}, warn: (m) => captured.logged.push(m), show() {}, dispose() {} }),
+      createStatusBarItem: () => captured.item,
+      showWarningMessage: (m) => captured.warnings.push(m),
+    },
+    StatusBarAlignment: { Left: 1 },
+    commands: { registerCommand: () => ({ dispose() {} }) },
   };
   const clientStub = {
     LanguageClient: class {
       constructor(id, name, serverOptions, clientOptions) {
-        Object.assign(captured, { id, name, serverOptions, clientOptions });
+        Object.assign(captured, { id, name, serverOptions, clientOptions, client: this });
       }
       start() { captured.started = true; }
       stop() { captured.stopped = true; }
+      handleFailedRequest(type, token, error) { captured.failedUpstream = error.message; throw error; }
     },
     TransportKind: { stdio: STDIO },
   };
@@ -108,6 +118,41 @@ describe('the extension activation contract', () => {
     expect(captured.serverOptions.run.transport).toBe(STDIO);
     expect(captured.clientOptions.documentSelector).toContainEqual({ language: 'rip' });
     expect(captured.started).toBe(true);
+  });
+
+  // A refusal answers empty and says why: logged and in the status bar every
+  // time, notified once per reason until a whole-program search answers.
+  test('a refusal reaches the status bar and one notification, never a toast per request', async () => {
+    const { mod, captured } = loadExtension();
+    await mod.activate({ extensionPath: EXT_PATH, subscriptions: [] });
+    const { client, clientOptions: { middleware } } = captured;
+    const refused = { message: 'definition refused: util.rip does not compile, and an answer would miss whatever it holds' };
+    const fail = (error) => () => client.handleFailedRequest({ method: 'textDocument/definition' }, undefined, error, null);
+    expect(await middleware.provideDefinition('doc', 'pos', 'tok', fail(refused))).toBeNull();
+    expect(await middleware.provideDefinition('doc', 'pos', 'tok', fail(refused))).toBeNull();
+    expect(captured.warnings).toEqual([refused.message]);
+    expect(captured.logged).toEqual([refused.message, refused.message]);
+    expect(captured.item.visible).toBe(true);
+    expect(captured.item.text).toBe('$(warning) Rip: util.rip does not compile, and an answer would miss whatever it holds');
+
+    // A definition that answers hides the item; only a search re-arms the notification.
+    await middleware.provideDefinition('doc', 'pos', 'tok', async () => []);
+    expect(captured.item.visible).toBe(false);
+    await middleware.provideDefinition('doc', 'pos', 'tok', fail(refused));
+    expect(captured.warnings).toHaveLength(1);
+    await middleware.provideReferences('doc', 'pos', {}, 'tok', async () => []);
+    await middleware.provideDefinition('doc', 'pos', 'tok', fail(refused));
+    expect(captured.warnings).toHaveLength(2);
+
+    // Rename declines with the reason itself, in the editor's rename UI.
+    const renameRefused = { message: 'rename refused: util.rip does not compile, and an answer would miss whatever it holds' };
+    expect(() => client.handleFailedRequest({ method: 'textDocument/rename' }, undefined, renameRefused, null)).toThrow(renameRefused.message);
+    expect(captured.warnings).toHaveLength(2);
+    expect(captured.logged.at(-1)).toBe(renameRefused.message);
+
+    // Any other failure keeps the client's own handling.
+    expect(() => fail(new Error('boom'))()).toThrow('boom');
+    expect(captured.failedUpstream).toBe('boom');
   });
 
   test('the language client dependency is declared (the host resolves it from this package)', () => {

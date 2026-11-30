@@ -334,6 +334,8 @@ export class Context {
     this.projectionHost = null;
     // { rec, name }: the projection being walked passes its receiver as `name`.
     this.projectionParam = null;
+    // The listener handler expression being emitted (render.js handlerExpr).
+    this.handler = null;
   }
 }
 
