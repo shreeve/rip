@@ -915,11 +915,17 @@ function __unknownProp(ctor, what, name) {
 // so a child's own write during setup stands.
 let __propCells = null;   // the cells the construction in progress started
 
+/**
+ * @template T
+ * @param {string} name
+ * @param {() => T} fn
+ * @returns {T}
+ */
 function __prop(name, fn) {
-  const cell = { name, fn, inst: null, value: undefined, runs: 0, effect: null };
+  const cell = { name, fn, inst: null, value: /** @type {T | undefined} */ (undefined), runs: 0, effect: null };
   cell.effect = __seedEffect(() => __runProp(cell));
   (__propCells ??= []).push(cell);
-  return cell.value;
+  return /** @type {T} */ (cell.value);
 }
 
 // The push batches: the child's reactions flush when `_updateProp`
