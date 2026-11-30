@@ -170,7 +170,7 @@ export declare class __Component {
   _adoptChild(): unknown;
   _rehost(): void;
   _rehostAbove(prev: unknown): void;
-  _propCells: unknown;
+  _propCells?: unknown;
   _updateProp(name: string, value: unknown): void;
   _propTarget(name: string): {
     value: unknown;
