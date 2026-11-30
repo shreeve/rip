@@ -9893,6 +9893,18 @@
   "tolerant": "bldmzcdm46jt",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code a word ending an attribute value leaves the block to its line's head": {
+  "tokens": "owu2ccr0qxag",
+  "tree": "syju7lepl38m",
+  "tolerant": "17od5c8gu5mvg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a word ending a condition or a switch subject leaves the block to its control head": {
+  "tokens": "21bo2dogozoep",
+  "tree": "1w3nra0p962wi",
+  "tolerant": "3i6k7dompxdjb",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a module binding's one-line arrow on its line is that word's call, which takes no children": {
   "tokens": "1meaisdhj6abe",
   "tree": "3qta8moyeiwg1",

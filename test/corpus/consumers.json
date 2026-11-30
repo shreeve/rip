@@ -6595,6 +6595,14 @@
   "js": "2v5a82in9y0au",
   "ts": "3dvrev46ata1v"
  },
+ "row components.rip › code a word ending an attribute value leaves the block to its line's head": {
+  "js": "5bigcutm48jy",
+  "ts": "3s5ky8ecfzs06"
+ },
+ "row components.rip › code a word ending a condition or a switch subject leaves the block to its control head": {
+  "js": "ojtv93uokugc",
+  "ts": "728i9zv5dflb"
+ },
  "row components.rip › fail a module binding's one-line arrow on its line is that word's call, which takes no children": {
   "js": "1h8bkn2rruud",
   "ts": "1h8bkn2rruud"
