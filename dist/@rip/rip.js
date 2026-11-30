@@ -27114,16 +27114,22 @@ function __pendingResidue() {
   return { held, length };
 }
 function __flushEffects() {
-  try {
-    while (__pendingEffects.size > 0) {
-      const next = __pendingEffects.shift();
-      if (!next._disposed)
-        next.run();
+  let failed = false, error;
+  while (__pendingEffects.size > 0) {
+    const next = __pendingEffects.shift();
+    if (next._disposed)
+      continue;
+    try {
+      next.run();
+    } catch (e) {
+      if (!failed) {
+        failed = true;
+        error = e;
+      }
     }
-  } catch (e) {
-    __pendingEffects.clear();
-    throw e;
   }
+  if (failed)
+    throw error;
 }
 var __runCounter = 0;
 
@@ -27407,6 +27413,7 @@ function __state(initialValue) {
 var CLEAN = 0;
 var CHECK = 1;
 var DIRTY = 2;
+var FAILED = 3;
 function __computedDepsChanged(consumer) {
   const prev = __currentEffect;
   __currentEffect = null;
@@ -27462,11 +27469,11 @@ class Computed extends Source {
     if (this._computing)
       throw new Error(DEPENDENCY_WRITE);
     const was = this._dirty;
-    if (hard)
+    if (hard || was === FAILED)
       this._dirty = DIRTY;
     else if (was === CLEAN)
       this._dirty = CHECK;
-    if (was !== CLEAN)
+    if (was !== CLEAN && was !== FAILED)
       return;
     for (let l = this._subsHead;l !== null; l = l.nextSub) {
       if (!live(l))
@@ -27491,9 +27498,14 @@ class Computed extends Source {
       throw new Error("reactive runtime: computed value read during its own evaluation — " + "recursive computed reads are not supported");
     }
     if (this._dirty === CHECK && !this._locked) {
-      this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN;
+      try {
+        this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN;
+      } catch (e) {
+        this._dirty = FAILED;
+        throw e;
+      }
     }
-    if (this._dirty === DIRTY && !this._locked) {
+    if (this._dirty >= DIRTY && !this._locked) {
       beginRun(this);
       this._written = null;
       __currentEffect = this;
@@ -27505,6 +27517,9 @@ class Computed extends Source {
           this.version++;
         this._value = next;
         this._dirty = CLEAN;
+      } catch (e) {
+        this._dirty = FAILED;
+        throw e;
       } finally {
         this._computing = false;
         __computingStack.pop();
@@ -33920,7 +33935,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "a832998737abd0a2";
+var compilerBuild = () => "fdb77aa83de7a1e0";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
