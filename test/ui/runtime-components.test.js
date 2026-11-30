@@ -91,7 +91,7 @@ describe('module shape', () => {
  '__hmrMigrateRemount', '__hmrPatch', '__hmrPreserveState', '__hmrRegisterDefinition', '__hmrRegistry',
  '__hmrRestoreUi', '__hmrSnapshotUi', '__hostOf',
  '__lis', '__mountChild',
- '__ownerFrame', '__popComponent', '__popOwner', '__pushComponent', '__pushOwner',
+ '__ownerFrame', '__popComponent', '__popOwner', '__prop', '__pushComponent', '__pushOwner',
  '__reconcile', '__reportChildFailure', '__setChildFailureReporter', '__setupChild', '__style', '__transition',
  'getContext', 'hasContext', 'setContext',
     ]);
@@ -2008,10 +2008,10 @@ describe('the extends rest seam (runtime-owned;  re-emits it per class — /#165
 // ════════════════════════════════════════════════════════════════════
 
 const REACTIVE_IMPORT = /^import \{ __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal \} from ".*src\/runtime\/reactive\.js";$/;
-const COMPONENTS_IMPORT = /^import \{ setContext, getContext, hasContext, __Component, __pushComponent, __popComponent, __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot, __mountChild, __setupChild, __reportChildFailure, __hostOf, __ownerFrame, __pushOwner, __popOwner, __detachRef \} from ".*src\/runtime\/components\.js";$/;
+const COMPONENTS_IMPORT = /^import \{ setContext, getContext, hasContext, __Component, __pushComponent, __popComponent, __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot, __mountChild, __setupChild, __prop, __reportChildFailure, __hostOf, __ownerFrame, __pushOwner, __popOwner, __detachRef \} from ".*src\/runtime\/components\.js";$/;
 const ALL_COMPONENT_NAMES = ['setContext', 'getContext', 'hasContext', '__Component', '__pushComponent',
  '__popComponent', '__clsx', '__style', '__lis', '__reconcile', '__transition', '__handleComponentError', '__gateBind', '__detach',
- '__heldSlot', '__mountChild', '__setupChild', '__hostOf', '__ownerFrame', '__pushOwner', '__popOwner', '__detachRef'];
+ '__heldSlot', '__mountChild', '__setupChild', '__prop', '__hostOf', '__ownerFrame', '__pushOwner', '__popOwner', '__detachRef'];
 
 // A program that exercises the runtime for real without the language
 // surface: a hand-built component scope around the context API.
@@ -2057,7 +2057,7 @@ describe('runtime delivery: the components runtime', () => {
     expect(/^import /m.test(code)).toBe(false);
     expect(code.startsWith(
  'const { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal, ' +
- 'setContext, getContext, hasContext, __Component, __pushComponent, __popComponent, __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot, __mountChild, __setupChild, __reportChildFailure, __hostOf, __ownerFrame, __pushOwner, __popOwner, __detachRef } = (() => {',
+ 'setContext, getContext, hasContext, __Component, __pushComponent, __popComponent, __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot, __mountChild, __setupChild, __prop, __reportChildFailure, __hostOf, __ownerFrame, __pushOwner, __popOwner, __detachRef } = (() => {',
     )).toBe(true);
     expect(code).toContain('__RIP_REACTIVE_SENTINEL');
     expect(code).toContain('__RIP_COMPONENTS_SENTINEL');

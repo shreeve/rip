@@ -434,6 +434,19 @@ describeTscExtended('tier 2: self-contained typed faces check CLEAN — annotati
     }
   }, TSC_TIMEOUT);
 
+  test('a reactive child prop\'s cell keeps the constructor object\'s teeth: an excess key (TS2353) and a value outside the prop\'s type (TS2322) FAIL', () => {
+    const program = (prop) => `Kid = component\n  @opts: { a: number } := { a: 0 }\n  @size: 'sm' | 'lg' := 'sm'\n  render\n    b "k"\nApp = component\n  n := 1\n  render\n    Kid ${prop}\nconsole.log App\n`;
+    const clean = compile(program("opts: { a: n }, size: (if n > 0 then 'sm' else 'lg')"), { runtimeDelivery: 'none', face: 'ts' });
+    expect(tscRun({ 'ambient.d.ts': AMBIENT, 'mod.ts': `${clean.code}\nexport {};\n` }).status).toBe(0);
+    for (const [prop, code] of [['opts: { a: n, b: 2 }', 'TS2353'], ["size: (if n > 0 then 'sm' else 'xl')", 'TS2322']]) {
+      const faced = compile(program(prop), { runtimeDelivery: 'none', face: 'ts' });
+      expect(faced.code, prop).toContain("__prop('");
+      const { status, output } = tscRun({ 'ambient.d.ts': AMBIENT, 'mod.ts': `${faced.code}\nexport {};\n` });
+      expect(status, prop).not.toBe(0);
+      expect(output, prop).toContain(code);
+    }
+  }, TSC_TIMEOUT);
+
   test('the function-scope story has teeth: a parse result read against the wrong type FAILS inside the function (TS2322)', () => {
     // Under an untyped `__schema` the read is `any` and checks clean
     // whatever it is assigned to; the story's cast is what makes the

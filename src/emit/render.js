@@ -2210,11 +2210,13 @@ function renderSlot(cx, node, args) {
 // member or module reactive name passes its CONTAINER (child writes
 // reach the parent's state; `<=>` is sugar over the same channel — the
 // module-name cell binds LIVE, never a stale snapshot); any other
-// expression snapshots, and a reactive one drives an `_updateProp`
-// effect (so updates into non-reactive child props are loud at the
-// runtime root, and the stale loop-var cell patches live). Children
-// build in the CURRENT scope and pass as ONE `children` prop
-// (duplicate `children:` keys would silently drop all but the last).
+// expression snapshots, and a reactive one evaluates once through a
+// `__prop` cell whose updater pushes each change through `_updateProp`
+// (so updates into non-reactive child props are loud at the runtime
+// root when the updater arms, and the stale loop-var cell patches
+// live). Children build in the CURRENT scope and pass as ONE
+// `children` prop (duplicate `children:` keys would silently drop all
+// but the last).
 // `@event:` pairs listen on the element the child inherits through
 // `extends` (a hostless child has no element that means the event,
 // and a child notifies its parent through a callback prop).
@@ -2289,7 +2291,20 @@ function renderChildComponent(cx, node, name, args) {
 
   // ── The argument walk: props, event bindings, children ──
   const props = [];      // { pair, key, fn } in source order
-  const updaters = [];   // { pair, key, value } — reactive snapshots
+  // A reactive prop's value: a `__prop` cell, evaluated once while the
+  // props build and again only when a dependency changes. Its function
+  // body sees none of the narrowing the thunk opens with, and an object
+  // literal `value` groups (a bare `{` would open the arrow's block).
+  const propCell = (key, value, fn) => () => {
+    cx.b.emit(`${runtimeName(cx, '__prop')}('${unquote(key)}', () => `);
+    const narrowed = cx.face.tsNarrowGuard(cx, 'thunk');
+    const group = isObjectShape(value);
+    if (group) cx.b.emit('(');
+    cx.face.tsCellValue(cx, value, fn);
+    if (group) cx.b.emit(')');
+    cx.face.tsNarrowGuardClose(cx, narrowed, 'thunk');
+    cx.b.emit(')');
+  };
   const eventBindings = []; // { pair, event, value }
 
   // Every prop key lands ONCE: duplicate keys would emit one JS
@@ -2369,8 +2384,7 @@ function renderChildComponent(cx, node, name, args) {
     const merge = isHost && boundName === null ? hostMergeKey(cx, cleanKey) : null;
     if (merge !== null) {
       checkCrossScopeLocals(cx, value, pair);
-      props.push({ pair, key, fn: () => emitHostMerge(cx, merge, value) });
-      updaters.push({ pair, key, value, merge });
+      props.push({ pair, key, fn: propCell(key, null, () => emitHostMerge(cx, merge, value)) });
       return;
     }
     const container = childContainerRef(cx, value);
@@ -2406,22 +2420,19 @@ function renderChildComponent(cx, node, name, args) {
     // intrinsic anchor's does. A component's tag is invisible
     // cross-module, so the PROP NAME is the key — `href` is a URL
     // wherever it appears (a forwarding component types it plain
-    // `string`, which would otherwise let every literal escape). Only
-    // the ctor-object emission wraps; the `_updateProp` re-emission
-    // stays unwrapped — the construction site already reported the
-    // literal, once.
+    // `string`, which would otherwise let every literal escape).
     const routed = cleanKey === 'href' ? cx.face.tsRoutedProp(cx, pair, key, value) : null;
-    props.push(routed ?? { pair, key, fn: () => renderExpr(cx, value) });
-    // A reactive snapshot's _updateProp effect is never a bind's, and
-    // never a function literal's: its reads run when the CHILD calls the
-    // closure, not while the prop is evaluated, so the value cannot
-    // change and the effect would register no dependency (renderReactive's
-    // scan reaches into the body, but the body does not run inside the
-    // effect) and re-push an identical closure forever. The boundary is
-    // the function's VALUE position, not its body: `list.map((x) -> other)`
-    // invokes its callback while the prop is evaluated, so that read IS a
-    // dependency.
-    if (boundName === null && !isFunc(value) && renderReactive(cx, value)) updaters.push({ pair, key, value });
+    const prop = routed ?? { pair, key, fn: () => renderExpr(cx, value) };
+    // A reactive snapshot's cell is never a bind's, and never a function
+    // literal's: its reads run when the CHILD calls the closure, not
+    // while the prop is evaluated, so the value cannot change and the
+    // cell would register no dependency (renderReactive's scan reaches
+    // into the body, but the body does not run inside the cell). The
+    // boundary is the function's VALUE position, not its body:
+    // `list.map((x) -> other)` invokes its callback while the prop is
+    // evaluated, so that read IS a dependency.
+    if (boundName === null && !isFunc(value) && renderReactive(cx, value)) prop.fn = propCell(key, value, prop.fn);
+    props.push(prop);
   };
 
   // A bare word resolving to NOTHING is boolean-prop shorthand
@@ -2742,15 +2753,6 @@ function renderChildComponent(cx, node, name, args) {
       cx.b.emit('\n');
     },
   });
-  for (const { pair, key, value, merge = null } of updaters) {
-    renderEffect(cx, pair, () => {
-      cx.b.emit(`if (${instVar}) ${instVar}._updateProp('${unquote(key)}', `);
-      if (merge !== null) emitHostMerge(cx, merge, value);
-      else renderExpr(cx, value);
-      cx.b.emit(');');
-    }, value);
-  }
-
   return elVar;
 }
 

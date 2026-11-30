@@ -636,6 +636,9 @@ export class JsFace {
   // A child prop whose href route-checks, as its props entry; or null.
   tsRoutedProp(cx) { return null; }
 
+  // A reactive prop cell's value.
+  tsCellValue(cx, value, fn) { fn(); }
+
   // ── render: blocks, loops and refs ─────────────────────────────────
 
   // A render loop's item type text, or null.

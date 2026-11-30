@@ -22,6 +22,9 @@
 //                             out-of-order or repeated pop
 //   __detachRef(cell, el)   - compare-and-clear a template ref cell on
 //                             element detach (non-tracking read)
+//   __seedEffect(fn)        - __effect answering the effect itself, whose
+//                             adopt() later moves it under the frame
+//                             current then
 //
 // Harness-facing (exported, never delivered — user programs do not
 // reference it and delivery injects only referenced names):
@@ -687,6 +690,7 @@ class Effect {
     this._cleanup = null;
     this._controller = null;
     this._runId = 0;   // increments per run; async resolutions check it to drop stale results
+    this._disposer = null; // what its owner frame holds
   }
 
   // AbortSignal for the current run; aborts on re-run / dispose. Made
@@ -796,10 +800,39 @@ class Effect {
     __runCleanup(this);
     dropAllDeps(this);
   }
+
+  // Moves the effect under the frame current now, disposal and flush
+  // depth alike: an effect built where its value was first needed (a
+  // child prop's updater, run while the parent's props build) belongs to
+  // the frame its consumer's setup runs under. A queued effect re-queues
+  // at its new depth. With no frame current nothing could dispose it.
+  adopt() {
+    const owner = __currentOwner;
+    if (owner === null) throw new Error('reactive runtime: adopt() needs a current owner frame');
+    if (this._disposed || owner === this._owner) return;
+    this._owner?.remove(this._disposer);
+    const queued = this._slot !== -1;
+    if (queued) __pendingEffects.delete(this);
+    this._owner = owner;
+    this.depth = owner ? owner.depth + 1 : 0;
+    if (queued) __pendingEffects.add(this);
+    owner.add(this._disposer);
+  }
+
+  // Disposes the effect and leaves its owner frame's list, so a frame
+  // that outlives it holds no dead disposer.
+  release() {
+    this._owner?.remove(this._disposer);
+    this.dispose();
+  }
 }
 Effect.prototype._isComputed = false;
 
 function __effect(fn) {
+  return __seedEffect(fn)._disposer;
+}
+
+function __seedEffect(fn) {
   const effect = new Effect(fn, __currentOwner);
   // A throwing creation run propagates to the creator, but the read
   // subscriptions the body made before throwing must not survive it:
@@ -813,12 +846,12 @@ function __effect(fn) {
     effect.dispose();
     throw e;
   }
-  const dispose = () => effect.dispose();
   // Ownership: the disposer registers on the creation-time owner frame,
   // so frame disposal (component unmount, render-block teardown) fires
   // it.
-  if (__currentOwner) __currentOwner.add(dispose);
-  return dispose;
+  effect._disposer = () => effect.dispose();
+  if (__currentOwner) __currentOwner.add(effect._disposer);
+  return effect;
 }
 
 // Defers the effect flush until fn returns (and while fn throws), then
@@ -984,4 +1017,4 @@ function __catchErrors(fn) {
 }
 
 // Host globals: AbortController Error Map Object Set String Symbol console
-export { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal, __setEffectErrorReporter, __pendingResidue, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked };
+export { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal, __setEffectErrorReporter, __pendingResidue, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked, __seedEffect };

@@ -1195,6 +1195,184 @@ fail 'a component word ending a prop line names the class and instance spellings
       Wrap of: Card
 ''', "components.rip>:10:14: emitter: 'Card' is a component, and a component word ending a render line reads as a call of its class without `new` — write `(Card)` for the class, or `Card.new()` for an instance"
 
+# A reactive child prop evaluates through one `__prop` cell: once while
+# the props build, once per dependency change, and once per re-patch of
+# the block that holds it; its cell dies with that block.
+test 'a reactive child prop evaluates once at mount and once per change, in class, conditional and loop sites', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      if c.tag is '#fragment'
+        n.insertBefore(k, ref) for k in c.childNodes.slice()
+        return c
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) ->
+      n.childNodes.splice(n.childNodes.indexOf(c), 1)
+      c.parentNode = null
+      c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')), createDocumentFragment: (-> mk('#fragment')) }
+  subs = (s) ->
+    k = 0
+    l = s._subsHead
+    while l
+      k += 1
+      l = l.nextSub
+    k
+  try
+    evals = 0
+    pushes = 0
+    f = (v) -> evals += 1; v * 2
+    Wrap = component
+      @val := 0
+      ~> pushes += 1 if @val >= 0
+      render
+        b "#{@val}"
+    App = component
+      n := 1
+      xs := [1, 2]
+      show := true
+      render
+        div
+          Wrap val: f(n)
+          if show
+            Wrap val: f(n)
+          for x in xs
+            Wrap val: f(x + n)
+    app = App.new()
+    app.mount(mk('root'))
+    log = []
+    step = (name, fn) ->
+      evals = 0
+      pushes = 0
+      fn()
+      log.push "#{name} #{evals}/#{pushes}"
+    log.push "mount #{evals}/#{pushes}"
+    step 'change', -> app.n.value = 2
+    step 'row added', -> app.xs.value = [1, 2, 3]
+    step 'row replaced', -> app.xs.value = [0, 2, 3]
+    step 'branch hidden', -> app.show.value = false; app.n.value = 3
+    log.push "cells #{subs(app.n)}"
+    app.unmount()
+    log.push "unmounted #{subs(app.n)}/#{subs(app.xs)}"
+    log
+  finally
+    globalThis.document = prior
+''', ['mount 4/4', 'change 4/4', 'row added 1/1', 'row replaced 3/1', 'branch hidden 4/4', 'cells 4', 'unmounted 0/0']
+
+# The updater re-runs on every dependency change, so every re-evaluation
+# reaches the child as a direct read did: an identical value re-asserts
+# over a child's own write,
+# an in-place-mutated object writes (a declared prop's state refuses the
+# identical object; the rest road touches), and a value the constructor
+# took is never written twice.
+test 'a reactive child prop pushes every re-evaluation and never the constructed value', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->), removeAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) ->
+      n.childNodes.splice(n.childNodes.indexOf(c), 1)
+      c.parentNode = null
+      c
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')) }
+  priorSvg = globalThis.SVGElement
+  globalThis.SVGElement = class
+  try
+    log = []
+    obj = { k: 1 }
+    kidRuns = 0
+    Kid = component
+      @o := null
+      ~> kidRuns += 1 if @o?.k?
+      render
+        b "x"
+    Same = component
+      tick := 0
+      render
+        div
+          Kid o: (tick; obj)
+    same = Same.new()
+    same.mount(mk('root'))
+    obj.k = 2
+    same.tick.value = 1
+    log.push "in place #{kidRuns}"
+    restRuns = 0
+    Btn = component extends button
+      ~> restRuns += 1 if @rest.title?
+      render
+        button "b"
+    Rest = component
+      tick := 0
+      render
+        div
+          Btn title: (tick; 'T')
+    rest = Rest.new()
+    rest.mount(mk('root'))
+    mounted = restRuns
+    rest.tick.value = 1
+    log.push "rest #{mounted}/#{restRuns}"
+    merges = 0
+    tone = (t) -> merges += 1; t
+    Host = component extends Btn
+      t := 'a'
+      render
+        Btn class: tone(t)
+    host = Host.new()
+    host.mount(mk('root'))
+    atMount = merges
+    host.t.value = 'b'
+    log.push "merge #{atMount}/#{merges}"
+    Own = component
+      @v := 0
+      render
+        b "#{@v}"
+    Parity = component
+      n := 1
+      render
+        div
+          Own v: n % 2
+    parity = Parity.new()
+    parity.mount(mk('root'))
+    parity._children[0].v.value = 7
+    parity.n.value = 3
+    log.push "re-asserted #{parity._children[0].v.value}"
+    cards = 0
+    Card = component
+      stamp = (cards += 1)
+      render
+        b "c"
+    Holder = component
+      @of := null
+      render
+        b "h"
+    Built = component
+      n := 0
+      render
+        div
+          Holder of: (n; Card.new())
+    Built.new().mount(mk('root'))
+    log.push "built #{cards}"
+    log
+  finally
+    globalThis.document = prior
+    globalThis.SVGElement = priorSvg
+''', ['in place 1', 'rest 1/2', 'merge 1/2', 're-asserted 1', 'built 1']
+
 # Outside render the same call runs the class without `new`: a handler, a
 # method, a computed, an effect, plain code. A handler that is itself the
 # call takes a function that constructs one per event.
@@ -1406,6 +1584,301 @@ test 'a call through this of a non-member, a shadowing parameter and constructin
       button @click: -> Inner.new()
   [typeof App, App.prototype.viaParam((n) -> n * 4)]
 ''', ['function', 8]
+
+# The updater is an effect from construction on: a throwing evaluation
+# recovers on the next change, a parent that fails before the child's
+# setup takes the updater down with it, a child's own write during its
+# setup stands, and one write drives thousands of updaters.
+test 'a reactive child prop recovers after a throwing evaluation and dies with a failing parent', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) ->
+      n.childNodes.splice(n.childNodes.indexOf(c), 1)
+      c.parentNode = null
+      c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')), createDocumentFragment: (-> mk('#fragment')) }
+  subs = (s) ->
+    k = 0
+    l = s._subsHead
+    while l
+      k += 1
+      l = l.nextSub
+    k
+  try
+    log = []
+    maybe = (n) -> (if n is 2 then throw Error.new('boom') else n * 10)
+    Kid = component
+      @v := 0
+      render
+        b "#{@v}"
+    Flaky = component
+      n := 1
+      render
+        Kid v: maybe(n)
+    flaky = Flaky.new()
+    flaky.mount(mk('root'))
+    try
+      flaky.n.value = 2
+    catch e
+      log.push e.message
+    flaky.n.value = 3
+    log.push "recovered #{flaky._children[0].v.value}"
+    store = __state(1)
+    MountedFail = component
+      @v := 0
+      mounted: -> throw Error.new('mounted')
+      render
+        b "x"
+    CreateAfter = component
+      render
+        div
+          Kid v: store.value * 2
+          span "#{(-> throw Error.new('create'))()}"
+    SetupBefore = component
+      ok := 1
+      boom = (x) -> throw Error.new('setup') if x > 0
+      render
+        div
+          p "#{boom(ok)}"
+          Kid v: store.value * 2
+    SiblingMounted = component
+      render
+        div
+          MountedFail v: 1
+          Kid v: store.value * 2
+    BlockCreate = component
+      show := true
+      render
+        div
+          if show
+            Kid v: store.value * 2
+            span "#{(-> throw Error.new('block'))()}"
+    for Parent in [CreateAfter, SetupBefore, SiblingMounted, BlockCreate, MountedFail]
+      parent = Parent.new()
+      try
+        parent.mount(mk('root'))
+      catch e
+        null
+      try
+        parent.unmount()
+      catch e
+        null
+    log.push "leaked #{subs(store)}"
+    log
+  finally
+    globalThis.document = prior
+''', ['boom', 'recovered 30', 'leaked 0']
+
+test 'a child\'s own write during its setup stands over the prop it was constructed with', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: 1, setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) -> c.parentNode = n; n.childNodes.push c; c
+    n.removeChild = (c) -> n.childNodes.splice(n.childNodes.indexOf(c), 1); c.parentNode = null; c
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')) }
+  try
+    SelfWrite = component
+      @v := 0
+      mounted: -> @v = 99
+      render
+        b "#{@v}"
+    EffectWrite = component
+      @v := 0
+      ~> @v = 77 if @v is 2
+      render
+        b "#{@v}"
+    App = component
+      n := 1
+      render
+        div
+          SelfWrite v: n * 2
+          EffectWrite v: n * 2
+    app = App.new()
+    app.mount(mk('root'))
+    atMount = app._children.map (c) -> c.v.value
+    app.n.value = 3
+    [atMount, app._children.map (c) -> c.v.value]
+  finally
+    globalThis.document = prior
+''', [[99, 77], [6, 6]]
+
+test 'one write drives the updaters of three thousand rows', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      if c.tag is '#fragment'
+        n.insertBefore(k, ref) for k in c.childNodes.slice()
+        return c
+      c.parentNode = n
+      n.childNodes.push c
+      c
+    n.removeChild = (c) -> n.childNodes.splice(n.childNodes.indexOf(c), 1); c.parentNode = null; c
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')), createDocumentFragment: (-> mk('#fragment')) }
+  try
+    Row = component
+      @v := 0
+      @w := 0
+      render
+        b "#{@v} #{@w}"
+    Table = component
+      n := 1
+      xs := Array.from({ length: 3000 }, (_, i) -> i)
+      render
+        div
+          for x in xs
+            Row v: x + n, w: n * 2
+    table = Table.new()
+    table.mount(mk('root'))
+    table.n.value = 5
+    table.n.value
+  finally
+    globalThis.document = prior
+''', 5
+
+# A child that never stands, or whose setup fails, releases its updaters
+# from the frame they were born on: a parent re-rendering failing
+# children holds a steady frame. A loud target check at arm releases
+# every updater of that child.
+test 'failing children leave no updater behind on the parent frame', '''
+  prior = globalThis.document
+  priorError = console.error
+  console.error = ->
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      if c.tag is '#fragment'
+        n.insertBefore(k, ref) for k in c.childNodes.slice()
+        return c
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) ->
+      n.childNodes.splice(n.childNodes.indexOf(c), 1)
+      c.parentNode = null
+      c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')), createDocumentFragment: (-> mk('#fragment')) }
+  subs = (s) ->
+    k = 0
+    l = s._subsHead
+    while l
+      k += 1
+      l = l.nextSub
+    k
+  try
+    InitFail = component
+      @v := 0
+      boom = (-> throw Error.new('init'))()
+      render
+        b "x"
+    SetupFail = component
+      @v := 0
+      ~> throw Error.new('setup') if @v > 0
+      render
+        b "x"
+    NonReactive = component
+      @v = 0
+      @w := 0
+      render
+        b "#{@w}"
+    Toggle = component
+      n := 1
+      show := true
+      render
+        div
+          if show
+            InitFail v: n * 2
+            SetupFail v: n * 3
+    Rows = component
+      n := 1
+      xs := [1]
+      render
+        div
+          for x in xs
+            InitFail v: n + x
+    Later = component
+      n := 1
+      xs := []
+      render
+        div
+          for x in xs
+            NonReactive v: n + 0, w: n + x
+    toggle = Toggle.new()
+    toggle.mount(mk('root'))
+    before = toggle._frame.size
+    for k in [1..20]
+      toggle.show.value = not toggle.show.value
+    rows = Rows.new()
+    rows.mount(mk('root'))
+    rowsBefore = rows._frame.size
+    for k in [1..20]
+      rows.xs.value = [k]
+    later = Later.new()
+    later.mount(mk('root'))
+    loud = 'quiet'
+    try
+      later.xs.value = [1]
+    catch e
+      loud = e.message.split(' — ')[0]
+    ["#{before}->#{toggle._frame.size} #{subs(toggle.n)}", "#{rowsBefore}->#{rows._frame.size} #{subs(rows.n)}", loud, subs(later.n)]
+  finally
+    globalThis.document = prior
+    console.error = priorError
+''', ['3->3 0', '3->3 0', "NonReactive: prop 'v' is non-reactive", 0]
+
+# The push lands after `_updateProp` returns, outside the prop state's
+# notification, so a child's reaction that writes the pushed prop back
+# keeps its write.
+test 'a child reaction writing back a pushed prop keeps its write', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: 1, setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) -> c.parentNode = n; n.childNodes.push c; c
+    n.removeChild = (c) -> n.childNodes.splice(n.childNodes.indexOf(c), 1); c.parentNode = null; c
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')) }
+  try
+    Clamp = component
+      @v := 0
+      ~> @v = Math.min(@v, 10)
+      render
+        b "#{@v}"
+    App = component
+      n := 1
+      render
+        div
+          Clamp v: n * 5
+    app = App.new()
+    app.mount(mk('root'))
+    seen = [app._children[0].v.value]
+    app.n.value = 4
+    seen.push app._children[0].v.value
+    app.n.value = 1
+    seen.push app._children[0].v.value
+    seen
+  finally
+    globalThis.document = prior
+''', [5, 10, 5]
 
 test 'a component passed as a prop by its parenthesized name or constructed renders', '''
   prior = globalThis.document
@@ -6770,13 +7243,11 @@ code 'component extends a component: the wrapper line merges class and style wit
       this.tone = __state("plain");
     }
     _create() {
-      [this._inst0, this._el1] = __mountChild(this, 'Base', () => new Base({ ...this._rest, class: [["wrap", {loud: (this.tone.value === "loud")}], this.rest.value.class], style: this._mergeRestStyle({margin: "1px"}), children: this.children }), null, undefined, ["class", "style", "className"]);
+      [this._inst0, this._el1] = __mountChild(this, 'Base', () => new Base({ ...this._rest, class: __prop('class', () => [["wrap", {loud: (this.tone.value === "loud")}], this.rest.value.class]), style: __prop('style', () => this._mergeRestStyle({margin: "1px"})), children: this.children }), null, undefined, ["class", "style", "className"]);
       return this._el1;
     }
     _setup() {
       this._el1 = __setupChild(this._inst0, this._el1, 'Base');
-      __effect(() => { if (this._inst0) this._inst0._updateProp('class', [["wrap", {loud: (this.tone.value === "loud")}], this.rest.value.class]); });
-      __effect(() => { if (this._inst0) this._inst0._updateProp('style', this._mergeRestStyle({margin: "1px"})); });
     }
   };
   '''

@@ -58,14 +58,14 @@ describe('module shape', () => {
     // error display (the loader remaps async effect stacks through
     // it) and deliberately absent from RUNTIME_TABLE — user programs
     // never reference it, so delivery never injects it.
-    // The owner-frame seam (__ownerFrame/__pushOwner/__popOwner),
-    // __detachRef, and __untracked are component-machinery-facing
+    // The owner-frame seam (__ownerFrame/__pushOwner/__popOwner/
+    // __seedEffect), __detachRef, and __untracked are component-machinery-facing
     // exports, deliberately absent from RUNTIME_TABLE until an emission
     // spells them in generated output (render factories).
     expect(Object.keys(v4mod).sort()).toEqual([
  '__batch', '__catchErrors', '__computed', '__detachRef', '__effect',
  '__handleError', '__ownerFrame', '__pendingResidue', '__popOwner', '__pushOwner',
- '__readonly', '__setEffectErrorReporter', '__setErrorHandler', '__state',
+ '__readonly', '__seedEffect', '__setEffectErrorReporter', '__setErrorHandler', '__state',
  '__untracked', 'getEffectSignal',
     ]);
   });
@@ -1154,6 +1154,67 @@ describe('the owner-frame seam (M12-A)', () => {
     s.value = 1;
     frame.dispose();
     expect(log).toEqual(['child-disposed']);
+  });
+});
+
+describe('__seedEffect: an effect adopted by a later frame', () => {
+  test('adopt moves disposal from the creation frame to the frame current then', () => {
+    const { __state, __seedEffect, __ownerFrame, __pushOwner, __popOwner } = v4mod;
+    const s = __state(0);
+    const runs = [];
+    const born = __ownerFrame({ nested: false });
+    let tok = __pushOwner(born);
+    const effect = __seedEffect(() => runs.push(s.value));
+    __popOwner(tok);
+    const home = __ownerFrame({ nested: false });
+    tok = __pushOwner(home);
+    effect.adopt();
+    __popOwner(tok);
+    expect(born.size).toBe(0);
+    expect(home.size).toBe(1);
+    born.dispose();
+    s.value = 1;
+    home.dispose();
+    s.value = 2;
+    expect(runs).toEqual([0, 1]);
+  });
+
+  test('release leaves the creation frame; adopt with no current frame rejects', () => {
+    const { __state, __seedEffect, __ownerFrame, __pushOwner, __popOwner } = v4mod;
+    const s = __state(0);
+    const runs = [];
+    const born = __ownerFrame({ nested: false });
+    const tok = __pushOwner(born);
+    const kept = __seedEffect(() => runs.push(s.value));
+    const freed = __seedEffect(() => runs.push(-s.value));
+    __popOwner(tok);
+    freed.release();
+    expect(born.size).toBe(1);
+    expect(() => kept.adopt()).toThrow('reactive runtime: adopt() needs a current owner frame');
+    s.value = 1;
+    expect(runs).toEqual([0, -0, 1]);
+    born.dispose();
+  });
+
+  test('an effect queued when it is adopted runs once, at its new depth', () => {
+    const { __state, __seedEffect, __effect, __batch, __ownerFrame, __pushOwner, __popOwner } = v4mod;
+    const s = __state(0);
+    const order = [];
+    const outer = __ownerFrame({ nested: false });
+    const deep = (() => { const t = __pushOwner(outer); try { return __ownerFrame(); } finally { __popOwner(t); } })();
+    const effect = __seedEffect(() => order.push(`seed ${s.value}`));
+    let tok = __pushOwner(outer);
+    __effect(() => order.push(`outer ${s.value}`));
+    __popOwner(tok);
+    __batch(() => {
+      s.value = 1;
+      tok = __pushOwner(deep);
+      effect.adopt();
+      __popOwner(tok);
+    });
+    expect(order).toEqual(['seed 0', 'outer 0', 'outer 1', 'seed 1']);
+    outer.dispose();
+    effect.dispose();
   });
 });
 
