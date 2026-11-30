@@ -201,20 +201,17 @@ function __pendingResidue() {
 // filtering avoids even calling run() on a known-dead effect. A write
 // during the flush enqueues into the same queue and its nested flush
 // drains that queue shallowest-first, so an owner queued by the outer
-// write still runs before anything it owns. An effect that throws
-// aborts the flush: the exception propagates to the writer, and the
-// effects still queued do not run (they are no longer pending; a
-// later write that re-notifies them re-queues them).
+// write still runs before anything it owns. An effect that
+// throws does not stop the flush: the rest still run, and the first
+// exception propagates to the writer once the queue is drained.
 function __flushEffects() {
-  try {
-    while (__pendingEffects.size > 0) {
-      const next = __pendingEffects.shift();
-      if (!next._disposed) next.run();
-    }
-  } catch (e) {
-    __pendingEffects.clear();
-    throw e;
+  let failed = false, error;
+  while (__pendingEffects.size > 0) {
+    const next = __pendingEffects.shift();
+    if (next._disposed) continue;
+    try { next.run(); } catch (e) { if (!failed) { failed = true; error = e; } }
   }
+  if (failed) throw error;
 }
 
 // ── The dependency graph ─────────────────────────────────────────────
