@@ -154,6 +154,7 @@ export const RUNTIME_EXPORT_TYPES = {
       __setEffectErrorReporter: '(reporter: (label: string, error: unknown) => void) => (label: string, error: unknown) => void',
       __pendingResidue: '() => { held: number; length: number }',
       __untracked: '<T>(fn: () => T) => T',
+      __seedEffect: '(fn: () => unknown) => { adopt(): void; dispose(): void }',
       ...OWNER_FRAME_TYPES,
     },
   },

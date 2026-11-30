@@ -7751,6 +7751,24 @@
   "tolerant": "2xkec7h6e8xh0",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a reactive child prop recovers after a throwing evaluation and dies with a failing parent": {
+  "tokens": "25n12a53mntyk",
+  "tree": "3uvhap7qdzmg3",
+  "tolerant": "1cqw6gswbx9cy",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a child's own write during its setup stands over the prop it was constructed with": {
+  "tokens": "39vojn6jxe1a0",
+  "tree": "2j9j584rauk2y",
+  "tolerant": "32nlps3xlamro",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test one write drives the updaters of three thousand rows": {
+  "tokens": "18zbu5wr9zrdy",
+  "tree": "p88xmtt1s82g",
+  "tolerant": "2y6ivomibn8qy",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
   "tokens": "1x586ml1z3og",
   "tree": "33thpnvzf0824",

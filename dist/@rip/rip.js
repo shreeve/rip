@@ -75,6 +75,7 @@ __export(exports_reactive, {
   __popOwner: () => __popOwner,
   __pushOwner: () => __pushOwner,
   __readonly: () => __readonly,
+  __seedEffect: () => __seedEffect,
   __setEffectErrorReporter: () => __setEffectErrorReporter,
   __setErrorHandler: () => __setErrorHandler,
   __state: () => __state,
@@ -27577,6 +27578,7 @@ class Effect {
     this._cleanup = null;
     this._controller = null;
     this._runId = 0;
+    this._disposer = null;
   }
   get signal() {
     if (!this._controller && typeof AbortController !== "undefined") {
@@ -27651,9 +27653,26 @@ class Effect {
     __runCleanup(this);
     dropAllDeps(this);
   }
+  adopt() {
+    const owner = __currentOwner;
+    if (this._disposed || owner === this._owner)
+      return;
+    this._owner?.remove(this._disposer);
+    const queued = this._slot !== -1;
+    if (queued)
+      __pendingEffects.delete(this);
+    this._owner = owner;
+    this.depth = owner ? owner.depth + 1 : 0;
+    if (queued)
+      __pendingEffects.add(this);
+    owner?.add(this._disposer);
+  }
 }
 Effect.prototype._isComputed = false;
 function __effect(fn) {
+  return __seedEffect(fn)._disposer;
+}
+function __seedEffect(fn) {
   const effect = new Effect(fn, __currentOwner);
   try {
     effect.run();
@@ -27661,10 +27680,10 @@ function __effect(fn) {
     effect.dispose();
     throw e;
   }
-  const dispose = () => effect.dispose();
+  effect._disposer = () => effect.dispose();
   if (__currentOwner)
-    __currentOwner.add(dispose);
-  return dispose;
+    __currentOwner.add(effect._disposer);
+  return effect;
 }
 function __batch(fn) {
   if (__batching)
@@ -28414,34 +28433,39 @@ function __unknownProp(ctor, what, name) {
 }
 var __propCells = null;
 function __prop(name, fn) {
-  const box = () => ({ v: fn() });
-  const cell = { name, box, c: __computed(box), held: null, armed: false };
+  const cell = { name, fn, inst: null, value: undefined, runs: 0, effect: null };
+  cell.effect = __seedEffect(() => __runProp(cell));
   (__propCells ??= []).push(cell);
-  cell.held = __untracked(() => cell.c.value);
-  return cell.held.v;
+  return cell.value;
+}
+function __runProp(cell) {
+  const value = cell.fn();
+  if (cell.inst === null) {
+    cell.value = value;
+    cell.runs++;
+  } else {
+    __batch(() => cell.inst._updateProp(cell.name, value));
+  }
 }
 function __freeProps(cells) {
   if (cells)
     for (const cell of cells)
-      cell.c.free();
+      cell.effect.dispose();
 }
 function __armProps(inst) {
   const cells = inst._propCells;
   if (inst._state !== "mounted")
     return __freeProps(cells);
-  __ownerFrame().add(() => __freeProps(cells));
   for (const cell of cells) {
     inst._propTarget(cell.name);
-    if (cell.armed)
-      cell.c = __computed(cell.box);
-    cell.armed = true;
-    __effect(() => {
-      const box = cell.c.value;
-      if (box === cell.held)
-        return;
-      cell.held = box;
-      inst._updateProp(cell.name, box.v);
-    });
+    if (cell.inst !== null) {
+      cell.effect = __seedEffect(() => __runProp(cell));
+      continue;
+    }
+    cell.inst = inst;
+    cell.effect.adopt();
+    if (cell.runs > 1)
+      inst._updateProp(cell.name, cell.value);
   }
 }
 function __mountChild(self, name, make, kids, host, own, project) {
@@ -33885,7 +33909,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "4c58a59d938af04e";
+var compilerBuild = () => "2687bb2937e250e4";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

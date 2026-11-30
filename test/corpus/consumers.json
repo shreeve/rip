@@ -5167,6 +5167,18 @@
   "js": "2tgtebdsywu76",
   "ts": "3q9hp18yuzhkq"
  },
+ "row components.rip › test a reactive child prop recovers after a throwing evaluation and dies with a failing parent": {
+  "js": "m4cuh6w3shnr",
+  "ts": "165iyp40ks48p"
+ },
+ "row components.rip › test a child's own write during its setup stands over the prop it was constructed with": {
+  "js": "2mg1et1yb6g01",
+  "ts": "24gjd5fz5hrj0"
+ },
+ "row components.rip › test one write drives the updaters of three thousand rows": {
+  "js": "2cqsqxskoi3zf",
+  "ts": "2aljdiqj3tlfm"
+ },
  "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
   "js": "dxejw3lxlrco",
   "ts": "2opa5ilft6saf"

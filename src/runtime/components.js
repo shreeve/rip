@@ -116,7 +116,7 @@
 // context and error boundaries would silently break. Loading a second
 // copy therefore rejects LOUDLY with instructions.
 
-import { __batch, __state, __computed, __effect, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked } from './reactive.js';
+import { __batch, __state, __computed, __effect, __seedEffect, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked } from './reactive.js';
 
 const __RIP_COMPONENTS_SENTINEL = Symbol.for('rip.runtime.components');
 if (globalThis[__RIP_COMPONENTS_SENTINEL]) {
@@ -904,48 +904,56 @@ function __unknownProp(ctor, what, name) {
 }
 
 // A reactive child prop evaluates once at construction and once per
-// change: `__prop` evaluates `fn` inside a computed while `make` builds
-// the props, and every `__setupChild` call arms one updater effect per
-// cell under the current owner, which pushes each later evaluation
-// through `_updateProp`. The constructor read is untracked: the prop's
-// dependencies belong to its cell, never to the block effect building
-// the child. Each evaluation is boxed, so every re-evaluation reaches
-// the updater: an identical or in-place-mutated result still writes,
-// exactly as a direct read in the effect would, and the box the
-// constructor took is the one write an updater skips.
-let __propCells = null;   // the cells the construction in progress evaluated
+// change: `__prop` starts the prop's updater effect while `make` builds
+// the props, and its first run's value is the constructor's. The effect
+// tracks its own reads, never the block effect building the child, and
+// stays on the construction-time owner (so a parent that fails before
+// the child's setup frees it) until every `__setupChild` call arms it:
+// adopted into the owner the setup runs under, it pushes each later
+// evaluation through `_updateProp`. A value the effect evaluated again
+// before arming is pushed when it arms; the constructed one never is,
+// so a child's own write during setup stands.
+let __propCells = null;   // the cells the construction in progress started
 
 function __prop(name, fn) {
-  const box = () => ({ v: fn() });
-  const cell = { name, box, c: __computed(box), held: null, armed: false };
-  // Listed before the evaluation: a throwing one has tracked reads to free.
+  const cell = { name, fn, inst: null, value: undefined, runs: 0, effect: null };
+  cell.effect = __seedEffect(() => __runProp(cell));
   (__propCells ??= []).push(cell);
-  cell.held = __untracked(() => cell.c.value);
-  return cell.held.v;
+  return cell.value;
+}
+
+// The push batches: the child's reactions flush when `_updateProp`
+// returns, not inside its write, so one write driving many updaters
+// nests one short frame chain per updater (the stack holds thousands).
+function __runProp(cell) {
+  const value = cell.fn();
+  if (cell.inst === null) {
+    cell.value = value;
+    cell.runs++;
+  } else {
+    __batch(() => cell.inst._updateProp(cell.name, value));
+  }
 }
 
 function __freeProps(cells) {
-  if (cells) for (const cell of cells) cell.c.free();
+  if (cells) for (const cell of cells) cell.effect.dispose();
 }
 
-// The cells die with the owner the updaters were armed under. A block
-// re-patching disposes that frame (freeing them) and arms again: its
-// loop bindings moved, so each cell re-evaluates in a fresh computed and
-// the updater's first run pushes the result.
+// A block re-patching disposed the frame its updaters were adopted
+// into, and its loop bindings moved: each cell starts a fresh updater,
+// whose first run evaluates and pushes.
 function __armProps(inst) {
   const cells = inst._propCells;
   if (inst._state !== 'mounted') return __freeProps(cells);
-  __ownerFrame().add(() => __freeProps(cells));
   for (const cell of cells) {
     inst._propTarget(cell.name);
-    if (cell.armed) cell.c = __computed(cell.box);
-    cell.armed = true;
-    __effect(() => {
-      const box = cell.c.value;
-      if (box === cell.held) return;
-      cell.held = box;
-      inst._updateProp(cell.name, box.v);
-    });
+    if (cell.inst !== null) {
+      cell.effect = __seedEffect(() => __runProp(cell));
+      continue;
+    }
+    cell.inst = inst;
+    cell.effect.adopt();
+    if (cell.runs > 1) inst._updateProp(cell.name, cell.value);
   }
 }
 
