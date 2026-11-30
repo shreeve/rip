@@ -168,6 +168,24 @@ test "a method named new is defined and read as a property", "class A\n  new: ->
 code "a bare .new is a property read", "x = obj.new", "let x = obj.new;"
 code "a TS constructor type keeps its new", "x: new () => Foo = Foo", "let x = Foo;"
 
+# A call of a class this module binds and never reassigns runs it without
+# `new`, which throws: it rejects with the construction spelling. A
+# reassigned binding, a shadowing name, an import, a factory function and
+# the class's own members stay calls.
+fail "a class called without new rejects", "class Foo\nFoo(1)", "2:1: emitter: 'Foo' is a class, and calling it runs the class without `new` — write `Foo.new(1)` to construct one"
+fail "a class value called in a function rejects", "f = ->\n  Foo = class\n  Foo 1, 2", "3:3: emitter: 'Foo' is a class, and calling it runs the class without `new` — write `Foo.new 1, 2` to construct one"
+fail "a class called in its own method rejects", "class Foo\n  copy: -> Foo(@x)", "2:12: emitter: 'Foo' is a class, and calling it runs the class without `new` — write `Foo.new(@x)` to construct one"
+fail "an awaited class call rejects", "class Foo\nf = -> Foo! 1", "2:8: emitter: 'Foo' is a class, and calling it runs the class without `new` — write `Foo.new! 1` to construct one"
+fail "an optional class call rejects", "class Foo\nFoo?(1).x", "2:1: emitter: 'Foo' is a class, and calling it runs the class without `new` — write `Foo.new(1)` to construct one"
+test "a reassigned class is called", "class Foo\nFoo = ((x) -> x * 2) if true\nFoo(3)", 6
+test "an updated class binding is no class", "class Foo\nFoo++ if false\ntypeof Foo", 'function'
+test "a class value reassigned to a function is called", "Foo = class\nFoo = (x) -> x + 1\nFoo(1)", 2
+test "a parameter shadowing a class is called", "class Foo\nf = (Foo) -> Foo(2)\nf (x) -> x * 5", 10
+test "a comprehension variable shadowing a class is called", "class Foo\n(Foo() for Foo in [-> 3])[0]", 3
+test "a factory named like a class is called", "Make = (x) -> {x}\nMake(4).x", 4
+test "a class's statics and Function methods are calls", "class Foo\n  @make: -> 7\n[Foo.make(), Foo.name.toLowerCase(), Function.prototype.call.length]", [7, 'foo', 1]
+code "an imported class call compiles unchanged", "import { Foo } from './foo.js'\nFoo(1)", "import { Foo } from './foo.js';\nFoo(1);"
+
 # ==============================================================================
 # Meta Properties
 # ==============================================================================

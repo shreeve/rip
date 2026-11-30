@@ -3,7 +3,7 @@
 // and a tolerant compile's recovered face is gated like any other.
 import { describe, test, expect } from 'bun:test';
 import { compile } from '../../../../src/compiler.js';
-import { scopeGateOf } from '../../src/scopes.js';
+import { exportedNamesOf, scopeGateOf, typedExportsOf } from '../../src/scopes.js';
 
 const gateOf = (source, opts = {}) => {
   const result = compile(source, { path: '/g.rip', face: 'ts', runtimeDelivery: 'inline', ...opts });
@@ -30,5 +30,38 @@ describe('the gate reads the compile\'s text', () => {
     const recovered = compile(open, { path: '/g.rip', face: 'ts', runtimeDelivery: 'inline', tolerant: true });
     expect(recovered.parseDiagnostics.length).toBeGreaterThan(0);
     expect(Array.from(scopeGateOf(recovered.tokens, open, recovered, null))).toEqual([1, 1, 0, 0, 0]);
+  });
+});
+
+// The export census reads the parser's own specifier records, so a list
+// spelled with newlines, `as`, or beyond ASCII names what the compiler bound.
+describe('the export census reads the specifier records', () => {
+  const exportsOf = (source) => {
+    const result = compile(source, { path: '/e.rip', runtimeDelivery: 'none' });
+    return exportedNamesOf(result.stores, source).map((e) => e.name);
+  };
+
+  test('a comma list exports each entry under its `as` alias, bound by its local name', () => {
+    const source = 'x = 1\ny = 2\nz = 3\nexport { x, y as w, z }\n';
+    const result = compile(source, { path: '/e.rip', runtimeDelivery: 'none' });
+    expect(exportedNamesOf(result.stores, source).map((e) => [e.name, e.local])).toEqual([['x', 'x'], ['w', 'y'], ['z', 'z']]);
+  });
+
+  test('a typed binding exported under an alias is typed under the alias', () => {
+    const source = 'y: number = 2\nexport { y as w }\n';
+    const result = compile(source, { path: '/e.rip', face: 'ts', runtimeDelivery: 'none' });
+    expect(Array.from(typedExportsOf(result.tokens, source, result))).toEqual(['w']);
+  });
+
+  test('a newline-separated list names each entry', () => {
+    expect(exportsOf('x = 1\ny = 2\nexport {\n  y\n  x\n}\n')).toEqual(['y', 'x']);
+  });
+
+  test('a non-ASCII name is an export', () => {
+    expect(exportsOf('café = 1\nexport { café }\n')).toEqual(['café']);
+  });
+
+  test('a default export binds no name', () => {
+    expect(exportsOf('x = 1\nexport default x\n')).toEqual([]);
   });
 });

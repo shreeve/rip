@@ -5149,12 +5149,12 @@ function rewriteRender(tokens, mintId, fail) {
       j += 2;
     return j;
   };
-  const headIsElement = (from, to) => {
+  const headIsElement = (from, to, scoped = true) => {
     if (isComponentName(out[to].value))
       return true;
     const root = String(out[from].value).split("#")[0];
     const scope = renderScopes[renderScopes.length - 1];
-    return isHtmlTag(root) && !scope?.names.has(root) && !renderScopes.some((s) => s.loops?.has(root));
+    return isHtmlTag(root) && (!scoped || !scope?.names.has(root) && !renderScopes.some((s) => s.loops?.has(root)));
   };
   const namesElement = (tok) => tok.kind === "IDENTIFIER" && isTemplateTag(tok.value) && !readsAsValue(tok.value);
   const argumentStarts = (j) => {
@@ -5191,7 +5191,8 @@ function rewriteRender(tokens, mintId, fail) {
     if (out[head]?.kind !== "IDENTIFIER")
       return "function";
     const end = headEnd(head);
-    if (!headIsElement(head, end))
+    const spelled = end === k - 1 && out[head - 1]?.kind !== "THEN" && out[head - 1]?.kind !== "ELSE";
+    if (!headIsElement(head, end, !spelled))
       return "function";
     if (end === k - 1 || prev.transitionValue)
       return "children";
@@ -5581,7 +5582,7 @@ function rewriteRender(tokens, mintId, fail) {
       const pt = out[out.length - 1]?.kind;
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === "IDENTIFIER" && LINE_STARTS.has(pt);
-      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t);
+      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t) && !argumentStarts(out.length);
       const clsxEnd = t.kind === "CALL_END" && isClsxCallEnd();
       let isTemplateElement = false;
       if (clsxEnd || isTagWord && !isAfterControlFlow) {
@@ -10396,7 +10397,7 @@ var COMPARISONS = new Set(["<", ">", "<=", ">=", "==", "!="]);
 var CTRL_ALL = new Set(["break", "continue", "return"]);
 var CTRL_BREAK = new Set(["break"]);
 var NONE = new Map;
-var EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, components: NONE, importSpecs: NONE, exportedConst: NONE };
+var EMPTY_FRAME = { reactive: NONE, computed: NONE, readonly: NONE, handles: NONE, own: NONE, classes: NONE, ctors: NONE, importSpecs: NONE, exportedConst: NONE };
 function moduleSourceText(s) {
   const inner = String(s).slice(1, -1).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   return `'${inner}'`;
@@ -11567,12 +11568,22 @@ class Analysis {
     if (this.renderPos.size !== 0) {
       const sink = this.renderPos.get(x);
       if (sink !== undefined) {
-        this.renderChild(x, sink);
+        const rejects = this.renderChild(x, sink);
         const saved = this.rsink;
         const env = this.env;
         this.rsink = { sink, env };
         this.env = { block: sink.bound, next: env };
+        const fence = this.itFence;
+        if (rejects) {
+          this.preempted++;
+          this.itFence = null;
+          this.verdictAfter(x, null);
+        }
         this.visit(x, m, cs, rs);
+        if (rejects) {
+          this.preempted--;
+          this.itFence = fence;
+        }
         this.env = env;
         this.rsink = saved;
         return;
@@ -11842,8 +11853,14 @@ class Analysis {
     if (hv === "switch")
       for (const range of testedRanges(x))
         this.held.add(range);
-    if (hv === "++" || hv === "--" || hv === "//=" || hv === "%%=")
-      this.bindable(wordOf(x[2]), x[2]);
+    if (hv === "++" || hv === "--" || hv === "//=" || hv === "%%=") {
+      const w = wordOf(x[2]);
+      this.bindable(w, x[2]);
+      if (w !== undefined)
+        this.writes.push([w, false, this.env]);
+      else
+        this.memberWrites(x[2]);
+    }
     if (rs !== null && (hv === "++" || hv === "--") && x.length === 3) {
       const w = wordOf(x[2]);
       if (w !== undefined && !(rs.heads?.has(w) ?? false) && !(rs.fieldDepth > 0))
@@ -12342,7 +12359,7 @@ class Analysis {
         continue;
       names.add(m.name);
       this.bindable(m.name, m.kind === "accept" ? m.node[2] : m.node);
-      this.fold(entry, m.name, this.storesComponent(m.name, m.node));
+      this.fold(entry, m.name, !m.isPublic && m.offer === null && this.storedClass(m.name, m.node));
       if (m.kind === "readonly")
         ro.push(m.value);
       else if (m.kind === "plain")
@@ -12486,13 +12503,13 @@ class Analysis {
     const target = x[2];
     const tw = wordOf(target);
     if (tw !== undefined) {
-      this.writes.push([tw, this.storesComponent(tw, x), this.env]);
+      this.writes.push([tw, this.storedClass(tw, x), this.env]);
       this.rabName(tw, m);
     } else if (isPattern(target))
       for (const n of this.rabPattern(target, m))
         this.writes.push([n, false, this.env]);
-    else if (isStaticKey(target))
-      this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (tw === undefined)
+      this.memberWrites(target);
     this.assignedTypeName(target, x[3]);
     if (m & HOIST && !this.headWrite(tw)) {
       if (tw !== undefined) {
@@ -13015,8 +13032,9 @@ class Analysis {
       case "component":
         return this.renderTagArgs(r.args, sink);
       case "element":
-        if (r.shadow === null || !sink.bound.has(r.shadow))
-          this.renderTagArgs(r.args, sink);
+        if (r.shadow !== null && sink.bound.has(r.shadow))
+          return r.args.some(isChildren);
+        this.renderTagArgs(r.args, sink);
     }
   }
   renderTagArgs(args, sink) {
@@ -13097,7 +13115,7 @@ class Analysis {
   auth(scope, name, kind, node, at = node) {
     if (typeof name === "string") {
       this.bindable(name, at);
-      this.fold(scope, name, this.storesComponent(name, node));
+      this.fold(scope, name, this.storedClass(name, node));
       scope.forms.push({ name, kind, node, auth: true });
     }
   }
@@ -13107,27 +13125,51 @@ class Analysis {
       scope.forms.push({ name, kind: "plain", node, auth: false });
     }
   }
-  storesComponent(name, node) {
-    let v = isNode(node) && wordOf(node[2]) === name ? node[3] : undefined;
+  storedClass(name, node) {
+    if (!isNode(node) || node[0] === "computed")
+      return false;
+    let v = node[0] === "class" ? node : wordOf(node[2]) === name ? node[3] : undefined;
     while (isNode(v) && v[0] === "=" && v.length === 4)
       v = v[3];
-    return isNode(v) && this.isComponentDecl(v);
+    return isNode(v) && (v[0] === "class" ? "class" : this.isComponentDecl(v) && "component");
   }
   fold(owner, name, stores) {
-    if (owner !== null)
-      (owner.comp ??= new Map).set(name, owner.comp.get(name) !== false && stores);
+    if (owner === null)
+      return;
+    const prior = (owner.comp ??= new Map).get(name);
+    owner.comp.set(name, prior === undefined || prior === stores ? stores : prior && stores && "class");
+  }
+  memberWrites(target, inPattern = false) {
+    if (!isStruct(target))
+      return;
+    if (isStaticKey(target))
+      return this.fold(this.writeOwner(null, this.env), wordOf(target[3]), false);
+    if (!isNode(target) || target[0] !== "[]" || wordOf(target[2]) !== "this") {
+      if (inPattern || isPattern(target))
+        for (let i = 2;i < target.length; i++)
+          this.memberWrites(target[i], true);
+      return;
+    }
+    const owner = this.writeOwner(null, this.env);
+    const key = isNode(target[3]) && target[3][0] === "string" ? wordOf(target[3]) : "";
+    if (/^(["'])[^\\]*\1$/.test(key))
+      this.fold(owner, key.slice(1, -1), false);
+    else if (owner !== null)
+      owner.unprovable = true;
   }
   writeOwner(name, env) {
     for (let f = env;f !== null; f = f.next) {
-      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && f.scope?.names?.has(name))
+      if (f.members !== undefined ? name === null || f.members.has(name) : name !== null && (f.scope?.names?.has(name) || f.scope?.decls?.get(name)?.kind === "class"))
         return f.owner ?? f.scope;
       if (name !== null && (f.block ?? f.ambient)?.has(name))
         return null;
     }
     return null;
   }
-  componentOnly(owner, names) {
-    return new Set([...names].filter((n) => owner.comp?.get(n) === true));
+  ctorsOf(owner, names) {
+    if (owner.unprovable)
+      return EMPTY_MAP;
+    return new Map([...names].map((n) => [n, owner.comp?.get(n)]).filter(([, k]) => k));
   }
   bindable(name, ...at) {
     if (name === "globalThis")
@@ -14698,7 +14740,7 @@ class Analysis {
       this.fold(this.writeOwner(n, env), n, stores);
     const scopes = this.scopes.filter((s) => !s.frameless).map((s) => this.scopeFacts(s));
     for (const c of this.components.values())
-      c.components = this.componentOnly(c, c.names);
+      c.ctors = this.ctorsOf(c, c.names);
     return withAtoms(words, {
       bindings,
       bindingNames: [...aliasUsed],
@@ -14757,6 +14799,8 @@ class Analysis {
       const spec = st[2];
       if (isStruct(spec))
         this.noteDeclared(scope, spec);
+      if (isNode(spec) && spec[0] === "state")
+        this.fold(scope, wordOf(spec[2]), false);
       if (isNode(spec)) {
         const hv = headOf2(spec);
         if ((hv === "=" || hv === "void-assign") && spec.length === 4 && wordOf(spec[2]) !== undefined) {
@@ -14821,7 +14865,7 @@ class Analysis {
       handles: s.handles,
       own,
       classes: s.classes,
-      components: this.componentOnly(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...s.reactive.keys(), ...s.readonly.keys(), ...s.exportedConst.keys()]),
+      ctors: this.ctorsOf(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...(s.declared ?? EMPTY_ARRAY).map(([n]) => n), ...s.reactive.keys(), ...s.readonly.keys(), ...s.exportedConst.keys()]),
       importSpecs: s.importSpecs.size ? s.importSpecs : EMPTY_MAP,
       exportedConst: s.exportedConst,
       decls: s.decls === null ? null : s.decls.size === 0 ? EMPTY_MAP : new Map([...s.decls].filter(([, f]) => f.auth).map(([n, f]) => [n, { kind: f.kind, nodeId: this.idOf(f.node) }]))
@@ -16940,6 +16984,7 @@ function doIife(cx, node) {
 }
 function dammit(cx, node) {
   renderSyncGuard(cx, node);
+  rejectClassCall(cx, node);
   const callee = node[2];
   mark(cx, node, "$self", () => {
     mark(cx, node, "operator", () => cx.b.emit("await"));
@@ -16955,6 +17000,7 @@ function dammit(cx, node) {
 }
 function maybeDammit(cx, node) {
   renderSyncGuard(cx, node);
+  rejectClassCall(cx, node);
   const callee = node[2];
   if (isRubyNew(callee)) {
     throw positionedError(cx, node, "emitter: maybe dammit has no reading on a constructor — `?!` on a construction would make the " + "constructor an optional callee; construct and await with `X.new!`");
@@ -17045,7 +17091,7 @@ function chain(cx, node) {
       else
         f.role = beginMark(cx, n, "object");
     } else {
-      rejectComponentCall(cx, n);
+      rejectClassCall(cx, n);
       f.self = beginMark(cx, n, "$self");
       if (isInner)
         asReference(cx, n[2], () => head(cx, n, "callee", n[2]));
@@ -17303,6 +17349,7 @@ function call(cx, node) {
 }
 function dammitCalleeCall(cx, node, callee) {
   renderSyncGuard(cx, node);
+  rejectClassCall(cx, node, callee[2]);
   if (callee.parenthesized) {
     mark(cx, node, "$self", () => {
       cx.b.emit("(");
@@ -19196,6 +19243,7 @@ function checkSetupLocalRefs(cx, value, node) {
   }
 }
 function checkBlockHead(cx, value, node) {
+  rejectValueMarks(cx, value, node, "");
   checkSetupLocalRefs(cx, value, node);
   checkCrossScopeLocals(cx, value, node);
 }
@@ -19341,7 +19389,7 @@ function rejectUnmountable(cx, leaf, word, call = null) {
     return;
   const own = renderVarKind(cx, name) !== null;
   const r = own ? null : resolveBareRead(cx, name);
-  if (!own && frameOwning(cx, name, "components") !== null) {
+  if (!own && frameOwning(cx, name, "ctors")?.ctors.get(name) === "component") {
     if (!isComponentName(name)) {
       throw wordError(cx, leaf, `emitter: '${name}' is a component, but a template reads this spelling as a value (${COMPONENT_NAME_HINT})`);
     }
@@ -19357,24 +19405,29 @@ function rejectUnmountable(cx, leaf, word, call = null) {
     throw wordError(cx, leaf, `emitter: '${name}' names a binding here, so \`${word}\` could build a <${name}> or read the binding — ` + (outer ? "" : `write \`= ${name}\` on its own line for the value, or `) + "rename the binding to build the element");
   }
 }
-function rejectComponentCall(cx, call) {
-  const R = cx.rstate;
-  if (!R || cx.scopes.length !== R.scopeDepth || call[1].await === true)
+function rejectClassCall(cx, call, at = call[2]) {
+  const member = thisField(at);
+  const name = member ?? wordOf(at);
+  if (name === undefined || member === null && renderVarKind(cx, name) !== null)
     return;
-  const name = wordOf(call[2]);
-  if (name === undefined || renderVarKind(cx, name) !== null || frameOwning(cx, name, "components") === null)
+  const kind = (member !== null ? thisComponentFrame(cx) : frameOwning(cx, name, "ctors"))?.ctors.get(name);
+  if (kind === undefined)
     return;
-  const fix = respelledCall(cx, call, `${name}.new`);
-  if (fix === `${name}.new`) {
-    throw wordError(cx, call[2], `emitter: '${name}' is a component, and a component word ending a render line reads as ` + `a call of its class without \`new\` — write \`(${name})\` for the class, or \`${name}.new()\` for an instance`);
+  const callee = member === null ? name : textOf(cx, at);
+  const its = kind === "class" ? "the" : "its";
+  const fix = respelledCall(cx, call, `${callee}.new`, at);
+  const make = fix === `${callee}.new` ? `${callee}.new()` : fix ?? `${callee}.new(…)`;
+  const what = `emitter: '${callee}' is a ${kind}, and`;
+  if (cx.handler === call)
+    throw wordError(cx, at, `${what} a handler that calls it runs ${its} class without \`new\` — write \`-> ${make}\` to construct one per event`);
+  if (fix === `${callee}.new`) {
+    throw wordError(cx, at, `${what} a ${kind} word ending a render line reads as a call of ${its} class without \`new\` — ` + `write \`(${callee})\` for the class, or \`${make}\` for an instance`);
   }
-  throw wordError(cx, call[2], `emitter: '${name}' is a component, and calling it runs its class without \`new\` — ` + `write \`${fix ?? `${name}.new(…)`}\` to construct one`);
+  throw wordError(cx, at, `${what} calling it runs ${its} class without \`new\` — write \`${make}\` to construct one`);
 }
-function respelledCall(cx, call, callee) {
-  const end = cx.stores.selfSpan(cx.stores.idOf(call))[1];
-  const from = cx.stores.selfSpan(cx.stores.idOf(call[2]))[1];
-  const rest = cx.b.source.slice(from, end);
-  return call[2].parenthesized || rest.includes(`
+function respelledCall(cx, call, callee, at = call[2]) {
+  const rest = cx.b.source.slice(spanOf(cx, at)[1], spanOf(cx, call)[1]);
+  return at.parenthesized || rest.includes(`
 `) ? null : callee + rest.replace(/^\?\.?/, "");
 }
 function valueBound(cx, name) {
@@ -19424,7 +19477,7 @@ function unboundWordError(cx, leaf, word, read = `= ${word}`) {
 function wordError(cx, leaf, message) {
   const id = isNode(leaf) ? cx.stores.idOf(leaf) : null;
   const span = id === null ? null : cx.stores.selfSpan(id);
-  return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate.node);
+  return span ? positionedErrorAt(span[0], span[1], message) : positionedError(cx, null, message, cx.rstate?.node);
 }
 function renderNode(cx, sexpr, probe = false) {
   if (isSpread(sexpr))
@@ -19473,11 +19526,13 @@ function renderNode(cx, sexpr, probe = false) {
     case "element":
       const shadow = r.shadow === null ? null : renderVarKind(cx, r.shadow);
       if (shadow !== null) {
+        const what = shadow === "local" ? "render local" : "loop variable";
+        if (minted(cx, tagLeaf(sexpr, r.tag))) {
+          throw positionedError(cx, sexpr, `emitter: a line starting with \`.\` builds a <div>, and \`div\` is a ${what} here — rename the ${what}`, cx.rstate.node);
+        }
         const glued = r.classes?.find((c) => !isIdentifierName(c));
         if (glued) {
-          const span = cx.stores.selfSpan(cx.stores.idOf(isCall(sexpr) ? sexpr[2] : sexpr));
-          const text = cx.b.source.slice(span[0], span[1]).replace(`.${glued}`, `.${glued.split("-").join(" - ")}`);
-          const what = shadow === "local" ? "render local" : "loop variable";
+          const text = textOf(cx, isCall(sexpr) ? sexpr[2] : sexpr).replace(`.${glued}`, `.${glued.split("-").join(" - ")}`);
           throw positionedError(cx, sexpr, `emitter: \`${r.shadow}\` is a ${what} here, so \`${glued}\` names no property of it — write \`= ${text}\` for the value, or rename the ${what} to build the element`, cx.rstate.node);
         }
         break;
@@ -19594,7 +19649,7 @@ function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
 }
 function renderTextExpr(cx, value, owner = null, stringify = false) {
   const node = owner ?? (isStruct(value) ? value : null);
-  rejectValueDirective(cx, value, node);
+  rejectValueMarks(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
   const exprMark = (fn) => {
     if (stringify && owner !== null)
@@ -19607,16 +19662,34 @@ function renderTextExpr(cx, value, owner = null, stringify = false) {
   }
   return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
 }
-function rejectValueDirective(cx, value, node) {
+function rejectValueMarks(cx, value, node, site, top = value) {
   if (!Array.isArray(value))
     return;
   const key = value[0] === ":" && value.length === 4 ? wordOf(value[2]) : undefined;
   if (key === "__transition__" || key !== undefined && bindTarget(key) !== null) {
-    throw positionedError(cx, value, "emitter: a template directive has no reading in a value — it goes on an element or a component; for a bitwise not, write the line as `= …`", node);
+    const not = site === undefined ? "; for a bitwise not, write the line as `= …`" : key === "__transition__" ? `; for a bitwise not, write \`${site}(${textOf(cx, top)})\`` : "";
+    throw positionedError(cx, value, `emitter: a template directive has no reading in a value — it goes on an element or a component${not}`, node);
+  }
+  if (value[0] === "." && value.length === 4 && wordOf(value[3]) === "__clsx" && minted(cx, value[3])) {
+    throw positionedError(cx, value[3], "emitter: `.( … )` sets an element's classes, and this line reads a value — set `class:` on an element", node);
+  }
+  const children = isCall(value) ? value.slice(3).find(isChildren) : undefined;
+  if (children !== undefined) {
+    const src = cx.b.source, [, callee] = spanOf(cx, value[2]), [, end] = spanOf(cx, value), [start, stop] = spanOf(cx, top);
+    const arrow = src.slice(callee, end).trim();
+    const call = `${src.slice(start, callee)}(${arrow})${src.slice(end, stop)}`;
+    const line = src.slice(src.lastIndexOf(`
+`, start - 1) + 1, start).trim() === "";
+    const fix = arrow.startsWith("->") && !src.slice(start, stop).includes(`
+`) ? ` — write \`${line ? `= ${call}` : `(${call})`}\` to call it` : "";
+    throw positionedError(cx, children, `emitter: a block or \`->\` here falls inside a value, as an argument of \`${textOf(cx, value[2])}\`${fix}`, node);
   }
   for (const c of value)
-    rejectValueDirective(cx, c, node);
+    rejectValueMarks(cx, c, node, site, top);
 }
+var spanOf = (cx, x) => cx.stores.selfSpan(cx.stores.idOf(x));
+var textOf = (cx, x) => cx.b.source.slice(...spanOf(cx, x));
+var minted = (cx, leaf) => leaf !== null && textOf(cx, leaf) !== wordOf(leaf);
 function isInheritedTarget(cx, tag) {
   const R = cx.rstate;
   return R.frame.extendsTag === tag && R.sink.kind === "class" && R.frame.inheritedBound !== true;
@@ -19828,16 +19901,26 @@ function renderAppend(cx, el, v) {
   });
 }
 var VALUE_READINGS = new Set(["local", "loop", "loop-reactive", "reactive", "member", "value"]);
-function rejectBoundWordBlock(cx, args) {
-  for (const a of args) {
+function rejectBlockOwners(cx, args, head) {
+  const markup = (x) => wordOf(x) !== undefined ? !x.parenthesized && MARKUP_READINGS.has(wordReading(cx, x, false)) : x[0] === "." && !x.parenthesized && renderNode(cx, x, true);
+  args.forEach((a, k) => {
     const word = isPlainCall(a) && a.slice(3).some(isChildren) ? wordOf(a[2]) : undefined;
     if (word !== undefined && isHtmlTag(word) && VALUE_READINGS.has(wordReading(cx, a[2], false))) {
-      throw wordError(cx, a[2], `emitter: '${word}' names a binding here, so the block or \`->\` after it has no reading — ` + `write \`= ${word}\` on its own line for the value, or rename the binding to use the element`);
+      throw wordError(cx, a[2], `emitter: '${word}' names a binding here, and a bound word's call takes no block or \`->\` — ` + "give the block to the line's head, or rename the binding to use the element");
     }
-  }
+    const next = args[k + 1];
+    const owner = isPlainCall(a) && a.length === 4 && isChildren(a[3]) ? a[2] : isChildren(next) && wordOf(a) !== undefined && !cx.b.source.slice(spanOf(cx, a)[1], spanOf(cx, next)[0]).includes(",") ? a : null;
+    if (owner !== null && markup(owner)) {
+      const callee = isCall(head) ? head[2] : head, [at] = spanOf(cx, callee), src = cx.b.source;
+      const before = src.slice(src.lastIndexOf(`
+`, at - 1) + 1, at).trim();
+      const nest = before === "" || before === "." ? `start a line with \`${textOf(cx, owner)}\`` : `give \`${textOf(cx, callee)}\` and \`${textOf(cx, owner)}\` lines of their own`;
+      throw wordError(cx, owner, `emitter: a block or \`->\` belongs to the head of its line, not to \`${textOf(cx, owner)}\` — ${nest} to nest it there`);
+    }
+  });
 }
 function renderChildrenOf(cx, el, args, owner) {
-  rejectBoundWordBlock(cx, args);
+  rejectBlockOwners(cx, args, owner);
   for (let k = 0;k < args.length; k++) {
     const arg = args[k];
     if (isFunc(arg)) {
@@ -19931,6 +20014,7 @@ function renderAttributes(cx, el, objExpr) {
       continue;
     const [, , keyNode, value] = pair;
     checkCrossScopeLocals(cx, value, pair);
+    rejectValueMarks(cx, value, pair, `${textOf(cx, keyNode)}: `);
     const rec = cx.face.tsPairRelationRecord(cx, pair);
     const site = (span) => {
       if (rec !== null && span !== null && span[1] > span[0])
@@ -19958,7 +20042,7 @@ function renderAttributes(cx, el, objExpr) {
         } else {
           const evType = cx.face.tsHandlerCastType(cx, value, known, known ?? "any");
           cx.b.emit("(");
-          site(cx.face.tsHandlerCast(cx, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))), evType));
+          site(cx.face.tsHandlerCast(cx, () => handlerExpr(cx, value), evType));
           cx.b.emit(`)(${ev})`);
         }
         cx.b.emit("))");
@@ -20350,6 +20434,9 @@ function checkUserSpelledBind(cx, pair) {
     throw positionedError(cx, pair, "emitter: '__bind_…__:' is the compiler's two-way-binding channel — spell the binding `name <=> container` " + "(`__`-prefixed names are the compiler/runtime namespace)", cx.rstate.node);
   }
 }
+function handlerExpr(cx, value) {
+  withField(cx, "handler", value, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))));
+}
 function eventParamName(handler) {
   const used = new Set;
   collectLeafNames(handler, used);
@@ -20473,6 +20560,7 @@ function renderChildComponent(cx, node, name, args) {
     if (R.suppressedPairs.has(pair))
       return;
     const [, , keyNode, value] = pair;
+    rejectValueMarks(cx, value, pair, `${textOf(cx, keyNode)}: `);
     const event = thisField(keyNode);
     if (event !== null) {
       checkCrossScopeLocals(cx, value, pair);
@@ -20573,7 +20661,7 @@ function renderChildComponent(cx, node, name, args) {
     domItems.push(arg);
   };
   const take = (arg) => isObjectShape(arg) ? takeProps(arg) : classifyChild(arg);
-  rejectBoundWordBlock(cx, args);
+  rejectBlockOwners(cx, args, node);
   for (const arg of args) {
     if (isFunc(arg)) {
       throw positionedError(cx, arg, arg[2].length > 0 ? `emitter: a parameterized function is not a render child — the children of '${name}' arrive as a bare block ` + "(a callback the component should run is passed as a named prop)" : RENDER_FUNC_CHILD, cx.rstate.node);
@@ -20752,7 +20840,7 @@ ${cx.replayPad}}` : " }");
       cx.face.tsScaffoldType(cx);
       cx.b.emit(`) => ${runtimeName(cx, "__batch")}(() => (`);
       const evType = cx.face.tsHandlerCastType(cx, value, listener?.known ?? null);
-      cx.face.tsHandlerCast(cx, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))), evType);
+      cx.face.tsHandlerCast(cx, () => handlerExpr(cx, value), evType);
       cx.b.emit(`)(${ev})))`);
     });
   }
@@ -21795,7 +21883,7 @@ function componentExpr(cx, node) {
   const pad = "  ".repeat(ind + 1);
   const ipad = pad + "  ";
   cx.cframes.push(frame);
-  cx.rframes.push({ reactive: new Set, bound: new Set, members, memberReactive, memberKinds, components: cx.facts.components.get(node).components });
+  cx.rframes.push({ reactive: new Set, bound: new Set, members, memberReactive, memberKinds, ctors: cx.facts.components.get(node).ctors });
   const prevMethod = cx.methodName;
   cx.methodName = null;
   const initFacts = hoistOf(cx, initValues);
@@ -22430,7 +22518,7 @@ function pushReactiveFrame(cx, stmts, bound, owner = null) {
     handles: f.handles,
     bound: new Set([...bound, ...f.own.keys()]),
     classes: f.classes,
-    components: f.components,
+    ctors: f.ctors,
     importSpecs: f.importSpecs,
     exportedConst: f.exportedConst
   });
@@ -22532,13 +22620,14 @@ function memberKindOf(cx, name) {
   return f === null || f.reactive.has(name) || f.bound.has(name) ? null : f.members.get(name);
 }
 function thisMemberKindOf(cx, name) {
+  return thisComponentFrame(cx)?.members.get(name) ?? null;
+}
+function thisComponentFrame(cx) {
   if (thisRebound(cx))
     return null;
-  for (let i = cx.rframes.length - 1;i >= 0; i--) {
-    const f = cx.rframes[i];
-    if (f.members !== undefined)
-      return f.members.has(name) ? f.members.get(name) : null;
-  }
+  for (let i = cx.rframes.length - 1;i >= 0; i--)
+    if (cx.rframes[i].members !== undefined)
+      return cx.rframes[i];
   return null;
 }
 function targetsRestView(t) {
@@ -23429,6 +23518,7 @@ class Context {
     this.renderSelf = null;
     this.projectionHost = null;
     this.projectionParam = null;
+    this.handler = null;
   }
 }
 function isReactiveDecl(cx, x) {
@@ -24448,6 +24538,8 @@ function assignExpr(cx, node) {
   return assign(cx, node);
 }
 function leafExpr(cx, node, word) {
+  if (word === "__clsx" && cx.stores.selfSpan(cx.stores.idOf(node))?.every((o, i, s) => o === s[0]))
+    return emitLeafAs(cx, node, runtimeName(cx, word));
   const rewrite = bareRewrite(cx, word);
   if (rewrite === "reactive")
     return reactiveRead(cx, word, node);
@@ -33740,7 +33832,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "a9034a39c64ecc54";
+var compilerBuild = () => "9056025b9e6393aa";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

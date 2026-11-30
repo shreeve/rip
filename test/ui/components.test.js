@@ -1383,7 +1383,7 @@ describe('render locals: \'s scope rules plus the structural loudness edges', ()
   });
 });
 
-describe('a word ending a render line: bound is a value, unbound is an element', () => {
+describe('a word ending a render line: bound is a value, unbound is an element that takes no block', () => {
   const mounted = (source) => {
     const { code } = compile(source, { runtimeDelivery: 'none' });
     const names = Object.keys(RT);
@@ -1425,28 +1425,30 @@ describe('a word ending a render line: bound is a value, unbound is an element',
     expect(code).not.toContain("createElement('s')");
   });
 
-  test('an unbound word names an element, and the block is that element\'s', () => {
-    expect(mounted('App = component\n  render\n    ul\n      li span\n        b "kid"\n      li title: "t", a\n        "link"\n')).toBe(
-      '<main><ul data-part="App"><li><span><b>kid</b></span></li><li title="t"><a>link</a></li></ul></main>');
+  test('an unbound word names an element, and a block beneath its line rejects', () => {
+    expect(mounted('App = component\n  render\n    ul\n      li span\n      li title: "t", a\n')).toBe(
+      '<main><ul data-part="App"><li><span></span></li><li title="t"><a></a></li></ul></main>');
+    emitFails('App = component\n  render\n    ul\n      li span\n        b "kid"\n', /belongs to the head of its line, not to `span`/);
+    emitFails('App = component\n  render\n    ul\n      li title: "t", a\n        "link"\n', /belongs to the head of its line, not to `a`/);
   });
 
   test('a name binds from its declaration on, and only as a render name', () => {
     // Above its declaration the word is still the element.
-    expect(mounted('App = component\n  render\n    ul\n      li code\n        b "kid"\n      code = 1\n')).toBe(
-      '<main><ul data-part="App"><li><code><b>kid</b></code></li></ul></main>');
+    expect(mounted('App = component\n  render\n    ul\n      li code\n      code = 1\n')).toBe(
+      '<main><ul data-part="App"><li><code></code></li></ul></main>');
     // A loop variable ends with its loop.
-    expect(mounted('App = component\n  rows := ["x"]\n  render\n    ul\n      for p in rows\n        li p\n      li p\n        b "kid"\n')).toBe(
-      '<main><ul data-part="App"><li>x</li><!--for--><li><p><b>kid</b></p></li></ul></main>');
+    expect(mounted('App = component\n  rows := ["x"]\n  render\n    ul\n      for p in rows\n        li p\n      li p\n')).toBe(
+      '<main><ul data-part="App"><li>x</li><!--for--><li><p></p></li></ul></main>');
     // A local of one arm is no name in the next; one declared in an
     // element's block lasts to the end of its factory.
     expect(mounted('App = component\n  kind := "b"\n  render\n    ul\n      switch kind\n        when "a"\n          em = 2\n          li em\n' +
-      '        else\n          li em\n            b "kid"\n')).toBe(
-      '<main><ul data-part="App"><!--if--><li><em><b>kid</b></em></li></ul></main>');
+      '        else\n          li em\n')).toBe(
+      '<main><ul data-part="App"><!--if--><li><em></em></li></ul></main>');
     expect(mounted('App = component\n  render\n    ul\n      li\n        code = 1\n      li code\n        b "kid"\n')).toBe(
       '<main><ul data-part="App"><li></li><li>1<b>kid</b></li></ul></main>');
     // A function body inside render declares JavaScript locals, never render names.
-    expect(mounted('App = component\n  render\n    ul\n      button @click: ->\n        code = 1\n        code\n      li code\n        b "kid"\n')).toBe(
-      '<main><ul data-part="App"><button></button><li><code><b>kid</b></code></li></ul></main>');
+    expect(mounted('App = component\n  render\n    ul\n      button @click: ->\n        code = 1\n        code\n      li code\n')).toBe(
+      '<main><ul data-part="App"><button></button><li><code></code></li></ul></main>');
   });
 
   test('a local read from a nested block rejects with or without a block beneath the line', () => {

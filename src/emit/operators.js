@@ -12,6 +12,7 @@ import { checkNameWrite, emitPlanCaptures, planTarget, refPlan } from './assign.
 import { argList, returnGuard, rubyNewTarget, stmtGuard } from './chains.js';
 import { negativeLiteralKey } from './literals.js';
 import { paramCore } from './functions.js';
+import { rejectClassCall } from './render.js';
 
 // An operator's JavaScript spelling.
 const jsOp = (op) => JS_OP[op] ?? op;
@@ -572,6 +573,7 @@ export function doIife(cx, node) {
 // with no arguments.
 export function dammit(cx, node) {
   renderSyncGuard(cx, node);
+  rejectClassCall(cx, node);
   const callee = node[2];
   mark(cx, node, '$self', () => {
     // The keyword rides the operator role (the labeled DAMMIT token) —
@@ -592,6 +594,7 @@ export function dammit(cx, node) {
 // `f?!` carries no arguments and calls with none, as dammit's `f!` does.
 export function maybeDammit(cx, node) {
   renderSyncGuard(cx, node);
+  rejectClassCall(cx, node);
   // A constructor is never an optional callee. `?!` on `.new`
   // (`X.new?!`, `a.b.new?! 1`) would make the constructor one, which
   // JavaScript refuses. A method of the instance is an ordinary callee
