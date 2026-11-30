@@ -3,7 +3,7 @@
 // and a tolerant compile's recovered face is gated like any other.
 import { describe, test, expect } from 'bun:test';
 import { compile } from '../../../../src/compiler.js';
-import { exportedNamesOf, scopeGateOf } from '../../src/scopes.js';
+import { exportedNamesOf, scopeGateOf, typedExportsOf } from '../../src/scopes.js';
 
 const gateOf = (source, opts = {}) => {
   const result = compile(source, { path: '/g.rip', face: 'ts', runtimeDelivery: 'inline', ...opts });
@@ -41,8 +41,16 @@ describe('the export census reads the specifier records', () => {
     return exportedNamesOf(result.stores, source).map((e) => e.name);
   };
 
-  test('a comma list names each entry, `as` naming the local side', () => {
-    expect(exportsOf('x = 1\ny = 2\nz = 3\nexport { x, y as w, z }\n')).toEqual(['x', 'y', 'z']);
+  test('a comma list exports each entry under its `as` alias, bound by its local name', () => {
+    const source = 'x = 1\ny = 2\nz = 3\nexport { x, y as w, z }\n';
+    const result = compile(source, { path: '/e.rip', runtimeDelivery: 'none' });
+    expect(exportedNamesOf(result.stores, source).map((e) => [e.name, e.local])).toEqual([['x', 'x'], ['w', 'y'], ['z', 'z']]);
+  });
+
+  test('a typed binding exported under an alias is typed under the alias', () => {
+    const source = 'y: number = 2\nexport { y as w }\n';
+    const result = compile(source, { path: '/e.rip', face: 'ts', runtimeDelivery: 'none' });
+    expect(Array.from(typedExportsOf(result.tokens, source, result))).toEqual(['w']);
   });
 
   test('a newline-separated list names each entry', () => {
