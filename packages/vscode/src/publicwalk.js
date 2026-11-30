@@ -83,6 +83,13 @@ async function resolveAlias(ck, symbol) {
   try { return await ck.getAliasedSymbol(symbol); } catch { return symbol; }
 }
 
+// Waits for every promise, then rethrows the first failure, so nothing is
+// left asking a session its caller is about to close.
+async function settled(promises) {
+  const failed = (await Promise.allSettled(promises)).find((r) => r.status === 'rejected');
+  if (failed !== undefined) throw failed.reason;
+}
+
 // The width of a type, asked once per type however many paths arrive at it:
 // it is a fact about the TYPE, fixed for the whole entry. The promise is
 // what is held, so arrivals that overlap share one set of requests.
@@ -521,65 +528,8 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
   let lost = 0;
   let level = [{ type: rootType, at: rootName, bare: false, stated: await isStatedExport(rootSymbol, synthesized), origin: rootSymbol }];
   while (level.length) {
-    const visit = async (item, next) => {
-      const width = await widthCached(ck, item.type, owns, functionTypeId, caches);
-      // A signature position that states nothing publishes whatever the
-      // body or the default produced, however specific that looks. An
-      // inferred type is a snapshot of an implementation rather than a
-      // contract offered to anyone: it moves when the implementation
-      // moves, and a consumer who compiled against it is told nothing.
-      // The two positions where inference answers with something specific
-      // enough to hide behind are a return and a parameter carrying a
-      // default — a parameter with neither is `any`, and caught below.
-      const unclaimed = claims && item.signature === true && !item.stated;
-      // `any` and `Function` are unchecked in either direction. Anything
-      // else that carries nothing is a defect only where it arrived
-      // without an annotation to claim it.
-      //
-      // The audit flags positions where a consumer can be WRONG without
-      // being told, and a written `unknown` is the opposite of that: the
-      // compiler stops the consumer until they narrow, whichever way the
-      // value travels. Some values genuinely have no knowable shape — a
-      // caller's payload, a caught throw — and naming that is the whole
-      // answer rather than a placeholder for a better one. Whether a
-      // narrower type exists is a judgment about intent that no walk can
-      // make; it belongs in review, and the lazy case costs a consumer
-      // ceremony rather than correctness.
-      if (width !== null && (width === 'any' || width === 'Function' || !item.stated)) {
-        found.push({ why: width, at: item.at, origin: item.site ?? await declarationSiteOf(item.origin) });
-        return;
-      }
-      // A position that states nothing still HAS a type, and everything
-      // under it is surface a consumer meets. Recorded and then walked
-      // into: a missing annotation names itself without hiding what a
-      // stated one would have been checked against.
-      if (unclaimed) {
-        found.push({ why: 'inferred', at: item.at, origin: item.site ?? await declarationSiteOf(item.origin) });
-      }
-      // This very type, already opened from this very declaration. The
-      // pair is the unit because the pair is what a finding names: one
-      // declaration reached by several paths is one edit, and remembering
-      // the type alone would be right if that were the whole story — but
-      // one type sitting at several declarations is an edit each, and a
-      // memory keyed on the type drops every arrival after the first.
-      // What it drops is a position the walk never examined, which leaves
-      // as clean surface.
-      //
-      // The declaration is the one a finding HERE would name, which is the
-      // signature's own where the position has it and the arriving symbol
-      // otherwise. Reading it any other way splits the two apart, and a
-      // position the report would have placed somewhere new is dropped as
-      // already covered.
-      //
-      // The pair ends every CYCLE. A type that contains itself re-arrives
-      // through the same declaration that holds it, and stops there. It
-      // ends nothing else: a type made on demand is a pair that has never
-      // been seen, and there is no cycle in an arrival that never returns.
-      const arrival = item.site
-        ? `${item.type.id}|${item.site.path}:${item.site.start}`
-        : `${item.type.id}|${item.origin?.id ?? 0}`;
-      if (seen.has(arrival)) return;
-      seen.add(arrival);
+    // Opens an admitted position: what it exposes becomes the next level.
+    const open = async (item, next) => {
       const { signatures, props, indexInfos } = await membersOf(ck, item.type, caches.members);
       for (const [isCtor, sigs] of signatures) {
         for (const sig of sigs) {
@@ -745,17 +695,77 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       }
     };
     // Each item's children land in its own slot, so the next level keeps
-    // this one's order however its requests interleave. Unordered, a
-    // failure still waits for the rest of the level: nothing is left
-    // asking a session the caller is about to close.
+    // this one's order however its requests interleave. Admission is decided
+    // in that order too, never in the order answers arrive: unordered, the
+    // level's widths are fetched together first, and only the openings run
+    // concurrently.
     const slots = level.map(() => []);
-    if (ordered) {
-      for (const [i, item] of level.entries()) await visit(item, slots[i]);
-    } else {
-      const failed = (await Promise.allSettled(level.map((item, i) => visit(item, slots[i]))))
-        .find((r) => r.status === 'rejected');
-      if (failed !== undefined) throw failed.reason;
+    const opened = [];
+    if (!ordered) await settled(level.map((item) => widthCached(ck, item.type, owns, functionTypeId, caches)));
+    for (const [i, item] of level.entries()) {
+      const width = await widthCached(ck, item.type, owns, functionTypeId, caches);
+      // A signature position that states nothing publishes whatever the
+      // body or the default produced, however specific that looks. An
+      // inferred type is a snapshot of an implementation rather than a
+      // contract offered to anyone: it moves when the implementation
+      // moves, and a consumer who compiled against it is told nothing.
+      // The two positions where inference answers with something specific
+      // enough to hide behind are a return and a parameter carrying a
+      // default — a parameter with neither is `any`, and caught below.
+      const unclaimed = claims && item.signature === true && !item.stated;
+      // `any` and `Function` are unchecked in either direction. Anything
+      // else that carries nothing is a defect only where it arrived
+      // without an annotation to claim it.
+      //
+      // The audit flags positions where a consumer can be WRONG without
+      // being told, and a written `unknown` is the opposite of that: the
+      // compiler stops the consumer until they narrow, whichever way the
+      // value travels. Some values genuinely have no knowable shape — a
+      // caller's payload, a caught throw — and naming that is the whole
+      // answer rather than a placeholder for a better one. Whether a
+      // narrower type exists is a judgment about intent that no walk can
+      // make; it belongs in review, and the lazy case costs a consumer
+      // ceremony rather than correctness.
+      if (width !== null && (width === 'any' || width === 'Function' || !item.stated)) {
+        found.push({ why: width, at: item.at, origin: item.site ?? await declarationSiteOf(item.origin) });
+        continue;
+      }
+      // A position that states nothing still HAS a type, and everything
+      // under it is surface a consumer meets. Recorded and then walked
+      // into: a missing annotation names itself without hiding what a
+      // stated one would have been checked against.
+      if (unclaimed) {
+        found.push({ why: 'inferred', at: item.at, origin: item.site ?? await declarationSiteOf(item.origin) });
+      }
+      // This very type, already opened from this very declaration. The
+      // pair is the unit because the pair is what a finding names: one
+      // declaration reached by several paths is one edit, and remembering
+      // the type alone would be right if that were the whole story — but
+      // one type sitting at several declarations is an edit each, and a
+      // memory keyed on the type drops every arrival after the first.
+      // What it drops is a position the walk never examined, which leaves
+      // as clean surface.
+      //
+      // The declaration is the one a finding HERE would name, which is the
+      // signature's own where the position has it and the arriving symbol
+      // otherwise. Reading it any other way splits the two apart, and a
+      // position the report would have placed somewhere new is dropped as
+      // already covered.
+      //
+      // The pair ends every CYCLE. A type that contains itself re-arrives
+      // through the same declaration that holds it, and stops there. It
+      // ends nothing else: a type made on demand is a pair that has never
+      // been seen, and there is no cycle in an arrival that never returns.
+      const arrival = item.site
+        ? `${item.type.id}|${item.site.path}:${item.site.start}`
+        : `${item.type.id}|${item.origin?.id ?? 0}`;
+      if (seen.has(arrival)) continue;
+      seen.add(arrival);
+      const opening = open(item, slots[i]);
+      if (ordered) await opening;
+      else opened.push(opening);
     }
+    await settled(opened);
     level = slots.flat();
   }
   // One DECLARATION reached by several paths is one thing to fix: the six
@@ -781,14 +791,14 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
 // what ARRIVES in a consumer's hands turns it off: an unstated position
 // still hands over a real type, and stopping the walk there would hide an
 // `any` further down that the consumer does meet.
-// `ordered: false` lets the requests of one breadth-first level interleave,
-// hiding most of the per-request latency. Levels still run in order and
-// `seen` still admits one arrival per pair, so a row's `kind` and `deferred`
-// match the ordered walk's wherever a pair's arrivals agree on `stated`
-// (only an index value under a self-stating return can disagree). What is
-// PRINTED moves: type ids follow request order, union members follow type
-// ids, and so do a row's `type` text, its `|i` paths and its first defect.
-// Only a caller that reads verdicts alone may pass it.
+// `ordered: false` overlaps the requests of one breadth-first level, hiding
+// most of the per-request latency. Positions are still admitted in discovery
+// order, never in the order answers arrive, so a row's `kind` and `deferred`
+// match the ordered walk's — short of two arrivals at one pair that disagree
+// on `stated` and are told apart only by union-member order. What is PRINTED
+// moves: type ids follow request order, union members follow type ids, and so
+// do a row's `type` text, its `|i` paths and its first defect. Only a caller
+// that reads verdicts alone may pass it.
 export async function walkPublicEntry(session, { mirrorFile, owns, only = null, siblingIds = null, synthesized = () => false, claims = true, ordered = true }) {
   const { snapshot, ck, source } = await moduleAt(session, mirrorFile);
   try {
