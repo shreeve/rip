@@ -84,15 +84,15 @@ async function resolveAlias(ck, symbol) {
 }
 
 // The width of a type, asked once per type however many paths arrive at it:
-// it is a fact about the TYPE, fixed for the whole entry. (A Map holds null
-// verdicts apart from absent ones.)
+// it is a fact about the TYPE, fixed for the whole entry. The promise is
+// what is held, so arrivals that overlap share one set of requests.
 async function widthCached(ck, type, owns, functionTypeId, caches) {
   let width = caches.width.get(type.id);
   if (width === undefined) {
-    width = await widthOf(ck, type, owns, functionTypeId, caches.members);
+    width = widthOf(ck, type, owns, functionTypeId, caches.members);
     caches.width.set(type.id, width);
   }
-  return width;
+  return await width;
 }
 
 // Does this position's type name another export the package publishes?
@@ -292,19 +292,19 @@ export async function useSitesOf(session, { mirrorFile, names }) {
 // index infos — fetched ONCE per type per entry and cached: widthOf's
 // emptiness probe and the walk's descent read the same lists, every fetch
 // is a round-trip against the async checker, and a type reached through
-// several paths must pay once, not per arrival.
+// several paths must pay once, not per arrival — held as the promise, like
+// a width.
 async function membersOf(ck, type, cache) {
-  const hit = cache.get(type.id);
-  if (hit !== undefined) return hit;
-  const signatures = [];
-  for (const [isCtor, kind] of SIGNATURES) signatures.push([isCtor, await ck.getSignaturesOfType(type, kind)]);
-  const made = {
-    signatures,
-    props: await ck.getPropertiesOfType(type),
-    indexInfos: await ck.getIndexInfosOfType(type),
-  };
-  cache.set(type.id, made);
-  return made;
+  let made = cache.get(type.id);
+  if (made === undefined) {
+    made = (async () => {
+      const signatures = [];
+      for (const [isCtor, kind] of SIGNATURES) signatures.push([isCtor, await ck.getSignaturesOfType(type, kind)]);
+      return { signatures, props: await ck.getPropertiesOfType(type), indexInfos: await ck.getIndexInfosOfType(type) };
+    })();
+    cache.set(type.id, made);
+  }
+  return await made;
 }
 
 async function widthOf(ck, type, owns, functionTypeId, members) {
@@ -508,7 +508,7 @@ async function returnIsStated(sig, origin, synthesized) {
 // `--public` audit, and the inherited-`any` advisory an ordinary `rip
 // check` runs over the published surface of a strict package's
 // dependencies.
-async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, functionTypeId, caches, synthesized, claims) {
+async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, functionTypeId, caches, synthesized, claims, ordered) {
   const seen = new Set();
   const found = [];
   // Siblings this walk handed a position to, so the caller can ask whether
@@ -521,8 +521,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
   let lost = 0;
   let level = [{ type: rootType, at: rootName, bare: false, stated: await isStatedExport(rootSymbol, synthesized), origin: rootSymbol }];
   while (level.length) {
-    const next = [];
-    for (const item of level) {
+    const visit = async (item, next) => {
       const width = await widthCached(ck, item.type, owns, functionTypeId, caches);
       // A signature position that states nothing publishes whatever the
       // body or the default produced, however specific that looks. An
@@ -548,7 +547,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       // ceremony rather than correctness.
       if (width !== null && (width === 'any' || width === 'Function' || !item.stated)) {
         found.push({ why: width, at: item.at, origin: item.site ?? await declarationSiteOf(item.origin) });
-        continue;
+        return;
       }
       // A position that states nothing still HAS a type, and everything
       // under it is surface a consumer meets. Recorded and then walked
@@ -579,7 +578,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       const arrival = item.site
         ? `${item.type.id}|${item.site.path}:${item.site.start}`
         : `${item.type.id}|${item.origin?.id ?? 0}`;
-      if (seen.has(arrival)) continue;
+      if (seen.has(arrival)) return;
       seen.add(arrival);
       const { signatures, props, indexInfos } = await membersOf(ck, item.type, caches.members);
       for (const [isCtor, sigs] of signatures) {
@@ -644,7 +643,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         }
       }
       const published = await componentSurface(ck, props, caches.members);
-      if (published === undefined) { lost++; continue; }
+      if (published === undefined) { lost++; return; }
       for (const prop of props) {
         if (!declaredUnder(prop, owns)) continue;
         // A private member is the class's own, not a consumer's surface:
@@ -744,8 +743,20 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
           next.push({ type: member, at: `${item.at}|${i}`, bare: false, stated: item.stated, origin: item.origin, site: item.site });
         }
       }
+    };
+    // Each item's children land in its own slot, so the next level keeps
+    // this one's order however its requests interleave. Unordered, a
+    // failure still waits for the rest of the level: nothing is left
+    // asking a session the caller is about to close.
+    const slots = level.map(() => []);
+    if (ordered) {
+      for (const [i, item] of level.entries()) await visit(item, slots[i]);
+    } else {
+      const failed = (await Promise.allSettled(level.map((item, i) => visit(item, slots[i]))))
+        .find((r) => r.status === 'rejected');
+      if (failed !== undefined) throw failed.reason;
     }
-    level = next;
+    level = slots.flat();
   }
   // One DECLARATION reached by several paths is one thing to fix: the six
   // verbs share a lambda, and naming it six times would read as six defects.
@@ -770,7 +781,15 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
 // what ARRIVES in a consumer's hands turns it off: an unstated position
 // still hands over a real type, and stopping the walk there would hide an
 // `any` further down that the consumer does meet.
-export async function walkPublicEntry(session, { mirrorFile, owns, only = null, siblingIds = null, synthesized = () => false, claims = true }) {
+// `ordered: false` lets the requests of one breadth-first level interleave,
+// hiding most of the per-request latency. Levels still run in order and
+// `seen` still admits one arrival per pair, so a row's `kind` and `deferred`
+// match the ordered walk's wherever a pair's arrivals agree on `stated`
+// (only an index value under a self-stating return can disagree). What is
+// PRINTED moves: type ids follow request order, union members follow type
+// ids, and so do a row's `type` text, its `|i` paths and its first defect.
+// Only a caller that reads verdicts alone may pass it.
+export async function walkPublicEntry(session, { mirrorFile, owns, only = null, siblingIds = null, synthesized = () => false, claims = true, ordered = true }) {
   const { snapshot, ck, source } = await moduleAt(session, mirrorFile);
   try {
     if (ck === null) return { rows: [], lost: 0, forwarded: 0, unresolved: 'no project covers the mirrored entry' };
@@ -831,7 +850,7 @@ export async function walkPublicEntry(session, { mirrorFile, owns, only = null, 
       const printed = ((type.flags & TypeFlags.Any) !== 0 && written !== 'any')
         ? `any (written: ${written})`
         : written;
-      const found = await walkOne(ck, type, name, owns, rootSym, siblings, functionTypeId, caches, synthesized, claims);
+      const found = await walkOne(ck, type, name, owns, rootSym, siblings, functionTypeId, caches, synthesized, claims, ordered);
       lost += found.lost;
       // Q3: three states, and the third is a fact about this AUDIT rather than
       // about the code. A name declared in another package is published here
