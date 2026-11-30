@@ -28433,19 +28433,18 @@ function __unknownProp(ctor, what, name) {
 }
 var __propCells = null;
 function __prop(name, fn) {
-  const cell = { name, fn, inst: null, value: undefined, runs: 0, effect: null };
+  const cell = { name, fn, inst: null, value: undefined, runs: 0, effect: null, push: null };
+  cell.push = () => cell.inst._updateProp(name, cell.value);
   cell.effect = __seedEffect(() => __runProp(cell));
   (__propCells ??= []).push(cell);
   return cell.value;
 }
 function __runProp(cell) {
-  const value = cell.fn();
-  if (cell.inst === null) {
-    cell.value = value;
+  cell.value = cell.fn();
+  if (cell.inst === null)
     cell.runs++;
-  } else {
-    __batch(() => cell.inst._updateProp(cell.name, value));
-  }
+  else
+    __batch(cell.push);
 }
 function __freeProps(cells) {
   if (cells)
@@ -33909,7 +33908,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "2687bb2937e250e4";
+var compilerBuild = () => "2c4dbb8fd91510eb";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

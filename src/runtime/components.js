@@ -922,7 +922,8 @@ let __propCells = null;   // the cells the construction in progress started
  * @returns {T}
  */
 function __prop(name, fn) {
-  const cell = { name, fn, inst: null, value: /** @type {T | undefined} */ (undefined), runs: 0, effect: null };
+  const cell = { name, fn, inst: null, value: /** @type {T | undefined} */ (undefined), runs: 0, effect: null, push: null };
+  cell.push = () => cell.inst._updateProp(name, cell.value);
   cell.effect = __seedEffect(() => __runProp(cell));
   (__propCells ??= []).push(cell);
   return /** @type {T} */ (cell.value);
@@ -932,13 +933,9 @@ function __prop(name, fn) {
 // returns, not inside its write, so one write driving many updaters
 // nests one short frame chain per updater (the stack holds thousands).
 function __runProp(cell) {
-  const value = cell.fn();
-  if (cell.inst === null) {
-    cell.value = value;
-    cell.runs++;
-  } else {
-    __batch(() => cell.inst._updateProp(cell.name, value));
-  }
+  cell.value = cell.fn();
+  if (cell.inst === null) cell.runs++;
+  else __batch(cell.push);
 }
 
 function __freeProps(cells) {
