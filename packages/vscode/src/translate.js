@@ -1014,7 +1014,7 @@ const RUNTIME_PRIVATE = new Set([
   '_projectionOwner', '_restHandlers', '_hmrRebindPending', '_root', '_children', '_restWriters',
   '_refCleanups', '_nodes', '_inheritedEl', '_inheritedInst', '_inheritedOwn', '_target', '_hmrOrphans',
   '_hmrReleasing', '_hmrReset', '_hmrResetPending', '_bound', '_init', '_beginProjection', '_endProjection',
-  '_setChildren', '_adoptChild', '_rehost', '_rehostAbove', '_updateProp', '_setRestProp',
+  '_setChildren', '_adoptChild', '_rehost', '_rehostAbove', '_propCells', '_updateProp', '_propTarget', '_setRestProp',
   '_applyRestToInheritedEl', '_mergeRestStyle', '_applyInheritedProp', '_applyPlainInheritedProp',
   '_beginMount', '_mountCreate', '_mountSetup', '_failMount', '_dispose', '_detachDOM', '_teardown',
   '_teardownUntracked', '_hmrRelease', '_hmrReleaseUntracked', '_hmrRebind', '_hmrApplyResets',

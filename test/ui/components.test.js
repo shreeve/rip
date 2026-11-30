@@ -1992,7 +1992,7 @@ App = component
 });
 
 describe('child components: props — the pinned contract', () => {
-  test('a bare reactive member passes its CONTAINER (no updater); expressions snapshot with an _updateProp effect ', () => {
+  test('a bare reactive member passes its CONTAINER (no cell); expressions snapshot through a __prop cell', () => {
     const { code } = compile(`${KID}App = component
   name := "n"
   render
@@ -2001,11 +2001,10 @@ describe('child components: props — the pinned contract', () => {
       Kid label: (name + "!")
 `);
     expect(code).toContain('() => new Kid({ label: this.name }));');
-    expect(code).toContain('() => new Kid({ label: (this.name.value + "!") }));');
-    // ONE updater — the expression's; the container pass has none.
-    const updaters = code.match(/_updateProp\('label',/g);
-    expect(updaters).toHaveLength(1);
-    expect(code).toContain("__effect(() => { if (this._inst3) this._inst3._updateProp('label', (this.name.value + \"!\")); });");
+    // ONE cell — the expression's, evaluated once; the container pass has none.
+    expect(code).toContain('() => new Kid({ label: __prop(\'label\', () => (this.name.value + "!")) }));');
+    expect(code.match(/__prop\(/g)).toHaveLength(1);
+    expect(code).not.toContain('_updateProp');
   });
 
   test('a chain rooted at a plain member or a module binding is live in both spellings; a render local or static loop row stays a snapshot', () => {
@@ -2028,10 +2027,10 @@ App = component
       for r in rows
         Kid label: r.pending
 `);
-    expect(code.match(/_updateProp\('label', this\.save\.pending\)/g)).toHaveLength(2);
-    expect(code).toContain("_updateProp('label', mod.pending)");
-    expect(code).not.toContain("_updateProp('label', loc.pending)");
-    expect(code).not.toContain("_updateProp('label', r.pending)");
+    expect(code.match(/__prop\('label', \(\) => this\.save\.pending\)/g)).toHaveLength(2);
+    expect(code).toContain("__prop('label', () => mod.pending)");
+    expect(code).toContain('label: loc.pending');
+    expect(code).toContain('label: r.pending');
   });
 
   test('a component-method call is live in both spellings, as a prop and as text; a module function call stays a snapshot', () => {
@@ -2048,14 +2047,14 @@ App = component
       Kid label: helper("a")
       p fieldError("a")
 `);
-    expect(code.match(/_updateProp\('label', this\.fieldError\("a"\)\)/g)).toHaveLength(2);
-    expect(code).not.toContain("_updateProp('label', helper(\"a\"))");
+    expect(code.match(/__prop\('label', \(\) => this\.fieldError\("a"\)\)/g)).toHaveLength(2);
+    expect(code).toContain('label: helper("a")');
     expect(code).toMatch(/__effect\(\(\) => \{ this\._t\d+\.data = this\.fieldError\("a"\); \}\);/);
   });
 
-  test('a function-literal prop takes no updater; a callback INVOKED while the prop evaluates still does', () => {
+  test('a function-literal prop takes no cell; a callback INVOKED while the prop evaluates still does', () => {
     // A closure's reads run when the child CALLS it, so the prop's value
-    // cannot change: the effect would track nothing (the body never runs
+    // cannot change: the cell would track nothing (the body never runs
     // inside it) and re-push an identical closure. `.map`'s callback is
     // invoked while the prop is evaluated, so its read is a real
     // dependency — the boundary is the function's VALUE position, never
@@ -2068,9 +2067,8 @@ App = component
       Kid label: (-> name)
       Kid label: (list.map((x) -> name))
 `);
-    const updaters = code.match(/_updateProp\('label',/g);
-    expect(updaters).toHaveLength(1);
-    expect(code).toContain("_updateProp('label', this.list.map(x => this.name.value));");
+    expect(code.match(/__prop\(/g)).toHaveLength(1);
+    expect(code).toContain("__prop('label', () => this.list.map(x => this.name.value))");
   });
 
   test('a bare MODULE-level reactive name shares its container too — the rule one level up ', () => {
@@ -2083,7 +2081,7 @@ App = component
     expect(code).not.toContain('_updateProp');
   });
 
-  test('a loop-variable prop over a reactive collection drives the updater in p() — reused keyed blocks re-prop their children (#168;  is stale)', () => {
+  test('a loop-variable prop over a reactive collection is a cell p() re-arms — reused keyed blocks re-prop their children (#168;  is stale)', () => {
     const { code } = compile(`${KID}App = component
   items := [{id: 1, t: "a"}]
   render
@@ -2091,8 +2089,8 @@ App = component
       for item in items
         Kid key: item.id, label: item.t
 `);
-    expect(code).toContain('() => new Kid({ label: item.t }), _factoryChildren);');
-    expect(code).toContain("__effect(() => { if (_inst2) _inst2._updateProp('label', item.t); });");
+    expect(code).toContain("() => new Kid({ label: __prop('label', () => item.t) }), _factoryChildren);");
+    expect(code).toMatch(/p\(ctx, __item, __i\) \{[^]*_el3 = __setupChild\(_inst2, _el3, 'Kid', this\);/);
     // The key extracted into the keyFn — never a constructor prop.
     expect(code).toContain('(item, i) => item.id);');
     expect(code).not.toContain('key: item.id }');
@@ -2168,14 +2166,13 @@ App = component
     expect(code).toContain('() => new Kid({ outline: true, label: "x", compact: true }));');
   });
 
-  test('quoted and data- keys ride as quoted object keys; a reactive one updates through the UNQUOTED name', () => {
+  test('quoted and data- keys ride as quoted object keys; a reactive one\'s cell names the UNQUOTED prop', () => {
     const { code } = compile(`${KID}App = component
   n := 1
   render
     Kid "data-x": n + 1
 `);
-    expect(code).toContain('() => new Kid({ "data-x": (this.n.value + 1) }));');
-    expect(code).toContain("_updateProp('data-x', (this.n.value + 1));");
+    expect(code).toContain('() => new Kid({ "data-x": __prop(\'data-x\', () => (this.n.value + 1)) }));');
   });
 
   test('positioned rejections: `ref:`, transitions, and non-loop-root `key:` on a child component ', () => {
@@ -2340,13 +2337,14 @@ App = component
     expect(bound).not.toContain('compact: true');
   });
 
-  test('a class-scope render local in a REACTIVE prop value rejects (the updater lives in _setup;  ships the mount ReferenceError)', () => {
-    emitFails(`${KID}App = component
+  test('a class-scope render local in a REACTIVE prop value rides the cell (its closure is created in _create, beside the local)', () => {
+    const { code } = compile(`${KID}App = component
   n := 1
   render
     x = 5
     Kid label: x + n
-`, /render local cannot appear in a LIVE binding/);
+`);
+    expect(code).toContain("() => new Kid({ label: __prop('label', () => (x + this.n.value)) }));");
   });
 });
 
