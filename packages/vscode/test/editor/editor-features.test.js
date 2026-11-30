@@ -21,7 +21,8 @@
 //
 // Every test opens its own server over its own workspace, so the describes
 // run CONCURRENT (`bun test` runs a file's tests in series otherwise, and
-// this file is one server per test); the harness caps live sessions.
+// this file is one server per test); test:editor sets how many run at once
+// (harness.mjs says why).
 import { test, expect, describe } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';

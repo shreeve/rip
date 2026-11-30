@@ -68,9 +68,11 @@ export function makeWorkspace(files, prefix = 'rip-ws-') {
 //                 notification method the server sent
 //   awaitReady    resolve only after the startup cache revalidation logged
 //                 (`project cache:` — the persistent-cache suites read it)
-// The suites run their tests concurrently; test:editor caps that at three
-// per worker (--max-concurrency), so at most three sessions (server + tsgo
-// each) live at once.
+// test:editor runs ONE test per worker (--max-concurrency=1), so a worker
+// holds one session (server + tsgo) at a time. With several sessions in
+// one test process, Bun 1.4.5 can stop reading a server's stdout: the
+// reply sits unread in the worker's socket (netstat Recv-Q) while server
+// and tsgo idle, and the waiting test times out.
 export async function inSession(ws, fn, {
   capabilities = { workspace: { configuration: true } },
   traceTsgo = false,
