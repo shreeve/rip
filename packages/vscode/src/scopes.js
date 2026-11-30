@@ -532,11 +532,15 @@ export function exportedNamesOf(stores, source) {
       names.push({ name: source.slice(named.sourceStart, named.sourceEnd), at: named.sourceStart });
       continue;
     }
-    // Otherwise a list. `export default …` binds no name here and drops out
-    // on the identifier test.
-    for (const part of source.slice(spec.sourceStart, spec.sourceEnd).split(',')) {
-      const name = part.trim().split(/\s+as\s+/)[0].trim();
-      if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) names.push({ name, at: spec.sourceStart });
+    // Otherwise a list, whose spec has no kind of its own: each `name` in it
+    // is a listed name except the right side of an `as`.
+    if (stores.node(spec.childNodeId)?.semanticKind) continue;
+    const aliases = new Set();
+    for (const as of stores.nodesByKind('as')) aliases.add(stores.role(as.nodeId, 'alias')?.sourceStart);
+    for (const n of stores.nodesByKind('name')) {
+      if (n.sourceStart >= spec.sourceStart && n.sourceEnd <= spec.sourceEnd && !aliases.has(n.sourceStart)) {
+        names.push({ name: source.slice(n.sourceStart, n.sourceEnd), at: spec.sourceStart });
+      }
     }
   }
   return names;
