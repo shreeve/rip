@@ -510,10 +510,11 @@ function linesMentioning(tokens, source, bindings) {
   return lines;
 }
 
-// The names a module EXPORTS, each with the offset it is declared at.
-// Declaration exports (`export answer: number = 42`, `export def go(…)`,
-// `export class K`) report the declared name; a plain list (`export { x, y }`,
-// with or without `as`) reports each name it lists.
+// The names a module EXPORTS, each with the local name it binds and the
+// offset it is declared at. Declaration exports (`export answer: number = 42`,
+// `export def go(…)`, `export class K`) export the declared name; a plain list
+// (`export { x, y as z }`) exports each listed name under its `as` alias, if
+// any — importers look up `z`, and the binding that types it is `y`.
 export function exportedNamesOf(stores, source) {
   const names = [];
   if (!stores?.nodes) return names;
@@ -529,14 +530,27 @@ export function exportedNamesOf(stores, source) {
     const decl = stores.nodes.find((n) => DECLS.has(n.semanticKind) && n.sourceStart === spec.sourceStart);
     const named = decl && (stores.role(decl.nodeId, 'name') ?? stores.role(decl.nodeId, 'target'));
     if (typeof named?.sourceStart === 'number') {
-      names.push({ name: source.slice(named.sourceStart, named.sourceEnd), at: named.sourceStart });
+      const name = source.slice(named.sourceStart, named.sourceEnd);
+      names.push({ name, local: name, at: named.sourceStart });
       continue;
     }
-    // Otherwise a list. `export default …` binds no name here and drops out
-    // on the identifier test.
-    for (const part of source.slice(spec.sourceStart, spec.sourceEnd).split(',')) {
-      const name = part.trim().split(/\s+as\s+/)[0].trim();
-      if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) names.push({ name, at: spec.sourceStart });
+    // Otherwise a list, whose spec has no kind of its own: each `name` in it
+    // is a listed name except the right side of an `as`.
+    if (stores.node(spec.childNodeId)?.semanticKind) continue;
+    const aliasOf = new Map();
+    const aliases = new Set();
+    for (const as of stores.nodesByKind('as')) {
+      const local = stores.role(as.nodeId, 'name');
+      const alias = stores.role(as.nodeId, 'alias');
+      if (typeof alias?.sourceStart !== 'number') continue;
+      aliases.add(alias.sourceStart);
+      if (typeof local?.sourceStart === 'number') aliasOf.set(local.sourceStart, source.slice(alias.sourceStart, alias.sourceEnd));
+    }
+    for (const n of stores.nodesByKind('name')) {
+      if (n.sourceStart >= spec.sourceStart && n.sourceEnd <= spec.sourceEnd && !aliases.has(n.sourceStart)) {
+        const local = source.slice(n.sourceStart, n.sourceEnd);
+        names.push({ name: aliasOf.get(n.sourceStart) ?? local, local, at: spec.sourceStart });
+      }
     }
   }
   return names;
@@ -666,9 +680,9 @@ export function typedExportsOf(tokens, source, face) {
   const typed = typedLinesOf(tokens, source, face);
   const bindings = typedBindingsOf(tokens, source, typed, scopeRegionsOf(face?.stores));
   const lineAt = lineIndexer(source);
-  for (const { name, at } of exportedNamesOf(face?.stores, source)) {
+  for (const { name, local, at } of exportedNamesOf(face?.stores, source)) {
     if (typed.has(lineAt(at))) { names.add(name); continue; }
-    const spans = bindings.get(name);
+    const spans = bindings.get(local);
     if (spans === null || (spans && spans.some((s) => at >= s.start && at < s.end))) names.add(name);
   }
   return names;
