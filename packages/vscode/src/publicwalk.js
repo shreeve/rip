@@ -572,13 +572,20 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       // position the report would have placed somewhere new is dropped as
       // already covered.
       //
-      // The pair ends every CYCLE. A type that contains itself re-arrives
-      // through the same declaration that holds it, and stops there. It
-      // ends nothing else: a type made on demand is a pair that has never
-      // been seen, and there is no cycle in an arrival that never returns.
-      const arrival = item.site
-        ? `${item.type.id}|${item.site.path}:${item.site.start}`
-        : `${item.type.id}|${item.origin?.id ?? 0}`;
+      // Whether the arrival is claimed belongs to the key as well. `stated`
+      // passes down to a type argument, an index value and a union member,
+      // and beneath an unclaimed arrival a width that carries nothing is a
+      // defect where beneath a claimed one it is not. One pair reached both
+      // ways opens two different surfaces: keyed on the pair alone, the
+      // claimed arrival hides the `unknown` under the unclaimed one whenever
+      // it is met first, and the verdict follows discovery order.
+      //
+      // The key ends every CYCLE. A type that contains itself re-arrives
+      // through the same declaration that holds it, with the claim it
+      // inherited, and stops there. It ends nothing else: a type made on
+      // demand is a pair that has never been seen, and there is no cycle in
+      // an arrival that never returns.
+      const arrival = `${item.type.id}|${item.site ? `${item.site.path}:${item.site.start}` : item.origin?.id ?? 0}|${item.stated}`;
       if (seen.has(arrival)) continue;
       seen.add(arrival);
       const { signatures, props, indexInfos } = await membersOf(ck, item.type, caches.members);
