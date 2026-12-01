@@ -115,17 +115,18 @@ const flags = Object.fromEntries(FLAGS.map(([, key, noun]) => [key, noun ? null 
 const positional = [];
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
-  const f = FLAGS.find(([flag]) => flag === a);
-  if (f) {
-    flags[f[1]] = f[2] ? rest[++i] : true;
-    if (!flags[f[1]]) die(`${a} requires ${f[2]}`, 2);
+  const [, key, noun] = FLAGS.find(([flag]) => flag === a) ?? [];
+  if (key) {
+    flags[key] = noun ? rest[++i] : true;
+    if (!flags[key]) die(`${a} requires ${noun}`, 2);
   }
   else if (a.startsWith('-')) die(`unknown flag: ${a}\n\n${USAGE}`, 2);
   else positional.push(a);
 }
 for (const [flag, key, , verbs] of FLAGS) {
   // migrate takes no --force, and the refusal explains why rather than
-  // just listing the verbs that do.
+  // just listing the verbs that do. It stays in table order, so the first
+  // misplaced flag in FLAGS is the one reported.
   if (flags[key] && flag === '--force' && cmd === 'migrate') {
     die('migrate no longer takes --force. A crashed run\'s lock is a LEASE that expires on its own, ' +
         'and the next migrate takes it over and says so — there is nothing to force. To break a lock ' +
