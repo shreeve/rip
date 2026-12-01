@@ -19,8 +19,9 @@ import { registerModuleMap, remapStack } from './stackmap.js';
 import { compileCached } from './cacher.js';
 import { bareSpecifierMap } from './resolver.js';
 
-// Async effect failures are report-and-continue by design (the
-// record): the runtime prints them itself, and its default printer
+// Effect failures no caller receives are report-and-continue by design
+// (an async body's rejection, a flush error after the first): the
+// runtime prints them itself, and its default printer
 // shows raw (generated-JS) stack coordinates. Under the loader those
 // frames carry .rip paths with WRONG line numbers — so the first time
 // a loaded module actually delivers the reactive runtime, install a
