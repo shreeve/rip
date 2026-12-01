@@ -26683,22 +26683,36 @@ function __pendingResidue() {
   return { held, length };
 }
 function __flushEffects() {
-  let failed = false, error;
   while (__pendingEffects.size > 0) {
     const next = __pendingEffects.shift();
-    if (next._disposed)
+    if (next._dead)
       continue;
     try {
       next.run();
     } catch (e) {
-      if (!failed) {
-        failed = true;
-        error = e;
-      }
+      drainReporting();
+      throw e;
     }
   }
-  if (failed)
-    throw error;
+}
+function drainReporting() {
+  while (__pendingEffects.size > 0) {
+    const next = __pendingEffects.shift();
+    if (next._dead)
+      continue;
+    try {
+      next.run();
+    } catch (e) {
+      reportEffectError(e);
+    }
+  }
+}
+function reportEffectError(e) {
+  try {
+    __effectErrorReporter("[Rip] effect error:", e);
+  } catch (r) {
+    console.error("[Rip] effect error reporter failed:", r, e);
+  }
 }
 var __runCounter = 0;
 
@@ -26787,7 +26801,7 @@ function track(dep, sub) {
 function linkThisRun(dep, sub) {
   const mark = dep._readRun;
   if (mark === sub._epoch)
-    return dep._readLink.epoch === mark ? dep._readLink : null;
+    return dep._readLink?.epoch === mark ? dep._readLink : null;
   if (mark < sub._epoch || sub._cursor === null)
     return null;
   if (sub._index !== null)
@@ -26838,7 +26852,7 @@ function endRun(sub) {
   const cursor = sub._cursor;
   let l = cursor === null ? sub._depsHead : cursor.nextDep;
   while (l !== null) {
-    detachSub(l.dep, l);
+    unlink(l);
     l = l.nextDep;
   }
   if (cursor === null)
@@ -26848,9 +26862,14 @@ function endRun(sub) {
   sub._index = null;
   sub._running--;
 }
+function unlink(l) {
+  detachSub(l.dep, l);
+  if (l.dep._readLink === l)
+    l.dep._readLink = null;
+}
 function dropAllDeps(sub) {
   for (let l = sub._depsHead;l !== null; l = l.nextDep) {
-    detachSub(l.dep, l);
+    unlink(l);
     l.epoch = 0;
   }
   sub._depsHead = null;
@@ -27119,6 +27138,8 @@ class Computed extends Source {
   }
   kill() {
     this._dead = true;
+    if (__currentEffect === this)
+      __currentEffect = null;
     const result = this._value;
     this.free();
     return result;
@@ -27158,7 +27179,7 @@ class Effect {
     this._epoch = 0;
     this._running = 0;
     this._hard = true;
-    this._disposed = false;
+    this._dead = false;
     this._cleanup = null;
     this._controller = null;
     this._runId = 0;
@@ -27167,13 +27188,13 @@ class Effect {
   get signal() {
     if (!this._controller && typeof AbortController !== "undefined") {
       this._controller = new AbortController;
-      if (this._disposed)
+      if (this._dead)
         this._controller.abort();
     }
     return this._controller ? this._controller.signal : null;
   }
   run() {
-    if (this._disposed)
+    if (this._dead)
       return;
     const hard = this._hard;
     this._hard = false;
@@ -27198,7 +27219,7 @@ class Effect {
         this._cleanup = result;
       } else if (result && typeof result.then === "function") {
         result.then((cleanup) => {
-          if (myRun !== this._runId || this._disposed) {
+          if (myRun !== this._runId || this._dead) {
             if (typeof cleanup === "function") {
               try {
                 cleanup();
@@ -27213,7 +27234,7 @@ class Effect {
         }, (err) => {
           if (err && err.name === "AbortError")
             return;
-          if (myRun !== this._runId || this._disposed)
+          if (myRun !== this._runId || this._dead)
             return;
           __effectErrorReporter("[Rip] async effect error:", err);
         });
@@ -27222,12 +27243,14 @@ class Effect {
       __currentEffect = prev;
       __currentOwner = prevOwner;
       endRun(this);
+      if (this._dead)
+        dropAllDeps(this);
     }
   }
   dispose() {
-    if (this._disposed)
+    if (this._dead)
       return;
-    this._disposed = true;
+    this._dead = true;
     __pendingEffects.delete(this);
     if (this._controller) {
       try {
@@ -27241,7 +27264,7 @@ class Effect {
     const owner = __currentOwner;
     if (owner === null)
       throw new Error("reactive runtime: adopt() needs a current owner frame");
-    if (this._disposed || owner === this._owner)
+    if (this._dead || owner === this._owner)
       return;
     this._owner?.remove(this._disposer);
     const queued = this._slot !== -1;
@@ -27279,11 +27302,17 @@ function __batch(fn) {
   if (__batching)
     return fn();
   __batching = true;
+  let returned = false;
   try {
-    return fn();
+    const result = fn();
+    returned = true;
+    return result;
   } finally {
     __batching = false;
-    __flushEffects();
+    if (returned)
+      __flushEffects();
+    else
+      drainReporting();
   }
 }
 function __ownerFrame({ nested = true } = {}) {
@@ -27810,9 +27839,9 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
   }
   const parent = anchor.parentNode;
   if (parent)
-    __batch(() => reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer));
+    __batch(() => __reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer));
 }
-function reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer) {
+function __reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer) {
   const oldKeys = state.keys;
   const oldItems = state.items || [];
   const oldBlocks = state.blocks;
@@ -33498,7 +33527,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "fe21d93aa3c862c1";
+var compilerBuild = () => "c5dbb9a9e1867927";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

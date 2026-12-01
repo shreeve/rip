@@ -1039,6 +1039,35 @@ describe('retention: an unmounted component is collectable', () => {
   });
 });
 
+// A reconcile is one batch, so its own rejection is the error its writer
+// catches; a row binding that throws in the drain after it is reported.
+describe('a reconcile that throws keeps its error', () => {
+  test('duplicate keys reach the writer; a throwing row binding is reported', () => {
+    const { code } = fullCompile([
+      'rows := [1, 2]',
+      'L = component',
+      '  render',
+      '    ul',
+      '      for r in rows',
+      '        li key: r',
+      '          b "#{(if rows.length > 2 then throw Error.new(\'row\') else r)}"',
+    ].join('\n'), { runtimeDelivery: 'none' });
+    const names = Object.keys(RT);
+    const mod = new Function(...names, `${code}\nreturn { L, rows };`)(...names.map((n) => RT[n]));
+    const app = new mod.L({});
+    app.mount(document.createElement('div'));
+    const seen = [];
+    const prev = RT.__setEffectErrorReporter((label, err) => seen.push(err.message));
+    try {
+      expect(() => { mod.rows.value = [1, 1, 3]; }).toThrow(/duplicate key "1"/);
+      expect(seen).toEqual(['row', 'row']);
+    } finally {
+      RT.__setEffectErrorReporter(prev);
+      app.unmount();
+    }
+  });
+});
+
 describe('render helpers', () => {
   test('__clsx flattens strings, objects, arrays, nesting; falsy drops', () => {
     expect(both((api) => [

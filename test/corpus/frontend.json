@@ -7805,6 +7805,12 @@
   "tolerant": "rq9vycnq4gdy",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a row child's mounted write takes effect when its reconcile ends": {
+  "tokens": "1w1044c1k81xd",
+  "tree": "1qcbikzrwl1xs",
+  "tolerant": "9wpctsuynkye",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test failing children leave no updater behind on the parent frame": {
   "tokens": "115l0dp3gr7al",
   "tree": "3hx0wr2oo1h70",

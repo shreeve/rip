@@ -5203,6 +5203,10 @@
   "js": "1310id9j00k3z",
   "ts": "30d1wac04u1oo"
  },
+ "row components.rip › test a row child's mounted write takes effect when its reconcile ends": {
+  "js": "w4lnu29orymc",
+  "ts": "wnk8z0f0xm7g"
+ },
  "row components.rip › test failing children leave no updater behind on the parent frame": {
   "js": "oy7ryeylk50o",
   "ts": "ognoyurd38os"
