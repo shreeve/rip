@@ -37,9 +37,9 @@ import { snakeCase, camelCase, pluralize, fkName, accessorOf, isCanonicalTarget,
 // A SQL identifier in a STRUCTURED position: must be a string, free
 // of control characters, a member of the operation's canonical column
 // set, and emits double-quote escaped (an embedded quote doubles, so
-// a name can never break out of the identifier). The trusted string
-// overloads of where()/order() sit outside this helper by owner
-// decision O4; every other identifier the builder interpolates for a
+// a name can never break out of the identifier). The string overloads
+// of where()/order() are trusted caller-authored SQL and sit outside
+// this helper; every other identifier the builder interpolates for a
 // caller passes through here. Namespace honesty: every `what` at a
 // call site names a COLUMN position and every name reaching this
 // helper IS a column — keys a caller may spell as camelCase
@@ -47,12 +47,7 @@ import { snakeCase, camelCase, pluralize, fkName, accessorOf, isCanonicalTarget,
 // callerColumn first, so the snake_case inventory below is
 // never shown to someone who wrote property names.
 function quoteIdent(name, allowed, what) {
-  if (typeof name !== 'string') {
-    throw new Error('schema: ' + what + ' must be a string column name; got ' + (name === null ? 'null' : typeof name));
-  }
-  if (/[\u0000-\u001f\u007f]/.test(name)) {
-    throw new Error('schema: ' + what + ' contains control characters: ' + JSON.stringify(name));
-  }
+  assertQuotable(name, what, 'string column name');
   if (allowed !== null && !allowed.has(name)) {
     throw new Error('schema: unknown ' + what + " '" + name + "' — known columns: " + [...allowed].sort().join(', '));
   }
@@ -64,13 +59,18 @@ function quoteIdent(name, allowed, what) {
 // other kind. Identifiers go through quoteIdent; this is its
 // literal twin, and both exist so no name is ever pasted raw.
 function quoteLiteral(text, what) {
+  assertQuotable(text, what, 'string');
+  return "'" + text.replace(/'/g, "''") + "'";
+}
+
+// Both quoters' precondition: a string with no control characters.
+function assertQuotable(text, what, noun) {
   if (typeof text !== 'string') {
-    throw new Error('schema: ' + what + ' must be a string; got ' + (text === null ? 'null' : typeof text));
+    throw new Error('schema: ' + what + ' must be a ' + noun + '; got ' + (text === null ? 'null' : typeof text));
   }
   if (/[\u0000-\u001f\u007f]/.test(text)) {
     throw new Error('schema: ' + what + ' contains control characters: ' + JSON.stringify(text));
   }
-  return "'" + text.replace(/'/g, "''") + "'";
 }
 
 // LIMIT/OFFSET are numeric SQL positions interpolated as bare
@@ -104,6 +104,8 @@ function inFragment(col, values, params, negated, field) {
     throw new Error("schema: where() " + op + " on '" + field + "' requires an array; got " +
       (values === null ? 'null' : typeof values));
   }
+  // `IN ()` is a syntax error at the database, so an empty list is a
+  // constant predicate: IN matches nothing, NOT IN everything.
   if (values.length === 0) return negated ? '1 = 1' : '1 = 0';
   params.push(...values);
   return col + (negated ? ' NOT IN (' : ' IN (') + values.map(() => '?').join(', ') + ')';
@@ -132,6 +134,7 @@ const WHERE_OPS = new Map([
     return col + ' BETWEEN ? AND ?';
   }],
 ]);
+const WHERE_EQ = WHERE_OPS.get('eq');
 
 // A closed set: ORDER BY is interpolated, not parameterized, so the
 // direction is an identifier-grade decision and an open string would be
@@ -158,13 +161,6 @@ function orderDir(dir, field) {
 // must not import this module (that would evaluate the persistence
 // install into the compiler process).
 function tableName(model) { return pluralize(snakeCase(model)); }
-
-// Relation TARGETS must be canonical PascalCase — uppercase-first,
-// alphanumeric, no two consecutive uppercase letters — the same
-// bijection guard field names already carry: an acronym-style target
-// derives FK and accessor names the snake/camel round-trip cannot
-// reproduce.
-const canonicalTarget = isCanonicalTarget;
 
 // ── reserved names ────────────────────────────────────────────────────
 
@@ -496,9 +492,13 @@ function validateDirectiveArgs(def, d) {
       if (args.length !== 1 || !args[0] || typeof args[0].target !== 'string') {
         bad('takes exactly one target name');
       }
-      // Relation targets carry the FK/accessor derivation; mixin
-      // targets never derive names and keep the base resolution.
-      if (d.name !== 'mixin' && !canonicalTarget(args[0].target)) {
+      // Relation targets carry the FK/accessor derivation, so they must
+      // be canonical PascalCase (uppercase-first, alphanumeric, no two
+      // consecutive uppercase letters): an acronym-style target derives
+      // FK and accessor names the snake/camel round-trip cannot
+      // reproduce. Mixin targets never derive names and keep the base
+      // resolution.
+      if (d.name !== 'mixin' && !isCanonicalTarget(args[0].target)) {
         bad(nonCanonicalTarget(args[0].target));
       }
       // The compiler validates these, but `__schema()` is also reached
@@ -1529,7 +1529,7 @@ class SchemaQuery {
     }
   }
   where(cond, ...params) {
-    // The string form is the O4-trusted overload: caller-authored SQL,
+    // The string form is the trusted overload: caller-authored SQL,
     // passed through with its parameters. Trust covers the SQL's
     // content, not its composition: clauses join with AND, so a
     // caller's top-level OR would regroup under SQL precedence and
@@ -1555,17 +1555,8 @@ class SchemaQuery {
           throw new Error("schema: where() value for '" + k + "' is undefined — an absent " +
             'value cannot filter; pass null to match IS NULL, or omit the key');
         }
-        if (v === null) {
-          this._clauses.push(col + ' IS NULL');
-        } else if (Array.isArray(v)) {
-          // An empty IN list matches nothing — `IN ()` is a syntax
-          // error at the database, so emit a constant-false predicate.
-          if (v.length === 0) {
-            this._clauses.push('1 = 0');
-          } else {
-            this._clauses.push(col + ' IN (' + v.map(() => '?').join(', ') + ')');
-            this._params.push(...v);
-          }
+        if (Array.isArray(v)) {
+          this._clauses.push(inFragment(col, v, this._params, false, k));
         } else if (v instanceof RegExp) {
           // A regex value is a real regex match — DuckDB's
           // regexp_matches, never a lossy LIKE translation. The JS
@@ -1573,13 +1564,9 @@ class SchemaQuery {
           // the mechanics flags (g, y, u, d) do not apply to a
           // boolean match and drop.
           const options = [...v.flags].filter((f) => 'ims'.includes(f)).join('');
-          if (options !== '') {
-            this._clauses.push('regexp_matches(' + col + ', ?, ?)');
-            this._params.push(v.source, options);
-          } else {
-            this._clauses.push('regexp_matches(' + col + ', ?)');
-            this._params.push(v.source);
-          }
+          const args = options === '' ? [v.source] : [v.source, options];
+          this._clauses.push('regexp_matches(' + col + ', ?'.repeat(args.length) + ')');
+          this._params.push(...args);
         } else if (isPlainObject(v) && !opaque) {
           const ops = Object.keys(v);
           if (ops.length === 0) {
@@ -1597,8 +1584,7 @@ class SchemaQuery {
             this._clauses.push(op(col, v[name], this._params, k));
           }
         } else {
-          this._clauses.push(col + ' = ?');
-          this._params.push(v);
+          this._clauses.push(WHERE_EQ(col, v, this._params));
         }
       }
     } else {
@@ -1616,7 +1602,7 @@ class SchemaQuery {
   limit(n) { this._limit = pageInt(n, 'limit'); return this; }
   offset(n) { this._offset = pageInt(n, 'offset'); return this; }
   order(spec) {
-    // The string form is the O4-trusted overload: caller-authored SQL,
+    // The string form is the trusted overload: caller-authored SQL,
     // spliced verbatim. The structured forms — `{createdAt: 'desc'}`, or
     // an array of them when one object's key order will not do — resolve
     // every identifier against the model's columns and quote it, so a
@@ -1898,10 +1884,10 @@ async function preload(def, instances, specs) {
         relMemoSet(inst, spec.name, request.identity, rel.kind === 'hasOne' ? (g[0] ?? null) : g);
       }
     };
+    // The distinct identities to load for. Only a belongsTo FK can be
+    // null (an owner's own identity never is), and null loads nothing.
+    const ids = [...new Set([...requests.values()].map((r) => r.identity).filter((v) => v != null))];
     if (rel.kind === 'belongsTo') {
-      const ids = [...new Set(
-        [...requests.values()].map((request) => request.identity).filter((v) => v != null),
-      )];
       const rows = ids.length ? await target.findMany(ids) : [];
       const pk = targetNorm.primaryKey;
       const byId = new Map(rows.map((r) => [r[pk], r]));
@@ -1917,7 +1903,6 @@ async function preload(def, instances, specs) {
       // once, then the distinct targets in one findMany, then group.
       const join = joinModel(def, rel);
       const keys = throughKeys(def, rel, join);
-      const ids = [...new Set([...requests.values()].map((r) => r.identity).filter((v) => v != null))];
       const pairs = await throughPairs(join, keys, ids);
       const targetIds = [...new Set(pairs.map((p) => p[1]))];
       const rows = targetIds.length ? await target.findMany(targetIds) : [];
@@ -1933,7 +1918,6 @@ async function preload(def, instances, specs) {
       memoGroups(groups);
     } else {
       const fkCamel = fieldFor(targetNorm, rel.foreignKey);
-      const ids = [...new Set([...requests.values()].map((request) => request.identity))];
       let rows = [];
       if (ids.length) {
         rows = await new SchemaQuery(target)
@@ -1999,6 +1983,23 @@ async function throughLinked(plan) {
   return new Set(pairs.map((p) => p[1]));
 }
 
+// `attrs` fills the join model's own columns on every row a write adds.
+function assertJoinAttrs(api, rel, attrs) {
+  if (attrs != null && !isPlainObject(attrs)) {
+    throw new Error('schema: ' + api + ' attrs must be a plain object of ' + rel.through +
+      ' columns; got ' + (attrs === null ? 'null' : typeof attrs));
+  }
+}
+
+// One join row per target id: the caller's attrs, then the two keys,
+// which always win.
+function joinRows(plan, ids, attrs) {
+  const { joinNorm, ownerKey, targetKey } = plan.keys;
+  const ownerField = fieldFor(joinNorm, ownerKey);
+  const targetField = fieldFor(joinNorm, targetKey);
+  return ids.map((id) => ({ ...attrs, [ownerField]: plan.identity, [targetField]: id }));
+}
+
 // Every write invalidates the memo: the relation's value changed, and
 // the accessor must not answer from a cache that predates it. The
 // write landed in the JOIN TABLE, so every relation reading through
@@ -2026,31 +2027,19 @@ function throughInvalidate(def, inst, rel, acc) {
 // wrote — usually 0. Without that index the race stands (two rows
 // land); closing it is a DDL decision the deployment owns, not
 // something a JS-side guard can reach across processes.
-async function throughAdd(def, inst, rel, acc, items, attrs) {
-  const api = 'add' + acc[0].toUpperCase() + acc.slice(1) + '()';
+async function throughAdd(def, inst, rel, acc, api, items, attrs) {
   const plan = throughPlan(def, inst, rel, items, api);
   if (!plan.targetIds.length) return 0;
   const linked = await throughLinked(plan);
   const fresh = plan.targetIds.filter((id) => !linked.has(id));
   if (!fresh.length) return 0;
-  const joinNorm = plan.keys.joinNorm;
-  const ownerField = fieldFor(joinNorm, plan.keys.ownerKey);
-  const targetField = fieldFor(joinNorm, plan.keys.targetKey);
-  if (attrs != null && !isPlainObject(attrs)) {
-    throw new Error('schema: ' + api + ' attrs must be a plain object of ' + rel.through +
-      ' columns; got ' + (attrs === null ? 'null' : typeof attrs));
-  }
-  const joinRow = (id) => ({
-    ...(attrs || {}),
-    [ownerField]: plan.identity,
-    [targetField]: id,
-  });
+  assertJoinAttrs(api, rel, attrs);
   let added = 0;
   let toLink = fresh;
   try {
     while (toLink.length) {
       try {
-        await plan.join.insertMany(toLink.map(joinRow));
+        await plan.join.insertMany(joinRows(plan, toLink, attrs));
         added += toLink.length;
         break;
       } catch (e) {
@@ -2081,8 +2070,7 @@ function isUniqueViolation(e) {
     e.issues.some((issue) => issue.error === 'unique');
 }
 
-async function throughRemove(def, inst, rel, acc, items) {
-  const api = 'remove' + acc[0].toUpperCase() + acc.slice(1) + '()';
+async function throughRemove(def, inst, rel, acc, api, items) {
   const plan = throughPlan(def, inst, rel, items, api);
   if (!plan.targetIds.length) return 0;
   const removed = await throughUnlink(plan, plan.targetIds);
@@ -2099,23 +2087,14 @@ async function throughRemove(def, inst, rel, acc, items) {
 // failed insert after a landed delete still changed the link set, and
 // an adapter whose rowCount is untruthful for mutations must not talk
 // the accessor into keeping a stale answer).
-async function throughSet(def, inst, rel, acc, items, attrs) {
-  const api = 'set' + acc[0].toUpperCase() + acc.slice(1) + '()';
-  if (attrs != null && !isPlainObject(attrs)) {
-    throw new Error('schema: ' + api + ' attrs must be a plain object of ' + rel.through +
-      ' columns; got ' + (attrs === null ? 'null' : typeof attrs));
-  }
+async function throughSet(def, inst, rel, acc, api, items, attrs) {
+  assertJoinAttrs(api, rel, attrs);
   const plan = throughPlan(def, inst, rel, items, api);
   const linked = await throughLinked(plan);
   const wanted = new Set(plan.targetIds);
   const stale = [...linked].filter((id) => !wanted.has(id));
   const fresh = plan.targetIds.filter((id) => !linked.has(id));
-  const joinNorm = plan.keys.joinNorm;
-  const freshRows = fresh.map((id) => ({
-    ...(attrs || {}),
-    [fieldFor(joinNorm, plan.keys.ownerKey)]: plan.identity,
-    [fieldFor(joinNorm, plan.keys.targetKey)]: id,
-  }));
+  const freshRows = joinRows(plan, fresh, attrs);
   if (freshRows.length) await validateInsertRows(plan.join, freshRows);
   let removed = 0;
   try {
@@ -2199,6 +2178,19 @@ async function settleTxHooks(def, inst, restorePoint) {
   }
 }
 
+// save() and upsert() validate the instance itself, as an existing value.
+const INSTANCE_RUN = { existing: true, materialize: false, materializeNested: true, derived: 'throw' };
+
+// The run stages nested/enum normalization in a separate working graph;
+// its values commit only after every field and refinement succeeds, so
+// a failed save leaves the instance intact.
+function commitValidated(def, norm, inst, result) {
+  const value = validValue(def, result);
+  for (const [name] of norm.fields) {
+    if (value[name] !== inst[name]) inst[name] = value[name];
+  }
+}
+
 async function save(def, inst) {
   // Re-entry guard: same-instance re-entry into save() — typically a
   // hook on this very instance calling save() on `this` — would race
@@ -2219,22 +2211,7 @@ async function save(def, inst) {
   const restorePoint = txRestorePoint(norm, inst);
 
   await runHook(def, inst, 'beforeValidation');
-  const validated = await def._runExistingAsync(inst, {
-    materialize: false,
-    materializeNested: true,
-    derived: 'throw',
-  });
-  if (!validated.ok) {
-    if (validated.thrown) throw validated.thrown;
-    const src = validated.from || def;
-    throw new SchemaError(validated.errors, src.name, src.kind);
-  }
-  // Existing-instance validation stages nested/enum normalization in a
-  // separate working graph. Commit only after every field and
-  // refinement succeeds, so a failed save leaves the instance intact.
-  for (const [name] of norm.fields) {
-    if (validated.value[name] !== inst[name]) inst[name] = validated.value[name];
-  }
+  commitValidated(def, norm, inst, await def._runAsync(inst, INSTANCE_RUN));
   await runHook(def, inst, 'afterValidation');
 
   await runHook(def, inst, 'beforeSave');
@@ -2488,13 +2465,19 @@ function absorbRow(inst, columns, row, operation = 'row absorption', norm = null
     } else {
       inst[key] = value;
     }
-    if (snake !== key && !(snake in inst)) {
-      Object.defineProperty(inst, snake, {
-        enumerable: false, configurable: true,
-        get() { return this[key]; },
-        set(v) { this[key] = v; },
-      });
-    }
+    aliasColumn(inst, snake, key);
+  }
+}
+
+// A column named unlike its property gets a non-enumerable alias that
+// reads and writes through the property.
+function aliasColumn(inst, snake, key) {
+  if (snake !== key && !(snake in inst)) {
+    Object.defineProperty(inst, snake, {
+      enumerable: false, configurable: true,
+      get() { return this[key]; },
+      set(v) { this[key] = v; },
+    });
   }
 }
 
@@ -2785,12 +2768,17 @@ function canonicalInput(def, data, api) {
 // caller in errors; `opts.skipEnsures` defers @ensure refinements.
 async function normalizePersistenceInput(def, data, opts) {
   const canonical = canonicalInput(def, data, opts?.api || 'create()');
-  const result = await def._runAsync(canonical, {
+  return validValue(def, await def._runAsync(canonical, {
     materialize: false,
     materializeNested: true,
     derived: 'throw',
     skipEnsures: opts?.skipEnsures === true,
-  });
+  }));
+}
+
+// A pipeline result's value, or its failure thrown: an eager-derived
+// throw as raised, else a SchemaError naming the failing (member) schema.
+function validValue(def, result) {
   if (result.ok) return result.value;
   if (result.thrown) throw result.thrown;
   const src = result.from || def;
@@ -2966,19 +2954,7 @@ SchemaDef.prototype.upsert = async function (data, opts) {
   const restorePoint = txRestorePoint(norm, inst);
 
   await runHook(this, inst, 'beforeValidation');
-  const validated = await this._runExistingAsync(inst, {
-    materialize: false,
-    materializeNested: true,
-    derived: 'throw',
-  });
-  if (!validated.ok) {
-    if (validated.thrown) throw validated.thrown;
-    const src = validated.from || this;
-    throw new SchemaError(validated.errors, src.name, src.kind);
-  }
-  for (const [name] of norm.fields) {
-    if (validated.value[name] !== inst[name]) inst[name] = validated.value[name];
-  }
+  commitValidated(this, norm, inst, await this._runAsync(inst, INSTANCE_RUN));
   await runHook(this, inst, 'afterValidation');
   await runHook(this, inst, 'beforeSave');
 
@@ -3100,17 +3076,11 @@ async function validateInsertRows(def, rows) {
     let canonical = null;
     try {
       canonical = canonicalInput(def, data, 'insertMany()');
-      const result = await def._runAsync(canonical, {
+      canonical = validValue(def, await def._runAsync(canonical, {
         materialize: false,
         materializeNested: true,
         derived: 'throw',
-      });
-      if (result.ok) canonical = result.value;
-      else if (result.thrown) throw result.thrown;
-      else {
-        const src = result.from || def;
-        throw new SchemaError(result.errors, src.name, src.kind);
-      }
+      }));
     } catch (e) {
       if (!(e instanceof SchemaError)) throw e;
       rowErrs.push(...e.issues);
@@ -3204,17 +3174,7 @@ SchemaDef.prototype._hydrate = function (columns, row) {
       });
     }
   }
-  for (let i = 0; i < columns.length; i++) {
-    const snake = columns[i].name;
-    const camel = fieldFor(norm, snake);
-    if (snake !== camel && !(snake in inst)) {
-      Object.defineProperty(inst, snake, {
-        enumerable: false, configurable: true,
-        get() { return this[camel]; },
-        set(v) { this[camel] = v; },
-      });
-    }
-  }
+  for (const { name } of columns) aliasColumn(inst, name, fieldFor(norm, name));
   // Eager-derived fields re-run on hydrate — they are not persisted
   // and recompute from the declared fields now present.
   this._applyEagerDerived(inst);
@@ -3309,7 +3269,7 @@ SchemaDef.prototype._getClass = function () {
     // depluralizing an arbitrary `{as:}` would be a guess.
     if (rel.through) {
       const Acc = acc[0].toUpperCase() + acc.slice(1);
-      const verb = (name, fn) => method(name + Acc, async function (items, attrs) { return fn(def, this, rel, acc, items, attrs); });
+      const verb = (name, fn) => method(name + Acc, async function (items, attrs) { return fn(def, this, rel, acc, name + Acc + '()', items, attrs); });
       verb('add', throughAdd);
       verb('remove', throughRemove);
       verb('set', throughSet);
@@ -3713,14 +3673,14 @@ SchemaDef.prototype._tableSpec = function (options) {
   // link as pathological and its unique-violation handling makes the
   // database the race arbiter, so the DDL states what the runtime
   // contract already claims — the pair is UNIQUE. The asserting fact
-  // lives on the DECLARING model, an action-at-a-distance that is
-  // deliberate (owner decision); the pair resolves here through the
-  // registry exactly as the relation resolves it at use, so
-  // registration order never matters. A pair that cannot resolve
-  // (missing/ambiguous @belongsTo on this model) derives nothing —
-  // the relation itself already refuses loudly at use. Column order
-  // is canonicalized by sort: a unique constraint has no order, and a
-  // join model used as `through` from BOTH ends must derive ONE index.
+  // lives on the DECLARING model, a deliberate action-at-a-distance;
+  // the pair resolves here through the registry exactly as the
+  // relation resolves it at use, so registration order never matters.
+  // A pair that cannot resolve (missing/ambiguous @belongsTo on this
+  // model) derives nothing — the relation itself already refuses
+  // loudly at use. Column order is canonicalized by sort: a unique
+  // constraint has no order, and a join model used as `through` from
+  // BOTH ends must derive ONE index.
   const pairIndexOn = (pairKey) => indexes.find((ix) =>
     ix.columns.length === 2 && [...ix.columns].sort().join('\u0000') === pairKey);
   const derivedPairs = new Map();

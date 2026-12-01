@@ -234,7 +234,7 @@ function validateValue(v, typeName, opts) {
   const t = nestedTarget(subDef, v, typeName);
   if (!(t instanceof SchemaDef)) return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
-  return nestedOutcome(opts?.existing ? t._runExistingSync(v, childOpts) : t._runSync(v, childOpts), opts);
+  return nestedOutcome(t._runSync(v, childOpts), opts);
 }
 
 // The async twin: nested children await their own async pipelines, so
@@ -245,7 +245,7 @@ async function validateValueAsync(v, typeName, opts) {
   const t = nestedTarget(subDef, v, typeName);
   if (!(t instanceof SchemaDef)) return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
-  return nestedOutcome(await (opts?.existing ? t._runExistingAsync(v, childOpts) : t._runAsync(v, childOpts)), opts);
+  return nestedOutcome(await t._runAsync(v, childOpts), opts);
 }
 
 // The schema a nested value validates through: a union's constituent
@@ -1159,11 +1159,13 @@ class SchemaDef {
   // wrappers attribute correctly) and `thrown` (an eager-derived
   // throw, which parse propagates raw and safe reports as an issue).
   // `materialize: false` stops root materialization after stage 9;
-  // `materializeNested` controls the stage-10 graph walk. Stages 7–8
-  // run fused inside
-  // _validateFields: a nested value validates through the child's
-  // full pipeline exactly once, and that same run's normalized value
-  // writes back into the parent working value.
+  // `materializeNested` controls the stage-10 graph walk. `existing:
+  // true` checks a model instance at save/upsert: its fields already
+  // passed stages 3–6, so those are skipped, and stage 10 keeps the
+  // instance's nested instances where nothing changed. Stages 7–8 run
+  // fused inside _validateFields: a nested value validates through the
+  // child's full pipeline exactly once, and that same run's normalized
+  // value writes back into the parent working value.
   _runSync(data, opts) {
     if (this.kind === 'union') {
       const r = this._unionResolve(data);
@@ -1177,12 +1179,13 @@ class SchemaDef {
     if (objIssue) return { ok: false, errors: [objIssue] };
     const working = { ...data };
     const failed = new Set();
-    const early = this._prepare(data, working, failed);
+    const existing = opts?.existing === true;
+    const early = existing ? [] : this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, this._validateFields(working, true, failed, opts));
     if (errs.length) return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : this._applyEnsures(working);
     if (ensureErrs.length) return { ok: false, errors: ensureErrs };
-    return this._finish(working, null, opts);
+    return this._finish(working, existing ? data : null, opts);
   }
 
   // Async twin: identical stages, but nested/union-typed fields await
@@ -1199,12 +1202,13 @@ class SchemaDef {
     if (objIssue) return { ok: false, errors: [objIssue] };
     const working = { ...data };
     const failed = new Set();
-    const early = this._prepare(data, working, failed);
+    const existing = opts?.existing === true;
+    const early = existing ? [] : this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, await this._validateFieldsAsync(working, failed, opts));
     if (errs.length) return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : await this._applyEnsuresAsync(working);
     if (ensureErrs.length) return { ok: false, errors: ensureErrs };
-    return this._finish(working, null, opts);
+    return this._finish(working, existing ? data : null, opts);
   }
 
   // Stages 3–6 on the working copy: transforms, coercions, defaults,
@@ -1283,38 +1287,6 @@ class SchemaDef {
       if (f.constraints !== null) constraintIssues(errors, n, working[n], f.constraints, false);
     }
     return errors;
-  }
-
-  _runExistingSync(data, opts) {
-    if (this.kind === 'union') {
-      const r = this._unionResolve(data);
-      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(r.def._runExistingSync(data, opts), r.def);
-    }
-    if (this.kind === 'enum') return this._runSync(data, opts);
-    const objIssue = objectIssue(data);
-    if (objIssue) return { ok: false, errors: [objIssue] };
-    const working = { ...data };
-    const errs = this._validateFields(working, true, null, { ...opts, existing: true });
-    if (errs.length) return { ok: false, errors: errs };
-    const ensureErrs = opts?.skipEnsures ? [] : this._applyEnsures(working);
-    if (ensureErrs.length) return { ok: false, errors: ensureErrs };
-    return this._finish(working, data, opts);
-  }
-
-  async _runExistingAsync(data, opts) {
-    if (this.kind === 'union') {
-      const r = this._unionResolve(data);
-      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(await r.def._runExistingAsync(data, opts), r.def);
-    }
-    if (this.kind === 'enum') return this._runSync(data, opts);
-    const objIssue = objectIssue(data);
-    if (objIssue) return { ok: false, errors: [objIssue] };
-    const working = { ...data };
-    const errs = await this._validateFieldsAsync(working, null, { ...opts, existing: true });
-    if (errs.length) return { ok: false, errors: errs };
-    const ensureErrs = opts?.skipEnsures ? [] : await this._applyEnsuresAsync(working);
-    if (ensureErrs.length) return { ok: false, errors: ensureErrs };
-    return this._finish(working, data, opts);
   }
 
   parse(data) {
