@@ -10,8 +10,8 @@
 // mark order, and inTarget/deopt state transitions exactly.
 
 import { isCall, isSuperCall, isDynamicImport, isDammit, isMaybeDammit, isPlainCall, isOptCall, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
-import { guardOperand, isRubyNew, isUpdate, optionalGuard, rereadsPickSource, slicesRange } from './tree.js';
-import { beginMark, chainHeadSlot, containsAwait, containsYield, emitLeaf, endMark, expr, grouped, head, headGroups, isIntegerLiteral, jsTier, mark, needsGrouping, operand, positionedError, positionedErrorInMark, pureSpine, replResolver, withExpression } from './core.js';
+import { guardOperand, isRubyNew, optionalGuard, rereadsPickSource, slicesRange } from './tree.js';
+import { beginMark, chainHeadSlot, containsAwait, containsYield, emitLeaf, endMark, expr, fusesAfter, grouped, head, headGroups, isIntegerLiteral, jsTier, mark, needsGrouping, operand, positionedError, positionedErrorInMark, pureSpine, replResolver, withExpression } from './core.js';
 import { asReference, boundMethodRead, emitBoundMethod, memberIsReactive, notePlainRenderRead, renderSyncGuard, thisMemberKindOf } from './reactive.js';
 import { refPlan } from './assign.js';
 import { inScope, liveReserve, liveScope, liveTemp } from './scope.js';
@@ -413,11 +413,10 @@ function slice(cx, range) {
       mark(cx, range, 'to', () => cx.b.emit(String(Number(end) + 1)));
     } else {
       // The end is the operand of a unary `+`: an end looser than a
-      // unary groups (`+(n + 1) + 1`, never `+n + 1 + 1`), and so do an
-      // update and a unary plus, which would fuse into `++`.
+      // unary groups (`+(n + 1) + 1`, never `+n + 1 + 1`), and so does
+      // one that would fuse with the `+` (`+(+m)`, `+(++m)`).
       cx.b.emit('+');
-      const fuses = isUpdate(to) || (isNode(to) && to[0] === '+' && to.length === 3);
-      grouped(cx, range, 'to', to, fuses || (jsTier(to) !== 'unary' && needsGrouping(to, 'operand')));
+      grouped(cx, range, 'to', to, fusesAfter('+', to) || (jsTier(to) !== 'unary' && needsGrouping(to, 'operand')));
       cx.b.emit(' + 1 || 9e9');
     }
   }

@@ -2294,6 +2294,9 @@ test 'a tail counted loop returns from its body', "f = ->\n  loop 3\n    return 
 # `loop n` binds `it` as its counter before the count evaluates.
 fail "a counted loop whose count reads 'it' rejects", "f = ->\n  loop it\n    1", "a `loop` count cannot read 'it'"
 test "a counted loop's count may hold a function that owns its own 'it'", "xs = [1, -2, 3]\nn = 0\nloop xs.filter(-> it > 0).length\n  n += 1\nn", 2
+fail "a counted loop whose count reads 'it' through a function with parameters rejects", "g = (it) ->\n  loop [1, 5, 9].filter((x) -> x > it).length\n    1", "a `loop` count cannot read 'it'"
+test "a counted loop's count may hold a counted loop that reads its own 'it'", "n = 0\nloop (loop 2 then it).length\n  n += 1\nn", 2
+test "a function whose only 'it' is a counted loop's counter takes no parameter", "f = ->\n  loop 3\n    it\nf.length", 0
 fail "a yield in a tail counted loop rejects", "g = ->\n  loop 3\n    yield 1", "yield cannot suspend a construct used as a value"
 # A collecting loop's tail construct lays out in place: a nested loop
 # collects into its own temp, which pushes, and each arm of an if, try or

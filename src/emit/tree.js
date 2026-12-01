@@ -34,6 +34,21 @@ export const isRelation = (x) => isNode(x) && x.length === 4 && RELATION_HEADS.h
 // A membership test the intrinsic `__in` decides: a container literal
 // that is an object takes plain JavaScript `in`.
 export const isMembership = (x) => isNode(x) && x.length === 4 && (x[0] === 'in' || x[0] === '!in') && !isObjectShape(x[3]);
+// Whether evaluating `x` writes a binding: an assignment or an update
+// anywhere in it, a nested function's body aside (defining one writes
+// nothing). A lowering that reads a name before and after such an
+// operand captures the name first.
+export const writesBinding = (x) => {
+  if (!Array.isArray(x)) return false;
+  if (isNode(x)) {
+    const h = x[0];
+    if (h === '->' || h === '=>' || h === 'def' || h === 'class') return false;
+    if ((ASSIGNS.has(h) && x.length === 4) || ((h === '++' || h === '--') && x.length === 3)) return true;
+  }
+  for (let i = isNode(x) ? 2 : 0; i < x.length; i++) if (writesBinding(x[i])) return true;
+  return false;
+};
+
 // A slice as an assignment target: `["[]", obj, ["..", from, to]]`
 // (either end may be null — an open end).
 export const sliceTarget = (t) => (isNode(t) && t[0] === '[]' && t.length === 4 && isNode(t[3]) &&

@@ -56,7 +56,7 @@ import { schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName } from '../ident.js';
 import { typeNameReason } from '../types.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { isChildren, isFunc, isPattern, sliceTarget, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, isStaticKey, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration, isKinded, semanticKindIn } from './tree.js';
+import { isChildren, isFunc, isPattern, sliceTarget, writesBinding, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, isStaticKey, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration, isKinded, semanticKindIn } from './tree.js';
 import { ASSIGNS as ASSIGN_HEADS, CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
 import { RENDER_HOSTS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
@@ -2839,7 +2839,10 @@ class Analysis {
         return this.repeatSafe(w, site.extra, env, pre, sub) || known.has(w);
       };
       if (site.slice) {
-        if (!safe(site.node[2][3][2])) plans.push({ node: site.node, recv: false, obj: false, key: true });
+        // The end evaluates between the start's two reads, so an end that
+        // writes captures even a repeat-safe start (`a[i..(i = 3)] = v`).
+        const [, , from, to] = site.node[2][3];
+        if (!safe(from) || (isIdentifierName(wordOf(from) ?? '') && writesBinding(to))) plans.push({ node: site.node, recv: false, obj: false, key: true });
         continue;
       }
       const target = site.node[2];
@@ -3649,7 +3652,8 @@ class Analysis {
     const over = x[1].over;
     const body = () => this.arm(x[6], flavor, true);
     if (over === 'forever') return body();
-    if (over === 'times') return this.cw(x[3]) | body();
+    // A counted loop's body reads its own `it`, never the function's.
+    if (over === 'times') return this.cw(x[3]) | (body() & ~P_IT);
     let bits = this.cwList(x[2]) | this.cw(x[3]);
     if (over === 'in' && !isNone(x[4])) bits |= this.cw(x[4]);
     if (over === 'as' && x[1].await === true) bits |= P_AWAIT;

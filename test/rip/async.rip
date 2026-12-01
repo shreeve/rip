@@ -1037,3 +1037,4 @@ fail 'a trailing bang lists no bang among the expected tokens', 'user <~ @stash.
 test 'an awaiting try block read by a member reads the awaited value', "g = -> Promise.resolve({x: 7})\nf = -> (try await g() catch then null).x\nf()", 7
 test 'an awaiting switch block read by an index reads the awaited value', "g = -> Promise.resolve([5])\nf = (c) -> (switch c\n  when 1 then await g()\n  else [0])[0]\nf(1)", 5
 code 'an awaiting value block groups as a chain head', 'f = -> (try await g() catch then null).x', 'let f = async function() {\n  return (await (async () => { try {\n    return await g();\n  } catch {\n    return null;\n  } })()).x;\n};'
+test 'an awaiting value block groups as the base of a power', "g = -> Promise.resolve(3)\nf = -> (try await g() catch then 0) ** 2\nf()", 9
