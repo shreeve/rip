@@ -7091,6 +7091,18 @@
   "tolerant": "10xqbt6wfudt3",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail function-typed render-local can be called with tag-call syntax": {
+  "tokens": "w266hkux70as",
+  "tree": "li15fuahrxcy",
+  "tolerant": "v8a2vdchsyo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail function-typed render-local supports chain-call (code.method args)": {
+  "tokens": "1gh17smi1b94g",
+  "tree": "gdjme1yrpz5b",
+  "tolerant": "14o9ahaqg8fzc",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a function-typed render local named like a tag is called on a text line": {
   "tokens": "2er8p108lbb78",
   "tree": "13bidg7foj84c",
@@ -7818,9 +7830,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a head word keeps its reading unless its binding is a component that cannot mount": {
-  "tokens": "17q4ou3z0g4ni",
-  "tree": "27wso6833w5x4",
-  "tolerant": "1zmp1b8kkv5jw",
+  "tokens": "r6ju0u9qon71",
+  "tree": "24il4edkx7pmj",
+  "tolerant": "bt339jgn71c6",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a two-letter provider is read by accept": {
@@ -8459,7 +8471,7 @@
   "tolerant": "3dvpwzxdfnee0",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a loop variable named like a tag heading a selector with text builds the element": {
+ "row components.rip › fail a loop variable named like a tag heading a selector with text rejects": {
   "tokens": "13omqwg5edpwl",
   "tree": "3oqt5xy3yik5k",
   "tolerant": "275u7iuqz7rqk",
@@ -9935,10 +9947,16 @@
   "tolerant": "391c3i6ylu0g3",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a bound tag word with its own text nests its element, which keeps the block": {
+ "row components.rip › code a module binding spelled like a tag with its own text nests its element, which keeps the block": {
   "tokens": "4fp3cqf7te3w",
   "tree": "32vhgc0senpgk",
   "tolerant": "1v882j3lxgws1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a render local spelled like a tag with its own text nested on the line rejects": {
+  "tokens": "3bjhijj8sd6uv",
+  "tree": "35facqfrxpwyh",
+  "tolerant": "y54tzh2rw45c",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a component member spelled like a tag with an id selector builds the element": {
@@ -10650,9 +10668,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a dynamic-class head is an element whatever shadows its tag": {
-  "tokens": "2a60ydb9e8abp",
-  "tree": "1ev1zphgiitic",
-  "tolerant": "2nwm7gapaqyak",
+  "tokens": "1cb94wks9r8mp",
+  "tree": "b8u5k4ml94am",
+  "tolerant": "2pj1sj6hd7obp",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail an awaited for-as cannot run in a render attribute": {
@@ -10973,10 +10991,22 @@
   "tolerant": "2g7jht09ota9r",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a postfix branch after a bound tag word with a block nests the element by its spelling": {
+ "row components.rip › code a postfix branch after a module binding spelled like a tag with a block nests the element": {
   "tokens": "7osfkexxoxan",
   "tree": "29m9yl62ymr1q",
   "tolerant": "2f33l9qvdecat",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a postfix branch after an unbound tag word with a block nests the element": {
+  "tokens": "3839x308hp7vc",
+  "tree": "12kfkgg88dfud",
+  "tolerant": "1w9car21zarje",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a postfix branch after a loop variable spelled like a tag with a block rejects": {
+  "tokens": "2hvvlz6ypxm3v",
+  "tree": "ump0a1dxw7fg",
+  "tolerant": "dkscqgopk9ye",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a capitalized word ending an attribute value or an operand is its value": {
@@ -10989,6 +11019,108 @@
   "tokens": "1k1i89psae7e",
   "tree": "27f3re6g9nd1m",
   "tolerant": "2rrfd9049vkxv",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a parenthesized selector on its own line is its value": {
+  "tokens": "2749w0erq1nw7",
+  "tree": "ujzuo9g4kd2o",
+  "tolerant": "mp23w7fv4dki",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code the parenthesized fix-it in an inline branch renders the value": {
+  "tokens": "2hgj1putuk08d",
+  "tree": "ims6v0s2gunv",
+  "tolerant": "28vfokfm3yc1s",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a parenthesized tag word that names nothing reads nothing": {
+  "tokens": "1e2que8kgjeh3",
+  "tree": "242z83x6big8i",
+  "tolerant": "1tsut9vkpvx66",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
+  "tokens": "3vuxes5giyisa",
+  "tree": "2490wdb6fbwn8",
+  "tolerant": "1djyj9ls54fn7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound tag word after a dynamic-class head would own the block": {
+  "tokens": "uiybew09faqh",
+  "tree": "aqdsz5agbwt9",
+  "tolerant": "ld3sm7mwxegj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a call with no arguments alone on its line is its value": {
+  "tokens": "3h63r7hl3eb90",
+  "tree": "3asid4jxvyjth",
+  "tolerant": "3qshgp66jqf3q",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a call with no arguments alone on its line rejects when its root names nothing": {
+  "tokens": "2qisnf4j15ta1",
+  "tree": "1629db3itade8",
+  "tolerant": "33pqauoioc9yq",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a member spelled like a tag heading its line with attributes and text is the element": {
+  "tokens": "362uny5h84g05",
+  "tree": "3dbagsfv91qel",
+  "tolerant": "1gsevgum7psq9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a loop variable spelled like a tag heading its line with attributes and text rejects": {
+  "tokens": "2mq0u74pvukmz",
+  "tree": "1i12b9u68ynd3",
+  "tolerant": "2uc3rhjp7w43n",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a module binding spelled like a tag heading a nested selector with text rejects": {
+  "tokens": "3i9tz2coe4ilr",
+  "tree": "dqjdgqqia7w8",
+  "tolerant": "3o6g66q4z20kb",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a render local spelled like a tag heading a tight call with arguments rejects": {
+  "tokens": "w0ez4lg5grfp",
+  "tree": "2l5hdn4h3kcrs",
+  "tolerant": "3crpp4qshvcry",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a bound tag word heading its line with attributes and a block is the element": {
+  "tokens": "37vdhhddsskdg",
+  "tree": "jn7h4zv64po2",
+  "tolerant": "otrqhqvggy2v",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an event modifier read inside a call on the line rejects": {
+  "tokens": "2sh31j0ql8ujh",
+  "tree": "24w5ni2w1iixg",
+  "tolerant": "3w31byauyhptk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a one-line arrow after a member chain is the head's children": {
+  "tokens": "2ro2n5frxd9i8",
+  "tree": "3dyx445ju02nf",
+  "tolerant": "2kzp5g1yerd02",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a one-line arrow after an element's own parentheses rejects": {
+  "tokens": "nar6duhmgol5",
+  "tree": "221q6sge4tgr5",
+  "tolerant": "8qzcarjkfu5r",
+  "complete": "3px3wwpyzo4xm"
+ },
+ "row components.rip › fail a block after an element's own parentheses rejects": {
+  "tokens": "nar6duhmgol5",
+  "tree": "2gdzc5hedj5i6",
+  "tolerant": "n9xaxcxv0npb",
+  "complete": "zfw9um603nsc"
+ },
+ "row components.rip › code an element's children inside its own parentheses": {
+  "tokens": "n9f26ko3svls",
+  "tree": "3k060mu6eoj56",
+  "tolerant": "26pnboa4hcxd6",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a transition after a nested selector is that element's": {
@@ -16548,9 +16680,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row host-globals.rip › test a module-level console binding cannot capture a factory child's unmount report": {
-  "tokens": "2vsd5q1paitaj",
-  "tree": "2sx3a8ohucavv",
-  "tolerant": "nerxq0x0jpvl",
+  "tokens": "1pw1j2t3zrlsu",
+  "tree": "1jpb78vnlii36",
+  "tolerant": "2xie5ly0lak6k",
   "complete": "6j7t1thlgyju"
  },
  "row host-globals.rip › code an imported console moves a factory child's unmount report onto the intrinsic": {
@@ -16560,9 +16692,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row host-globals.rip › test a function-local or parameter console cannot capture a factory child's unmount report": {
-  "tokens": "26q67ecksfdmj",
-  "tree": "2bs1m7hdge15e",
-  "tolerant": "34l8vf0evl8ws",
+  "tokens": "1tussdzhdaotm",
+  "tree": "2lt8l3oyq6ar8",
+  "tolerant": "qll3nedxql6g",
   "complete": "6j7t1thlgyju"
  },
  "row host-globals.rip › test a class named Map cannot capture a map literal": {

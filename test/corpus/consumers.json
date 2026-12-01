@@ -4727,6 +4727,14 @@
   "js": "2zn5vukwibms2",
   "ts": "22067chajizpi"
  },
+ "row components.rip › fail function-typed render-local can be called with tag-call syntax": {
+  "js": "qhc3fmafzlb6",
+  "ts": "qhc3fmafzlb6"
+ },
+ "row components.rip › fail function-typed render-local supports chain-call (code.method args)": {
+  "js": "2mlr62no80g9m",
+  "ts": "2mlr62no80g9m"
+ },
  "row components.rip › test a function-typed render local named like a tag is called on a text line": {
   "js": "201n0dfqx3gih",
   "ts": "1li1gr9mowwhv"
@@ -5013,11 +5021,11 @@
  },
  "row components.rip › fail a bare reactive component member that cannot mount names the spelling rule": {
   "js": "du5ijo4gq363",
-  "ts": "du5ijo4gq363"
+  "ts": "20yjmbazbzubg"
  },
  "row components.rip › fail a reactive component member that cannot mount names the spelling rule when it heads a call": {
   "js": "2opgjpdi8z69x",
-  "ts": "2opgjpdi8z69x"
+  "ts": "20yjmbazbzubg"
  },
  "row components.rip › fail an optional call of a mountable component names the mount spelling": {
   "js": "1pd3tez5rr5vg",
@@ -5201,7 +5209,7 @@
  },
  "row components.rip › test a mountable reactive component member mounts, and an unbound tag word with an id is its tag": {
   "js": "34uud5ichde9p",
-  "ts": "2iwrtgat8kthq"
+  "ts": "20yjmbazbzubg"
  },
  "row components.rip › test a component binding rewritten with a value renders the value": {
   "js": "38egkww4ly2zq",
@@ -5639,9 +5647,9 @@
   "js": "3cr5rvsu9ihxt",
   "ts": "3cr5rvsu9ihxt"
  },
- "row components.rip › code a loop variable named like a tag heading a selector with text builds the element": {
-  "js": "bu4mhgmt7nuk",
-  "ts": "1t68l6nmybfsu"
+ "row components.rip › fail a loop variable named like a tag heading a selector with text rejects": {
+  "js": "3hunjnwnvixbq",
+  "ts": "3hunjnwnvixbq"
  },
  "row components.rip › fail an unbound tag-named chain after a head reads nothing": {
   "js": "2g9tvht5kqjye",
@@ -6623,9 +6631,13 @@
   "js": "r1djqslo828l",
   "ts": "1ep1g1yd6mb38"
  },
- "row components.rip › code a bound tag word with its own text nests its element, which keeps the block": {
+ "row components.rip › code a module binding spelled like a tag with its own text nests its element, which keeps the block": {
   "js": "3qj89ak5z9umn",
   "ts": "21rniq1jj2uqi"
+ },
+ "row components.rip › fail a render local spelled like a tag with its own text nested on the line rejects": {
+  "js": "2yq0l5wmk32u0",
+  "ts": "2yq0l5wmk32u0"
  },
  "row components.rip › code a component member spelled like a tag with an id selector builds the element": {
   "js": "1d06vdwwvsjv9",
@@ -6832,8 +6844,8 @@
   "ts": "1x9a4favptgfl"
  },
  "row components.rip › fail a children arrow in a render condition rejects": {
-  "js": "ip3obhwdnn3o",
-  "ts": "ip3obhwdnn3o"
+  "js": "gz9zt65omc40",
+  "ts": "gz9zt65omc40"
  },
  "row components.rip › fail a two-way binding in a loop source rejects": {
   "js": "1jx09yuq8z1oz",
@@ -6888,8 +6900,8 @@
   "ts": "3tm9hw8e7kk91"
  },
  "row components.rip › fail a children arrow after a tag word inside a call on the line rejects": {
-  "js": "25rnyla0a6uct",
-  "ts": "25rnyla0a6uct"
+  "js": "1mgrwai4vft8x",
+  "ts": "1mgrwai4vft8x"
  },
  "row components.rip › fail a two-way binding after a value word heading its line rejects": {
   "js": "1vb1tl2n21ilx",
@@ -7315,9 +7327,17 @@
   "js": "zkjr5q1xu5vd",
   "ts": "2f4kk4dzfjel9"
  },
- "row components.rip › code a postfix branch after a bound tag word with a block nests the element by its spelling": {
+ "row components.rip › code a postfix branch after a module binding spelled like a tag with a block nests the element": {
   "js": "sm1w1f90fkkl",
   "ts": "31fe77ccc17a8"
+ },
+ "row components.rip › code a postfix branch after an unbound tag word with a block nests the element": {
+  "js": "3r9liizabe7cs",
+  "ts": "3dh878b4r5w62"
+ },
+ "row components.rip › fail a postfix branch after a loop variable spelled like a tag with a block rejects": {
+  "js": "1mk88klpahp5s",
+  "ts": "1mk88klpahp5s"
  },
  "row components.rip › code a capitalized word ending an attribute value or an operand is its value": {
   "js": "1mg0n9rzd9jbt",
@@ -7326,6 +7346,74 @@
  "row components.rip › code a bare dot line builds its div over a member named div": {
   "js": "z7pi3rgr3ep9",
   "ts": "fsoig16htzun"
+ },
+ "row components.rip › code a parenthesized selector on its own line is its value": {
+  "js": "3dcwd5mbp71ol",
+  "ts": "2mthdusbsx0t1"
+ },
+ "row components.rip › code the parenthesized fix-it in an inline branch renders the value": {
+  "js": "2efhcsu8fjtsz",
+  "ts": "3ov3lerdt56e9"
+ },
+ "row components.rip › fail a parenthesized tag word that names nothing reads nothing": {
+  "js": "1jzeo2gtyodw4",
+  "ts": "1jzeo2gtyodw4"
+ },
+ "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
+  "js": "3boljizupnza",
+  "ts": "2xaup1f6k9he"
+ },
+ "row components.rip › fail an unbound tag word after a dynamic-class head would own the block": {
+  "js": "25pro7aei3hk3",
+  "ts": "25pro7aei3hk3"
+ },
+ "row components.rip › code a call with no arguments alone on its line is its value": {
+  "js": "1g5cr1kg4vq8t",
+  "ts": "1xkdd25cior5y"
+ },
+ "row components.rip › fail a call with no arguments alone on its line rejects when its root names nothing": {
+  "js": "1w15oru3y7fo9",
+  "ts": "1w15oru3y7fo9"
+ },
+ "row components.rip › code a member spelled like a tag heading its line with attributes and text is the element": {
+  "js": "3hhpkstcial52",
+  "ts": "2foe5sah1ak1p"
+ },
+ "row components.rip › fail a loop variable spelled like a tag heading its line with attributes and text rejects": {
+  "js": "2yxcileagkpfk",
+  "ts": "2yxcileagkpfk"
+ },
+ "row components.rip › fail a module binding spelled like a tag heading a nested selector with text rejects": {
+  "js": "1xze1wm94p42f",
+  "ts": "1xze1wm94p42f"
+ },
+ "row components.rip › fail a render local spelled like a tag heading a tight call with arguments rejects": {
+  "js": "359lubaqb4hoh",
+  "ts": "359lubaqb4hoh"
+ },
+ "row components.rip › code a bound tag word heading its line with attributes and a block is the element": {
+  "js": "1tylyrw352875",
+  "ts": "2fcn0kd258din"
+ },
+ "row components.rip › fail an event modifier read inside a call on the line rejects": {
+  "js": "2gwl8mwj8rjnt",
+  "ts": "2gwl8mwj8rjnt"
+ },
+ "row components.rip › code a one-line arrow after a member chain is the head's children": {
+  "js": "5xmny3sbci1l",
+  "ts": "35fz6tiv7h6kq"
+ },
+ "row components.rip › fail a one-line arrow after an element's own parentheses rejects": {
+  "js": "37umf5naxxdhd",
+  "ts": "37umf5naxxdhd"
+ },
+ "row components.rip › fail a block after an element's own parentheses rejects": {
+  "js": "208zkvxpw07jr",
+  "ts": "208zkvxpw07jr"
+ },
+ "row components.rip › code an element's children inside its own parentheses": {
+  "js": "14llifukubt3d",
+  "ts": "1xydzyadapmso"
  },
  "row components.rip › fail a transition after a nested selector is that element's": {
   "js": "1zlj0q4x8rhbb",
@@ -11032,16 +11120,16 @@
   "ts": "b1e1k4rnwudg"
  },
  "row host-globals.rip › test a module-level console binding cannot capture a factory child's unmount report": {
-  "js": "pt2re39k95pa",
-  "ts": "1ch22kqwdv8c6"
+  "js": "290ol8nuqncvr",
+  "ts": "3uvvqoa6umuy7"
  },
  "row host-globals.rip › code an imported console moves a factory child's unmount report onto the intrinsic": {
   "js": "38xrpx67tln79",
   "ts": "tfyo74fgpck6"
  },
  "row host-globals.rip › test a function-local or parameter console cannot capture a factory child's unmount report": {
-  "js": "3bjr0hss1wlys",
-  "ts": "1zl0ugzakarju"
+  "js": "316ll18m9sq6j",
+  "ts": "7dfkg56aad6p"
  },
  "row host-globals.rip › test a class named Map cannot capture a map literal": {
   "js": "8aroaym8uzzr",
