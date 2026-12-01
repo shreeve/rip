@@ -41,7 +41,7 @@ export Layout = component
                   'flex items-center rounded-md px-2.5 py-2 text-sm font-medium text-secondary'
                   'hover:bg-surface-hover hover:text-primary aria-[current=page]:bg-surface-active aria-[current=page]:text-primary'
                 ]
-                template.path
+                = template.path
       main class: 'grid grid-rows-[auto_1fr] overflow-hidden'
         if error
           pre class: 'wrap-break-word m-6 font-mono text-xs whitespace-pre-wrap text-error', error

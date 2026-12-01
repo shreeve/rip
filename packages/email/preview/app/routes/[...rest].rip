@@ -49,7 +49,7 @@ Choice = component
       type: 'button'
       class: "h-7 rounded-md px-2.5 text-sm font-medium #{if active then 'bg-surface-active' else 'text-secondary hover:text-primary'}"
       @click: (-> pick())
-      label
+      = label
 
 Stage = component
   @message: Message

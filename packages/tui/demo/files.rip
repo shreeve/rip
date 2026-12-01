@@ -102,7 +102,7 @@ Browser = component
         div ref: view, focusable: true, @keydown: @read, @wheel: @turn, style: paneRight
           for line, n in lines
             Text key: n, wrap: 'truncate', dimColor: chosen.dirs
-              line
+              = line
       Box flexDirection: 'row', paddingX: 1
         Text color: 'cyan', bold: true
           basename(@dir) + '/'
