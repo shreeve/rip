@@ -737,10 +737,9 @@ function rejectModifierRead(cx, x) {
   for (const part of parts) rejectModifierRead(cx, part);
 }
 
-// After an element's or component's head, a tag-spelled word, member chain
-// or call is the line's text, whatever it is spelled like; a call
-// with no arguments alone on its line, and a parenthesized selector or tag
-// call, are values. One whose tag-spelled root names nothing rejects rather
+// After an element's or component's head, a word, member chain or call is
+// the line's text, whatever it spells; a call with no arguments alone on its
+// line, and a parenthesized selector or tag call, are values. One whose tag-spelled root names nothing rejects rather
 // than read a global. `at` is 'inline', 'line' or 'paren'.
 function rejectUnboundText(cx, node, root, at) {
   const text = textOf(cx, node).split('\n')[0];
@@ -831,12 +830,9 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       if (inline && tightCall(cx, sexpr) && !r.args.some(isObjectShape)) break;
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case 'element': {
-      // A tag word or selector heads an element by its spelling, and every
-      // tag starts its own line: after a head a word, member chain or call
-      // is the line's text whatever it spells (`span s.label`, `span
-      // caption w`), and one carrying its own attributes or children
-      // rejects. A call with no arguments alone on its line is a value too
-      // (`a.toUpperCase()`).
+      // A tag word or selector heads an element by its spelling; after a
+      // head it is text (rejectInlineMarkup). A call with no arguments alone
+      // on its line is a value too (`a.toUpperCase()`).
       if (inline) {
         rejectInlineMarkup(cx, sexpr, r);
         break;
