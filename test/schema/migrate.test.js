@@ -1927,6 +1927,10 @@ describe('migrate: the statement splitter', () => {
       ["SELECT xE'a\\'; SELECT 2", ["SELECT xE'a\\'", "SELECT 2"]],
       ["SELECT E'open \\", ["SELECT E'open \\"]],
       ["SELECT a$b$c; SELECT 2", ["SELECT a$b$c", "SELECT 2"]],
+      // A number is not a name: the `$$` after a digit opens a body, as DuckDB reads it.
+      ["INSERT INTO t VALUES (1$$a;b$$); SELECT 2", ["INSERT INTO t VALUES (1$$a;b$$)", "SELECT 2"]],
+      ["SELECT 1.5$t$a;b$t$, 1e5$$c;d$$; SELECT 2", ["SELECT 1.5$t$a;b$t$, 1e5$$c;d$$", "SELECT 2"]],
+      ["SELECT x1$$a; SELECT 2", ["SELECT x1$$a", "SELECT 2"]],
       ["SELECT 1 AS a$1; SELECT $$x;y$$", ["SELECT 1 AS a$1", "SELECT $$x;y$$"]],
       ["SELECT E'a;b'; SELECT 2", ["SELECT E'a;b'", "SELECT 2"]],
       ["SELECT \"unterminated; still;", ["SELECT \"unterminated; still;"]],
@@ -2329,7 +2333,11 @@ describe('migrate: redaction', () => {
   test('scanner edges: comments, unterminated runs, dollar tags, and where a number can start', () => {
     const cases = [
       ["SELECT 'unterminated", "SELECT ?"],
-      ["SELECT a$b$c; SELECT 2", "SELECT a$b$c; SELECT ?"],
+      ["SELECT a$b$c; SELECT 2", "SELECT a?"],
+      // A dollar body after a number, and one glued to a name, both go.
+      ["INSERT INTO t VALUES (1$$Jane Doe$$)", "INSERT INTO t VALUES (??)"],
+      ["INSERT INTO t VALUES (1.5$t$Jane Doe$t$, 1e5$$Jane$$)", "INSERT INTO t VALUES (??, ??)"],
+      ["INSERT INTO t VALUES (x$$Jane Doe$$, x1$t$Jane$t$)", "INSERT INTO t VALUES (x?, x1?)"],
       ["SELECT 1 AS a$1; SELECT $$x;y$$", "SELECT ? AS a$1; SELECT ?"],
       ["INSERT INTO p VALUES (E'O\\'Brien, Jane DOB 1970', 1)", "INSERT INTO p VALUES (E?, ?)"],
       ["INSERT INTO p VALUES ('O''Brien, Jane', 1)", "INSERT INTO p VALUES (?, ?)"],

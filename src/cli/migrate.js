@@ -1961,7 +1961,10 @@ export function sqlSkeleton(sql) {
   let i = 0;
   while (i < src.length) {
     const ch = src[i];
-    const end = sqlRun(src, i, ch);
+    // A dollar-quote shape is redacted wherever it stands, even glued to
+    // a name the engine reads whole (`x$$Jane Doe$$` is one identifier
+    // to DuckDB): a redactor that guesses "name" wrong keeps the body.
+    const end = ch === '$' ? dollarRun(src, i) : sqlRun(src, i, ch);
     if (end >= 0) {
       if (ch === '"') out += src.slice(i, end);
       else if (ch !== '-' && ch !== '/') out += '?';
@@ -2008,7 +2011,8 @@ export function engineComplaint(e) {
 // unterminated run ends at the end of the text. `sqlRun` is the cheap
 // first-character filter that lets the JIT inline it into the per-character
 // loops; `scanRun` does the lexing. An `E'…'` string takes backslash
-// escapes and a `$` inside a name is part of the name, as in DuckDB.
+// escapes and a `$` inside a name is part of the name, as in DuckDB; a
+// number is not a name, so `1$$x$$` is a number and a dollar body.
 const DOLLAR_TAG = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/y;
 const SQL_IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
 
@@ -2045,16 +2049,24 @@ function scanRun(src, i, ch) {
     }
     return src.length;
   }
-  // `$` inside a name (`a$b$c`) is part of the name, not a quote opener.
-  if (ch === '$' && !SQL_IDENT_CHAR.test(src[i - 1] ?? ' ')) {
-    DOLLAR_TAG.lastIndex = i;
-    const m = DOLLAR_TAG.exec(src);
-    if (m) {
-      const end = src.indexOf(m[0], i + m[0].length);
-      return end < 0 ? src.length : end + m[0].length;
-    }
-  }
-  return -1;
+  return ch === '$' && !continuesName(src, i) ? dollarRun(src, i) : -1;
+}
+
+// The end of the `$$…$$` or `$tag$…$tag$` run opening at `i`, or -1.
+function dollarRun(src, i) {
+  DOLLAR_TAG.lastIndex = i;
+  const m = DOLLAR_TAG.exec(src);
+  if (!m) return -1;
+  const end = src.indexOf(m[0], i + m[0].length);
+  return end < 0 ? src.length : end + m[0].length;
+}
+
+// Whether a `$` at `i` continues a name (`a$b$c`, `x1$$y`): the word
+// it ends starts with a name character, not a digit.
+function continuesName(src, i) {
+  let j = i;
+  while (j > 0 && SQL_IDENT_CHAR.test(src[j - 1])) j--;
+  return j < i && !(src[j] >= '0' && src[j] <= '9');
 }
 
 export function splitStatements(sql) {
