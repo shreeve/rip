@@ -28,6 +28,7 @@ import { asReference, bareRewrite, firstAwaitIn, frameOwning, importSpecOf, isRe
 import { inScope, loopTempName, runtimeName } from './scope.js';
 import { checkMatchSwitch, hasMatchArms, matchArmSexpr } from './match.js';
 import { SVG_NS } from './components.js';
+import { RUNTIMES } from './runtimes.js';
 import { isChainNodeOf } from './chains.js';
 
 // A bare `null` or `undefined` child renders nothing: an empty branch,
@@ -753,30 +754,39 @@ function rejectUnboundText(cx, node, root, at) {
 // A text value's bare word reads what a render word reads: an operand,
 // an argument or a spaced call's callee that names nothing here rejects
 // rather than read a global — after a head it most likely meant markup
-// (`p ok and a`; `button disabled "Go"`, an attribute and text). Value
-// spellings read a global as code does: a path's root (`window.x`,
-// `Math.max(…)`), a tight call's callee or a template's tag (`parseInt(s)`), a
-// component-spelled word (`NaN`, `String(x)`), and the operand `typeof`
-// or `?` probes. A function, comprehension, loop or class binds names out
-// of this walk's sight, and a symbol, regex or type reads none.
+// (`p ok and a`; `button disabled "Go"`, an attribute and text). A name
+// a delivered runtime injects (`kind`, `zip`, `getContext`) and the
+// last-match `_` are bound; a type-only import is not, its import being
+// erased. Value spellings read a global as code does: a path's root
+// (`window.x`, `Math.max(…)`), a tight call's callee or a template's tag
+// (`parseInt(s)`), a component-spelled word (`NaN`, `String(x)`, and so
+// any capitalized name), and the operand `typeof` or `?` probes. A
+// function, comprehension, loop or class binds names out of this walk's
+// sight, and a symbol, regex or type reads none.
 const OPAQUE_TEXT_HEADS = new Set(['def', 'class', 'comprehension', 'do-iife', 'loop', 'try', 'schema',
   'symbol', 'regex', 'here-regex', 'pickitem', 'import', 'type-decl']);
 function rejectUnboundReads(cx, value, inline) {
   const hit = unboundRead(cx, value);
   if (hit === null) return;
-  const word = wordOf(hit), after = cx.b.source.slice(spanOf(cx, hit)[1], spanOf(cx, value)[1]), rest = after.trim();
-  const plain = isCall(value) && value[2] === hit && value.slice(3).every((a) => wordOf(a) !== undefined || a[0] === 'str');
-  const fix = inline && plain && /^[ \t]/.test(after)
-    ? `for the \`${word}\` attribute and the text write \`${word}, ${rest}\` (or \`${word}: true, ${rest}\`); \`globalThis.${word}\` reads a global`
-    : `write \`globalThis.${word}\` to read a global`;
-  throw wordError(cx, hit, `emitter: '${word}' names nothing here, so the text \`${textOf(cx, value).split('\n')[0]}\` reads nothing — ${fix}`);
+  const word = wordOf(hit), text = textOf(cx, value).split('\n')[0];
+  if (importSpecOf(cx, word)?.typeOnly === true) {
+    throw wordError(cx, hit, `emitter: '${word}' is a type-only import, which the output erases, so the text \`${text}\` reads nothing — import it as a value`);
+  }
+  const after = cx.b.source.slice(spanOf(cx, hit)[1], spanOf(cx, value)[1]), rest = after.trim();
+  const spaced = isCall(value) && value[2] === hit && /^[ \t]/.test(after) && value.slice(3).every((a) => wordOf(a) !== undefined || a[0] === 'str');
+  const attr = `for the \`${word}\` attribute and the text write \`${word}, ${rest}\` (or \`${word}: true, ${rest}\`), or `;
+  const fix = !spaced ? `write \`globalThis.${word}\` to read a global`
+    : `${inline ? attr : ''}write \`globalThis.${word}(${rest})\` to call a global`;
+  throw wordError(cx, hit, `emitter: '${word}' names nothing here, so the text \`${text}\` reads nothing — ${fix}`);
 }
 function unboundRead(cx, x) {
   if (!isNode(x)) return isList(x) ? x.reduce((hit, c) => hit ?? unboundRead(cx, c), null) : null;
   const h = x[0];
   if (h === 'name') {
     const word = wordOf(x);
-    return isIdentifierName(word) && !isComponentName(word) && !minted(cx, x) && !pathRootBound(cx, word) ? x : null;
+    const bound = word === '_' || (pathRootBound(cx, word) ? importSpecOf(cx, word)?.typeOnly !== true
+      : RUNTIMES.some((rt) => cx.facts.runtimes.has(rt.key) && rt.names.includes(word)));
+    return isIdentifierName(word) && !isComponentName(word) && !minted(cx, x) && !bound ? x : null;
   }
   if (OPAQUE_TEXT_HEADS.has(h) || isFunc(x)) return null;
   const root = (r) => (wordOf(r) === undefined ? r : null);

@@ -13147,7 +13147,7 @@ fail 'an unbound spaced callee after a head was an attribute and text', '''
   export A = component
     render
       button disabled "Go"
-  ''', ":3:12: emitter: 'disabled' names nothing here, so the text `disabled \"Go\"` reads nothing — for the `disabled` attribute and the text write `disabled, \"Go\"` (or `disabled: true, \"Go\"`); `globalThis.disabled` reads a global"
+  ''', ":3:12: emitter: 'disabled' names nothing here, so the text `disabled \"Go\"` reads nothing — for the `disabled` attribute and the text write `disabled, \"Go\"` (or `disabled: true, \"Go\"`), or write `globalThis.disabled(\"Go\")` to call a global"
 
 fail "an unbound tag word as a value call's argument rejects", '''
   fmt = (x) -> x
@@ -13174,6 +13174,58 @@ fail 'a component-spelled word naming nothing after a head is a global meant as 
     render
       span "n=", NaN
   ''', ":3:16: emitter: 'NaN' names no element, component or value in scope — Rip knows the HTML and SVG elements its DOM vocabulary lists; write `\"NaN\"` for the text, or `(globalThis.NaN)` to read a global"
+
+fail 'an unbound spaced callee on its own line offers the global call', '''
+  export A = component
+    render
+      widget "x"
+  ''', ":3:5: emitter: 'widget' names nothing here, so the text `widget \"x\"` reads nothing — write `globalThis.widget(\"x\")` to call a global"
+
+fail 'a type-only import read in a text value rejects', '''
+  import type { cfg } from "./m.js"
+  export A = component
+    render
+      p cfg + 1
+  ''', ":4:7: emitter: 'cfg' is a type-only import, which the output erases, so the text `cfg + 1` reads nothing — import it as a value"
+
+code "a text value reads the names a delivered runtime injects", '''
+  fmt = (x) -> x
+  export A = component
+    render
+      p "type: #{kind 1}", fmt(zip)
+      p hasContext "k"
+  ''', '''
+  let fmt = function(x) {
+    return x;
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._el1 = document.createElement('p');
+      this._t0 = document.createTextNode(`type: ${kind(1)}`);
+      this._el1.appendChild(this._t0);
+      this._t1 = document.createTextNode(fmt(zip) ?? '');
+      this._el1.appendChild(this._t1);
+      this._frag0.appendChild(this._el1);
+      this._el2 = document.createElement('p');
+      this._t2 = document.createTextNode(hasContext("k") ?? '');
+      this._el2.appendChild(this._t2);
+      this._frag0.appendChild(this._el2);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+  '''
+
+test "a text value reads the last-match `_`", '''
+  fmt = (x) -> x
+  A = component
+    render
+      p ("abc" =~ /b/) and _, fmt(_)
+  typeof A
+  ''', 'function'
 
 code 'a text value reads a global through a path, a tight call, a component spelling or a probe', '''
   export A = component

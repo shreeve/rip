@@ -15122,6 +15122,7 @@ function useAnalysis(cx, facts) {
   cx.facts.schemaBound = facts.schemaBound;
   cx.facts.moduleBound = facts.moduleBound;
   cx.facts.typeOnlyImports = facts.typeOnlyImports;
+  cx.facts.runtimes = facts.runtimes;
   cx.facts.appAccessors = facts.appAccessors;
   cx.facts.components = facts.components;
   cx.facts.classes = facts.classes;
@@ -19412,11 +19413,16 @@ function rejectUnboundReads(cx, value, inline) {
   const hit = unboundRead(cx, value);
   if (hit === null)
     return;
-  const word = wordOf(hit), after = cx.b.source.slice(spanOf(cx, hit)[1], spanOf(cx, value)[1]), rest = after.trim();
-  const plain = isCall(value) && value[2] === hit && value.slice(3).every((a) => wordOf(a) !== undefined || a[0] === "str");
-  const fix = inline && plain && /^[ \t]/.test(after) ? `for the \`${word}\` attribute and the text write \`${word}, ${rest}\` (or \`${word}: true, ${rest}\`); \`globalThis.${word}\` reads a global` : `write \`globalThis.${word}\` to read a global`;
-  throw wordError(cx, hit, `emitter: '${word}' names nothing here, so the text \`${textOf(cx, value).split(`
-`)[0]}\` reads nothing — ${fix}`);
+  const word = wordOf(hit), text = textOf(cx, value).split(`
+`)[0];
+  if (importSpecOf(cx, word)?.typeOnly === true) {
+    throw wordError(cx, hit, `emitter: '${word}' is a type-only import, which the output erases, so the text \`${text}\` reads nothing — import it as a value`);
+  }
+  const after = cx.b.source.slice(spanOf(cx, hit)[1], spanOf(cx, value)[1]), rest = after.trim();
+  const spaced = isCall(value) && value[2] === hit && /^[ \t]/.test(after) && value.slice(3).every((a) => wordOf(a) !== undefined || a[0] === "str");
+  const attr = `for the \`${word}\` attribute and the text write \`${word}, ${rest}\` (or \`${word}: true, ${rest}\`), or `;
+  const fix = !spaced ? `write \`globalThis.${word}\` to read a global` : `${inline ? attr : ""}write \`globalThis.${word}(${rest})\` to call a global`;
+  throw wordError(cx, hit, `emitter: '${word}' names nothing here, so the text \`${text}\` reads nothing — ${fix}`);
 }
 function unboundRead(cx, x) {
   if (!isNode(x))
@@ -19424,7 +19430,8 @@ function unboundRead(cx, x) {
   const h = x[0];
   if (h === "name") {
     const word = wordOf(x);
-    return isIdentifierName(word) && !isComponentName(word) && !minted(cx, x) && !pathRootBound(cx, word) ? x : null;
+    const bound = word === "_" || (pathRootBound(cx, word) ? importSpecOf(cx, word)?.typeOnly !== true : RUNTIMES.some((rt) => cx.facts.runtimes.has(rt.key) && rt.names.includes(word)));
+    return isIdentifierName(word) && !isComponentName(word) && !minted(cx, x) && !bound ? x : null;
   }
   if (OPAQUE_TEXT_HEADS.has(h) || isFunc(x))
     return null;
@@ -23500,7 +23507,7 @@ class Context {
     this.valueChecked = new WeakSet;
     this.tsDirectiveMap = new Map;
     this.tsNocheck = null;
-    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null, classes: null };
+    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null, classes: null, runtimes: null };
     this.declaringName = false;
     this.vocabulary = [];
     this.silences = [];
@@ -33960,7 +33967,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "1157c201c00f8d9c";
+var compilerBuild = () => "43c6c31b093aeda0";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
