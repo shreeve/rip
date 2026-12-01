@@ -55,6 +55,8 @@
 // retry until the defining expression changes — the pin key hashes the
 // first-write VALUE source text).
 
+import { TS_IDENT_SOURCE } from './mirror.js';
+
 const lineStartOf = (text, offset) => text.lastIndexOf('\n', offset - 1) + 1;
 
 // Face + pinnables → { text, positions } where positions[i] is the
@@ -111,7 +113,8 @@ export function buildProbe(faceCode, pinnables) {
 const ANSWER = new RegExp(
   '```(?:typescript|ts)\\n(?:let|var|const)\\s+'
   + PROBE_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  + '\\d+_[\\w$]+!?\\s*:\\s*([\\s\\S]*?)\\n?```',
+  + `\\d+_${TS_IDENT_SOURCE}!?\\s*:\\s*([\\s\\S]*?)\\n?\`\`\``,
+  'u',
 );
 
 // tsgo hover markdown → type text, or null when the answer is unusable

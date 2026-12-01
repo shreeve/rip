@@ -23,7 +23,7 @@
 import { test, expect, describe } from 'bun:test';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
-import { tsgoAvailable, LspClient, SERVER } from './support/harness.mjs';
+import { tsgoAvailable, LspClient, SERVER, inWorkspace } from './support/harness.mjs';
 
 const uri = 'file:///demo/app.rip';
 
@@ -1158,5 +1158,60 @@ describe.skipIf(!tsgoAvailable)('server over LSP stdio', () => {
     } finally {
       await client.stop();
     }
+  }, 30000);
+
+  // An identifier is the lexer's (ident.js) in Rip text and TypeScript's in
+  // tsgo's: a non-ASCII name answers exactly as its ASCII twin, at every
+  // seam that reads a name — hover, the write-site enrichment, the gate's
+  // assignment flow, and a type definition's re-landing on the name.
+  test('non-ASCII names answer as their ASCII twins', async () => {
+    const src = [
+      'def f(x: number): string', // 0
+      '  String x',               // 1
+      'name = f 1',               // 2
+      'name.nope()',              // 3
+      'ñame = f 1',               // 4
+      'ñame.nope()',              // 5
+      'café = null',              // 6
+      'café = 5',                 // 7
+      'type Ñame = { a: number }',// 8
+      'w: Ñame = { a: 1 }',       // 9
+      'console.log café + 1, w',  // 10
+      '',
+    ].join('\n');
+    await inWorkspace({ 'a.rip': src }, async (api) => {
+      await api.open('a.rip', src);
+      expect(api.diagnostics('a.rip').filter((d) => d.code === 2339).map((d) => d.range.start.line)).toEqual([3, 5]);
+      expect((await api.hover('a.rip', 10, 16)).contents.value).toContain('let café: number'); // end of word
+      expect((await api.hover('a.rip', 7, 1)).contents.value).toContain('let café: number');   // write site
+      const [typeDef] = await api.typeDefinition('a.rip', 10, 22);
+      expect(typeDef.range).toEqual({ start: { line: 8, character: 5 }, end: { line: 8, character: 9 } });
+    });
+  }, 30000);
+
+  // A component's prop names reach tsgo's text through the face's binding
+  // surface: the bind hover reads the name back, and the component hover
+  // drops the `__bind_<name>__` row, for a non-ASCII prop as for an ASCII one.
+  test('a non-ASCII prop binds and presents as an ASCII one does', async () => {
+    for (const name of ['label', 'étiquette']) {
+      const src = ['Field = component', `  @${name}?: string`, '  render', `    span ${name}`, '', 'T = component', "  n := ''", '  render', '    Field', `      ${name} <=> n`, ''].join('\n');
+      await inWorkspace({ 'package.json': '{"name":"p","rip":{"strict":true}}', 'bind.rip': src }, async (api) => {
+        await api.open('bind.rip', src);
+        expect((await api.hover('bind.rip', 9, 7))?.contents.value).toContain(`(bind) ${name}: string | undefined`);
+        const field = (await api.hover('bind.rip', 8, 5)).contents.value;
+        expect(field).toContain(`${name}?: string`);
+        expect(field).not.toContain('__bind_');
+      });
+    }
+  }, 30000);
+
+  // rip.noCheck waives TYPE checking; Rip's own parse rejections are the
+  // language, and stand.
+  test('a noCheck file still reports its own parse errors', async () => {
+    const broken = 'x = 1\nconsole.log(x, \n';
+    await inWorkspace({ 'package.json': '{"name":"p","rip":{"noCheck":["**"]}}', 'a.rip': broken }, async (api) => {
+      await api.open('a.rip', broken);
+      expect(api.diagnostics('a.rip').map((d) => d.message)).toEqual([expect.stringContaining("unclosed '('")]);
+    });
   }, 30000);
 });

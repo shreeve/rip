@@ -83,6 +83,20 @@ describe('staleOffsetMap (the stale-hover alignment guard)', () => {
     expect(m.toGood(current.length - 1)).toBe(good.length - 1);
   });
 
+  test('a boundary inside a word retreats to the word: an edited name never answers as the old one', () => {
+    // `count` → `counter`: the texts share `count`, and the common tail
+    // `able` of `countable` → `counterable` likewise splits a word.
+    const m = staleOffsetMap('counter = 1\nx\n', 'count = 1\nx\n');
+    for (let at = 0; at < 'counter'.length; at++) expect(m.toGood(at)).toBeNull();
+    expect(m.toGood('counter = 1\n'.length)).toBe('count = 1\n'.length); // the suffix still aligns
+    const tail = staleOffsetMap('y = counterable\n', 'y = countable\n');
+    expect(tail.toGood(4)).toBeNull();
+    expect(tail.toGood('y = counterable'.length - 1)).toBeNull();
+    expect(tail.toGood(0)).toBe(0);
+    // Rip's identifier vocabulary, not ASCII: `ñ` is a word character.
+    expect(staleOffsetMap('ñamex = 1\n', 'ñame = 1\n').toGood(1)).toBeNull();
+  });
+
   test('an exclusive END exactly at the prefix boundary maps (its span covers only aligned units)', () => {
     // 'aaa bbb' → 'aaa ccc': prefix = 4, no common suffix.
     const m = staleOffsetMap('aaa ccc', 'aaa bbb');

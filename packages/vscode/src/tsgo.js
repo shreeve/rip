@@ -23,6 +23,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 
@@ -232,7 +233,7 @@ export async function startTsgo(rootDir, { onNotification = null, clientCapabili
   for (const [method, handler] of Object.entries(serverRequests)) {
     client.onServerRequest(method, handler);
   }
-  const rootUri = 'file://' + rootDir;
+  const rootUri = pathToFileURL(rootDir).href;
   let init;
   try {
     init = await client.request('initialize', {

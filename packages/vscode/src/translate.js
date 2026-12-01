@@ -17,6 +17,8 @@
 //     corresponding source bytes (injected runtime/import lines), and a
 //     diagnostic there must be dropped, never pinned to unrelated code.
 
+import { IDENT_PART, ripPattern, tsPattern } from './mirror.js';
+
 // The implicit-any diagnostic family, suppressed AS A CLASS (the
 // gradual-typing posture): the server compiles the TS FACE, so annotations
 // flow through and annotated code never fires these — what remains of
@@ -246,7 +248,7 @@ export function collapseCellArms(type) {
 // comes back untouched.
 export function collapseTypedHead(text) {
   if (typeof text !== 'string') return text;
-  const head = /^((?:\(alias\) )*(?:\([a-z ]+\) )?(?:readonly )?(?:const |let |var )?(?:[\w$.]+|\[[^\]]*\])(?:<[^>]*>)?\??: )([^]*)$/.exec(text);
+  const head = tsPattern(/^((?:\(alias\) )*(?:\([a-z ]+\) )?(?:readonly )?(?:const |let |var )?(?:(?:%N|\d+)(?:\.(?:%N|\d+))*|\[[^\]]*\])(?:<[^>]*>)?\??: )([^]*)$/).exec(text);
   if (!head) return collapseCellArms(text);
   const collapsed = collapseCellArms(head[2]);
   return collapsed === head[2] ? text : head[1] + collapsed;
@@ -537,7 +539,7 @@ export function sourceOffsetToGeneratedExact(mappings, offset, source = null, co
   // position must itself map precisely, so a comment, a keyword glyph,
   // or synthetic-only territory still answers null.
   if (source === null || offset <= 0) return null;
-  if (!/[\w$]/.test(source[offset - 1] ?? '')) return null;
+  if (!IDENT_PART.test(source[offset - 1] ?? '')) return null;
   return preciseSourceToGenerated(mappings, offset - 1, source, code);
 }
 
@@ -558,19 +560,32 @@ export function sourceOffsetToGeneratedExact(mappings, offset, source = null, co
 // only aligned code units, so end-position mapping accepts it —
 // `exclusiveEnd: true` is how range ends travel; plain positions at the
 // boundary sit ON the first changed unit and stay null.
+//
+// The aligned regions end at WORD edges. An edit inside a word changes the
+// whole word: `count` → `counter` shares the units `count`, yet no offset
+// of `counter` names what `count` named, so a boundary that splits a word
+// in either text retreats to the word's edge.
 export function staleOffsetMap(currentText, goodText) {
   if (currentText === goodText) {
     const identity = (offset) => offset;
     return { toGood: identity, toCurrent: identity };
   }
   const minLen = Math.min(currentText.length, goodText.length);
+  const inWord = (text, at) => at >= 0 && at < text.length && IDENT_PART.test(text[at]);
   let prefix = 0;
   while (prefix < minLen && currentText[prefix] === goodText[prefix]) prefix++;
+  if (inWord(currentText, prefix - 1) && (inWord(currentText, prefix) || inWord(goodText, prefix))) {
+    prefix = wordAround(currentText, prefix - 1).start;
+  }
   let suffix = 0;
   while (
     suffix < minLen - prefix &&
     currentText[currentText.length - 1 - suffix] === goodText[goodText.length - 1 - suffix]
   ) suffix++;
+  const curEdge = currentText.length - suffix;
+  if (inWord(currentText, curEdge) && (inWord(currentText, curEdge - 1) || inWord(goodText, goodText.length - suffix - 1))) {
+    suffix = currentText.length - wordAround(currentText, curEdge).end;
+  }
   const delta = currentText.length - goodText.length;
   return {
     toGood(offset, { exclusiveEnd = false } = {}) {
@@ -584,6 +599,20 @@ export function staleOffsetMap(currentText, goodText) {
       return null;
     },
   };
+}
+
+// The word around `at` in Rip text (a source, or the face that spells its
+// names): the identifier-character run [start, end) with start ≤ at ≤ end,
+// empty when neither neighbor is one. `dashes` widens it over `-`, the
+// joiner of an attribute word. The one word scanner: hover's word-end
+// bias, the member and attribute asks, and the stale alignment all read
+// words through it.
+export function wordAround(text, at, { dashes = false } = {}) {
+  const inWord = (c) => c !== undefined && (IDENT_PART.test(c) || (dashes && c === '-'));
+  let start = at, end = at;
+  while (start > 0 && inWord(text[start - 1])) start--;
+  while (end < text.length && inWord(text[end])) end++;
+  return { start, end };
 }
 
 // Generated [start, end) span → source [start, end) span, or null when
@@ -1065,7 +1094,7 @@ export function unmintFaceNames(text, faceNames) {
 // spelling is `./util.rip`).
 export function scrubFaceArtifacts(text) {
   return text
-    .replace(/([A-Za-z_$][\w$]*)!:/g, '$1:')
+    .replace(tsPattern(/(%N)!:/g), '$1:')
     .replace(/\.rip\.ts(?=["'`])/g, '.rip')
     // The intrinsic-element surfaces (src/ts/dom-types.js): a receiver
     // or attribute-values interface reads as the element it types, and
@@ -1093,7 +1122,7 @@ export function scrubFaceArtifacts(text) {
     .replace(/\b__RipSequence\b/g, 'Sequence')
     // The context API's aliases read under the names docs/RFCS.md uses,
     // and a read's provider argument as the type parameter it admits.
-    .replace(/\b__RipProviding<([\w$]+)>/g, '$1')
+    .replace(tsPattern(/\b__RipProviding<(%N)>/g), '$1')
     .replace(/\b__RipProvider\b/g, 'Provider')
     .replace(/\b__RipOffers\b/g, 'Offers')
     // The per-tag rest alias reads as `Rest<tag>` — the tag shorthand's own idiom.
@@ -1101,7 +1130,7 @@ export function scrubFaceArtifacts(text) {
     // A schema's behavior object is the face's own home for the
     // methods the author declared ON the schema — `__Cart__behavior`
     // reads back as Cart, whose behavior it is.
-    .replace(/\b__([A-Za-z$][\w$]*)__behavior\b/g, '$1')
+    .replace(tsPattern(/\b__(%N)__behavior\b/g), '$1')
     .replace(/ClassValue\[\] \| ClassValue\b(?!\[)/g, 'ClassValue | ClassValue[]')
     // tsgo cuts a long type at a length budget, at times inside a face
     // name, and a cut name has nothing left to translate: it goes with
@@ -1225,7 +1254,7 @@ export function hoverableSpans({ tokens = [], trivia = [] } = {}, source = null)
     // declarations; a constraint's words (`extends string`) are types,
     // and stay out the way an annotation's do.
     if (t.kind === 'TYPE_PARAMS' && typeof t.value === 'string' && typeof t.start === 'number') {
-      for (const m of t.value.matchAll(/(?:^<|,)\s*([A-Za-z_$][\w$]*)/g)) {
+      for (const m of t.value.matchAll(ripPattern(/(?:^<|,)\s*(%N)/g))) {
         const at = t.start + m.index + m[0].length - m[1].length;
         spans.push([at, at + m[1].length]);
       }
@@ -1259,7 +1288,7 @@ export function hoverableSpans({ tokens = [], trivia = [] } = {}, source = null)
       for (const q of slice.matchAll(/'[^'\n]*'|"[^"\n]*"/g)) {
         veiled.push([q.index, q.index + q[0].length]);
       }
-      for (const m of slice.matchAll(/[A-Za-z_$][\w$]*/g)) {
+      for (const m of slice.matchAll(ripPattern(/%N/g))) {
         const a = m.index, b = m.index + m[0].length;
         if (!veiled.some(([s, e]) => a < e && b > s)) spans.push([t.start + a, t.start + b]);
       }

@@ -271,7 +271,11 @@ theme object; `NO_COLOR`/non-TTY forces mono.
  `identifierRuns` are the ONLY identifier definitions in the
  repository. Never write a new identifier character class — an
  ASCII-only regex in a seam bricked Unicode REPL sessions (#176 cold
- review) before this rule existed.
+ review) before this rule existed. Text TypeScript prints (tsgo's
+ hovers, completions, probe answers) names TypeScript identifiers; the
+ editor reads it through ONE counterpart, `TS_IDENT_SOURCE`
+ (`\p{ID_Start}`/`\p{ID_Continue}`, `u` flag) in
+ `packages/vscode/src/mirror.js`, via `tsPattern`.
 
 ## Editor Grammars
 

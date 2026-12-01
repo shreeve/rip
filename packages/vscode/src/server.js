@@ -52,14 +52,14 @@
 import {
   createConnection, TextDocuments, TextDocumentSyncKind, ProposedFeatures,
   CompletionTriggerKind, DidChangeWatchedFilesNotification, FileChangeType, InsertTextFormat,
-  ResponseError, ErrorCodes, SemanticTokensBuilder,
+  ResponseError, ErrorCodes, SemanticTokensBuilder, ShowMessageNotification, MessageType,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import fs from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startTsgo } from './tsgo.js';
 import { buildProbe, parseProbeHover, buildVerify, refusedByVerify } from './pins.js';
 import { hashText, cacheIdentityOf } from './hash.js';
@@ -69,7 +69,7 @@ import {
   generatedCopiesOfSpan,
   generatedEditSpanToSource, generatedInsertionToSource, insertionAboveAttachedDirectives,
   isNocheckDirectiveRow, wholeImportLinesEdit, importLineSpanEdit, exactSpanMapper,
-  staleOffsetMap, isScaffoldingLabel, isMirrorImportItem, scrubFaceArtifacts, unmintFaceNames, presentType, presentOutgoing, isImportFixTitle, ripImportText,
+  staleOffsetMap, wordAround, isScaffoldingLabel, isMirrorImportItem, scrubFaceArtifacts, unmintFaceNames, presentType, presentOutgoing, isImportFixTitle, ripImportText,
   noUserSymbolSpans, inNoUserSymbolSpan, memberDeclKind,
   SUPPRESSED_TS_CODES, SCAFFOLD_HOVER, prettifyRouteUnion, routeMemberDisplay, hoverableSpans, collapseCellArms,
   splitTypeAt, balancedTo, unionArms, cellShape,
@@ -77,7 +77,7 @@ import {
 import { mapTsDiagnostic, applyRipDirectives, isNoCheckPath, compileErrorInfo } from './diagnostics.js';
 import { FALLBACK_LEGEND, importRecordOf, importedKindInRecord, correctSemanticTokens } from './tokens.js';
 import { scopeGateOf, typedExportsOf, typedImportsOf } from './scopes.js';
-import { generatedMirror as buildGeneratedMirror, projectWrapper, nearestTsconfig, gitRootFor, HOST_FLOOR_NAME, mirrorRelForFsPath, ripImportsOf, scanExportNames, stubFacesFromScans, linkNestedNodeModules, linkExternalDeclarations, declarationImportsOf, configEarnsBoundary, appStashSpecFor, appRoutesFor, closureImportsOf, isStdlibPath, anchorStdlib, identifierRunAt, ripSpecifierTarget, stdlibSpellingOf } from './mirror.js';
+import { generatedMirror as buildGeneratedMirror, projectWrapper, nearestTsconfig, gitRootFor, HOST_FLOOR_NAME, mirrorRelForFsPath, ripImportsOf, scanExportNames, stubFacesFromScans, linkNestedNodeModules, linkExternalDeclarations, declarationImportsOf, configEarnsBoundary, appStashSpecFor, appRoutesFor, closureImportsOf, isStdlibPath, anchorStdlib, identifierRunAt, isIdentifierName, IDENT_PART, ripPattern, tsPattern, ripSpecifierTarget, stdlibSpellingOf } from './mirror.js';
 
 // The compiler: in-repo development resolves the repository's src/;
 // the staged .vsix carries a copy at compiler/src/ (scripts/package.js).
@@ -164,6 +164,7 @@ let shuttingDown = false;
 
 // The project roots (established at initialize).
 let workspaceRoot = null;        // the client workspace's fsPath, or null
+let unservedRoots = [];          // other workspace folders' roots outside it (detectWorkspaceRoots)
 let mirrorRoot = null;           // where mirrors + the generated tsconfig live
 let mirrorRootReal = null;       // realpath twin when it differs (symlinked root)
 let mirrorRootIsFallback = false; // temp-dir mirror root (workspace unwritable/absent)
@@ -178,6 +179,16 @@ let compilerDir = null;          // where the compiler resolved from (in-repo vs
 
 // rip document uri → per-buffer state.
 const states = new Map();
+
+// The uri each open file buffer arrived under, by path. A client
+// percent-encodes what a uri reserves (a space, `[id]`, `@`), so a uri
+// spelled from a path misses the buffer that names it: every path →
+// buffer lookup goes through uriAt, and every uri the server mints for a
+// path is pathToFileURL's.
+const openUris = new Map(); // fsPath → document uri
+const fileUri = (fsPath) => pathToFileURL(fsPath).href;
+const uriAt = (fsPath) => openUris.get(fsPath) ?? fileUri(fsPath);
+const openDocumentAt = (fsPath) => documents.get(uriAt(fsPath));
 
 // The demand-driven closure: which disk .rip files are materialized
 // this session (fsPath → { sourceHash, failed }, `failed` the hash of a
@@ -230,12 +241,25 @@ function scheduleManifestSave() {
 //
 // Outside a repository the folder itself is the root, unchanged — the
 // editor still works in a bare directory, it just keeps its cache there.
-function detectWorkspaceRoot(params) {
-  const uri = params.workspaceFolders?.[0]?.uri ?? params.rootUri;
-  if (!uri || !uri.startsWith('file://')) return null;
-  let root;
-  try { root = fileURLToPath(uri); } catch { return null; }
-  try { return gitRootFor(root) ?? root; } catch { return root; }
+//
+// One root per session. The mirror tree, its tsconfig, the closure, the
+// cache manifest and tsgo's project are all rooted there, so a
+// multi-root workspace is served from its FIRST folder's root; another
+// folder whose root lies outside it is reported unserved (onInitialized
+// says so), since its imports never materialize and every one would read
+// as unresolved. Folders inside one repository share its root and are
+// served together.
+function detectWorkspaceRoots(params) {
+  const rootOf = (uri) => {
+    const dir = fsPathOfUri(uri);
+    if (dir === null) return null;
+    try { return gitRootFor(dir) ?? dir; } catch { return dir; }
+  };
+  const roots = (params.workspaceFolders?.length ? params.workspaceFolders.map((f) => f.uri) : [params.rootUri]).map(rootOf);
+  const [root = null] = roots;
+  if (root === null) return { root, unserved: [] };
+  const served = (other) => other === null || other === root || other.startsWith(root + path.sep);
+  return { root, unserved: [...new Set(roots.slice(1).filter((r) => !served(r)))] };
 }
 
 // The mirror root: workspace-local (.rip/editor — inside the workspace so
@@ -490,11 +514,10 @@ function writeGeneratedTsconfig() {
 // files outside the workspace (or non-file URIs) mirror under
 // __external__ so distinct buffers never collide.
 function mirrorPathOf(uri) {
-  const rel = uri.startsWith('file://')
-    ? mirrorRelForFsPath(fileURLToPath(uri), workspaceRoot)
-    : path.join('__external__', uri.replace(/[^A-Za-z0-9._-]+/g, '_'));
-  return path.join(mirrorRoot, rel) + '.ts';
+  if (uri.startsWith('file://')) return mirrorPathFor(fileURLToPath(uri));
+  return path.join(mirrorRoot, '__external__', uri.replace(/[^A-Za-z0-9._-]+/g, '_')) + '.ts';
 }
+const mirrorPathFor = (fsPath) => path.join(mirrorRoot, mirrorRelForFsPath(fsPath, workspaceRoot)) + '.ts';
 
 // tsgo answers from the mirror bytes it last LEARNED, and it learns them
 // when told (didChangeWatchedFiles, or the didClose that hands a buffer's
@@ -508,7 +531,7 @@ const mirrorToldAt = new Map(); // mirror path → tick
 
 function tellTsgo(changes) {
   for (const { uri, type } of changes) {
-    const p = uri.slice('file://'.length);
+    const p = fileURLToPath(uri);
     if (type === FileChangeType.Deleted || mirrorToldAt.get(p) === Infinity) mirrorToldAt.set(p, ++mirrorClock);
   }
   tsgo?.client.notify('workspace/didChangeWatchedFiles', { changes });
@@ -516,7 +539,7 @@ function tellTsgo(changes) {
 
 // Mirrors a closure materialization touched: rewritten, or removed.
 const tellTouched = (paths) => paths.length && tellTsgo(paths.map((p) => ({
-  uri: 'file://' + p, type: fs.existsSync(p) ? FileChangeType.Changed : FileChangeType.Deleted,
+  uri: fileUri(p), type: fs.existsSync(p) ? FileChangeType.Changed : FileChangeType.Deleted,
 })));
 
 // Atomic: a crash mid-write must never leave a partial mirror that the
@@ -749,7 +772,7 @@ function stateOf(uri) {
     const mirrorPath = mirrorPathOf(uri);
     state = {
       mirrorPath,
-      tsUri: 'file://' + mirrorPath,
+      tsUri: fileUri(mirrorPath),
       tsOpen: false,
       tsVersion: 0,
       lastGood: null,        // { source, code, mappings, srcLineStarts, genLineStarts }
@@ -762,6 +785,7 @@ function stateOf(uri) {
       settling: null,        // resolves when the owed refresh has finished; null when nothing is owed
       pinCache: new Map(),   // Tier 3 pins: `${name}@${valueHash}` → type text | null (probed-and-rejected)
       probing: false,        // one probe round in flight per document
+      closed: false,         // the buffer closed: a completion probe holding this state restores nothing
     };
     states.set(uri, state);
   }
@@ -794,7 +818,7 @@ function stateOf(uri) {
 const faceCache = new Map(); // fsPath → { sourceHash, source, code, mappings, srcLineStarts, genLineStarts }
 
 function mirrorBytesOf(fsPath) {
-  try { return fs.readFileSync(mirrorPathOf('file://' + fsPath), 'utf8'); } catch { return null; }
+  try { return fs.readFileSync(mirrorPathFor(fsPath), 'utf8'); } catch { return null; }
 }
 
 // One PLAIN face compile per (path, bytes), shared by the three sites that
@@ -857,7 +881,7 @@ function stashKeysFor(stashSpec, uri) {
   if (stashSpec === null) return null;
   let stashPath;
   try { stashPath = path.resolve(path.dirname(fileURLToPath(uri)), stashSpec); } catch { return null; }
-  const open = documents.get('file://' + stashPath);
+  const open = openDocumentAt(stashPath);
   let source;
   if (open) source = open.getText();
   else { try { source = fs.readFileSync(stashPath, 'utf8'); } catch { return null; } }
@@ -866,7 +890,7 @@ function stashKeysFor(stashSpec, uri) {
 
 const typedExportCache = new Map(); // fsPath → { sourceHash, names }
 function typedExportsFor(fsPath) {
-  const open = documents.get('file://' + fsPath);
+  const open = openDocumentAt(fsPath);
   let source;
   if (open) source = open.getText();
   else { try { source = fs.readFileSync(fsPath, 'utf8'); } catch { return null; } }
@@ -968,7 +992,7 @@ const searchReach = (scope, params) => (params.textDocument && askerUncompiled(p
 function uncompiledIn(closure, { stale }) {
   const files = [];
   for (const file of closure) {
-    const state = states.get('file://' + file);
+    const state = states.get(uriAt(file));
     if (state ? state.compileFailed && (stale || !state.lastGood) : stillFails(file)) files.push(file);
   }
   return files;
@@ -992,7 +1016,7 @@ function stillFails(file) {
   const { touched } = materializeClosure([file]);
   tellTouched(touched);
   // Written after tsgo answered: the answer in hand predates the face.
-  if (touched.includes(mirrorPathOf('file://' + file))) requestScope.getStore()?.stale.add(file);
+  if (touched.includes(mirrorPathFor(file))) requestScope.getStore()?.stale.add(file);
   return Boolean(materializedMirrors.get(file)?.failed);
 }
 
@@ -1000,7 +1024,7 @@ function faceOf(fsPath) {
   const face = diskFaceOf(fsPath);
   const scope = requestScope.getStore();
   if (!face || scope?.askedAt == null) return face;
-  const mirrorPath = mirrorPathOf('file://' + fsPath);
+  const mirrorPath = mirrorPathFor(fsPath);
   // Written and untold (a batch still yielding before its notification):
   // told now, so it is stale for this request and current for the next.
   if (mirrorToldAt.get(mirrorPath) === Infinity) tellTouched([mirrorPath]);
@@ -1108,7 +1132,7 @@ function sourcePathOfMirror(mirrorFsPath) {
   if (rel.split(path.sep)[0] === '__external__') {
     let found = null;
     for (const file of externalMirroredSources()) {
-      if (mirrorPathOf('file://' + file) !== mirrorFsPath) continue;
+      if (mirrorPathFor(file) !== mirrorFsPath) continue;
       if (found !== null) return null;
       found = file;
     }
@@ -1127,7 +1151,7 @@ function mirrorFromDisk(fsPath, source) {
   if (!mirrorRootIsFallback) linkNestedNodeModules(workspaceRoot, mirrorRoot, fsPath);
   const compiled = rawCompileEntry(fsPath, source, hashText(source));
   const result = compiled.result;
-  const mirrorPath = mirrorPathOf('file://' + fsPath);
+  const mirrorPath = mirrorPathFor(fsPath);
   warnOnMirrorCollision(mirrorPath, fsPath);
   writeMirror(mirrorPath, result.code);
   linkExternalDeclarations(workspaceRoot, mirrorRoot, fsPath, declarationImportsOf(result.stores, source, path.dirname(fsPath)));
@@ -1171,7 +1195,7 @@ function mirrorFromDisk(fsPath, source) {
 function mirrorIntact(file, entry) {
   if (!entry.codeHash) return false;
   try {
-    return hashText(fs.readFileSync(mirrorPathOf('file://' + file), 'utf8')) === entry.codeHash;
+    return hashText(fs.readFileSync(mirrorPathFor(file), 'utf8')) === entry.codeHash;
   } catch {
     return false;
   }
@@ -1198,7 +1222,7 @@ function materializeClosure(seeds) {
   while (queue.length) {
     const file = queue.pop();
     if (materializedMirrors.has(file)) continue;
-    if (documents.get('file://' + file)) continue; // open buffers own their mirrors and closures
+    if (openDocumentAt(file)) continue; // open buffers own their mirrors and closures
     // The stdlib is the sanctioned exception to the workspace bound: the
     // generated tsconfig points `rip/*` at its `__external__` mirror
     // faces, so those faces must exist — and the subtree is finite, so
@@ -1211,8 +1235,17 @@ function materializeClosure(seeds) {
       continue;
     }
     let source;
-    try { source = fs.readFileSync(file, 'utf8'); } catch {
+    try { source = fs.readFileSync(file, 'utf8'); } catch (err) {
       pendingImports.add(file);
+      // No source, no face. A deletion skips an open buffer's mirror, so
+      // the buffer's last face would otherwise outlive its close and keep
+      // answering as the module its importers are owed a TS2307 for.
+      if (err.code === 'ENOENT') {
+        if (cacheManifest.entries[file]) { delete cacheManifest.entries[file]; scheduleManifestSave(); }
+        faceCache.delete(file);
+        const gone = mirrorPathFor(file);
+        try { fs.rmSync(gone); touched.push(gone); } catch { /* nothing there */ }
+      }
       continue;
     }
     pendingImports.delete(file);
@@ -1254,7 +1287,7 @@ function materializeClosure(seeds) {
       // for every use and swallow the unresolved-module error the importer
       // is owed. Candidacy must never buy silence: take the stub out.
       if (!cacheManifest.entries[file]) {
-        const stale = mirrorPathOf('file://' + file);
+        const stale = mirrorPathFor(file);
         try { fs.rmSync(stale); touched.push(stale); } catch { /* nothing there */ }
       }
     }
@@ -1319,7 +1352,7 @@ async function pruneClosure() {
     materializedMirrors.delete(file);
     faceCache.delete(file);
     delete cacheManifest.entries[file];
-    const mirrorPath = mirrorPathOf('file://' + file);
+    const mirrorPath = mirrorPathFor(file);
     if (workspaceRoot && file.startsWith(workspaceRoot + path.sep)
         && fs.existsSync(mirrorPath) && fs.existsSync(file)) {
       maybeStub.push({ file, mirrorPath });
@@ -1360,7 +1393,7 @@ async function pruneClosure() {
     // watcher event re-materialize the file mid-prune (the list above
     // was decided before any of them ran), and a stale stub must never
     // clobber a face the bookkeeping has since reclaimed.
-    if (documents.get('file://' + file) || materializedMirrors.has(file) ||
+    if (openDocumentAt(file) || materializedMirrors.has(file) ||
         cacheManifest.entries[file] !== undefined) continue;
     let kept = false;
     if (stub !== null) {
@@ -1412,7 +1445,7 @@ function sweepOrphanMirrors() {
   const externalRoot = path.join(mirrorRoot, '__external__') + path.sep;
   const expected = new Set();
   for (const file of Object.keys(cacheManifest.entries)) {
-    expected.add(mirrorPathOf('file://' + file));
+    expected.add(mirrorPathFor(file));
   }
   for (const [, state] of states) expected.add(state.mirrorPath);
   const removed = [];
@@ -1544,10 +1577,10 @@ async function workspaceRipFiles() {
 // on-disk check is the load-bearing one: a real face must never be
 // overwritten by a stub, whoever wrote it.
 function wantsStub(file) {
-  if (documents.get('file://' + file)) return false;      // an open buffer owns its mirror
+  if (openDocumentAt(file)) return false;                 // an open buffer owns its mirror
   if (materializedMirrors.has(file)) return false;        // the closure owns it
   if (cacheManifest.entries[file]) return false;
-  return !fs.existsSync(mirrorPathOf('file://' + file));
+  return !fs.existsSync(mirrorPathFor(file));
 }
 
 // One file's stub text, synchronously — the prune's re-stub path, which
@@ -1630,8 +1663,8 @@ async function populateAutoImportStubs(candidates = null) {
     // the write together are one synchronous turn.
     if (!wantsStub(file)) continue;
     try {
-      writeMirror(mirrorPathOf('file://' + file), text);
-      written.push(mirrorPathOf('file://' + file));
+      writeMirror(mirrorPathFor(file), text);
+      written.push(mirrorPathFor(file));
     } catch { /* candidacy only — never fatal */ }
     if (++done % 10 === 0) await new Promise((resolve) => setImmediate(resolve));
   }
@@ -1644,8 +1677,8 @@ async function populateAutoImportStubs(candidates = null) {
   // auto-boundary's config writes ride along as Changed.
   await tsgoReady;
   tellTsgo([
-    ...written.map((p) => ({ uri: 'file://' + p, type: FileChangeType.Created })),
-    ...[...configWritten].map((p) => ({ uri: 'file://' + p, type: FileChangeType.Changed })),
+    ...written.map((p) => ({ uri: fileUri(p), type: FileChangeType.Created })),
+    ...[...configWritten].map((p) => ({ uri: fileUri(p), type: FileChangeType.Changed })),
   ]);
 }
 
@@ -1661,11 +1694,11 @@ async function revalidateCache() {
   sweepOrphanMirrors();
   if (Object.keys(cacheManifest.entries).length) ensureMirrorRoot();
   for (const [file, entry] of Object.entries(cacheManifest.entries)) {
-    if (documents.get('file://' + file)) continue; // an open buffer's refresh owns its mirror
+    if (openDocumentAt(file)) continue; // an open buffer's refresh owns its mirror
     let source;
     try { source = fs.readFileSync(file, 'utf8'); } catch {
       delete cacheManifest.entries[file];
-      try { fs.rmSync(mirrorPathOf('file://' + file)); } catch { /* already gone */ }
+      try { fs.rmSync(mirrorPathFor(file)); } catch { /* already gone */ }
       scheduleManifestSave();
       removed++;
       continue;
@@ -1748,7 +1781,7 @@ let completionTriggerCharacters = [];
 connection.onInitialize(async (params) => {
   compile = await loadCompiler();
   readProjectConfig = await loadProjectConfigReader();
-  workspaceRoot = detectWorkspaceRoot(params);
+  ({ root: workspaceRoot, unserved: unservedRoots } = detectWorkspaceRoots(params));
   // Before any mirror is planned: the workspace decides which checkout's
   // stdlib `rip/*` names resolve to, for resolution and the generated
   // `paths` map alike.
@@ -1822,6 +1855,11 @@ connection.onInitialized(async () => {
   connection.console.log(`[rip]   compiler:  ${tilde(compilerDir) ?? 'unresolved'}`);
   connection.console.log(`[rip]   workspace: ${tilde(workspaceRoot) ?? 'none'}`);
   connection.console.log(`[rip]   mirror:    ${mirrorShown}${mirrorRootIsFallback ? ' [fallback]' : ''}`);
+  if (unservedRoots.length > 0) {
+    const message = `Rip serves one project root per window, ${tilde(workspaceRoot)}; ${unservedRoots.map(tilde).join(', ')} ${unservedRoots.length === 1 ? 'lies' : 'lie'} outside it, so imports there do not resolve. Open ${unservedRoots.length === 1 ? 'that folder' : 'each folder'} in its own window.`;
+    connection.console.warn(`[rip] multi-root workspace: ${message}`);
+    connection.sendNotification(ShowMessageNotification.type, { type: MessageType.Warning, message });
+  }
   await revalidateCache();
   repullOpenDocuments();
   // Auto-import candidacy, and deliberately NOT awaited: it is a
@@ -1907,9 +1945,10 @@ async function repullDiagnostics(uri) {
   const good = state?.lastGood;
   if (!good || !state.tsOpen || !tsgo) return;
   // rip.noCheck: silenced here too — cross-file re-pulls must not
-  // resurrect a no-check doc's diagnostics after refresh cleared them.
-  if (isNoCheck(uri, state)) { connection.sendDiagnostics({ uri, diagnostics: [] }); return; }
+  // resurrect a no-check doc's TS diagnostics after refresh cleared them.
+  if (isNoCheck(uri, state)) { connection.sendDiagnostics({ uri, diagnostics: ripParseDiagnostics(good) }); return; }
   if (documents.get(uri)?.getText() !== good.source) return;
+  regate(good);
   let pulled;
   try {
     // A generous cap, not the default: this pull is issued ONCE per
@@ -1918,7 +1957,7 @@ async function repullDiagnostics(uri) {
     // machine) loses the publication forever — nothing re-pulls until
     // the next user action. A late answer is still safe: the staleness
     // guards below discard it if the buffer moved on.
-    pulled = await tsgo.client.request('textDocument/diagnostic', { textDocument: { uri: state.tsUri } }, { timeoutMs: 60000 });
+    pulled = await askTsgo('textDocument/diagnostic', { textDocument: { uri: state.tsUri } }, { timeoutMs: 60000 });
   } catch (err) {
     connection.console.error(`[rip] diagnostic re-pull failed: ${err.message}`);
     return;
@@ -1943,6 +1982,19 @@ function repullOpenDocuments(exceptUri = null) {
     if (uri === exceptUri) continue;
     repullDiagnostics(uri).catch((err) => connection.console.error(`[rip] re-pull failed: ${err.stack ?? err}`));
   }
+}
+
+// An open buffer's declaration-scope gate (checkedLines), over its own
+// compile. An import of an annotated export carries type information in,
+// and a dependency can gain or lose annotations under an unchanged buffer
+// (an edit to its open buffer, which typedExportsFor reads), so every
+// re-pull re-derives the imports and rebuilds the gate when they moved.
+function regate(good) {
+  const typedImports = typedImportsFor(good.stores, good.source, good.dir);
+  const key = typedImports === null ? null : [...typedImports].sort().join(' ');
+  if (good.gateKey === key) return;
+  good.gateKey = key;
+  good.checkedLines = scopeGateFor(good.source, good, typedImports);
 }
 
 // Does this document match its project's rip.noCheck? (globToRegex /
@@ -2128,15 +2180,12 @@ async function refresh(document) {
     srcLineStarts,
     genLineStarts: lineStartsOf(result.code),
     strict: state.strict === true, // rides the compile it governed
-    // The declaration-scope gate, over the SAME compile that produced the
+    // The declaration-scope gate reads the SAME compile that produced the
     // face above — so the lines it calls typed are the lines this face
-    // actually carries type information for. `dir` is computed just above;
-    // this reads it back rather than deriving the path a second way.
-    checkedLines: (() => {
-      const dir = (() => { try { return path.dirname(fileURLToPath(document.uri)); } catch { return null; } })();
-      return scopeGateFor(text, result, typedImportsFor(result.stores, text, dir));
-    })(),
+    // actually carries type information for (regate).
+    tokens: result.tokens,
   };
+  regate(good);
 
   // The last-compiled face to disk: program membership for the mirror
   // tree (unopened importers resolve against it) and what this file
@@ -2229,6 +2278,7 @@ async function refresh(document) {
   }
 
   await tsgoReady;
+  while (probeRun) await probeRun;
   if (!tsgo) {
     // No TS server: Rip's own diagnostics alone — empty on a clean
     // compile, the carried rejections on a tolerant one.
@@ -2266,12 +2316,13 @@ async function refresh(document) {
   }
 
   // rip.noCheck: the file stays in the program — imports resolve,
-  // exported types flow to typed consumers — but its OWN diagnostics
+  // exported types flow to typed consumers — but its OWN type diagnostics
   // are silenced, so a partly-typed project quiets its untyped/legacy
-  // paths without dropping them from the type graph. Still re-pull
-  // dependents so a typed importer reflects this face.
+  // paths without dropping them from the type graph. Rip's own parse
+  // rejections stand: noCheck waives type checking, never the language.
+  // Still re-pull dependents so a typed importer reflects this face.
   if (isNoCheck(document.uri, state)) {
-    connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
+    connection.sendDiagnostics({ uri: document.uri, diagnostics: ripParseDiagnostics(good) });
     repullOpenDocuments(document.uri);
     announceSettled(document.uri, version);
     return;
@@ -2282,7 +2333,7 @@ async function refresh(document) {
     // Same cap as the re-pull: one shot per refresh, abandoned on
     // timeout, so the cap must outlast tsgo's worst rebuild; the
     // version guard below discards a stale answer.
-    pulled = await tsgo.client.request('textDocument/diagnostic', { textDocument: { uri: state.tsUri } }, { timeoutMs: 60000 });
+    pulled = await askTsgo('textDocument/diagnostic', { textDocument: { uri: state.tsUri } }, { timeoutMs: 60000 });
   } catch (err) {
     connection.console.error(`[rip] diagnostic pull failed: ${err.message}`);
     return;
@@ -2348,7 +2399,7 @@ async function probePinsFor(document, state, result) {
   let rerefreshed = false;
   const versionAtProbe = documents.get(document.uri)?.version;
   const probePath = state.mirrorPath.replace(/\.ts$/, '.__rip_probe__.ts');
-  const probeUri = 'file://' + probePath;
+  const probeUri = fileUri(probePath);
   try {
     const { text, positions } = buildProbe(result.code, wanted);
     writeMirror(probePath, text);
@@ -2360,7 +2411,7 @@ async function probePinsFor(document, state, result) {
       if (!positions[i]) { answers.push(null); continue; }
       let type = null;
       try {
-        const hover = await tsgo.client.request('textDocument/hover', {
+        const hover = await askTsgo('textDocument/hover', {
           textDocument: { uri: probeUri }, position: positions[i],
         });
         type = parseProbeHover(hover);
@@ -2375,7 +2426,7 @@ async function probePinsFor(document, state, result) {
       writeMirror(probePath, verifyText);
       tsgo.client.notify('textDocument/didChange', { textDocument: { uri: probeUri, version: 2 }, contentChanges: [{ text: verifyText }] });
       try {
-        const pulled = await tsgo.client.request('textDocument/diagnostic', { textDocument: { uri: probeUri } }, { timeoutMs: 60000 });
+        const pulled = await askTsgo('textDocument/diagnostic', { textDocument: { uri: probeUri } }, { timeoutMs: 60000 });
         for (const i of refusedByVerify(pulled?.items ?? [], lineOf)) answers[i] = null;
       } catch { /* dead tsgo or timeout: unverified answers stand */ }
     }
@@ -2451,9 +2502,17 @@ async function settleDocument(uri) {
 
 documents.onDidChangeContent(({ document }) => scheduleRefresh(document));
 
+documents.onDidOpen(({ document }) => {
+  const fsPath = fsPathOfUri(document.uri);
+  if (fsPath !== null) openUris.set(fsPath, document.uri);
+});
+
 documents.onDidClose(({ document }) => {
+  const fsPath = fsPathOfUri(document.uri);
+  if (openUris.get(fsPath) === document.uri) openUris.delete(fsPath);
   const state = states.get(document.uri);
   if (!state) return;
+  state.closed = true;
   clearTimeout(state.refreshTimer);
   if (state.tsOpen && tsgo) {
     // The overlay closes; tsgo falls back to the disk mirror while the
@@ -2496,10 +2555,17 @@ documents.onDidClose(({ document }) => {
 //
 // With nothing settling the face is rewritten in the close's own turn, so
 // the next request already asks tsgo about the closed file's disk face.
+//
+// An importer's answers change with the close (unsaved edits revert to the
+// disk face; a file deleted while open leaves the program), so the open
+// buffers re-pull.
 async function reconcileClosureAfterClose(fsPath) {
   const settling = [...states.values()].map((state) => state.settling).filter(Boolean);
   if (settling.length) await Promise.all(settling);
-  if (computeActiveClosure().has(fsPath)) tellTouched(materializeClosure([fsPath]).touched);
+  if (computeActiveClosure().has(fsPath)) {
+    tellTouched(materializeClosure([fsPath]).touched);
+    repullOpenDocuments();
+  }
   await pruneClosure();
 }
 
@@ -2586,7 +2652,7 @@ connection.onDidChangeWatchedFiles(async ({ changes }) => {
          fsPath.includes(`${path.sep}app${path.sep}routes${path.sep}`))) {
       discoveryChanged = true;
     }
-    if (documents.get(change.uri)) continue; // open buffers own their mirrors
+    if (openDocumentAt(fsPath)) continue; // open buffers own their mirrors
     ripChanged.add(fsPath);
     const mirrorPath = mirrorPathOf(change.uri);
     const inClosure = isClosureMember(fsPath);
@@ -2602,7 +2668,7 @@ connection.onDidChangeWatchedFiles(async ({ changes }) => {
       if (inClosure) pendingImports.add(fsPath);
       try {
         fs.rmSync(mirrorPath);
-        forward.push({ uri: 'file://' + mirrorPath, type: FileChangeType.Deleted });
+        forward.push({ uri: fileUri(mirrorPath), type: FileChangeType.Deleted });
       } catch { /* no mirror to remove */ }
     } else {
       if (!inClosure) {
@@ -2626,10 +2692,10 @@ connection.onDidChangeWatchedFiles(async ({ changes }) => {
           const text = stubTextFor(fsPath);
           if (text === null) {
             fs.rmSync(mirrorPath);
-            forward.push({ uri: 'file://' + mirrorPath, type: FileChangeType.Deleted });
+            forward.push({ uri: fileUri(mirrorPath), type: FileChangeType.Deleted });
           } else {
             writeMirror(mirrorPath, text);
-            forward.push({ uri: 'file://' + mirrorPath, type: FileChangeType.Changed });
+            forward.push({ uri: fileUri(mirrorPath), type: FileChangeType.Changed });
           }
         } catch { /* candidacy only — never fatal */ }
         continue;
@@ -2643,7 +2709,7 @@ connection.onDidChangeWatchedFiles(async ({ changes }) => {
         // otherwise answer `any` in the real face's place — so the event
         // follows what is on disk now.
         forward.push({
-          uri: 'file://' + p,
+          uri: fileUri(p),
           type: !fs.existsSync(p) ? FileChangeType.Deleted
             : (p === mirrorPath && existed ? FileChangeType.Changed : FileChangeType.Created),
         });
@@ -2661,8 +2727,8 @@ connection.onDidChangeWatchedFiles(async ({ changes }) => {
     // tsconfig text stays identical (a rip.strict toggle changes only
     // the floor), and tsgo re-reads only what it is told changed.
     writeGeneratedTsconfig();
-    forward.push({ uri: 'file://' + path.join(mirrorRoot, 'tsconfig.json'), type: FileChangeType.Changed });
-    forward.push({ uri: 'file://' + path.join(mirrorRoot, HOST_FLOOR_NAME), type: FileChangeType.Changed });
+    forward.push({ uri: fileUri(path.join(mirrorRoot, 'tsconfig.json')), type: FileChangeType.Changed });
+    forward.push({ uri: fileUri(path.join(mirrorRoot, HOST_FLOOR_NAME)), type: FileChangeType.Changed });
     // Every project wrapper regenerates on the same trigger: a nested
     // tsconfig edit re-governs its own wrapper, and a package.json edit
     // can flip any project's host floor (rip.strict is read per
@@ -2671,7 +2737,7 @@ connection.onDidChangeWatchedFiles(async ({ changes }) => {
     for (const [rel, meta] of wrapperDirs) {
       try {
         for (const p of writeProjectWrapper(rel, meta.sourceTsconfig)) {
-          forward.push({ uri: 'file://' + p, type: FileChangeType.Changed });
+          forward.push({ uri: fileUri(p), type: FileChangeType.Changed });
         }
       } catch (err) {
         connection.console.error(`[rip] wrapper for ${rel} not regenerated (${err.message}) — it keeps its previous config`);
@@ -2767,10 +2833,9 @@ function requestContext(params, { wordEndBias = false } = {}) {
     // falls past the word's silence or serve and lands on whatever the
     // cover holds (the sweep's boundary-cover class). Completion and
     // the symbol surfaces keep exact cursor semantics.
-    if (wordEndBias && curOffset > 0
-        && /[\w$]/.test(currentText[curOffset - 1] ?? '')
-        && !/[\w$]/.test(currentText[curOffset] ?? '')) {
-      curOffset -= 1;
+    if (wordEndBias) {
+      const word = wordAround(currentText, curOffset);
+      if (word.start < curOffset && word.end === curOffset) curOffset -= 1;
     }
     const offset = align.toGood(curOffset);
     if (offset === null) return null;
@@ -2797,10 +2862,8 @@ function requestContext(params, { wordEndBias = false } = {}) {
 // position sits on none (the hover machinery guard compares it to a
 // hover's declared name, so a non-word position must never equal one).
 function wordAtOffset(text, at) {
-  let s = at, e = at;
-  while (s > 0 && /[\w$]/.test(text[s - 1])) s--;
-  while (e < text.length && /[\w$]/.test(text[e])) e++;
-  return text.slice(s, e);
+  const { start, end } = wordAround(text, at);
+  return text.slice(start, end);
 }
 
 // A generated [start, end) range in `face` coordinates → a source
@@ -2875,6 +2938,7 @@ function fsPathOfUri(uri) {
   if (typeof uri !== 'string' || !uri.startsWith('file://')) return null;
   try { return fileURLToPath(uri); } catch { return null; }
 }
+const uriName = (uri) => path.basename(fsPathOfUri(uri) ?? uri);
 
 // One tsgo result uri, classified. This is the SHARED policy — which
 // uris are open buffers, which invert to a `.rip` source, which are
@@ -2936,11 +3000,11 @@ function ripLocation(uri, range, { strict = false } = {}) {
   // An OPEN buffer that reaches this branch has no usable lastGood (it
   // never compiled) — the disk face's positions describe a text the
   // buffer no longer shows, so the result drops rather than lies.
-  if (documents.get('file://' + sourcePath)) return null;
+  if (openDocumentAt(sourcePath)) return null;
   const face = faceOf(sourcePath);
   if (!face) return null;
   const srcRange = faceRangeToSourceRange(face, range, { strict });
-  return srcRange ? { uri: 'file://' + sourcePath, range: srcRange } : null;
+  return srcRange ? { uri: uriAt(sourcePath), range: srcRange } : null;
 }
 
 // The rip text a mapped location covers, and the line it starts on —
@@ -3045,7 +3109,7 @@ function ripModuleLocation(uri, range) {
   const fileStart = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
   if (target.kind === 'open') return { uri: target.open.uri, range: fileStart };
   if (!fs.existsSync(target.sourcePath)) return null;
-  return { uri: 'file://' + target.sourcePath, range: fileStart };
+  return { uri: uriAt(target.sourcePath), range: fileStart };
 }
 
 // Location | Location[] | LocationLink[] → the named modules' Rip
@@ -3054,11 +3118,48 @@ function ripModuleLocations(result) {
   return flattenLocations(result).map(({ uri, range }) => ripModuleLocation(uri, range)).filter(Boolean);
 }
 
+// A completion probe swaps a buffer's face document under tsgo
+// (overlayCompletionAsk), and while it is swapped every tsgo answer, about
+// any file of the program, describes the probe text. A probe therefore
+// holds tsgo ALONE: it starts once the asks in flight have answered, and
+// every ask and face update arriving meanwhile waits until it restores.
+// Each wait re-checks synchronously before sending, so nothing slips in
+// between a probe's start and its swap. A probe whose request is
+// cancelled stops waiting and answers null: it neither queues behind
+// another probe nor outwaits the asks in flight.
+let probeRun = null; // the probe holding tsgo, or null
+const asksInFlight = new Set();
+async function askTsgo(method, params, options) {
+  while (probeRun) await probeRun;
+  const ask = tsgo.client.request(method, params, options);
+  asksInFlight.add(ask);
+  try { return await ask; } finally { asksInFlight.delete(ask); }
+}
+async function aloneWithTsgo(token, probe) {
+  let listener;
+  const cancelled = new Promise((resolve) => { listener = token.onCancellationRequested(resolve); });
+  try {
+    while (probeRun && !token.isCancellationRequested) await Promise.race([probeRun, cancelled]);
+    if (token.isCancellationRequested) return null;
+    let release;
+    probeRun = new Promise((resolve) => { release = resolve; });
+    try {
+      await Promise.race([Promise.allSettled([...asksInFlight]), cancelled]);
+      return token.isCancellationRequested ? null : await probe();
+    } finally {
+      probeRun = null;
+      release();
+    }
+  } finally {
+    listener.dispose();
+  }
+}
+
 async function tsgoRequest(method, params, label) {
   const scope = requestScope.getStore();
   if (scope && scope.askedAt === null) scope.askedAt = mirrorClock;
   try {
-    return await tsgo.client.request(method, params);
+    return await askTsgo(method, params);
   } catch (err) {
     connection.console.error(`[rip] ${label} failed: ${err.message}`);
     return null;
@@ -3080,7 +3181,7 @@ async function tsgoRequest(method, params, label) {
 // plain-TS behavior. Cost: fires only on the evolving-any answer
 // shape, probes at most REF_PROBE_LIMIT references, memoized per face
 // version, never an extra compile.
-const HOVER_EVOLVING_ANY = /^```typescript\r?\n(?:let|var) [A-Za-z_$][\w$]*: any\r?\n```\r?\n?$/;
+const HOVER_EVOLVING_ANY = tsPattern(/^```typescript\r?\n(?:let|var) %N: any\r?\n```\r?\n?$/);
 const HOVER_LET_DECL = /^```typescript\r?\n(?:let|var) /;
 const REF_PROBE_LIMIT = 16;
 
@@ -3098,7 +3199,7 @@ const reSource = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function reorderUnionHover(ctx, contents) {
   const value = contents?.value;
   if (typeof value !== 'string') return null;
-  const fence = /(```(?:typescript|ts)\n)(\s*(?:export )?type ([A-Za-z_$][\w$]*)\s*=\s*)([^\n]+?);?\n(```)/.exec(value);
+  const fence = tsPattern(/(```(?:typescript|ts)\n)(\s*(?:export )?type (%N)\s*=\s*)([^\n]+?);?\n(```)/).exec(value);
   if (!fence) return null;
   const [, open, head, name, rhs, close] = fence;
   const hoverMembers = unionArms(rhs);
@@ -3154,7 +3255,7 @@ function presentReactiveCellHover(contents, atMemberDecl = false, narrowed = fal
   // and anything narrower silently leaves the container standing on every
   // generic component. The greedy run cannot swallow the type, which is
   // anchored behind `: {` and judged whole by the cell-shape check.
-  const m = /^(?:(const|let) ([A-Za-z_$][\w$]*)|\(property\) ((?:.+\.)?[A-Za-z_$][\w$]*)): (\{ .+ \})$/.exec(flat);
+  const m = tsPattern(/^(?:(const|let) (%N)|\(property\) ((?:.+\.)?%N)): (\{ .+ \})$/).exec(flat);
   if (!m) return null;
   const [, , plain, qualified, type] = m;
   const member = qualified !== undefined;
@@ -3187,18 +3288,18 @@ function componentPropsAt(flat, open) {
     for (const raw of splitTypeAt(inner, ';')) {
       // An extends surface row admits the value or a container of it
       // (valueOrContainer); the row classifies by the value it wraps.
-      const row = raw.trim().replace(/^((?:"[^"]*"|'[^']*'|[\w$-]+)\??: )\((.*)\) extends infer __V \? __V \| \{ value: __V \| undefined; read\(\): __V \| undefined; touch\?\(\): void;? \} : never$/, '$1$2');
+      const row = raw.trim().replace(tsPattern(/^((?:"[^"]*"|'[^']*'|%N(?:-%N)*)\??: )\((.*)\) extends infer __V \? __V \| \{ value: __V \| undefined; read\(\): __V \| undefined; touch\?\(\): void;? \} : never$/), '$1$2');
       // The DEFAULT projection slot stays out of the signature — it is the
       // channel every component has, not a prop this one declares — under
       // either spelling of its minted type; a declared `@children: T` shows.
-      if (row === '' || row === 'children?: __RipChildren' || row === 'children?: Children' || /^__bind_[\w$]+__\??:/.test(row)) continue;
+      if (row === '' || row === 'children?: __RipChildren' || row === 'children?: Children' || tsPattern(/^__bind_%N__\??:/).test(row)) continue;
       // A passthrough row types through the tag's DOM interface, the two
       // class spellings take the clsx admission, and `style` takes the
       // style-object alias widened by `| string`; all of them are the
       // extends surface's, never props this component declares. The
       // style row's shape is one an author could declare, so it folds
       // only once another row has reported the tag.
-      const passthrough = /^(?:"[^"]*"|'[^']*'|[\w$-]+)\??: \(?(?:HTML|SVG)ElementTagNameMap\[["']([\w-]+)["']\] extends Record</.exec(row);
+      const passthrough = tsPattern(/^(?:"[^"]*"|'[^']*'|%N(?:-%N)*)\??: \(?(?:HTML|SVG)ElementTagNameMap\[["']([\w-]+)["']\] extends Record</).exec(row);
       if (passthrough) { extendsTag.tag = passthrough[1]; continue; }
       if (/^(?:class|className)\??: (?:__RipClassValue \| __RipClassValue\[\]|ClassValue \| ClassValue\[\])$/.test(row)) continue;
       if (/^style\??: (?:__RipCSSProperties|CSSProperties) \| string$/.test(row)) styleAt = out.length;
@@ -3231,7 +3332,7 @@ function componentPropsAt(flat, open) {
     // Under `extends <Component>` the host's surface rides one group of
     // its own, the host's construction props less the declared keys; it
     // is the head's `extends`, and none of its rows are this component's.
-    const host = /^NonNullable<ConstructorParameters<typeof ([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)>\[0\]>/.exec(flat.slice(at + 4, groupEnd));
+    const host = tsPattern(/^NonNullable<ConstructorParameters<typeof (%N(?:\.%N)*)>\[0\]>/).exec(flat.slice(at + 4, groupEnd));
     if (host !== null) {
       extendsTag.tag = host[1];
       at = groupEnd + 1;
@@ -3285,7 +3386,7 @@ function presentComponentSignatureHover(contents) {
   // A GENERIC component's use site carries the inferred instantiation
   // — `new <"alpha">(props?: {…}) => Chip<"alpha">` — and the args
   // ride into the served head: `component Chip<'alpha'>`.
-  const head = /^(?:\(alias\) )?(?:const|let|var) [A-Za-z_$][\w$]*: (\{ )?new /.exec(flat);
+  const head = tsPattern(/^(?:\(alias\) )?(?:const|let|var) %N: (\{ )?new /).exec(flat);
   if (!head) return null;
   const objectForm = head[1] !== undefined;
   let typeArgs = null;
@@ -3311,8 +3412,8 @@ function presentComponentSignatureHover(contents) {
   if (presented === null) return null;
   const { props, extendsTag, at } = presented;
   const tail = (objectForm
-    ? /^\): ([A-Za-z_$][\w$]*)(?:<.*>)?(?:; mount\(target\?: globalThis\.Node \| string\): \1(?:<.*>)?)?;? \}$/
-    : /^\) => ([A-Za-z_$][\w$]*)(?:<.*>)?(?: import [A-Za-z_$][\w$]*)?$/
+    ? tsPattern(/^\): (%N)(?:<.*>)?(?:; mount\(target\?: globalThis\.Node \| string\): \1(?:<.*>)?)?;? \}$/)
+    : tsPattern(/^\) => (%N)(?:<.*>)?(?: import %N)?$/)
   ).exec(flat.slice(at).trim());
   if (!tail) return null;
   const name = tail[1];
@@ -3348,7 +3449,7 @@ function presentPropSlotHover(contents, atPropKey = false) {
   const fence = /(```(?:typescript|ts)\n)([^]*?)(\n?```)/.exec(value);
   if (!fence) return null;
   const flat = fence[2].replace(/\s+/g, ' ').trim();
-  const head = /^\(property\) ((?:.+\.)?[A-Za-z_$][\w$]*)(\??): (.+)$/.exec(flat);
+  const head = tsPattern(/^\(property\) ((?:.+\.)?%N)(\??): (.+)$/).exec(flat);
   if (!head) return null;
   const [, name, opt, type] = head;
   // The cell arms collapse onto their value type (collapseCellArms — the
@@ -3509,7 +3610,7 @@ connection.onHover(presented('textDocument/hover', async (params) => {
       // typed `className` the merge writes, which is the SAME answer the
       // unmerged spelling gives. The key does not change meaning because a
       // selector appeared on the tag.
-      const head = /^\(property\) (?:.+\.)?[\w$]+\??: (.+)$/.exec(await askAt(intr.gen));
+      const head = tsPattern(/^\(property\) (?:.+\.)?%N\??: (.+)$/).exec(await askAt(intr.gen));
       if (head === null) return null;
       // The merged key answers as the attribute the author wrote, like every
       // other element key — never as the surface's `className` property.
@@ -3520,7 +3621,7 @@ connection.onHover(presented('textDocument/hover', async (params) => {
       // typed face position — an element property for an intrinsic bind, the
       // minted props key for a component one — and the component's key holds
       // the CONTAINER, whose value type is what the author bound.
-      const head = /^\(property\) (?:.+\.)?[\w$]+\??: (.+)$/.exec(await askAt(intr.gen));
+      const head = tsPattern(/^\(property\) (?:.+\.)?%N\??: (.+)$/).exec(await askAt(intr.gen));
       if (head === null) return null;
       // A bindable prop's slot is the CONTAINER, and an optional one arrives
       // as a union with its absence arm — so the arms are split and the cell
@@ -3532,7 +3633,7 @@ connection.onHover(presented('textDocument/hover', async (params) => {
       // loop's `key:` reads its expression's type off the expression's
       // last name (the bind technique); `slot` reads the children it
       // projects off the `children` member (RULINGS.md, render rows).
-      const head = /^\((?:parameter|property|method|accessor)\) (?:.*?\.)?[\w$]+(\??): ([^]+)$/.exec(scrubFaceArtifacts(await askAt(intr.gen)));
+      const head = tsPattern(/^\((?:parameter|property|method|accessor)\) (?:.*?\.)?%N(\??): ([^]+)$/).exec(scrubFaceArtifacts(await askAt(intr.gen)));
       if (head === null) return null;
       // An optional member keeps its marker beside its absence arm — the
       // form every optional member answers in (`label?: string | undefined`).
@@ -3600,7 +3701,7 @@ connection.onHover(presented('textDocument/hover', async (params) => {
   // layer translates (`__RipEl_span` → `<span>`) is presentable, not
   // machinery — what gates is a minted name no translation covers.
   const minted = typeof hover.contents?.value === 'string'
-    ? /(?:\b(?:let|const|var|function|class|interface|type) |\((?:property|parameter|method)\) )(__[A-Za-z$][\w$]*)/.exec(scrubFaceArtifacts(hover.contents.value)) : null;
+    ? tsPattern(/(?:\b(?:let|const|var|function|class|interface|type) |\((?:property|parameter|method)\) )(__%N)/).exec(scrubFaceArtifacts(hover.contents.value)) : null;
   if (minted && wordAtOffset(ctx.good.source, ctx.offset) !== minted[1]) return null;
   // The cover-`this` answer: a position with no landing of its own
   // falls to a render cover whose generated start sits on the lowered
@@ -3639,7 +3740,7 @@ connection.onHover(presented('textDocument/hover', async (params) => {
       // the face declares an optional member required, so only the record
       // knows the author wrote `?`.
       .replace(esc === null ? /(?!)/ : new RegExp(`\\(property\\) [^\\n]*?\\b${esc}\\??(?=:)`), `(${kind.label}) ${kind.name}${kind.optional ? '?' : ''}`)
-      .replace(/(```(?:typescript|ts)\r?\n\s*)(?:const|let|var) (?=[A-Za-z_$])/, `$1(${kind.label}) `) };
+      .replace(tsPattern(/(```(?:typescript|ts)\r?\n\s*)(?:const|let|var) (?=%N)/), `$1(${kind.label}) `) };
   }
   // A route union in the hover renders for READING — the same
   // display-only re-labeling the diagnostics road applies.
@@ -3784,9 +3885,9 @@ connection.onTypeDefinition(mapsTsgoAnswers('type definition', async (params) =>
   // name — the symbol the command names.
   return ripLocations(result).map((loc) => {
     const text = ripTextAt(loc.uri, loc.range);
-    if (text === null || /^[A-Za-z_$][\w$]*$/.test(text)) return loc;
+    if (text === null || isIdentifierName(text)) return loc;
     const line = ripLineAt(loc.uri, loc.range.start.line);
-    const decl = line === null ? null : /^\s*(?:export\s+)?(?:type|interface)\s+([A-Za-z_$][\w$]*)/.exec(line);
+    const decl = line === null ? null : ripPattern(/^\s*(?:export\s+)?(?:type|interface)\s+(%N)/).exec(line);
     if (!decl) return loc;
     const character = line.indexOf(decl[1], decl[0].length - decl[1].length);
     return { uri: loc.uri, range: { start: { line: loc.range.start.line, character }, end: { line: loc.range.start.line, character: character + decl[1].length } } };
@@ -3990,7 +4091,7 @@ function relayableCompletionContext(context) {
 function typeTextOf(flat) {
   if (typeof flat !== 'string' || flat === '') return null;
   if (/^(?:constructor |\(method\) |function )/.test(flat)) return flat;
-  const m = /^(?:\(alias\) )*(?:\([a-z ]+\) )?(?:readonly )?(?:const |let |var )?[\w$.]+(?:<[^>]*>)?\??: ([^]*)$/.exec(flat);
+  const m = tsPattern(/^(?:\(alias\) )*(?:\([a-z ]+\) )?(?:readonly )?(?:const |let |var )?(?:%N|\d+)(?:\.(?:%N|\d+))*(?:<[^>]*>)?\??: ([^]*)$/).exec(flat);
   return m ? m[1] : null;
 }
 
@@ -4018,9 +4119,9 @@ function presentCompletionDetail(good, detail) {
   // open-ended. The construct's own head still says what it is, and a
   // component whose rows cannot be read presents as the component alone
   // — never as the lowering's cut text.
-  const construct = /^(?:\(alias\) )?(?:const|let|var) ([A-Za-z_$][\w$]*): (?:\{ )?new (?:<[^(]*>)?\(props\??: \{/.exec(flat);
+  const construct = tsPattern(/^(?:\(alias\) )?(?:const|let|var) (%N): (?:\{ )?new (?:<[^(]*>)?\(props\??: \{/).exec(flat);
   if (construct) return `component ${construct[1]}`;
-  const member = /^\(property\) (?:[\w$]+\.)*([A-Za-z_$][\w$]*)\.[A-Za-z_$][\w$]*: \{/.exec(flat);
+  const member = tsPattern(/^\(property\) (?:%N\.)*(%N)\.%N: \{/).exec(flat);
   if (member && new RegExp(`(?:^|\\n)(?:export )?${member[1]}(?:<[^>\\n]*>)?\\s*=\\s*component\\b`).test(good.source)) {
     const asMember = presentReactiveCellHover({ ...fence, value: '```typescript\n' + flat + '\n```' }, true);
     const body = asMember ? /```typescript\n([^]*?)\n```/.exec(asMember.value) : null;
@@ -4164,11 +4265,10 @@ const DOT_PROBE_MARK = '__ripDotProbe';
 // whose preceding character is `.`. Answers the prefix start, or null
 // when the cursor is not completing a member.
 function memberAskStart(text, cursor) {
-  let i = cursor;
-  while (i > 0 && /[\w$]/.test(text[i - 1])) i--;
-  return text[i - 1] === '.' ? i : null;
+  const { start } = wordAround(text, cursor);
+  return text[start - 1] === '.' ? start : null;
 }
-async function dotProbeCompletion(params) {
+async function dotProbeCompletion(params, token) {
   const state = states.get(params.textDocument.uri);
   const document = documents.get(params.textDocument.uri);
   if (!state?.mirrorPath || !document || !tsgo || !compile) return null;
@@ -4188,7 +4288,7 @@ async function dotProbeCompletion(params) {
   } catch { return null; }
   const at = result.code.indexOf(DOT_PROBE_MARK);
   if (at < 0) return null;
-  const items = await overlayCompletionAsk(state, result.code, at);
+  const items = await overlayCompletionAsk(state, result.code, at, token);
   return items.length ? { isIncomplete: false, items } : null;
 }
 
@@ -4198,15 +4298,23 @@ async function dotProbeCompletion(params) {
 // construction — a freshly minted probe file answers before tsgo has
 // admitted it to the project, and an unadmitted file resolves no
 // imports). The overlay swaps in, one completion asks against it, and
-// the CURRENT last-good face swaps back in the finally — read at
-// restore time, because a refresh can complete while the probe awaits
-// tsgo. The version counter is the state's own so both roads stay
-// monotonic. A buffer that has NEVER compiled has no face document
-// yet: the probe face becomes its first (mirror written so the project
-// holds a real file), stays open, and the next good compile didChanges
-// over it.
-async function overlayCompletionAsk(state, code, at) {
+// the last-good face swaps back in the finally, all while the probe
+// holds tsgo alone (aloneWithTsgo). The version counter is the state's
+// own so both roads stay monotonic. A buffer that has NEVER compiled has
+// no face document yet: the probe face becomes its first (mirror written
+// so the project holds a real file), stays open, and the next good
+// compile didChanges over it.
+const overlayCompletionAsk = async (state, code, at, token) => (await aloneWithTsgo(token, async () => {
+  if (!tsgo || state.closed) return [];
   const coldOpen = !(state.tsOpen && state.lastGood);
+  const ask = async (position) => {
+    try {
+      return await tsgo.client.request('textDocument/completion', { textDocument: { uri: state.tsUri }, position });
+    } catch (err) {
+      connection.console.error(`[rip] completion probe failed: ${err.message}`);
+      return null;
+    }
+  };
   try {
     state.tsVersion += 1;
     if (!state.tsOpen) {
@@ -4222,17 +4330,13 @@ async function overlayCompletionAsk(state, code, at) {
       });
     }
     const position = offsetToPosition(lineStartsOf(code), at);
-    let res = await tsgoRequest('textDocument/completion', {
-      textDocument: { uri: state.tsUri }, position,
-    }, 'completion probe');
+    let res = await ask(position);
     // A COLD-opened face (this probe was the document's first) can
     // answer null while tsgo settles its project association — one
     // beat, one retry.
     if (res === null && coldOpen) {
       await new Promise((r) => setTimeout(r, 400));
-      res = await tsgoRequest('textDocument/completion', {
-        textDocument: { uri: state.tsUri }, position,
-      }, 'completion probe');
+      res = await ask(position);
     }
     const raw = Array.isArray(res) ? res : res?.items ?? [];
     const items = [];
@@ -4250,23 +4354,17 @@ async function overlayCompletionAsk(state, code, at) {
     }
     return items;
   } finally {
-    // Restore the face CURRENT at this moment, never the pre-probe
-    // snapshot: a debounced refresh may have completed while the probe
-    // awaited tsgo (nothing orders the two), and re-sending its output
-    // is a harmless duplicate where re-sending the old snapshot would
-    // desync tsgo from lastGood until the next keystroke. A buffer
-    // still without a good compile restores nothing — the probe face
-    // stays its first document by design.
-    const current = state.lastGood ? state.lastGood.code : null;
-    if (current !== null) {
+    // A buffer still without a good compile restores nothing — the
+    // probe face stays its first document by design.
+    if (state.lastGood && !state.closed && tsgo) {
       state.tsVersion += 1;
       tsgo.client.notify('textDocument/didChange', {
         textDocument: { uri: state.tsUri, version: state.tsVersion },
-        contentChanges: [{ text: current }],
+        contentChanges: [{ text: state.lastGood.code }],
       });
     }
   }
-}
+})) ?? [];
 
 // Whether a cursor sits in RENDER content, judged on the last good
 // compile's own record: the cursor's line, or the line above it, holds
@@ -4299,7 +4397,7 @@ function inRenderContent(state, text, cursor) {
 // attribute vocabulary. Same overlay contract as the dot probe. The
 // probe costs a compile and two face swaps, so it runs only where a
 // key can be asked for: inside render content.
-async function pairSpliceProbe(params) {
+async function pairSpliceProbe(params, token) {
   const state = states.get(params.textDocument.uri);
   const document = documents.get(params.textDocument.uri);
   if (!state?.mirrorPath || !document || !tsgo || !compile) return null;
@@ -4308,9 +4406,8 @@ async function pairSpliceProbe(params) {
   const cursor = positionToOffset(curLineStarts, text.length, params.position);
   if (text.includes(DOT_PROBE_MARK)) return null;
   // The ask must sit at the END of its word (attr words carry `-`).
-  if (cursor < text.length && /[\w$-]/.test(text[cursor])) return null;
-  let s = cursor;
-  while (s > 0 && /[\w$-]/.test(text[s - 1])) s--;
+  const { start: s, end } = wordAround(text, cursor, { dashes: true });
+  if (end > cursor) return null;
   const prev = s > 0 ? text[s - 1] : '';
   // Member (`.`), value (`:`), and event (`@`) asks are other roads.
   if (prev === '.' || prev === ':' || prev === '@' || prev === '#') return null;
@@ -4337,20 +4434,20 @@ async function pairSpliceProbe(params) {
   // attribute road, and a completion ask at the literal's first byte
   // reads as outside the string (the identifier scope) — inside it,
   // the constrained union answers.
-  const items = await overlayCompletionAsk(state, result.code, at + 1);
+  const items = await overlayCompletionAsk(state, result.code, at + 1, token);
   return items.length ? { isIncomplete: false, items } : null;
 }
 
-connection.onCompletion(presented('textDocument/completion', async (params) => {
+connection.onCompletion(presented('textDocument/completion', async (params, token) => {
   await tsgoReady;
   // The buffer being typed is the whole point of these two
   // surfaces, so they wait for it rather than answering about the
   // text of a debounce window ago.
   await settleDocument(params.textDocument.uri);
   const ctx = requestContext(params);
-  if (!ctx) return (await dotProbeCompletion(params)) ?? pairSpliceProbe(params);
+  if (!ctx) return (await dotProbeCompletion(params, token)) ?? pairSpliceProbe(params, token);
   const genCursor = ctx.genSlot ?? ctx.genExact;
-  if (genCursor === null) return (await dotProbeCompletion(params)) ?? pairSpliceProbe(params);
+  if (genCursor === null) return (await dotProbeCompletion(params, token)) ?? pairSpliceProbe(params, token);
   // A member-dot ask must land in the face AS the same member-dot —
   // same typed prefix, right of a `.`. Two faces betray it: a STALE
   // face (the trailing dot failed to compile, and the fresh `.` sits
@@ -4369,7 +4466,7 @@ connection.onCompletion(presented('textDocument/completion', async (params) => {
     const faithful = faceStart !== null
       && ctx.good.code.slice(faceStart, genCursor) === ctx.currentText.slice(askStart, cursor);
     if (!faithful) {
-      const probed = await dotProbeCompletion(params);
+      const probed = await dotProbeCompletion(params, token);
       if (probed) return probed;
     }
   } else {
@@ -4377,14 +4474,12 @@ connection.onCompletion(presented('textDocument/completion', async (params) => {
     // mapped position is the pair-splice probe's case: a broken
     // attribute line compiles stale, and the cursor lands on whatever
     // the last good compile put there.
-    let ws = cursor;
-    while (ws > 0 && /[\w$-]/.test(ctx.currentText[ws - 1])) ws--;
+    const ws = wordAround(ctx.currentText, cursor, { dashes: true }).start;
     if (ws < cursor) {
-      let fs = genCursor;
-      while (fs > 0 && /[\w$-]/.test(ctx.good.code[fs - 1])) fs--;
+      const fs = wordAround(ctx.good.code, genCursor, { dashes: true }).start;
       const faithful = ctx.good.code.slice(fs, genCursor) === ctx.currentText.slice(ws, cursor);
       if (!faithful) {
-        const probed = await pairSpliceProbe(params);
+        const probed = await pairSpliceProbe(params, token);
         if (probed) return probed;
       }
     }
@@ -4395,7 +4490,7 @@ connection.onCompletion(presented('textDocument/completion', async (params) => {
     position: offsetToPosition(ctx.good.genLineStarts, genCursor),
     ...(context ? { context } : {}),
   }, 'completion');
-  if (!result) return pairSpliceProbe(params);
+  if (!result) return pairSpliceProbe(params, token);
   const rawItems = Array.isArray(result) ? result : result.items ?? [];
   ctx.state.lastCompletion = rawItems;
   // tsgo's resolve, asked with the cursor inside a CALLABLE symbol's own
@@ -4407,11 +4502,9 @@ connection.onCompletion(presented('textDocument/completion', async (params) => {
   // a blank, or a plain variable the details are tsgo's own and pass.
   ctx.state.lastCompletionCursorType = null;
   ctx.state.lastCompletionCursorWord = null;
-  if (/[\w$]/.test(ctx.currentText[cursor - 1] ?? '') || /[\w$]/.test(ctx.currentText[cursor] ?? '')) {
-    let ws = cursor, we = cursor;
-    while (ws > 0 && /[\w$]/.test(ctx.currentText[ws - 1])) ws--;
-    while (we < ctx.currentText.length && /[\w$]/.test(ctx.currentText[we])) we++;
-    ctx.state.lastCompletionCursorWord = ctx.currentText.slice(ws, we);
+  const cursorWord = wordAround(ctx.currentText, cursor);
+  if (cursorWord.start < cursorWord.end) {
+    ctx.state.lastCompletionCursorWord = ctx.currentText.slice(cursorWord.start, cursorWord.end);
     const probe = await tsgoRequest('textDocument/hover', {
       textDocument: { uri: ctx.state.tsUri }, position: offsetToPosition(ctx.good.genLineStarts, genCursor),
     }, 'completion cursor type');
@@ -4428,7 +4521,7 @@ connection.onCompletion(presented('textDocument/completion', async (params) => {
   if (items.length === 0) {
     // Nothing survived the face ask — an attribute-key position whose
     // mapped bytes answer no completions falls to the probe.
-    const probed = await pairSpliceProbe(params);
+    const probed = await pairSpliceProbe(params, token);
     if (probed) return probed;
   }
   return { isIncomplete: Array.isArray(result) ? false : !!result.isIncomplete, items };
@@ -4508,7 +4601,7 @@ connection.onSignatureHelp(presented('textDocument/signatureHelp', async (params
   // verbatim is the author's; one with no such twin is not.
   if (!authoredCallee(ctx, genCursor)) return null;
   const active = result.signatures[result.activeSignature ?? 0];
-  const mintedCallee = /^(__[A-Za-z$][\w$]*)\(/.exec(active?.label ?? '');
+  const mintedCallee = tsPattern(/^(__%N)\(/).exec(active?.label ?? '');
   if (mintedCallee && !ctx.good.source.includes(mintedCallee[1])) return null;
   // A COMPONENT USE declines. Its props are named keys, so there is no
   // positional parameter for the highlight to track, and the hover on
@@ -4537,7 +4630,7 @@ connection.onSignatureHelp(presented('textDocument/signatureHelp', async (params
 // cursor is the one a signature would describe, and a call the author
 // wrote inside a handler (`console.log(1)` under the `__batch` wrapper)
 // answers as itself.
-const LOWERED_CALLEES = /(?:^|[^\w$.])(?:document\.create(?:TextNode|Element|ElementNS|Comment)|String|__[A-Za-z$][\w$]*|\(?(?:this\.)?_(?:el|t|inst|frag|anchor|empty|slot)\d+(?: as [\w$<>]+)?\)?\.[A-Za-z]+)$/;
+const LOWERED_CALLEES = ripPattern(/(?<!%N|[\d.])(?:document\.create(?:TextNode|Element|ElementNS|Comment)|String|__%N|\(?(?:this\.)?_(?:el|t|inst|frag|anchor|empty|slot)\d+(?: as [\w$<>]+)?\)?\.[A-Za-z]+)$/);
 function insideLoweredCall(code, gen) {
   const call = enclosingCall(code, gen);
   return call !== null && LOWERED_CALLEES.test(call.before);
@@ -4560,7 +4653,8 @@ function enclosingCall(code, gen) {
     else if (c === '(') {
       if (depth > 0) { depth--; continue; }
       const before = code.slice(lineStart, i);
-      if (/[\w$)\]]\s*$/.test(before) && !NOT_A_CALLEE.test(before.trimEnd())) return { before, open: i };
+      const last = before.trimEnd().at(-1) ?? '';
+      if ((IDENT_PART.test(last) || last === ')' || last === ']') && !NOT_A_CALLEE.test(before.trimEnd())) return { before, open: i };
     }
   }
   return null;
@@ -4576,7 +4670,7 @@ function enclosingCall(code, gen) {
 function authoredCallee(ctx, gen) {
   const call = enclosingCall(ctx.good.code, gen);
   if (call === null) return true;
-  const callee = /([A-Za-z_$][\w$]*)\s*$/.exec(call.before);
+  const callee = ripPattern(/(%N)\s*$/).exec(call.before);
   if (callee === null) return true;
   const end = call.open - (call.before.length - callee.index - callee[0].length) - (callee[0].length - callee[1].length);
   const start = end - callee[1].length;
@@ -4589,10 +4683,10 @@ function authoredCallee(ctx, gen) {
 function isComponentConstruction(sig) {
   if (typeof sig?.label !== 'string') return false;
   const flat = sig.label.replace(/\s+/g, ' ').trim();
-  const head = /^([A-Za-z_$][\w$]*)(<[^(]*>)?\(props(\??): \{/.exec(flat);
+  const head = tsPattern(/^(%N)(<[^(]*>)?\(props(\??): \{/).exec(flat);
   if (!head) return false;
   const presented = componentPropsAt(flat, head[0].length - 1);
-  return presented !== null && /^\): [A-Za-z_$][\w$]*(?:<.*>)?$/.test(flat.slice(presented.at));
+  return presented !== null && tsPattern(/^\): %N(?:<.*>)?$/).test(flat.slice(presented.at));
 }
 
 // What the module `specifier` names, relative or stdlib, records `name`
@@ -4606,7 +4700,7 @@ function importedKindOf(fromDir, specifier, name) {
   if (fromDir === null) return null;
   const abs = ripSpecifierTarget(specifier, fromDir);
   if (abs === null) return null;
-  const record = states.get('file://' + abs)?.lastGood ?? cacheManifest.entries[abs] ?? null;
+  const record = states.get(uriAt(abs))?.lastGood ?? cacheManifest.entries[abs] ?? null;
   if (record === null) return null;
   return importedKindInRecord(record, name);
 }
@@ -4754,7 +4848,7 @@ connection.onDocumentLinks(async (params) => {
       const start = ctx.align.toCurrent(t.start + m.index);
       const end = ctx.align.toCurrent(t.start + m.index + full.length, { exclusiveEnd: true });
       if (start === null || end === null) continue;
-      let target = 'file://' + file;
+      let target = fileUri(file);
       if (frag) {
         const line = anchorLine(file, frag.slice(1));
         if (line >= 0) target += `#L${line + 1}`;
@@ -4939,10 +5033,10 @@ function mapWorkspaceEditToRip(edit, { atomic = true, derived = false } = {}) {
     if (open) {
       const document = documents.get(open.uri);
       if (!document || document.getText() !== open.state.lastGood.source) {
-        return { failure: `${open.uri.split('/').pop()} has unapplied changes that do not compile — fix it and retry` };
+        return { failure: `${uriName(open.uri)} has unapplied changes that do not compile — fix it and retry` };
       }
       if (atomic && open.state.lastGood.parseDiagnostics?.length > 0) {
-        return { failure: `${open.uri.split('/').pop()} does not compile — fix it and retry` };
+        return { failure: `${uriName(open.uri)} does not compile — fix it and retry` };
       }
       face = open.state.lastGood;
       ripUri = open.uri;
@@ -4968,12 +5062,12 @@ function mapWorkspaceEditToRip(edit, { atomic = true, derived = false } = {}) {
           changes[uri] = edits;
           continue;
         }
-        return { failure: `an edit lands in ${uri}, which has no Rip source` };
+        return { failure: `an edit lands in ${fsPathOfUri(uri) ?? uri}, which has no Rip source` };
       }
       // An open buffer with no usable lastGood (it never compiled): the
       // disk face's positions describe a text the buffer no longer
       // shows — refuse, never apply against the wrong text.
-      if (documents.get('file://' + sourcePath)) {
+      if (openDocumentAt(sourcePath)) {
         return { failure: `${path.basename(sourcePath)} is open but does not compile — fix it and retry` };
       }
       face = faceOf(sourcePath);
@@ -4982,7 +5076,7 @@ function mapWorkspaceEditToRip(edit, { atomic = true, derived = false } = {}) {
           ? `the generated file for ${path.basename(sourcePath)} was out of date and has been rebuilt — retry`
           : `${path.basename(sourcePath)} cannot be mapped (its source does not compile to the served face) — fix it and retry` };
       }
-      ripUri = 'file://' + sourcePath;
+      ripUri = uriAt(sourcePath);
     }
 
     const mapped = [];
@@ -4995,7 +5089,7 @@ function mapWorkspaceEditToRip(edit, { atomic = true, derived = false } = {}) {
         // (`Cart` inside `__Cart__behavior` or `CartData`) names a word the
         // lowering DERIVED from the author's; the compiler re-derives it
         // from the renamed source, so the edit is dropped, never refused.
-        if (derived && (/[\w$]/.test(face.code[at - 1] ?? '') || /[\w$]/.test(face.code[end] ?? ''))) continue;
+        if (derived && (IDENT_PART.test(face.code[at - 1] ?? '') || IDENT_PART.test(face.code[end] ?? ''))) continue;
         // An edit inside a face ECHO — the TS-only restatement of a body
         // the real lowering already emitted (a component's behavior
         // object restates its computed members) — names bytes the REAL
@@ -5010,10 +5104,10 @@ function mapWorkspaceEditToRip(edit, { atomic = true, derived = false } = {}) {
         // spelled on its own.
         const lineStart = face.code.lastIndexOf('\n', at - 1) + 1;
         const around = face.code.slice(Math.max(lineStart, at - 40), Math.min(face.code.length, at + 50)).replace(/\s+/g, ' ').trim().slice(0, 90);
-        return { failure: `an edit in ${ripUri.split('/').pop()} lands on generated-only bytes with no Rip source (face ${e.range.start.line + 1}:${e.range.start.character + 1}: ${JSON.stringify(around)})` };
+        return { failure: `an edit in ${uriName(ripUri)} lands on generated-only bytes with no Rip source (face ${e.range.start.line + 1}:${e.range.start.character + 1}: ${JSON.stringify(around)})` };
       }
       if (incompleteFrom !== null && !beforePosition(srcEdit.range.end, incompleteFrom)) {
-        return { failure: `an edit in ${ripUri.split('/').pop()} lands on an incomplete expression — finish it and retry` };
+        return { failure: `an edit in ${uriName(ripUri)} lands on an incomplete expression — finish it and retry` };
       }
       mapped.push(srcEdit);
     }
@@ -5025,7 +5119,7 @@ function mapWorkspaceEditToRip(edit, { atomic = true, derived = false } = {}) {
       const existing = keyed.get(key);
       if (existing) {
         if (existing.newText !== e.newText) {
-          return { failure: `conflicting edits over one span in ${ripUri.split('/').pop()}` };
+          return { failure: `conflicting edits over one span in ${uriName(ripUri)}` };
         }
         continue;
       }
@@ -5037,7 +5131,7 @@ function mapWorkspaceEditToRip(edit, { atomic = true, derived = false } = {}) {
       const prev = collapsed[i - 1].range.end;
       const next = collapsed[i].range.start;
       if (prev.line > next.line || (prev.line === next.line && prev.character > next.character)) {
-        return { failure: `overlapping edits in ${ripUri.split('/').pop()} after collapsing coincident spans` };
+        return { failure: `overlapping edits in ${uriName(ripUri)} after collapsing coincident spans` };
       }
     }
     changes[ripUri] = [...(changes[ripUri] ?? []), ...collapsed];

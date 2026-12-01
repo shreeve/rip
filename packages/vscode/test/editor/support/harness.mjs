@@ -68,6 +68,8 @@ export function makeWorkspace(files, prefix = 'rip-ws-') {
 //                 notification method the server sent
 //   awaitReady    resolve only after the startup cache revalidation logged
 //                 (`project cache:` — the persistent-cache suites read it)
+//   folders       further workspace folders (paths) after `ws`, sent as
+//                 `workspaceFolders`; `api.messages` reads window/showMessage
 // test:editor runs ONE test per worker (--max-concurrency=1), so a worker
 // holds one session (server + tsgo) at a time. With several sessions in
 // one test process, Bun 1.4.5 can stop reading a server's stdout: the
@@ -77,9 +79,11 @@ export async function inSession(ws, fn, {
   capabilities = { workspace: { configuration: true } },
   traceTsgo = false,
   awaitReady = false,
+  folders = [],
 } = {}) {
   const published = [];
   const logs = [];
+  const messages = [];
   // Event-driven waits: a waiter is { test, resolve } over one stream,
   // tried against each arrival and dropped once it matches.
   const logWaiters = new Set();
@@ -94,13 +98,18 @@ export async function inSession(ws, fn, {
     onNotification: (m, p) => {
       if (m === 'textDocument/publishDiagnostics') { published.push(p); arrive(publishWaiters, p); }
       if (m === 'window/logMessage') { logs.push(p.message); arrive(logWaiters, p.message); }
+      if (m === 'window/showMessage') messages.push(p);
     },
   });
   client.onServerRequest('workspace/configuration', (p) => (p.items ?? []).map(() => ({})));
 
-  // Paths are workspace-relative, or absolute when a suite names its own;
-  // a URI (any scheme — the __external__ path opens `untitled:`) passes through.
-  const uriOf = (p) => (/^[a-z][a-z0-9+.-]*:/i.test(p) ? p : 'file://' + (path.isAbsolute(p) ? p : path.join(ws, p)));
+  // Paths are workspace-relative, or absolute when a suite names its own,
+  // and spelled as VS Code sends them: every segment encodeURIComponent'd,
+  // so `@` arrives as %40, where pathToFileURL (the server's own spelling)
+  // leaves it bare. A URI (any scheme — the __external__ path opens
+  // `untitled:`) passes through.
+  const uriOf = (p) => (/^[a-z][a-z0-9+.-]*:/i.test(p) ? p
+    : 'file://' + (path.isAbsolute(p) ? p : path.join(ws, p)).split('/').map(encodeURIComponent).join('/'));
   const latest = (p) => {
     const u = uriOf(p);
     for (let i = published.length - 1; i >= 0; i--) if (published[i].uri === u) return published[i];
@@ -137,6 +146,7 @@ export async function inSession(ws, fn, {
     ws,
     client,
     logs,
+    messages,
     uriOf,
     sleep,
     capabilities: null,
@@ -224,7 +234,8 @@ export async function inSession(ws, fn, {
   };
 
   try {
-    const init = await client.request('initialize', { processId: process.pid, rootUri: uriOf(ws), capabilities });
+    const workspaceFolders = folders.length ? [ws, ...folders].map((f) => ({ uri: uriOf(f), name: path.basename(f) })) : undefined;
+    const init = await client.request('initialize', { processId: process.pid, rootUri: uriOf(ws), workspaceFolders, capabilities });
     api.capabilities = init.capabilities;
     client.notify('initialized', {});
     if (awaitReady) await api.untilLog(/project cache:/); // startup revalidation complete
