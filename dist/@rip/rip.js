@@ -13051,7 +13051,6 @@ class Analysis {
     }
     const ann = this.face === "ts" && !init.sub && slot.ann !== null ? slot.ann : EMPTY_MAP;
     return new HoistFacts({
-      owner: init.owner,
       list: [slot.value],
       first: slot.value,
       entries: this.hoisted(targets, init.env, slot.matchWrite, false),
@@ -14275,12 +14274,10 @@ class Analysis {
     const list = s === this.program ? null : s.hlist;
     const first = list === null ? null : list.find((x) => isStruct(x) && this.idOf(x) !== null) ?? null;
     const facts = new HoistFacts({
-      owner: s.owner,
       list,
       first,
       key: first === null ? null : this.idOf(first),
       entries: s.entries,
-      matchWrite: s.matchWrite,
       annotations: s.annotations,
       forwards: this.face === "ts" ? forwards ?? EMPTY_ARRAY : EMPTY_ARRAY,
       chains: s.chains,
@@ -14422,13 +14419,11 @@ class Analysis {
   }
 }
 class HoistFacts {
-  constructor({ owner, list, first = null, key = null, entries, matchWrite = false, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
-    this.owner = owner;
+  constructor({ list, first = null, key = null, entries, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
     this.list = list;
     this.first = first;
     this.key = key;
     this.entries = entries;
-    this.matchWrite = matchWrite;
     this.annotations = annotations;
     this.forwards = forwards;
     this.chains = chains;
@@ -21763,7 +21758,7 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
 function emitComponentEffects(cx, effects, bodyPad, ind) {
   for (const { node: eff } of effects) {
     cx.b.emit(bodyPad);
-    mark(cx, eff, "$self", () => effectValue(cx, eff, eff[3], ind + 2, true, true));
+    mark(cx, eff, "$self", () => effectValue(cx, eff, eff[3], ind + 2, "member"));
     cx.b.emit(`;
 `);
   }
@@ -22504,9 +22499,9 @@ function effectStatement(cx, node, ind) {
   mark(cx, node, "annotation", () => mark(cx, node, "$self", () => {
     if (target !== null) {
       emitConstHead(cx, node, target, "effect");
-      effectValue(cx, node, body, ind, false);
+      effectValue(cx, node, body, ind, "bound");
     } else {
-      effectValue(cx, node, body, ind, true);
+      effectValue(cx, node, body, ind, "bare");
     }
   }));
   cx.b.emit(";");
@@ -22540,13 +22535,13 @@ function firstAwaitIn(cx, n) {
   }
   return null;
 }
-function effectValue(cx, node, body, ind, markOp, member = false) {
+function effectValue(cx, node, body, ind, form) {
   if (effectBodyYields(cx, body)) {
     throw positionedError(cx, node, "emitter: an effect ('~>') body cannot yield — the runtime calls the effect function (make the generator a named function the effect calls)");
   }
   const emitName = () => {
     const name = runtimeName(cx, "__effect");
-    if (markOp)
+    if (form !== "bound")
       mark(cx, node, "operator", () => cx.b.emit(name));
     else
       cx.b.emit(name);
@@ -22568,11 +22563,11 @@ function effectValue(cx, node, body, ind, markOp, member = false) {
   const isAsync = containsAwait(cx, body);
   emitName();
   cx.b.emit(isAsync ? "(async () => " : "(() => ");
-  const single = member && isBlock(body) && body.length === 3;
+  const single = form === "member" && isBlock(body) && body.length === 3;
   if (isBlock(body) && !single)
     mark(cx, node, "value", () => withExpression(cx, () => blockFunctionBody(cx, node, body, ind, true)));
   else
-    effectExpressionBody(cx, node, single ? body[2] : body, ind, !member);
+    effectExpressionBody(cx, node, single ? body[2] : body, ind, form !== "member");
   cx.b.emit(")");
 }
 function effectExpressionBody(cx, node, body, ind, placeScope) {
@@ -24056,7 +24051,7 @@ function exprCore(cx, node) {
       if (!isNone(node[2])) {
         throw positionedError(cx, node, `emitter: a bound effect ('${wordOf(node[2]) ?? "…"} ~> …') is a statement — it lowers to a const declaration, which has no expression form ; a BARE '~> …' is the expression form`);
       }
-      mark(cx, node, "$self", () => effectValue(cx, node, node[3], cx.ind, true));
+      mark(cx, node, "$self", () => effectValue(cx, node, node[3], cx.ind, "bare"));
       return;
     case "schema":
       if (n === 3)
@@ -33537,7 +33532,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "f041626309821b58";
+var compilerBuild = () => "ad5e8bae049eb155";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

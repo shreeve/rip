@@ -2797,7 +2797,7 @@ class Analysis {
     }
     const ann = this.face === 'ts' && !init.sub && slot.ann !== null ? slot.ann : EMPTY_MAP;
     return new HoistFacts({
-      owner: init.owner, list: [slot.value], first: slot.value, entries: this.hoisted(targets, init.env, slot.matchWrite, false),
+      list: [slot.value], first: slot.value, entries: this.hoisted(targets, init.env, slot.matchWrite, false),
       annotations: ann, forwards: slot.forwards ?? EMPTY_ARRAY, chains: slot.chains, plans,
     });
   }
@@ -3929,7 +3929,7 @@ class Analysis {
     const list = s === this.program ? null : s.hlist;
     const first = list === null ? null : list.find((x) => isStruct(x) && this.idOf(x) !== null) ?? null;
     const facts = new HoistFacts({
-      owner: s.owner, list, first, key: first === null ? null : this.idOf(first), entries: s.entries, matchWrite: s.matchWrite,
+      list, first, key: first === null ? null : this.idOf(first), entries: s.entries,
       annotations: s.annotations, forwards: this.face === 'ts' ? forwards ?? EMPTY_ARRAY : EMPTY_ARRAY,
       chains: s.chains, plans: s.plans, facts: scanned ? s.captures : null, classBindings: scanned ? s.classBindings : EMPTY_ARRAY,
       pinnable: scanned ? s.pinnable : EMPTY_ARRAY,
@@ -4076,8 +4076,8 @@ class Analysis {
 //   first, key       the list's first structure with an id, which no other
 //                    scope's list holds, and that id: how the emitter finds
 //                    the facts
-//   entries          [name, declaring node], by name
-//   matchWrite       a match write of its own (its `_` hoists)
+//   entries          [name, declaring node], by name (`_` for a match
+//                    write of its own)
 //   annotations      the TS face's hoist-line annotations, name → node
 //   forwards         the TS face's bare typed forwards, whose directives
 //                    the hoist line takes: the statement-level ones, then
@@ -4094,13 +4094,11 @@ class Analysis {
 //   slots            a component's `_init`: each state initializer's id →
 //                    its HMR thunk's facts
 class HoistFacts {
-  constructor({ owner, list, first = null, key = null, entries, matchWrite = false, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
-    this.owner = owner;
+  constructor({ list, first = null, key = null, entries, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
     this.list = list;
     this.first = first;
     this.key = key;
     this.entries = entries;
-    this.matchWrite = matchWrite;
     this.annotations = annotations;
     this.forwards = forwards;
     this.chains = chains;

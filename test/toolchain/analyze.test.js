@@ -243,9 +243,18 @@ const hoistOf = (src, options = {}) => {
     const span = id === null ? null : stores.selfSpan(id);
     return span === null ? null : src.slice(span[0], span[1]);
   };
-  // The hoist of the program (null) or of the construct whose source
-  // starts with `owner`.
-  const find = (owner) => a.hoists.find((h) => (owner === null ? h.list === null : h.owner !== null && text(h.owner)?.startsWith(owner)));
+  // The hoist of the program (null) or of the first construct whose
+  // source starts with `owner` and holds a hoist: the one whose first
+  // statement starts first inside it (a nested scope's starts later).
+  const firsts = a.hoists.filter((h) => h.first !== null).map((h) => [h, stores.selfSpan(h.key)[0]]).sort((x, y) => x[1] - y[1]);
+  const find = (owner) => {
+    if (owner === null) return a.hoists.find((h) => h.list === null);
+    for (const n of [...parsed.result.stores.nodes].sort((x, y) => x.sourceStart - y.sourceStart || y.sourceEnd - x.sourceEnd)) {
+      if (!src.slice(n.sourceStart, n.sourceEnd).startsWith(owner)) continue;
+      const hit = firsts.find(([, at]) => at >= n.sourceStart && at < n.sourceEnd);
+      if (hit !== undefined) return hit[0];
+    }
+  };
   // The predicate bits of the node whose source is exactly `at`.
   const bits = (at) => {
     const node = parsed.result.stores.nodes.find((n) => src.slice(n.sourceStart, n.sourceEnd) === at);
@@ -268,7 +277,6 @@ describe('scope facts: hoist entries', () => {
   test('every invocation owns its last match: `_` hoists under an outer `_`', () => {
     const { find } = hoistOf('"a" =~ /a/\nf = (s) ->\n  s =~ /b/\n  _\n');
     expect(names(find('(s) ->'))).toEqual(['_']);
-    expect(find('(s) ->').matchWrite).toBe(true);
   });
 
   test('a compound write to an enclosing exported const mints no local; a plain write shadows it', () => {

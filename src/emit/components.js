@@ -801,7 +801,7 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
 function emitComponentEffects(cx, effects, bodyPad, ind) {
   for (const { node: eff } of effects) {
     cx.b.emit(bodyPad);
-    mark(cx, eff, '$self', () => effectValue(cx, eff, eff[3], ind + 2, true, true));
+    mark(cx, eff, '$self', () => effectValue(cx, eff, eff[3], ind + 2, 'member'));
     cx.b.emit(';\n');
   }
 }

@@ -1080,6 +1080,7 @@ function walkRootStmts(cx, stmts, build) {
   if (renderables < 2) {
     let only = null;
     for (const stmt of stmts) only = build(stmt) ?? only;
+    // A counted renderable always builds a node, so only 0 takes the placeholder.
     return only ?? renderComment(cx, 'empty', '');
   }
   const frag = newRenderVar(cx, 'frag');

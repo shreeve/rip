@@ -613,9 +613,9 @@ export function effectStatement(cx, node, ind) {
   mark(cx, node, 'annotation', () => mark(cx, node, '$self', () => {
     if (target !== null) {
       emitConstHead(cx, node, target, 'effect');
-      effectValue(cx, node, body, ind, false);
+      effectValue(cx, node, body, ind, 'bound');
     } else {
-      effectValue(cx, node, body, ind, true);
+      effectValue(cx, node, body, ind, 'bare');
     }
   }));
   cx.b.emit(';');
@@ -672,12 +672,11 @@ export function firstAwaitIn(cx, n) {
   return null;
 }
 
-// The `__effect(…)` call itself — shared by the statement form, the
-// bare form's expression position (`x = (~> f())` binds the
-// disposer) and a component body (`member`). `markOp` marks the
-// operator role over the emitted `__effect` name (the bare form and a
-// member; the bound form's operator is its `=`).
-export function effectValue(cx, node, body, ind, markOp, member = false) {
+// The `__effect(…)` call itself, by `form`: 'bound' (`h ~> …`, whose
+// operator is its `=`), 'bare' (a statement, or an expression position:
+// `x = (~> f())` binds the disposer) or 'member' (a component body).
+// The bare and member forms mark the operator role over `__effect`.
+export function effectValue(cx, node, body, ind, form) {
   // The runtime calls the effect function — a generator frame would
   // never run its body. Nested functions keep their own yields.
   if (effectBodyYields(cx, body)) {
@@ -685,7 +684,7 @@ export function effectValue(cx, node, body, ind, markOp, member = false) {
   }
   const emitName = () => {
     const name = runtimeName(cx, '__effect');
-    if (markOp) mark(cx, node, 'operator', () => cx.b.emit(name));
+    if (form !== 'bound') mark(cx, node, 'operator', () => cx.b.emit(name));
     else cx.b.emit(name);
   };
   // Arrow-valued bodies pass through AS the effect function; the
@@ -709,9 +708,9 @@ export function effectValue(cx, node, body, ind, markOp, member = false) {
   // A returned function runs before the next run and on dispose; the
   // runtime owns that contract. A member's single-statement block reads
   // as its statement.
-  const single = member && isBlock(body) && body.length === 3;
+  const single = form === 'member' && isBlock(body) && body.length === 3;
   if (isBlock(body) && !single) mark(cx, node, 'value', () => withExpression(cx, () => blockFunctionBody(cx, node, body, ind, true)));
-  else effectExpressionBody(cx, node, single ? body[2] : body, ind, !member);
+  else effectExpressionBody(cx, node, single ? body[2] : body, ind, form !== 'member');
   cx.b.emit(')');
 }
 
