@@ -2172,6 +2172,50 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     }
   }, 90_000);
 
+  // A union's property has the union of its members' property types. The
+  // `unknown` under `p().a` is in `both`, so `a: 1` carries nothing, and the
+  // `any` under `q().length` is `z`, so the string's own `length` (a lib
+  // declaration, no site) carries nothing either. Each finding names the
+  // member that carries it, once.
+  test('--public places a finding under a union property on the member whose own property carries it', async () => {
+    const dir = workspace({
+      'package.json': JSON.stringify({ name: '@q6/carrier', exports: { '.': './index.rip' } }),
+      'index.rip': [
+        'export interface Box<T>',
+        '  v: T',
+        '',
+        'def fn(): { [k: string]: unknown[] }',
+        '  {}',
+        'box: Box<unknown[]> = { v: [] }',
+        'both: typeof fn & Box<unknown[]> = Object.assign(fn, box)',
+        '',
+        'def p(n: number)',
+        '  if n > 0 then { a: 1 } else { a: both }',
+        '',
+        'def q(n: number, z: any)',
+        "  if n > 0 then 'x' else { length: z }",
+        '',
+        'export interface Api',
+        '  p: typeof p',
+        '  q: typeof q',
+        '',
+        'export api: Api = { p, q }',
+      ].join('\n') + '\n',
+    });
+    try {
+      const out = (await check(dir, ['--public'])).stdout;
+      const rows = out.split('\n').filter((l) => l.includes('└─') && l.includes('api.'));
+      expect(rows.map((l) => l.trim().replace(/\s+/g, ' ')).sort()).toEqual([
+        '└─ index.rip:10:33 unknown at: api.p().a|1|1<0>[]',
+        '└─ index.rip:12:1 inferred at: api.q()',
+        '└─ index.rip:12:18 any at: api.q(z)',
+        '└─ index.rip:13:28 any at: api.q().length',
+        '└─ index.rip:9:1 inferred at: api.p()',
+      ]);
+      expect(out).toContain('5 positions need a type');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   // Q4 — a package publishes from inside itself. `npm pack` roots the
   // tarball at the package directory, so an entry named with `../` is not in
   // the shipped artifact at all: the shape resolves only inside a symlinked

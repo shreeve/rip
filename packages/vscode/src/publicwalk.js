@@ -455,32 +455,44 @@ async function siteOf(declaration) {
   return typeof start === 'number' ? { path: declaration.path, start } : null;
 }
 
-// The symbol that DECLARES a union's property. The checker synthesizes the
-// property from each member's own, its declarations theirs in member order.
-// A member missing it — an object literal normalized beside one that has
+// The members' own declarations of a union's property, each with the types
+// it CARRIES. The checker synthesizes the property from every member's own:
+// its type is the union of theirs and its declarations are theirs in member
+// order, so neither says which member put a given type there. A member
+// missing the property — an object literal normalized beside one that has
 // it — answers with an optional `undefined` whose declaration is borrowed
-// from whichever literal first gave the checker that name: checker history,
-// not source, and often a literal in another function. Skipping members
-// whose property is `undefined`, which carries nothing a finding could name,
-// makes the answer independent of the order the checker met the literals in.
-//
-// It does not make the answer exact. The union's property has the union of
-// its members' property types, and one member's declaration stands for all
-// of them: in `{ a: 1 } | { a: both }` an `unknown` under `both` is also
-// placed on `a: 1`, and in `'x' | { length: z }` the origin is the string's
-// own `length`, which no edit here reaches.
+// from whichever literal first gave the checker that name, which follows
+// checker history rather than source. An `undefined` carries nothing a
+// finding could name, so such a member carries nothing here.
 //
 // Undefined when a member's type could not be resolved: the thread is lost.
-async function unionPropertyOrigin(ck, union, prop, members) {
+async function unionCarriers(ck, union, prop, owns, members) {
+  const carriers = [];
   for (const member of await union.getTypes()) {
     const own = (await membersOf(ck, member, members)).props.find((p) => p.name === prop.name);
     if (own === undefined) continue;
-    const type = await ck.getTypeOfSymbol(own);
-    if (type === undefined) return undefined;
-    if ((type.flags & TypeFlags.Undefined) === 0) return own;
+    const declared = await ck.getTypeOfSymbol(own);
+    if (declared === undefined) return undefined;
+    if ((declared.flags & TypeFlags.Undefined) !== 0) continue;
+    const type = await writtenType(ck, own, declared);
+    const ids = new Set([carried(type)]);
+    if (await type.isUnionType()) for (const t of await type.getTypes()) ids.add(carried(t));
+    carriers.push({ origin: own, ids, owned: declaredUnder(own, owns) });
   }
-  return prop;
+  return carriers;
 }
+
+// The member that carries a type found under a union's property, preferring
+// the package's own declaration where several carry the same type. Null when
+// no member's own type is that one, which the checker's reduction of the
+// property type (`1 | number` is `number`) can leave.
+const carrierOf = (carriers, type) =>
+  carriers.find((c) => c.owned && c.ids.has(carried(type))) ?? carriers.find((c) => c.ids.has(carried(type))) ?? null;
+
+// What a carrier is matched on: a type's identity, except that `any` has
+// several (an inferred one, an error one) and a union of them keeps only
+// one, so every `any` is the same thing carried.
+const carried = (type) => ((type.flags & TypeFlags.Any) !== 0 ? 'any' : type.id);
 
 // The node that SPELLED a signature — a function type, a function
 // expression, a method — resolved from the signature's own handle, with the
@@ -637,14 +649,25 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         // annotate what the report names, and the field appears next run.
         const shadows = (item.ctorParams ?? []).some((cp) => cp.name === prop.name && cp.id === propType.id);
         if (shadows) continue;
-        const origin = union ? await unionPropertyOrigin(ck, item.type, prop, caches.members) : prop;
-        if (origin === undefined) { lost++; continue; }
+        // A union's property is placed on the member whose own property
+        // carries what is found, never on a sibling that merely shares the
+        // name, and a type only a foreign member carries is that member's
+        // insides — the rule the union branch below applies to members.
+        // Its type, when itself a union, is apportioned there, member by
+        // member; whatever no member carries alone falls to the first.
+        const carriers = union ? await unionCarriers(ck, item.type, prop, owns, caches.members) : null;
+        if (carriers === undefined) { lost++; continue; }
+        const first = carriers?.[0]?.origin ?? prop;
+        const apportioned = carriers !== null && await propType.isUnionType();
+        const carrier = carriers === null || apportioned ? null : carrierOf(carriers, propType);
+        if (carrier !== null && !carrier.owned) continue;
         next.push({
           type: propType,
           at: `${item.at}${item.bare ? '' : '.'}${prop.name}`,
           bare: false,
-          stated: await isStated(origin, synthesized),
-          origin,
+          stated: await isStated(first, synthesized),
+          origin: carrier?.origin ?? first,
+          carriers: apportioned ? carriers : null,
         });
       }
       // What a type CONTAINS as well as what it exposes. `any[]`,
@@ -713,7 +736,9 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         for (const [i, member] of members.entries()) {
           const symbol = await member.getSymbol();
           if (symbol != null && !declaredUnder(symbol, owns)) continue;
-          next.push({ type: member, at: `${item.at}|${i}`, bare: false, stated: item.stated, origin: item.origin, site: item.site });
+          const carrier = item.carriers == null ? null : carrierOf(item.carriers, member);
+          if (carrier !== null && !carrier.owned) continue;
+          next.push({ type: member, at: `${item.at}|${i}`, bare: false, stated: item.stated, origin: carrier?.origin ?? item.origin, site: item.site });
         }
       }
     };
