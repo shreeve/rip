@@ -98,59 +98,42 @@ if (!['status', 'plan', 'dump', 'make', 'migrate', 'push', 'unlock', 'ops'].incl
 }
 
 const rest = args.slice(1);
-const flags = {
-  dir: null,
-  out: null,
-  check: false,
-  allowLossy: false,
-  allowDestructive: false,
-  repair: false,
-  force: false,
-  coordinated: false,
-  operationId: null,
-  json: false,
-};
+// [flag, key, value noun (a value flag) or null, the only verbs it applies to (all, when omitted)]
+const FLAGS = [
+  ['--dir', 'dir', 'a directory argument'],
+  ['--out', 'out', 'a file argument', ['dump']],
+  ['--check', 'check', null, ['dump']],
+  ['--allow-lossy', 'allowLossy', null, ['make', 'push']],
+  ['--allow-destructive', 'allowDestructive', null, ['make', 'push']],
+  ['--repair', 'repair', null, ['migrate']],
+  ['--force', 'force', null, ['unlock']],
+  ['--coordinated', 'coordinated', null, ['migrate']],
+  ['--operation-id', 'operationId', 'a value', ['migrate', 'ops']],
+  ['--json', 'json', null, ['ops']],
+];
+const flags = Object.fromEntries(FLAGS.map(([, key, noun]) => [key, noun ? null : false]));
 const positional = [];
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
-  if (a === '--json') flags.json = true;
-  else if (a === '--dir') {
-    flags.dir = rest[++i];
-    if (!flags.dir) die('--dir requires a directory argument', 2);
-  }
-  else if (a === '--out') {
-    flags.out = rest[++i];
-    if (!flags.out) die('--out requires a file argument', 2);
-  }
-  else if (a === '--check') flags.check = true;
-  else if (a === '--allow-lossy') flags.allowLossy = true;
-  else if (a === '--allow-destructive') flags.allowDestructive = true;
-  else if (a === '--repair') flags.repair = true;
-  else if (a === '--force') flags.force = true;
-  else if (a === '--coordinated') flags.coordinated = true;
-  else if (a === '--operation-id') {
-    flags.operationId = rest[++i];
-    if (!flags.operationId) die('--operation-id requires a value', 2);
+  const [, key, noun] = FLAGS.find(([flag]) => flag === a) ?? [];
+  if (key) {
+    flags[key] = noun ? rest[++i] : true;
+    if (!flags[key]) die(`${a} requires ${noun}`, 2);
   }
   else if (a.startsWith('-')) die(`unknown flag: ${a}\n\n${USAGE}`, 2);
   else positional.push(a);
 }
-if (flags.out && cmd !== 'dump') die('--out only applies to dump', 2);
-if (flags.check && cmd !== 'dump') die('--check only applies to dump', 2);
-if (flags.allowLossy && cmd !== 'make' && cmd !== 'push') die('--allow-lossy only applies to make and push', 2);
-if (flags.allowDestructive && cmd !== 'make' && cmd !== 'push') die('--allow-destructive only applies to make and push', 2);
-if (flags.repair && cmd !== 'migrate') die('--repair only applies to migrate', 2);
-// migrate no longer takes --force, and the refusal explains why rather
-// than just listing the verbs that do.
-if (flags.force && cmd === 'migrate') {
-  die('migrate no longer takes --force. A crashed run\'s lock is a LEASE that expires on its own, ' +
-      'and the next migrate takes it over and says so — there is nothing to force. To break a lock ' +
-      'that is still being renewed, use `rip schema unlock --force`, which applies nothing.', 2);
+for (const [flag, key, , verbs] of FLAGS) {
+  // migrate takes no --force, and the refusal explains why rather than
+  // just listing the verbs that do. It stays in table order, so the first
+  // misplaced flag in FLAGS is the one reported.
+  if (flags[key] && flag === '--force' && cmd === 'migrate') {
+    die('migrate no longer takes --force. A crashed run\'s lock is a LEASE that expires on its own, ' +
+        'and the next migrate takes it over and says so — there is nothing to force. To break a lock ' +
+        'that is still being renewed, use `rip schema unlock --force`, which applies nothing.', 2);
+  }
+  if (flags[key] && verbs && !verbs.includes(cmd)) die(`${flag} only applies to ${verbs.join(' and ')}`, 2);
 }
-if (flags.force && cmd !== 'unlock') die('--force only applies to unlock', 2);
-if (flags.coordinated && cmd !== 'migrate') die('--coordinated only applies to migrate', 2);
-if (flags.operationId && cmd !== 'migrate' && cmd !== 'ops') die('--operation-id only applies to migrate and ops', 2);
-if (flags.json && cmd !== 'ops') die('--json only applies to ops', 2);
 
 // `make` and `push` take a migration description; every command takes
 // an optional models entry. Disambiguate by file existence: a
@@ -255,6 +238,13 @@ function printSteps(steps) {
   console.log('\n' + Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', '));
 }
 
+// make and push report alike: nothing, notes only, or a written file.
+function printOutcome(out, none, notesOnly, wrote) {
+  if (!out) return console.log(none);
+  printSteps(out.steps);
+  console.log('\n' + (out.file ? wrote(out.file) : notesOnly));
+}
+
 try {
   if (cmd === 'plan') {
     printSteps(await migration.plan());
@@ -299,39 +289,23 @@ try {
     }
 
   } else if (cmd === 'make') {
-    const out = await migration.make(name, {
+    printOutcome(await migration.make(name, {
       dir: flags.dir,
       allowLossy: flags.allowLossy,
       allowDestructive: flags.allowDestructive,
-    });
-    if (!out) {
-      console.log('no changes — nothing to write');
-    } else if (!out.file) {
-      printSteps(out.steps);
-      console.log('\nnothing to write — informational notes only');
-    } else {
-      printSteps(out.steps);
-      console.log(`\nwrote ${out.file}`);
-      console.log('review the file, then apply with: rip schema migrate');
-    }
+    }), 'no changes — nothing to write', 'nothing to write — informational notes only',
+    (file) => `wrote ${file}\nreview the file, then apply with: rip schema migrate`);
 
   } else if (cmd === 'push') {
     warnIfNoTransactions();
-    const out = await migration.push({
+    printOutcome(await migration.push({
       name,
       dir: flags.dir,
       allowLossy: flags.allowLossy,
       allowDestructive: flags.allowDestructive,
-    });
-    if (!out) {
-      console.log('database matches the declared models — nothing to push');
-    } else if (!out.file) {
-      printSteps(out.steps);
-      console.log('\nnothing to apply — informational notes only, no migration written');
-    } else {
-      printSteps(out.steps);
-      console.log(`\npushed ${out.file} (written and applied)`);
-    }
+    }), 'database matches the declared models — nothing to push',
+    'nothing to apply — informational notes only, no migration written',
+    (file) => `pushed ${file} (written and applied)`);
 
   } else if (cmd === 'migrate') {
     warnIfNoTransactions();

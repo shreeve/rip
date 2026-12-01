@@ -8,7 +8,6 @@ import {
   __hmrEmit,
   __hmrEvents,
   __hmrInitDiff,
-  __hmrLookup,
   __hmrMigrateDiff,
   __hmrPreserveState,
   __hmrRegisterDefinition,
@@ -354,7 +353,7 @@ describe('__hmrRegisterDefinition', () => {
     Demo.__hmrId = 'test/hmr-metadata.rip#Demo';
     Demo.__hmrSig = { shape: 'x', impl: 'y', state: [], computed: [], props: [], gates: 0, extends: null };
     __hmrRegisterDefinition(Demo);
-    const entry = __hmrLookup(Demo.__hmrId);
+    const entry = __hmrRegistry.get(Demo.__hmrId);
     expect(entry?.definition).toBe(Demo);
     expect(entry?.instances).toBeInstanceOf(Set);
     __hmrRegistry.delete(Demo.__hmrId);

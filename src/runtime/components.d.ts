@@ -243,7 +243,6 @@ export declare const __detachRef: (cell: {
 
 export declare const __claimGateConstructor: () => (Component: __RipComponentClass, metadata: __RipGateMetadata) => __Component;
 export declare const __hmrRegistry: Map<string, __RipHmrEntry>;
-export declare const __hmrLookup: (id: string) => __RipHmrEntry | undefined;
 export declare const __hmrEntries: () => [string, __RipHmrEntry][];
 export declare const __hmrRegisterDefinition: (ctor: __RipHmrDefinition | null | undefined) => __RipHmrEntry | undefined;
 export declare const __hmrClassify: (oldCtor: __RipHmrDefinition | null | undefined, newCtor: __RipHmrDefinition | null | undefined) => 'migrate' | 'patch' | 'remount';
@@ -258,6 +257,5 @@ export declare const __hmrPreserveState: (oldInstance: __RipHmrInstance | null |
 export declare const __hmrEmit: (type: string, detail?: Record<string, unknown>) => __RipHmrEvent;
 export declare const __hmrEvents: () => __RipHmrEvent[];
 export declare const __hmrPatch: (instance: __Component, NewCtor: __RipHmrDefinition) => __Component;
-export declare const __hmrMigrateRemount: (oldInstance: __Component, NewCtor: __RipComponentClass, props?: Record<string, unknown>) => __Component;
 export declare const __hmrSnapshotUi: () => __RipUiSnapshot | null;
 export declare const __hmrRestoreUi: (snapshot: __RipUiSnapshot | null | undefined) => void;

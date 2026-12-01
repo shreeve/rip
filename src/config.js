@@ -30,6 +30,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 
+const objectOrNull = (v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : null);
+
 // Reads the nearest `package.json#rip` block upward from `dir` and returns
 // { strict, noCheck, repl, lint, _configDir } with the defaults above for
 // anything absent or malformed; _configDir is the directory of the package.json found (null if none).
@@ -49,12 +51,8 @@ export function readProjectConfig(dir) {
           const nc = pkg.rip.noCheck;
           if (typeof nc === 'string') config.noCheck = [nc];
           else if (Array.isArray(nc)) config.noCheck = nc.filter((g) => typeof g === 'string');
-          if (pkg.rip.repl !== null && typeof pkg.rip.repl === 'object' && !Array.isArray(pkg.rip.repl)) {
-            config.repl = pkg.rip.repl;
-          }
-          if (pkg.rip.lint !== null && typeof pkg.rip.lint === 'object' && !Array.isArray(pkg.rip.lint)) {
-            config.lint = pkg.rip.lint;
-          }
+          config.repl = objectOrNull(pkg.rip.repl);
+          config.lint = objectOrNull(pkg.rip.lint);
         }
         config._configDir = d;
         break;

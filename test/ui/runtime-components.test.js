@@ -87,8 +87,8 @@ describe('module shape', () => {
   test('named exports are the delivered set plus the private renderer construction seam', () => {
     expect(Object.keys(v4c).sort()).toEqual([
  '__Component', '__claimGateConstructor', '__clsx', '__detach', '__detachRef', '__gateBind', '__handleComponentError',
- '__heldSlot', '__hmrClassify', '__hmrEmit', '__hmrEntries', '__hmrEvents', '__hmrInitDiff', '__hmrLookup', '__hmrMigrateDiff',
- '__hmrMigrateRemount', '__hmrPatch', '__hmrPreserveState', '__hmrRegisterDefinition', '__hmrRegistry',
+ '__heldSlot', '__hmrClassify', '__hmrEmit', '__hmrEntries', '__hmrEvents', '__hmrInitDiff', '__hmrMigrateDiff',
+ '__hmrPatch', '__hmrPreserveState', '__hmrRegisterDefinition', '__hmrRegistry',
  '__hmrRestoreUi', '__hmrSnapshotUi', '__hostOf',
  '__lis', '__mountChild',
  '__ownerFrame', '__popComponent', '__popOwner', '__prop', '__pushComponent', '__pushOwner',
