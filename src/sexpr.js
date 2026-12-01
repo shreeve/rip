@@ -37,6 +37,17 @@ export const wordOf = (x) => {
 };
 // A structure: an array that is neither a word nor the absent marker.
 export const isStruct = (x) => Array.isArray(x) && wordOf(x) === undefined && !isNone(x);
+// A property read: [".", {}, object, property].
+export const isPropertyRead = (x) => isNode(x) && x[0] === '.' && x.length === 4 && wordOf(x[3]) !== undefined;
+// The leaves of a property path (`a.b.c`), root first: the root, then
+// each property word.
+export const chainLeaves = (node) => {
+  const out = [];
+  let cur = node;
+  for (; isPropertyRead(cur); cur = cur[2]) out.push(cur[3]);
+  out.push(cur);
+  return out.reverse();
+};
 
 // ── building the tree ───────────────────────────────────────────────
 // A lowering's own node or word carries no NodeStore row, so it emits

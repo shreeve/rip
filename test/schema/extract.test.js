@@ -59,6 +59,36 @@ describe('extractClientProjections', () => {
     }
   });
 
+  test('a pick folds to a self-contained shape literal: V references no User', () => {
+    const src = 'User = schema :model\n  name! string\n  @times\nV = User.pick("id", "name")\n';
+    expect(extractClientProjections(src, ['V'])).toEqual({ ok: true, source:
+      'export V = __schema({kind: "shape", name: "V", entries: [' +
+      '{tag: "field", name: "id", modifiers: ["!"], typeName: "integer", array: false}, ' +
+      '{tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}]})\n' });
+  });
+
+  test('a pick with a dynamic key does not fold, so it does not ship', () => {
+    const src = 'User = schema :model\n  name! string\nk = "name"\nV = User.pick(k)\n';
+    const r = extractClientProjections(src, ['V']);
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/'V' from 'module' isn't a shippable schema/);
+  });
+
+  test('folding projects the FK the runtime would: accessor-derived, explicit foreignKey camelized', () => {
+    const src = [
+      'Post = schema :model',
+      '  title! string',
+      '  @belongsTo User, {as: author}',
+      '  @belongsTo Site, {foreignKey: "host_id"}',
+      'V = Post.pick("authorId", "hostId")',
+    ].join('\n');
+    // Folded, not bailed: V is a self-contained shape whose fields are
+    // exactly the two FK properties projectableFields would expose.
+    expect(extractClientProjections(src, ['V']).source).toBe('export V = __schema({kind: "shape", name: "V", entries: [' +
+      '{tag: "field", name: "authorId", modifiers: ["!"], typeName: "integer", array: false}, ' +
+      '{tag: "field", name: "hostId", modifiers: ["!"], typeName: "integer", array: false}]})\n');
+  });
+
   test('a :model is refused', () => {
     const r = extractClientProjections(MODELS, ['User'], { path: 'api/models.rip' });
     expect(r.ok).toBe(false);

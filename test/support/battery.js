@@ -398,8 +398,8 @@ export async function loadBattery(path) {
 const NOOP_OPTIONS = new Set(['skipPreamble', 'skipRuntimes', 'skipDataPart', 'bare']);
 const VERB_OPTIONS = {
   test: new Set(),
-  code: new Set(['foldProjections', 'face', ...NOOP_OPTIONS]),
-  fail: new Set(['foldProjections', 'face']),
+  code: new Set(['face', ...NOOP_OPTIONS]),
+  fail: new Set(['face']),
   type: new Set(),
 };
 

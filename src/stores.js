@@ -204,17 +204,15 @@ export const CALLER_SPAN_ROLES = new Set(['tsDirective', 'shorthandProp', 'ident
 export class Mappings {
   constructor(rows) {
     this.rows = rows;
-    this._genTree = null;
-    this._srcTree = null;
-    this._genCount = -1;
-    this._srcCount = -1;
+    this._trees = {};
+    this._counts = {};
   }
 
   // Each side builds on ITS first query only — a diagnostics batch
   // (generated side) never pays for the source index, and vice versa.
   _tree(side) {
     const gen = side === 'generated';
-    if ((gen ? this._genCount : this._srcCount) !== this.rows.length) {
+    if (this._counts[side] !== this.rows.length) {
       const entries = [];
       this.rows.forEach((r, i) => {
         if (counter.on) counter.n++;
@@ -225,10 +223,10 @@ export class Mappings {
         if (start != null && start < end) entries.push({ start, end, width: end - start, i });
       });
       entries.sort((a, b) => a.start - b.start || a.i - b.i);
-      if (gen) { this._genTree = buildIntervalTree(entries); this._genCount = this.rows.length; }
-      else { this._srcTree = buildIntervalTree(entries); this._srcCount = this.rows.length; }
+      this._trees[side] = buildIntervalTree(entries);
+      this._counts[side] = this.rows.length;
     }
-    return gen ? this._genTree : this._srcTree;
+    return this._trees[side];
   }
 
   _stab(side, offset) {

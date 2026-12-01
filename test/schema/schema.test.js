@@ -613,22 +613,6 @@ describe('schema DSL: loud rejections', () => {
     expect(() => parseSchema('P = schema :model\n  authorId! integer\n  @belongsTo User, {as: author, foreignKey: "boss_id"}')).not.toThrow();
   });
 
-  test('projection folding projects the FK the runtime would: accessor-derived, explicit foreignKey camelized', () => {
-    const src = [
-      'Post = schema :model',
-      '  title! string',
-      '  @belongsTo User, {as: author}',
-      '  @belongsTo Site, {foreignKey: "host_id"}',
-      'V = Post.pick("authorId", "hostId")',
-    ].join('\n');
-    const { code } = fullCompile(src, { foldProjections: true, runtimeDelivery: 'none' });
-    // Folded, not bailed: V is a self-contained shape whose fields are
-    // exactly the two FK properties projectableFields would expose.
-    expect(code).toContain('V = __schema({kind: "shape", name: "V", entries: [' +
-      '{tag: "field", name: "authorId", modifiers: ["!"], typeName: "integer", array: false}, ' +
-      '{tag: "field", name: "hostId", modifiers: ["!"], typeName: "integer", array: false}]});');
-  });
-
   test("a :model's `id` field collides with the runtime-managed primary key", () => {
     schemaFails('U = schema :model\n  id! integer\n  name! string', /field 'id' collides with the runtime-managed primary key/);
     // non-model kinds keep `id` as an ordinary field

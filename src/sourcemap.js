@@ -1,4 +1,4 @@
-// Source Map V3 serialization + reverse lookup — the thin final stage.
+// Source Map V3 serialization — the thin final stage.
 // Offsets convert to line/col ONLY here, via SourceFile
 // lineStarts on both sides (the input source, and a lineStarts build over
 // the emitted code).
@@ -6,9 +6,9 @@
 // Segment policy lives in the query layer: the serializer
 // consumes Mappings.serializableRows() — exact rows plus `$self` cover
 // START anchors, one candidate per generated start, synthetics excluded
-// — and never touches raw MappingStore rows. Synthetic rows remain fully
-// visible to the reverse-lookup API from the generated side; non-$self
-// cover rows resolve only through Mappings.bestAt*.
+// — and never touches raw MappingStore rows. Reverse lookup is the query
+// layer's own (Mappings.bestAt*): it reaches synthetic rows from the
+// generated side, and the non-$self cover rows the map leaves out.
 //
 // A segment carries a `names` index iff its generated slice is
 // identifier-shaped — exact identifier roles (target, callee, property,
@@ -139,29 +139,4 @@ export function toSourceMap({ code, mappings }, { source, file = 'output.js', so
 export function toInlineMapComment(map) {
   const b64 = Buffer.from(JSON.stringify(map), 'utf8').toString('base64');
   return `//# sourceMappingURL=data:application/json;charset=utf-8;base64,${b64}`;
-}
-
-// Reverse lookup — thin wrappers over the Mappings query policy plus
-// lineStarts conversion. Synthetic rows are reachable from the generated
-// side; their zero-width source anchors contain no offset, so source-side
-// containment cannot return them (inherent to zero-width spans).
-export function createLookup({ code, mappings }, { source } = {}) {
-  const maps = mappings instanceof Mappings ? mappings : new Mappings(mappings);
-  const srcFile = new SourceFile(source);
-  const genFile = new SourceFile(code);
-
-  return {
-    fromGeneratedOffset: (offset) => maps.bestAtGenerated(offset),
-    fromSourceOffset: (offset) => maps.bestAtSource(offset),
-
-    fromGenerated(line, col) {
-      const row = maps.bestAtGenerated(genFile.offsetAt(line, col));
-      return row === null ? null : { row, source: srcFile.lineColAt(row.sourceStart) };
-    },
-
-    fromSource(line, col) {
-      const row = maps.bestAtSource(srcFile.offsetAt(line, col));
-      return row === null ? null : { row, generated: genFile.lineColAt(row.generatedStart) };
-    },
-  };
 }

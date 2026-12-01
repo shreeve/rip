@@ -1654,8 +1654,6 @@ var isNode = (x) => Array.isArray(x) && typeof x[0] === "string" && isAttrs(x[1]
 var isList = (x) => Array.isArray(x) && !isAttrs(x[1]);
 var isNone = (x) => Array.isArray(x) && x[0] === "none" && x.length === 2 && isAttrs(x[1]);
 var LEAF_KINDS = new Set(leafKinds);
-var isLeaf = (x) => Array.isArray(x) && x.length === 3 && LEAF_KINDS.has(x[0]) && isAttrs(x[1]);
-var leafValue = (x) => isLeaf(x) ? x[0] === "this" ? "this" : x[2] : x;
 var wordOf = (x) => {
   if (typeof x === "string")
     return x;
@@ -1668,6 +1666,15 @@ var wordOf = (x) => {
   return;
 };
 var isStruct = (x) => Array.isArray(x) && wordOf(x) === undefined && !isNone(x);
+var isPropertyRead = (x) => isNode(x) && x[0] === "." && x.length === 4 && wordOf(x[3]) !== undefined;
+var chainLeaves = (node) => {
+  const out = [];
+  let cur = node;
+  for (;isPropertyRead(cur); cur = cur[2])
+    out.push(cur[3]);
+  out.push(cur);
+  return out.reverse();
+};
 var mkNode = (head, ...kids) => [head, {}, ...kids];
 var mkLeaf = (kind, raw) => [kind, {}, raw];
 var isCall = (x) => Array.isArray(x) && x[0] === "call" && isAttrs(x[1]);
@@ -1814,14 +1821,12 @@ var CALLER_SPAN_ROLES = new Set(["tsDirective", "shorthandProp", "identifier", "
 class Mappings {
   constructor(rows) {
     this.rows = rows;
-    this._genTree = null;
-    this._srcTree = null;
-    this._genCount = -1;
-    this._srcCount = -1;
+    this._trees = {};
+    this._counts = {};
   }
   _tree(side) {
     const gen = side === "generated";
-    if ((gen ? this._genCount : this._srcCount) !== this.rows.length) {
+    if (this._counts[side] !== this.rows.length) {
       const entries = [];
       this.rows.forEach((r, i) => {
         if (counter.on)
@@ -1832,15 +1837,10 @@ class Mappings {
           entries.push({ start, end, width: end - start, i });
       });
       entries.sort((a, b) => a.start - b.start || a.i - b.i);
-      if (gen) {
-        this._genTree = buildIntervalTree(entries);
-        this._genCount = this.rows.length;
-      } else {
-        this._srcTree = buildIntervalTree(entries);
-        this._srcCount = this.rows.length;
-      }
+      this._trees[side] = buildIntervalTree(entries);
+      this._counts[side] = this.rows.length;
     }
-    return gen ? this._genTree : this._srcTree;
+    return this._trees[side];
   }
   _stab(side, offset) {
     const hits = stabIntervalTree(this._tree(side), offset, []);
@@ -2212,7 +2212,7 @@ function readSchema(descriptor, dsl, ctx) {
           fail(`:input schemas are fields-only — '${e.name}' is a ${e.tag}; use :shape or :model if you need behavior`, e.start);
         }
         if (e.tag === "directive" && e.name !== "mixin") {
-          fail(`:${kind} schemas only accept '@mixin Name'${kind === "input" ? " and '@ensure'" : ""} — '@${e.name}' is ${["times", "softDelete", "belongsTo", "hasMany", "hasOne", "unique", "index", "idStart", "table", "tableWas", "primary"].includes(e.name) ? ":model-only" : "not a schema directive"}`, e.start);
+          fail(`:${kind} schemas only accept '@mixin Name'${kind === "input" ? " and '@ensure'" : ""} — '@${e.name}' is ${e.name in MODEL_DIRECTIVES ? ":model-only" : "not a schema directive"}`, e.start);
         }
       }
     }
@@ -2337,7 +2337,9 @@ function readFieldedLine(line, entries, ctx) {
         return;
       }
       const name = sym[2];
-      checkScopeName(name, at(sym) + 1, fail);
+      const issue = scopeNameIssue(name);
+      if (issue)
+        fail(issue, at(sym) + 1);
       const bodyTokens = ctx.island(code);
       if (!bodyTokens.length)
         fail(`@scope :${name}: function body is empty`, at(fn));
@@ -2361,11 +2363,7 @@ function readFieldedLine(line, entries, ctx) {
       readField(line, entries, ctx);
   }
 }
-function checkScopeName(name, at, fail) {
-  if (!/^[a-z][a-zA-Z0-9]*$/.test(name)) {
-    fail(`@scope name ':${name}' must be a lowercase-first alphanumeric identifier — scopes chain as query-builder methods`, at);
-  }
-}
+var scopeNameIssue = (name) => /^[a-z][a-zA-Z0-9]*$/.test(name) ? null : `@scope name ':${name}' must be a lowercase-first alphanumeric identifier — scopes chain as query-builder methods`;
 function readField(line, entries, ctx) {
   const { fail, at, span, kind } = ctx;
   const [, , nameLeaf, modsNode, typeNode, partsNode] = line;
@@ -2863,9 +2861,9 @@ function explainSchemaReject(payload, at) {
       if (sym.kind !== "S_SYMBOL")
         return msg(`@scope name must be a :symbol — '@scope :active, -> @where(active: true)'`, sym);
       const named = { start: sym.start + 1 };
-      if (!/^[a-z][a-zA-Z0-9]*$/.test(sym.value)) {
-        return msg(`@scope name ':${sym.value}' must be a lowercase-first alphanumeric identifier — scopes chain as query-builder methods`, named);
-      }
+      const issue = scopeNameIssue(sym.value);
+      if (issue)
+        return msg(issue, named);
       const rest = toks.slice(toks[2]?.kind === "," ? 3 : 2);
       if (!rest.length)
         return msg(`@scope :${sym.value} is missing its body — '@scope :${sym.value}, -> @where(...)'`, named);
@@ -3102,14 +3100,9 @@ function readModelDirectiveArgs(e, shape, ctx) {
       const arg = { target: t0[2] };
       if (optional)
         arg.optional = true;
-      if (relAttrs?.as)
-        arg.as = relAttrs.as;
-      if (relAttrs?.foreignKey)
-        arg.foreignKey = relAttrs.foreignKey;
-      if (relAttrs?.through)
-        arg.through = relAttrs.through;
-      if (relAttrs?.targetKey)
-        arg.targetKey = relAttrs.targetKey;
+      for (const key in RELATION_ATTRS)
+        if (relAttrs?.[key])
+          arg[key] = relAttrs[key];
       return [arg];
     }
     case "columns": {
@@ -3383,7 +3376,7 @@ function directiveArgSegments(e, { emit, quoted }) {
     quoted(a.target, argAt(e, a.target));
     if (a.optional)
       emit(", optional: true");
-    for (const key of ["as", "foreignKey", "through", "targetKey"]) {
+    for (const key in RELATION_ATTRS) {
       if (a[key]) {
         emit(`, ${key}: `);
         quoted(a[key], argAt(e, a[key], 0, key));
@@ -3428,267 +3421,6 @@ function serializeLiteral(v) {
   return String(v);
 }
 var FOLD_ALGEBRA = new Set(["pick", "omit", "partial", "required", "extend"]);
-function foldStr(n) {
-  const v = leafValue(n);
-  return v && v.valueOf ? v.valueOf() : v;
-}
-function foldHasMixin(descriptor) {
-  return descriptor.entries.some((e) => e.tag === "directive" && e.name === "mixin");
-}
-function foldFkName(arg) {
-  return camelCase(arg.foreignKey ?? fkName(arg.as ?? arg.target));
-}
-function foldProjectableMap(descriptor) {
-  if (foldHasMixin(descriptor))
-    return null;
-  const map = new Map;
-  const column = descriptor.kind === "model";
-  for (const e of descriptor.entries) {
-    if (e.tag === "field")
-      map.set(e.name, column ? { ...e, column } : e);
-  }
-  if (!column)
-    return map;
-  const synth = (name, typeName, required) => {
-    if (!map.has(name))
-      map.set(name, { tag: "field", name, modifiers: required ? ["!"] : ["?"], typeName, array: false, column });
-  };
-  let timestamps = false, softDelete = false;
-  const fks = [];
-  for (const e of descriptor.entries) {
-    if (e.tag !== "directive")
-      continue;
-    if (e.name === "times")
-      timestamps = true;
-    else if (e.name === "softDelete")
-      softDelete = true;
-    else if (e.name === "belongsTo") {
-      const a = e.args && e.args[0];
-      if (a && a.target)
-        fks.push({ fk: foldFkName(a), required: a.optional !== true });
-    }
-  }
-  synth("id", "integer", true);
-  if (timestamps) {
-    synth("createdAt", "datetime", true);
-    synth("updatedAt", "datetime", true);
-  }
-  if (softDelete)
-    synth("deletedAt", "datetime", false);
-  for (const { fk, required } of fks)
-    synth(fk, "integer", required);
-  return map;
-}
-function foldDeclaredMap(descriptor) {
-  if (foldHasMixin(descriptor))
-    return null;
-  const map = new Map;
-  for (const e of descriptor.entries) {
-    if (e.tag === "field")
-      map.set(e.name, e);
-  }
-  return map;
-}
-function foldRemark(entry, mode) {
-  let mods = entry.modifiers.filter((m) => m !== (mode === "partial" ? "!" : "?"));
-  const want = mode === "partial" ? "?" : "!";
-  if (!mods.includes(want))
-    mods = [...mods, want];
-  return { ...entry, modifiers: mods };
-}
-function foldApplyOp(map, op, byName) {
-  switch (op.method) {
-    case "pick": {
-      const out = new Map;
-      for (const k of op.keys) {
-        if (!map.has(k))
-          return null;
-        out.set(k, map.get(k));
-      }
-      return out;
-    }
-    case "omit": {
-      const drop = new Set(op.keys);
-      const out = new Map;
-      for (const [k, v] of map)
-        if (!drop.has(k))
-          out.set(k, v);
-      return out;
-    }
-    case "partial": {
-      const out = new Map;
-      for (const [k, v] of map)
-        out.set(k, foldRemark(v, "partial"));
-      return out;
-    }
-    case "required": {
-      const req = new Set(op.keys);
-      const out = new Map;
-      for (const [k, v] of map)
-        out.set(k, req.has(k) ? foldRemark(v, "required") : v);
-      return out;
-    }
-    case "extend": {
-      const other = op.otherDescriptor || byName.get(op.otherName);
-      if (!other)
-        return null;
-      const otherMap = foldDeclaredMap(other);
-      if (!otherMap)
-        return null;
-      const out = new Map(map);
-      for (const [k, v] of otherMap) {
-        if (out.has(k))
-          return null;
-        out.set(k, v);
-      }
-      return out;
-    }
-    default:
-      return null;
-  }
-}
-function foldProjectionDescriptor(baseDescriptor, ops, byName) {
-  let map = foldProjectableMap(baseDescriptor);
-  if (!map)
-    return null;
-  for (const op of ops) {
-    map = foldApplyOp(map, op, byName);
-    if (!map)
-      return null;
-  }
-  return { kind: "shape", entries: [...map.values()] };
-}
-function foldParseChain(rhs) {
-  const ops = [];
-  let node = rhs;
-  while (true) {
-    if (!isPlainCall(node))
-      return null;
-    const callee = node[2];
-    if (!Array.isArray(callee))
-      return null;
-    if (foldStr(callee[0]) !== ".")
-      return null;
-    const method = foldStr(callee[3]);
-    if (!FOLD_ALGEBRA.has(method))
-      return null;
-    const argNodes = node.slice(3).map(leafValue);
-    let op;
-    if (method === "partial") {
-      if (argNodes.length)
-        return null;
-      op = { method };
-    } else if (method === "extend") {
-      if (argNodes.length !== 1)
-        return null;
-      const a = argNodes[0];
-      if (Array.isArray(a)) {
-        const inline = schemaLiteralOf(a);
-        if (!inline || inline.kind !== "shape" && inline.kind !== "input")
-          return null;
-        op = { method, otherDescriptor: inline };
-      } else {
-        const name = foldStr(a);
-        if (typeof name !== "string" || !isIdentifierName(name))
-          return null;
-        op = { method, otherName: name };
-      }
-    } else {
-      const keys = foldLiteralKeys(argNodes);
-      if (!keys || !keys.length)
-        return null;
-      op = { method, keys };
-    }
-    ops.unshift(op);
-    const obj = leafValue(callee[2]);
-    if (Array.isArray(obj)) {
-      node = obj;
-      continue;
-    }
-    const base = foldStr(obj);
-    if (typeof base !== "string")
-      return null;
-    return { base, ops };
-  }
-}
-function foldLiteralKeys(argNodes) {
-  const keys = [];
-  for (const a of argNodes) {
-    if (Array.isArray(a)) {
-      if (foldStr(a[0]) !== "array")
-        return null;
-      for (let i = 2;i < a.length; i++) {
-        const k = foldParseStrLit(a[i]);
-        if (k == null)
-          return null;
-        keys.push(k);
-      }
-    } else {
-      const k = foldParseStrLit(a);
-      if (k == null)
-        return null;
-      keys.push(k);
-    }
-  }
-  return keys;
-}
-function foldParseStrLit(node) {
-  const v = foldStr(node);
-  if (typeof v !== "string" || v.length < 2)
-    return null;
-  const q = v[0];
-  if (q !== '"' && q !== "'" || v[v.length - 1] !== q)
-    return null;
-  const inner = v.slice(1, -1);
-  if (/[\\#]/.test(inner))
-    return null;
-  return inner;
-}
-function schemaLiteralOf(node) {
-  if (!Array.isArray(node) || foldStr(node[0]) !== "schema" || node.length !== 3)
-    return null;
-  const body = node[2];
-  return Array.isArray(body) && body[0] === "schema-body" && body[2] && typeof body[2] === "object" && Array.isArray(body[2].entries) ? body[2] : null;
-}
-function walkDerivedSchemas(sexpr, onFolded) {
-  if (!Array.isArray(sexpr))
-    return;
-  const head = foldStr(sexpr[0]);
-  const stmts = head === "program" || head === "block" ? sexpr.slice(2) : [sexpr];
-  const byName = new Map;
-  for (const stmt of stmts) {
-    if (!Array.isArray(stmt))
-      continue;
-    const exported = foldStr(stmt[0]) === "export" && Array.isArray(stmt[2]);
-    const assign = exported ? stmt[2] : stmt;
-    if (foldStr(assign[0]) !== "=" || !Array.isArray(assign[3]))
-      continue;
-    const name = foldStr(assign[2]);
-    if (typeof name !== "string")
-      continue;
-    const literal = schemaLiteralOf(assign[3]);
-    if (literal !== null) {
-      byName.set(name, literal);
-      continue;
-    }
-    const chain = foldParseChain(assign[3]);
-    if (!chain)
-      continue;
-    const baseDesc = byName.get(chain.base);
-    if (!baseDesc)
-      continue;
-    const folded = foldProjectionDescriptor(baseDesc, chain.ops, byName);
-    if (!folded)
-      continue;
-    byName.set(name, folded);
-    onFolded({ name, descriptor: folded, node: assign, exported });
-  }
-}
-function foldDerivedSchemas(sexpr) {
-  walkDerivedSchemas(sexpr, ({ descriptor, node }) => {
-    node[3] = ["schema", {}, ["schema-body", {}, descriptor, ["none", {}]]];
-  });
-}
 
 // src/dom.js
 var HTML_TAGS = new Set([
@@ -4208,17 +3940,16 @@ var SVG_ATTRS = new Set([
 ]);
 
 // src/implicit.js
-function applyInsertions(tokens, collect, mintId, opened) {
-  const insertions = collect(tokens, mintId, opened);
+function applyInsertions(tokens, insertions) {
   if (insertions.length === 0)
     return tokens;
   let read = tokens.length - 1;
   let ins = insertions.length - 1;
   tokens.length += insertions.length;
-  for (let write = tokens.length - 1;write >= 0; write--) {
+  for (let write = tokens.length - 1;ins >= 0; write--) {
     if (counter.on)
       counter.n++;
-    if (ins >= 0 && (read < 0 || insertions[ins].at > read)) {
+    if (read < 0 || insertions[ins].at > read) {
       tokens[write] = insertions[ins--].token;
     } else {
       tokens[write] = tokens[read--];
@@ -4915,9 +4646,9 @@ function collectCalls(tokens, mintId, opened) {
   }
   return insertions;
 }
-var implicitBlocks = (tokens, mintId) => applyInsertions(tokens, collectBlocks, mintId);
-var implicitObjects = (tokens, mintId, opened) => applyInsertions(tokens, collectObjects, mintId, opened);
-var implicitCalls = (tokens, mintId, opened) => applyInsertions(tokens, collectCalls, mintId, opened);
+var implicitBlocks = (tokens, mintId) => applyInsertions(tokens, collectBlocks(tokens, mintId));
+var implicitObjects = (tokens, mintId, opened) => applyInsertions(tokens, collectObjects(tokens, mintId, opened));
+var implicitCalls = (tokens, mintId, opened) => applyInsertions(tokens, collectCalls(tokens, mintId, opened));
 
 // src/render.js
 var bracketKinds = (n) => new Set(Object.keys(NESTING).filter((k) => NESTING[k] === n && k !== "INDENT" && k !== "OUTDENT"));
@@ -4963,22 +4694,11 @@ var isHtmlTag = (name) => {
 var isComponentName = (name) => typeof name === "string" && COMPONENT_RE.test(name);
 var COMPONENT_NAME_HINT = "a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para'";
 var isTemplateTag = (name) => isHtmlTag(name) || isComponentName(name);
-var isPropertyRead = (x) => isNode(x) && x[0] === "." && x.length === 4 && wordOf(x[3]) !== undefined;
 function memberPathText(node) {
   if (!isPropertyRead(node))
     return null;
-  const segs = [];
-  let cur = node;
-  for (;isStruct(cur); cur = cur[2]) {
-    if (!isPropertyRead(cur))
-      return null;
-    segs.push(wordOf(cur[3]));
-  }
-  const root = wordOf(cur);
-  if (root === undefined || root === "this" || !isIdentifierName(root))
-    return null;
-  segs.push(root);
-  return segs.reverse().join(".");
+  const words = chainLeaves(node).map(wordOf);
+  return words[0] === undefined || words[0] === "this" || !isIdentifierName(words[0]) ? null : words.join(".");
 }
 var componentPathText = (node) => isPropertyRead(node) && isComponentName(wordOf(node[3])) ? memberPathText(node) : null;
 var componentPathRoot = (text) => text.split(".")[0];
@@ -5490,17 +5210,8 @@ function rewriteRender(tokens, mintId, fail) {
         isTemplateElement = startsWithTag(t);
       }
       if (isTemplateElement) {
-        let isClassOrIdTail = false;
-        if (t.kind === "PROPERTY" && out[out.length - 1]?.kind === ".") {
-          let j = out.length;
-          while (j >= 2 && out[j - 1].kind === "." && out[j - 2].kind === "PROPERTY")
-            j -= 2;
-          if (j >= 2 && out[j - 1].kind === "." && out[j - 2].kind === "IDENTIFIER" && (isTemplateTag(out[j - 2].value) || isComponentName(t.value))) {
-            const before = out[j - 3];
-            if (before === undefined || LINE_BOUNDS.has(before.kind))
-              isClassOrIdTail = true;
-          }
-        }
+        const root = t.kind === "PROPERTY" && out[out.length - 1]?.kind === "." ? chainStart(out.length - 2) : -1;
+        const isClassOrIdTail = out[root]?.kind === "IDENTIFIER" && (isTemplateTag(out[root].value) || isComponentName(t.value)) && (root === 0 || LINE_BOUNDS.has(out[root - 1].kind));
         const isBareTag = clsxEnd || isTagWord || atLineStart || isClassOrIdTail;
         emit(t);
         if (isBareTag) {
@@ -7288,80 +6999,78 @@ function retagTape(tokens) {
   return tokens;
 }
 function tagParamsAt(tokens, i) {
-  {
-    let closeAt = i - 1;
-    let close = tokens[closeAt];
-    if (!close || close.kind === "DO")
-      return;
-    if (close.kind !== ")") {
-      let depth = 0;
-      let found = -1;
-      for (let j = i - 1;j >= 0; j--) {
-        if (counter.on)
-          counter.n++;
-        const t = tokens[j];
-        const k = t.kind;
-        if (RUN_CLOSERS.has(k) || k === "COMPARE" && t.value === ">") {
-          depth++;
-        } else if (RUN_OPENERS.has(k) || k === "COMPARE" && t.value === "<") {
-          depth--;
-        } else if (k === "SHIFT" && t.value === ">>")
-          depth += 2;
-        else if (k === "SHIFT" && t.value === ">>>")
-          depth += 3;
-        else if (depth === 0) {
-          if (k === ":") {
-            if (tokens[j - 1]?.kind === ")")
-              found = j - 1;
-            break;
-          }
-          if (k === "TERMINATOR" || k === "INDENT" || k === "OUTDENT" || k === "=" || k === "->" || k === "=>")
-            break;
-        }
-      }
-      if (found < 0)
-        return;
-      closeAt = found;
-      close = tokens[closeAt];
-    } else {
-      let d = 0;
-      let op = -1;
-      for (let k = i - 1;k >= 0; k--) {
-        if (counter.on)
-          counter.n++;
-        const kk = tokens[k].kind;
-        if (kk === ")" || kk === "CALL_END" || kk === "PARAM_END")
-          d++;
-        else if (kk === "(" || kk === "CALL_START" || kk === "PARAM_START") {
-          if (--d === 0) {
-            op = k;
-            break;
-          }
-        }
-      }
-      if (op > 1 && tokens[op - 1].kind === ":" && tokens[op - 2]?.kind === ")") {
-        closeAt = op - 2;
-        close = tokens[closeAt];
-      }
-    }
+  let closeAt = i - 1;
+  let close = tokens[closeAt];
+  if (!close || close.kind === "DO")
+    return;
+  if (close.kind !== ")") {
     let depth = 0;
-    for (let j = closeAt - 1;j >= 0; j--) {
+    let found = -1;
+    for (let j = i - 1;j >= 0; j--) {
       if (counter.on)
         counter.n++;
       const t = tokens[j];
-      if (t.kind === ")" || t.kind === "CALL_END" || t.kind === "INDEX_END" || t.kind === "]") {
+      const k = t.kind;
+      if (RUN_CLOSERS.has(k) || k === "COMPARE" && t.value === ">") {
         depth++;
-      } else if (t.kind === "(" || t.kind === "CALL_START" || t.kind === "INDEX_START" || t.kind === "[") {
-        if (depth > 0) {
-          depth--;
-          continue;
+      } else if (RUN_OPENERS.has(k) || k === "COMPARE" && t.value === "<") {
+        depth--;
+      } else if (k === "SHIFT" && t.value === ">>")
+        depth += 2;
+      else if (k === "SHIFT" && t.value === ">>>")
+        depth += 3;
+      else if (depth === 0) {
+        if (k === ":") {
+          if (tokens[j - 1]?.kind === ")")
+            found = j - 1;
+          break;
         }
-        if (t.kind === "(") {
-          t.kind = "PARAM_START";
-          close.kind = "PARAM_END";
-        }
-        break;
+        if (k === "TERMINATOR" || k === "INDENT" || k === "OUTDENT" || k === "=" || k === "->" || k === "=>")
+          break;
       }
+    }
+    if (found < 0)
+      return;
+    closeAt = found;
+    close = tokens[closeAt];
+  } else {
+    let d = 0;
+    let op = -1;
+    for (let k = i - 1;k >= 0; k--) {
+      if (counter.on)
+        counter.n++;
+      const kk = tokens[k].kind;
+      if (kk === ")" || kk === "CALL_END" || kk === "PARAM_END")
+        d++;
+      else if (kk === "(" || kk === "CALL_START" || kk === "PARAM_START") {
+        if (--d === 0) {
+          op = k;
+          break;
+        }
+      }
+    }
+    if (op > 1 && tokens[op - 1].kind === ":" && tokens[op - 2]?.kind === ")") {
+      closeAt = op - 2;
+      close = tokens[closeAt];
+    }
+  }
+  let depth = 0;
+  for (let j = closeAt - 1;j >= 0; j--) {
+    if (counter.on)
+      counter.n++;
+    const t = tokens[j];
+    if (t.kind === ")" || t.kind === "CALL_END" || t.kind === "INDEX_END" || t.kind === "]") {
+      depth++;
+    } else if (t.kind === "(" || t.kind === "CALL_START" || t.kind === "INDEX_START" || t.kind === "[") {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      if (t.kind === "(") {
+        t.kind = "PARAM_START";
+        close.kind = "PARAM_END";
+      }
+      break;
     }
   }
 }
@@ -8600,10 +8309,7 @@ ${baseline}`).join(`
 ` && text[v] !== "\r" ? v : keyStart);
     }
     const raw = nm[0];
-    const digits = raw.replace(/_/g, "");
-    if (digits.endsWith("n"))
-      fail(`pragma 'schema.${key}' cannot be a BigInt (${raw}) — schema values are JSON numbers`, v);
-    const n = Number(digits);
+    const n = numberOf(raw, `pragma 'schema.${key}'`, v, fail);
     if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
       fail(`pragma 'schema.${key}' expects a non-negative integer (got ${raw}); use 0 to disable`, v);
     }
@@ -8611,9 +8317,7 @@ ${baseline}`).join(`
     pos = v + raw.length;
   };
   const rejectSchemaLine = (message, at, from) => {
-    if (!tolerant)
-      fail(message, at);
-    lexDiagnostics.push({ message, start: at, end: at, expected: [], got: "" });
+    recover(message, at);
     const f = dslTop();
     const lineStart = tokens[from]?.start ?? at;
     f.droppedAt ??= lineStart;
@@ -8647,11 +8351,6 @@ ${baseline}`).join(`
       f.lines++;
     }
     const tight = !pendingSpaced;
-    const one = (kind, value = ch) => {
-      push(kind, value, pos, pos + value.length);
-      pos += value.length;
-      return true;
-    };
     if (IDENT_START.test(ch)) {
       const start = pos;
       while (pos < text.length && IDENT_PART.test(text[pos]))
@@ -8711,7 +8410,7 @@ ${baseline}`).join(`
           pos = end;
           return true;
         }
-        return one(":");
+        return eat(":", ":");
       }
       case "!":
         if (text[pos + 1] === ">") {
@@ -8719,12 +8418,12 @@ ${baseline}`).join(`
           return true;
         }
         if (tight && (prev?.kind === "S_WORD" || prev?.kind === "S_BANG" || prev?.kind === "S_OPT" || prev?.kind === "S_ENSURE"))
-          return one("S_BANG");
+          return eat("S_BANG", "!");
         fail(`'!' in a schema body is a modifier, written right after its name ('name!', '@ensure!')`, pos);
         break;
       case "?":
         if (tight && (prev?.kind === "S_WORD" || prev?.kind === "S_BANG" || prev?.kind === "S_OPT"))
-          return one("S_OPT");
+          return eat("S_OPT", "?");
         fail(`'?' in a schema body is a modifier, written right after its name ('name?', 'User?')`, pos);
         break;
       case "~":
@@ -8732,21 +8431,21 @@ ${baseline}`).join(`
           schemaArrow(f, "EFFECT", "~>");
           return true;
         }
-        return one("S_TILDE");
+        return eat("S_TILDE", "~");
       case "-":
         if (text[pos + 1] === ">") {
           schemaArrow(f, "->", "->");
           return true;
         }
-        return one("-");
+        return eat("-", "-");
       case "=":
         if (text[pos + 1] === ">")
-          return one("=>", "=>");
+          return eat("=>", "=>", 2);
         break;
       case ".":
         if (text[pos + 1] === ".")
-          return one(text[pos + 2] === "." ? "..." : "..", text[pos + 2] === "." ? "..." : "..");
-        return one(".");
+          return text[pos + 2] === "." ? eat("...", "...", 3) : eat("..", "..", 2);
+        return eat(".", ".");
       case "@": {
         if (!IDENT_START.test(text[pos + 1] ?? ""))
           fail(`expected a directive name after '@'`, pos);
@@ -8769,15 +8468,15 @@ ${baseline}`).join(`
           return true;
         }
         openBracket("array", pos);
-        return one("[");
+        return eat("[", "[");
       }
       case "{":
         openBracket("object", pos);
-        return one("{");
+        return eat("{", "{");
       case "(": {
         openBracket("group", pos);
         openIsland("params");
-        return one("(");
+        return eat("(", "(");
       }
       case "]":
       case "}":
@@ -8786,13 +8485,13 @@ ${baseline}`).join(`
           closeSchema(f);
         return false;
       case ",":
-        return one(",");
+        return eat(",", ",");
       case ";":
         pushTerminator(";", pos, pos + 1);
         pos++;
         return true;
       case "|":
-        return one("|");
+        return eat("|", "|");
       case '"':
       case "'": {
         if (text.startsWith(ch.repeat(3), pos)) {
@@ -9103,9 +8802,7 @@ ${baseline}`).join(`
         return glyph === "{" || glyph === "*";
       })()) {
         push("TYPE_ONLY", word, start, pos);
-      } else if (word === "type" && prev?.kind === "EXPORT" && (() => {
-        return text[skipBlanks(text, pos)] === "{";
-      })()) {
+      } else if (word === "type" && prev?.kind === "EXPORT" && text[skipBlanks(text, pos)] === "{") {
         push("TYPE_ONLY", word, start, pos);
       } else if (word === "type" && parens[parens.length - 1]?.specifiers === true && (() => {
         const next = wordAfter(pos);
@@ -9478,13 +9175,11 @@ ${baseline}`).join(`
           prev.kind = "?.";
           prev.value = "?.";
           prev.end = pos + 2;
-          push("PROPERTY", "prototype", pos, pos + 2);
-          push(".", ".", pos, pos + 2);
         } else {
           push(".", ".", pos, pos + 2);
-          push("PROPERTY", "prototype", pos, pos + 2);
-          push(".", ".", pos, pos + 2);
         }
+        push("PROPERTY", "prototype", pos, pos + 2);
+        push(".", ".", pos, pos + 2);
         pos += 2;
         continue;
       }
@@ -9597,7 +9292,7 @@ ${baseline}`).join(`
   for (const { code, raw } of islands) {
     retagTape(raw);
     let toks = raw.map((t) => t.kind === "SCHEMA_BODY" ? t : { ...t });
-    if (toks[0]?.kind === "INDENT" && closingOutdent(toks, 0) === toks.length - 1)
+    if (toks[0]?.kind === "INDENT" && closerOf(toks, 0) === toks.length - 1)
       toks = toks.slice(1, -1);
     layout(toks, implicitOpeners);
     const loose = toks.find((t) => t.kind === "LOOSE_ELSE" && t.newLine && islandLineKeywords.has(t.id));
@@ -9608,16 +9303,6 @@ ${baseline}`).join(`
   }
   return { tokens, trivia, source, lexDiagnostics, payloads, data, islandLineKeywords, implicitOpeners, nextId };
 }
-var closingOutdent = (tokens, at) => {
-  let depth = 0;
-  for (let k = at;k < tokens.length; k++) {
-    if (tokens[k].kind === "INDENT")
-      depth++;
-    else if (tokens[k].kind === "OUTDENT" && --depth === 0)
-      return k;
-  }
-  return -1;
-};
 function rejectReservedWords(tokens, text, fail, payloads) {
   for (const [i, t] of tokens.entries()) {
     if (t.kind !== "RESERVED")
@@ -9693,7 +9378,7 @@ function finishLayout(tokens, fail) {
     else if (k === "CALL_END")
       calls--;
     else if (calls > 0 && (k === "->" || k === "=>") && i > 0 && (ARROW_COMMA_AFTER.has(tokens[i - 1].kind) || tokens[i - 1].kind === "IDENTIFIER" && (tokens[i - 1].value === "Infinity" || tokens[i - 1].value === "NaN"))) {
-      commas.push(i);
+      commas.push({ at: i, token: { kind: ",", value: ",", start: t.start, end: t.start } });
     }
     const n = NESTING[k];
     if (n === 1) {
@@ -9731,22 +9416,7 @@ function finishLayout(tokens, fail) {
     }
     loose[d] = true;
   }
-  if (commas.length === 0)
-    return tokens;
-  let read = tokens.length - 1, c = commas.length - 1;
-  tokens.length += commas.length;
-  for (let write = tokens.length - 1;c >= 0; write--) {
-    if (counter.on)
-      counter.n++;
-    if (read < commas[c]) {
-      const at = tokens[write + 1];
-      tokens[write] = { kind: ",", value: ",", start: at.start, end: at.start };
-      c--;
-    } else {
-      tokens[write] = tokens[read--];
-    }
-  }
-  return tokens;
+  return applyInsertions(tokens, commas);
 }
 function pairImplicit(tape, implicit) {
   const pairs = new Map, open = [];
@@ -10588,14 +10258,6 @@ function classBodyReject(stores, body, model) {
   }
   return null;
 }
-var chainLeaves = (node) => {
-  const out = [];
-  let cur = node;
-  for (;isNode(cur) && cur[0] === "." && cur.length === 4 && wordOf(cur[3]) !== undefined; cur = cur[2])
-    out.push(cur[3]);
-  out.push(cur);
-  return out.reverse();
-};
 var isValuePair = (x) => isNode(x) && x[0] === ":" && x.length === 4 && x[1].void !== true;
 var isChildren = (x) => isNode(x) && x[0] === "children" && x.length === 3;
 var childStart = (x) => !isStruct(x) || isNode(x) && x[0] === "schema" ? -1 : isNode(x) ? 2 : 0;
@@ -25353,13 +25015,13 @@ function compile(source, options = {}) {
   }
   return emitSource(parseSource(source, options), options);
 }
-function parseSource(source, { path = "<anonymous>", face = "js", tolerant = false, foldProjections = false } = {}) {
+function parseSource(source, { path = "<anonymous>", face = "js", tolerant = false } = {}) {
   if (typeof source !== "string") {
     const kind = source === null ? "null" : Array.isArray(source) ? "an array" : `a ${typeof source}`;
     throw new CompileError(`compile: source must be a string; got ${kind}`, { path });
   }
   try {
-    requireSwitches("compile", { tolerant, foldProjections });
+    requireSwitches("compile", { tolerant });
     faceClass(face);
   } catch (err) {
     throw new CompileError(`${path}: ${err.message}`, { path });
@@ -25381,8 +25043,6 @@ function parseSource(source, { path = "<anonymous>", face = "js", tolerant = fal
   if (result.diagnostics.length > 0 && !(tolerant && result.sexpr != null)) {
     throw diagnosticError(file, path, result.diagnostics[0]);
   }
-  if (foldProjections)
-    foldDerivedSchemas(result.sexpr);
   const data = parser.lexer.dataSection();
   const dataPayload = data?.text ?? null;
   const dataLine = data === null ? null : file.lineColAt(data.start).line + 1;
@@ -33987,7 +33647,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "41d05a04c1df2c01";
+var compilerBuild = () => "73ef08a1b1dabbcc";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
