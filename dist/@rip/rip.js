@@ -26683,7 +26683,6 @@ function __pendingResidue() {
   return { held, length };
 }
 function __flushEffects() {
-  let failed = false, error;
   while (__pendingEffects.size > 0) {
     const next = __pendingEffects.shift();
     if (next._disposed)
@@ -26691,14 +26690,22 @@ function __flushEffects() {
     try {
       next.run();
     } catch (e) {
-      if (!failed) {
-        failed = true;
-        error = e;
-      }
+      drainReporting();
+      throw e;
     }
   }
-  if (failed)
-    throw error;
+}
+function drainReporting() {
+  while (__pendingEffects.size > 0) {
+    const next = __pendingEffects.shift();
+    if (next._disposed)
+      continue;
+    try {
+      next.run();
+    } catch (e) {
+      __effectErrorReporter("[Rip] effect error:", e);
+    }
+  }
 }
 var __runCounter = 0;
 
@@ -26787,7 +26794,7 @@ function track(dep, sub) {
 function linkThisRun(dep, sub) {
   const mark = dep._readRun;
   if (mark === sub._epoch)
-    return dep._readLink.epoch === mark ? dep._readLink : null;
+    return dep._readLink?.epoch === mark ? dep._readLink : null;
   if (mark < sub._epoch || sub._cursor === null)
     return null;
   if (sub._index !== null)
@@ -26838,7 +26845,7 @@ function endRun(sub) {
   const cursor = sub._cursor;
   let l = cursor === null ? sub._depsHead : cursor.nextDep;
   while (l !== null) {
-    detachSub(l.dep, l);
+    unlink(l);
     l = l.nextDep;
   }
   if (cursor === null)
@@ -26848,9 +26855,14 @@ function endRun(sub) {
   sub._index = null;
   sub._running--;
 }
+function unlink(l) {
+  detachSub(l.dep, l);
+  if (l.dep._readLink === l)
+    l.dep._readLink = null;
+}
 function dropAllDeps(sub) {
   for (let l = sub._depsHead;l !== null; l = l.nextDep) {
-    detachSub(l.dep, l);
+    unlink(l);
     l.epoch = 0;
   }
   sub._depsHead = null;
@@ -33496,7 +33508,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "c680b1d0f834b3af";
+var compilerBuild = () => "c5b566803a953539";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

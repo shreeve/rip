@@ -204,17 +204,26 @@ function __pendingResidue() {
 // filtering avoids even calling run() on a known-dead effect. A write
 // during the flush enqueues into the same queue and its nested flush
 // drains that queue shallowest-first, so an owner queued by the outer
-// write still runs before anything it owns. An effect that
-// throws does not stop the flush: the rest still run, and the first
-// exception propagates to the writer once the queue is drained.
+// write still runs before anything it owns. An effect that throws does
+// not stop the flush: the rest still run, each later error goes to the
+// effect error reporter, and the first propagates to the writer once the
+// queue is drained. No error is lost, and the writer catches the error
+// it would have caught alone. The drain after a failure is its own loop:
+// error bookkeeping inside this one measurably slows every write.
 function __flushEffects() {
-  let failed = false, error;
   while (__pendingEffects.size > 0) {
     const next = __pendingEffects.shift();
     if (next._disposed) continue;
-    try { next.run(); } catch (e) { if (!failed) { failed = true; error = e; } }
+    try { next.run(); } catch (e) { drainReporting(); throw e; }
   }
-  if (failed) throw error;
+}
+
+function drainReporting() {
+  while (__pendingEffects.size > 0) {
+    const next = __pendingEffects.shift();
+    if (next._disposed) continue;
+    try { next.run(); } catch (e) { __effectErrorReporter('[Rip] effect error:', e); }
+  }
 }
 
 // ── The dependency graph ─────────────────────────────────────────────
@@ -322,7 +331,7 @@ function track(dep, sub) {
 // read dep too — only then is the run's own list consulted.
 function linkThisRun(dep, sub) {
   const mark = dep._readRun;
-  if (mark === sub._epoch) return dep._readLink.epoch === mark ? dep._readLink : null;
+  if (mark === sub._epoch) return dep._readLink?.epoch === mark ? dep._readLink : null;
   if (mark < sub._epoch || sub._cursor === null) return null;
   if (sub._index !== null) return sub._index.get(dep) ?? null;
   let n = 0;
@@ -368,17 +377,25 @@ function beginRun(sub) {
 function endRun(sub) {
   const cursor = sub._cursor;
   let l = cursor === null ? sub._depsHead : cursor.nextDep;
-  while (l !== null) { detachSub(l.dep, l); l = l.nextDep; }
+  while (l !== null) { unlink(l); l = l.nextDep; }
   if (cursor === null) sub._depsHead = null; else cursor.nextDep = null;
   sub._index = null;
   sub._running--;
+}
+
+// A link leaving its subscriber's list leaves its source entirely: the
+// source's last-read memo would otherwise keep the link, and through it
+// a stopped effect and everything its closure holds, alive.
+function unlink(l) {
+  detachSub(l.dep, l);
+  if (l.dep._readLink === l) l.dep._readLink = null;
 }
 
 // A dropped link also stops counting as read this run: a subscriber
 // freed or disposed mid-run that reads the source again gets a fresh
 // link in its own list, never the dropped one re-attached outside it.
 function dropAllDeps(sub) {
-  for (let l = sub._depsHead; l !== null; l = l.nextDep) { detachSub(l.dep, l); l.epoch = 0; }
+  for (let l = sub._depsHead; l !== null; l = l.nextDep) { unlink(l); l.epoch = 0; }
   sub._depsHead = null;
   sub._cursor = null;
   sub._index = null;
