@@ -3418,8 +3418,8 @@ describe('render scanner: ids, classes, and line shapes', () => {
     expect(inBody('button @click: -> n\n  x-icon')).toContain(element);
   });
 
-  test('an inline else element takes a custom element after a block holding a handler', () => {
-    expect(inBody('div\n  if n\n    p @click: -> n\n  else span x-icon "i"')).toContain(element);
+  test('an inline else heads a custom element after a block holding a handler', () => {
+    expect(inBody('div\n  if n\n    p @click: -> n\n  else x-icon "i"')).toContain(element);
   });
 
   test('a block under a compound assignment or a trailing comma continues the value', () => {
@@ -3430,17 +3430,19 @@ describe('render scanner: ids, classes, and line shapes', () => {
   test('a custom element may open a render block, on its line or the next', () => {
     expect(js('Foo = component\n  render\n    x-icon\n')).toContain(element);
     expect(js('Foo = component\n  render x-icon\n')).toContain(element);
-    expect(js('Foo = component\n  render .card x-icon "i"\n')).toContain(element);
+    expect(() => js('Foo = component\n  render .card x-icon "i"\n')).toThrow(/'x-icon' names nothing here, and `x-icon "i"` after the head/);
   });
 
   test('a render block outside a component rejects', () => {
     expect(() => js('render\n  x-icon')).toThrow(/render blocks can only be used inside a component/);
   });
 
-  test('a custom element nests after a class chain or a bare class line', () => {
-    expect(inBody('div.a.b x-icon "i"')).toContain(element);
-    expect(inBody('div\n  .card x-icon "i"')).toContain(element);
-    expect(inBody('div\n  p\n  .card x-icon "i"')).toContain(element);
+  // After the head a tag word is the line's text, so the joined word is named whole.
+  test('a custom element after a class chain or a bare class line is one word', () => {
+    const joined = /'x-icon' names nothing here, and `x-icon "i"` after the head/;
+    expect(() => inBody('div.a.b x-icon "i"')).toThrow(joined);
+    expect(() => inBody('div\n  .card x-icon "i"')).toThrow(joined);
+    expect(() => inBody('div\n  p\n  .card x-icon "i"')).toThrow(joined);
   });
 
   test('a hyphenated word after an operator or a member chain is subtraction', () => {

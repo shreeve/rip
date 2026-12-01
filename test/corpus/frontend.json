@@ -8495,10 +8495,10 @@
   "tolerant": "7oxt8yq0s7o",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a hyphenated word after a tag on its line nests a custom element": {
-  "tokens": "3pxu77viixstm",
-  "tree": "2egopsq1cuu0u",
-  "tolerant": "3luou5zbzlt",
+ "row components.rip › fail a hyphenated word after a tag on its line is one word, the line's text": {
+  "tokens": "33xq3e3dwxcbl",
+  "tree": "2dl4ng8iirjqz",
+  "tolerant": "28plf67i3at38",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a keyword-led custom element is one tag, and do-iife stays the iife": {
@@ -9911,16 +9911,16 @@
   "tolerant": "1v0jbzce7iqlm",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail an inline nested element with a children block cannot await": {
-  "tokens": "2074jxscz48wu",
-  "tree": "2cg932vw4t6ms",
-  "tolerant": "ohe2e6zlg4iq",
+ "row components.rip › fail an inline text child cannot await": {
+  "tokens": "36w1stf1fbvqr",
+  "tree": "20ivqd3mvoyi4",
+  "tolerant": "cemfcpwjtdnc",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail an inline nested arrow cannot await": {
-  "tokens": "rdc3ntl27xbp",
-  "tree": "1nltoi3fcrvxs",
-  "tolerant": "39wd72oixijw",
+ "row components.rip › fail an inline children arrow cannot await": {
+  "tokens": "3imorvqp2dxhr",
+  "tree": "19do6ys1nxmeh",
+  "tolerant": "n0futnv2va8n",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a module binding spelled like a tag renders its value and keeps the block on the line": {
@@ -9947,13 +9947,13 @@
   "tolerant": "391c3i6ylu0g3",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a module binding spelled like a tag with its own text after a head rejects": {
+ "row components.rip › fail a module binding spelled like a tag with its own text after a head takes no block": {
   "tokens": "4fp3cqf7te3w",
   "tree": "32vhgc0senpgk",
   "tolerant": "1v882j3lxgws1",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a render local spelled like a tag with its own text nested on the line rejects": {
+ "row components.rip › fail a render local spelled like a tag with its own text nested on the line takes no block": {
   "tokens": "3bjhijj8sd6uv",
   "tree": "35facqfrxpwyh",
   "tolerant": "y54tzh2rw45c",
@@ -10121,10 +10121,10 @@
   "tolerant": "48ebxw479akt",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a nested element's own call leaves the block to the head": {
-  "tokens": "2imwuhjcha2n",
-  "tree": "2xl5mesv3z8yz",
-  "tolerant": "wxb9q60fidkx",
+ "row components.rip › fail an attributed call after a head rejects before a children block": {
+  "tokens": "3m0p7sjunllzn",
+  "tree": "37u3allrsrzcl",
+  "tolerant": "3gxqrq6e29yhe",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a tight call of an unbound tag word with no attribute reads nothing": {
@@ -10409,7 +10409,7 @@
   "tolerant": "1sh83y8jcmhky",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a nested tag word takes its own argument before the children arrow": {
+ "row components.rip › fail a nested tag word with its own text takes no children arrow": {
   "tokens": "3fm7xwihoq75l",
   "tree": "1u840zxfl712f",
   "tolerant": "35lj2nbbm36dm",
@@ -10727,10 +10727,10 @@
   "tolerant": "3hmqjcaggjbnu",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › test an inline nested element keeps its handler function": {
-  "tokens": "353l79c9ycfp0",
-  "tree": "19qalpoxywati",
-  "tolerant": "3d5ewjgrko8al",
+ "row components.rip › fail a tag word after a head takes no listener": {
+  "tokens": "s6j7qkiam2g2",
+  "tree": "g54a6digbvbh",
+  "tolerant": "2d72ef94bnagp",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a nested function handler awaits in its own body": {
@@ -10937,7 +10937,7 @@
   "tolerant": "26yq27bpkw0p6",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a tight call with an attribute after a head nests its element": {
+ "row components.rip › fail a tight call with an attribute after a head rejects": {
   "tokens": "9c4h10p3z2qa",
   "tree": "xzeiycngpd6x",
   "tolerant": "17mhzyc1bfkmj",
@@ -10985,10 +10985,10 @@
   "tolerant": "yuwxn8e3wef",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a call before a one-line arrow leaves it to the head": {
-  "tokens": "3bts18hqcl8qd",
-  "tree": "175bsmi200drs",
-  "tolerant": "2g7jht09ota9r",
+ "row components.rip › code a bound tag word's call before a one-line arrow is text, and the arrow is the head's": {
+  "tokens": "9rr70h08uysj",
+  "tree": "28ha9ryi7h9kj",
+  "tolerant": "3lo14j3ouwi98",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a postfix branch after a module binding spelled like a tag with a block rejects": {
@@ -10997,7 +10997,7 @@
   "tolerant": "2f33l9qvdecat",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a postfix branch after an unbound tag word with a block nests the element": {
+ "row components.rip › fail a postfix branch after an unbound tag word with a block rejects": {
   "tokens": "3839x308hp7vc",
   "tree": "12kfkgg88dfud",
   "tolerant": "1w9car21zarje",
@@ -11063,10 +11063,10 @@
   "tolerant": "okjyw9bzqudj",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a bound word after a head with its own text and no attribute rejects": {
-  "tokens": "1t8qsc9z3ovxc",
-  "tree": "wq413snxkmwg",
-  "tolerant": "3g8j5ba7qwufx",
+ "row components.rip › code a bound word after a head with its own text is its value": {
+  "tokens": "1nknfft4jpd2",
+  "tree": "14uqqolrsjhxb",
+  "tolerant": "2rqrzilvohsp7",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a bound word's tight call after a head is its value": {
@@ -11075,13 +11075,13 @@
   "tolerant": "264t6t0wvb9s9",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code an unbound tag word after a head with its own text nests its element": {
+ "row components.rip › fail an unbound tag word after a head with its own text reads nothing": {
   "tokens": "24pmed6drm9hg",
   "tree": "19c8msy6mx91u",
   "tolerant": "22wo51fzf9e7w",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a tag word after a head with an attribute nests its element": {
+ "row components.rip › fail a tag word after a head with an attribute rejects": {
   "tokens": "3edsf9964wpv",
   "tree": "1555d4hdcfbeq",
   "tolerant": "2b5ka9sgp3dty",
@@ -11123,10 +11123,10 @@
   "tolerant": "2uc3rhjp7w43n",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a module binding spelled like a tag heading a nested selector with text rejects": {
-  "tokens": "3i9tz2coe4ilr",
-  "tree": "dqjdgqqia7w8",
-  "tolerant": "3o6g66q4z20kb",
+ "row components.rip › code a module binding spelled like a tag heading a nested selector with text is its value": {
+  "tokens": "3vjrq625twbr4",
+  "tree": "2p6wda62f0k0t",
+  "tolerant": "2e4gegv78hnxw",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a render local spelled like a tag heading a tight call with arguments rejects": {
