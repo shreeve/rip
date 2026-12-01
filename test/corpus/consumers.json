@@ -7391,6 +7391,14 @@
   "js": "2t61vd0ow6d0n",
   "ts": "2t61vd0ow6d0n"
  },
+ "row components.rip › fail a bare word inside a tag word's text after a head rejects": {
+  "js": "1zc5ltym8hibp",
+  "ts": "1zc5ltym8hibp"
+ },
+ "row components.rip › fail an unbound tag word inside a tag word's text after a head reads nothing": {
+  "js": "1dk7liq5eak9g",
+  "ts": "1dk7liq5eak9g"
+ },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
   "js": "3boljizupnza",
   "ts": "2xaup1f6k9he"

@@ -11087,6 +11087,18 @@
   "tolerant": "2b5ka9sgp3dty",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a bare word inside a tag word's text after a head rejects": {
+  "tokens": "23ltujnx79sbt",
+  "tree": "294sa5hslwwg",
+  "tolerant": "18uyals5qmu3f",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound tag word inside a tag word's text after a head reads nothing": {
+  "tokens": "2i81vcss8kaaf",
+  "tree": "2yu96nz506a5h",
+  "tolerant": "1wj9kope3vkzf",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
   "tokens": "3vuxes5giyisa",
   "tree": "2490wdb6fbwn8",
