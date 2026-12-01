@@ -232,12 +232,12 @@
   "ts": "2estvlvwhdk77"
  },
  "pkg packages/email/preview/app/routes/[...rest].rip": {
-  "js": "2cwwrawraj8iu",
-  "ts": "16x5dy3aodpxb"
+  "js": "1k5fdwium0aru",
+  "ts": "1jiwa17j72tq1"
  },
  "pkg packages/email/preview/app/routes/_layout.rip": {
-  "js": "2lw1491zvw9z0",
-  "ts": "59f59k0h9cn9"
+  "js": "3ormpqhwul48l",
+  "ts": "3rh4zfrulig37"
  },
  "pkg packages/email/preview/app/routes/index.rip": {
   "js": "104rbotry693e",
@@ -912,8 +912,8 @@
   "ts": "wbq174ejuxbt"
  },
  "pkg packages/tui/demo/files.rip": {
-  "js": "1yiinlk23ijsx",
-  "ts": "1w2nr1b6ifldp"
+  "js": "3onhe6gpbvcn2",
+  "ts": "7gsu0bhz2p6f"
  },
  "pkg packages/tui/demo/hn/api.rip": {
   "js": "a8zxoij2u9gw",
