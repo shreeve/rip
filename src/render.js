@@ -88,7 +88,7 @@ const BLOCK_VALUE_HEADS = new Set(['IF', 'UNLESS', 'TRY', 'SWITCH']);
 // Kinds after which a block INDENT belongs to a control-flow head, never
 // to an element.
 const CONTROL_FLOW_TAILS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'SWITCH', 'WHEN', 'FORIN', 'FOROF', 'FORAS', 'FORASAWAIT', 'BY']);
-// Kinds that can end a nested element's head on a line a tag starts.
+// Kinds that can end a tag word's own arguments after a line's head.
 const ELEMENT_TAILS = new Set(['PROPERTY', 'STRING', 'STRING_END', 'NUMBER', 'BOOL', 'CALL_END', ')', ']', 'INDEX_END', '}', 'MAYBE_DAMMIT']);
 
 const isArrow = (t) => t.kind === '->' || t.kind === '=>';
@@ -323,13 +323,15 @@ export function rewriteRender(tokens, mintId, fail) {
   // word or selector chain? Spelling decides; what a name binds is the
   // emitter's question.
   const headIsElement = (from, to) => isComponentName(out[to].value) || isHtmlTag(String(out[from].value).split('#')[0]);
-  // Does a word after the line's head start an element nested in the line?
+  // Does a word after the line's head spell a tag or component, which groups
+  // its own arguments (the emitter rejects it as markup there)?
   const namesElement = (tok) => tok.kind === 'IDENTIFIER' && isTemplateTag(tok.value);
 
   // Does an element argument start at out[j]: after the head, a comma,
   // the element's own `(`, its dynamic classes (`p.("a") b`), at the start
-  // of a line of its body, or after a tag word or selector chain, which
-  // heads a nested element (`p a.btn ~fade`)? A word after any other word
+  // of a line of its body, or after a tag word or selector chain, whose own
+  // arguments it starts (`p a.btn ~fade`, which the emitter rejects: every
+  // tag starts its own line)? A word after any other word
   // is that word's argument (`p f ~mask` is `p f(~mask)`), never the
   // element's.
   const argumentStarts = (j) => {
@@ -349,9 +351,9 @@ export function rewriteRender(tokens, mintId, fail) {
 
   // Does a juxtaposed call (`wrap go`) open at bracket depth 0 within
   // out[from..to]? Its arguments run on to the end of the line, commas
-  // and arrows included. A word or selector chain heading a nested
-  // element (`p a "t" ->`, `p a.btn i ->`) opens that element's arguments
-  // instead.
+  // and arrows included. A tag word or selector chain after the head
+  // (`p a "t" ->`, `p a.btn i ->`) opens its own arguments instead, which
+  // the emitter's one-tag check reads.
   const opensCall = (from, to) => {
     for (let k = from, depth = 0; k < to; k++) {
       const a = out[k];
@@ -369,7 +371,8 @@ export function rewriteRender(tokens, mintId, fail) {
   // 'function' (its body is code). On an element's line an arrow means
   // what a block in its place means: the children of the line's head
   // (`div ->`, `div title: t, ->`, `div "hi" ->`, `li a ->`, `p v + a ->`),
-  // or of a nested element after its own arguments (`p a "t" ->`), and
+  // or of a tag word after its own arguments (`p a "t" ->`, which the
+  // emitter rejects: every tag starts its own line), and
   // inside the element's own parentheses (`li(-> b "x")`). A tag word
   // nested past another word takes it (`p f a ->`), which the emitter
   // rejects. An arrow after `key:` or `=`, inside a juxtaposed call or

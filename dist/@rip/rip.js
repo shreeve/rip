@@ -19388,10 +19388,48 @@ function rejectModifierRead(cx, x) {
     rejectModifierRead(cx, part);
 }
 function rejectUnboundText(cx, node, root, at) {
-  const text = textOf(cx, node);
-  const call = isCall(node) ? `, or give the call an attribute (\`${textOf(cx, node[2])}(class: …, …)\`)` : "";
-  const message = at === "inline" ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>${call}` : at === "line" ? `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>` : `emitter: '${root}' names nothing here, and the parentheses make \`${text}\` a value — drop them to build a <${root}>`;
+  const text = textOf(cx, node).split(`
+`)[0];
+  const message = at === "inline" ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>` : at === "line" ? `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>` : `emitter: '${root}' names nothing here, and the parentheses make \`${text}\` a value — drop them to build a <${root}>`;
   throw wordOf(node) !== undefined ? wordError(cx, node, message) : positionedError(cx, node, message, cx.rstate.node);
+}
+var BRANCH_KINDS = new Set(["if", "switch", "loop", "slot"]);
+function rejectInlineMarkup(cx, x, r, outer = x) {
+  const tight = tightCall(cx, x);
+  const markup = (a) => isObjectShape(a) || isChildren(a) || wordOf(a) === undefined && isNode(a) && (tight ? BRANCH_KINDS.has(renderReading(a).kind) : !["text", "element"].includes(renderReading(a).kind));
+  if (r.id !== undefined || r.classExprs !== undefined || r.args.some(markup)) {
+    const value = outer === x && r.id === undefined && r.classExprs === undefined && pathRootBound(cx, r.tag) && r.args.every((a) => isChildren(a) || !markup(a));
+    const text = r.args.filter((a) => !isChildren(a)).map((a) => textOf(cx, a)).join(", ");
+    throw ownLineError(cx, outer, value ? `, or write \`${textOf(cx, x[2])}(${text})\` for its value` : "");
+  }
+  if (!pathRootBound(cx, r.tag))
+    rejectUnboundText(cx, x, r.tag, "inline");
+  if (tight)
+    return;
+  for (const a of r.args) {
+    const word = wordOf(a);
+    const reading = word === undefined ? null : wordReading(cx, a);
+    if (reading === "tag")
+      rejectUnboundText(cx, a, word, "inline");
+    if (reading === "unbound") {
+      throw wordError(cx, a, `emitter: '${word}' names nothing here, so the text \`${textOf(cx, x).split(`
+`)[0]}\` reads ` + `nothing — put \`${ownLineHead(cx, outer)}\` on its own indented line to give it the \`${word}\` attribute`);
+    }
+    if (reading === "component" || reading === "slot")
+      throw ownLineError(cx, outer);
+    const ar = word === undefined && isNode(a) ? renderReading(a) : null;
+    if (ar?.kind === "element")
+      rejectInlineMarkup(cx, a, ar, outer);
+  }
+}
+function ownLineHead(cx, x) {
+  const head = textOf(cx, isCall(x) ? x[2] : x);
+  return head.endsWith(".") ? textOf(cx, x).split(`
+`)[0] : head;
+}
+function ownLineError(cx, x, fix = "") {
+  const r = renderReading(x);
+  return wordError(cx, tagLeaf(x, r.tag) ?? (isCall(x) ? x[2] : x), "emitter: every tag starts its own line — put " + `\`${ownLineHead(cx, x)}\` on its own indented line to nest it${fix} (after the head a word is the line's text, ` + "which takes no attributes or children)");
 }
 function renderNode(cx, sexpr, probe = false, inline = false) {
   if (isSpread(sexpr))
@@ -19404,6 +19442,8 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
         throw unboundWordError(cx, sexpr, word, `globalThis.${word}`);
       return MARKUP_READINGS.has(reading);
     }
+    if (inline && reading === "component")
+      throw ownLineError(cx, sexpr);
     rejectBoundMarkup(cx, sexpr, word, VALUE_READINGS.has(reading));
     return renderWord(cx, sexpr, word, reading);
   }
@@ -19444,28 +19484,26 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
     case "component":
       if (inline && tightCall(cx, sexpr) && !r.args.some(isObjectShape))
         break;
+      if (inline)
+        throw ownLineError(cx, sexpr);
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case "element": {
+      if (inline) {
+        rejectInlineMarkup(cx, sexpr, r);
+        break;
+      }
       const chain = sexpr[0] === "." && r.classExprs === undefined;
       const spelled = r.id === undefined && !minted(cx, tagLeaf(sexpr, r.tag));
-      const tight = r.classExprs === undefined && tightCall(cx, sexpr);
-      if (inline ? chain || tight && !r.args.some(isObjectShape) : tight && r.args.length === 0 && spelled) {
+      if (r.classExprs === undefined && tightCall(cx, sexpr) && r.args.length === 0 && spelled) {
         if (!probe && !pathRootBound(cx, r.tag))
-          rejectUnboundText(cx, sexpr, r.tag, inline ? "inline" : "line");
+          rejectUnboundText(cx, sexpr, r.tag, "line");
         break;
       }
       const content = r.args.some((a) => !isObjectShape(a) && !isChildren(a)) && (r.classes.length > 0 || renderVarKind(cx, r.tag) !== null);
-      if (chain && !inline || content) {
-        if (spelled && pathRootBound(cx, r.tag)) {
-          if (probe)
-            return false;
-          rejectBoundMarkup(cx, sexpr, r.tag, true, content);
-        }
-      }
-      if (inline && spelled && isCall(sexpr) && wordOf(sexpr[2]) === r.tag && pathRootBound(cx, r.tag) && r.args.some((a) => !isObjectShape(a) && !isChildren(a)) && !r.args.some(isObjectShape)) {
-        const rest = cx.b.source.slice(spanOf(cx, sexpr[2])[1], spanOf(cx, sexpr)[1]).split(`
-`)[0].trim();
-        throw wordError(cx, sexpr[2], `emitter: \`${r.tag}\` is a binding; write \`${r.tag}(${rest.replace(/,\s*->.*$/, "")})\` for its value, or rename it to build a <${r.tag}>`);
+      if ((chain || content) && spelled && pathRootBound(cx, r.tag)) {
+        if (probe)
+          return false;
+        rejectBoundMarkup(cx, sexpr, r.tag, true, content);
       }
       return probe || renderElement(cx, sexpr, r);
     }
@@ -19917,6 +19955,8 @@ function renderElementWord(cx, el, siblings, k, owner, inline) {
     return renderBareAttribute(cx, el, word, siblings, k, owner);
   if (inline && reading === "tag")
     rejectUnboundText(cx, leaf, word, "inline");
+  if (inline && reading === "component")
+    throw ownLineError(cx, leaf);
   if (!inline)
     rejectBoundMarkup(cx, leaf, word, VALUE_READINGS.has(reading));
   if (reading !== "nothing")
@@ -33875,7 +33915,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "0e6bcd2b5cdd70a1";
+var compilerBuild = () => "a35ed8890dfc8133";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

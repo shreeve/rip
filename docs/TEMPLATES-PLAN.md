@@ -231,11 +231,12 @@ reflect them.
 12. **A render line has four slots** (2026-11-30): its head (a component
     or a tag, by spelling), its classes and attributes (boolean shorthand
     included), its text, and its children (a block, or `->`). After the
-    head a word, a member chain, a call without an attribute, or a string
-    is text whatever it spells; a call with an attribute
-    (`span(class: k, "x")`) nests its element. Alone on its line a tag
-    word or selector is the element, and one rooted at a binding rejects,
-    naming `= x`. What a name binds never chooses a reading.
+    head a word, a member chain, a call, or a string is text whatever it
+    spells; every tag starts its own line, so a tag word there carrying
+    attributes or children (`li a href: u, "Home"`) rejects, naming the
+    indented line. Alone on its line a tag word or selector is the
+    element, and one rooted at a binding rejects, naming `= x`. What a
+    name binds never chooses a reading.
 
 ## Verification
 

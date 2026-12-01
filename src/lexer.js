@@ -874,7 +874,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
 
   // A render child position where a custom element's tag name may stand: a
   // line start, or the word spaced after a tag on its line (`div x-icon`
-  // nests the element, as `div span` does).
+  // joins the word, which the emitter reads as that line's text).
   const customElementStart = (prev) => {
     if (renderCodeScope() || codeArrowOnLine()) return false;
     if (prev?.kind === 'INDENT') {

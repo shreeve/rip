@@ -5663,9 +5663,9 @@
   "js": "1y1qcsrlgwiqs",
   "ts": "e25r2rshpv4j"
  },
- "row components.rip › code a hyphenated word after a tag on its line nests a custom element": {
-  "js": "3vrw0c86i60qq",
-  "ts": "38116ifwrg6tx"
+ "row components.rip › fail a hyphenated word after a tag on its line is one word, the line's text": {
+  "js": "l0d34cktpyb1",
+  "ts": "l0d34cktpyb1"
  },
  "row components.rip › code a keyword-led custom element is one tag, and do-iife stays the iife": {
   "js": "fh1ihetan24t",
@@ -6607,13 +6607,13 @@
   "js": "3slgipifh2xmf",
   "ts": "3slgipifh2xmf"
  },
- "row components.rip › fail an inline nested element with a children block cannot await": {
-  "js": "30ybpkq593lln",
-  "ts": "30ybpkq593lln"
+ "row components.rip › fail an inline text child cannot await": {
+  "js": "2tpc3phnuv0yy",
+  "ts": "2tpc3phnuv0yy"
  },
- "row components.rip › fail an inline nested arrow cannot await": {
-  "js": "10sb7ktb6zbjz",
-  "ts": "10sb7ktb6zbjz"
+ "row components.rip › fail an inline children arrow cannot await": {
+  "js": "a6ur41cun6wr",
+  "ts": "a6ur41cun6wr"
  },
  "row components.rip › code a module binding spelled like a tag renders its value and keeps the block on the line": {
   "js": "1s4lpmek2e3l4",
@@ -6631,13 +6631,13 @@
   "js": "r1djqslo828l",
   "ts": "1ep1g1yd6mb38"
  },
- "row components.rip › fail a module binding spelled like a tag with its own text after a head rejects": {
-  "js": "2cwdn5tin98e2",
-  "ts": "2cwdn5tin98e2"
+ "row components.rip › fail a module binding spelled like a tag with its own text after a head takes no block": {
+  "js": "2pzb1r2ioqfeb",
+  "ts": "2pzb1r2ioqfeb"
  },
- "row components.rip › fail a render local spelled like a tag with its own text nested on the line rejects": {
-  "js": "2yq0l5wmk32u0",
-  "ts": "2yq0l5wmk32u0"
+ "row components.rip › fail a render local spelled like a tag with its own text nested on the line takes no block": {
+  "js": "2pzb1r2ioqfeb",
+  "ts": "2pzb1r2ioqfeb"
  },
  "row components.rip › code a component member spelled like a tag with an id selector builds the element": {
   "js": "1d06vdwwvsjv9",
@@ -6731,9 +6731,9 @@
   "js": "q3kmm27vezro",
   "ts": "q3kmm27vezro"
  },
- "row components.rip › code a component path before the block leaves it to the head": {
-  "js": "rs6iaialy0eo",
-  "ts": "3ebztyl5009rq"
+ "row components.rip › fail a component path after a head rejects before a block": {
+  "js": "1l96uxwmdy0re",
+  "ts": "1l96uxwmdy0re"
  },
  "row components.rip › fail an unbound selector before the block is the text of the head, which reads nothing": {
   "js": "30jo34dllyqv9",
@@ -6747,21 +6747,21 @@
   "js": "3qk9fdap4voq2",
   "ts": "3qk9fdap4voq2"
  },
- "row components.rip › code a nested element's own call leaves the block to the head": {
-  "js": "2vfxenuher7kr",
-  "ts": "142menyfm2rjh"
+ "row components.rip › fail an attributed call after a head rejects before a children block": {
+  "js": "1hyb43vt1629t",
+  "ts": "1hyb43vt1629t"
  },
  "row components.rip › fail a tight call of an unbound tag word with no attribute reads nothing": {
-  "js": "o2j5tvxrqqh0",
-  "ts": "o2j5tvxrqqh0"
+  "js": "1cgan85m02fw2",
+  "ts": "1cgan85m02fw2"
  },
  "row components.rip › fail a word after a nested selector takes no block": {
-  "js": "19cm7ejpf5f6e",
-  "ts": "19cm7ejpf5f6e"
+  "js": "1vs63t9sd82mp",
+  "ts": "1vs63t9sd82mp"
  },
  "row components.rip › fail a word after a nested component path takes no block": {
-  "js": "1c8yfgj3v6owr",
-  "ts": "1c8yfgj3v6owr"
+  "js": "1l96uxwmdy0re",
+  "ts": "1l96uxwmdy0re"
  },
  "row components.rip › fail a word after an inline branch's element takes no block": {
   "js": "25ilwz2bil1br",
@@ -6891,9 +6891,9 @@
   "js": "1a7286c56mj6d",
   "ts": "1a7286c56mj6d"
  },
- "row components.rip › fail a transition after a nested tag word belongs to the nested element": {
-  "js": "1qg5u4fn2omo0",
-  "ts": "1qg5u4fn2omo0"
+ "row components.rip › fail a transition after a tag word after a head rejects": {
+  "js": "1add7ncmlxtms",
+  "ts": "1add7ncmlxtms"
  },
  "row components.rip › code a directive after a hyphenated key on an attribute line": {
   "js": "2h4jgh1x58ve8",
@@ -6939,13 +6939,13 @@
   "js": "iljxd4hyhxn9",
   "ts": "iljxd4hyhxn9"
  },
- "row components.rip › code a nested tag word takes its own argument before the children arrow": {
-  "js": "1j7dd16hyry5b",
-  "ts": "bd8hsbwyicuf"
+ "row components.rip › fail a nested tag word with its own text takes no children arrow": {
+  "js": "1hyb43vt1629t",
+  "ts": "1hyb43vt1629t"
  },
- "row components.rip › fail a word nested in a nested element takes no one-line arrow": {
-  "js": "3b6otg0qbighl",
-  "ts": "3b6otg0qbighl"
+ "row components.rip › fail a tag word with a word after a head takes no one-line arrow": {
+  "js": "1hyb43vt1629t",
+  "ts": "1hyb43vt1629t"
  },
  "row components.rip › code a literal standing as a render child is text, never a tag": {
   "js": "3re033wdxas9h",
@@ -6999,9 +6999,9 @@
   "js": "pm1jt8bzw491",
   "ts": "pm1jt8bzw491"
  },
- "row components.rip › fail a component path with an unbound root rejects": {
-  "js": "3ftiqlfnm6pfz",
-  "ts": "3ftiqlfnm6pfz"
+ "row components.rip › fail a component path with an unbound root after a head rejects": {
+  "js": "254hicuyaprts",
+  "ts": "254hicuyaprts"
  },
  "row components.rip › fail a parenthesized type-only import names no value": {
   "js": "3lman4whc6xbk",
@@ -7151,9 +7151,9 @@
   "js": "3r1ul3evjq5ws",
   "ts": "11sunhdg91dkx"
  },
- "row components.rip › test an inline nested element keeps its handler function": {
-  "js": "3pf4wh5nh4g8j",
-  "ts": "14hmtkvex1t6c"
+ "row components.rip › fail a tag word after a head takes no listener": {
+  "js": "3f99scktz7mig",
+  "ts": "3f99scktz7mig"
  },
  "row components.rip › code a nested function handler awaits in its own body": {
   "js": "2kbpalj9js4qy",
@@ -7291,9 +7291,45 @@
   "js": "3skhp9jv8xpk9",
   "ts": "29owuuvt6v8xf"
  },
- "row components.rip › code a tight call with an attribute after a head nests its element": {
-  "js": "dvjh7lyn3vu2",
-  "ts": "1ua39dmt883jf"
+ "row components.rip › code a tag-spelled tight call after a head takes a global as its argument": {
+  "js": "1zgxs4l5wkklp",
+  "ts": "26xcimkqttiz7"
+ },
+ "row components.rip › code a tag-spelled tight call after a head takes a capitalized member as its argument": {
+  "js": "t7jix0zhk3yr",
+  "ts": "2t38dsxh84puv"
+ },
+ "row components.rip › code a tag-spelled selector call after a head takes an unbound capitalized path as its argument": {
+  "js": "30tbz77mj4077",
+  "ts": "3n3wx1ktbz1m5"
+ },
+ "row components.rip › fail a component with attributes after a head rejects": {
+  "js": "1e4ut5th1lo8n",
+  "ts": "1e4ut5th1lo8n"
+ },
+ "row components.rip › fail a capitalized path after a head rejects": {
+  "js": "2xyi3lyowikf5",
+  "ts": "2xyi3lyowikf5"
+ },
+ "row components.rip › fail a capitalized path with text after a head rejects": {
+  "js": "2xyi3lyowikf5",
+  "ts": "2xyi3lyowikf5"
+ },
+ "row components.rip › fail a capitalized path with attributes after a head rejects": {
+  "js": "2xyi3lyowikf5",
+  "ts": "2xyi3lyowikf5"
+ },
+ "row components.rip › fail a bound tag word with text and a block after a head offers its value": {
+  "js": "w5ogmhpwm9ip",
+  "ts": "w5ogmhpwm9ip"
+ },
+ "row components.rip › fail a dynamic-class tag word after a head is named whole": {
+  "js": "35uejwgbuo8w8",
+  "ts": "35uejwgbuo8w8"
+ },
+ "row components.rip › fail a tight call with an attribute after a head rejects": {
+  "js": "14oqpfcd40l2y",
+  "ts": "14oqpfcd40l2y"
  },
  "row components.rip › code a render local named like a component is called after a head": {
   "js": "2172hwdx9barn",
@@ -7323,21 +7359,21 @@
   "js": "267oyp6tnifpq",
   "ts": "267oyp6tnifpq"
  },
- "row components.rip › code a call before a one-line arrow leaves it to the head": {
-  "js": "zkjr5q1xu5vd",
-  "ts": "2f4kk4dzfjel9"
+ "row components.rip › code a bound tag word's call before a one-line arrow is text, and the arrow is the head's": {
+  "js": "ox33gt8y9bjz",
+  "ts": "2ysyh5tm8wc3f"
  },
  "row components.rip › fail a postfix branch after a module binding spelled like a tag with a block rejects": {
-  "js": "23hscr82732o0",
-  "ts": "23hscr82732o0"
+  "js": "22pavkacyyaia",
+  "ts": "22pavkacyyaia"
  },
- "row components.rip › code a postfix branch after an unbound tag word with a block nests the element": {
-  "js": "3r9liizabe7cs",
-  "ts": "3dh878b4r5w62"
+ "row components.rip › fail a postfix branch after an unbound tag word with a block rejects": {
+  "js": "3ntrx4hzite01",
+  "ts": "3ntrx4hzite01"
  },
  "row components.rip › fail a postfix branch after a loop variable spelled like a tag with a block rejects": {
-  "js": "1mk88klpahp5s",
-  "ts": "1mk88klpahp5s"
+  "js": "3cwki78u3ojg5",
+  "ts": "3cwki78u3ojg5"
  },
  "row components.rip › code a capitalized word ending an attribute value or an operand is its value": {
   "js": "1mg0n9rzd9jbt",
@@ -7375,21 +7411,29 @@
   "js": "16rpbwckrndml",
   "ts": "298jve9jq2kgy"
  },
- "row components.rip › fail a bound word after a head with its own text and no attribute rejects": {
-  "js": "31gf1f2086rjp",
-  "ts": "31gf1f2086rjp"
+ "row components.rip › code a bound word after a head with its own text is its value": {
+  "js": "2r0fbsl68ruxl",
+  "ts": "tbjpvi568a07"
  },
  "row components.rip › code a bound word's tight call after a head is its value": {
   "js": "3j3nm889iru0q",
   "ts": "1ntyx3d7gyctr"
  },
- "row components.rip › code an unbound tag word after a head with its own text nests its element": {
-  "js": "28lp3741q8bfv",
-  "ts": "1xci1imqw8yxf"
+ "row components.rip › fail an unbound tag word after a head with its own text reads nothing": {
+  "js": "17n921s07coaa",
+  "ts": "17n921s07coaa"
  },
- "row components.rip › code a tag word after a head with an attribute nests its element": {
-  "js": "3rqakc9uum8bo",
-  "ts": "29cs059agifv0"
+ "row components.rip › fail a tag word after a head with an attribute rejects": {
+  "js": "3f99scktz7mig",
+  "ts": "3f99scktz7mig"
+ },
+ "row components.rip › fail a bare word inside a tag word's text after a head rejects": {
+  "js": "2a6k0qqjycnli",
+  "ts": "2a6k0qqjycnli"
+ },
+ "row components.rip › fail an unbound tag word inside a tag word's text after a head reads nothing": {
+  "js": "1dk7liq5eak9g",
+  "ts": "1dk7liq5eak9g"
  },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
   "js": "3boljizupnza",
@@ -7415,9 +7459,9 @@
   "js": "2yxcileagkpfk",
   "ts": "2yxcileagkpfk"
  },
- "row components.rip › fail a module binding spelled like a tag heading a nested selector with text rejects": {
-  "js": "1xze1wm94p42f",
-  "ts": "1xze1wm94p42f"
+ "row components.rip › code a module binding spelled like a tag heading a nested selector with text is its value": {
+  "js": "1dssqtqhaqcey",
+  "ts": "17og3xvdb7z33"
  },
  "row components.rip › fail a render local spelled like a tag heading a tight call with arguments rejects": {
   "js": "359lubaqb4hoh",
@@ -7447,13 +7491,13 @@
   "js": "14llifukubt3d",
   "ts": "1xydzyadapmso"
  },
- "row components.rip › fail a transition after a nested selector is that element's": {
-  "js": "1zlj0q4x8rhbb",
-  "ts": "1zlj0q4x8rhbb"
+ "row components.rip › fail a transition after a selector after a head rejects": {
+  "js": "1vs63t9sd82mp",
+  "ts": "1vs63t9sd82mp"
  },
- "row components.rip › fail a transition after a nested component path is that component's": {
-  "js": "102gmxiwr3x0h",
-  "ts": "102gmxiwr3x0h"
+ "row components.rip › fail a transition after a nested component path rejects": {
+  "js": "gzdlyfbd1myi",
+  "ts": "gzdlyfbd1myi"
  },
  "row components.rip › fail an exported binding counts as one for a custom element that reads as a subtraction": {
   "js": "2lzwyb0usp8y6",

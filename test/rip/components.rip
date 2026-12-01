@@ -3601,40 +3601,12 @@ code 'a hyphenated tag at a child line start is a custom element', '''
   };
   '''
 
-code 'a hyphenated word after a tag on its line nests a custom element', '''
+fail "a hyphenated word after a tag on its line is one word, the line's text", '''
   A = component
     render
       div
         p x-icon "i"
-        p.card my-el "hi"
-        span aria-label: "x"
-  ''', '''
-  let A = class extends __Component {
-    _init(__given) {
-    }
-    _create() {
-      this._el0 = document.createElement('div');
-      this._el0.setAttribute('data-part', 'A');
-      this._el1 = document.createElement('p');
-      this._el2 = document.createElement('x-icon');
-      this._t0 = document.createTextNode("i");
-      this._el2.appendChild(this._t0);
-      this._el1.appendChild(this._el2);
-      this._el0.appendChild(this._el1);
-      this._el3 = document.createElement('p');
-      this._el4 = document.createElement('my-el');
-      this._t1 = document.createTextNode("hi");
-      this._el4.appendChild(this._t1);
-      this._el3.appendChild(this._el4);
-      this._el3.className = 'card';
-      this._el0.appendChild(this._el3);
-      this._el5 = document.createElement('span');
-      this._el5.setAttribute('aria-label', "x");
-      this._el0.appendChild(this._el5);
-      return this._el0;
-    }
-  };
-  '''
+  ''', ":4:9: emitter: 'x-icon' names nothing here, and `x-icon \"i\"` after the head is the line's text"
 
 code 'a keyword-led custom element is one tag, and do-iife stays the iife', '''
   A = component
@@ -9436,21 +9408,20 @@ fail 'a child component body cannot await', '''
   ''', 'render body evaluates synchronously'
 
 # An element renders every argument but its attribute objects as a child,
-# so an element nested INLINE on the line is a child position too, and so
-# is the children block an inline arrow opens.
-fail 'an inline nested element with a children block cannot await', '''
+# so its inline text is a child position too, and so is the children block
+# an inline arrow opens.
+fail 'an inline text child cannot await', '''
   A = component
     render
       ul
-        li a href: "/"
-          b title: fn!
+        li "t", fn!
   ''', 'render body evaluates synchronously'
 
-fail 'an inline nested arrow cannot await', '''
+fail 'an inline children arrow cannot await', '''
   A = component
     render
       ul
-        li a "t" -> b title: fn!
+        li "t" -> b title: fn!
   ''', 'render body evaluates synchronously'
 
 # A line's block belongs to its head, never to a trailing word that would
@@ -9692,22 +9663,22 @@ code "a module binding's one-line arrow on its line is the head's children", '''
   };
   '''
 
-fail 'a module binding spelled like a tag with its own text after a head rejects', '''
+fail 'a module binding spelled like a tag with its own text after a head takes no block', '''
   menu = 5
   A = component
     render
       p menu "t"
         b "x"
-  ''', ':4:7: emitter: `menu` is a binding; write `menu("t")` for its value, or rename it to build a <menu>'
+  ''', ':4:7: emitter: every tag starts its own line — put `menu` on its own indented line to nest it'
 
-fail 'a render local spelled like a tag with its own text nested on the line rejects', '''
+fail 'a render local spelled like a tag with its own text nested on the line takes no block', '''
   A = component
     render
       menu = (x) -> x
       p menu "t"
         b "x"
       = menu
-  ''', ':4:7: emitter: `menu` is a binding; write `(menu "t")` to call it, or rename the binding'
+  ''', ':4:7: emitter: every tag starts its own line — put `menu` on its own indented line to nest it'
 
 # A tag word with an id selector has no value reading: it builds its
 # element whatever the word binds.
@@ -10250,33 +10221,13 @@ fail 'a component before the block takes none of it', '''
         b "x"
   ''', ':6:7: emitter: a block or `->` belongs to the head of its line, not to `Card` — start a line with `Card` to nest it there'
 
-code 'a component path before the block leaves it to the head', '''
+fail 'a component path after a head rejects before a block', '''
   import UI from './ui.js'
   A = component
     render
       p UI.Card
         b "x"
-  ''', '''
-  import UI from './ui.js';
-  let A = class extends __Component {
-    _init(__given) {
-    }
-    _create() {
-      this._el0 = document.createElement('p');
-      this._el0.setAttribute('data-part', 'A');
-      [this._inst1, this._el2] = __mountChild(this, 'UI.Card', () => new UI.Card({}));
-      this._el0.appendChild(this._el2);
-      this._el3 = document.createElement('b');
-      this._t0 = document.createTextNode("x");
-      this._el3.appendChild(this._t0);
-      this._el0.appendChild(this._el3);
-      return this._el0;
-    }
-    _setup() {
-      this._el2 = __setupChild(this._inst1, this._el2, 'UI.Card');
-    }
-  };
-  '''
+  ''', ':4:7: emitter: every tag starts its own line — put `UI.Card` on its own indented line to nest it'
 
 fail 'an unbound selector before the block is the text of the head, which reads nothing', '''
   A = component
@@ -10313,58 +10264,25 @@ fail 'an unbound tag word before a written comma is text that reads nothing', ''
       li a, -> b "x"
   ''', ":3:8: emitter: 'a' names nothing here, and `a` after the head is the line's text"
 
-code "a nested element's own call leaves the block to the head", '''
+fail 'an attributed call after a head rejects before a children block', '''
   A = component
     render
-      p span(class: "c", "s"), -> b "x"
       p a(href: "/x", "Home")
         b "x"
-  ''', '''
-  let A = class extends __Component {
-    _init(__given) {
-    }
-    _create() {
-      this._frag0 = document.createDocumentFragment();
-      this._el1 = document.createElement('p');
-      this._el2 = document.createElement('span');
-      this._el2.className = "c";
-      this._t0 = document.createTextNode("s");
-      this._el2.appendChild(this._t0);
-      this._el1.appendChild(this._el2);
-      this._el3 = document.createElement('b');
-      this._t1 = document.createTextNode("x");
-      this._el3.appendChild(this._t1);
-      this._el1.appendChild(this._el3);
-      this._frag0.appendChild(this._el1);
-      this._el4 = document.createElement('p');
-      this._el5 = document.createElement('a');
-      this._el5.setAttribute('href', "/x");
-      this._t2 = document.createTextNode("Home");
-      this._el5.appendChild(this._t2);
-      this._el4.appendChild(this._el5);
-      this._el6 = document.createElement('b');
-      this._t3 = document.createTextNode("x");
-      this._el6.appendChild(this._t3);
-      this._el4.appendChild(this._el6);
-      this._frag0.appendChild(this._el4);
-      this._nodes = [...this._frag0.childNodes];
-      return this._frag0;
-    }
-  };
-  '''
+  ''', ':3:7: emitter: every tag starts its own line — put `a` on its own indented line to nest it'
 
 fail 'a tight call of an unbound tag word with no attribute reads nothing', '''
   A = component
     render
       p span("s") -> b "x"
-  ''', ":3:7: emitter: 'span' names nothing here, and `span(\"s\")` after the head is the line's text — put it on a line of its own to nest a <span>, or give the call an attribute"
+  ''', ":3:7: emitter: 'span' names nothing here, and `span(\"s\")` after the head is the line's text — put it on a line of its own to nest a <span>"
 
 fail 'a word after a nested selector takes no block', '''
   A = component
     render
       p a.btn i
         b "x"
-  ''', ':3:13: emitter: a block or `->` belongs to the head of its line, not to `i` — give `a.btn` and `i` lines of their own to nest it there'
+  ''', ':3:7: emitter: every tag starts its own line — put `a.btn` on its own indented line to nest it'
 
 fail 'a word after a nested component path takes no block', '''
   import UI from './ui.js'
@@ -10372,7 +10290,7 @@ fail 'a word after a nested component path takes no block', '''
     render
       p UI.Card i
         b "x"
-  ''', ':4:15: emitter: a block or `->` belongs to the head of its line, not to `i` — give `UI.Card` and `i` lines of their own to nest it there'
+  ''', ':4:7: emitter: every tag starts its own line — put `UI.Card` on its own indented line to nest it'
 
 fail "a word after an inline branch's element takes no block", '''
   A = component
@@ -10861,13 +10779,13 @@ fail 'a parenthesized switch whose branch reads as render markup has no reading'
         else span "y")
   ''', 'a parenthesized branch is a value, and this branch reads as render markup'
 
-fail 'a transition after a nested tag word belongs to the nested element', '''
+fail 'a transition after a tag word after a head rejects', '''
   A = component
     ok := true
     render
       if ok
         p b ~fade
-  ''', 'this directive sits on a nested position'
+  ''', ':5:9: emitter: every tag starts its own line — put `b` on its own indented line to nest it'
 
 # A directive after a hyphenated key on an attribute line applies to the
 # element.
@@ -11020,36 +10938,18 @@ fail 'a children block in a value has no reading', '''
         b "x"
   ''', ':4:30: emitter: a block or `->` here falls inside a value, as an argument of `p`'
 
-code 'a nested tag word takes its own argument before the children arrow', '''
+fail 'a nested tag word with its own text takes no children arrow', '''
   export A = component
     render
       p a "t" ->
         span "k"
-  ''', '''
-  export const A = class extends __Component {
-    _init(__given) {
-    }
-    _create() {
-      this._el0 = document.createElement('p');
-      this._el0.setAttribute('data-part', 'A');
-      this._el1 = document.createElement('a');
-      this._t0 = document.createTextNode("t");
-      this._el1.appendChild(this._t0);
-      this._el2 = document.createElement('span');
-      this._t1 = document.createTextNode("k");
-      this._el2.appendChild(this._t1);
-      this._el1.appendChild(this._el2);
-      this._el0.appendChild(this._el1);
-      return this._el0;
-    }
-  };
-  '''
+  ''', ':3:7: emitter: every tag starts its own line — put `a` on its own indented line to nest it'
 
-fail 'a word nested in a nested element takes no one-line arrow', '''
+fail 'a tag word with a word after a head takes no one-line arrow', '''
   export A = component
     render
       p a b -> span "k"
-  ''', ':3:9: emitter: a block or `->` belongs to the head of its line, not to `b` — give `a` and `b` lines of their own to nest it there'
+  ''', ':3:7: emitter: every tag starts its own line — put `a` on its own indented line to nest it'
 
 code 'a literal standing as a render child is text, never a tag', '''
   export A = component
@@ -11528,11 +11428,11 @@ fail 'a parenthesized component path with an unbound root rejects, as the mounte
     render
       p (nope.Title)
 ''', ":3:8: emitter: 'nope' names nothing in scope, so `(nope.Title)` reads no value — write `(globalThis.nope.Title)` to read a global"
-fail 'a component path with an unbound root rejects', '''
+fail 'a component path with an unbound root after a head rejects', '''
   export A = component
     render
       p nope.Title
-''', ":3:7: emitter: component 'nope.Title' is not defined in this module"
+''', ':3:7: emitter: every tag starts its own line — put `nope.Title` on its own indented line to nest it'
 fail 'a parenthesized type-only import names no value', '''
   import type { Title } from './t.rip'
   export A = component
@@ -11973,13 +11873,12 @@ test 'a call rendered as text passes a bare arrow as a callback', '''
   typeof A
   ''', 'function'
 
-test 'an inline nested element keeps its handler function', '''
+fail 'a tag word after a head takes no listener', '''
   A = component
     render
       ul
         li a @click: -> save! 1
-  typeof A
-  ''', 'function'
+  ''', ':4:10: emitter: every tag starts its own line — put `a` on its own indented line to nest it'
 
 code 'a nested function handler awaits in its own body', '''
   export A = component
@@ -12463,28 +12362,137 @@ code 'a tight call after a head is a value call, its callee spelled like a tag o
   };
   '''
 
-code 'a tight call with an attribute after a head nests its element', '''
+# A tight call's arguments are values, whatever its callee spells.
+
+code 'a tag-spelled tight call after a head takes a global as its argument', '''
+  caption = (s) -> s
   export A = component
     render
-      p "Move", span(class: "keys", "arrow keys")
+      span caption(Object)
   ''', '''
+  let caption = function(s) {
+    return s;
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('span');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(caption(Object) ?? '');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a tag-spelled tight call after a head takes a capitalized member as its argument', '''
+  I18N = {Save: "s"}
+  label = (s) -> s
+  export A = component
+    render
+      button label(I18N.Save)
+  ''', '''
+  let I18N = {Save: "s"};
+  let label = function(s) {
+    return s;
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('button');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = label(I18N.Save) ?? ''; });
+    }
+  };
+  '''
+
+code 'a tag-spelled selector call after a head takes an unbound capitalized path as its argument', '''
+  data = {get: (x) -> x}
+  export A = component
+    render
+      p data.get(Keys.Name)
+  ''', '''
+  let data = {get(x) {
+    return x;
+  }};
   export const A = class extends __Component {
     _init(__given) {
     }
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode("Move");
+      this._t0 = document.createTextNode('');
       this._el0.appendChild(this._t0);
-      this._el1 = document.createElement('span');
-      this._el1.className = "keys";
-      this._t1 = document.createTextNode("arrow keys");
-      this._el1.appendChild(this._t1);
-      this._el0.appendChild(this._el1);
       return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = data.get(Keys.Name) ?? ''; });
     }
   };
   '''
+
+# After a head nothing mounts: a component or capitalized path there rejects,
+# bare, with arguments, or with attributes; only its tight call is a value.
+fail 'a component with attributes after a head rejects', '''
+  Card = component
+    @title := ""
+    render
+      div
+        slot
+  export A = component
+    render
+      p "x", Card(title: 1)
+  ''', ':8:12: emitter: every tag starts its own line — put `Card` on its own indented line to nest it'
+
+fail 'a capitalized path after a head rejects', '''
+  Status = {Active: 1}
+  export A = component
+    render
+      p Status.Active
+  ''', ':4:7: emitter: every tag starts its own line — put `Status.Active` on its own indented line to nest it'
+
+fail 'a capitalized path with text after a head rejects', '''
+  Status = {Active: 1}
+  export A = component
+    render
+      p Status.Active 1
+  ''', ':4:7: emitter: every tag starts its own line — put `Status.Active` on its own indented line to nest it'
+
+fail 'a capitalized path with attributes after a head rejects', '''
+  Status = {Active: 1}
+  export A = component
+    render
+      p Status.Active(x: 1)
+  ''', ':4:7: emitter: every tag starts its own line — put `Status.Active` on its own indented line to nest it'
+
+# A bound tag word whose children make it markup may have meant its value.
+fail 'a bound tag word with text and a block after a head offers its value', '''
+  export A = component
+    a := (x) -> x
+    render
+      p a "t"
+        b "x"
+  ''', ':4:7: emitter: every tag starts its own line — put `a` on its own indented line to nest it, or write `a("t")` for its value'
+
+fail 'a dynamic-class tag word after a head is named whole', '''
+  export A = component
+    render
+      ul
+        li a.("x")
+  ''', ':4:10: emitter: every tag starts its own line — put `a.("x")` on its own indented line to nest it'
+
+fail 'a tight call with an attribute after a head rejects', '''
+  export A = component
+    render
+      p "Move", span(class: "keys", "arrow keys")
+  ''', ':3:15: emitter: every tag starts its own line — put `span` on its own indented line to nest it'
 
 code 'a render local named like a component is called after a head', '''
   Card = component
@@ -12608,26 +12616,25 @@ fail "an unbound tag word before a one-line arrow would own the head's children"
       p menu -> i "x"
   ''', ":3:7: emitter: a block or `->` belongs to the head of its line, not to `menu`"
 
-code 'a call before a one-line arrow leaves it to the head', '''
+code "a bound tag word's call before a one-line arrow is text, and the arrow is the head's", '''
+  import { caption } from './c.js'
   export A = component
     render
-      p span(class: "c", "s") -> b "x"
+      p caption("s") -> b "x"
   ''', '''
+  import { caption } from './c.js';
   export const A = class extends __Component {
     _init(__given) {
     }
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._el1 = document.createElement('span');
-      this._el1.className = "c";
-      this._t0 = document.createTextNode("s");
-      this._el1.appendChild(this._t0);
-      this._el0.appendChild(this._el1);
-      this._el2 = document.createElement('b');
+      this._t0 = document.createTextNode(caption("s") ?? '');
+      this._el0.appendChild(this._t0);
+      this._el1 = document.createElement('b');
       this._t1 = document.createTextNode("x");
-      this._el2.appendChild(this._t1);
-      this._el0.appendChild(this._el2);
+      this._el1.appendChild(this._t1);
+      this._el0.appendChild(this._el1);
       return this._el0;
     }
   };
@@ -12640,77 +12647,15 @@ fail 'a postfix branch after a module binding spelled like a tag with a block re
     render
       p menu if ok
         i "x"
-  ''', ":5:7: emitter: `menu` is a binding; write `menu(if ok)` for its value, or rename it to build a <menu>"
+  ''', ':5:7: emitter: every tag starts its own line — put `menu` on its own indented line to nest it'
 
-code 'a postfix branch after an unbound tag word with a block nests the element', '''
+fail 'a postfix branch after an unbound tag word with a block rejects', '''
   export A = component
     ok := true
     render
       p menu if ok
         i "x"
-  ''', '''
-  export const A = class extends __Component {
-    _init(__given) {
-      this.ok = __state(true);
-    }
-    _create() {
-      this._el0 = document.createElement('p');
-      this._el0.setAttribute('data-part', 'A');
-      this._el1 = document.createElement('menu');
-      this._anchor2 = document.createComment('if');
-      this._el1.appendChild(this._anchor2);
-      this._el0.appendChild(this._el1);
-      return this._el0;
-    }
-    _setup() {
-      {
-        const anchor = this._anchor2;
-        let currentBlock = null;
-        let showing = null;
-        __effect(() => {
-          const show = !!(this.ok.value);
-          const want = show ? 'then' : null;
-          if (want === showing) return;
-          if (currentBlock) {
-            const leaving = currentBlock;
-            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
-            else { leaving.d(true); }
-            currentBlock = null;
-          }
-          showing = want;
-          if (want === 'then') {
-            currentBlock = this.create_block_0(this);
-            currentBlock.c();
-            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
-            currentBlock.p(this);
-            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
-          }
-        });
-        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
-      }
-    }
-    create_block_0(ctx) {
-      let _el3, _t0;
-      return {
-        c() {
-          _el3 = document.createElement('i');
-          _t0 = document.createTextNode("x");
-          _el3.appendChild(_t0);
-          this._first = _el3;
-        },
-        m(target, anchor) {
-          if (target) target.insertBefore(_el3, anchor);
-        },
-        p(ctx) {
-        },
-        f() { },
-        d(detaching) {
-          if (detaching) __detach(_el3);
-        }
-      };
-    }
-  };
-  '''
+  ''', ':4:7: emitter: every tag starts its own line — put `menu` on its own indented line to nest it'
 
 fail 'a postfix branch after a loop variable spelled like a tag with a block rejects', '''
   A = component
@@ -12720,7 +12665,7 @@ fail 'a postfix branch after a loop variable spelled like a tag with a block rej
       for menu in xs
         p menu if ok
           i "x"
-  ''', ":6:9: emitter: `menu` is a binding; write `(menu if ok)` to call it, or rename the binding"
+  ''', ':6:9: emitter: every tag starts its own line — put `menu` on its own indented line to nest it'
 
 # A capitalized word ending a value is that value, never a call the lexer wrote.
 code 'a capitalized word ending an attribute value or an operand is its value', '''
@@ -13069,16 +13014,32 @@ code 'a member call spelled like a tag alone on its line renders its value', '''
   };
   '''
 
-# After a head, a bound word with its own text and no attribute rejects;
-# its tight call is the value, and unbound or with an attribute it nests.
-fail 'a bound word after a head with its own text and no attribute rejects', '''
+# After a head a tag word with its own text is its value, spaced or tight;
+# unbound it reads nothing, and with an attribute it rejects.
+code 'a bound word after a head with its own text is its value', '''
   import { caption } from './x.rip'
-  A = component
-    rows := [1]
+  export A = component
+    w := 1
     render
-      for w in rows
-        span caption w
-  ''', ":6:12: emitter: `caption` is a binding; write `caption(w)` for its value, or rename it to build a <caption>"
+      span caption w
+  ''', '''
+  import { caption } from './x.rip';
+  export const A = class extends __Component {
+    _init(__given) {
+      this.w = __state(1);
+    }
+    _create() {
+      this._el0 = document.createElement('span');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = caption(this.w.value) ?? ''; });
+    }
+  };
+  '''
 
 code "a bound word's tight call after a head is its value", '''
   import { caption } from './x.rip'
@@ -13136,86 +13097,36 @@ code "a bound word's tight call after a head is its value", '''
   };
   '''
 
-code 'an unbound tag word after a head with its own text nests its element', '''
+fail 'an unbound tag word after a head with its own text reads nothing', '''
   export A = component
     rows := [1]
     render
       for w in rows
         span caption w
-  ''', '''
-  export const A = class extends __Component {
-    _init(__given) {
-      this.rows = __state([1]);
-    }
-    _create() {
-      this._anchor0 = document.createComment('for');
-      return this._anchor0;
-    }
-    _setup() {
-      {
-        const __s = { blocks: [], keys: [] };
-        __effect(() => {
-          __reconcile(this._anchor0, __s, this.rows.value, this, this.create_block_0, null);
-        });
-        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
-      }
-    }
-    create_block_0(ctx, w, i) {
-      let _el1, _el2, _t0;
-      let __fr;
-      return {
-        c() {
-          _el1 = document.createElement('span');
-          _el2 = document.createElement('caption');
-          _t0 = document.createTextNode('');
-          _el2.appendChild(_t0);
-          _el1.appendChild(_el2);
-          this._first = _el1;
-        },
-        m(target, anchor) {
-          if (target) target.insertBefore(_el1, anchor);
-        },
-        p(ctx, __w, __i) {
-          w = __w; i = __i;
-          if (__fr) __fr.dispose();
-          const __o = __pushOwner(__fr = __ownerFrame());
-          try {
-            __effect(() => { _t0.data = w ?? ''; });
-          } finally { __popOwner(__o); }
-        },
-        d(detaching) {
-          if (__fr) { __fr.dispose(); __fr = null; }
-          if (detaching) __detach(_el1);
-        }
-      };
-    }
-  };
-  '''
+  ''', ":5:12: emitter: 'caption' names nothing here, and `caption w` after the head is the line's text"
 
-code 'a tag word after a head with an attribute nests its element', '''
+fail 'a tag word after a head with an attribute rejects', '''
   export A = component
     u := "/"
     render
       span a href: u, "x"
-  ''', '''
-  export const A = class extends __Component {
-    _init(__given) {
-      this.u = __state("/");
-    }
-    _create() {
-      this._el0 = document.createElement('span');
-      this._el0.setAttribute('data-part', 'A');
-      this._el1 = document.createElement('a');
-      this._t0 = document.createTextNode("x");
-      this._el1.appendChild(this._t0);
-      this._el0.appendChild(this._el1);
-      return this._el0;
-    }
-    _setup() {
-      __effect(() => { { const __v = this.u.value; __v == null ? this._el1.removeAttribute('href') : this._el1.setAttribute('href', __v); } });
-    }
-  };
-  '''
+  ''', ':4:10: emitter: every tag starts its own line — put `a` on its own indented line to nest it'
+
+# Inside that text, a word that would be markup or an attribute rejects, and
+# so does a tag word with its own text whose root names nothing.
+fail "a bare word inside a tag word's text after a head rejects", '''
+  export A = component
+    a := 1
+    render
+      p a disabled
+  ''', ":4:9: emitter: 'disabled' names nothing here, so the text `a disabled` reads nothing — put `a` on its own indented line to give it the `disabled` attribute"
+
+fail "an unbound tag word inside a tag word's text after a head reads nothing", '''
+  export A = component
+    a := 1
+    render
+      p a b "t"
+  ''', ":4:9: emitter: 'b' names nothing here, and `b \"t\"` after the head is the line's text"
 
 # A word after a dynamic-class head is the head's text, and the block
 # below is the head's, whatever binds the word.
@@ -13394,12 +13305,30 @@ fail 'a loop variable spelled like a tag heading its line with attributes and te
           a href: a.url, "x"
   ''', ':6:9: emitter: `a` is a binding; write `= a href: a.url, "x"` to call it, or rename the binding'
 
-fail 'a module binding spelled like a tag heading a nested selector with text rejects', '''
+code 'a module binding spelled like a tag heading a nested selector with text is its value', '''
   data = {get: (x) -> x}
-  A = component
+  export A = component
     render
       p data.get "name"
-  ''', ':4:7: emitter: `data` is a binding; write `(data.get "name")` to call it, or rename the binding'
+  ''', '''
+  let data = {get(x) {
+    return x;
+  }};
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = data.get("name") ?? ''; });
+    }
+  };
+  '''
 
 fail 'a render local spelled like a tag heading a tight call with arguments rejects', '''
   A = component
@@ -13504,21 +13433,22 @@ code "an element's children inside its own parentheses", '''
   };
   '''
 
-# A tilde after a nested selector is its transition, never a bitwise not.
-fail "a transition after a nested selector is that element's", '''
+# A tilde after a selector after a head is a transition, never a bitwise
+# not, so the selector rejects.
+fail 'a transition after a selector after a head rejects', '''
   A = component
     render
       p a.btn ~fade
-  ''', ":3:14: emitter: a transition (`~name`) runs where a conditional branch enters or leaves"
+  ''', ':3:7: emitter: every tag starts its own line — put `a.btn` on its own indented line to nest it'
 
-fail "a transition after a nested component path is that component's", '''
+fail 'a transition after a nested component path rejects', '''
   import UI from './ui.js'
   A = component
     ok := true
     render
       if ok
         p UI.Card ~fade
-  ''', ":6:18: emitter: a transition directive has no child-component reading"
+  ''', ':6:9: emitter: every tag starts its own line — put `UI.Card` on its own indented line to nest it'
 
 # An exported name is a binding like any other.
 fail 'an exported binding counts as one for a custom element that reads as a subtraction', '''
