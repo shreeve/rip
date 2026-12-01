@@ -837,6 +837,14 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
           rejectBoundMarkup(cx, sexpr, r.tag, true, content);
         }
       }
+      // After a head, a bound word with its own text and no attribute reads
+      // as a call of the binding, so it rejects rather than build the
+      // element (`span caption w`); an attribute makes it the element.
+      if (inline && spelled && isCall(sexpr) && wordOf(sexpr[2]) === r.tag && pathRootBound(cx, r.tag) &&
+          r.args.some((a) => !isObjectShape(a) && !isChildren(a)) && !r.args.some(isObjectShape)) {
+        const rest = cx.b.source.slice(spanOf(cx, sexpr[2])[1], spanOf(cx, sexpr)[1]).split('\n')[0].trim();
+        throw wordError(cx, sexpr[2], `emitter: \`${r.tag}\` is a binding; write \`${r.tag}(${rest.replace(/,\s*->.*$/, '')})\` for its value, or rename it to build a <${r.tag}>`);
+      }
       return probe || renderElement(cx, sexpr, r);
     }
   }

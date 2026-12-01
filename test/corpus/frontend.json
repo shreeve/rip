@@ -9947,7 +9947,7 @@
   "tolerant": "391c3i6ylu0g3",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a module binding spelled like a tag with its own text nests its element, which keeps the block": {
+ "row components.rip › fail a module binding spelled like a tag with its own text after a head rejects": {
   "tokens": "4fp3cqf7te3w",
   "tree": "32vhgc0senpgk",
   "tolerant": "1v882j3lxgws1",
@@ -10991,7 +10991,7 @@
   "tolerant": "2g7jht09ota9r",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a postfix branch after a module binding spelled like a tag with a block nests the element": {
+ "row components.rip › fail a postfix branch after a module binding spelled like a tag with a block rejects": {
   "tokens": "7osfkexxoxan",
   "tree": "29m9yl62ymr1q",
   "tolerant": "2f33l9qvdecat",
@@ -11061,6 +11061,30 @@
   "tokens": "25ybw8h3d9xbu",
   "tree": "2cxap6640chuf",
   "tolerant": "okjyw9bzqudj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a bound word after a head with its own text and no attribute rejects": {
+  "tokens": "1t8qsc9z3ovxc",
+  "tree": "wq413snxkmwg",
+  "tolerant": "3g8j5ba7qwufx",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a bound word's tight call after a head is its value": {
+  "tokens": "1sygq74dei7av",
+  "tree": "160uht42a5jxx",
+  "tolerant": "264t6t0wvb9s9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code an unbound tag word after a head with its own text nests its element": {
+  "tokens": "24pmed6drm9hg",
+  "tree": "19c8msy6mx91u",
+  "tolerant": "22wo51fzf9e7w",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a tag word after a head with an attribute nests its element": {
+  "tokens": "3edsf9964wpv",
+  "tree": "1555d4hdcfbeq",
+  "tolerant": "2b5ka9sgp3dty",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {

@@ -6631,9 +6631,9 @@
   "js": "r1djqslo828l",
   "ts": "1ep1g1yd6mb38"
  },
- "row components.rip › code a module binding spelled like a tag with its own text nests its element, which keeps the block": {
-  "js": "3qj89ak5z9umn",
-  "ts": "21rniq1jj2uqi"
+ "row components.rip › fail a module binding spelled like a tag with its own text after a head rejects": {
+  "js": "2cwdn5tin98e2",
+  "ts": "2cwdn5tin98e2"
  },
  "row components.rip › fail a render local spelled like a tag with its own text nested on the line rejects": {
   "js": "2yq0l5wmk32u0",
@@ -7327,9 +7327,9 @@
   "js": "zkjr5q1xu5vd",
   "ts": "2f4kk4dzfjel9"
  },
- "row components.rip › code a postfix branch after a module binding spelled like a tag with a block nests the element": {
-  "js": "sm1w1f90fkkl",
-  "ts": "31fe77ccc17a8"
+ "row components.rip › fail a postfix branch after a module binding spelled like a tag with a block rejects": {
+  "js": "23hscr82732o0",
+  "ts": "23hscr82732o0"
  },
  "row components.rip › code a postfix branch after an unbound tag word with a block nests the element": {
   "js": "3r9liizabe7cs",
@@ -7374,6 +7374,22 @@
  "row components.rip › code a member call spelled like a tag alone on its line renders its value": {
   "js": "16rpbwckrndml",
   "ts": "298jve9jq2kgy"
+ },
+ "row components.rip › fail a bound word after a head with its own text and no attribute rejects": {
+  "js": "31gf1f2086rjp",
+  "ts": "31gf1f2086rjp"
+ },
+ "row components.rip › code a bound word's tight call after a head is its value": {
+  "js": "3j3nm889iru0q",
+  "ts": "1ntyx3d7gyctr"
+ },
+ "row components.rip › code an unbound tag word after a head with its own text nests its element": {
+  "js": "28lp3741q8bfv",
+  "ts": "1xci1imqw8yxf"
+ },
+ "row components.rip › code a tag word after a head with an attribute nests its element": {
+  "js": "3rqakc9uum8bo",
+  "ts": "29cs059agifv0"
  },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
   "js": "3boljizupnza",
