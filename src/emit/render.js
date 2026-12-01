@@ -1358,9 +1358,8 @@ function renderAppend(cx, el, v) {
 // that reads as markup. Such a word owns it when the children are its call's
 // only argument, which its spelling decides, or when the token pass handed a
 // block past it with no comma the program wrote (`li a` + block is
-// `li a, -> …`, and `p a.btn i` + block nests `i, -> …` in `a.btn`), where
-// a bound word is the text; either rejects. A nested element keeps a block
-// after its own arguments (`p a "t"` + block).
+// `li a, -> …`), where a bound word is the text; either rejects. A nested
+// component keeps a block after its own arguments (`p Card "t"` + block).
 const VALUE_READINGS = new Set(['local', 'loop', 'loop-reactive', 'reactive', 'member', 'value']);
 function rejectBlockOwners(cx, args, head) {
   const spelled = (x) => !x.parenthesized && (wordOf(x) !== undefined
