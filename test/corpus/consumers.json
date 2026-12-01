@@ -10915,9 +10915,9 @@
   "js": "y4e19nj9783m",
   "ts": "2lzd33w32mkjr"
  },
- "row host-globals.rip › test a parameter String cannot capture a text child": {
-  "js": "1oskb164vn59b",
-  "ts": "3oilfbuvymssh"
+ "row host-globals.rip › test a parameter String cannot capture a slot's text": {
+  "js": "3pltiutd4evc5",
+  "ts": "2ye7jeqqd5uw"
  },
  "row host-globals.rip › code a Set binding moves a host line's own keys onto the intrinsic": {
   "js": "2wbnrnm1y67ku",

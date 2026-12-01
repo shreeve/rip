@@ -457,24 +457,25 @@ code 'an imported String moves a slot\'s text conversion onto the intrinsic', ''
   };
 '''
 
-test 'a parameter String cannot capture a text child', '''
-  prior = globalThis.document
+test 'a parameter String cannot capture a slot\'s text', '''
+  prior = [globalThis.document, globalThis.Node]
+  globalThis.Node = class
   globalThis.document =
     createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
-    createTextNode: (data) -> { data: "#{data}" }
+    createTextNode: (data) -> { data }
     createComment: -> {}
   make = (String) ->
     component
-      @n = 5
       render
-        p n
+        div
+          slot
   try
     root = { appendChild: (c) -> root.el = c }
-    make(-> "hijacked").new().mount(root)
+    make(-> "hijacked").new(children: 42).mount(root)
     root.el.kids[0].data
   finally
-    globalThis.document = prior
-''', '5'
+    [globalThis.document, globalThis.Node] = prior
+''', '42'
 
 code 'a Set binding moves a host line\'s own keys onto the intrinsic', '''
   Set = null

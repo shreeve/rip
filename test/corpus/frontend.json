@@ -16373,10 +16373,10 @@
   "tolerant": "18gdr4byd19vy",
   "complete": "6j7t1thlgyju"
  },
- "row host-globals.rip › test a parameter String cannot capture a text child": {
-  "tokens": "1roonhrkyj3ou",
-  "tree": "ol2uxtye30gk",
-  "tolerant": "wixybfpohvp",
+ "row host-globals.rip › test a parameter String cannot capture a slot's text": {
+  "tokens": "a16rnflj50kw",
+  "tree": "k5rk2ycof3s6",
+  "tolerant": "22ozdqcwb8jiu",
   "complete": "6j7t1thlgyju"
  },
  "row host-globals.rip › code a Set binding moves a host line's own keys onto the intrinsic": {
