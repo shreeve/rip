@@ -9019,6 +9019,14 @@
   "js": "spiwtt9c918q",
   "ts": "3alpzguq2ber8"
  },
+ "row control.rip › test switch match arms bind an unresolved name once — a global may be an accessor": {
+  "js": "dqyhts04c4k1",
+  "ts": "hxqcifimg7so"
+ },
+ "row control.rip › test a match switch compares a loose value or bound whole": {
+  "js": "2bi9spwm6c88a",
+  "ts": "29k9nso7xfwol"
+ },
  "row control.rip › test switch heregex arm": {
   "js": "lzskp1m15hh1",
   "ts": "1etd2yxb5l3b6"
@@ -9052,12 +9060,12 @@
   "ts": "2fv30yzz3kpmw"
  },
  "row control.rip › code a member named break in a match arm is a name": {
-  "js": "25q2jk2iopm8q",
-  "ts": "566gfn3hfvrr"
+  "js": "28zrtapx6a6qi",
+  "ts": "8rpdi8331lmk"
  },
  "row control.rip › code a key named break in a match arm is a name": {
-  "js": "bmjjhg13s31t",
-  "ts": "3vmca7z11wr46"
+  "js": "1fz5e69olb4e8",
+  "ts": "2dfrixqler89y"
  },
  "row control.rip › code a member named break in a value if is a name": {
   "js": "1thtaivav5xzr",

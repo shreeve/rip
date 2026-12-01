@@ -18670,23 +18670,23 @@ function matchArmTest(cx, c, subj) {
     cx.b.emit("(");
     subj();
     cx.b.emit(" >= ");
-    expr(cx, c[2]);
+    emitOperand(cx, c[2]);
     cx.b.emit(" && ");
     subj();
     cx.b.emit(c[0] === ".." ? " <= " : " < ");
-    expr(cx, c[3]);
+    emitOperand(cx, c[3]);
     cx.b.emit(")");
   } else {
     subj();
     cx.b.emit(" === ");
-    expr(cx, c);
+    emitOperand(cx, c);
   }
 }
 function matchChain(cx, node, ind, arm) {
   const [, , subject, cases, dflt] = node;
   const pad = "  ".repeat(ind);
   const word = wordOf(subject);
-  const plainRead = word !== undefined && isIdentifierName(word) && !isReactiveName(cx, word);
+  const plainRead = isIdentifierName(word ?? "") && repeatSafeValue(cx, subject) && !isReactiveName(cx, word);
   const ref = plainRead ? null : loopTempName(cx, "_switch");
   const subj = () => ref !== null ? cx.b.emit(ref) : mark(cx, node, "subject", () => expr(cx, subject));
   if (ref !== null) {
@@ -34002,7 +34002,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "182a621ec17ffd00";
+var compilerBuild = () => "282ba7058f649a07";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

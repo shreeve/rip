@@ -13529,6 +13529,18 @@
   "tolerant": "3576srfcvmf4r",
   "complete": "6j7t1thlgyju"
  },
+ "row control.rip › test switch match arms bind an unresolved name once — a global may be an accessor": {
+  "tokens": "retl7rv6gymx",
+  "tree": "r9fc0ckbxqi6",
+  "tolerant": "fim4txa758zk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a match switch compares a loose value or bound whole": {
+  "tokens": "1v99fubcovqxp",
+  "tree": "3dzzd73ovsl51",
+  "tolerant": "27hudtt2y5cnt",
+  "complete": "6j7t1thlgyju"
+ },
  "row control.rip › test switch heregex arm": {
   "tokens": "1uaeye48yxxvr",
   "tree": "245mvqq09qqt2",

@@ -1492,6 +1492,28 @@ test 'switch match arms bind an impure subject once', '''
     [r, calls]
   ''', [2, 1]
 
+test 'switch match arms bind an unresolved name once — a global may be an accessor', '''
+    reads = 0
+    Object.defineProperty globalThis, 'ripMatchSubject', configurable: true, get: -> reads += 1; 'b'
+    r = switch ripMatchSubject
+      when /a/ then 1
+      when /b/ then 2
+    delete globalThis.ripMatchSubject
+    [r, reads]
+  ''', [2, 1]
+
+test 'a match switch compares a loose value or bound whole', '''
+    pick = 'b'
+    lo = null
+    f = (s) ->
+      switch s
+        when /^z/ then 'z'
+        when (pick or 'a') then 'pick'
+        when [(lo ?? 40)..45] then 'range'
+        else 'else'
+    [f('q'), f('b'), f(42), f(50)]
+  ''', ['else', 'pick', 'range', 'else']
+
 test 'switch heregex arm', '''
     d = 'b'
     switch 'abc'
@@ -1542,8 +1564,8 @@ test 'a break bound by a loop inside a match arm stays', '''
 fail 'a break in a match arm has nothing to leave', 'for x in xs\n  switch x\n    when /a/\n      break', 'nothing to leave'
 fail 'a subjectless switch cannot carry match arms', 'switch\n  when /a/ then 1', 'has none'
 fail 'a postfix break in a match arm has nothing to leave', 'for x in xs\n  switch x\n    when /a/\n      break if q', 'nothing to leave'
-code 'a member named break in a match arm is a name', 'switch x\n  when /a/\n    obj.break()', 'if (/a/.test(x)) {\n  obj.break();\n}'
-code 'a key named break in a match arm is a name', 'switch x\n  when /a/\n    o.x = {break: 1}', 'if (/a/.test(x)) {\n  o.x = {break: 1};\n}'
+code 'a member named break in a match arm is a name', 'switch x\n  when /a/\n    obj.break()', 'const _switch = x;\nif (/a/.test(_switch)) {\n  obj.break();\n}'
+code 'a key named break in a match arm is a name', 'switch x\n  when /a/\n    o.x = {break: 1}', 'const _switch = x;\nif (/a/.test(_switch)) {\n  o.x = {break: 1};\n}'
 code 'a member named break in a value if is a name', 'y = if q then obj.break() else 2', 'let y = q ? obj.break() : 2;'
 
 # ==============================================================================
