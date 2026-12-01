@@ -19615,6 +19615,18 @@
   "js": "2k5kjr4xze21b",
   "ts": "2zxobm5ktlajm"
  },
+ "row schema.rip › code a ']' ending the last line of an @ensure body closes the list, not the island": {
+  "js": "11szd7slzjr9v",
+  "ts": "3ii5obrg5zl6f"
+ },
+ "row schema.rip › code a ')' ending the last line of a nested call's block closes the call, not the island": {
+  "js": "3korlb5v39a4e",
+  "ts": "p1qgfj28fxrt"
+ },
+ "row schema.rip › code a '}' ending the last line of a nested object's block closes the object, not the island": {
+  "js": "3ntvor4fsanvd",
+  "ts": "1nv6up823ergn"
+ },
  "row schema.rip › fail an @on discriminator names a field, never a modifier": {
   "js": "3qzmj4kaw17ry",
   "ts": "3qzmj4kaw17ry"

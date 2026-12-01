@@ -29423,6 +29423,24 @@
   "tolerant": "c5u0ch6v1vip",
   "complete": "6j7t1thlgyju"
  },
+ "row schema.rip › code a ']' ending the last line of an @ensure body closes the list, not the island": {
+  "tokens": "gtczbraw9vkm",
+  "tree": "1a6cf5x0c5v2m",
+  "tolerant": "1q96oqrzbcdca",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › code a ')' ending the last line of a nested call's block closes the call, not the island": {
+  "tokens": "15g0c60tju9u0",
+  "tree": "2rr4u262grb0l",
+  "tolerant": "trvv4syrfi60",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › code a '}' ending the last line of a nested object's block closes the object, not the island": {
+  "tokens": "294d6fb0xqyv0",
+  "tree": "2kvdwdxwa5j36",
+  "tolerant": "2yocn2og436zw",
+  "complete": "6j7t1thlgyju"
+ },
  "row schema.rip › fail an @on discriminator names a field, never a modifier": {
   "tokens": "2d3rxedltkkxn",
   "tree": "3udzz62vtqwh7",
