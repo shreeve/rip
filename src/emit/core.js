@@ -26,6 +26,7 @@ import { collectValue, forLoop } from './loops.js';
 import { assignInPlace, collectInto, plainLoopComprehension, rejectEscapes, valueIf, valueSwitch, valueTry } from './values.js';
 import { assign, middleRestAssign, middleRestPattern, optionalAssign, sliceAssignError, sliceAssignStatement, sliceTarget } from './assign.js';
 import { componentExpr, isAcceptNode, isComponentDecl, isOfferNode, isRenderNode } from './components.js';
+import { matchRead } from './render.js';
 import { call, chain, index, member, pick } from './chains.js';
 import { awaitExpr, binary, doIife, existence, floorDiv, matchOp, modulo, regexIndex, relation, synthCompound, ternary, unary, update, yieldExpr } from './operators.js';
 import { array, heregex, mapLiteral, negativeLiteralKey, object, range, spread, strTemplate, taggedTemplate } from './literals.js';
@@ -258,6 +259,9 @@ export class Context {
     // engine RangeError at a machine-dependent depth.
     this.exprDepth = 0;
     this.renderRecord = null;
+    // The render site being replayed, in a render holding a match write:
+    // { declared, wrote } (render.js matchSite).
+    this.matchSite = null;
     this.postfixGuardDepth = 0;
     // The binding name a schema value takes (assignment threading).
     this.schemaBinding = null;
@@ -1711,6 +1715,7 @@ function leafExpr(cx, node, word) {
   if ((word === 'break' && cx.ctrlDepth === 0) || (word === 'continue' && cx.loopDepth === 0)) {
     throw positionedErrorInMark(cx, node, `emitter: '${word}' outside a loop${word === 'break' ? ' or switch' : ''}`);
   }
+  if (word === '_' && cx.matchSite !== null) matchRead(cx, node);
   emitLeaf(cx, node);
 }
 
