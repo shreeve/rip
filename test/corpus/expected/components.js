@@ -306,8 +306,19 @@ let Chooser = class extends __Component {
       let currentBlock = null;
       let showing = null;
       __effect(() => {
-        const show = !!((this.n.value === 1));
-        const want = show ? 'then' : 'else';
+        let want = null;
+        switch (this.n.value) {
+          case 1:
+            want = 0;
+            break;
+          case 2:
+          case 3:
+            want = 1;
+            break;
+          default:
+            want = 2;
+            break;
+        }
         if (want === showing) return;
         if (currentBlock) {
           const leaving = currentBlock;
@@ -316,15 +327,22 @@ let Chooser = class extends __Component {
           currentBlock = null;
         }
         showing = want;
-        if (want === 'then') {
+        if (want === 0) {
           currentBlock = this.create_block_0(this);
           currentBlock.c();
           if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
           currentBlock.p(this);
           if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
         }
-        if (want === 'else') {
+        if (want === 1) {
           currentBlock = this.create_block_1(this);
+          currentBlock.c();
+          if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+          currentBlock.p(this);
+          if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+        }
+        if (want === 2) {
+          currentBlock = this.create_block_2(this);
           currentBlock.c();
           if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
           currentBlock.p(this);
@@ -355,68 +373,32 @@ let Chooser = class extends __Component {
     };
   }
   create_block_1(ctx) {
-    let _anchor3;
-    let __fr;
+    let _el3, _t1;
     return {
       c() {
-        _anchor3 = document.createComment('if');
-        this._first = _anchor3;
+        _el3 = document.createElement('span');
+        _t1 = document.createTextNode("few");
+        _el3.appendChild(_t1);
+        this._first = _el3;
       },
       m(target, anchor) {
-        if (target) target.insertBefore(_anchor3, anchor);
+        if (target) target.insertBefore(_el3, anchor);
       },
       p(ctx) {
-        if (__fr) __fr.dispose();
-        const __o = __pushOwner(__fr = __ownerFrame());
-        try {
-          {
-            const anchor = _anchor3;
-            let currentBlock = null;
-            let showing = null;
-            __effect(() => {
-              const show = !!(((ctx.n.value === 2) || (ctx.n.value === 3)));
-              const want = show ? 'then' : 'else';
-              if (want === showing) return;
-              if (currentBlock) {
-                const leaving = currentBlock;
-                if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
-                else { leaving.d(true); }
-                currentBlock = null;
-              }
-              showing = want;
-              if (want === 'then') {
-                currentBlock = ctx.create_block_2(ctx);
-                currentBlock.c();
-                if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
-                currentBlock.p(ctx);
-                if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
-              }
-              if (want === 'else') {
-                currentBlock = ctx.create_block_3(ctx);
-                currentBlock.c();
-                if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
-                currentBlock.p(ctx);
-                if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
-              }
-            });
-            __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
-          }
-        } finally { __popOwner(__o); }
       },
-      f() { if (__fr) { __fr.dispose(); __fr = null; } },
+      f() { },
       d(detaching) {
-        if (__fr) { __fr.dispose(); __fr = null; }
-        if (detaching) __detach(_anchor3);
+        if (detaching) __detach(_el3);
       }
     };
   }
   create_block_2(ctx) {
-    let _el4, _t1;
+    let _el4, _t2;
     return {
       c() {
         _el4 = document.createElement('span');
-        _t1 = document.createTextNode("few");
-        _el4.appendChild(_t1);
+        _t2 = document.createTextNode("many");
+        _el4.appendChild(_t2);
         this._first = _el4;
       },
       m(target, anchor) {
@@ -427,26 +409,6 @@ let Chooser = class extends __Component {
       f() { },
       d(detaching) {
         if (detaching) __detach(_el4);
-      }
-    };
-  }
-  create_block_3(ctx) {
-    let _el5, _t2;
-    return {
-      c() {
-        _el5 = document.createElement('span');
-        _t2 = document.createTextNode("many");
-        _el5.appendChild(_t2);
-        this._first = _el5;
-      },
-      m(target, anchor) {
-        if (target) target.insertBefore(_el5, anchor);
-      },
-      p(ctx) {
-      },
-      f() { },
-      d(detaching) {
-        if (detaching) __detach(_el5);
       }
     };
   }

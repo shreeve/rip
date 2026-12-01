@@ -220,8 +220,8 @@
   "ts": "s2kfnm2anngu"
  },
  "pkg packages/email/email.rip": {
-  "js": "3g836mvltlmcn",
-  "ts": "wneamyc3h5i1"
+  "js": "1t57savbr12nz",
+  "ts": "wtvidl7ueiyx"
  },
  "pkg packages/email/preview/app/components/notice.rip": {
   "js": "368zp2z2cp0oa",
@@ -1312,8 +1312,8 @@
   "ts": "14gje6bpitvrb"
  },
  "pkg packages/ui/demo/app/components/icon.rip": {
-  "js": "r978p58t1vih",
-  "ts": "quxfuol29t83"
+  "js": "26gf7hf2yjawh",
+  "ts": "257luigmnavkb"
  },
  "pkg packages/ui/demo/app/components/page.rip": {
   "js": "3ggrjb574qjm6",
@@ -5099,6 +5099,18 @@
   "js": "uy4y5j6ypoql",
   "ts": "1meweijo8y4vm"
  },
+ "row components.rip › test a render switch reads its subject once per evaluation and mounts the matching arm": {
+  "js": "175eox36uva0e",
+  "ts": "1aeysavq0f0ot"
+ },
+ "row components.rip › test a render switch in a loop row compares against the row's render local": {
+  "js": "26tvkv2e7v6bp",
+  "ts": "2u9jmnmcbffxn"
+ },
+ "row components.rip › test a regex switch over a plain member reads it once, in a method and in a render": {
+  "js": "388zsn52jegti",
+  "ts": "2meqva9y6dez1"
+ },
  "row components.rip › test a reactive child prop pushes every re-evaluation and never the constructed value": {
   "js": "8bv951nm1s6",
   "ts": "3pi3k28djht1v"
@@ -6456,12 +6468,12 @@
   "ts": "1l10wofnhrbg5"
  },
  "row components.rip › test text output in switch loop with postfix if else compiles": {
-  "js": "16p4ecsbczv0j",
-  "ts": "349zfyp4istya"
+  "js": "1dwd3cs1jvzjh",
+  "ts": "22yq3u65khrrf"
  },
  "row components.rip › test text output in switch loop with attrs and postfix if else compiles": {
-  "js": "3miu0vzvs7kvr",
-  "ts": "e3pggrw6m05x"
+  "js": "1texu0e0ms7jl",
+  "ts": "4mkdhw97a4mz"
  },
  "row components.rip › test uppercase loop iterable in render compiles as data, not component": {
   "js": "1xth4jcqjri96",
@@ -6624,8 +6636,8 @@
   "ts": "3s5ky8ecfzs06"
  },
  "row components.rip › code a word ending a condition or a switch subject leaves the block to its control head": {
-  "js": "ojtv93uokugc",
-  "ts": "728i9zv5dflb"
+  "js": "dgoh70f53ip0",
+  "ts": "38wqrt3573cvi"
  },
  "row components.rip › code a module binding's one-line arrow on its line is the head's children": {
   "js": "r1djqslo828l",
@@ -9015,6 +9027,14 @@
   "js": "spiwtt9c918q",
   "ts": "3alpzguq2ber8"
  },
+ "row control.rip › test switch match arms bind an unresolved name once — a global may be an accessor": {
+  "js": "dqyhts04c4k1",
+  "ts": "hxqcifimg7so"
+ },
+ "row control.rip › test a match switch compares a loose value or bound whole": {
+  "js": "2bi9spwm6c88a",
+  "ts": "29k9nso7xfwol"
+ },
  "row control.rip › test switch heregex arm": {
   "js": "lzskp1m15hh1",
   "ts": "1etd2yxb5l3b6"
@@ -9048,12 +9068,12 @@
   "ts": "2fv30yzz3kpmw"
  },
  "row control.rip › code a member named break in a match arm is a name": {
-  "js": "25q2jk2iopm8q",
-  "ts": "566gfn3hfvrr"
+  "js": "28zrtapx6a6qi",
+  "ts": "8rpdi8331lmk"
  },
  "row control.rip › code a key named break in a match arm is a name": {
-  "js": "bmjjhg13s31t",
-  "ts": "3vmca7z11wr46"
+  "js": "1fz5e69olb4e8",
+  "ts": "2dfrixqler89y"
  },
  "row control.rip › code a member named break in a value if is a name": {
   "js": "1thtaivav5xzr",
@@ -17352,8 +17372,12 @@
   "ts": "1cxy676wrfypk"
  },
  "row render-contract.rip › code switch / when in render": {
-  "js": "19z61yp7wpkrc",
-  "ts": "35be9j66wrr1f"
+  "js": "3i51nzuppv6f7",
+  "ts": "3i1m9l1o2zjl"
+ },
+ "row render-contract.rip › code a render switch reads its subject once and picks its arm by index": {
+  "js": "3akr0982i0y1p",
+  "ts": "3i8xoysj1vvgc"
  },
  "row render-contract.rip › code inline if then Element, and postfix if": {
   "js": "ulb8e9k1rlt8",
@@ -19590,6 +19614,18 @@
  "row schema.rip › code a member line opening with '.' continues the line above, so it is no schema body": {
   "js": "2k5kjr4xze21b",
   "ts": "2zxobm5ktlajm"
+ },
+ "row schema.rip › code a ']' ending the last line of an @ensure body closes the list, not the island": {
+  "js": "11szd7slzjr9v",
+  "ts": "3ii5obrg5zl6f"
+ },
+ "row schema.rip › code a ')' ending the last line of a nested call's block closes the call, not the island": {
+  "js": "3korlb5v39a4e",
+  "ts": "p1qgfj28fxrt"
+ },
+ "row schema.rip › code a '}' ending the last line of a nested object's block closes the object, not the island": {
+  "js": "3ntvor4fsanvd",
+  "ts": "1nv6up823ergn"
  },
  "row schema.rip › fail an @on discriminator names a field, never a modifier": {
   "js": "3qzmj4kaw17ry",

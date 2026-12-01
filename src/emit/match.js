@@ -4,8 +4,8 @@ import { isIdentifierName } from '../ident.js';
 import { isNode, isNone, mkCall, mkNode, mkLeaf, wordOf } from '../sexpr.js';
 import { CTRL_BREAK } from './helpers.js';
 import { isMatchArm, isBlock } from './tree.js';
-import { containsCtrl, expr, mark, positionedError, statement } from './core.js';
-import { isReactiveName } from './reactive.js';
+import { containsCtrl, emitOperand, expr, mark, positionedError, repeatSafeValue, statement } from './core.js';
+import { resolveBareRead } from './reactive.js';
 import { inCtrl, liveScope, liveStmts, loopTempName } from './scope.js';
 import { braceBlock } from './control.js';
 import { accumulateBlock, accumulateBody, accumulateMissingArm, findCapturedCtrl } from './values.js';
@@ -55,7 +55,8 @@ export function matchArmSexpr(disc, t) {
   return mkCall(mkNode('.', t, mkLeaf('name', 'test')), disc);
 }
 
-// One arm's test, emitted; `subj` emits the subject read.
+// One arm's test, emitted; `subj` emits the subject read. A value or
+// bound is an operand of `===`, `>=` or `<=`, so a looser one groups.
 function matchArmTest(cx, c, subj) {
   if (wordOf(c)?.startsWith('/')) {
     expr(cx, c);
@@ -72,28 +73,30 @@ function matchArmTest(cx, c, subj) {
     cx.b.emit('(');
     subj();
     cx.b.emit(' >= ');
-    expr(cx, c[2]);
+    emitOperand(cx, c[2]);
     cx.b.emit(' && ');
     subj();
     cx.b.emit(c[0] === '..' ? ' <= ' : ' < ');
-    expr(cx, c[3]);
+    emitOperand(cx, c[3]);
     cx.b.emit(')');
   } else {
     subj();
     cx.b.emit(' === ');
-    expr(cx, c);
+    emitOperand(cx, c);
   }
 }
 
 // The if/else chain a match switch lowers to. The subject binds
-// once unless it is a plain (non-reactive) name, which every test
-// reads directly; `arm(body)` lays out one arm's body (a brace
-// block in statement position, a returning block in value position).
+// once unless it is a repeat-safe name that reads as itself, which
+// every test reads directly — a bare member or reactive name reads
+// through `this` or `.value` and binds; `arm(body)` lays out one arm's
+// body (a brace block in statement position, a returning block in
+// value position).
 export function matchChain(cx, node, ind, arm) {
   const [, , subject, cases, dflt] = node;
   const pad = '  '.repeat(ind);
   const word = wordOf(subject);
-  const plainRead = word !== undefined && isIdentifierName(word) && !isReactiveName(cx, word);
+  const plainRead = isIdentifierName(word ?? '') && repeatSafeValue(cx, subject) && resolveBareRead(cx, word) === null;
   const ref = plainRead ? null : loopTempName(cx, '_switch');
   const subj = () => (ref !== null ? cx.b.emit(ref) : mark(cx, node, 'subject', () => expr(cx, subject)));
   if (ref !== null) {

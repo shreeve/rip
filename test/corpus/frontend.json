@@ -7649,6 +7649,24 @@
   "tolerant": "35bnogcgd7v1k",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a render switch reads its subject once per evaluation and mounts the matching arm": {
+  "tokens": "1pum5mpzbm3q1",
+  "tree": "3ofnf5hqpz05w",
+  "tolerant": "24n5us4fmh8ls",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a render switch in a loop row compares against the row's render local": {
+  "tokens": "1cgfq7e1wsm7k",
+  "tree": "29v68jsq7lwyc",
+  "tolerant": "3fajg92zlikgc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a regex switch over a plain member reads it once, in a method and in a render": {
+  "tokens": "2jfqpp6yflrul",
+  "tree": "1fv9xo82s4zi",
+  "tolerant": "3pygfmk7eo3a9",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a reactive child prop pushes every re-evaluation and never the constructed value": {
   "tokens": "z1rk6xgo3uea",
   "tree": "pswu2n8lch7a",
@@ -13521,6 +13539,18 @@
   "tokens": "3qimz9vi2ixrm",
   "tree": "2pa3z4ei8b7t7",
   "tolerant": "3576srfcvmf4r",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test switch match arms bind an unresolved name once — a global may be an accessor": {
+  "tokens": "retl7rv6gymx",
+  "tree": "r9fc0ckbxqi6",
+  "tolerant": "fim4txa758zk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a match switch compares a loose value or bound whole": {
+  "tokens": "1v99fubcovqxp",
+  "tree": "3dzzd73ovsl51",
+  "tolerant": "27hudtt2y5cnt",
   "complete": "6j7t1thlgyju"
  },
  "row control.rip › test switch heregex arm": {
@@ -26033,6 +26063,12 @@
   "tolerant": "24sdzklwsbe9l",
   "complete": "6j7t1thlgyju"
  },
+ "row render-contract.rip › code a render switch reads its subject once and picks its arm by index": {
+  "tokens": "5yylvrgm63b9",
+  "tree": "achgell27rw8",
+  "tolerant": "3auu3ijdnz240",
+  "complete": "6j7t1thlgyju"
+ },
  "row render-contract.rip › code inline if then Element, and postfix if": {
   "tokens": "m900x1xi2t7b",
   "tree": "b8m10qjknzn5",
@@ -29385,6 +29421,24 @@
   "tokens": "3qgdzpvgwim74",
   "tree": "1nc1umsiny2bt",
   "tolerant": "c5u0ch6v1vip",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › code a ']' ending the last line of an @ensure body closes the list, not the island": {
+  "tokens": "gtczbraw9vkm",
+  "tree": "1a6cf5x0c5v2m",
+  "tolerant": "1q96oqrzbcdca",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › code a ')' ending the last line of a nested call's block closes the call, not the island": {
+  "tokens": "15g0c60tju9u0",
+  "tree": "2rr4u262grb0l",
+  "tolerant": "trvv4syrfi60",
+  "complete": "6j7t1thlgyju"
+ },
+ "row schema.rip › code a '}' ending the last line of a nested object's block closes the object, not the island": {
+  "tokens": "294d6fb0xqyv0",
+  "tree": "2kvdwdxwa5j36",
+  "tolerant": "2yocn2og436zw",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail an @on discriminator names a field, never a modifier": {

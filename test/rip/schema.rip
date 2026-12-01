@@ -6423,6 +6423,39 @@ code "a member line opening with '.' continues the line above, so it is no schem
   y = schema.shape();
 ''', opts
 
+code "a ']' ending the last line of an @ensure body closes the list, not the island", '''
+  User = schema :shape
+    name! string
+    @ensure ["m", (u) ->
+      u.a ]
+''', '''
+  let User = __schema({kind: "shape", name: "User", entries: [{tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}, {tag: "ensure", message: "m", fn: (function(u) { return u.a; })}]});
+''', opts
+
+code "a ')' ending the last line of a nested call's block closes the call, not the island", '''
+  User = schema :shape
+    name! string
+    @ensure ["m", (u) ->
+      g((x) ->
+        x.a ) ]
+''', '''
+  let User = __schema({kind: "shape", name: "User", entries: [{tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}, {tag: "ensure", message: "m", fn: (function(u) { return g(function(x) {
+    return x.a;
+  }); })}]});
+''', opts
+
+code "a '}' ending the last line of a nested object's block closes the object, not the island", '''
+  User = schema :shape
+    name! string
+    @ensure ["m", (u) ->
+      {a: (x) ->
+        x.a } ]
+''', '''
+  let User = __schema({kind: "shape", name: "User", entries: [{tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}, {tag: "ensure", message: "m", fn: (function(u) { return {a(x) {
+    return x.a;
+  }}; })}]});
+''', opts
+
 fail "an @on discriminator names a field, never a modifier", '''
   U = schema :union
     @on :kind!

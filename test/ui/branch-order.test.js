@@ -172,6 +172,30 @@ describe('a block leaving through a transition freezes: its DOM lingers, its eff
     expect(card.childNodes[0].childNodes[0].data).toBe('a@x');
     inst.unmount();
   });
+
+  // A switch's arms are one swap: the arm it leaves plays its declared
+  // leave whichever arm comes next — returning to an earlier `when`
+  // included.
+  test('a switch\'s leaving arm plays its leave transition on every swap', () => {
+    const C = load([
+      'C = component',
+      "  k := 'b'",
+      '  render',
+      '    switch k',
+      "      when 'a' then span ~fade, 'A'",
+      "      when 'b' then em ~fade, 'B'",
+      "      else b ~fade, 'other'",
+    ]);
+    const inst = mount(C);
+    const arm = (tag) => inst.__target.childNodes.find((n) => n.tagName === tag);
+    const leaving = (tag) => arm(tag).classList.contains('fade-leave-active');
+    inst.k.value = 'z';
+    expect(leaving('em')).toBe(true);
+    inst.k.value = 'a';
+    expect(leaving('b')).toBe(true);
+    expect(arm('span').classList.contains('fade-enter-active')).toBe(true);
+    inst.unmount();
+  });
 });
 
 describe('the flush order, read off the runtime', () => {

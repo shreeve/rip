@@ -164,7 +164,7 @@ describe('rip schema: usage surface', () => {
     // crashed run's lock expires on its own, and points at unlock.
     const forceMigrate = rip(['schema', 'migrate', '--force']);
     expect(forceMigrate.status).toBe(2);
-    expect(forceMigrate.stderr).toContain('migrate no longer takes --force');
+    expect(forceMigrate.stderr).toContain('migrate takes no --force flag');
     expect(forceMigrate.stderr).toContain('rip schema unlock --force');
 
     const forceMisplaced = rip(['schema', 'status', '--force']);

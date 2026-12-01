@@ -1359,13 +1359,14 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   };
 
   const closeBracket = () => {
-    // An island opened inside this bracket ends before its closer.
-    for (let t = dslTop(); t?.kind === 'island' && t.exit !== 'params' && t.parens >= parens.length; t = dslTop()) closeIsland(t);
     const frame = parens.pop();
     if (!frame) return null;
     while (tokens.length && tokens[tokens.length - 1].kind === 'TERMINATOR') tokens.pop();
     const blockEnd = lastRealEnd();
     while (indents.length > frame.depth) popIndent(blockEnd);
+    // An island opened inside this bracket ends before its closer, after
+    // the OUTDENTs of the blocks its code opened.
+    for (let t = dslTop(); t?.kind === 'island' && t.exit !== 'params' && t.parens > parens.length; t = dslTop()) closeIsland(t);
     closeBlocksBelow();
     return frame;
   };

@@ -595,8 +595,15 @@ code 'switch / when in render', '''
         let currentBlock = null;
         let showing = null;
         __effect(() => {
-          const show = !!((this.name.value === "a"));
-          const want = show ? 'then' : 'else';
+          let want = null;
+          switch (this.name.value) {
+            case "a":
+              want = 0;
+              break;
+            default:
+              want = 1;
+              break;
+          }
           if (want === showing) return;
           if (currentBlock) {
             const leaving = currentBlock;
@@ -605,14 +612,14 @@ code 'switch / when in render', '''
             currentBlock = null;
           }
           showing = want;
-          if (want === 'then') {
+          if (want === 0) {
             currentBlock = this.create_block_0(this);
             currentBlock.c();
             if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
             currentBlock.p(this);
             if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
           }
-          if (want === 'else') {
+          if (want === 1) {
             currentBlock = this.create_block_1(this);
             currentBlock.c();
             if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
@@ -658,6 +665,112 @@ code 'switch / when in render', '''
         f() { },
         d(detaching) {
           if (detaching) __detach(_el3);
+        }
+      };
+    }
+  };
+  '''
+
+# A render switch is ONE swap: its effect picks the arm by the statement
+# form's lowering, each arm setting `want` to its index, so the subject
+# (a call here) evaluates once per run.
+code 'a render switch reads its subject once and picks its arm by index', '''
+  kindOf = (v) -> v
+  A = component
+    k := 'b'
+    render
+      switch kindOf(k)
+        when 'a'
+          br
+        when 'b', 'c'
+          hr
+  ''', '''
+  let kindOf = function(v) {
+    return v;
+  };
+  let A = class extends __Component {
+    _init(__given) {
+      this.k = __state("b");
+    }
+    _create() {
+      this._anchor0 = document.createComment('if');
+      return this._anchor0;
+    }
+    _setup() {
+      {
+        const anchor = this._anchor0;
+        let currentBlock = null;
+        let showing = null;
+        __effect(() => {
+          let want = null;
+          switch (kindOf(this.k.value)) {
+            case "a":
+              want = 0;
+              break;
+            case "b":
+            case "c":
+              want = 1;
+              break;
+          }
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 0) {
+            currentBlock = this.create_block_0(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+          if (want === 1) {
+            currentBlock = this.create_block_1(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+    }
+    create_block_0(ctx) {
+      let _el1;
+      return {
+        c() {
+          _el1 = document.createElement('br');
+          this._first = _el1;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el1, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_el1);
+        }
+      };
+    }
+    create_block_1(ctx) {
+      let _el2;
+      return {
+        c() {
+          _el2 = document.createElement('hr');
+          this._first = _el2;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el2, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_el2);
         }
       };
     }
