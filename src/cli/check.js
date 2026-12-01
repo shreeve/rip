@@ -513,12 +513,15 @@ function* walkRip(dir) {
     }
   }
 }
+// A target argument resolved and stat'ed: [absolute path, stats].
+function statTarget(p) {
+  const abs = path.resolve(p);
+  try { return [abs, fs.statSync(abs)]; } catch { return fail(`rip check: path not found: ${p}`); }
+}
 function collectTargets(paths) {
   const files = new Set();
   for (const p of paths) {
-    const abs = path.resolve(p);
-    let st;
-    try { st = fs.statSync(abs); } catch { fail(`rip check: path not found: ${p}`); }
+    const [abs, st] = statTarget(p);
     if (st.isDirectory()) { for (const f of walkRip(abs)) files.add(f); }
     else if (st.isFile()) {
       if (!abs.endsWith('.rip')) fail(`rip check: not a .rip file: ${p}`);
@@ -591,9 +594,7 @@ function* walkManifests(dir) {
 function collectPublicPackages(paths) {
   const dirs = new Set();
   for (const p of paths) {
-    const abs = path.resolve(p);
-    let st;
-    try { st = fs.statSync(abs); } catch { fail(`rip check: path not found: ${p}`); }
+    const [abs, st] = statTarget(p);
     if (st.isFile()) {
       if (!abs.endsWith('.rip')) fail(`rip check: not a .rip file: ${p}`);
       const dir = nearestPackage(path.dirname(abs));
@@ -699,6 +700,13 @@ const projectConfig = (dir) => {
   }
   return postureCache.get(dir);
 };
+
+// What a compile contributes to a file's `good` record, and what the pin
+// pass's recompile replaces. renderPairs: the render-pair re-anchor
+// (mapTsDiagnostic) — a complaint standing on a pair's recorded relation
+// site lands on the KEY here exactly as it does in the editor.
+const REEMITTED = ['code', 'mappings', 'echoSpans', 'pinSpans', 'routeWraps', 'sourceKeys', 'stashMembers', 'memberInits', 'renderPairs', 'runtimeImports'];
+const reemitted = (r) => Object.fromEntries(REEMITTED.map((k) => [k, r[k]]));
 
 const compiled = new Map();   // fsPath → { source, cfg, good, pinnables, faceOptions, parsed }
 const parseDiags = [];        // rows for files that failed to compile
@@ -856,28 +864,17 @@ while (queue.length) {
   compiled.set(fsPath, {
     source, cfg, result,
     good: {
-      source, code: result.code, mappings: result.mappings,
-      echoSpans: result.echoSpans ?? [],
-      pinSpans: result.pinSpans ?? [],
-      routeWraps: result.routeWraps ?? [],
-      sourceKeys: result.sourceKeys ?? [],
-      stashMembers: result.stashMembers ?? [],
-      indexedLoops: result.indexedLoops ?? [],
-      runtimeImports: result.runtimeImports ?? [],
-      memberInits: result.memberInits ?? [],
-      // The render-pair re-anchor (mapTsDiagnostic): a complaint standing
-      // on a pair's recorded relation site lands on the KEY here exactly
-      // as it does in the editor.
-      renderPairs: result.renderPairs ?? [],
+      source, ...reemitted(result),
       // The emitter's per-position records — the unknown-attribute rows
       // the mapper re-words, so batch and editor read one message.
-      intrinsics: result.intrinsics ?? [],
+      intrinsics: result.intrinsics,
       // The face names this compile minted off their canonical spellings
       // (unmintFaceNames), so a diagnostic reads them as the editor does.
       faceNames: result.faceNames ?? [],
-      componentUses: result.componentUses ?? [],
-      componentProps: result.componentProps ?? {},
-      kinds: result.kinds ?? [],
+      indexedLoops: result.indexedLoops,
+      componentUses: result.componentUses,
+      componentProps: result.componentProps,
+      kinds: result.kinds,
       // Display-side route-union prettifying (mapTsDiagnostic): the CLI
       // reads the same words the editor does.
       routeEntries: appRoutesFor(fsPath, workspaceRoot, routesMemo).entries,
@@ -885,7 +882,7 @@ while (queue.length) {
       strict: cfg.strict === true,
       dir: path.dirname(fsPath),
     },
-    pinnables: result.pinnables ?? [],
+    pinnables: result.pinnables,
     faceOptions,
     parsed: result.pinnables?.length ? parsed : null,
   });
@@ -1000,26 +997,15 @@ if (compiled.size > 0) {
   });
   fs.writeFileSync(path.join(mirrorRoot, 'tsconfig.json'), JSON.stringify(mirror.tsconfig, null, 2));
   fs.writeFileSync(path.join(mirrorRoot, HOST_FLOOR_NAME), mirror.hostFloorDts);
-  for (const rel of wrapperRels) {
+  const writeWrapper = (rel, source) => {
     const wrapperDir = path.join(mirrorRoot, rel);
-    const wrapper = projectWrapper({
-      wrapperDir, sourceTsconfig: path.join(workspaceRoot, rel, 'tsconfig.json'),
-      workspaceRoot, mirrorRoot, strict: resolveStrict,
-    });
+    const wrapper = projectWrapper({ wrapperDir, ...source, workspaceRoot, mirrorRoot, strict: resolveStrict });
     fs.mkdirSync(wrapperDir, { recursive: true });
     fs.writeFileSync(path.join(wrapperDir, 'tsconfig.json'), JSON.stringify(wrapper.tsconfig, null, 2));
     fs.writeFileSync(path.join(wrapperDir, HOST_FLOOR_NAME), wrapper.hostFloorDts);
-  }
-  for (const rel of autoBoundaryRels) {
-    const wrapperDir = path.join(mirrorRoot, rel);
-    const wrapper = projectWrapper({
-      wrapperDir, sourceTsconfig: null, sourceDir: path.join(workspaceRoot, rel),
-      workspaceRoot, mirrorRoot, strict: resolveStrict,
-    });
-    fs.mkdirSync(wrapperDir, { recursive: true });
-    fs.writeFileSync(path.join(wrapperDir, 'tsconfig.json'), JSON.stringify(wrapper.tsconfig, null, 2));
-    fs.writeFileSync(path.join(wrapperDir, HOST_FLOOR_NAME), wrapper.hostFloorDts);
-  }
+  };
+  for (const rel of wrapperRels) writeWrapper(rel, { sourceTsconfig: path.join(workspaceRoot, rel, 'tsconfig.json') });
+  for (const rel of autoBoundaryRels) writeWrapper(rel, { sourceTsconfig: null, sourceDir: path.join(workspaceRoot, rel) });
 
   let session = null;
   try {
@@ -1090,16 +1076,7 @@ if (compiled.size > 0) {
       const repin = (entry, pins) => {
         const r = emitSource(entry.parsed, { ...entry.faceOptions, pins });
         entry.parsed = null;
-        entry.good.code = r.code;
-        entry.good.mappings = r.mappings;
-        entry.good.echoSpans = r.echoSpans ?? [];
-        entry.good.pinSpans = r.pinSpans ?? [];
-        entry.good.routeWraps = r.routeWraps ?? [];
-        entry.good.sourceKeys = r.sourceKeys ?? [];
-        entry.good.stashMembers = r.stashMembers ?? [];
-        entry.good.memberInits = r.memberInits ?? [];
-        entry.good.renderPairs = r.renderPairs ?? [];
-        entry.good.runtimeImports = r.runtimeImports ?? [];
+        Object.assign(entry.good, reemitted(r));
         entry.good.genLineStarts = lineStartsOf(r.code);
         fs.writeFileSync(entry.mirrorPath, r.code);
         tsgo.notify('textDocument/didOpen', { textDocument: { uri: entry.mirrorUri, languageId: 'typescript', version: 1, text: r.code } });

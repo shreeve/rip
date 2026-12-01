@@ -106,7 +106,7 @@ describe('child adoption across a parent patch', () => {
     expect(parent._children[0]).toBe(kid);
     expect(kid).toBeInstanceOf(Next.Kid);
     expect(kid.count.value).toBe(4);
-    expect(componentRuntime.__hmrLookup(Next.Kid.__hmrId).instances.has(kid)).toBeTrue();
+    expect(componentRuntime.__hmrRegistry.get(Next.Kid.__hmrId).instances.has(kid)).toBeTrue();
     parent.unmount();
   });
 
@@ -116,7 +116,7 @@ describe('child adoption across a parent patch', () => {
     const target = document.createElement('main');
     const parent = new mod.C({});
     parent.mount(target);
-    const kid = [...componentRuntime.__hmrLookup(mod.Kid.__hmrId).instances].find((i) => i._parent === parent);
+    const kid = [...componentRuntime.__hmrRegistry.get(mod.Kid.__hmrId).instances].find((i) => i._parent === parent);
     expect(kid).toBeDefined();
     kid.count.value = 7;
 
@@ -206,7 +206,7 @@ describe('child adoption across a parent patch', () => {
     expect(kid._state).toBe('unmounted');
     expect(grand._state).toBe('unmounted');
     expect(parent._hmrOrphans).toBeNull();
-    expect(componentRuntime.__hmrLookup(kid.constructor.__hmrId).instances.has(kid)).toBeFalse();
+    expect(componentRuntime.__hmrRegistry.get(kid.constructor.__hmrId).instances.has(kid)).toBeFalse();
     expect(serialize(target)).not.toContain('kid');
     parent.unmount();
   });

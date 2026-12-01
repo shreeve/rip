@@ -99,9 +99,7 @@ __export(exports_components, {
   __hmrEntries: () => __hmrEntries,
   __hmrEvents: () => __hmrEvents,
   __hmrInitDiff: () => __hmrInitDiff,
-  __hmrLookup: () => __hmrLookup,
   __hmrMigrateDiff: () => __hmrMigrateDiff,
-  __hmrMigrateRemount: () => __hmrMigrateRemount,
   __hmrPatch: () => __hmrPatch,
   __hmrPreserveState: () => __hmrPreserveState,
   __hmrRegisterDefinition: () => __hmrRegisterDefinition,
@@ -27822,9 +27820,6 @@ function __hmrIdOf(ctor) {
   const id = ctor?.__hmrId;
   return typeof id === "string" && id ? id : null;
 }
-function __hmrLookup(id) {
-  return __hmrRegistry.get(id);
-}
 function __hmrEntries() {
   return [...__hmrRegistry.entries()];
 }
@@ -28068,11 +28063,6 @@ function __hmrAdopt(ctor, props) {
   }
   match._hmrRebindPending = true;
   return match;
-}
-function __hmrMigrateRemount(oldInstance, NewCtor, props = {}) {
-  const next = new NewCtor(props);
-  __hmrPreserveState(oldInstance, next);
-  return next;
 }
 function __claimGateConstructor() {
   if (__gateConstructorClaimed) {
@@ -33916,7 +33906,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "ba16904fc4a72309";
+var compilerBuild = () => "b4f61faf5eada60a";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
@@ -34551,6 +34541,13 @@ async function bootApp(opts = {}) {
         return "reload";
     }
     const activeSources = () => Object.fromEntries(workspace.listAll().map((path) => [path, workspace.read(path)]));
+    const reject = (stage, error) => {
+      program.sources(activeSources());
+      rejected.add(change.hash);
+      report(`[Rip] changed Rip program failed to ${stage}:`, error);
+      showHmrOverlay(stage, error);
+      return "rejected";
+    };
     const nextSources = activeSources();
     const changedRip = [];
     for (const entry of change.entries) {
@@ -34571,11 +34568,7 @@ async function bootApp(opts = {}) {
       applyPaths = staged.invalidated.filter((path) => !path.startsWith("rip/"));
       validatePrepared2({ compiled: nextCompiled, seed: seedFor(nextCompiled) });
     } catch (error) {
-      program.sources(activeSources());
-      rejected.add(change.hash);
-      report("[Rip] changed Rip program failed to compile:", error);
-      showHmrOverlay("compile", error);
-      return "rejected";
+      return reject("compile", error);
     }
     cache?.flush();
     const ordinaryReload = change.entries.some((entry) => !entry.path.endsWith(".rip") && (!entry.path.endsWith(".css") || entry.deletion));
@@ -34610,11 +34603,7 @@ async function bootApp(opts = {}) {
     } catch (error) {
       if (transaction && !committed)
         transaction.rollback();
-      program.sources(activeSources());
-      rejected.add(change.hash);
-      report("[Rip] changed Rip program failed to activate:", error);
-      showHmrOverlay("activate", error);
-      return "rejected";
+      return reject("activate", error);
     }
   };
   if (watch) {

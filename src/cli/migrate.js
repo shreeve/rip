@@ -456,6 +456,37 @@ const UNBLOCKED_KINDS = new Set([
 const renamedFrom = (steps) =>
   new Map(steps.filter((s) => s.kind === 'rename-table' && s.oldName).map((s) => [s.table, s.oldName]));
 
+// Rename-signal validation, shared by `@tableWas` and `{was:}`: over the
+// [name, was] claims, an old name the models still declare, one old name
+// claimed twice, and an old and new name both deployed each reject with
+// the caller's message, before anything degrades silently.
+function rejectRenameConflicts(claims, declared, deployed, msg) {
+  const claimedBy = new Map();
+  for (const [name, was] of claims) {
+    if (declared.has(was)) throw new Error(msg.live(name, was));
+    if (claimedBy.has(was)) throw new Error(msg.claimed(name, was, claimedBy.get(was)));
+    claimedBy.set(was, name);
+    if (deployed.has(name) && deployed.has(was)) throw new Error(msg.both(name, was));
+  }
+}
+
+// The FOREIGN KEYs across `tables` (self-references skipped), as
+// {from, ref: 'child.fk_col'}: grouped by the table each references, and
+// the ones whose referenced table is undetermined.
+function fkReferences(tables) {
+  const referencedBy = new Map();
+  const unknownRefs = [];
+  for (const t of tables) {
+    for (const fk of t.foreignKeys || []) {
+      if (fk.refTable === t.name) continue;
+      const r = { from: t.name, ref: t.name + '.' + fk.column };
+      if (fk.refTable == null) unknownRefs.push(r);
+      else referencedBy.set(fk.refTable, [...(referencedBy.get(fk.refTable) || []), r]);
+    }
+  }
+  return { referencedBy, unknownRefs };
+}
+
 // Mark steps that DuckDB will refuse because the target table is
 // referenced by other tables' FOREIGN KEYs. A drop-table step is
 // exempt from blocking by FKs whose OWNING table is itself dropped in
@@ -468,19 +499,7 @@ const renamedFrom = (steps) =>
 function applyFkBlocks(steps, deployed) {
   const droppedTables = new Set(steps.filter((s) => s.kind === 'drop-table').map((s) => s.table));
   const oldNames = renamedFrom(steps);
-  const referencedBy = new Map(); // table → [{from, ref: 'child.fk_col'}]
-  const unknownRefs = []; // [{from, ref}] — FKs with an undetermined target
-  for (const t of deployed.tables) {
-    for (const fk of t.foreignKeys) {
-      if (fk.refTable === t.name) continue;
-      if (fk.refTable == null) {
-        unknownRefs.push({ from: t.name, ref: t.name + '.' + fk.column });
-        continue;
-      }
-      if (!referencedBy.has(fk.refTable)) referencedBy.set(fk.refTable, []);
-      referencedBy.get(fk.refTable).push({ from: t.name, ref: t.name + '.' + fk.column });
-    }
-  }
+  const { referencedBy, unknownRefs } = fkReferences(deployed.tables);
   for (const s of steps) {
     if (UNBLOCKED_KINDS.has(s.kind)) continue;
     const dropFilter = (list) =>
@@ -600,44 +619,30 @@ export function diffSchemas(declared, deployed) {
   // in-place ALTERs. diffTable consults these where a step would
   // otherwise piggyback a statement the engine refuses on such a
   // table; the block passes over applyFkBlocks / applyIndexBlocks.
-  const fkRefsOn = new Map();     // table → ['child.fk_col', …]
-  const unknownFkRefs = [];       // FKs whose referenced table is undetermined
+  const liveTables = deployed.tables.filter((t) => !RUNNER_TABLES.has(t.name));
+  const { referencedBy: fkRefsOn, unknownRefs } = fkReferences(liveTables);
+  const unknownFkRefs = unknownRefs.map((r) => r.ref);
   const indexNamesOn = new Map(); // table → [index name, …]
-  for (const t of deployed.tables) {
-    if (RUNNER_TABLES.has(t.name)) continue;
-    for (const fk of t.foreignKeys || []) {
-      if (fk.refTable === t.name) continue;
-      if (fk.refTable == null) { unknownFkRefs.push(t.name + '.' + fk.column); continue; }
-      if (!fkRefsOn.has(fk.refTable)) fkRefsOn.set(fk.refTable, []);
-      fkRefsOn.get(fk.refTable).push(t.name + '.' + fk.column);
-    }
+  for (const t of liveTables) {
     if ((t.indexes || []).length) indexNamesOn.set(t.name, t.indexes.map((ix) => ix.name));
   }
 
   // Rename-signal validation, BEFORE anything consumes them: a
   // `@tableWas` the differ cannot act on coherently is a rejection,
   // never a silent fall-through to create + drop.
-  const wasClaims = new Map(); // old table name → claiming new name
-  for (const [name, d] of dTables) {
-    if (!d.tableWas) continue;
-    if (dTables.has(d.tableWas)) {
-      throw new Error(
-        "schema.plan: @tableWas '" + d.tableWas + "' on " + name + ' names a table the models still declare — ' +
-        'a rename\'s old name cannot also be a live table. Remove the @tableWas, or rename the other model.');
-    }
-    if (wasClaims.has(d.tableWas)) {
-      throw new Error(
-        "schema.plan: @tableWas '" + d.tableWas + "' is claimed by both " + wasClaims.get(d.tableWas) +
-        ' and ' + name + ' — one deployed table cannot rename to two. Remove one @tableWas.');
-    }
-    wasClaims.set(d.tableWas, name);
-    if (pTables.has(name) && pTables.has(d.tableWas)) {
-      throw new Error(
-        'schema.plan: ' + name + " declares @tableWas '" + d.tableWas + "', but BOTH tables exist in the " +
-        'database — the rename already landed and something recreated ' + d.tableWas + ', or the signal is ' +
-        'stale. Remove the @tableWas, or drop the leftover table manually.');
-    }
-  }
+  rejectRenameConflicts(
+    [...dTables].filter(([, d]) => d.tableWas).map(([name, d]) => [name, d.tableWas]), dTables, pTables, {
+      live: (name, was) =>
+        "schema.plan: @tableWas '" + was + "' on " + name + ' names a table the models still declare — ' +
+        'a rename\'s old name cannot also be a live table. Remove the @tableWas, or rename the other model.',
+      claimed: (name, was, other) =>
+        "schema.plan: @tableWas '" + was + "' is claimed by both " + other +
+        ' and ' + name + ' — one deployed table cannot rename to two. Remove one @tableWas.',
+      both: (name, was) =>
+        'schema.plan: ' + name + " declares @tableWas '" + was + "', but BOTH tables exist in the " +
+        'database — the rename already landed and something recreated ' + was + ', or the signal is ' +
+        'stale. Remove the @tableWas, or drop the leftover table manually.',
+    });
 
   // Table renames first: declared table missing from deployed, with a
   // @tableWas pointing at a deployed table.
@@ -694,7 +699,7 @@ export function diffSchemas(declared, deployed) {
     if (!p) continue;
     const before = steps.length;
     diffTable(d, p, steps, {
-      fkRefs: fkRefsOn.get(name) || [],
+      fkRefs: (fkRefsOn.get(name) || []).map((r) => r.ref),
       indexNames: indexNamesOn.get(name) || [],
       unknownFkRefs,
       madeSequences,
@@ -836,28 +841,20 @@ function diffTable(d, p, steps, deps) {
   // Rename-signal validation (the column half of the rename rule):
   // duplicates, still-declared old names, and old-and-new-both-
   // deployed all reject before anything degrades silently.
-  const wasClaims = new Map();
-  for (const [name, col] of dCols) {
-    if (!col.was) continue;
-    if (dCols.has(col.was)) {
-      throw new Error(
-        "schema.plan: {was: '" + col.was + "'} on " + t + '.' + name + ' names a column the model still ' +
+  rejectRenameConflicts(
+    [...dCols].filter(([, col]) => col.was).map(([name, col]) => [name, col.was]), dCols, pCols, {
+      live: (name, was) =>
+        "schema.plan: {was: '" + was + "'} on " + t + '.' + name + ' names a column the model still ' +
         'declares — a rename\'s old column cannot also be live. Remove the was:, or free the old name by ' +
-        'renaming the field that declares it.');
-    }
-    if (wasClaims.has(col.was)) {
-      throw new Error(
-        "schema.plan: {was: '" + col.was + "'} is claimed by both " + t + '.' + wasClaims.get(col.was) +
-        ' and ' + t + '.' + name + ' — one deployed column cannot rename to two. Remove one was:.');
-    }
-    wasClaims.set(col.was, name);
-    if (pCols.has(name) && pCols.has(col.was)) {
-      throw new Error(
-        'schema.plan: ' + t + '.' + name + " declares {was: '" + col.was + "'}, but BOTH columns exist in " +
-        'the database — the rename already landed and something recreated ' + col.was + ', or the signal ' +
-        'is stale. Remove the was:, or drop the leftover column manually.');
-    }
-  }
+        'renaming the field that declares it.',
+      claimed: (name, was, other) =>
+        "schema.plan: {was: '" + was + "'} is claimed by both " + t + '.' + other +
+        ' and ' + t + '.' + name + ' — one deployed column cannot rename to two. Remove one was:.',
+      both: (name, was) =>
+        'schema.plan: ' + t + '.' + name + " declares {was: '" + was + "'}, but BOTH columns exist in " +
+        'the database — the rename already landed and something recreated ' + was + ', or the signal ' +
+        'is stale. Remove the was:, or drop the leftover column manually.',
+    });
 
   // Column renames: declared column missing from deployed whose `was`
   // names a deployed column. The remap below lets the rest of the diff
@@ -1616,17 +1613,15 @@ async function makeOwnerToken() {
   // The nonce is the only field correctness depends on, so it is minted
   // first and unconditionally; the rest is best-effort context that must
   // never be able to fail an acquire.
-  const run = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
-    ? crypto.randomUUID().slice(0, 8)
-    : Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  const run = crypto.randomUUID().slice(0, 8);
   const fields = [];
   try {
     const os = await import('node:os');
     fields.push('host=' + tokenField(os.hostname()));
-    if (typeof process !== 'undefined' && process.pid) fields.push('pid=' + process.pid);
+    fields.push('pid=' + process.pid);
   } catch {
-    // No node:os here (a browser, an edge runtime) — fewer fields, and
-    // the token is still unique, which is the part that matters.
+    // No hostname — fewer fields, and the token is still unique, which
+    // is the part that matters.
   }
   fields.push('run=' + tokenField(run));
   return LEASE_TAG + ' ' + fields.join(' ');

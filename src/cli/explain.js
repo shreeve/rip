@@ -163,29 +163,30 @@ const nodeSection = (node, { stores, mappings, serialized, srcFile, genFile, cod
   return lines.join('\n');
 };
 
+// `serialized`: the mapping rows the V3 source map carries; the rest are reverse-only.
 function prepare(source, path, face) {
   const compiled = compile(source, { path, face });
-  return { ...compiled, srcFile: new SourceFile(source, path), genFile: new SourceFile(compiled.code) };
+  return {
+    ...compiled, srcFile: new SourceFile(source, path), genFile: new SourceFile(compiled.code),
+    serialized: new Set(compiled.mappings.serializableRows()),
+  };
 }
+
+const kindOf = (node) => node?.semanticKind ?? `rule ${node?.ruleId}`;
 
 // --explain: a SOURCE position's story. `face` selects the
 // emission surface the story reads against — 'ts' explains the editor
 // face's rows (annotation manifestations included); default 'js'.
 export function explainSource(source, { path, pos, face = 'js' }) {
-  const { code, stores, mappings, srcFile, genFile } = prepare(source, path, face);
+  const { code, stores, mappings, srcFile, genFile, serialized } = prepare(source, path, face);
   const offset = resolveOffset(srcFile, path, pos, 'source');
-  const serialized = new Set(mappings.serializableRows());
 
   const chain = stores.nodes
     .filter(n => n.sourceStart <= offset && offset < n.sourceEnd)
     .sort((a, b) =>
       (a.sourceEnd - a.sourceStart) - (b.sourceEnd - b.sourceStart) || a.nodeId - b.nodeId);
 
-  const out = [];
-  out.push(`${path}:${lc(srcFile, offset)} (offset ${offset}) — source position`);
-  out.push('');
-  out.push(excerpt(srcFile, offset));
-  out.push('');
+  const out = [`${path}:${lc(srcFile, offset)} (offset ${offset}) — source position`, '', excerpt(srcFile, offset), ''];
 
   if (chain.length === 0) {
     out.push('No node contains this position (trivia or inter-construct whitespace).');
@@ -204,15 +205,10 @@ export function explainSource(source, { path, pos, face = 'js' }) {
 // --explain-generated: a GENERATED position resolved back to source.
 // With face 'ts', the position addresses the TS face's generated text.
 export function explainGenerated(source, { path, pos, face = 'js' }) {
-  const { code, stores, mappings, srcFile, genFile } = prepare(source, path, face);
+  const { code, stores, mappings, srcFile, genFile, serialized } = prepare(source, path, face);
   const offset = resolveOffset(genFile, path, pos, 'generated');
-  const serialized = new Set(mappings.serializableRows());
 
-  const out = [];
-  out.push(`${path} (generated):${lc(genFile, offset)} (offset ${offset}) — generated position`);
-  out.push('');
-  out.push(excerpt(genFile, offset));
-  out.push('');
+  const out = [`${path} (generated):${lc(genFile, offset)} (offset ${offset}) — generated position`, '', excerpt(genFile, offset), ''];
 
   const containing = mappings.atGenerated(offset);
   if (containing.length === 0) {
@@ -221,25 +217,19 @@ export function explainGenerated(source, { path, pos, face = 'js' }) {
   }
 
   out.push(`${containing.length} mapping row${containing.length === 1 ? '' : 's'} contain${containing.length === 1 ? 's' : ''} this position (innermost first):`);
-  out.push(...table(containing.map(m => {
-    const node = stores.node(m.nodeId);
-    const kind = node?.semanticKind ?? `rule ${node?.ruleId}`;
-    return [
-      `#${m.nodeId} ${kind}.${m.role}`,
-      m.mappingKind,
-      spanStr(genFile, m.generatedStart, m.generatedEnd),
-      '<-',
-      spanStr(srcFile, m.sourceStart, m.sourceEnd),
-      `\`${shown(code.slice(m.generatedStart, m.generatedEnd))}\``,
-      serialized.has(m) ? 'V3 map' : 'reverse-only',
-    ];
-  }), '  '));
+  out.push(...table(containing.map(m => [
+    `#${m.nodeId} ${kindOf(stores.node(m.nodeId))}.${m.role}`,
+    m.mappingKind,
+    spanStr(genFile, m.generatedStart, m.generatedEnd),
+    '<-',
+    spanStr(srcFile, m.sourceStart, m.sourceEnd),
+    `\`${shown(code.slice(m.generatedStart, m.generatedEnd))}\``,
+    serialized.has(m) ? 'V3 map' : 'reverse-only',
+  ]), '  '));
 
   const best = mappings.bestAtGenerated(offset);
-  const node = stores.node(best.nodeId);
-  const kind = node?.semanticKind ?? `rule ${node?.ruleId}`;
   out.push('');
-  out.push(`bestAtGenerated resolves to #${best.nodeId} ${kind}.${best.role} (${best.mappingKind}) — source ${path}:${lc(srcFile, best.sourceStart)}`);
+  out.push(`bestAtGenerated resolves to #${best.nodeId} ${kindOf(stores.node(best.nodeId))}.${best.role} (${best.mappingKind}) — source ${path}:${lc(srcFile, best.sourceStart)}`);
   out.push('');
   out.push(excerpt(srcFile, best.sourceStart, best.sourceEnd));
   return out.join('\n');
