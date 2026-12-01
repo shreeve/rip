@@ -2005,6 +2005,54 @@ test 'a keyed reorder mounts a row\'s branch for its new item only', '''
     globalThis.document = prior
 ''', ['+TWO +three +ONE', 'TWOTWOthreethreeONEONE']
 
+# Inside a reconcile nothing flushes, so a row child's own write in
+# `mounted` takes effect when the reconcile ends (a flush there would run
+# other rows' queued effects against their old items).
+test 'a row child\'s mounted write takes effect when its reconcile ends', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      if c.tag is '#fragment'
+        n.insertBefore(k, ref) for k in c.childNodes.slice()
+        return c
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) -> n.childNodes.splice(n.childNodes.indexOf(c), 1); c.parentNode = null; c
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')), createDocumentFragment: (-> mk('#fragment')) }
+  text = (n) -> if n.tag is '#text' then n.data else n.childNodes.map(text).join('')
+  try
+    log = []
+    Row = component
+      @id: number
+      n := 0
+      ~> log.push "#{@id}:#{n}"
+      mounted: ->
+        n = 1
+        log.push "wrote #{@id}"
+      render
+        b "#{n}"
+    List = component
+      rows := [1]
+      render
+        ul
+          for r in rows
+            li key: r
+              Row id: r
+    root = mk('root')
+    list = List.new()
+    list.mount(root)
+    list.rows.value = [2, 1]
+    [log.join(' '), text(root)]
+  finally
+    globalThis.document = prior
+''', ['1:0 wrote 1 1:1 2:0 wrote 2 2:1', '11']
+
 # A child that never stands, or whose setup fails, releases its updaters
 # from the frame they were born on: a parent re-rendering failing
 # children holds a steady frame. A loud target check at arm releases
