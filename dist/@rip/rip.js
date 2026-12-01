@@ -4957,7 +4957,7 @@ var REACTIVE_DECLS = new Set(["REACTIVE_ASSIGN", "COMPUTED_ASSIGN"]);
 var PLAIN_ASSIGN = new Set(["="]);
 var CONTROL_HEADS = new Set(["IF", "UNLESS", "ELSE", "FOR", "SWITCH", "WHEN"]);
 var FOR_SOURCES = new Set(["FORIN", "FOROF", "FORAS", "FORASAWAIT"]);
-var CONTROL_FLOW_TAILS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "WHEN", "FORIN", "FOROF", "FORAS", "FORASAWAIT", "BY"]);
+var CONTROL_FLOW_TAILS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "SWITCH", "WHEN", "FORIN", "FOROF", "FORAS", "FORASAWAIT", "BY"]);
 var ELEMENT_TAILS = new Set(["PROPERTY", "STRING", "STRING_END", "NUMBER", "BOOL", "CALL_END", ")", "]", "INDEX_END", "}", "MAYBE_DAMMIT"]);
 var isArrow = (t) => t.kind === "->" || t.kind === "=>";
 var isAssignKind = (kind) => kind !== undefined && /ASSIGN$|^=$/.test(kind);
@@ -5584,7 +5584,8 @@ function rewriteRender(tokens, mintId, fail) {
       const pt = out[out.length - 1]?.kind;
       const isAfterControlFlow = CONTROL_FLOW_TAILS.has(pt);
       const atLineStart = t.kind === "IDENTIFIER" && LINE_STARTS.has(pt);
-      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t) && !argumentStarts(out.length);
+      const inValue = pt === ":" || UNFINISHED.has(pt);
+      const isTagWord = atLineStart && isTemplateTag(t.value) || namesElement(t) && !inValue && !argumentStarts(out.length);
       const clsxEnd = t.kind === "CALL_END" && isClsxCallEnd();
       let isTemplateElement = false;
       if (clsxEnd || isTagWord && !isAfterControlFlow) {
@@ -33935,7 +33936,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "fdb77aa83de7a1e0";
+var compilerBuild = () => "10605289ba609c33";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
