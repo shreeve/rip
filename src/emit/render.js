@@ -708,7 +708,7 @@ function wordError(cx, leaf, message) {
 // A tag word, `slot`, or a selector builds markup by its spelling, so one
 // whose root the program binds (`bound`) rejects rather than silently stop
 // reading the binding: alone on its line, or heading markup with
-// `content` (text or call arguments: `code "hi"`, `p data.get "x"`). With
+// `content` (text or call arguments: `code "hi"`, `data.get "x"`). With
 // only attributes or a block it is the element. `= x` renders the value,
 // and parentheses make it one.
 function rejectBoundMarkup(cx, node, root, bound, content = false) {
@@ -737,19 +737,46 @@ function rejectModifierRead(cx, x) {
   for (const part of parts) rejectModifierRead(cx, part);
 }
 
-// After an element's or component's head, a word, a member chain or a call
-// with no attribute is the line's text, whatever it is spelled like; a call
+// After an element's or component's head, a tag-spelled word, member chain
+// or call is the line's text, whatever it is spelled like; a call
 // with no arguments alone on its line, and a parenthesized selector or tag
 // call, are values. One whose tag-spelled root names nothing rejects rather
 // than read a global. `at` is 'inline', 'line' or 'paren'.
 function rejectUnboundText(cx, node, root, at) {
-  const text = textOf(cx, node);
-  const call = isCall(node) ? `, or give the call an attribute (\`${textOf(cx, node[2])}(class: …, …)\`)` : '';
+  const text = textOf(cx, node).split('\n')[0];
   const message = at === 'inline'
-    ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>${call}`
+    ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>`
     : at === 'line' ? `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>`
     : `emitter: '${root}' names nothing here, and the parentheses make \`${text}\` a value — drop them to build a <${root}>`;
   throw wordOf(node) !== undefined ? wordError(cx, node, message) : positionedError(cx, node, message, cx.rstate.node);
+}
+
+// Every tag starts its own line: after a head, a tag-spelled word, chain or
+// call (`x`, reading `r`) is the line's text, so one carrying what only an
+// element takes (an id, classes, attributes, a branch or children) rejects,
+// and so does an argument it holds that would build markup or name nothing
+// (`p a disabled`, `p a b "t"` with `b` unbound); its root naming nothing
+// rejects as text that reads nothing. `outer` is the word heading the call.
+const MARKUP_ARG_READINGS = new Set(['tag', 'unbound', 'component', 'slot']);
+function rejectInlineMarkup(cx, x, r, outer = x) {
+  const own = () => {
+    const head = textOf(cx, isCall(outer) ? outer[2] : outer);
+    throw wordError(cx, tagLeaf(outer, renderReading(outer).tag) ?? outer, `emitter: every tag starts its own line — put ` +
+      `\`${head}\` on its own indented line to nest it (after the head a tag word is the line's text, which takes no ` +
+      'attributes or children)');
+  };
+  if (r.id !== undefined || r.classExprs !== undefined) own();
+  for (const a of r.args) {
+    if (wordOf(a) !== undefined) {
+      if (MARKUP_ARG_READINGS.has(wordReading(cx, a))) own();
+    } else if (isObjectShape(a) || isChildren(a)) own();
+    else if (isNode(a)) {
+      const ar = renderReading(a);
+      if (ar.kind === 'element') rejectInlineMarkup(cx, a, ar, outer);
+      else if (ar.kind !== 'text') own();
+    }
+  }
+  if (!pathRootBound(cx, r.tag)) rejectUnboundText(cx, x, r.tag, 'inline');
 }
 
 // The main render-tree dispatch, by the node's reading (renderReading).
@@ -757,8 +784,8 @@ function rejectUnboundText(cx, node, root, at) {
 // DOM child (a render local). `probe` asks the same dispatch without
 // emitting: true when the node would render as markup, false when as
 // text; a rejection still throws. `inline`: the node follows an element's
-// or component's head, where a member chain or a call with no attribute
-// is text; elsewhere it stands on a line of its own.
+// or component's head, where a tag-spelled word, chain or call is text;
+// elsewhere it stands on a line of its own.
 function renderNode(cx, sexpr, probe = false, inline = false) {
   if (isSpread(sexpr)) throw renderSpreadError(cx, sexpr);
   const word = wordOf(sexpr);
@@ -810,17 +837,20 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       if (inline && tightCall(cx, sexpr) && !r.args.some(isObjectShape)) break;
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case 'element': {
-      // A tag word or selector heads an element by its spelling. After a
-      // head, a member chain or a call with no attribute is text (`span
-      // s.label`, `span caption(w.pr)`); a tight call with an attribute
-      // (`span(class: k, "x")`) or a spaced one (`a href: u, "x"`) nests.
-      // A call with no arguments alone on its line is a value too
+      // A tag word or selector heads an element by its spelling, and every
+      // tag starts its own line: after a head a word, member chain or call
+      // is the line's text whatever it spells (`span s.label`, `span
+      // caption w`), and one carrying its own attributes or children
+      // rejects. A call with no arguments alone on its line is a value too
       // (`a.toUpperCase()`).
+      if (inline) {
+        rejectInlineMarkup(cx, sexpr, r);
+        break;
+      }
       const chain = sexpr[0] === '.' && r.classExprs === undefined;
       const spelled = r.id === undefined && !minted(cx, tagLeaf(sexpr, r.tag));
-      const tight = r.classExprs === undefined && tightCall(cx, sexpr);
-      if (inline ? chain || (tight && !r.args.some(isObjectShape)) : tight && r.args.length === 0 && spelled) {
-        if (!probe && !pathRootBound(cx, r.tag)) rejectUnboundText(cx, sexpr, r.tag, inline ? 'inline' : 'line');
+      if (r.classExprs === undefined && tightCall(cx, sexpr) && r.args.length === 0 && spelled) {
+        if (!probe && !pathRootBound(cx, r.tag)) rejectUnboundText(cx, sexpr, r.tag, 'line');
         break;
       }
       // A selector alone on its line whose root the program binds rejects,
@@ -831,19 +861,9 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       // value reading, and a minted `div` no binding.)
       const content = r.args.some((a) => !isObjectShape(a) && !isChildren(a)) &&
         (r.classes.length > 0 || renderVarKind(cx, r.tag) !== null);
-      if ((chain && !inline) || content) {
-        if (spelled && pathRootBound(cx, r.tag)) {
-          if (probe) return false;
-          rejectBoundMarkup(cx, sexpr, r.tag, true, content);
-        }
-      }
-      // After a head, a bound word with its own text and no attribute reads
-      // as a call of the binding, so it rejects rather than build the
-      // element (`span caption w`); an attribute makes it the element.
-      if (inline && spelled && isCall(sexpr) && wordOf(sexpr[2]) === r.tag && pathRootBound(cx, r.tag) &&
-          r.args.some((a) => !isObjectShape(a) && !isChildren(a)) && !r.args.some(isObjectShape)) {
-        const rest = cx.b.source.slice(spanOf(cx, sexpr[2])[1], spanOf(cx, sexpr)[1]).split('\n')[0].trim();
-        throw wordError(cx, sexpr[2], `emitter: \`${r.tag}\` is a binding; write \`${r.tag}(${rest.replace(/,\s*->.*$/, '')})\` for its value, or rename it to build a <${r.tag}>`);
+      if ((chain || content) && spelled && pathRootBound(cx, r.tag)) {
+        if (probe) return false;
+        rejectBoundMarkup(cx, sexpr, r.tag, true, content);
       }
       return probe || renderElement(cx, sexpr, r);
     }
