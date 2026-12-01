@@ -409,6 +409,10 @@ alters surface syntax updates ALL THREE in the same change.
  recall/completion/theme behavior is unit-tested at its exported
  seams, not over the pipe. Piped input never decodes history
  encodings by construction.
+- A language-server test stall where the server already replied but the
+ reply sits unread in the test worker's socket is the Bun 1.4.5
+ stdout-read defect under concurrent sessions, not a race. The editor
+ suite runs `--max-concurrency=1`; do not "fix" it with longer waits.
 - `bunfig.toml` carries TWO preload entries — top-level (for
  `bun <file>`) and `[test]` (for `bun test`) — and BOTH are
  load-bearing: on Bun 1.4.0 the test runner does not inherit the

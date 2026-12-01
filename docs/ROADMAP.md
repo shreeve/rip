@@ -164,6 +164,55 @@ The editor currently materializes the import closure of open files.
 Workspace-wide references, rename, and auto-import may expand that
 closure lazily; the feature that requests the expansion owns its cost.
 
+### Language-server session defect (Bun 1.4.5)
+
+One test process running several language-server sessions sometimes
+stops reading a server's stdout: the server has replied and the bytes
+sit unread in the worker's socket. `packages/vscode` runs `test:editor`
+with `--max-concurrency=1` because of it. Whether to file it upstream
+is the owner's call.
+
+### Rename and references
+
+- `pick('total')` key strings are not renamed by a field rename; the
+  stale key then fails with TS2345.
+- References and rename refuse while another file in the closure does
+  not compile. An exact local-binding answer (declaration facts from
+  `analyze.js`) would serve them without the whole program checking.
+
+### Editor request lifecycle
+
+- A request during a long watch batch refuses instead of waiting.
+- A close during another buffer's refresh refuses once.
+- A `.rip` file reached only through a `.ts` re-export is outside the
+  import closure.
+- A lighter stale-mirror design keeps the disk mirrors: answer through
+  the face last written and told to tsgo, and hash-check closed files
+  before applying edits. Unmeasured.
+- tsgo crashes on a request for a closed document's diagnostics. Noted
+  here only; no upstream report.
+
+### `rip check` speed
+
+The pin pass stays serial: pin text depends on shared checker state.
+The inherited-`any` walk costs about 23k round trips on `packages/ui`.
+
+### Calls the no-`new` rule does not yet reject
+
+A capitalized call on a class is a missing `new`. Still uncaught:
+`export default class Foo` then `Foo(1)`, a class declared inside an
+`if`, a tagged `Foo"hi"`, a handler `@click: (Foo)`, and a class from
+an earlier REPL line.
+
+### Render text
+
+- The slot's text still goes through `String(children)`. The
+  single-value text rule (`x ?? ''`) does not cover it: the TS face
+  needs `__ripText` routing.
+- A trailing capitalized word in element text, as in
+  `span a instanceof Object`, compiles to `instanceof Object()`, a
+  runtime TypeError the compiler accepts silently (rule 1).
+
 ### Render-DSL intelligence — CLOSED
 
 Every render attribute, event, property, ref, and tag position is a tsgo-native typed position in the face (docs/TYPES.md § Intrinsic element typing): generated per-tag surfaces plus TS-only receiver casts make the existing lowering's own bytes check, complete, and hover, with shipped output byte-identical under the strip gate. What remains is not a gap but decided semantics, named there: a `<=>` bind checks the element→cell direction and lets the DOM coerce the write back, removal on a falsy value is spelled `or undefined`, and selector-token words share one lexer token (no per-word rows).
