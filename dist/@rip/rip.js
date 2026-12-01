@@ -19462,6 +19462,11 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
           rejectBoundMarkup(cx, sexpr, r.tag, true, content);
         }
       }
+      if (inline && spelled && isCall(sexpr) && wordOf(sexpr[2]) === r.tag && pathRootBound(cx, r.tag) && r.args.some((a) => !isObjectShape(a) && !isChildren(a)) && !r.args.some(isObjectShape)) {
+        const rest = cx.b.source.slice(spanOf(cx, sexpr[2])[1], spanOf(cx, sexpr)[1]).split(`
+`)[0].trim();
+        throw wordError(cx, sexpr[2], `emitter: \`${r.tag}\` is a binding; write \`${r.tag}(${rest.replace(/,\s*->.*$/, "")})\` for its value, or rename it to build a <${r.tag}>`);
+      }
       return probe || renderElement(cx, sexpr, r);
     }
   }
@@ -33870,7 +33875,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "0a19fe5957cab028";
+var compilerBuild = () => "0e6bcd2b5cdd70a1";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
