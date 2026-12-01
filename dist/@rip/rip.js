@@ -25298,7 +25298,7 @@ function validateValue(v, typeName, opts) {
   if (!(t instanceof SchemaDef))
     return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
-  return nestedOutcome(opts?.existing ? t._runExistingSync(v, childOpts) : t._runSync(v, childOpts), opts);
+  return nestedOutcome(t._runSync(v, childOpts), opts);
 }
 async function validateValueAsync(v, typeName, opts) {
   const subDef = nestedDef(typeName);
@@ -25308,7 +25308,7 @@ async function validateValueAsync(v, typeName, opts) {
   if (!(t instanceof SchemaDef))
     return t;
   const childOpts = { ...opts, materialize: false, materializeNested: false };
-  return nestedOutcome(await (opts?.existing ? t._runExistingAsync(v, childOpts) : t._runAsync(v, childOpts)), opts);
+  return nestedOutcome(await t._runAsync(v, childOpts), opts);
 }
 function nestedTarget(subDef, v, typeName) {
   if (subDef.kind === "union") {
@@ -26073,7 +26073,7 @@ class SchemaDef {
     return errors;
   }
   _orderFieldErrors(early, fieldErrors) {
-    if (early.length === 0 && fieldErrors.length === 0)
+    if (early.length === 0)
       return fieldErrors;
     const order = new Map;
     let index = 0;
@@ -26116,15 +26116,16 @@ class SchemaDef {
     if (objIssue)
       return { ok: false, errors: [objIssue] };
     const working = { ...data };
-    const failed = new Set;
-    const early = this._prepare(data, working, failed);
+    const existing = opts?.existing === true;
+    const failed = existing ? null : new Set;
+    const early = existing ? [] : this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, this._validateFields(working, true, failed, opts));
     if (errs.length)
       return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : this._applyEnsures(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    return this._finish(working, null, opts);
+    return this._finish(working, existing ? data : null, opts);
   }
   async _runAsync(data, opts) {
     if (this.kind === "union") {
@@ -26137,15 +26138,16 @@ class SchemaDef {
     if (objIssue)
       return { ok: false, errors: [objIssue] };
     const working = { ...data };
-    const failed = new Set;
-    const early = this._prepare(data, working, failed);
+    const existing = opts?.existing === true;
+    const failed = existing ? null : new Set;
+    const early = existing ? [] : this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, await this._validateFieldsAsync(working, failed, opts));
     if (errs.length)
       return { ok: false, errors: errs };
     const ensureErrs = opts?.skipEnsures ? [] : await this._applyEnsuresAsync(working);
     if (ensureErrs.length)
       return { ok: false, errors: ensureErrs };
-    return this._finish(working, null, opts);
+    return this._finish(working, existing ? data : null, opts);
   }
   _prepare(raw, working, failed) {
     const early = this._applyTransforms(raw, working);
@@ -26216,44 +26218,6 @@ class SchemaDef {
         constraintIssues(errors, n, working[n], f.constraints, false);
     }
     return errors;
-  }
-  _runExistingSync(data, opts) {
-    if (this.kind === "union") {
-      const r = this._unionResolve(data);
-      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(r.def._runExistingSync(data, opts), r.def);
-    }
-    if (this.kind === "enum")
-      return this._runSync(data, opts);
-    const objIssue = objectIssue(data);
-    if (objIssue)
-      return { ok: false, errors: [objIssue] };
-    const working = { ...data };
-    const errs = this._validateFields(working, true, null, { ...opts, existing: true });
-    if (errs.length)
-      return { ok: false, errors: errs };
-    const ensureErrs = opts?.skipEnsures ? [] : this._applyEnsures(working);
-    if (ensureErrs.length)
-      return { ok: false, errors: ensureErrs };
-    return this._finish(working, data, opts);
-  }
-  async _runExistingAsync(data, opts) {
-    if (this.kind === "union") {
-      const r = this._unionResolve(data);
-      return r.issue ? { ok: false, errors: [r.issue] } : fromConstituent(await r.def._runExistingAsync(data, opts), r.def);
-    }
-    if (this.kind === "enum")
-      return this._runSync(data, opts);
-    const objIssue = objectIssue(data);
-    if (objIssue)
-      return { ok: false, errors: [objIssue] };
-    const working = { ...data };
-    const errs = await this._validateFieldsAsync(working, null, { ...opts, existing: true });
-    if (errs.length)
-      return { ok: false, errors: errs };
-    const ensureErrs = opts?.skipEnsures ? [] : await this._applyEnsuresAsync(working);
-    if (ensureErrs.length)
-      return { ok: false, errors: ensureErrs };
-    return this._finish(working, data, opts);
   }
   parse(data) {
     if (this.kind === "mixin")
@@ -33532,7 +33496,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "ad5e8bae049eb155";
+var compilerBuild = () => "c680b1d0f834b3af";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
