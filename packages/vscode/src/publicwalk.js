@@ -494,19 +494,22 @@ async function unionCarriers(ck, item, prop, owns, members, synthesized) {
 }
 
 // Whether a member's property type differs from the one the member itself
-// declares: the package's instantiation of a generic put it there. A class
-// or interface is asked through its own declared form, because what it
-// inherits is fixed by its declaration — `interface Foo extends Base<any>`
-// carries the dependency's `any`, which `Base.x: T` alone would credit to
-// the package. Anything else is asked through the property's declaration;
-// a property with none to compare, a mapped one, came from the
-// instantiation too.
+// declares: the package's instantiation of a generic put it there. An
+// INSTANCE of a class or interface is asked through its declared form,
+// because what it inherits is fixed by its declaration — `interface Foo
+// extends Base<any>` carries the dependency's `any`, which `Base.x: T`
+// alone would credit to the package. Anything else, a `typeof C` with its
+// statics included, is asked through the property's declaration; a
+// property with none to compare, a mapped one, came from the instantiation
+// too.
 async function instantiated(ck, member, symbol, type) {
   const memberSymbol = await member.getSymbol();
+  const form = memberSymbol != null && (memberSymbol.flags & (SymbolFlags.Class | SymbolFlags.Interface)) !== 0
+    ? await ck.getDeclaredTypeOfSymbol(memberSymbol).catch(() => undefined) : undefined;
+  const instance = form !== undefined && (await member.isTypeReference() ? await member.getTarget() : member).id === form.id;
   let declaring;
-  if (memberSymbol != null && (memberSymbol.flags & (SymbolFlags.Class | SymbolFlags.Interface)) !== 0) {
-    const form = await ck.getDeclaredTypeOfSymbol(memberSymbol).catch(() => undefined);
-    declaring = form && await ck.getPropertyOfType(form, symbol.name).catch(() => undefined);
+  if (instance) {
+    declaring = await ck.getPropertyOfType(form, symbol.name).catch(() => undefined);
   } else {
     const node = (await firstDeclaration(symbol))?.node;
     if (node?.name == null) return true;
@@ -532,21 +535,36 @@ function carrierOf(carriers, type) {
 // one, so every `any` is the same thing carried.
 const carried = (type) => ((type.flags & TypeFlags.Any) !== 0 ? 'any' : type.id);
 
-// The arguments a reference was WRITTEN with, as positions under `item`:
-// a class or interface reference's own, else a generic alias's. Each is
-// placed where the reference is, which is where it was written.
-async function argumentsAt(ck, type, item) {
+// The arguments of a reference, as positions under `item`: a class or
+// interface reference's own, else a generic alias's. Each is placed where
+// the reference is, which is where it was written.
+//
+// `written` keeps only what the reference WROTE. An argument its parameter
+// defaults to was filled in by the declaration — the DOM's `CustomEvent`
+// is `CustomEvent<any>`, and a bare reference to a sibling defaulting to
+// `Record<string, any>` repeats that sibling's choice — so it is not this
+// position's to fix. An argument written equal to its default reads as the
+// default.
+async function argumentsAt(ck, type, item, written = false) {
   const reference = await type.isTypeReference();
   const args = reference ? await ck.getTypeArguments(type) : await type.getAliasTypeArguments() ?? [];
   const array = reference && await ck.isArrayType(type);
-  return args.map((arg, i) => ({
-    type: arg,
-    at: array ? `${item.at}[]` : `${item.at}<${i}>`,
-    bare: false,
-    stated: item.stated,
-    origin: item.origin,
-    site: item.site,
-  }));
+  const defaults = written && args.length > 0 ? await defaultsOf(ck, type, reference) : [];
+  const out = [];
+  for (const [i, arg] of args.entries()) {
+    if (defaults[i] != null && carried(defaults[i]) === carried(arg)) continue;
+    out.push({ type: arg, at: array ? `${item.at}[]` : `${item.at}<${i}>`, bare: false, stated: item.stated, origin: item.origin, site: item.site });
+  }
+  return out;
+}
+
+// The type each parameter of a reference's generic declares as its
+// default, by position; undefined where it declares none.
+async function defaultsOf(ck, type, reference) {
+  const params = reference
+    ? await Promise.all((await (await type.getTarget()).getTypeParameters()).map(async (p) => (await firstDeclaration(await p.getSymbol()))?.node))
+    : (await firstDeclaration(await type.getAliasSymbol()))?.node?.typeParameters ?? [];
+  return await Promise.all(params.map((p) => (p?.defaultType == null ? undefined : ck.getTypeFromTypeNode(p.defaultType).catch(() => undefined))));
 }
 
 // The node that SPELLED a signature — a function type, a function
@@ -622,10 +640,13 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       const stop = await siblingStop(ck, position.type, siblings, rootSymbol, owns, functionTypeId, caches);
       if (stop === null) { next.push(position); return; }
       deferred.add(stop);
-      next.push(...await argumentsAt(ck, position.type, position));
+      next.push(...await argumentsAt(ck, position.type, position, true));
     };
     // Opens an admitted position: what it exposes becomes the next level.
+    // A SEALED one is a foreign type the package wrote arguments into, and
+    // only those arguments are its.
     const open = async (item, next) => {
+      if (item.sealed) { next.push(...await argumentsAt(ck, item.type, item, true)); return; }
       const { signatures, props, indexInfos } = await membersOf(ck, item.type, caches.members);
       for (const [isCtor, sigs] of signatures) {
         for (const sig of sigs) {
@@ -781,11 +802,14 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         // foreign definition and reports its insides as this package's
         // defect. A member carries its own declaration and cannot lose it.
         // Two exceptions. Beside nothing but nullable arms, which carry
-        // nothing, the union is its one other member, foreign or not:
-        // `any[] | null` publishes what `any[]` does, and `x?: Box` what
-        // `x: Box | null` does. A foreign alias's own union stays its
-        // insides. And a foreign member the package INSTANTIATED (a carrier
-        // of rank 1) holds the arguments the package wrote, and only those.
+        // nothing, the union is its one other member: `any[] | null`
+        // publishes what `any[]` does, and `x: Box | null` what `x?: Box`
+        // does. A foreign alias's own union stays its insides, and so does a
+        // foreign member: an added arm drops the alias's name
+        // (`x?: OnErrorEventHandler`), so the member is sealed, checked for
+        // its own width and opened only for the arguments written into it.
+        // And a foreign member the package INSTANTIATED (a carrier of rank
+        // 1) holds the arguments the package wrote, and only those.
         const members = await item.type.getTypes();
         const solid = union ? members.filter((m) => (m.flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0) : members;
         const alias = solid.length === 1 ? await item.type.getAliasSymbol() : null;
@@ -802,10 +826,10 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
             origin: carrier?.origin ?? item.origin,
             site: carrier === null ? item.site : carrier.site,
           };
-          if (sole !== null) { await admit(placed, next); continue; }
           const symbol = await member.getSymbol();
-          if (symbol == null || declaredUnder(symbol, owns)) next.push(placed);
-          else if (carrier?.rank === 1) next.push(...await argumentsAt(ck, member, placed));
+          if (symbol == null || declaredUnder(symbol, owns)) await admit(placed, next);
+          else if (sole !== null) next.push({ ...placed, sealed: true });
+          else if (carrier?.rank === 1) next.push(...await argumentsAt(ck, member, placed, true));
         }
       }
     };
@@ -878,10 +902,10 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       // The key ends every CYCLE. A type that contains itself re-arrives
       // through the same declaration that holds it, and stops there: the
       // claim has two values, so the keys number at most twice the (type,
-      // declaration) pairs. It ends nothing else: a type made on demand is
+      // declaration) pairs; a sealed arrival opens less, so it keys apart. It ends nothing else: a type made on demand is
       // a pair that has never been seen, and there is no cycle in an
       // arrival that never returns.
-      const arrival = `${item.type.id}|${item.site ? `${item.site.path}:${item.site.start}` : item.origin?.id ?? 0}|${item.stated}`;
+      const arrival = `${item.type.id}|${item.site ? `${item.site.path}:${item.site.start}` : item.origin?.id ?? 0}|${item.stated}|${item.sealed === true}`;
       if (seen.has(arrival)) continue;
       seen.add(arrival);
       const opening = open(item, slots[i]);

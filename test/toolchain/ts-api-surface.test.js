@@ -38,6 +38,8 @@ const CHECKER = [
   // A property as an interface or class DECLARES it, against what an
   // instantiation of it carries.
   'getPropertyOfType',
+  // The default a type parameter declares, against an argument written.
+  'getTypeFromTypeNode',
 ];
 
 const SYMBOL = ['getExports'];
