@@ -13068,9 +13068,9 @@ fail 'a parenthesized selector whose root names nothing rejects', '''
         (p.name)
   ''', ":4:8: emitter: 'p' names nothing here, and the parentheses make `p.name` a value"
 
-# A word on its own line under a child component naming one of its declared
-# props is boolean-prop shorthand; any other tag word there is the element.
-code "a tag word on its own line naming a child component's declared prop passes it", '''
+# A lowercase word on its own line under a child component, same-file or
+# imported, is boolean-prop shorthand when it names nothing (ruling 30).
+code 'a tag word on its own line under a same-file child component is its boolean prop', '''
   Btn = component
     @link := false
     render
@@ -13104,35 +13104,19 @@ code "a tag word on its own line naming a child component's declared prop passes
   };
   '''
 
-code 'a tag word on its own line under a child component that declares no such prop is the element', '''
-  Btn = component
-    render
-      button
-        slot
+code 'a tag word on its own line under an imported child component is its boolean prop', '''
+  import { Btn } from './btn.rip'
   export A = component
     render
       Btn
         link
   ''', '''
-  let Btn = class extends __Component {
-    _init(__given) {
-    }
-    _create() {
-      this._el0 = document.createElement('button');
-      this._el0.setAttribute('data-part', 'Btn');
-      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
-      this._el0.appendChild(this._slot1);
-      return this._el0;
-    }
-  };
+  import { Btn } from './btn.rip';
   export const A = class extends __Component {
     _init(__given) {
     }
     _create() {
-      [this._inst0, this._el1] = __mountChild(this, 'Btn', () => new Btn({}), null, undefined, null, (__host) => {
-        this._el2 = document.createElement('link');
-        return this._el2;
-      });
+      [this._inst0, this._el1] = __mountChild(this, 'Btn', () => new Btn({ link: true }));
       return this._el1;
     }
     _setup() {

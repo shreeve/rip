@@ -2394,18 +2394,17 @@ App = component
     expect(code.match(/return this\._frag\d+;/g)).toEqual(['return this._frag2;']);
   });
 
-  test('a bare TEMPLATE-TAG word after a child component\'s head is a PROP, and the props type judges it', () => {
+  test('a bare TEMPLATE-TAG word under a child component is a PROP, and the props type judges it', () => {
     // Resolving to nothing, it is boolean-prop shorthand like any other
-    // bare word. The reading is not silent: an undeclared prop is TS2353
-    // against the component's own props type, at the word, which names
-    // the prop and the type the emitter could only call ambiguous — and
-    // does so for an IMPORTED component too, where the emitter can see
-    // no props at all. On a line of its own the word is the element.
-    const { code } = compile('Card = component\n  render\n    div\n      slot\nApp = component\n  render\n    Card div\n');
-    expect(code).toContain('div: true');
-    const own = compile('Card = component\n  render\n    div\n      slot\nApp = component\n  render\n    Card\n      div\n').code;
-    expect(own).not.toContain('div: true');
-    expect(own).toContain("createElement('div')");
+    // bare word, after the head or on its own line. The reading is not
+    // silent: an undeclared prop is TS2353 against the component's own
+    // props type, at the word, which names the prop and the type the
+    // emitter could only call ambiguous — and does so for an IMPORTED
+    // component too, where the emitter can see no props at all.
+    for (const use of ['Card div', 'Card\n      div']) {
+      const { code } = compile(`Card = component\n  render\n    div\n      slot\nApp = component\n  render\n    ${use}\n`);
+      expect(code).toContain('div: true');
+    }
   });
 
   test('props, events, and children mix in the indented body (\'s split)', () => {

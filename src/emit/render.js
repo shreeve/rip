@@ -539,12 +539,12 @@ function renderSpreadError(cx, spread, component = null) {
 // The reading says what the word names; its position says what it
 // builds (the four-slot rule). Alone on its line a tag word or `slot` is
 // markup, and one the program binds rejects (rejectBoundMarkup); after an
-// element's or component's head a word is the line's text, and a tag word
-// naming nothing rejects (rejectUnboundText). What 'unbound' does is the
-// site's: a root or block line rejects (renderWord), `probe` rejects
-// (renderNode), an element's child becomes its boolean attribute
-// (renderBareAttribute), and a child component's identifier child reading
-// 'unbound' or 'literal', or 'tag' after its head, becomes a boolean prop.
+// element's head a word is the line's text, and a tag word naming nothing
+// rejects (rejectUnboundText). What 'unbound' does is the site's: a root or
+// block line rejects (renderWord), `probe` rejects (renderNode), an
+// element's child becomes its boolean attribute (renderBareAttribute), and
+// a child component's identifier child reading 'unbound', 'literal' or
+// 'tag', after its head or on its own line, becomes a boolean prop.
 // Source parentheses make a component or tag name a value: it reads its
 // binding, never markup, and rejects when it binds nothing.
 // `scoped`: a render local of an enclosing scope rejects at `leaf`.
@@ -591,15 +591,6 @@ function rejectUnmountable(cx, leaf, word, call = null) {
         (fix === null ? 'drop the `?` to mount it' : `a component mounts as \`${fix}\``));
     }
   }
-}
-
-// The props a component of this module declares (the names a parent may
-// pass), or null when `name` is no provable component of this module.
-function declaredPropsOf(cx, name) {
-  if (typeof name !== 'string' || frameOwning(cx, name, 'ctors')?.ctors.get(name) !== 'component') return null;
-  const decls = [...cx.facts.components.values()].filter((c) => c.name === name);
-  if (decls.length !== 1) return null;
-  return new Set(decls[0].members.filter((m) => m.isPublic && ['state', 'prop', 'readonly', 'plain'].includes(m.kind)).map((m) => m.name));
 }
 
 // A call of a word whose binding only ever stores a class or a component
@@ -2573,7 +2564,6 @@ function renderChildComponent(cx, node, name, args) {
   // is child DOM).
   const domItems = [];
   const inlineItems = new Set();
-  const declared = declaredPropsOf(cx, name);
   let forwardSlot = false;
   const classifyChild = (arg, inline) => {
     if (arg == null) return;
@@ -2589,14 +2579,12 @@ function renderChildComponent(cx, node, name, args) {
     // A `slot` that resolves to a value keeps the shadow-to-text
     // rule (its reading is that value's).
     // Any other identifier naming nothing — `true`/`false`/`this`, or an
-    // unbound tag word after the head (on its own line it is the element)
-    // — is boolean-prop shorthand.
-    // A word on its own line naming one of the component's declared props
-    // is that shorthand too.
-    const shorthand = inline || declared?.has(word);
+    // unbound tag word, after the head or on its own line — is
+    // boolean-prop shorthand; the `div` a `.` line mints is the element. A
+    // bound tag word alone on its line rejects (rejectBoundMarkup).
     if (reading === 'slot') forwardSlot = true;
-    else if (isIdentifierName(word) && (reading === 'unbound' || reading === 'literal' || (shorthand && reading === 'tag'))) return addBareWord(arg, word);
-    else if (!shorthand && word !== undefined) rejectBoundMarkup(cx, arg, word, VALUE_READINGS.has(reading));
+    else if (isIdentifierName(word) && (reading === 'unbound' || reading === 'literal' || (reading === 'tag' && !minted(cx, arg)))) return addBareWord(arg, word);
+    else if (!inline && word !== undefined) rejectBoundMarkup(cx, arg, word, VALUE_READINGS.has(reading));
     if (inline) inlineItems.add(arg);
     domItems.push(arg);
   };
