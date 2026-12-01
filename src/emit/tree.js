@@ -19,6 +19,10 @@ export const semanticKindIn = (stores, x) => {
   return id === null ? null : stores.node(id)?.semanticKind ?? null;
 };
 
+// A node headed `h` whose NodeStore row is kinded `h`: the grammar's own
+// form, not a plumbing list spelling the same head.
+export const isKinded = (stores, x, h) => isNode(x) && x[0] === h && semanticKindIn(stores, x) === h;
+
 // Node-shape predicates test the head AND the arity (`length` counts
 // head and attrs): a head with a different arity is another form.
 export const isBinary = (x) => isNode(x) && BINOPS.has(x[0]) && x.length === 4;
@@ -144,7 +148,7 @@ export function componentMembers(stores, body) {
     if (kinded && h === 'effect') return add('effect', s, null, { reject: isNone(s[2]) ? null : 'bound' });
     if (isComponentKind(stores, s, 'offer')) {
       const payload = s[2];
-      if (!isNode(payload) || payload[0] !== 'state' || semanticKindIn(stores, payload) !== 'state') add('offer', s, null, { reject: 'offer' });
+      if (!isKinded(stores, payload, 'state')) add('offer', s, null, { reject: 'offer' });
       return classify(payload, s);
     }
     if (isComponentKind(stores, s, 'accept')) return add('accept', s, { name: wordOf(s[2]), isPublic: false });
@@ -528,9 +532,6 @@ export function isPostfixTypeIn(stores, x) {
   return id === null || stores.node(id)?.semanticKind === x[0];
 }
 
-// An effect, by its NodeStore row.
-const isEffect = (stores, x) => x[0] === 'effect' && semanticKindIn(stores, x) === 'effect';
-
 // Does this subtree await, making the function that owns it async? An
 // awaited call (`f!`) and an awaited `for … as` loop await too. Nested
 // function and class bodies own their awaits, and so does an effect,
@@ -547,7 +548,7 @@ export function awaitsWithin(x, stores) {
   if (head === 'loop' && x[1].await === true) return true;
   // A class body owns its awaits; its heritage evaluates in this scope.
   if (head === 'class') return awaitsWithin(x[3], stores);
-  if (head === '->' || head === '=>' || head === 'def' || head === 'schema' || isEffect(stores, x)) return false;
+  if (head === '->' || head === '=>' || head === 'def' || head === 'schema' || isKinded(stores, x, 'effect')) return false;
   for (let i = 2; i < x.length; i++) if (awaitsWithin(x[i], stores)) return true;
   return false;
 }
