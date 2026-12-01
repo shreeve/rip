@@ -32,13 +32,14 @@ carrying an object-key guard.
 `contains=TOP,{group}` means "all top-level groups **except** those listed" — a
 contained group joins a region through `containedin=`.
 
-`syn sync fromstart` (`syntax/rip.vim:326`) is load-bearing. Heredocs, `###`
+`syn sync fromstart` (`syntax/rip.vim:344`) is load-bearing. Heredocs, `###`
 blocks and render blocks run as long as their content, so a bounded look-back
 puts a line deep inside one in whichever state the window happened to open in.
 
-`packages/vscode/test/unit/grammar-lockstep.test.js` pins two lines verbatim:
-the `?!`/`!?` operator alternation (`:116`) and `syn keyword ripKeyword try
-catch finally` (`:132`).
+`packages/vscode/test/unit/grammar-lockstep.test.js` pins lines of this file
+verbatim — among them the `?!` operator alternation (`:120`), `syn keyword
+ripKeyword try catch finally` (`:63`), and the heregex and regex rules — and
+`test.rip` reads back the groups the syntax file paints.
 
 ---
 
@@ -110,15 +111,6 @@ does not compile, and on a machine without `bun`/tsgo.
       alternation carries `use`, which is not a keyword — `use foo` compiles to
       `use(foo)`, and `test/rip/components.rip:3711` uses it as an ordinary
       variable.
-- [ ] `keyword.operator.otherwise.rip` (`rip.tmLanguage.json:685`) scopes `!?`
-      as one operator. The spelling is real — `a!?` compiles to
-      `await a() != null` — but it is DAMMIT plus postfix existence, two
-      tokens, so the name points at an operator that does not exist. The
-      single-token spelling is `?!`, maybe dammit, scoped as await.
-- [ ] `=== INLINE JAVASCRIPT ===` (`rip.tmLanguage.json:83`) embeds `source.js`
-      in backticks. A backtick in value position is a hard lexer error
-      (`src/lexer.js:2030`); the one legitimate use is a template-literal type
-      (`src/lexer.js:2017-2027`).
 
 ## Verifying a change
 

@@ -116,10 +116,8 @@ syn match  ripOperator      /===\|!==\|>>>\|\.\.\./
 syn match  ripOperator      />>>=\|\*\*=\|\/\/=\|%%=\|&&=\|||=\|??=\|<<=\|>>=\|+=\|-=\|\*=\|\/=\|%=\|&=\||=\|\^=/
 
 " Special. `?!` is maybe dammit, one token: the awaited optional call,
-" bare or with call arguments. `!?` is the reverse pair, two
-" tokens (dammit then postfix existence: `a!?` is `await a() != null`),
-" matched together because it reads as one idiom.
-syn match  ripOperator      /!?\|?!\|??\|?\./
+" bare or with call arguments.
+syn match  ripOperator      /?!\|??\|?\./
 
 " Map literal (*{a: 1}), existence assignment (a ?= 5)
 syn match  ripOperator      /\*{\@=\|?=/
@@ -161,12 +159,18 @@ syn region ripWordArray     matchgroup=ripWordDelim start=/%w\z([^ \t[:alnum:]([
 
 " A `/` opens a regex unless it divides, which mirrors the lexer's rule:
 " division needs a value-ending token before the slash. Tight against one
-" (`a/b`, `f()/2`, `arr[0]/2`) it always divides; spaced, a space AFTER the
-" slash marks the division too (`a / b`), so `text.match /ab+c/` and
-" `text =~ /foo/` stay regexes. `/=` is compound assignment, and `//`
-" is floor division — the heregex above owns `///`.
-syn region ripHeregex       start=/\/\/\//  end=/\/\/\/[gimsuy]*/  contains=ripInterpolation,ripComment,ripEscape
-syn region ripRegex         matchgroup=ripRegexDelim start=+[A-Za-z0-9_$)\]}@]\@<!/\%([/*=]\|\s\)\@!+ skip=+\\/+ end=+/[gimsuy]*+ oneline contains=ripEscape
+" (`a/b`, `f()/2`, `arr[0]/2`, `count!/2`) it always divides; spaced after
+" one, a space AFTER the slash (or `/=`) marks the division (`a / b`,
+" `a /= 2`); after anything else it opens a regex whatever follows
+" (`q = / "/`, `replace(/ +/g, ' ')`), so `text.match /ab+c/` and
+" `text =~ /foo/` stay regexes. A class may hold a `/` (`/[/]x/`). `//` is
+" floor division — the heregex owns `///`, and in it only `#{` interpolates
+" (`${` is pattern text) and only a `#` after unescaped whitespace comments
+" (`///(a#b)///` and `///Issue\ #(\d+)///` keep theirs as pattern text).
+syn region ripHeregex       start=/\/\/\//  end=/\/\/\/[gimsuy]*/  contains=ripHeregexInterp,ripHeregexComment,ripEscape
+syn region ripHeregexInterp matchgroup=ripInterpDelim start=/#{/ end=/}/ contained contains=TOP,ripInterpBraces
+syn match  ripHeregexComment /\%(^\|^\s\|[^\\]\s\)\@<=#\%({\)\@!.*$/  contained contains=ripTodo
+syn region ripRegex         matchgroup=ripRegexDelim start=+[A-Za-z0-9_$)\]}@]\@<!\%([A-Za-z0-9_$)\]][!?]\)\@<!\%(\%([A-Za-z0-9_$)\]}@'"]\s\)\@<=/\%([/*+?]\|=\=\s\)\@!\|\%([A-Za-z0-9_$)\]}@'"]\s\)\@<!\s\@<=/[/*+?]\@!\|\s\@<!/[/*+?]\@!\)+ skip=+\\.\|\[\%(\\.\|[^]\\]\)*\]+ end=+/[gimsuy]*+ oneline contains=ripEscape
 
 " --- Object Keys ------------------------------------------------------------
 
@@ -292,6 +296,7 @@ hi def link ripInterpDelim    Special
 hi def link ripTypeTemplate   Type
 
 hi def link ripHeregex        String
+hi def link ripHeregexComment Comment
 hi def link ripRegex          String
 hi def link ripRegexDelim     String
 

@@ -189,6 +189,55 @@ test "numeric separators survive in every position, exponent included", ->
 test "comments", ->
   ok hl('# a comment').includes '<span class="hljs-comment"># a comment</span>'
 
+test "a heregex comments only after whitespace and interpolates only the hash spelling", ->
+  out = hl 'r = ///(a#b)///\nx = 1'
+  ok out.includes span('regexp', '///(a#b)///')
+  ok out.includes span('number', '1')
+  out = hl 'r = ///\n  a # note\n  ${x} #{y}\n///g'
+  ok out.includes span('comment', '# note')
+  ok out.includes span('subst', '#{y}')
+  ok out.includes '${x} '
+  out = hl 'r = ///Issue\\ #(\\d+)///\nx = 1'
+  ok out.includes span('regexp', '///Issue\\ #(\\d+)///')
+  ok out.includes span('number', '1')
+
+test "### mid-line is a line comment, not a block opener", ->
+  out = hl 'x = 1 ### note\ny = 2'
+  ok out.includes span('comment', '### note')
+  ok out.includes span('number', '2')
+
+test "a regex opens after an operator or open paren; a spaced or tight division does not", ->
+  out = hl 'ok = s =~ /^\\d+$/ then 1'
+  ok out.includes span('regexp', '/^\\d+$/')
+  ok out.includes span('keyword', 'then')
+  ok hl("v.replace(/  +/g, ' ')").includes span('regexp', '/  +/g')
+  for src in ['z = [w / @unit, h / @unit]', 'a /= 2; b /= 3', 'r = f(x)/2 + g/3', 'half = count!/2 + f(a/b)']
+    ok not hl(src).includes('hljs-regexp'), src
+  out = hl 'q = / "/\nx = 1'
+  ok out.includes span('regexp', '/ &quot;/')
+  ok out.includes span('number', '1')
+
+test "a tight #name in a render block is an element id, not a comment", ->
+  out = hl 'A = component\n  render\n    div#main.card "x"\n    #sidebar\n      span "y"\n    # a comment\n    if ok\n      p "z"\n#after\nB = component'
+  ok out.includes "div#{span('selector-id', '#main')}.card"
+  ok out.includes span('selector-id', '#sidebar')
+  ok out.includes span('comment', '# a comment')
+  ok out.includes span('keyword', 'if')
+  ok out.includes span('comment', '#after')
+  ok out.includes span('keyword', 'component') + '\n  ' + span('keyword', 'render')
+  ok out.endsWith span('keyword', 'component')
+
+test "a backtick is a template-literal type: a string with no interpolation", ->
+  out = hl 'type Px = `${number}px`'
+  ok out.includes span('string', '`${number}px`')
+  ok not out.includes 'hljs-subst'
+
+test "a!? is the dammit bang and then existence, two operators", ->
+  ok hl('y = a!?').includes span('operator', '!') + span('operator', '?')
+
+test "a $name is an ordinary identifier", ->
+  eq hl('y = $name'), "y #{span('operator', '=')} $name"
+
 # ==[ Rip operators ]==
 
 console.log "\nOperators"

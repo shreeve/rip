@@ -7,6 +7,13 @@
     }
   ],
   "repository": {
+    "data-section": {
+      "comment": "source.rip's __DATA__ section runs to the end of the file; embedded, it ends at the host's closing tag, ahead of the include that would otherwise outlive the block.",
+      "begin": "^(__DATA__)\\r?$",
+      "beginCaptures": { "1": { "name": "keyword.other.data.rip" } },
+      "end": "(?=</script>)",
+      "contentName": "string.unquoted.data.rip"
+    },
     "rip-script-block": {
       "begin": "(<)(script)\\b(?=[^>]*type\\s*=\\s*['\"]text/rip['\"])",
       "beginCaptures": {
@@ -28,6 +35,7 @@
           "end": "(?=</script>)",
           "contentName": "meta.embedded.block.rip",
           "patterns": [
+            { "include": "#data-section" },
             { "include": "source.rip" }
           ]
         },

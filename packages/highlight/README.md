@@ -41,7 +41,9 @@ html = hljs.highlight('tags = %w[alpha beta]', { language: 'rip' }).value
 - **Division is not a regex** — `a / b / c` stays arithmetic; a regex
   starts where a value cannot end
 - **Regexes, heregexes, numbers, comments** — including hex numbers
-  and block comments
+  and line-start `###` block comments
+- **Render blocks** — `#id` element shorthand (`div#main`, `#main`) reads
+  as an id, not a comment
 
 ## Consumers
 
