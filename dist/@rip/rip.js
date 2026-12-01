@@ -10824,6 +10824,7 @@ class Analysis {
     this.rawStmts = null;
     this.schemaConsts = null;
     this.modBound = null;
+    this.modDecls = null;
     this.interest = null;
     this.capAt = null;
     this.cdepth = 0;
@@ -11924,6 +11925,15 @@ class Analysis {
     this.visit(target, m & ~(RN | HOIST | HMATCH | CNEST | RNEST) | NORAB, null, null);
     return tw;
   }
+  collect(cs, m, x, name, sets, err, message) {
+    if (cs === null)
+      return;
+    if (m & CNEST)
+      cs[err] ??= this.positioned(message(), x);
+    else if (name !== undefined)
+      for (const set of sets)
+        cs.record(set, name, this.idOf(x));
+  }
   visitReactive(x, m, cs, rs) {
     this.trig.reactive = true;
     const hv = x[0];
@@ -11931,18 +11941,7 @@ class Analysis {
     const block = isComputedBlock(x);
     if (m & HOIST && name !== undefined)
       this.hs.hreactive.add(name);
-    if (cs !== null) {
-      if (m & CNEST) {
-        if (cs.errReactive === null) {
-          const op = hv === "state" ? ":=" : "~=";
-          cs.errReactive = this.positioned(`emitter: a reactive declaration ('${name ?? "…"} ${op} …') must sit at module or function scope — ` + `inside a statement block it lowers to a block-scoped const, and any later read would unwrap '.value' off a binding ` + `that no longer exists`, x);
-        }
-      } else if (name !== undefined) {
-        cs.record("reactive", name, this.idOf(x));
-        if (hv === "computed")
-          cs.record("computed", name, this.idOf(x));
-      }
-    }
+    this.collect(cs, m, x, name, hv === "computed" ? ["reactive", "computed"] : ["reactive"], "errReactive", () => `emitter: a reactive declaration ('${name ?? "…"} ${hv === "state" ? ":=" : "~="} …') must sit at module or function scope — ` + `inside a statement block it lowers to a block-scoped const, and any later read would unwrap '.value' off a binding ` + `that no longer exists`);
     if (rs !== null) {
       this.auth(rs, name, hv === "computed" ? "computed" : "state", x);
       this.noteAnnotation(rs, name, x);
@@ -11963,14 +11962,8 @@ class Analysis {
       name = this.declTarget(x, m);
     if (m & HOIST && name !== undefined)
       this.hs.hreactive.add(name);
-    if (target !== null && cs !== null) {
-      if (m & CNEST) {
-        if (cs.errHandle === null) {
-          cs.errHandle = this.positioned(`emitter: a bound effect ('${name ?? "…"} ~> …') must sit at module or function scope — ` + `inside a statement block its dispose handle would be a block-scoped const, dead to every later read; ` + `a BARE '~> …' stays legal here`, x);
-        }
-      } else if (name !== undefined) {
-        cs.record("handles", name, this.idOf(x));
-      }
+    if (target !== null) {
+      this.collect(cs, m, x, name, ["handles"], "errHandle", () => `emitter: a bound effect ('${name ?? "…"} ~> …') must sit at module or function scope — ` + `inside a statement block its dispose handle would be a block-scoped const, dead to every later read; ` + `a BARE '~> …' stays legal here`);
     }
     if (target !== null && rs !== null)
       this.auth(rs, name, "effect", x);
@@ -12013,15 +12006,7 @@ class Analysis {
     const name = this.declTarget(x, m);
     if (m & HOIST && name !== undefined)
       this.hs.hreactive.add(name);
-    if (cs !== null) {
-      if (m & CNEST) {
-        if (cs.errReadonly === null) {
-          cs.errReadonly = this.positioned(`emitter: a readonly declaration ('${name ?? "…"} =! …') must sit at module or function scope — ` + `inside a statement block it lowers to a block-scoped const, dead to every later read`, x);
-        }
-      } else if (name !== undefined) {
-        cs.record("readonly", name, this.idOf(x));
-      }
-    }
+    this.collect(cs, m, x, name, ["readonly"], "errReadonly", () => `emitter: a readonly declaration ('${name ?? "…"} =! …') must sit at module or function scope — ` + `inside a statement block it lowers to a block-scoped const, dead to every later read`);
     if (rs !== null) {
       this.auth(rs, name, "readonly", x);
       this.noteAnnotation(rs, name, x);
@@ -13070,7 +13055,6 @@ class Analysis {
       list: [slot.value],
       first: slot.value,
       entries: this.hoisted(targets, init.env, slot.matchWrite, false),
-      declareInPlace: false,
       annotations: ann,
       forwards: slot.forwards ?? EMPTY_ARRAY,
       chains: slot.chains,
@@ -13291,25 +13275,24 @@ class Analysis {
     }
     return false;
   }
+  moduleDecls() {
+    if (this.modDecls !== null)
+      return this.modDecls;
+    this.modDecls = [];
+    for (const st of this.rawStmts) {
+      const d = moduleDeclaration(st);
+      if (!isNode(d))
+        continue;
+      const hv = headOf2(d);
+      const kind = hv === "class" ? "class" : hv === "def" || hv === "void-def" ? "def" : !ASSIGNS2.has(hv) || d.length !== 4 ? null : hv === "=" || hv === "void-assign" ? "plain" : "write";
+      const name = kind === null ? undefined : wordOf(d[2]);
+      if (name !== undefined)
+        this.modDecls.push([name, kind, d !== st]);
+    }
+    return this.modDecls;
+  }
   moduleBound() {
-    if (this.modBound !== null)
-      return this.modBound;
-    const names = new Set;
-    const note = (spec) => {
-      if (!isNode(spec))
-        return;
-      const hv = headOf2(spec);
-      if (ASSIGNS2.has(hv) && spec.length === 4 && wordOf(spec[2]) !== undefined)
-        names.add(wordOf(spec[2]));
-      else if (hv === "class" && wordOf(spec[2]) !== undefined)
-        names.add(wordOf(spec[2]));
-      else if ((hv === "def" || hv === "void-def") && wordOf(spec[2]) !== undefined)
-        names.add(wordOf(spec[2]));
-    };
-    for (const st of this.program.body)
-      note(moduleDeclaration(st));
-    this.modBound = names;
-    return names;
+    return this.modBound ??= new Set(this.moduleDecls().map(([n]) => n));
   }
   captureAll() {
     this.interest = new Map;
@@ -14184,20 +14167,7 @@ class Analysis {
     for (const n of seeds)
       hoist.delete(n);
     const hoistNames = [...hoist.keys()].sort(byName);
-    const topLevel = [];
-    const declare = (s, exported) => {
-      if (!isNode(s))
-        return;
-      const hv = headOf2(s);
-      const kind = hv === "class" ? "class" : hv === "def" || hv === "void-def" ? "def" : hv === "=" || hv === "void-assign" ? "plain" : null;
-      const name = kind === null ? undefined : wordOf(s[2]);
-      if (name !== undefined)
-        topLevel.push([name, kind, exported]);
-    };
-    for (const s of stmts) {
-      const d = moduleDeclaration(s);
-      declare(d, d !== s);
-    }
+    const topLevel = this.moduleDecls().filter(([, kind]) => kind !== "write");
     const bound = new Set(hoistNames);
     for (const n of imports)
       bound.add(n);
@@ -14287,7 +14257,6 @@ class Analysis {
       runtimes,
       bound,
       moduleBound: this.moduleBound(),
-      programHoist: hoistNames.map((n) => [n, this.idOf(hoist.get(n))]),
       typeOnlyImports: this.typeOnlyImports(),
       appAccessors: this.appAccessors(),
       scopes,
@@ -14310,10 +14279,8 @@ class Analysis {
       list,
       first,
       key: first === null ? null : this.idOf(first),
-      raw: s.raw,
       entries: s.entries,
       matchWrite: s.matchWrite,
-      declareInPlace: s.declareInPlace,
       annotations: s.annotations,
       forwards: this.face === "ts" ? forwards ?? EMPTY_ARRAY : EMPTY_ARRAY,
       chains: s.chains,
@@ -14395,7 +14362,6 @@ class Analysis {
         own.set(n, id);
     }
     return {
-      owner: s.owner,
       ownerId: this.idOf(s.owner),
       stmtIds: s.stmtIds,
       checkOnly: s.checkOnly,
@@ -14407,8 +14373,7 @@ class Analysis {
       classes: s.classes,
       ctors: this.ctorsOf(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...(s.declared ?? EMPTY_ARRAY).map(([n]) => n), ...s.reactive.keys(), ...s.readonly.keys(), ...s.exportedConst.keys()]),
       importSpecs: s.importSpecs.size ? s.importSpecs : EMPTY_MAP,
-      exportedConst: s.exportedConst,
-      decls: s.decls === null ? null : s.decls.size === 0 ? EMPTY_MAP : new Map([...s.decls].filter(([, f]) => f.auth).map(([n, f]) => [n, { kind: f.kind, nodeId: this.idOf(f.node) }]))
+      exportedConst: s.exportedConst
     };
   }
   typeOnlyImports() {
@@ -14457,15 +14422,13 @@ class Analysis {
   }
 }
 class HoistFacts {
-  constructor({ owner, list, first = null, key = null, raw = list, entries, matchWrite = false, declareInPlace, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
+  constructor({ owner, list, first = null, key = null, entries, matchWrite = false, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
     this.owner = owner;
     this.list = list;
     this.first = first;
     this.key = key;
-    this.raw = raw;
     this.entries = entries;
     this.matchWrite = matchWrite;
-    this.declareInPlace = declareInPlace;
     this.annotations = annotations;
     this.forwards = forwards;
     this.chains = chains;
@@ -14479,16 +14442,6 @@ class HoistFacts {
     if (this.facts === null)
       return null;
     return new Map(this.entries.map(([n], i) => [n, this.facts[i] ?? undefined]).filter(([, f]) => f !== undefined));
-  }
-  get inPlace() {
-    const out = new Map;
-    if (this.facts !== null)
-      this.entries.forEach(([n], i) => {
-        const f = this.facts[i];
-        if (f !== null && f.inPlace)
-          out.set(n, f.decl);
-      });
-    return out;
   }
 }
 function predicateReader(near, far) {
@@ -15066,33 +15019,10 @@ function runtimeName(cx, name) {
 var referencesNames = (sexpr, names, stores) => {
   if (names.size === 0)
     return false;
-  const paramBindings = (params) => {
-    const out = new Set;
-    const bind = (p) => {
-      const w = wordOf(p);
-      if (w !== undefined) {
-        out.add(w);
-        return;
-      }
-      if (!isNode(p))
-        return;
-      const h = p[0];
-      if (h === "object" || h === "array")
-        p.slice(2).forEach(bind);
-      else if (h === ":" && p.length === 4)
-        bind(p[3]);
-      else if ((h === "=" || h === "default" || h === "typed-var") && p.length === 4)
-        bind(p[2]);
-      else if ((h === "rest" || h === "...") && p.length === 3)
-        bind(p[2]);
-    };
-    if (isList(params))
-      params.forEach(bind);
-    return out;
-  };
+  const paramBindings = (params) => isList(params) ? params.flatMap((p) => patternNames(null, p)) : [];
   const walkBody = (params, body) => {
     const shadowed = paramBindings(params);
-    const live = [...names].filter((n) => !shadowed.has(n));
+    const live = [...names].filter((n) => !shadowed.includes(n));
     if (live.length === names.size)
       return walk(body);
     return referencesNames(body, new Set(live), stores);
@@ -15150,7 +15080,7 @@ var referencesNames = (sexpr, names, stores) => {
     if (h === ":" && x.length === 4)
       return isStruct(x[2]) && walk(x[2]) || walk(x[3]);
     if (h === "do-iife" && x.length === 3 && isFunc(x[2]))
-      return [...paramBindings(x[2][2])].some((n) => names.has(n)) || walk(x[2]);
+      return paramBindings(x[2][2]).some((n) => names.has(n)) || walk(x[2]);
     if (isFunc(x))
       return walkParams(x[2]) || walkBody(x[2], x[3]);
     if (h === "def" && x.length === 5)
@@ -18724,9 +18654,9 @@ function recordVar(cx, name) {
   rec.vars.add(name);
   return name;
 }
-function renderPlaceholder(cx) {
-  const c = newRenderVar(cx, "empty");
-  renderLine(cx, null, () => cx.b.emit(`${c} = ${hostGlobal(cx, "document")}.createComment('')`));
+function renderComment(cx, hint, text) {
+  const c = newRenderVar(cx, hint);
+  renderLine(cx, null, () => cx.b.emit(`${c} = ${hostGlobal(cx, "document")}.createComment('${text}')`));
   return c;
 }
 function newBlockName(cx) {
@@ -19268,19 +19198,11 @@ function markupBranch(cx, x) {
 }
 function walkRootStmts(cx, stmts, build) {
   const renderables = stmts.reduce((n, s) => n + (isRenderBinding(s) || isNothing(wordOf(s)) ? 0 : 1), 0);
-  if (renderables === 0) {
-    for (const stmt of stmts)
-      build(stmt);
-    return renderPlaceholder(cx);
-  }
-  if (renderables === 1) {
+  if (renderables < 2) {
     let only = null;
-    for (const stmt of stmts) {
-      const v = build(stmt);
-      if (v != null)
-        only = v;
-    }
-    return only;
+    for (const stmt of stmts)
+      only = build(stmt) ?? only;
+    return only ?? renderComment(cx, "empty", "");
   }
   const frag = newRenderVar(cx, "frag");
   renderLine(cx, null, () => cx.b.emit(`${frag} = ${hostGlobal(cx, "document")}.createDocumentFragment()`));
@@ -19307,7 +19229,7 @@ function walkChildStmts(cx, stmts) {
 function renderChildBlock(cx, body) {
   if (isBlock(body))
     return walkChildStmts(cx, body.slice(2));
-  return renderNode(cx, body) ?? renderPlaceholder(cx);
+  return renderNode(cx, body) ?? renderComment(cx, "empty", "");
 }
 function emitTextValue(cx, emitValue, kind) {
   cx.face.tsTextValue(cx, emitValue, kind === "lone");
@@ -20158,10 +20080,6 @@ function claimSlot(cx, markNode) {
   R.slotSeen = true;
   noteVocabulary(cx, "render-channel", "slot", at);
 }
-function childrenReadText(cx) {
-  const s = cx.renderSelf ?? "this";
-  return `${s}.children${memberIsReactive(cx, "children") ? ".value" : ""}`;
-}
 function emitChildrenRead(cx, slotSpan) {
   cx.b.emit(`${cx.renderSelf ?? "this"}.`);
   cx.face.tsNoteIntrinsic(cx, slotSpan, "slot", cx.b.offset);
@@ -20188,7 +20106,7 @@ function renderSlot(cx, node, args) {
     return v;
   }
   renderLine(cx, markNode, () => {
-    const c = childrenReadText(cx);
+    const c = `${cx.renderSelf ?? "this"}.children${memberIsReactive(cx, "children") ? ".value" : ""}`;
     cx.b.emit(`${v} = `);
     emitChildrenRead(cx, slotSpan);
     const doc = hostGlobal(cx, "document");
@@ -20696,7 +20614,7 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = [], 
   R.sink = rec;
   pushWalkFrame(cx, rec);
   try {
-    rec.root = walkChildStmts(cx, stmts) ?? renderPlaceholder(cx);
+    rec.root = walkChildStmts(cx, stmts) ?? renderComment(cx, "empty", "");
   } finally {
     cx.rframes.pop();
     R.sink = parent;
@@ -20772,8 +20690,7 @@ function renderCond(cx, node) {
   const [, , cond, thenPart] = node;
   const elsePart = isNone(node[4]) ? null : node[4];
   checkBlockHead(cx, cond, node);
-  const anchorVar = newRenderVar(cx, "anchor");
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('if')`));
+  const anchorVar = renderComment(cx, "anchor", "if");
   const link = isNode(elsePart) && elsePart[0] === "if";
   const negated = [...cx.rstate.sink.carried ?? [], ...narrowConjuncts(cx, cond, true)];
   const arms = [walkFactory(cx, thenPart, "branch", node, null, narrowConjuncts(cx, cond))];
@@ -20786,12 +20703,11 @@ function renderSwitch(cx, node) {
   if (hasMatchArms(whens))
     checkMatchSwitch(cx, node);
   if (whens.length === 0)
-    return isNone(dflt) ? renderPlaceholder(cx) : renderChildBlock(cx, dflt);
+    return isNone(dflt) ? renderComment(cx, "empty", "") : renderChildBlock(cx, dflt);
   const conds = whens.map(([, , ts]) => ts.map((t) => isNone(disc) ? t : matchArmSexpr(disc, t)).reduce((a, t) => mkNode("||", a, t)));
   for (const cond of conds)
     checkBlockHead(cx, cond, node);
-  const anchorVar = newRenderVar(cx, "anchor");
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('if')`));
+  const anchorVar = renderComment(cx, "anchor", "if");
   const arms = whens.map(([, , , body], i) => walkFactory(cx, body, "branch", node, null, narrowConjuncts(cx, conds[i])));
   if (!isNone(dflt))
     arms.push(walkFactory(cx, dflt, "branch", node, null, conds.flatMap((c) => narrowConjuncts(cx, c, true))));
@@ -20864,8 +20780,7 @@ function renderLoop(cx, node) {
     collectLeafNames(body, used, "every-word");
     indexVar = ["i", "j", "k", "l", "m", "n"].find((c) => !used.has(c)) ?? mintName("__rip_idx", used);
   }
-  const anchorVar = newRenderVar(cx, "anchor");
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('for')`));
+  const anchorVar = renderComment(cx, "anchor", "for");
   const reactiveSource = renderReactive(cx, iter);
   const keyExpr = extractLoopKey(cx, body);
   const keySpan = keyExpr !== null ? cx.rstate.keySpan ?? null : null;
@@ -21077,14 +20992,7 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
       });
       try {
         withExpression(cx, () => {
-          const wrap = needsGrouping(keyExpr, "operand") || isObjectShape(keyExpr);
-          const gen = cx.face.tsServedValue(cx, "__key", () => {
-            if (wrap)
-              cx.b.emit("(");
-            expr(cx, keyExpr);
-            if (wrap)
-              cx.b.emit(")");
-          });
+          const gen = cx.face.tsServedValue(cx, "__key", () => operandExpr(cx, keyExpr, true));
           cx.face.tsNoteIntrinsic(cx, keySpan, "key", gen);
         });
       } finally {
@@ -21331,16 +21239,6 @@ function hmrFingerprint(value) {
   }
   return (h >>> 0).toString(16).padStart(8, "0");
 }
-function inInitScope(cx, names, fn) {
-  cx.scopes.push(names);
-  cx.rframes.push({ reactive: new Set, bound: names });
-  try {
-    fn();
-  } finally {
-    cx.rframes.pop();
-    cx.scopes.pop();
-  }
-}
 function emitMemberValue(cx, stmt, value) {
   mark(cx, stmt, "value", () => withExpression(cx, () => operandExpr(cx, value)));
 }
@@ -21349,6 +21247,12 @@ function emitMemberName(cx, stmt, name, role = "target") {
   cx.b.emit("this.");
   mark(cx, stmt, role, () => cx.b.emit(name));
   cx.face.tsMemberInitSite(cx, stmt, role, lhsStart);
+}
+function emitComputedCell(cx, m, ind) {
+  emitMemberName(cx, m.node, m.name);
+  cx.b.emit(` = ${runtimeName(cx, "__computed")}(() => `);
+  mark(cx, m.node, "value", () => withExpression(cx, () => computedBody(cx, m.node, m.value, ind + 2)));
+  cx.b.emit(")");
 }
 function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
   const sortNames = (names) => [...names].sort();
@@ -21363,7 +21267,7 @@ function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
   const impl = hmrFingerprint({ methods: methodNames, hooks: hookNames, render: model.renderNode !== null });
   const id = `${cx.options.modulePath}#${cx.componentBinding}`;
   const inits = {};
-  inInitScope(cx, initNames, () => {
+  withScope(cx, initNames, () => {
     for (const m of membersOf(model, "state")) {
       inits[m.name] = hmrFingerprint(capturedExprText(cx, () => operandExpr(cx, m.value)));
     }
@@ -21384,7 +21288,7 @@ function emitComponentHmrInit(cx, pad, stateVars, initNames, initFacts) {
     return;
   cx.b.emit(`${pad}static __hmrInit = {
 `);
-  inInitScope(cx, initNames, () => {
+  withScope(cx, initNames, () => {
     for (const { m, entries } of slots) {
       cx.b.emit(`${pad}  ${m.name}() { `);
       if (entries.length) {
@@ -21566,11 +21470,8 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
       case "computed":
         if (kind === "state")
           rejectInitAwait(stmt, m.value, "state");
-        else if (containsAwait(cx, m.value)) {
-          throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)", node);
-        } else if (containsYield(cx, m.value)) {
-          throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot yield — computeds evaluate synchronously", node);
-        }
+        else
+          checkComputedBody(cx, stmt, m.value, node);
         declare(name, kind, stmt, true);
         if (m.offer !== null)
           cx.face.tsNoteHeadKeyword(cx, "context-channel", "offer", m.offer);
@@ -21671,7 +21572,7 @@ function componentExpr(cx, node) {
     if (cx.options.hmr && effects.length > 0) {
       cx.b.emit(`${pad}_hmrBindEffects() {
 `);
-      inInitScope(cx, initNames, () => emitComponentEffects(cx, effects, ipad, ind));
+      withScope(cx, initNames, () => emitComponentEffects(cx, effects, ipad, ind));
       cx.b.emit(`${pad}}
 `);
     }
@@ -21680,15 +21581,12 @@ function componentExpr(cx, node) {
     if (cx.options.hmr && computeds.length > 0) {
       cx.b.emit(`${pad}_hmrRefreshComputeds() {
 `);
-      inInitScope(cx, initNames, () => {
+      withScope(cx, initNames, () => {
         for (const m of computeds) {
           cx.b.emit(`${ipad}this.${m.name}?.kill?.();
-`);
-          cx.b.emit(ipad);
-          emitMemberName(cx, m.node, m.name);
-          cx.b.emit(` = ${runtimeName(cx, "__computed")}(() => `);
-          mark(cx, m.node, "value", () => withExpression(cx, () => computedBody(cx, m.node, m.value, ind + 2)));
-          cx.b.emit(`);
+${ipad}`);
+          emitComputedCell(cx, m, ind);
+          cx.b.emit(`;
 `);
         }
       });
@@ -21700,11 +21598,9 @@ function componentExpr(cx, node) {
       emitComponentCallable(cx, m, paramTypes, pad, ind);
     if (renderNode !== null)
       renderBody(cx, renderNode, ind, frame);
-    if (extendsTag !== null && frame.inheritedBound !== true) {
-      throw positionedError(cx, node, `emitter: this component extends '${extendsTag}' but its render never creates a '<${extendsTag}>' element ` + "at class scope — rest props forward onto the FIRST class-scope element of the extended tag (at any " + "nesting depth; conditional branches and loop rows never bind it), and without one every caller prop " + "lands nowhere");
-    }
-    if (extendsComponent !== null && frame.inheritedBound !== true) {
-      throw positionedError(cx, node, `emitter: this component extends '${extendsComponent}' but its render never constructs a '${extendsComponent}' ` + "at class scope — rest props forward onto the FIRST class-scope construction of the extended component (at " + "any nesting depth; conditional branches and loop rows never bind it), and without one every caller prop " + "lands nowhere");
+    if (extendsHost !== null && frame.inheritedBound !== true) {
+      const [makes, first] = extendsTag !== null ? [`creates a '<${extendsTag}>' element`, "element of the extended tag"] : [`constructs a '${extendsComponent}'`, "construction of the extended component"];
+      throw positionedError(cx, node, `emitter: this component extends '${extendsHost}' but its render never ${makes} at class scope — rest props ` + `forward onto the FIRST class-scope ${first} (at any nesting depth; conditional branches and loop rows never ` + "bind it), and without one every caller prop lands nowhere");
     }
     cx.b.emit("  ".repeat(ind) + "}");
   });
@@ -21772,7 +21668,7 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
   cx.face.tsInitPropsType(cx, tsInfo);
   cx.b.emit(`) {
 `);
-  inInitScope(cx, init.names, () => {
+  withScope(cx, init.names, () => {
     if (init.entries.length) {
       cx.b.emit(ipad);
       hoistLine(cx, init.entries, ipad);
@@ -21829,12 +21725,7 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
       cx.face.tsCaptureBehavior(cx, tsInfo, m, "state");
     };
     const emitComputed = (m) => {
-      initLine(m.node, () => {
-        emitMemberName(cx, m.node, m.name);
-        cx.b.emit(` = ${runtimeName(cx, "__computed")}(() => `);
-        mark(cx, m.node, "value", () => withExpression(cx, () => computedBody(cx, m.node, m.value, ind + 2)));
-        cx.b.emit(")");
-      });
+      initLine(m.node, () => emitComputedCell(cx, m, ind));
       cx.face.tsCaptureBehavior(cx, tsInfo, m, "computed");
     };
     const emitGate = (gate, index) => {
@@ -21871,27 +21762,8 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
 }
 function emitComponentEffects(cx, effects, bodyPad, ind) {
   for (const { node: eff } of effects) {
-    const bodyNode = eff[3];
-    if (isFunc(bodyNode)) {
-      cx.b.emit(bodyPad);
-      mark(cx, eff, "$self", () => effectValue(cx, eff, bodyNode, ind + 2, true));
-      cx.b.emit(`;
-`);
-      continue;
-    }
-    const isAsync = containsAwait(cx, bodyNode);
     cx.b.emit(bodyPad);
-    mark(cx, eff, "$self", () => {
-      mark(cx, eff, "operator", () => cx.b.emit(runtimeName(cx, "__effect")));
-      cx.b.emit(isAsync ? "(async () => " : "(() => ");
-      if (isBlock(bodyNode) && bodyNode.length > 3) {
-        mark(cx, eff, "value", () => withExpression(cx, () => blockFunctionBody(cx, eff, bodyNode, ind + 2, true)));
-      } else {
-        const single = isBlock(bodyNode) ? bodyNode[2] : bodyNode;
-        effectExpressionBody(cx, eff, single, ind + 2, false);
-      }
-      cx.b.emit(")");
-    });
+    mark(cx, eff, "$self", () => effectValue(cx, eff, eff[3], ind + 2, true, true));
     cx.b.emit(`;
 `);
   }
@@ -22289,6 +22161,16 @@ function frameOf(cx, stmts, owner) {
     throw new Error("emitter: a scope opens that analysis never met");
   return f;
 }
+function withScope(cx, names, fn) {
+  cx.scopes.push(names);
+  cx.rframes.push({ reactive: new Set, bound: names });
+  try {
+    fn();
+  } finally {
+    cx.rframes.pop();
+    cx.scopes.pop();
+  }
+}
 function withBindings(cx, names, fn) {
   cx.rframes.push({ reactive: new Set, bound: new Set(names), block: true });
   fn();
@@ -22534,12 +22416,8 @@ function reactiveDecl(cx, node, ind) {
   if (head === "state" && target === "__state" || head === "computed" && target === "__computed") {
     throw positionedError(cx, node, `emitter: '${target} ${op} …' would bind the very runtime name its own lowering calls (const ${target} = ${target}(…) — a TDZ self-reference); rename the variable`);
   }
-  if (head === "computed" && containsAwait(cx, value)) {
-    throw positionedError(cx, node, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)");
-  }
-  if (head === "computed" && containsYield(cx, value)) {
-    throw positionedError(cx, node, "emitter: a computed ('~=') body cannot yield — computeds evaluate synchronously");
-  }
+  if (head === "computed")
+    checkComputedBody(cx, node, value);
   mark(cx, node, "annotation", () => mark(cx, node, "$self", () => {
     cx.b.emit("const ");
     const nameStart = cx.b.offset;
@@ -22566,6 +22444,14 @@ function reactiveDecl(cx, node, ind) {
     }
   }));
   cx.b.emit(";");
+}
+function checkComputedBody(cx, node, value, ...fallbacks) {
+  if (containsAwait(cx, value)) {
+    throw positionedError(cx, node, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)", ...fallbacks);
+  }
+  if (containsYield(cx, value)) {
+    throw positionedError(cx, node, "emitter: a computed ('~=') body cannot yield — computeds evaluate synchronously", ...fallbacks);
+  }
 }
 function operandExpr(cx, value, objects = false) {
   const wrap = needsGrouping(value, "operand") || objects && isObjectShape(value);
@@ -22654,7 +22540,7 @@ function firstAwaitIn(cx, n) {
   }
   return null;
 }
-function effectValue(cx, node, body, ind, markOp) {
+function effectValue(cx, node, body, ind, markOp, member = false) {
   if (effectBodyYields(cx, body)) {
     throw positionedError(cx, node, "emitter: an effect ('~>') body cannot yield — the runtime calls the effect function (make the generator a named function the effect calls)");
   }
@@ -22682,34 +22568,33 @@ function effectValue(cx, node, body, ind, markOp) {
   const isAsync = containsAwait(cx, body);
   emitName();
   cx.b.emit(isAsync ? "(async () => " : "(() => ");
-  if (isBlock(body))
+  const single = member && isBlock(body) && body.length === 3;
+  if (isBlock(body) && !single)
     mark(cx, node, "value", () => withExpression(cx, () => blockFunctionBody(cx, node, body, ind, true)));
   else
-    effectExpressionBody(cx, node, body, ind);
+    effectExpressionBody(cx, node, single ? body[2] : body, ind, !member);
   cx.b.emit(")");
 }
-function effectExpressionBody(cx, node, body, ind, placeScope = true) {
+function effectExpressionBody(cx, node, body, ind, placeScope) {
   const { entries, names } = scopedHoist(cx, [body], []);
-  cx.scopes.push(names);
-  cx.rframes.push({ reactive: new Set, bound: names });
-  cx.b.emit("{ ");
-  if (entries.length) {
-    hoistLine(cx, entries);
-    cx.b.emit(" ");
-  }
-  if (placeScope)
-    cx.face.tsPlaceSchemaScope(cx, [body], "");
-  if (effectBranchWrites(cx, body)) {
-    mark(cx, node, "value", () => withExpression(cx, () => implicitReturn(cx, body, ind, true)));
-    cx.b.emit(" }");
-  } else {
-    if (!effectTailWrites(cx, body))
-      cx.b.emit("return ");
-    mark(cx, node, "value", () => withExpression(cx, () => operandExpr(cx, body, true)));
-    cx.b.emit("; }");
-  }
-  cx.scopes.pop();
-  cx.rframes.pop();
+  withScope(cx, names, () => {
+    cx.b.emit("{ ");
+    if (entries.length) {
+      hoistLine(cx, entries);
+      cx.b.emit(" ");
+    }
+    if (placeScope)
+      cx.face.tsPlaceSchemaScope(cx, [body], "");
+    if (effectBranchWrites(cx, body)) {
+      mark(cx, node, "value", () => withExpression(cx, () => implicitReturn(cx, body, ind, true)));
+      cx.b.emit(" }");
+    } else {
+      if (!effectTailWrites(cx, body))
+        cx.b.emit("return ");
+      mark(cx, node, "value", () => withExpression(cx, () => operandExpr(cx, body, true)));
+      cx.b.emit("; }");
+    }
+  });
 }
 function effectTailWrites(cx, stmt) {
   if (!isNode(stmt) || wordOf(stmt) !== undefined)
@@ -33652,7 +33537,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "287c0651a58ef2e6";
+var compilerBuild = () => "f041626309821b58";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
