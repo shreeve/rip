@@ -287,12 +287,15 @@ export function matchWritten(cx, node) {
 // A `_` read: it follows a match write of its own site.
 export function matchRead(cx, node) {
   const site = cx.matchSite;
-  if (site === null || site.wrote || ownsMatch(cx)) return;
+  if (site === null || ownsMatch(cx)) return;
+  // A function written in the render runs when called, apart from its site.
+  if (site.wrote && cx.scopes.length === cx.rstate.scopeDepth) return;
   throw wordError(cx, node,
-    'emitter: `_` here holds no match — in a render that writes `_`, each generated function has its own `_`, set only ' +
-    'by a match written before this point there, never the enclosing one: each live text, attribute, condition, loop ' +
-    'head, child prop and event handler is one, and so is each branch and loop body; name the match as a member, ' +
-    'which stays live: `m ~= name.match(/a(b)/)`, then `if m` and `span m[1]`');
+    'emitter: `_` here holds no match — in a render that writes `_`, the matches claim the name, and each generated function and each function written there has its own `_`, ' +
+    'set only by a match written before this point in it, never an enclosing `_` (rename an import or binding called ' +
+    '`_`): each live text, attribute, condition, loop head, child prop and event handler is a site, and so is each ' +
+    'branch and loop body; name the match as a member, which stays live: `m ~= name.match(/a(b)/)`, then `if m` and ' +
+    '`span m[1]`');
 }
 
 // A node slot of the active record: a field of the instance in class

@@ -13375,7 +13375,7 @@ code 'a render with no match write reads the enclosing `_`', '''
   };
   '''
 
-test 'a render match write declares its own `_` in a text, an attribute, a condition, a loop body and a child prop cell, mounted; the member spelling stays live', '''
+test 'a render match write declares its own `_` in a text, an attribute, a condition, a loop body, a child prop cell and a callback, mounted; the member spelling stays live', '''
     mk = (tag) ->
       n = { tag, childNodes: [], parentNode: null, attrs: {} }
       n.appendChild = (c) -> n.insertBefore(c, null)
@@ -13407,6 +13407,10 @@ test 'a render match write declares its own `_` in a text, an attribute, a condi
       @label := ''
       render
         u label
+    Pick = component
+      @onPick := null
+      render
+        s onPick("x9")
     C = component
       name := "a12"
       render
@@ -13416,6 +13420,7 @@ test 'a render match write declares its own `_` in a text, an attribute, a condi
           for w in name.split('')
             i (w =~ /(\\d)/ and _[1])
           Tag label: (name =~ /(\\w)$/ and "<#{_[1]}>")
+          Pick onPick: ((v) -> v =~ /(\\d)/ and "##{_[1]}")
           if name =~ /b/
             b "B"
             Tag label: (name =~ /^(\\w)/ and "{#{_[1]}}")
@@ -13433,7 +13438,7 @@ test 'a render match write declares its own `_` in a text, an attribute, a condi
     c.name.value = "b7"
     d.name.value = "abbb"
     "#{before} #{show(rc)} #{show(rd)}"
-''', '12/[a]12<2> b 7/[b]7<7>B{b} bbb'
+''', '12/[a]12<2>#9 b 7/[b]7<7>#9B{b} bbb'
 
 fail 'a branch reading the `_` its condition wrote rejects, naming the member spelling', '''
   A = component
@@ -13442,7 +13447,7 @@ fail 'a branch reading the `_` its condition wrote rejects, naming the member sp
       div
         if name =~ /a(b)/
           span _[1]
-  ''', ':6:14: emitter: `_` here holds no match — in a render that writes `_`, each generated function has its own `_`'
+  ''', ':6:14: emitter: `_` here holds no match — in a render that writes `_`, the matches claim the name'
 
 fail 'a loop body reading the `_` its source wrote rejects', '''
   A = component
@@ -13474,6 +13479,19 @@ fail 'a handler reads no `_` the render wrote', '''
         span (name =~ /(\\d)/ and _[1])
         button @click: (-> console.log _), "x"
   ''', ':6:38: emitter: `_` here holds no match'
+
+fail 'a callback written in the render reads no `_` the render wrote', '''
+  Pick = component
+    @onPick := null
+    render
+      b "x"
+  A = component
+    name := "ab1"
+    render
+      div
+        span ("a1" =~ /(\\d)/ and _[1])
+        Pick onPick: (-> "picked " + _[1])
+  ''', ':10:36: emitter: `_` here holds no match'
 
 fail 'a handler expression cannot write `_` outside its own function', '''
   A = component

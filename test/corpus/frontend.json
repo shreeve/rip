@@ -11225,10 +11225,10 @@
   "tolerant": "1khcy2f3s8800",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › test a render match write declares its own `_` in a text, an attribute, a condition, a loop body and a child prop cell, mounted; the member spelling stays live": {
-  "tokens": "2cpqbtl8h7e4l",
-  "tree": "31quviw5qvkl5",
-  "tolerant": "2eateukn0i5tg",
+ "row components.rip › test a render match write declares its own `_` in a text, an attribute, a condition, a loop body, a child prop cell and a callback, mounted; the member spelling stays live": {
+  "tokens": "f4d931vuzpq0",
+  "tree": "yb3yq550l0o9",
+  "tolerant": "2kwj6k5pofl2f",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a branch reading the `_` its condition wrote rejects, naming the member spelling": {
@@ -11253,6 +11253,12 @@
   "tokens": "2ztlvwx8pic44",
   "tree": "rd3807qgpubu",
   "tolerant": "206fvc2geie9a",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a callback written in the render reads no `_` the render wrote": {
+  "tokens": "2ovkou8puzyh1",
+  "tree": "347sk61603pi8",
+  "tolerant": "2qcj0bemsvyvp",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a handler expression cannot write `_` outside its own function": {
