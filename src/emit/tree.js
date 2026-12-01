@@ -323,15 +323,8 @@ function classBodyReject(stores, body, model) {
   }
   return null;
 }
-// The leaves of a property path (`a.b.c`), root first: the words
-// gateChain reads.
-export const chainLeaves = (node) => {
-  const out = [];
-  let cur = node;
-  for (; isNode(cur) && cur[0] === '.' && cur.length === 4 && wordOf(cur[3]) !== undefined; cur = cur[2]) out.push(cur[3]);
-  out.push(cur);
-  return out.reverse();
-};
+// The leaves of a property path, root first: the words gateChain reads.
+export { chainLeaves } from '../sexpr.js';
 // A pair that carries a value under its key: `key: value`, or the
 // shorthand `{key}` (`key: key`); never a void pair.
 export const isValuePair = (x) => isNode(x) && x[0] === ':' && x.length === 4 && x[1].void !== true;

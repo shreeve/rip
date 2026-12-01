@@ -212,16 +212,6 @@ const predicateIs = (tokens, j, from) => {
   return false;
 };
 
-// Is the token slice [a, b) shaped like a type rather than a value? A
-// claim heuristic, not validation (the types entry judges what a claimed
-// run spells): it picks between two readings of one line — whether a
-// statement-level `name: (…) => R = value` colon is an annotation (the
-// fn-type-valued declaration), a bare typed forward or an implicit
-// object, a class field or a pair. A whitelist of type tokens,
-// bracket/generic balance, and an adjacency rule (two atoms with no
-// separator is a value, which kills the comparison `x < y > z`). The
-// grammar cannot stand in: it reads `(err) => error` and `step is 0` as
-// types, which here are values.
 // A declared type's name (a type variable, an alias, an interface, a
 // mapped or inferred key, a class, a component, a schema) is neither one of
 // TypeScript's predefined types nor a word it reserves or reads as a type
@@ -232,6 +222,16 @@ const RESERVED_TYPE_NAMES = new Set(['in', 'const', 'let', 'var', 'function', 'n
 export const typeNameReason = (name) => PREDEFINED_TYPES.has(name) || RESERVED_TYPE_NAMES.has(name)
   ? `'${name}' is ${PREDEFINED_TYPES.has(name) ? 'a predefined type' : 'a reserved word'}, never a type's name` : null;
 
+// Is the token slice [a, b) shaped like a type rather than a value? A
+// claim heuristic, not validation (the types entry judges what a claimed
+// run spells): it picks between two readings of one line — whether a
+// statement-level `name: (…) => R = value` colon is an annotation (the
+// fn-type-valued declaration), a bare typed forward or an implicit
+// object, a class field or a pair. A whitelist of type tokens,
+// bracket/generic balance, and an adjacency rule (two atoms with no
+// separator is a value, which kills the comparison `x < y > z`). The
+// grammar cannot stand in: it reads `(err) => error` and `step is 0` as
+// types, which here are values.
 const TYPE_OPERATOR_WORDS = new Set(['abstract', 'new', 'const', 'keyof', 'typeof', 'infer', 'readonly', 'unique', 'asserts']);
 const typeShaped = (tokens, a, b) => {
   if (b <= a) return false;

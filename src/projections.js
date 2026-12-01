@@ -6,48 +6,15 @@
 // schema — into synthetic Rip the browser can compile.
 //
 // Pipeline: parse → foldDerivedSchemas (so Model.pick(...) becomes a
-// source-free schema descriptor) → walk the sexpr → refuse :model /
+// source-free schema descriptor, and the fold returns every same-file
+// schema by name) → refuse :model /
 // behavior / non-schemas → emit `export Name = __schema({...})` via
 // descriptorSegments. Nested schema-typed fields and @mixin targets pull
 // their same-file dependencies transitively; a nested type or mixin that
 // is not itself shippable refuses the whole extract.
 import { makeParserLexer } from './lexer.js';
 import { Parser } from './parser.js';
-import { descriptorSegments, foldDerivedSchemas, schemaLiteralOf } from './schema.js';
-import { leafValue } from './sexpr.js';
-
-const BEHAVIOR_TAGS = new Set([
-  'computed', 'method', 'hook', 'ensure', 'derived', 'scope', 'defaultScope',
-]);
-
-const foldStr = (n) => { const v = leafValue(n); return v && v.valueOf ? v.valueOf() : v; };
-
-const schemaBindingsOf = (sexpr) => {
-  const byName = new Map();
-  if (!Array.isArray(sexpr)) return byName;
-  const head = foldStr(sexpr[0]);
-  const stmts = (head === 'program' || head === 'block') ? sexpr.slice(2) : [sexpr];
-  for (const stmt of stmts) {
-    if (!Array.isArray(stmt)) continue;
-    let assign = stmt;
-    if (foldStr(stmt[0]) === 'export' && Array.isArray(stmt[2])) assign = stmt[2];
-    if (foldStr(assign[0]) !== '=' || !Array.isArray(assign[3])) continue;
-    const name = foldStr(assign[2]);
-    if (typeof name !== 'string') continue;
-    const rhs = assign[3];
-    const descriptor = schemaLiteralOf(rhs);
-    if (descriptor !== null) byName.set(name, descriptor);
-  }
-  return byName;
-};
-
-const hasBehavior = (descriptor) => {
-  for (const e of descriptor.entries) {
-    if (BEHAVIOR_TAGS.has(e.tag)) return true;
-    if (e.tag === 'field' && e.transformTokens) return true;
-  }
-  return false;
-};
+import { descriptorSegments, foldDerivedSchemas, schemaCodeSites } from './schema.js';
 
 const emitSchemaRip = (name, descriptor) => {
   const segs = descriptorSegments(descriptor, name, new Map());
@@ -59,7 +26,7 @@ const emitSchemaRip = (name, descriptor) => {
 //   { ok: true, source } | { ok: false, error }
 export function extractClientProjections(source, names, { path } = {}) {
   const filename = path || 'module';
-  let sexpr;
+  let byName;
   try {
     const parser = Parser();
     parser.lexer = makeParserLexer(filename);
@@ -68,13 +35,11 @@ export function extractClientProjections(source, names, { path } = {}) {
       const d = result.diagnostics[0];
       return { ok: false, error: `failed to compile ${filename}: ${d.message}` };
     }
-    foldDerivedSchemas(result.sexpr);
-    sexpr = result.sexpr;
+    byName = foldDerivedSchemas(result.sexpr);
   } catch (e) {
     return { ok: false, error: `failed to compile ${filename}: ${e.message}` };
   }
 
-  const byName = schemaBindingsOf(sexpr);
   const lines = [];
   const errors = [];
   const where = ` from '${filename}'`;
@@ -102,7 +67,7 @@ export function extractClientProjections(source, names, { path } = {}) {
       errors.push(`${tag} is a :model — ship a projection like ${name}.pick(...)/.omit(...) instead of the model (which carries ORM/DDL)`);
       continue;
     }
-    if (hasBehavior(descriptor)) {
+    if (schemaCodeSites(descriptor).length) {
       errors.push(`${tag} carries behavior (methods/computed/transforms) that may close over server-only code — project it to plain fields before importing it client-side`);
       continue;
     }

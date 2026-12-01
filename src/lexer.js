@@ -27,7 +27,7 @@
 // CALL_START, and its paired closer becomes CALL_END.
 
 import { SourceFile } from './source.js';
-import { SCHEMA_SCAN, SCHEMA_PRAGMA_KEYS, finishSchemas, explainSchemaReject } from './schema.js';
+import { SCHEMA_SCAN, SCHEMA_PRAGMA_KEYS, finishSchemas, explainSchemaReject, numberOf } from './schema.js';
 import { rewriteRender } from './render.js';
 import { TEMPLATE_TAGS } from './dom.js';
 import { counter, syncCounterFlag } from './counter.js';
@@ -39,11 +39,11 @@ import { IDENT_START, IDENT_PART, isIdentifierName, identifierRunAt } from './id
 // classes so a word that merely starts with `not` or a name stays a word.
 const NOT_WORD = new RegExp(`^[ \\t]+not(?!${IDENT_PART.source})`);
 const ACCESSOR_HEAD = new RegExp(`^[ \\t]+(get|set)[ \\t]+(?=${IDENT_START.source}|[@"'])`);
-// The three insertion passes; each applies itself. The passes that never
-// add tokens (retagTape, tagCompoundKeys, tagPostfixConditionals) stay
-// here.
+// The three insertion passes; each applies itself, and finishLayout's
+// commas go through their runner. The passes that never add tokens
+// (retagTape, tagCompoundKeys, tagPostfixConditionals) stay here.
 import {
-  implicitBlocks, implicitObjects, implicitCalls,
+  implicitBlocks, implicitObjects, implicitCalls, applyInsertions,
   NESTING, TernaryClaims, IMPLICIT_FUNC, closerOf, sourceToken, syntheticToken,
 } from './implicit.js';
 // The type-annotation collapse pass, plus the four type-shape
@@ -89,78 +89,76 @@ function retagTape(tokens) {
 // PARAM_START … PARAM_END. A CALL_START match means the parens belong to
 // a call — the arrow is parameterless and nothing retags.
 function tagParamsAt(tokens, i) {
-  {
-    let closeAt = i - 1;
-    let close = tokens[closeAt];
-    if (!close || close.kind === 'DO') return;
-    if (close.kind !== ')') {
-      // A return-type annotation may sit between the param close and
-      // the arrow: `(a): T ->`. Scan backward over the (balanced) type
-      // run for a depth-0 ':' directly after ')' — that ')' is the
-      // param-list close. rewriteTypes
-      // runs later and reads the PARAM_END this pass creates.
-      let depth = 0;
-      let found = -1;
-      for (let j = i - 1; j >= 0; j--) {
-        if (counter.on) counter.n++;
-        const t = tokens[j];
-        const k = t.kind;
-        if (RUN_CLOSERS.has(k) || (k === 'COMPARE' && t.value === '>')) {
-          depth++;
-        } else if (RUN_OPENERS.has(k) || (k === 'COMPARE' && t.value === '<')) {
-          depth--;
-        } else if (k === 'SHIFT' && t.value === '>>') depth += 2;
-        else if (k === 'SHIFT' && t.value === '>>>') depth += 3;
-        else if (depth === 0) {
-          if (k === ':') {
-            if (tokens[j - 1]?.kind === ')') found = j - 1;
-            break;
-          }
-          if (k === 'TERMINATOR' || k === 'INDENT' || k === 'OUTDENT' || k === '=' || k === '->' || k === '=>') break;
-        }
-      }
-      if (found < 0) return;
-      closeAt = found;
-      close = tokens[closeAt];
-    } else {
-      // The ')' before the arrow can close a PARENTHESIZED return
-      // type: `(x): (R) =>`. If a ':' preceded by ')' sits before this
-      // group's '(', the real param close is that earlier ')'.
-      let d = 0;
-      let op = -1;
-      for (let k = i - 1; k >= 0; k--) {
-        if (counter.on) counter.n++;
-        const kk = tokens[k].kind;
-        if (kk === ')' || kk === 'CALL_END' || kk === 'PARAM_END') d++;
-        else if (kk === '(' || kk === 'CALL_START' || kk === 'PARAM_START') {
-          if (--d === 0) {
-            op = k;
-            break;
-          }
-        }
-      }
-      if (op > 1 && tokens[op - 1].kind === ':' && tokens[op - 2]?.kind === ')') {
-        closeAt = op - 2;
-        close = tokens[closeAt];
-      }
-    }
+  let closeAt = i - 1;
+  let close = tokens[closeAt];
+  if (!close || close.kind === 'DO') return;
+  if (close.kind !== ')') {
+    // A return-type annotation may sit between the param close and
+    // the arrow: `(a): T ->`. Scan backward over the (balanced) type
+    // run for a depth-0 ':' directly after ')' — that ')' is the
+    // param-list close. rewriteTypes runs later and reads the PARAM_END
+    // this pass creates.
     let depth = 0;
-    for (let j = closeAt - 1; j >= 0; j--) {
+    let found = -1;
+    for (let j = i - 1; j >= 0; j--) {
       if (counter.on) counter.n++;
       const t = tokens[j];
-      if (t.kind === ')' || t.kind === 'CALL_END' || t.kind === 'INDEX_END' || t.kind === ']') {
+      const k = t.kind;
+      if (RUN_CLOSERS.has(k) || (k === 'COMPARE' && t.value === '>')) {
         depth++;
-      } else if (t.kind === '(' || t.kind === 'CALL_START' || t.kind === 'INDEX_START' || t.kind === '[') {
-        if (depth > 0) {
-          depth--;
-          continue;
+      } else if (RUN_OPENERS.has(k) || (k === 'COMPARE' && t.value === '<')) {
+        depth--;
+      } else if (k === 'SHIFT' && t.value === '>>') depth += 2;
+      else if (k === 'SHIFT' && t.value === '>>>') depth += 3;
+      else if (depth === 0) {
+        if (k === ':') {
+          if (tokens[j - 1]?.kind === ')') found = j - 1;
+          break;
         }
-        if (t.kind === '(') {
-          t.kind = 'PARAM_START';
-          close.kind = 'PARAM_END';
-        }
-        break;
+        if (k === 'TERMINATOR' || k === 'INDENT' || k === 'OUTDENT' || k === '=' || k === '->' || k === '=>') break;
       }
+    }
+    if (found < 0) return;
+    closeAt = found;
+    close = tokens[closeAt];
+  } else {
+    // The ')' before the arrow can close a PARENTHESIZED return
+    // type: `(x): (R) =>`. If a ':' preceded by ')' sits before this
+    // group's '(', the real param close is that earlier ')'.
+    let d = 0;
+    let op = -1;
+    for (let k = i - 1; k >= 0; k--) {
+      if (counter.on) counter.n++;
+      const kk = tokens[k].kind;
+      if (kk === ')' || kk === 'CALL_END' || kk === 'PARAM_END') d++;
+      else if (kk === '(' || kk === 'CALL_START' || kk === 'PARAM_START') {
+        if (--d === 0) {
+          op = k;
+          break;
+        }
+      }
+    }
+    if (op > 1 && tokens[op - 1].kind === ':' && tokens[op - 2]?.kind === ')') {
+      closeAt = op - 2;
+      close = tokens[closeAt];
+    }
+  }
+  let depth = 0;
+  for (let j = closeAt - 1; j >= 0; j--) {
+    if (counter.on) counter.n++;
+    const t = tokens[j];
+    if (t.kind === ')' || t.kind === 'CALL_END' || t.kind === 'INDEX_END' || t.kind === ']') {
+      depth++;
+    } else if (t.kind === '(' || t.kind === 'CALL_START' || t.kind === 'INDEX_START' || t.kind === '[') {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      if (t.kind === '(') {
+        t.kind = 'PARAM_START';
+        close.kind = 'PARAM_END';
+      }
+      break;
     }
   }
 }
@@ -1655,9 +1653,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       fail(`pragma 'schema.${key}' requires a number literal — example: schema.${key} = 100`, v < text.length && text[v] !== '\n' && text[v] !== '\r' ? v : keyStart);
     }
     const raw = nm[0];
-    const digits = raw.replace(/_/g, '');
-    if (digits.endsWith('n')) fail(`pragma 'schema.${key}' cannot be a BigInt (${raw}) — schema values are JSON numbers`, v);
-    const n = Number(digits);
+    const n = numberOf(raw, `pragma 'schema.${key}'`, v, fail);
     if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
       fail(`pragma 'schema.${key}' expects a non-negative integer (got ${raw}); use 0 to disable`, v);
     }
@@ -1670,8 +1666,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   // half-typed member (`greet: `, the keystrokes before its arrow)
   // never takes the schema's face with it.
   const rejectSchemaLine = (message, at, from) => {
-    if (!tolerant) fail(message, at);
-    lexDiagnostics.push({ message, start: at, end: at, expected: [], got: '' });
+    recover(message, at);
     const f = dslTop();
     const lineStart = tokens[from]?.start ?? at;
     f.droppedAt ??= lineStart;
@@ -1713,11 +1708,6 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       f.lines++;
     }
     const tight = !pendingSpaced;
-    const one = (kind, value = ch) => {
-      push(kind, value, pos, pos + value.length);
-      pos += value.length;
-      return true;
-    };
     if (IDENT_START.test(ch)) {
       const start = pos;
       while (pos < text.length && IDENT_PART.test(text[pos])) pos++;
@@ -1777,29 +1767,29 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           pos = end;
           return true;
         }
-        return one(':');
+        return eat(':', ':');
       }
       case '!':
         if (text[pos + 1] === '>') { schemaArrow(f, '!>', '!>'); return true; }
-        if (tight && (prev?.kind === 'S_WORD' || prev?.kind === 'S_BANG' || prev?.kind === 'S_OPT' || prev?.kind === 'S_ENSURE')) return one('S_BANG');
+        if (tight && (prev?.kind === 'S_WORD' || prev?.kind === 'S_BANG' || prev?.kind === 'S_OPT' || prev?.kind === 'S_ENSURE')) return eat('S_BANG', '!');
         fail(`'!' in a schema body is a modifier, written right after its name ('name!', '@ensure!')`, pos);
         break;
       case '?':
-        if (tight && (prev?.kind === 'S_WORD' || prev?.kind === 'S_BANG' || prev?.kind === 'S_OPT')) return one('S_OPT');
+        if (tight && (prev?.kind === 'S_WORD' || prev?.kind === 'S_BANG' || prev?.kind === 'S_OPT')) return eat('S_OPT', '?');
         fail(`'?' in a schema body is a modifier, written right after its name ('name?', 'User?')`, pos);
         break;
       case '~':
         if (text[pos + 1] === '>') { schemaArrow(f, 'EFFECT', '~>'); return true; }
-        return one('S_TILDE');
+        return eat('S_TILDE', '~');
       case '-':
         if (text[pos + 1] === '>') { schemaArrow(f, '->', '->'); return true; }
-        return one('-');
+        return eat('-', '-');
       case '=':
-        if (text[pos + 1] === '>') return one('=>', '=>');
+        if (text[pos + 1] === '>') return eat('=>', '=>', 2);
         break;
       case '.':
-        if (text[pos + 1] === '.') return one(text[pos + 2] === '.' ? '...' : '..', text[pos + 2] === '.' ? '...' : '..');
-        return one('.');
+        if (text[pos + 1] === '.') return text[pos + 2] === '.' ? eat('...', '...', 3) : eat('..', '..', 2);
+        return eat('.', '.');
       case '@': {
         if (!IDENT_START.test(text[pos + 1] ?? '')) fail(`expected a directive name after '@'`, pos);
         let end = pos + 1;
@@ -1819,16 +1809,16 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           return true;
         }
         openBracket('array', pos);
-        return one('[');
+        return eat('[', '[');
       }
       case '{':
         openBracket('object', pos);
-        return one('{');
+        return eat('{', '{');
       case '(': {
         // A parameter list is program code up to its matching `)`.
         openBracket('group', pos);
         openIsland('params');
-        return one('(');
+        return eat('(', '(');
       }
       case ']': case '}': case ')':
         // A closer of a bracket opened before the schema ends an inline
@@ -1836,13 +1826,13 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         if (parens.length <= f.parens && f.inline) closeSchema(f);
         return false;
       case ',':
-        return one(',');
+        return eat(',', ',');
       case ';':
         pushTerminator(';', pos, pos + 1);
         pos++;
         return true;
       case '|':
-        return one('|');
+        return eat('|', '|');
       case '"': case "'": {
         if (text.startsWith(ch.repeat(3), pos)) {
           fail(`schema values are plain string literals — a heredoc has no literal form here`, pos, pos + 3);
@@ -2274,13 +2264,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
         return glyph === '{' || glyph === '*';
       })()) {
         push('TYPE_ONLY', word, start, pos);
-      } else if (word === 'type' && prev?.kind === 'EXPORT' && (() => {
+      } else if (word === 'type' && prev?.kind === 'EXPORT' && text[skipBlanks(text, pos)] === '{') {
         // Contextual: `export type {` opens a TYPE-ONLY re-export, the
         // mirror of `import type`. Only the brace selects it: `export
         // type Name = …` is a declaration (src/types.js folds it), and
         // `export type = 1` is a binding named `type`.
-        return text[skipBlanks(text, pos)] === '{';
-      })()) {
         push('TYPE_ONLY', word, start, pos);
       } else if (word === 'type' && parens[parens.length - 1]?.specifiers === true && (() => {
         // TypeScript's per-name `{ type A, B }` has no rip spelling:
@@ -2826,13 +2814,11 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
           prev.kind = '?.';
           prev.value = '?.';
           prev.end = pos + 2;
-          push('PROPERTY', 'prototype', pos, pos + 2);
-          push('.', '.', pos, pos + 2);
         } else {
           push('.', '.', pos, pos + 2);
-          push('PROPERTY', 'prototype', pos, pos + 2);
-          push('.', '.', pos, pos + 2);
         }
+        push('PROPERTY', 'prototype', pos, pos + 2);
+        push('.', '.', pos, pos + 2);
         pos += 2;
         continue;
       }
@@ -3064,7 +3050,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     // A nested schema's SCHEMA_BODY stays itself: its payload is keyed by
     // the token.
     let toks = raw.map((t) => (t.kind === 'SCHEMA_BODY' ? t : { ...t }));
-    if (toks[0]?.kind === 'INDENT' && closingOutdent(toks, 0) === toks.length - 1) toks = toks.slice(1, -1);
+    if (toks[0]?.kind === 'INDENT' && closerOf(toks, 0) === toks.length - 1) toks = toks.slice(1, -1);
     layout(toks, implicitOpeners);
     // An `else` opening a line at the island's own depth continues its
     // code; one that closes no `if` there is the loose `or`, and the line
@@ -3078,16 +3064,6 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
 
   return { tokens, trivia, source, lexDiagnostics, payloads, data, islandLineKeywords, implicitOpeners, nextId };
 }
-
-// The index of the OUTDENT that closes the INDENT at `at`, or -1.
-const closingOutdent = (tokens, at) => {
-  let depth = 0;
-  for (let k = at; k < tokens.length; k++) {
-    if (tokens[k].kind === 'INDENT') depth++;
-    else if (tokens[k].kind === 'OUTDENT' && --depth === 0) return k;
-  }
-  return -1;
-};
 
 // Every RESERVED token left after rewriteTypes rejects from its own
 // position, but for one after an arrow whose return is a bare function
@@ -3201,7 +3177,7 @@ export function finishLayout(tokens, fail) {
              (ARROW_COMMA_AFTER.has(tokens[i - 1].kind) ||
               (tokens[i - 1].kind === 'IDENTIFIER' &&
                (tokens[i - 1].value === 'Infinity' || tokens[i - 1].value === 'NaN')))) {
-      commas.push(i);
+      commas.push({ at: i, token: { kind: ',', value: ',', start: t.start, end: t.start } });
     }
     const n = NESTING[k];
     if (n === 1) { open.push(0); loose.push(false); continue; }
@@ -3220,20 +3196,7 @@ export function finishLayout(tokens, fail) {
     }
     loose[d] = true;
   }
-  if (commas.length === 0) return tokens;
-  let read = tokens.length - 1, c = commas.length - 1;
-  tokens.length += commas.length;
-  for (let write = tokens.length - 1; c >= 0; write--) {
-    if (counter.on) counter.n++;
-    if (read < commas[c]) {
-      const at = tokens[write + 1];
-      tokens[write] = { kind: ',', value: ',', start: at.start, end: at.start };
-      c--;
-    } else {
-      tokens[write] = tokens[read--];
-    }
-  }
-  return tokens;
+  return applyInsertions(tokens, commas);
 }
 
 // Each implicit opener on `tape` and its closer, mapped both ways. Built
