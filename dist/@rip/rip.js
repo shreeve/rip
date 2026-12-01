@@ -7541,6 +7541,9 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
   const failOpenAtEnd = (message, closer, at, end = at) => {
     throw Object.assign(source.error(message, at, end), { closer });
   };
+  const failOpenOnLine = (message, closer, at, end = at) => {
+    throw Object.assign(source.error(message, at, end), { closer, lineBound: true });
+  };
   const push = (kind, value, start, end, extra = {}) => {
     if ((kind === "STRING" || kind === "STRING_START") && (inMode("import") || inMode("export"))) {
       const prevTok = tokens[tokens.length - 1];
@@ -7730,7 +7733,7 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
       pos++;
     }
     if (pos >= text.length)
-      failOpenAtEnd("unterminated string", delim, opener);
+      (delim.length === 1 ? failOpenOnLine : failOpenAtEnd)("unterminated string", delim, opener);
     const content = text.slice(contentStart, pos);
     pos += delim.length;
     return content;
@@ -7796,7 +7799,7 @@ ${baseline}`).join(`
       pos++;
     }
     if (pos >= text.length)
-      failOpenAtEnd("unterminated string", ctx.delim, ctx.opener);
+      (ctx.delim.length === 1 ? failOpenOnLine : failOpenAtEnd)("unterminated string", ctx.delim, ctx.opener);
     const rawChunk = text.slice(chunkStart, hash === -1 ? pos : hash);
     if (hash === -1 && !ctx.started) {
       const end = pos + ctx.delim.length;
@@ -7987,7 +7990,7 @@ ${baseline}`).join(`
       }
       i++;
     }
-    failOpenAtEnd(unfinishedTemplate(true), "`", start, start + 1);
+    failOpenOnLine(unfinishedTemplate(true), "`", start, start + 1);
   };
   const scanTypeInterpEnd = (start) => {
     let i = start, depth = 1;
@@ -8021,7 +8024,7 @@ ${baseline}`).join(`
       }
       i++;
     }
-    failOpenAtEnd("unclosed '${' — the interpolation never closes", "}", start - 2, start);
+    failOpenOnLine("unclosed '${' — the interpolation never closes", "}", start - 2, start);
   };
   const scanTypeQuoteEnd = (start) => {
     const quote = text[start];
@@ -10035,6 +10038,21 @@ var isUnary = (x) => isNode(x) && x.length === 3 && UNARY_HEADS.has(x[0]);
 var isAssign = (x) => isNode(x) && ASSIGNS.has(x[0]) && x.length === 4;
 var isRelation = (x) => isNode(x) && x.length === 4 && RELATION_HEADS.has(x[0]);
 var isMembership = (x) => isNode(x) && x.length === 4 && (x[0] === "in" || x[0] === "!in") && !isObjectShape(x[3]);
+var writesBinding = (x) => {
+  if (!Array.isArray(x))
+    return false;
+  if (isNode(x)) {
+    const h = x[0];
+    if (h === "->" || h === "=>" || h === "def" || h === "class")
+      return false;
+    if (ASSIGNS.has(h) && x.length === 4 || (h === "++" || h === "--") && x.length === 3)
+      return true;
+  }
+  for (let i = isNode(x) ? 2 : 0;i < x.length; i++)
+    if (writesBinding(x[i]))
+      return true;
+  return false;
+};
 var sliceTarget = (t) => isNode(t) && t[0] === "[]" && t.length === 4 && isNode(t[3]) && (t[3][0] === ".." || t[3][0] === "...") && t[3].length === 4 ? t : null;
 var rereadsPickSource = (source) => {
   const word = wordOf(source);
@@ -13096,7 +13114,8 @@ class Analysis {
         return this.repeatSafe(w, site.extra, env, pre, sub) || known.has(w);
       };
       if (site.slice) {
-        if (!safe(site.node[2][3][2]))
+        const [, , from, to] = site.node[2][3];
+        if (!safe(from) || isIdentifierName(wordOf(from) ?? "") && writesBinding(to))
           plans.push({ node: site.node, recv: false, obj: false, key: true });
         continue;
       }
@@ -13956,7 +13975,7 @@ class Analysis {
     if (over === "forever")
       return body();
     if (over === "times")
-      return this.cw(x[3]) | body();
+      return this.cw(x[3]) | body() & ~P_IT;
     let bits = this.cwList(x[2]) | this.cw(x[3]);
     if (over === "in" && !isNone(x[4]))
       bits |= this.cw(x[4]);
@@ -15027,8 +15046,8 @@ var referencesNames = (sexpr, names, stores) => {
   if (names.size === 0)
     return false;
   const paramBindings = (params) => isList(params) ? params.flatMap((p) => patternNames(null, p)) : [];
-  const walkBody = (params, body) => {
-    const shadowed = paramBindings(params);
+  const walkBody = (params, body, owns = []) => {
+    const shadowed = [...paramBindings(params), ...owns];
     const live = [...names].filter((n) => !shadowed.includes(n));
     if (live.length === names.size)
       return walk(body);
@@ -15089,7 +15108,9 @@ var referencesNames = (sexpr, names, stores) => {
     if (h === "do-iife" && x.length === 3 && isFunc(x[2]))
       return paramBindings(x[2][2]).some((n) => names.has(n)) || walk(x[2]);
     if (isFunc(x))
-      return walkParams(x[2]) || walkBody(x[2], x[3]);
+      return walkParams(x[2]) || walkBody(x[2], x[3], isList(x[2]) && x[2].length === 0 ? ["it"] : []);
+    if (h === "loop" && x.length === 7 && x[1].over === "times")
+      return walk(x[3]) || walkBody([], x[6], ["it"]);
     if (h === "def" && x.length === 5)
       return walkParams(x[3]) || walkBody(x[3], x[4]);
     if (h === "render" && x.length === 3 && semanticKindIn(stores, x) === "render")
@@ -16116,7 +16137,7 @@ function binary(cx, node) {
   }
   const inner = spine[spine.length - 1];
   const l = inner[2];
-  if (inner[0] === "**" && jsTier(l) === "unary" && emitsBareUnary(l)) {
+  if (inner[0] === "**" && (jsTier(l) === "unary" && emitsBareUnary(l) || awaitedBlock(cx, l))) {
     cx.b.emit("(");
     operand(cx, inner, "left", l);
     cx.b.emit(")");
@@ -16240,7 +16261,7 @@ function unary(cx, node) {
     if (op === "delete")
       asReference(cx, arg, () => operand(cx, node, "operand", arg));
     else
-      operand(cx, node, "operand", arg);
+      grouped(cx, node, "operand", arg, fusesAfter(op, arg) || needsGrouping(arg, "operand"));
   });
 }
 function rejectDeleteTarget(cx, node, deleted) {
@@ -16792,8 +16813,7 @@ function slice(cx, range) {
       mark(cx, range, "to", () => cx.b.emit(String(Number(end) + 1)));
     } else {
       cx.b.emit("+");
-      const fuses = isUpdate(to) || isNode(to) && to[0] === "+" && to.length === 3;
-      grouped(cx, range, "to", to, fuses || jsTier(to) !== "unary" && needsGrouping(to, "operand"));
+      grouped(cx, range, "to", to, fusesAfter("+", to) || jsTier(to) !== "unary" && needsGrouping(to, "operand"));
       cx.b.emit(" + 1 || 9e9");
     }
   }
@@ -17431,7 +17451,7 @@ function checkLoopSource(cx, loop, names) {
 }
 function checkLoopCount(cx, loop) {
   const count = loop[3];
-  if (!containsBareIt(cx, count))
+  if (!referencesNames(count, new Set(["it"]), cx.stores))
     return;
   throw loopPartError(cx, loop, count, ["count"], "emitter: a `loop` count cannot read 'it' — the loop binds 'it' as its counter before the count evaluates, " + "so the count cannot reach an outer 'it'; compute the count into another name first (`n = it` then `loop n`)");
 }
@@ -17722,7 +17742,7 @@ function rangedHeader(cx, node, markVar, vars, iter, step) {
   const descends = step === null ? fromLit !== null && toLit !== null && fromLit > toLit : stepLit !== null && stepLit < 0;
   const v = wordOf(vars[0]);
   const idx = vars.length === 2 ? wordOf(vars[1]) : null;
-  const toRef = toLit !== null || singleReadIterable(cx, to) ? null : liveTemp(cx, "_ref");
+  const toRef = toLit !== null || singleReadIterable(cx, to) && !(step !== null && writesBinding(step)) ? null : liveTemp(cx, "_ref");
   const stepRef = step === null || stepLit !== null ? null : liveTemp(cx, "_step");
   cx.b.emit("for (let ");
   markVar(vars[0]);
@@ -17787,7 +17807,7 @@ function indexedHeader(cx, node, clause, step) {
   if ((posLit ?? negLit) !== null && Number((posLit ?? negLit).replace(/_/g, "")) === 0) {
     throw positionedError(cx, node, "emitter: a BY step of 0 never advances the loop");
   }
-  const it = singleReadIterable(cx, iter) ? null : liveTemp(cx, "_ref");
+  const it = singleReadIterable(cx, iter) && !(step !== null && writesBinding(step)) ? null : liveTemp(cx, "_ref");
   const read = indexedReader(cx, node, clause);
   const bind = () => {
     if (it) {
@@ -23821,7 +23841,7 @@ function needsGrouping(child, context, stores) {
     return tier === "binary" || tier === "ternary" || tier === "assign" || tier === "function";
   }
   if (context === "head")
-    return tier !== "primary" || isUpdate(child);
+    return tier !== "primary" || isUpdate(isNode(child) ? castInner(child) : child);
   if (leadsWithObject(child))
     return true;
   return tier === "object" || isUpdate(child) || tier === "function" && child[0] === "->" || isNode(child) && (child[0] === "class" || child[0] === "component") || isTernary(child) && !ternaryHoists(child, stores) || tier === "unary" && child[0] === "delete";
@@ -23885,8 +23905,16 @@ function head(cx, node, role, child) {
   grouped(cx, node, role, child, headGroups(cx, child));
 }
 var VALUE_IIFE_HEADS = new Set(["if", "try", "switch", "loop", "while", "comprehension", "throw"]);
+var awaitedBlock = (cx, x) => isNode(x) && VALUE_IIFE_HEADS.has(x[0]) && containsAwait(cx, x);
 function headGroups(cx, child) {
-  return needsGrouping(child, "head") || isNode(child) && VALUE_IIFE_HEADS.has(child[0]) && containsAwait(cx, child);
+  return needsGrouping(child, "head") || awaitedBlock(cx, child);
+}
+var castInner = (x) => (x[0] === "cast" || x[0] === "satisfies") && x.length === 4 ? castInner(x[2]) : x;
+function fusesAfter(op, arg) {
+  if (!isNode(arg) || op !== "+" && op !== "-")
+    return false;
+  const x = castInner(arg);
+  return isUpdate(x) && x[1].postfix !== true && x[0][0] === op || isUnary(x) && x[0] === op;
 }
 function grouped(cx, node, role, child, wrap) {
   if (wrap)
@@ -27868,8 +27896,10 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
     throw new Error("__reconcile: no anchor — the list's create phase never placed one");
   }
   const parent = anchor.parentNode;
-  if (!parent)
-    return;
+  if (parent)
+    __batch(() => __reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer));
+}
+function __reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer) {
   const oldKeys = state.keys;
   const oldItems = state.items || [];
   const oldBlocks = state.blocks;
@@ -33555,7 +33585,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "6089b6664f761db0";
+var compilerBuild = () => "f515896230636a5d";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -42,7 +42,7 @@ export const writesBinding = (x) => {
   if (!Array.isArray(x)) return false;
   if (isNode(x)) {
     const h = x[0];
-    if (h === '->' || h === '=>' || h === 'def' || h === 'class') return false;
+    if (isFunc(x) || h === 'def' || h === 'class') return false;
     if ((ASSIGNS.has(h) && x.length === 4) || ((h === '++' || h === '--') && x.length === 3)) return true;
   }
   for (let i = isNode(x) ? 2 : 0; i < x.length; i++) if (writesBinding(x[i])) return true;

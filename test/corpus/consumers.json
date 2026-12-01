@@ -2151,6 +2151,10 @@
   "js": "2jpalvs9kchfu",
   "ts": "1jhqf5w3amzym"
  },
+ "row assignment.rip › test a slice assignment whose end writes its start reads the start first": {
+  "js": "18sganutxdpau",
+  "ts": "1sjnloyecjot6"
+ },
  "row assignment.rip › code a slice assignment binds an impure start to a temp": {
   "js": "3dk2wkceg4dbp",
   "ts": "7jsvoooerwj0"
@@ -2763,6 +2767,10 @@
   "js": "13ehoeq75weom",
   "ts": "3if7411552e89"
  },
+ "row async.rip › test an awaiting value block groups as the base of a power": {
+  "js": "3vyjyc629rhth",
+  "ts": "edphr5a2hagh"
+ },
  "row basic.rip › test empty array": {
   "js": "22lclok0q5cyq",
   "ts": "cdnn2uirrgbo"
@@ -3030,6 +3038,10 @@
  "row basic.rip › code an inclusive slice end groups under its coercion": {
   "js": "3uuck5pt8hsli",
   "ts": "3i7gui6e791ut"
+ },
+ "row basic.rip › test an inclusive slice end that is a cast unary plus never fuses into an update": {
+  "js": "3ipzw43ggzby",
+  "ts": "33m7cxxtghjg3"
  },
  "row basic.rip › test slice from property to end": {
   "js": "2h3aarwoaw230",
@@ -9500,8 +9512,8 @@
   "ts": "g9mospog3w16"
  },
  "row control.rip › test a tail counted loop returns from its body": {
-  "js": "16tac9mwgbzgj",
-  "ts": "24diybhppuy2f"
+  "js": "1og7ey6lf46gm",
+  "ts": "13esydrhzklsv"
  },
  "row control.rip › fail a counted loop whose count reads 'it' rejects": {
   "js": "mg83yffzvkfk",
@@ -9510,6 +9522,18 @@
  "row control.rip › test a counted loop's count may hold a function that owns its own 'it'": {
   "js": "2gm5npkwoojds",
   "ts": "2s3cgqkorv555"
+ },
+ "row control.rip › fail a counted loop whose count reads 'it' through a function with parameters rejects": {
+  "js": "mg83yffzvkfk",
+  "ts": "mg83yffzvkfk"
+ },
+ "row control.rip › test a counted loop's count may hold a counted loop that reads its own 'it'": {
+  "js": "302e6vo8od8pk",
+  "ts": "o7l7ufvrebzz"
+ },
+ "row control.rip › test a function whose only 'it' is a counted loop's counter takes no parameter": {
+  "js": "2mmirnbunxojo",
+  "ts": "l3n54ks04lgd"
  },
  "row control.rip › fail a yield in a tail counted loop rejects": {
   "js": "1npo20hr6h3pq",
@@ -12620,8 +12644,8 @@
   "ts": "1iitfif7cfz6m"
  },
  "row loops.rip › test a comprehension step that writes another name declares it": {
-  "js": "34mtr4hnhv3fx",
-  "ts": "33d7rys0tmxrm"
+  "js": "2umcoo4t2hoj5",
+  "ts": "1eqc29l29pljn"
  },
  "row loops.rip › test a source function whose parameter shadows the loop variable stays legal": {
   "js": "265nz5tu1o7es",
@@ -12634,6 +12658,14 @@
  "row loops.rip › test a stepped loop evaluates its source before its step": {
   "js": "233kmmzeh55z9",
   "ts": "38bg4ml948n7x"
+ },
+ "row loops.rip › test a step that writes the source name leaves the loop on the source it started with": {
+  "js": "16iru6urhld0w",
+  "ts": "3qxbwznij41rs"
+ },
+ "row loops.rip › test a step that writes the range end leaves the loop on the end it started with": {
+  "js": "1dft13ilaiemh",
+  "ts": "rjl79wb1o3va"
  },
  "row loops.rip › fail a comprehension step that reads its range variable rejects": {
   "js": "mnwdhkcnb67h",
@@ -14730,6 +14762,18 @@
  "row operators.rip › fail a dangling not in rejects at not": {
   "js": "3rf0q4t5jseb3",
   "ts": "3rf0q4t5jseb3"
+ },
+ "row operators.rip › test a negated predecrement and a coerced preincrement keep their operands": {
+  "js": "2xx1qp0hu1upb",
+  "ts": "1evbnz2q8mh8k"
+ },
+ "row operators.rip › code a negated predecrement groups": {
+  "js": "3mome2fodvb26",
+  "ts": "xc7gh6cvdfpz"
+ },
+ "row operators.rip › test an update under a cast groups as a chain head": {
+  "js": "1msmi6ktee6xe",
+  "ts": "xzwu4a5m4m4q"
  },
  "row optional.rip › test existence check value": {
   "js": "12t4zfb1gkmtv",
