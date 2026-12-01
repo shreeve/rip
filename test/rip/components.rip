@@ -13006,6 +13006,22 @@ fail 'a tag word after a head with an attribute rejects', '''
       span a href: u, "x"
   ''', ':4:10: emitter: every tag starts its own line — put `a` on its own indented line to nest it'
 
+# Inside that text, a word that would be markup or an attribute rejects, and
+# so does a tag word with its own text whose root names nothing.
+fail "a bare word inside a tag word's text after a head rejects", '''
+  export A = component
+    a := 1
+    render
+      p a disabled
+  ''', ':4:7: emitter: every tag starts its own line — put `a` on its own indented line to nest it'
+
+fail "an unbound tag word inside a tag word's text after a head reads nothing", '''
+  export A = component
+    a := 1
+    render
+      p a b "t"
+  ''', ":4:9: emitter: 'b' names nothing here, and `b \"t\"` after the head is the line's text"
+
 # A word after a dynamic-class head is the head's text, and the block
 # below is the head's, whatever binds the word.
 code "a bound word after a dynamic-class head is its text, and the block is the head's", '''

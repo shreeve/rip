@@ -759,22 +759,16 @@ function rejectUnboundText(cx, node, root, at) {
 // rejects as text that reads nothing. `outer` is the word heading the call.
 const MARKUP_ARG_READINGS = new Set(['tag', 'unbound', 'component', 'slot']);
 function rejectInlineMarkup(cx, x, r, outer = x) {
-  const own = () => {
-    const head = textOf(cx, isCall(outer) ? outer[2] : outer);
-    throw wordError(cx, tagLeaf(outer, renderReading(outer).tag) ?? outer, `emitter: every tag starts its own line — put ` +
-      `\`${head}\` on its own indented line to nest it (after the head a tag word is the line's text, which takes no ` +
-      'attributes or children)');
-  };
-  if (r.id !== undefined || r.classExprs !== undefined) own();
+  const markup = (a) => (wordOf(a) !== undefined ? MARKUP_ARG_READINGS.has(wordReading(cx, a))
+    : isObjectShape(a) || isChildren(a) || (isNode(a) && !['text', 'element'].includes(renderReading(a).kind)));
+  if (r.id !== undefined || r.classExprs !== undefined || r.args.some(markup)) {
+    throw wordError(cx, tagLeaf(outer, renderReading(outer).tag) ?? outer, 'emitter: every tag starts its own line — put ' +
+      `\`${textOf(cx, isCall(outer) ? outer[2] : outer)}\` on its own indented line to nest it (after the head a tag word ` +
+      "is the line's text, which takes no attributes or children)");
+  }
   for (const a of r.args) {
-    if (wordOf(a) !== undefined) {
-      if (MARKUP_ARG_READINGS.has(wordReading(cx, a))) own();
-    } else if (isObjectShape(a) || isChildren(a)) own();
-    else if (isNode(a)) {
-      const ar = renderReading(a);
-      if (ar.kind === 'element') rejectInlineMarkup(cx, a, ar, outer);
-      else if (ar.kind !== 'text') own();
-    }
+    const ar = wordOf(a) === undefined && isNode(a) ? renderReading(a) : null;
+    if (ar?.kind === 'element') rejectInlineMarkup(cx, a, ar, outer);
   }
   if (!pathRootBound(cx, r.tag)) rejectUnboundText(cx, x, r.tag, 'inline');
 }
