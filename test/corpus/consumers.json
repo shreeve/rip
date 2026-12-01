@@ -7472,8 +7472,28 @@
   "ts": "12trik5f8m0d0"
  },
  "row components.rip › test a text value reads the last-match `_`": {
-  "js": "v3sbsu8225ej",
-  "ts": "2qhqhvizbxgu6"
+  "js": "2osd3sut3372y",
+  "ts": "1dd6v7an3yuha"
+ },
+ "row components.rip › code a render match write declares `_` in _create, an effect, a condition, a branch c() and a loop head": {
+  "js": "3uvurkvrmz52y",
+  "ts": "frm2r4nxlucr"
+ },
+ "row components.rip › code a render with no match write reads the enclosing `_`": {
+  "js": "1pi593555hrnn",
+  "ts": "2n6qlo1g9h6co"
+ },
+ "row components.rip › test a render match write declares its own `_` in a text, an attribute, a condition and a loop body, mounted; the member spelling stays live": {
+  "js": "3v6vsnsojqc4q",
+  "ts": "1vfeve3jcoivl"
+ },
+ "row components.rip › fail a branch reading the `_` its condition wrote rejects, naming the member spelling": {
+  "js": "1jh7zapzw4qbl",
+  "ts": "1jh7zapzw4qbl"
+ },
+ "row components.rip › fail a loop body reading the `_` its source wrote rejects": {
+  "js": "2nppu9holz1yf",
+  "ts": "2nppu9holz1yf"
  },
  "row components.rip › code host globals in render text compile": {
   "js": "ocy8ud15pixf",

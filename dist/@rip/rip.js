@@ -13285,7 +13285,7 @@ class Analysis {
     const params = s.implicitIt && s.bareIt ? IT_PARAMS : s.hparams;
     if (!program) {
       for (const p of params) {
-        const hit = paramMatchWrite(p);
+        const hit = ownMatchWrite(p);
         if (hit !== null) {
           s.paramErr = this.positioned("emitter: a parameter default cannot write the last-match binding — " + "`_` lives in the enclosing body, which a default cannot reach (move the match into the body)", hit);
           break;
@@ -14862,7 +14862,7 @@ function isMatchWrite(x) {
   }
   return false;
 }
-function paramMatchWrite(p) {
+function ownMatchWrite(p) {
   if (!Array.isArray(p) || wordOf(p) !== undefined || isNone(p))
     return null;
   if (isFunc(p) || isNode(p) && p[0] === "def")
@@ -14870,7 +14870,7 @@ function paramMatchWrite(p) {
   if (isMatchWrite(p))
     return p;
   for (let i = isNode(p) ? 2 : 0;i < p.length; i++) {
-    const hit = paramMatchWrite(p[i]);
+    const hit = ownMatchWrite(p[i]);
     if (hit !== null)
       return hit;
   }
@@ -16763,6 +16763,7 @@ function matchReceiverClose(cx) {
   cx.b.emit(".match(");
 }
 function regexIndex(cx, node, obj, regex, capture) {
+  matchWritten(cx);
   mark(cx, node, "$self", () => {
     cx.b.emit(`((_ = ${runtimeName(cx, "toMatchable")}(`);
     mark(cx, node, "object", () => expr(cx, obj));
@@ -16780,6 +16781,7 @@ function matchOp(cx, node) {
   if (isNode(node[2]) && node[2][0] === "=~" && !node[2].parenthesized) {
     throw positionedError(cx, node, "emitter: `=~` does not chain — `a =~ b =~ c` would match the first match RESULT against the second pattern (parenthesize: `(a =~ b) =~ c`, or split the matches)");
   }
+  matchWritten(cx);
   mark(cx, node, "$self", () => {
     cx.b.emit(`(_ = ${runtimeName(cx, "toMatchable")}(`);
     mark(cx, node, "left", () => expr(cx, node[2]));
@@ -18900,7 +18902,8 @@ function renderBody(cx, renderStmt, ind, frame) {
     forceNonStatic: false,
     root: null,
     originNode: renderStmt,
-    renameHazardNames: new Set
+    renameHazardNames: new Set,
+    matchCreate: false
   };
   cx.rstate = {
     elCount: 0,
@@ -18923,7 +18926,8 @@ function renderBody(cx, renderStmt, ind, frame) {
     transitionSlot: null,
     suppressedPairs: new Set,
     slotSeen: false,
-    scopeDepth: cx.scopes.length
+    scopeDepth: cx.scopes.length,
+    match: ownMatchWrite(renderStmt[2]) !== null
   };
   const body = renderStmt[2];
   const stmts = isBlock(body) ? body.slice(2) : [body];
@@ -18946,6 +18950,9 @@ function renderBody(cx, renderStmt, ind, frame) {
         cx.b.emit(`${ipad}let ${[...classRecord.locals].join(", ")};
 `);
       }
+      if (classRecord.matchCreate = createsMatch(cx, classRecord))
+        cx.b.emit(`${ipad}let _;
+`);
       replayCreates(cx, classRecord, ipad);
     });
     cx.b.emit(`${ipad}return ${rootVar};
@@ -19001,6 +19008,8 @@ function pushReplayFrame(cx, rec) {
 }
 function replayCreates(cx, rec, pad) {
   const prevPad = cx.replayPad;
+  const prevSite = cx.matchSite;
+  cx.matchSite = matchSite(cx, rec.matchCreate);
   try {
     for (const { node, fn, semi, indent = "" } of rec.creates) {
       const linePad = pad + indent;
@@ -19014,15 +19023,20 @@ function replayCreates(cx, rec, pad) {
     }
   } finally {
     cx.replayPad = prevPad;
+    cx.matchSite = prevSite;
   }
 }
 function replaySetups(cx, rec, pad) {
+  const prevSite = cx.matchSite;
   for (const s of rec.setups) {
+    cx.matchSite = matchSite(cx, s.match === true);
     if (s.kind === "effect") {
       cx.face.tsRenderDirectives(cx, s.node, pad);
       cx.b.emit(pad);
       mark(cx, s.node, "$self", () => {
         cx.b.emit(`${runtimeName(cx, "__effect")}(() => { `);
+        if (s.match)
+          cx.b.emit("let _; ");
         withNarrowedReads(cx, () => {
           cx.face.tsNarrowGuard(cx);
           s.fn();
@@ -19036,10 +19050,35 @@ function replaySetups(cx, rec, pad) {
       s.fn(pad);
     }
   }
+  cx.matchSite = prevSite;
 }
 var withNarrowedReads = (cx, fn) => withField(cx, "narrowedReads", cx.face.tsNarrowedReadNames(cx), fn);
 function renderLine(cx, node, fn, semi = true) {
   cx.rstate.sink.creates.push({ node, fn, semi });
+}
+var holdsMatch = (cx, x) => cx.rstate.match && x != null && ownMatchWrite(x) !== null;
+var OWN_LINE_KINDS = new Set(["element", "if", "switch", "loop"]);
+function createsMatch(cx, rec) {
+  if (!cx.rstate.match)
+    return false;
+  const live = new Set(rec.setups.map((s) => s.node));
+  return rec.creates.some(({ node }) => !live.has(node) && holdsMatch(cx, node) && !OWN_LINE_KINDS.has(renderReading(node).kind));
+}
+var matchSite = (cx, declared) => cx.rstate.match ? { declared, wrote: false } : null;
+var ownsMatch = (cx) => cx.scopes.slice(cx.rstate.scopeDepth).some((s) => s.has("_"));
+function matchWritten(cx) {
+  const site = cx.matchSite;
+  if (site === null || ownsMatch(cx))
+    return;
+  if (!site.declared)
+    throw new Error("emitter: a render match write landed in a site that declares no `_`");
+  site.wrote = true;
+}
+function matchRead(cx, node) {
+  const site = cx.matchSite;
+  if (site === null || site.wrote || ownsMatch(cx))
+    return;
+  throw wordError(cx, node, "emitter: this `_` reads no match — in a render, `_` holds only a match its own generated function wrote before it: " + "each live text, attribute, condition and loop head is one, and so is each branch and loop body; name the match " + "as a member, which stays live: `m ~= name.match(/a(b)/)`, then `if m` and `span m[1]`");
 }
 function newRenderVar(cx, hint = "el") {
   return recordVar(cx, `_${hint}${cx.rstate.elCount++}`);
@@ -19069,7 +19108,7 @@ function newBlockName(cx) {
 function renderEffect(cx, node, fn, checkExpr) {
   if (checkExpr !== undefined)
     checkSetupLocalRefs(cx, checkExpr, node);
-  cx.rstate.sink.setups.push({ kind: "effect", node, fn });
+  cx.rstate.sink.setups.push({ kind: "effect", node, fn, match: holdsMatch(cx, checkExpr ?? node) });
 }
 function renderVarKind(cx, name, node) {
   const R = cx.rstate;
@@ -21003,6 +21042,7 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = [], 
     root: null,
     isStatic: false,
     originNode,
+    matchCreate: false,
     hasKids: false,
     kidsVar: null,
     renameHazardNames,
@@ -21122,6 +21162,7 @@ function renderCond(cx, node, markNode = node) {
   sink.setups.push({
     kind: "raw",
     node: markNode,
+    match: holdsMatch(cx, cond),
     fn: (pad) => emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer)
   });
   return anchorVar;
@@ -21193,6 +21234,7 @@ function renderLoop(cx, node) {
   sink.setups.push({
     kind: "raw",
     node,
+    match: holdsMatch(cx, iter) || holdsMatch(cx, keyExpr),
     fn: (pad) => emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan)
   });
   return anchorVar;
@@ -21285,6 +21327,9 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
     if (hasRef)
       cx.b.emit(`${p3}${runtimeName(cx, "__batch")}(() => {
 `);
+    if (cx.matchSite?.declared)
+      cx.b.emit(`${p3}let _;
+`);
     cx.face.tsNarrowGuard(cx, "line", p3);
     cx.b.emit(`${p3}const ${show} = !!(`);
     mark(cx, markNode, "$self", () => mark(cx, markNode, "condition", () => renderExpr(cx, node[2])));
@@ -21346,6 +21391,9 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
 `);
     emitScaffoldDecl(cx, `${p2}const ${state}`, "{ blocks: [], keys: [] }");
     cx.b.emit(`${p2}${runtimeName(cx, "__effect")}(() => {
+`);
+    if (cx.matchSite?.declared)
+      cx.b.emit(`${p3}let _;
 `);
     cx.b.emit(p3);
     if (hasRef)
@@ -21479,6 +21527,9 @@ function emitFactory(cx, rec, ind, renderStmt) {
         cx.b.emit(`${p3}_s: true,
 `);
       cx.b.emit(`${p3}c() {
+`);
+      if (rec.matchCreate = createsMatch(cx, rec))
+        cx.b.emit(`${p4}let _;
 `);
       cx.face.tsNarrowGuard(cx, "line", p4);
       withNarrowedReads(cx, () => replayCreates(cx, rec, p4));
@@ -23534,6 +23585,7 @@ class Context {
     this.voidReason = null;
     this.exprDepth = 0;
     this.renderRecord = null;
+    this.matchSite = null;
     this.postfixGuardDepth = 0;
     this.schemaBinding = null;
     this.schemaCode = new Map;
@@ -24591,6 +24643,8 @@ function leafExpr(cx, node, word) {
   if (word === "break" && cx.ctrlDepth === 0 || word === "continue" && cx.loopDepth === 0) {
     throw positionedErrorInMark(cx, node, `emitter: '${word}' outside a loop${word === "break" ? " or switch" : ""}`);
   }
+  if (word === "_" && cx.matchSite !== null)
+    matchRead(cx, node);
   emitLeaf(cx, node);
 }
 function repeatSafeValue(cx, x, extra = null) {
@@ -33967,7 +34021,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "43c6c31b093aeda0";
+var compilerBuild = () => "1deeddd48ec2c799";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

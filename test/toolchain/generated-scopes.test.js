@@ -336,11 +336,11 @@ describe('generated-scope inventory', () => {
     // FUNC_HEADS names the two function heads its walk tests for; the
     // function predicate and exprCore's dispatch name the function heads,
     // and the predicate walks stop at a function's head.
-    // diagnostic 42 counts analyze.js's three block-nesting rejections,
-    // the emitter's render-child rejection, and the bare-`it` message
-    // names.js keeps for analysis.
+    // diagnostic 43 counts analyze.js's three block-nesting rejections,
+    // the emitter's render-child and render-`_` rejections, and the
+    // bare-`it` message names.js keeps for analysis.
     // type 0: the runtime names' face signatures live in
     // src/ts/runtime-types.js, outside the emitter's sources.
-    expect(categories).toEqual({ diagnostic: 42, semantic: 16, type: 0 });
+    expect(categories).toEqual({ diagnostic: 43, semantic: 16, type: 0 });
   });
 });

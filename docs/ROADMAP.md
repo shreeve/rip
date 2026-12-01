@@ -247,16 +247,6 @@ Render text reads names by their binding alone:
 - The spaced-call fix-it spells `globalThis.parseInt("7")`; it should
   offer the tight spelling (`parseInt("7")`).
 
-### Render-body last-match `_`
-
-A `=~` or regex index in a component render (text, attribute, `if`
-condition, loop) assigns an undeclared `_` and throws in strict
-modules. The fix belongs in the emitter: give `renderBody` a
-per-function match-write fact (analyze.js `HMATCH` over render nodes)
-and declare a minted `let _` in `_create`, `_setup`, each effect arrow
-and each factory `c()`/`p()` that holds one. Pin: mount a component
-with `=~` in render and read `_`.
-
 ### Editor highlighting mis-colorings
 
 The VS Code grammar, highlight.js grammar and vim plugin color these

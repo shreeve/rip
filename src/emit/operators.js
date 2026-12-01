@@ -12,7 +12,7 @@ import { checkNameWrite, emitPlanCaptures, planTarget, refPlan } from './assign.
 import { argList, returnGuard, rubyNewTarget, stmtGuard } from './chains.js';
 import { negativeLiteralKey } from './literals.js';
 import { paramCore } from './functions.js';
-import { rejectClassCall } from './render.js';
+import { matchWritten, rejectClassCall } from './render.js';
 
 // An operator's JavaScript spelling.
 const jsOp = (op) => JS_OP[op] ?? op;
@@ -414,6 +414,7 @@ function matchReceiverClose(cx) {
 // guard one operand (`not x[/re/]` negates the READ, not the
 // assignment).
 export function regexIndex(cx, node, obj, regex, capture) {
+  matchWritten(cx);
   mark(cx, node, '$self', () => {
     cx.b.emit(`((_ = ${runtimeName(cx, 'toMatchable')}(`);
     mark(cx, node, 'object', () => expr(cx, obj));
@@ -436,6 +437,7 @@ export function matchOp(cx, node) {
   if (isNode(node[2]) && node[2][0] === '=~' && !node[2].parenthesized) {
     throw positionedError(cx, node, 'emitter: `=~` does not chain — `a =~ b =~ c` would match the first match RESULT against the second pattern (parenthesize: `(a =~ b) =~ c`, or split the matches)');
   }
+  matchWritten(cx);
   mark(cx, node, '$self', () => {
     cx.b.emit(`(_ = ${runtimeName(cx, 'toMatchable')}(`);
     mark(cx, node, 'left', () => expr(cx, node[2]));

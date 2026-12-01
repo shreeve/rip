@@ -30,6 +30,7 @@ import { checkMatchSwitch, hasMatchArms, matchArmSexpr } from './match.js';
 import { SVG_NS } from './components.js';
 import { RUNTIMES } from './runtimes.js';
 import { isChainNodeOf } from './chains.js';
+import { ownMatchWrite } from './analyze.js';
 
 // A bare `null` or `undefined` child renders nothing: an empty branch,
 // or no node at all.
@@ -68,7 +69,7 @@ export function renderBody(cx, renderStmt, ind, frame) {
     locals: new Set(), localDecls: new Map(), bindings: new Set(),
     refs: [], loopStack: [], stmts: [],
     forceNonStatic: false, root: null, originNode: renderStmt,
-    renameHazardNames: new Set(),
+    renameHazardNames: new Set(), matchCreate: false,
   };
   cx.rstate = {
     elCount: 0, textCount: 0, blockCount: 0, svgDepth: 0,
@@ -78,6 +79,7 @@ export function renderBody(cx, renderStmt, ind, frame) {
     records: [], sink: classRecord, classRecord,
     transitionSlot: null, suppressedPairs: new Set(),
     slotSeen: false, scopeDepth: cx.scopes.length,
+    match: ownMatchWrite(renderStmt[2]) !== null,
   };
   // ── Phase 1: the walk (collection only — no emission) ──
   const body = renderStmt[2];
@@ -100,6 +102,7 @@ export function renderBody(cx, renderStmt, ind, frame) {
       if (classRecord.locals.size > 0) {
         cx.b.emit(`${ipad}let ${[...classRecord.locals].join(', ')};\n`);
       }
+      if ((classRecord.matchCreate = createsMatch(cx, classRecord))) cx.b.emit(`${ipad}let _;\n`);
       replayCreates(cx, classRecord, ipad);
     });
     cx.b.emit(`${ipad}return ${rootVar};\n`);
@@ -180,6 +183,8 @@ function replayCreates(cx, rec, pad) {
   // child-component ctor with per-prop directive lines) — saved and
   // restored so a nested replay cannot leave a stale pad behind.
   const prevPad = cx.replayPad;
+  const prevSite = cx.matchSite;
+  cx.matchSite = matchSite(cx, rec.matchCreate);
   try {
     for (const { node, fn, semi, indent = '' } of rec.creates) {
       const linePad = pad + indent;
@@ -191,16 +196,20 @@ function replayCreates(cx, rec, pad) {
     }
   } finally {
     cx.replayPad = prevPad;
+    cx.matchSite = prevSite;
   }
 }
 
 function replaySetups(cx, rec, pad) {
+  const prevSite = cx.matchSite;
   for (const s of rec.setups) {
+    cx.matchSite = matchSite(cx, s.match === true);
     if (s.kind === 'effect') {
       cx.face.tsRenderDirectives(cx, s.node, pad);
       cx.b.emit(pad);
       mark(cx, s.node, '$self', () => {
         cx.b.emit(`${runtimeName(cx, '__effect')}(() => { `);
+        if (s.match) cx.b.emit('let _; ');
         withNarrowedReads(cx, () => {
           cx.face.tsNarrowGuard(cx);
           s.fn();
@@ -213,6 +222,7 @@ function replaySetups(cx, rec, pad) {
       s.fn(pad);
     }
   }
+  cx.matchSite = prevSite;
 }
 
 // Emission under the active record's narrowed reads: the chains its
@@ -226,6 +236,48 @@ const withNarrowedReads = (cx, fn) => withField(cx, 'narrowedReads', cx.face.tsN
 // Collected into the active record; emitted at replay.
 function renderLine(cx, node, fn, semi = true) {
   cx.rstate.sink.creates.push({ node, fn, semi });
+}
+
+// ── Last-match sites ──────────────────────────────────────────────────
+// In a render holding a match write (analyze.js ownMatchWrite), `_` is per
+// SITE, a generated function: _create or c(), one effect, one block
+// head's effect. A site that writes declares `_` (_create and c() at
+// their top, an effect or a head inside its arrow), and a `_` read sees
+// only a write before it in its own site. A branch that reads the `_`
+// its `if` condition wrote is another function than the condition's
+// swap effect, so that read rejects (matchRead). A render with no match
+// write reads `_` from the enclosing scope, as any expression does.
+const holdsMatch = (cx, x) => cx.rstate.match && x != null && ownMatchWrite(x) !== null;
+// The render children whose create line writes none of their expressions.
+const OWN_LINE_KINDS = new Set(['element', 'if', 'switch', 'loop']);
+// Does a create line of `rec` write a match? A line whose node holds one,
+// unless the node's create line writes none of it: an element's or a
+// block's, or a live site's, whose line only makes what its effect writes.
+function createsMatch(cx, rec) {
+  if (!cx.rstate.match) return false;
+  const live = new Set(rec.setups.map((s) => s.node));
+  return rec.creates.some(({ node }) => !live.has(node) && holdsMatch(cx, node) && !OWN_LINE_KINDS.has(renderReading(node).kind));
+}
+const matchSite = (cx, declared) => (cx.rstate.match ? { declared, wrote: false } : null);
+// A function inside the site that declares its own `_` owns its writes and reads.
+const ownsMatch = (cx) => cx.scopes.slice(cx.rstate.scopeDepth).some((s) => s.has('_'));
+
+// A match write: it lands where its site declared `_`.
+export function matchWritten(cx) {
+  const site = cx.matchSite;
+  if (site === null || ownsMatch(cx)) return;
+  if (!site.declared) throw new Error('emitter: a render match write landed in a site that declares no `_`');
+  site.wrote = true;
+}
+
+// A `_` read: it follows a match write of its own site.
+export function matchRead(cx, node) {
+  const site = cx.matchSite;
+  if (site === null || site.wrote || ownsMatch(cx)) return;
+  throw wordError(cx, node,
+    'emitter: this `_` reads no match — in a render, `_` holds only a match its own generated function wrote before it: ' +
+    'each live text, attribute, condition and loop head is one, and so is each branch and loop body; name the match ' +
+    'as a member, which stays live: `m ~= name.match(/a(b)/)`, then `if m` and `span m[1]`');
 }
 
 // A node slot of the active record: a field of the instance in class
@@ -272,7 +324,7 @@ function newBlockName(cx) {
 // rejects here (factory scopes share one closure; no check).
 function renderEffect(cx, node, fn, checkExpr) {
   if (checkExpr !== undefined) checkSetupLocalRefs(cx, checkExpr, node);
-  cx.rstate.sink.setups.push({ kind: 'effect', node, fn });
+  cx.rstate.sink.setups.push({ kind: 'effect', node, fn, match: holdsMatch(cx, checkExpr ?? node) });
 }
 
 // ── Scope and visibility ──────────────────────────────────────────────
@@ -3071,7 +3123,7 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = [], 
     locals: new Set(), localDecls: new Map(),
     bindings: new Set([...outerVars, ...ownVars]),
     refs: [], loopStack, stmts,
-    forceNonStatic: false, root: null, isStatic: false, originNode,
+    forceNonStatic: false, root: null, isStatic: false, originNode, matchCreate: false,
     hasKids: false, kidsVar: null, renameHazardNames,
     // Every name the factory binds or spells, plus each scaffold name
     // minted against it — filled after the walk; emitFactory's own
@@ -3229,6 +3281,7 @@ function renderCond(cx, node, markNode = node) {
     // markNode is the AUTHOR's node (a render switch lowers through a
     // synthetic if-chain; only markNode is in the directive map).
     node: markNode,
+    match: holdsMatch(cx, cond),
     fn: (pad) => emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer),
   });
   return anchorVar;
@@ -3334,6 +3387,7 @@ function renderLoop(cx, node) {
   sink.setups.push({
     kind: 'raw',
     node, // a directive above the render loop rides its setup line
+    match: holdsMatch(cx, iter) || holdsMatch(cx, keyExpr),
     fn: (pad) => emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan),
   });
   return anchorVar;
@@ -3450,6 +3504,7 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
     // A dynamic ref inside a branch writes its cell in m(): batch
     // the whole swap so observers see only the final cell value.
     if (hasRef) cx.b.emit(`${p3}${runtimeName(cx, '__batch')}(() => {\n`);
+    if (cx.matchSite?.declared) cx.b.emit(`${p3}let _;\n`);
     cx.face.tsNarrowGuard(cx, 'line', p3);
     cx.b.emit(`${p3}const ${show} = !!(`);
     // $self fallback: a SWITCH lowers through this path with
@@ -3502,6 +3557,7 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
     cx.b.emit(`${pad}{\n`);
     emitScaffoldDecl(cx, `${p2}const ${state}`, '{ blocks: [], keys: [] }');
     cx.b.emit(`${p2}${runtimeName(cx, '__effect')}(() => {\n`);
+    if (cx.matchSite?.declared) cx.b.emit(`${p3}let _;\n`);
     cx.b.emit(p3);
     if (hasRef) cx.b.emit(`${runtimeName(cx, '__batch')}(() => `);
     const guarded = cx.face.tsNarrowGuard(cx, hasRef ? 'expression' : 'statement');
@@ -3649,6 +3705,7 @@ function emitFactory(cx, rec, ind, renderStmt) {
       if (rec.isStatic) cx.b.emit(`${p3}_s: true,\n`);
       // c(): build the block's nodes, detached.
       cx.b.emit(`${p3}c() {\n`);
+      if ((rec.matchCreate = createsMatch(cx, rec))) cx.b.emit(`${p4}let _;\n`);
       cx.face.tsNarrowGuard(cx, 'line', p4);
       withNarrowedReads(cx, () => replayCreates(cx, rec, p4));
       const nodes = blockNodes(cx, rec);
