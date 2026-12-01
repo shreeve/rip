@@ -412,7 +412,8 @@ class Analysis {
     this.curTop = null;      // the statement of `hs` being walked
     this.hscopes = [];       // every scope that hoists, in walk order
     this.fieldScopes = [];   // every class field value the planner reads
-    this.components = new Map(); // component node → { members, initValues, names, comp, ctors }
+    this.components = new Map(); // component node → { members, initValues, names, comp, ctors, name }
+    this.componentNames = new Map(); // component node → the name a write stores it under
     this.writes = [];        // [name, what it stores (storedClass), env] per word write, resolved once scopes settle
     this.classes = new Map();    // class body → its model (classBody)
     this.hoistAt = new Map(); // a value walked by another scope's hoist
@@ -2429,6 +2430,7 @@ class Analysis {
     if (!isNode(node) || node[0] === 'computed') return false;
     let v = node[0] === 'class' ? node : wordOf(node[2]) === name ? node[3] : undefined;
     while (isNode(v) && v[0] === '=' && v.length === 4) v = v[3];
+    if (isNode(v) && v[0] !== 'class' && this.isComponentDecl(v)) this.componentNames.set(v, name);
     return isNode(v) && (v[0] === 'class' ? 'class' : this.isComponentDecl(v) && 'component');
   }
 
@@ -3930,7 +3932,10 @@ class Analysis {
 
     for (const [n, stores, env] of this.writes) this.fold(this.writeOwner(n, env), n, stores);
     const scopes = this.scopes.filter((s) => !s.frameless).map((s) => this.scopeFacts(s));
-    for (const c of this.components.values()) c.ctors = this.ctorsOf(c, c.names);
+    for (const [x, c] of this.components) {
+      c.ctors = this.ctorsOf(c, c.names);
+      c.name = this.componentNames.get(x);
+    }
     return withAtoms(words, {
       bindings,
       bindingNames: [...aliasUsed],

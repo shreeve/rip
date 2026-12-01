@@ -13061,6 +13061,112 @@ fail 'a parenthesized tag word that names nothing reads nothing', '''
         (b)
   ''', ":4:8: emitter: 'b' names no element, component or value in scope"
 
+fail 'a parenthesized selector whose root names nothing rejects', '''
+  A = component
+    render
+      div
+        (p.name)
+  ''', ":4:8: emitter: 'p' names nothing here, and the parentheses make `p.name` a value"
+
+# A word on its own line under a child component naming one of its declared
+# props is boolean-prop shorthand; any other tag word there is the element.
+code "a tag word on its own line naming a child component's declared prop passes it", '''
+  Btn = component
+    @link := false
+    render
+      button
+  export A = component
+    render
+      Btn
+        link
+  ''', '''
+  let Btn = class extends __Component {
+    static __props = ['link'];
+    _init(__given) {
+      this.link = __state(__given.__bind_link__ ?? __given.link ?? false);
+    }
+    _create() {
+      this._el0 = document.createElement('button');
+      this._el0.setAttribute('data-part', 'Btn');
+      return this._el0;
+    }
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      [this._inst0, this._el1] = __mountChild(this, 'Btn', () => new Btn({ link: true }));
+      return this._el1;
+    }
+    _setup() {
+      this._el1 = __setupChild(this._inst0, this._el1, 'Btn');
+    }
+  };
+  '''
+
+code 'a tag word on its own line under a child component that declares no such prop is the element', '''
+  Btn = component
+    render
+      button
+        slot
+  export A = component
+    render
+      Btn
+        link
+  ''', '''
+  let Btn = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('button');
+      this._el0.setAttribute('data-part', 'Btn');
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(String(this.children)) : document.createComment(''));
+      this._el0.appendChild(this._slot1);
+      return this._el0;
+    }
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      [this._inst0, this._el1] = __mountChild(this, 'Btn', () => new Btn({}), null, undefined, null, (__host) => {
+        this._el2 = document.createElement('link');
+        return this._el2;
+      });
+      return this._el1;
+    }
+    _setup() {
+      this._el1 = __setupChild(this._inst0, this._el1, 'Btn');
+    }
+  };
+  '''
+
+# A tight call with no attribute is a value call: alone on its line it is
+# text (ruling 31).
+code 'a member call spelled like a tag alone on its line renders its value', '''
+  export A = component
+    code := -> 1
+    render
+      div
+        code()
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+      this.code = __state((() => 1));
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = this.code.value() ?? ''; });
+    }
+  };
+  '''
+
 # A word after a dynamic-class head is the head's text, and the block
 # below is the head's, whatever binds the word.
 code "a bound word after a dynamic-class head is its text, and the block is the head's", '''

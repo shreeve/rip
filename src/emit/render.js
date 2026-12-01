@@ -593,6 +593,15 @@ function rejectUnmountable(cx, leaf, word, call = null) {
   }
 }
 
+// The props a component of this module declares (the names a parent may
+// pass), or null when `name` is no provable component of this module.
+function declaredPropsOf(cx, name) {
+  if (typeof name !== 'string' || frameOwning(cx, name, 'ctors')?.ctors.get(name) !== 'component') return null;
+  const decls = [...cx.facts.components.values()].filter((c) => c.name === name);
+  if (decls.length !== 1) return null;
+  return new Set(decls[0].members.filter((m) => m.isPublic && ['state', 'prop', 'readonly', 'plain'].includes(m.kind)).map((m) => m.name));
+}
+
 // A call of a word whose binding only ever stores a class or a component
 // of this module runs the class without `new`, which throws, so it rejects
 // with the construction spelling; `@Inner(…)` does the same for a
@@ -738,15 +747,17 @@ function rejectModifierRead(cx, x) {
 }
 
 // After an element's or component's head, a word, a member chain or a call
-// with no attribute is the line's text, whatever it is spelled like, and a
-// call with no arguments alone on its line is a value; one whose
-// tag-spelled root names nothing rejects rather than read a global.
-function rejectUnboundText(cx, node, root, inline = true) {
+// with no attribute is the line's text, whatever it is spelled like; a call
+// with no arguments alone on its line, and a parenthesized selector or tag
+// call, are values. One whose tag-spelled root names nothing rejects rather
+// than read a global. `at` is 'inline', 'line' or 'paren'.
+function rejectUnboundText(cx, node, root, at) {
   const text = textOf(cx, node);
   const call = isCall(node) ? `, or give the call an attribute (\`${textOf(cx, node[2])}(class: …, …)\`)` : '';
-  const message = inline
+  const message = at === 'inline'
     ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>${call}`
-    : `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>`;
+    : at === 'line' ? `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>`
+    : `emitter: '${root}' names nothing here, and the parentheses make \`${text}\` a value — drop them to build a <${root}>`;
   throw wordOf(node) !== undefined ? wordError(cx, node, message) : positionedError(cx, node, message, cx.rstate.node);
 }
 
@@ -791,6 +802,10 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
         `write \`(globalThis.${memberTag})\` to read a global`, cx.rstate.node);
     }
   }
+  if (sexpr.parenthesized && !probe) {
+    const { tag } = templateClasses(isCall(sexpr) ? sexpr[2] : sexpr);
+    if (tag !== null && isHtmlTag(tag) && !pathRootBound(cx, tag)) rejectUnboundText(cx, sexpr, tag, 'paren');
+  }
   const r = renderReading(sexpr);
   switch (r.kind) {
     case 'binding': return probe || renderBinding(cx, sexpr);
@@ -814,7 +829,7 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       const spelled = r.id === undefined && !minted(cx, tagLeaf(sexpr, r.tag));
       const tight = r.classExprs === undefined && tightCall(cx, sexpr);
       if (inline ? chain || (tight && !r.args.some(isObjectShape)) : tight && r.args.length === 0 && spelled) {
-        if (!probe && !pathRootBound(cx, r.tag)) rejectUnboundText(cx, sexpr, r.tag, inline);
+        if (!probe && !pathRootBound(cx, r.tag)) rejectUnboundText(cx, sexpr, r.tag, inline ? 'inline' : 'line');
         break;
       }
       // A selector alone on its line whose root the program binds rejects,
@@ -1464,7 +1479,7 @@ function renderElementWord(cx, el, siblings, k, owner, inline) {
   const word = wordOf(leaf);
   const reading = wordReading(cx, leaf);
   if (reading === 'unbound') return renderBareAttribute(cx, el, word, siblings, k, owner);
-  if (inline && reading === 'tag') rejectUnboundText(cx, leaf, word);
+  if (inline && reading === 'tag') rejectUnboundText(cx, leaf, word, 'inline');
   if (!inline) rejectBoundMarkup(cx, leaf, word, VALUE_READINGS.has(reading));
   if (reading !== 'nothing') renderAppend(cx, el, renderWord(cx, leaf, word, reading));
 }
@@ -2558,6 +2573,7 @@ function renderChildComponent(cx, node, name, args) {
   // is child DOM).
   const domItems = [];
   const inlineItems = new Set();
+  const declared = declaredPropsOf(cx, name);
   let forwardSlot = false;
   const classifyChild = (arg, inline) => {
     if (arg == null) return;
@@ -2575,9 +2591,12 @@ function renderChildComponent(cx, node, name, args) {
     // Any other identifier naming nothing — `true`/`false`/`this`, or an
     // unbound tag word after the head (on its own line it is the element)
     // — is boolean-prop shorthand.
+    // A word on its own line naming one of the component's declared props
+    // is that shorthand too.
+    const shorthand = inline || declared?.has(word);
     if (reading === 'slot') forwardSlot = true;
-    else if (isIdentifierName(word) && (reading === 'unbound' || reading === 'literal' || (inline && reading === 'tag'))) return addBareWord(arg, word);
-    else if (!inline && word !== undefined) rejectBoundMarkup(cx, arg, word, VALUE_READINGS.has(reading));
+    else if (isIdentifierName(word) && (reading === 'unbound' || reading === 'literal' || (shorthand && reading === 'tag'))) return addBareWord(arg, word);
+    else if (!shorthand && word !== undefined) rejectBoundMarkup(cx, arg, word, VALUE_READINGS.has(reading));
     if (inline) inlineItems.add(arg);
     domItems.push(arg);
   };
