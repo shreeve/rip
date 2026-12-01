@@ -7649,6 +7649,12 @@
   "tolerant": "35bnogcgd7v1k",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a render switch reads its subject once per evaluation and mounts the matching arm": {
+  "tokens": "1pum5mpzbm3q1",
+  "tree": "3ofnf5hqpz05w",
+  "tolerant": "24n5us4fmh8ls",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a reactive child prop pushes every re-evaluation and never the constructed value": {
   "tokens": "z1rk6xgo3uea",
   "tree": "pswu2n8lch7a",
@@ -26031,6 +26037,12 @@
   "tokens": "3sbdwmrhw0skx",
   "tree": "307xsy8zz59j1",
   "tolerant": "24sdzklwsbe9l",
+  "complete": "6j7t1thlgyju"
+ },
+ "row render-contract.rip › code a render switch reads its subject once and picks its arm by index": {
+  "tokens": "5yylvrgm63b9",
+  "tree": "achgell27rw8",
+  "tolerant": "3auu3ijdnz240",
   "complete": "6j7t1thlgyju"
  },
  "row render-contract.rip › code inline if then Element, and postfix if": {

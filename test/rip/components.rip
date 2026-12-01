@@ -1319,6 +1319,64 @@ test 'a reactive child prop evaluates once at mount and once per change, in clas
     globalThis.document = prior
 ''', ['mount 4/4', 'change 4/4', 'row added 1/1', 'row replaced 3/1', 'branch hidden 4/4', 'cells 4', 'unmounted 0/0']
 
+# Rule 2: a render switch's subject is one operand. Its one swap effect
+# reads it once at mount and once per change, never once per `when` —
+# a match arm's switch included (two switches here: two reads a run).
+test 'a render switch reads its subject once per evaluation and mounts the matching arm', '''
+  prior = globalThis.document
+  mk = (tag, data) ->
+    n = { tag, data, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) ->
+      n.childNodes.splice(n.childNodes.indexOf(c), 1)
+      c.parentNode = null
+      c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: ((t) -> mk('#text', t)) }
+  try
+    reads = 0
+    mkItem = (k) -> Object.defineProperty {}, 'kind', get: -> reads += 1; k
+    App = component
+      item := mkItem('b')
+      render
+        div
+          switch @item.kind
+            when 'a'
+              span 'A'
+            when 'b', 'c'
+              span 'B'
+            else
+              span 'other'
+          switch @item.kind
+            when /^[ab]$/
+              span 'ab'
+            else
+              span 'rest'
+    app = App.new()
+    root = mk('root')
+    app.mount(root)
+    log = []
+    step = (name) ->
+      shown = root.childNodes[0].childNodes.filter((c) -> c.tag is 'span').map((c) -> c.childNodes[0].data)
+      log.push "#{name} #{reads} #{shown.join('+')}"
+      reads = 0
+    step 'mount'
+    for v in ['z', 'c', 'a']
+      app.item.value = mkItem(v)
+      step v
+    app.unmount()
+    log
+  finally
+    globalThis.document = prior
+''', ['mount 2 B+ab', 'z 2 other+rest', 'c 2 B+rest', 'a 2 A+ab']
+
 # The updater re-runs on every dependency change, so every re-evaluation
 # reaches the child as a direct read did: an identical value re-asserts
 # over a child's own write,
@@ -9580,8 +9638,12 @@ code 'a word ending a condition or a switch subject leaves the block to its cont
         let currentBlock = null;
         let showing = null;
         __effect(() => {
-          const show = !!((label === 1));
-          const want = show ? 'then' : null;
+          let want = null;
+          switch (label) {
+            case 1:
+              want = 0;
+              break;
+          }
           if (want === showing) return;
           if (currentBlock) {
             const leaving = currentBlock;
@@ -9590,7 +9652,7 @@ code 'a word ending a condition or a switch subject leaves the block to its cont
             currentBlock = null;
           }
           showing = want;
-          if (want === 'then') {
+          if (want === 0) {
             currentBlock = this.create_block_1(this);
             currentBlock.c();
             if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);

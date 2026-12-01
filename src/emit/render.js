@@ -26,7 +26,7 @@ import { collectLeafNames, referencesNames } from './walks.js';
 import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, hostGlobal, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression, withField } from './core.js';
 import { asReference, bareRewrite, firstAwaitIn, frameOwning, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, renderAmbiguity, renderSyncError, resolveBareRead, thisComponentFrame } from './reactive.js';
 import { inScope, loopTempName, runtimeName } from './scope.js';
-import { checkMatchSwitch, hasMatchArms, matchArmSexpr } from './match.js';
+import { checkMatchSwitch, hasMatchArms, matchArmSexpr, matchChain, switchFrame, whenChain } from './match.js';
 import { SVG_NS } from './components.js';
 import { RUNTIMES } from './runtimes.js';
 import { isChainNodeOf } from './chains.js';
@@ -3260,15 +3260,10 @@ function isDotChain(n) {
 // + a swap effect in the enclosing setup phase. Else-if chains are
 // NESTED if-nodes in the else slot, so the branch factory's recursion
 // handles them.
-function renderCond(cx, node, markNode = node) {
-  // A switch's synthetic if-chain re-enters here per else-link with
-  // the DEFAULT markNode (the minted chain node, no store id) — the
-  // author's switch node threads through chainMarkNode so every
-  // link's diagnostics map to the statement the author wrote.
-  if (rowIdOf(cx, markNode) === null && cx.chainMarkNode) markNode = cx.chainMarkNode;
+function renderCond(cx, node) {
   const [, , cond, thenPart] = node;
   const elsePart = isNone(node[4]) ? null : node[4];
-  checkBlockHead(cx, cond, markNode);
+  checkBlockHead(cx, cond, node);
   const anchorVar = newRenderVar(cx, 'anchor');
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('if')`));
   // An else-if link's record, which holds only the next link, carries the
@@ -3277,61 +3272,66 @@ function renderCond(cx, node, markNode = node) {
   // case labels do, and the face stays linear in the chain's length.
   const link = isNode(elsePart) && elsePart[0] === 'if';
   const negated = [...(cx.rstate.sink.carried ?? []), ...narrowConjuncts(cx, cond, true)];
-  const thenRec = walkFactory(cx, thenPart, 'branch', markNode, null, narrowConjuncts(cx, cond));
-  const chained = link && rowIdOf(cx, elsePart) === null;
-  const elseRec = elsePart === null ? null
-    : withField(cx, 'chainMarkNode', chained ? markNode : cx.chainMarkNode,
-      () => walkFactory(cx, elsePart, 'branch', markNode, null, link ? [] : negated, link ? negated : null));
-  const hasRef = thenRec.refs.length > 0 || (elseRec !== null && elseRec.refs.length > 0);
-  const sink = cx.rstate.sink;
-  // Both branches are called with one argument list, so each takes
-  // every receiver either one threads, in one order.
-  if (elseRec !== null) {
-    for (const [from, to] of [[thenRec, elseRec], [elseRec, thenRec]]) {
-      for (const held of from.hostParams) {
-        if (to.hostParams.includes(held)) continue;
-        to.hostParams.push(held);
-        to.paramNames.push(held);
-      }
-    }
-    elseRec.hostParams.sort((a, b) => thenRec.hostParams.indexOf(a) - thenRec.hostParams.indexOf(b));
-    elseRec.paramNames.splice(elseRec.paramNames.length - elseRec.hostParams.length, elseRec.hostParams.length, ...elseRec.hostParams);
+  const arms = [walkFactory(cx, thenPart, 'branch', node, null, narrowConjuncts(cx, cond))];
+  if (elsePart !== null) arms.push(walkFactory(cx, elsePart, 'branch', node, null, link ? [] : negated, link ? negated : null));
+  return pushSwap(cx, node, anchorVar, [cond], arms);
+}
+
+// A `switch` is ONE swap over its arms, never a chain of nested swaps:
+// each nested swap's effect would re-read the subject (rule 2). Its
+// effect picks the arm by the ordinary switch lowering (pickArm), which
+// reads the subject once; `conds` restates each `when` as a condition
+// over the subject (`subject === test`, OR-joined for test lists; a
+// subjectless switch's tests bare) for the head checks and the claims.
+function renderSwitch(cx, node) {
+  const [, , disc, whens, dflt] = node;
+  if (hasMatchArms(whens)) checkMatchSwitch(cx, node);
+  if (whens.length === 0) return isNone(dflt) ? renderPlaceholder(cx) : renderChildBlock(cx, dflt);
+  const conds = whens.map(([, , ts]) => ts.map((t) => (isNone(disc) ? t : matchArmSexpr(disc, t))).reduce((a, t) => mkNode('||', a, t)));
+  for (const cond of conds) checkBlockHead(cx, cond, node);
+  const anchorVar = newRenderVar(cx, 'anchor');
+  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('if')`));
+  const arms = whens.map(([, , , body], i) => walkFactory(cx, body, 'branch', node, null, narrowConjuncts(cx, conds[i])));
+  if (!isNone(dflt)) arms.push(walkFactory(cx, dflt, 'branch', node, null, conds.flatMap((c) => narrowConjuncts(cx, c, true))));
+  return pushSwap(cx, node, anchorVar, conds, arms);
+}
+
+// A swap's setup. Every arm is called with one argument list, so each
+// takes every receiver any arm threads, in first-seen order.
+function pushSwap(cx, node, anchorVar, conds, arms) {
+  const hosts = [...new Set(arms.flatMap((rec) => rec.hostParams))];
+  for (const rec of arms) {
+    rec.paramNames.splice(rec.paramNames.length - rec.hostParams.length, rec.hostParams.length, ...hosts);
+    rec.hostParams = [...hosts];
   }
-  const outer = threadedArgs(sink, thenRec);
+  const sink = cx.rstate.sink;
+  const outer = threadedArgs(sink, arms[0]);
+  const hasRef = arms.some((rec) => rec.refs.length > 0);
   sink.setups.push({
     kind: 'raw',
-    // A directive above the render conditional rides its setup line —
-    // markNode is the AUTHOR's node (a render switch lowers through a
-    // synthetic if-chain; only markNode is in the directive map).
-    node: markNode,
-    match: holdsMatch(cx, cond),
-    fn: (pad) => emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer),
+    node, // a directive above the render conditional rides its setup line
+    match: conds.some((cond) => holdsMatch(cx, cond)),
+    fn: (pad) => emitCondSetup(cx, pad, node, conds, anchorVar, arms, hasRef, outer),
   });
   return anchorVar;
 }
 
-// `switch` folds into the if-chain: each
-// `when` becomes `disc === test` (OR-joined for test lists); a
-// subjectless switch takes the tests bare. The minted nodes carry
-// no store rows — marks fall back to the switch node itself.
-function renderSwitch(cx, node) {
-  const [, , disc, whens, dflt] = node;
-  if (hasMatchArms(whens)) checkMatchSwitch(cx, node);
-  const either = (a, t) => (a === null ? t : mkNode('||', a, t));
-  let chain = isNone(dflt) ? null : dflt;
-  for (let i = whens.length - 1; i >= 0; i--) {
-    const [, , tests, body] = whens[i];
-    const cond = isNone(disc)
-      ? tests.reduce(either, null)
-      : tests.map((t) => matchArmSexpr(disc, t)).reduce(either, null);
-    chain = mkNode('if', cond, body, chain ?? mkNode('none'));
-  }
-  if (chain === null || chain[0] !== 'if') {
-    // A when-less switch (default only, or empty) has no swap to
-    // build — its body renders unconditionally.
-    return chain === null ? renderPlaceholder(cx) : renderChildBlock(cx, chain);
-  }
-  return renderCond(cx, chain, node);
+// A render switch's pick: the statement form's own lowering (a JS
+// `switch`, a match arm's bound-once if-chain, a subjectless if-chain)
+// with each arm setting `want` to its index, in source order — so the
+// subject evaluates once and the face narrows as the statement does.
+function pickArm(cx, node, pad, want) {
+  const [, , subject, cases, dflt] = node;
+  const ind = pad.length / 2;
+  let k = 0;
+  const arm = () => cx.b.emit(`{ ${want} = ${k++}; }`);
+  cx.b.emit(pad);
+  mark(cx, node, '$self', () => {
+    if (hasMatchArms(cases)) matchChain(cx, node, ind, arm);
+    else if (isNone(subject)) whenChain(cx, cases, dflt, arm);
+    else switchFrame(cx, node, ind, (body, braced) => cx.b.emit(`${pad}    ${want} = ${k++};\n${pad}    break;\n${braced ? `${pad}  }\n` : ''}`), mark);
+  });
+  cx.b.emit('\n');
 }
 
 // Loop rendering: `for … in` over an anchor comment + one row
@@ -3488,9 +3488,10 @@ function emitOuterLoopArgs(cx, outer) {
   cx.b.echo(() => cx.b.emit(outer.join(', ')));
 }
 
-// The conditional swap block. Teardown on scope close rides an
-// `__ownerFrame().add(…)` disposer.
-function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer) {
+// The conditional swap block: an `if` picks 'then' or 'else', a switch
+// the index of its arm, and the pick swaps the mounted arm. Teardown on
+// scope close rides an `__ownerFrame().add(…)` disposer.
+function emitCondSetup(cx, pad, markNode, conds, anchorVar, arms, hasRef, outer) {
   const self = cx.renderSelf ?? 'this';
   const p2 = pad + '  ';
   const p3 = p2 + '  ';
@@ -3500,13 +3501,15 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
   // captured by the scaffold (a fixed name would render the wrong
   // branch or throw a TDZ ReferenceError).
   const used = new Set([self, ...outer]);
-  collectLeafNames(node[2], used);
+  collectLeafNames(conds, used);
   const anchor = mintName('anchor', used);
   const cur = mintName('currentBlock', used);
   const showing = mintName('showing', used);
   const show = mintName('show', used);
   const want = mintName('want', used);
   const leaving = mintName('leaving', used);
+  const switched = markNode[0] === 'switch';
+  const labels = switched ? arms.map((_, i) => String(i)) : ["'then'", "'else'"];
   const transition = runtimeName(cx, '__transition');
   const armLines = (rec) => {
     cx.b.emit(`${p3}  ${cur} = ${self}.${rec.name}(${self}`);
@@ -3530,15 +3533,18 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
     if (hasRef) cx.b.emit(`${p3}${runtimeName(cx, '__batch')}(() => {\n`);
     if (cx.matchSite?.declared) cx.b.emit(`${p3}let _;\n`);
     cx.face.tsNarrowGuard(cx, 'line', p3);
-    cx.b.emit(`${p3}const ${show} = !!(`);
-    // $self fallback: a SWITCH lowers through this path with
-    // markNode = the switch node, which has no 'condition' role —
-    // without the $self wrap the discriminant's diagnostics fall
-    // through to the render-body cover and land lines away from
-    // the author's statement.
-    mark(cx, markNode, '$self', () => mark(cx, markNode, 'condition', () => renderExpr(cx, node[2])));
-    cx.b.emit(');\n');
-    cx.b.emit(`${p3}const ${want} = ${show} ? 'then' : ${elseRec !== null ? "'else'" : 'null'};\n`);
+    if (switched) {
+      emitScaffoldDecl(cx, `${p3}let ${want}`, 'null');
+      pickArm(cx, markNode, p3, want);
+    } else {
+      cx.b.emit(`${p3}const ${show} = !!(`);
+      // $self fallback: without the wrap, a condition's diagnostics
+      // fall through to the render-body cover and land lines away from
+      // the author's statement.
+      mark(cx, markNode, '$self', () => mark(cx, markNode, 'condition', () => renderExpr(cx, conds[0])));
+      cx.b.emit(');\n');
+      cx.b.emit(`${p3}const ${want} = ${show} ? 'then' : ${arms.length > 1 ? "'else'" : 'null'};\n`);
+    }
     cx.b.emit(`${p3}if (${want} === ${showing}) return;\n`);
     cx.b.emit(`${p3}if (${cur}) {\n`);
     cx.b.emit(`${p3}  const ${leaving} = ${cur};\n`);
@@ -3547,14 +3553,11 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
     cx.b.emit(`${p3}  ${cur} = null;\n`);
     cx.b.emit(`${p3}}\n`);
     cx.b.emit(`${p3}${showing} = ${want};\n`);
-    cx.b.emit(`${p3}if (${want} === 'then') {\n`);
-    armLines(thenRec);
-    cx.b.emit(`${p3}}\n`);
-    if (elseRec !== null) {
-      cx.b.emit(`${p3}if (${want} === 'else') {\n`);
-      armLines(elseRec);
+    arms.forEach((rec, i) => {
+      cx.b.emit(`${p3}if (${want} === ${labels[i]}) {\n`);
+      armLines(rec);
       cx.b.emit(`${p3}}\n`);
-    }
+    });
     if (hasRef) cx.b.emit(`${p3}});\n`);
     cx.b.emit(`${p2}});\n`);
     cx.b.emit(`${p2}${runtimeName(cx, '__ownerFrame')}().add(() => { if (${cur}) { ${cur}.d(true); ${cur} = null; } });\n`);
