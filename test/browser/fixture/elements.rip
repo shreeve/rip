@@ -48,6 +48,8 @@ export Home = component
   state := 'x'
   derived ~= state
   text: string | undefined := 'hello'
+  shown: string | number | boolean | null | undefined := 'a'
+  showing := true
 
   render
     div
@@ -82,3 +84,29 @@ export Home = component
         input id: 'bound', value <=> text
         input id: 'oneway', value: text
         code id: 'bind-cell', JSON.stringify(text)
+
+      # The one text rule: null and undefined show nothing, 0 and false
+      # show, in every spelling, live and static, in a loop and a branch.
+      section id: 'text-live'
+        button id: 'text-null', @click: (-> shown = null), 'null'
+        button id: 'text-undefined', @click: (-> shown = undefined), 'undefined'
+        button id: 'text-zero', @click: (-> shown = 0), '0'
+        button id: 'text-false', @click: (-> shown = false), 'false'
+        button id: 'text-a', @click: (-> shown = 'a'), 'a'
+        span shown
+        span
+          = shown
+        span "#{shown}"
+        for i in [1]
+          span shown
+        if showing
+          span
+            = shown
+      section id: 'text-static'
+        for v in [null, undefined, 0, false]
+          span v
+          span
+            = v
+          span "#{v}"
+          if showing
+            span v

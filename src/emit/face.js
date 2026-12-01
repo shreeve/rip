@@ -1823,11 +1823,13 @@ export class TsFace extends JsFace {
     site([satStart, satStart + 'satisfies'.length]);
   }
 
-  tsTextValue(cx, fn) {
+  // A lone interpolation (`"#{x}"`) checks as the template it spells, so
+  // it admits any value a template does.
+  tsTextValue(cx, fn, lone) {
     this.needs.add('text');
-    this.tsEmit(cx, `${this.helper('__ripText')}(`);
+    this.tsEmit(cx, `${this.helper('__ripText')}(${lone ? '`${' : ''}`);
     fn();
-    this.tsEmit(cx, ')');
+    this.tsEmit(cx, lone ? '}`)' : ')');
   }
 
   // Against every word the module's trees spell (cx.temps.used: binding
@@ -3839,12 +3841,11 @@ function emitHelperDecls(cx) {
     builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripIndexed')}<T>(xs: T & ${indexed}<T>): [T] extends [never] ? T : [${indexed}<T>] extends [never] ? ArrayLike<any> : T;\ntype ${indexed}<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;\n`));
   }
   // The one text rule: a text child's value is a string, number, bigint or
-  // boolean, each of which renders as its own spelling at every text site.
-  // null and undefined render as "null", "", "undefined" or a comment by
-  // site, a symbol, an object or a function as no intended text; a guarded
-  // read reaches here narrowed by its branch's claims.
+  // boolean, each of which renders as its own spelling at every text site,
+  // or null or undefined, which render nothing (`value ?? ''`). A symbol,
+  // an object or a function is no intended text.
   if (face.needs.has('text')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripText')}(value: string | number | bigint | boolean): string;\n`));
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripText')}(value: string | number | bigint | boolean | null | undefined): string;\n`));
   }
   // The narrowing assertion — an assertion signature over the condition
   // itself, so each `__ripNarrow(claim)` a block's function body opens

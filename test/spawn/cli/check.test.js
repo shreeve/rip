@@ -798,13 +798,14 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
-  // A nullable text value checks clean wherever its branch's claim excludes
-  // null — an existence test, `unless`, an else branch, an optional link,
-  // a loop variable's guard — and reports where nothing does: an unguarded
-  // read, the else of an existence test (where it IS null), and a handler,
+  // A nullable value's member read checks clean wherever its branch's claim
+  // excludes null — an existence test, `unless`, an else branch, an optional
+  // link, a loop variable's guard — and reports where nothing does: an
+  // unguarded read, the else of an existence test (where it IS null), and a handler,
   // which runs after the branch may have flipped and so carries no
-  // narrowing of a cell or a re-bound loop variable.
-  test('a guarded nullable text read checks clean under every claim form; an unguarded read and a handler stay flagged, and an else-if chain asserts its negations in its last else alone', async () => {
+  // narrowing of a cell or a re-bound loop variable. A nullable value as
+  // text is clean anywhere: the text rule shows null and undefined as nothing.
+  test('a guarded nullable read checks clean under every claim form; an unguarded read and a handler stay flagged, and an else-if chain asserts its negations in its last else alone', async () => {
     const dir = workspace({
       'guard.rip': [
         'export A = component',
@@ -815,31 +816,33 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
         '  render',
         '    div',
         '      if nc?',
-        '        p nc',
+        '        p nc.length',
         '        button @click: (-> console.log nc.length), "y"',
         '      else',
-        '        p nc',
+        '        p nc.length',
         '      unless nc is null',
-        '        p nc',
+        '        p nc.length',
         '      if title?',
-        '        p title',
+        '        p "#{title.length}"',
         '      if not nc',
         '        p "none"',
         '      else',
-        '        p nc',
+        '        p nc.length',
         '      unless nc?',
         '        p "none"',
         '      else',
-        '        p nc',
+        '        p nc.length',
         '      if error.fields?.name',
-        '        small error.fields?.name',
+        '        small error.fields?.name.length',
         '      for s in items',
         '        if s?',
-        '          li s',
+        '          li s.length',
         '          button @click: (-> console.log s.length), "x"',
+        '      p nc.length',
+        '      p "#{title.length}"',
+        '      p error.fields?.name.length',
         '      p nc',
-        '      p title',
-        '      p error.fields?.name',
+        '      = title',
         '',
       ].join('\n'),
       // An else-if chain's negations reach its last else alone: the second
@@ -866,7 +869,7 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     try {
       const bad = JSON.parse((await check(dir, ['--json'])).stdout);
       expect(bad.map((d) => [path.basename(d.file), d.code, d.line, d.column])).toEqual([
-        [18047, 10, 40], [2345, 12, 11], [18047, 30, 42], [2345, 31, 9], [2345, 32, 9], [2345, 33, 9],
+        [18047, 10, 40], [18047, 12, 11], [18047, 30, 42], [2531, 31, 9], [2532, 32, 12], [2532, 33, 9],
       ].map((at) => ['guard.rip', ...at]));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);

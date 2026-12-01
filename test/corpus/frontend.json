@@ -7788,15 +7788,15 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a component constructed in a value, or called through a shadowing parameter, renders the value": {
-  "tokens": "18t701yo47lj7",
-  "tree": "l4acm7bs82nz",
-  "tolerant": "j4z8jur18j4o",
+  "tokens": "2y2db3m23ocs8",
+  "tree": "1m3jzhsw38mvq",
+  "tolerant": "1akpojxkekij3",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a render local shadowing a component is called as a value": {
-  "tokens": "17rulrfbi56q9",
-  "tree": "3bvyui5tdmrt8",
-  "tolerant": "18z1cto34nion",
+  "tokens": "2mm48ktkcainp",
+  "tree": "344sdc7jej1xw",
+  "tolerant": "1c27poecy6ba5",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a mountable reactive component member mounts, and an unbound tag word with an id is its tag": {
@@ -7917,6 +7917,24 @@
   "tokens": "qaf07qjmkf2n",
   "tree": "zgmu4a0a9mzi",
   "tolerant": "1zbpee407uexo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a lone interpolation checks as its template on the TS face": {
+  "tokens": "1mql98wkc6o1z",
+  "tree": "e7rlqgjp6934",
+  "tolerant": "2zwpat5bl516k",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code every single-value text path renders value ?? ''": {
+  "tokens": "17tp4s71l6t91",
+  "tree": "2fus10i7ss5x0",
+  "tolerant": "11jmo41y7ykmk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test every single-value text path shows null and undefined as nothing": {
+  "tokens": "17mxjifb3xiux",
+  "tree": "3ffkknz2x9thz",
+  "tolerant": "14t2qh7idv14o",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code existence, optional-link, unless and else claims narrow their branch on the TS face": {
@@ -8993,10 +9011,10 @@
   "tolerant": "jbdzfhl70lyx",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a String binding moves a text conversion onto the intrinsic": {
-  "tokens": "3i1vwxe5jd2a7",
-  "tree": "2tlt69wzhd8m3",
-  "tolerant": "3n72pkg6w4ab7",
+ "row components.rip › code a String binding moves a slot's text conversion onto the intrinsic": {
+  "tokens": "3fu8eb97du25o",
+  "tree": "1lqq48696c3kj",
+  "tolerant": "c5cceqn845s5",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a module-level String binding cannot capture a text child": {
@@ -9006,9 +9024,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a String binding in an enclosing function cannot capture a text child": {
-  "tokens": "2po8lvmztzg9g",
-  "tree": "ystiup2ztqoe",
-  "tolerant": "2ff5kfizwz38o",
+  "tokens": "32e7p1mmfgfuj",
+  "tree": "l0j44bc623d0",
+  "tolerant": "1m2lzxoob7785",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a render loop variable named String cannot capture a text child": {
@@ -16349,16 +16367,16 @@
   "tolerant": "ihrlv1zlwntm",
   "complete": "6j7t1thlgyju"
  },
- "row host-globals.rip › code an imported String moves a text conversion onto the intrinsic": {
-  "tokens": "1vy5ijzj9n5zm",
-  "tree": "10qwb105773o4",
-  "tolerant": "2f7cl9jneoe4l",
+ "row host-globals.rip › code an imported String moves a slot's text conversion onto the intrinsic": {
+  "tokens": "1utdcotixzwpy",
+  "tree": "3m90oee5i4f5i",
+  "tolerant": "18gdr4byd19vy",
   "complete": "6j7t1thlgyju"
  },
- "row host-globals.rip › test a parameter String cannot capture a text child": {
-  "tokens": "blwcoqcmz4db",
-  "tree": "1fsxfyqcwpse0",
-  "tolerant": "pnjrvgi32eai",
+ "row host-globals.rip › test a parameter String cannot capture a slot's text": {
+  "tokens": "a16rnflj50kw",
+  "tree": "k5rk2ycof3s6",
+  "tolerant": "22ozdqcwb8jiu",
   "complete": "6j7t1thlgyju"
  },
  "row host-globals.rip › code a Set binding moves a host line's own keys onto the intrinsic": {

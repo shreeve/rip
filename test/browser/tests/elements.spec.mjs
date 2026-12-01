@@ -87,3 +87,14 @@ test('a cleared field is the empty string both ways: a cell set to undefined emp
   await page.fill('#bound', '');
   await expect(page.locator('#bind-cell')).toHaveText('""');
 });
+
+test('one text rule: null and undefined show nothing, 0 and false show, live and static, in a loop and a branch', async ({ page }) => {
+  await boot(page);
+  const spans = (id) => page.locator(`#${id} span`).allTextContents();
+  expect(await spans('text-static')).toEqual(['', '', '', '', '', '', '', '', '0', '0', '0', '0', 'false', 'false', 'false', 'false']);
+  expect(await spans('text-live')).toEqual(Array(5).fill('a'));
+  for (const [id, shown] of [['null', ''], ['a', 'a'], ['undefined', ''], ['zero', '0'], ['false', 'false'], ['a', 'a']]) {
+    await click(page, `text-${id}`);
+    expect(await spans('text-live'), id).toEqual(Array(5).fill(shown));
+  }
+});
