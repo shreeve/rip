@@ -1000,6 +1000,45 @@ describe('teardown ordering: descendants tear down before ancestors release', ()
 // __clsx, __lis, __reconcile, __transition, emit
 // ════════════════════════════════════════════════════════════════════
 
+// A module-level state remembers the last link that read it; an
+// unmounted component's binding must not stay reachable through it.
+describe('retention: an unmounted component is collectable', () => {
+  test('a child read a module-level state, then its `if` dropped it', async () => {
+    const { code } = fullCompile([
+      'shared := 0',
+      'on := true',
+      'Kid = component',
+      '  rows = Array.new(1000).fill(0)',
+      '  mounted: -> globalThis.__ripKidRef = WeakRef.new(this)',
+      '  render',
+      '    span "#{shared} #{rows.length}"',
+      'P = component',
+      '  render',
+      '    div',
+      '      if on',
+      '        Kid',
+    ].join('\n'), { runtimeDelivery: 'none' });
+    const names = Object.keys(RT);
+    const mod = new Function(...names, `${code}\nreturn { P, on, shared };`)(...names.map((n) => RT[n]));
+    const app = new mod.P({});
+    app.mount(document.createElement('div'));
+    try {
+      const ref = globalThis.__ripKidRef;
+      delete globalThis.__ripKidRef;
+      mod.on.value = false;
+      let gone = false;
+      for (let i = 0; i < 50 && !gone; i++) {
+        await Bun.sleep(1);
+        Bun.gc(true);
+        gone = ref.deref() === undefined;
+      }
+      expect(gone).toBe(true);
+    } finally {
+      app.unmount();
+    }
+  });
+});
+
 describe('render helpers', () => {
   test('__clsx flattens strings, objects, arrays, nesting; falsy drops', () => {
     expect(both((api) => [
