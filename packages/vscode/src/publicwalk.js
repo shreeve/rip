@@ -460,14 +460,24 @@ async function siteOf(declaration) {
 // A member missing it — an object literal normalized beside one that has
 // it — answers with an optional `undefined` whose declaration is borrowed
 // from whichever literal first gave the checker that name: checker history,
-// not source, and often a literal in another function. An `undefined`
-// carries nothing a finding could name, so the first member whose property
-// has a type declares the position.
+// not source, and often a literal in another function. Skipping members
+// whose property is `undefined`, which carries nothing a finding could name,
+// makes the answer independent of the order the checker met the literals in.
+//
+// It does not make the answer exact. The union's property has the union of
+// its members' property types, and one member's declaration stands for all
+// of them: in `{ a: 1 } | { a: both }` an `unknown` under `both` is also
+// placed on `a: 1`, and in `'x' | { length: z }` the origin is the string's
+// own `length`, which no edit here reaches.
+//
+// Undefined when a member's type could not be resolved: the thread is lost.
 async function unionPropertyOrigin(ck, union, prop, members) {
   for (const member of await union.getTypes()) {
     const own = (await membersOf(ck, member, members)).props.find((p) => p.name === prop.name);
-    const type = own === undefined ? undefined : await ck.getTypeOfSymbol(own);
-    if (type !== undefined && (type.flags & TypeFlags.Undefined) === 0) return own;
+    if (own === undefined) continue;
+    const type = await ck.getTypeOfSymbol(own);
+    if (type === undefined) return undefined;
+    if ((type.flags & TypeFlags.Undefined) === 0) return own;
   }
   return prop;
 }
@@ -628,6 +638,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         const shadows = (item.ctorParams ?? []).some((cp) => cp.name === prop.name && cp.id === propType.id);
         if (shadows) continue;
         const origin = union ? await unionPropertyOrigin(ck, item.type, prop, caches.members) : prop;
+        if (origin === undefined) { lost++; continue; }
         next.push({
           type: propType,
           at: `${item.at}${item.bare ? '' : '.'}${prop.name}`,
