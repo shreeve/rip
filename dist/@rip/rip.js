@@ -16763,7 +16763,7 @@ function matchReceiverClose(cx) {
   cx.b.emit(".match(");
 }
 function regexIndex(cx, node, obj, regex, capture) {
-  matchWritten(cx);
+  matchWritten(cx, node);
   mark(cx, node, "$self", () => {
     cx.b.emit(`((_ = ${runtimeName(cx, "toMatchable")}(`);
     mark(cx, node, "object", () => expr(cx, obj));
@@ -16781,7 +16781,7 @@ function matchOp(cx, node) {
   if (isNode(node[2]) && node[2][0] === "=~" && !node[2].parenthesized) {
     throw positionedError(cx, node, "emitter: `=~` does not chain — `a =~ b =~ c` would match the first match RESULT against the second pattern (parenthesize: `(a =~ b) =~ c`, or split the matches)");
   }
-  matchWritten(cx);
+  matchWritten(cx, node);
   mark(cx, node, "$self", () => {
     cx.b.emit(`(_ = ${runtimeName(cx, "toMatchable")}(`);
     mark(cx, node, "left", () => expr(cx, node[2]));
@@ -19062,14 +19062,22 @@ function createsMatch(cx, rec) {
   if (!cx.rstate.match)
     return false;
   const live = new Set(rec.setups.map((s) => s.node));
-  return rec.creates.some(({ node }) => !live.has(node) && holdsMatch(cx, node) && !OWN_LINE_KINDS.has(renderReading(node).kind));
+  return rec.creates.some(({ node }) => !live.has(node) && node != null && !OWN_LINE_KINDS.has(renderReading(node).kind) && holdsMatch(cx, node));
 }
 var matchSite = (cx, declared) => cx.rstate.match ? { declared, wrote: false } : null;
+var rejectMatchName = (cx, name, node, what) => {
+  if (name === "_" && cx.rstate.match) {
+    throw positionedError(cx, node, `emitter: a ${what} cannot be named \`_\` in a render that writes \`_\` — there \`_\` is the last match; choose another name`);
+  }
+};
 var ownsMatch = (cx) => cx.scopes.slice(cx.rstate.scopeDepth).some((s) => s.has("_"));
-function matchWritten(cx) {
+function matchWritten(cx, node) {
   const site = cx.matchSite;
   if (site === null || ownsMatch(cx))
     return;
+  if (site.declared === null) {
+    throw positionedError(cx, node, "emitter: a handler cannot write `_` outside its own function — the expression runs " + "at each event, apart from the render; write the match inside the handler (`@click: -> …`)");
+  }
   if (!site.declared)
     throw new Error("emitter: a render match write landed in a site that declares no `_`");
   site.wrote = true;
@@ -19078,7 +19086,7 @@ function matchRead(cx, node) {
   const site = cx.matchSite;
   if (site === null || site.wrote || ownsMatch(cx))
     return;
-  throw wordError(cx, node, "emitter: this `_` reads no match — in a render, `_` holds only a match its own generated function wrote before it: " + "each live text, attribute, condition and loop head is one, and so is each branch and loop body; name the match " + "as a member, which stays live: `m ~= name.match(/a(b)/)`, then `if m` and `span m[1]`");
+  throw wordError(cx, node, "emitter: `_` here holds no match — in a render that writes `_`, each generated function has its own `_`, set only " + "by a match written before this point there, never the enclosing one: each live text, attribute, condition, loop " + "head, child prop and event handler is one, and so is each branch and loop body; name the match as a member, " + "which stays live: `m ~= name.match(/a(b)/)`, then `if m` and `span m[1]`");
 }
 function newRenderVar(cx, hint = "el") {
   return recordVar(cx, `_${hint}${cx.rstate.elCount++}`);
@@ -19189,6 +19197,7 @@ function renderBinding(cx, stmt) {
   if (name.startsWith("__")) {
     throw positionedError(cx, stmt, reservedRenderName("render local", name));
   }
+  rejectMatchName(cx, name, stmt, "render local");
   if (loopEntryOf(cx, name) !== null) {
     throw positionedError(cx, stmt, `emitter: '${name}' is a loop variable — a render local cannot re-declare or assign it; give the local another name`);
   }
@@ -20412,7 +20421,7 @@ function renderBind(cx, el, pair, prop, value, objExpr, site) {
     cx.face.tsEventParam(cx, el, event);
     cx.b.emit(") => { ");
     const targetStart = cx.b.offset;
-    withExpression(cx, () => expr(cx, value));
+    withField(cx, "matchSite", matchSite(cx, null), () => withExpression(cx, () => expr(cx, value)));
     site([targetStart, cx.b.offset]);
     cx.b.emit(` = ${ev}.${accessor};`);
     if (touch !== null) {
@@ -20503,7 +20512,7 @@ function checkUserSpelledBind(cx, pair) {
   }
 }
 function handlerExpr(cx, value) {
-  withField(cx, "handler", value, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))));
+  withField(cx, "matchSite", matchSite(cx, null), () => withField(cx, "handler", value, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value)))));
 }
 function rejectClassHandler(cx, value) {
   if (wordOf(value) !== undefined)
@@ -20609,15 +20618,20 @@ function renderChildComponent(cx, node, name, args) {
   const props = [];
   const propCell = (key, value, fn) => () => {
     cx.b.emit(`${runtimeName(cx, "__prop")}('${unquote(key)}', () => `);
+    const declared = holdsMatch(cx, value);
+    if (declared)
+      cx.b.emit("{ let _; ");
     const narrowed = cx.face.tsNarrowGuard(cx, "thunk");
+    if (declared && !narrowed)
+      cx.b.emit("return ");
     const group = isObjectShape(value);
     if (group)
       cx.b.emit("(");
-    cx.face.tsCellValue(cx, value, fn);
+    withField(cx, "matchSite", matchSite(cx, declared), () => cx.face.tsCellValue(cx, value, fn));
     if (group)
       cx.b.emit(")");
     cx.face.tsNarrowGuardClose(cx, narrowed, "thunk");
-    cx.b.emit(")");
+    cx.b.emit(declared ? "; })" : ")");
   };
   const eventBindings = [];
   const seenKeys = new Map;
@@ -21202,6 +21216,7 @@ function renderLoop(cx, node) {
     if (v.startsWith("__")) {
       throw positionedError(cx, node, reservedRenderName("render loop variable", v));
     }
+    rejectMatchName(cx, v, node, "render loop variable");
   }
   checkBlockHead(cx, iter, node);
   const itemVar = vars[0];
@@ -34021,7 +34036,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "1deeddd48ec2c799";
+var compilerBuild = () => "6bd42b76b052b380";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

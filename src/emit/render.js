@@ -241,12 +241,15 @@ function renderLine(cx, node, fn, semi = true) {
 // ── Last-match sites ──────────────────────────────────────────────────
 // In a render holding a match write (analyze.js ownMatchWrite), `_` is per
 // SITE, a generated function: _create or c(), one effect, one block
-// head's effect. A site that writes declares `_` (_create and c() at
-// their top, an effect or a head inside its arrow), and a `_` read sees
-// only a write before it in its own site. A branch that reads the `_`
-// its `if` condition wrote is another function than the condition's
-// swap effect, so that read rejects (matchRead). A render with no match
-// write reads `_` from the enclosing scope, as any expression does.
+// head's effect, and each closure the runtime runs later — a child's
+// prop cell, a listener (a handler, a bind's write-back). A site that
+// writes declares `_` (_create and c() at their top, an effect, a head or
+// a prop cell inside its arrow; a listener cannot, so its write rejects),
+// and a `_` read sees only a write before it in its own site. A branch
+// that reads the `_` its `if` condition wrote is another function than
+// the condition's swap effect, so that read rejects (matchRead). A render
+// with no match write reads `_` from the enclosing scope, as any
+// expression does.
 const holdsMatch = (cx, x) => cx.rstate.match && x != null && ownMatchWrite(x) !== null;
 // The render children whose create line writes none of their expressions.
 const OWN_LINE_KINDS = new Set(['element', 'if', 'switch', 'loop']);
@@ -256,16 +259,27 @@ const OWN_LINE_KINDS = new Set(['element', 'if', 'switch', 'loop']);
 function createsMatch(cx, rec) {
   if (!cx.rstate.match) return false;
   const live = new Set(rec.setups.map((s) => s.node));
-  return rec.creates.some(({ node }) => !live.has(node) && holdsMatch(cx, node) && !OWN_LINE_KINDS.has(renderReading(node).kind));
+  return rec.creates.some(({ node }) => !live.has(node) && node != null && !OWN_LINE_KINDS.has(renderReading(node).kind) && holdsMatch(cx, node));
 }
+// `declared` null: a site that cannot declare `_` (a listener).
 const matchSite = (cx, declared) => (cx.rstate.match ? { declared, wrote: false } : null);
+// The name `_` is the last-match binding in a render that writes it.
+const rejectMatchName = (cx, name, node, what) => {
+  if (name === '_' && cx.rstate.match) {
+    throw positionedError(cx, node, `emitter: a ${what} cannot be named \`_\` in a render that writes \`_\` — there \`_\` is the last match; choose another name`);
+  }
+};
 // A function inside the site that declares its own `_` owns its writes and reads.
 const ownsMatch = (cx) => cx.scopes.slice(cx.rstate.scopeDepth).some((s) => s.has('_'));
 
 // A match write: it lands where its site declared `_`.
-export function matchWritten(cx) {
+export function matchWritten(cx, node) {
   const site = cx.matchSite;
   if (site === null || ownsMatch(cx)) return;
+  if (site.declared === null) {
+    throw positionedError(cx, node, 'emitter: a handler cannot write `_` outside its own function — the expression runs ' +
+      'at each event, apart from the render; write the match inside the handler (`@click: -> …`)');
+  }
   if (!site.declared) throw new Error('emitter: a render match write landed in a site that declares no `_`');
   site.wrote = true;
 }
@@ -275,9 +289,10 @@ export function matchRead(cx, node) {
   const site = cx.matchSite;
   if (site === null || site.wrote || ownsMatch(cx)) return;
   throw wordError(cx, node,
-    'emitter: this `_` reads no match — in a render, `_` holds only a match its own generated function wrote before it: ' +
-    'each live text, attribute, condition and loop head is one, and so is each branch and loop body; name the match ' +
-    'as a member, which stays live: `m ~= name.match(/a(b)/)`, then `if m` and `span m[1]`');
+    'emitter: `_` here holds no match — in a render that writes `_`, each generated function has its own `_`, set only ' +
+    'by a match written before this point there, never the enclosing one: each live text, attribute, condition, loop ' +
+    'head, child prop and event handler is one, and so is each branch and loop body; name the match as a member, ' +
+    'which stays live: `m ~= name.match(/a(b)/)`, then `if m` and `span m[1]`');
 }
 
 // A node slot of the active record: a field of the instance in class
@@ -438,6 +453,7 @@ function renderBinding(cx, stmt) {
   if (name.startsWith('__')) {
     throw positionedError(cx, stmt, reservedRenderName('render local', name));
   }
+  rejectMatchName(cx, name, stmt, 'render local');
   if (loopEntryOf(cx, name) !== null) {
     throw positionedError(cx, stmt,
       `emitter: '${name}' is a loop variable — a render local cannot re-declare or assign it; give the local another name`);
@@ -2239,7 +2255,7 @@ function renderBind(cx, el, pair, prop, value, objExpr, site) {
     // so no complaint of its own covers the whole span — a chain's
     // missing member reports on that member alone.
     const targetStart = cx.b.offset;
-    withExpression(cx, () => expr(cx, value));
+    withField(cx, 'matchSite', matchSite(cx, null), () => withExpression(cx, () => expr(cx, value)));
     site([targetStart, cx.b.offset]);
     cx.b.emit(` = ${ev}.${accessor};`);
     if (touch !== null) {
@@ -2343,7 +2359,8 @@ function checkUserSpelledBind(cx, pair) {
 // A listener's handler expression; `cx.handler` names it to the call
 // check, whose advice for a handler differs.
 function handlerExpr(cx, value) {
-  withField(cx, 'handler', value, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))));
+  withField(cx, 'matchSite', matchSite(cx, null), () =>
+    withField(cx, 'handler', value, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value)))));
 }
 
 // The listener calls a bare word handler with the event, so a class word
@@ -2533,13 +2550,16 @@ function renderChildComponent(cx, node, name, args) {
   // literal `value` groups (a bare `{` would open the arrow's block).
   const propCell = (key, value, fn) => () => {
     cx.b.emit(`${runtimeName(cx, '__prop')}('${unquote(key)}', () => `);
+    const declared = holdsMatch(cx, value);
+    if (declared) cx.b.emit('{ let _; ');
     const narrowed = cx.face.tsNarrowGuard(cx, 'thunk');
+    if (declared && !narrowed) cx.b.emit('return ');
     const group = isObjectShape(value);
     if (group) cx.b.emit('(');
-    cx.face.tsCellValue(cx, value, fn);
+    withField(cx, 'matchSite', matchSite(cx, declared), () => cx.face.tsCellValue(cx, value, fn));
     if (group) cx.b.emit(')');
     cx.face.tsNarrowGuardClose(cx, narrowed, 'thunk');
-    cx.b.emit(')');
+    cx.b.emit(declared ? '; })' : ')');
   };
   const eventBindings = []; // { pair, event, value }
 
@@ -3337,6 +3357,7 @@ function renderLoop(cx, node) {
     if (v.startsWith('__')) {
       throw positionedError(cx, node, reservedRenderName('render loop variable', v));
     }
+    rejectMatchName(cx, v, node, 'render loop variable');
   }
   checkBlockHead(cx, iter, node);
   const itemVar = vars[0];

@@ -13375,7 +13375,7 @@ code 'a render with no match write reads the enclosing `_`', '''
   };
   '''
 
-test 'a render match write declares its own `_` in a text, an attribute, a condition and a loop body, mounted; the member spelling stays live', '''
+test 'a render match write declares its own `_` in a text, an attribute, a condition, a loop body and a child prop cell, mounted; the member spelling stays live', '''
     mk = (tag) ->
       n = { tag, childNodes: [], parentNode: null, attrs: {} }
       n.appendChild = (c) -> n.insertBefore(c, null)
@@ -13403,6 +13403,10 @@ test 'a render match write declares its own `_` in a text, an attribute, a condi
       createDocumentFragment: -> mk('#frag')
       createTextNode: (data) -> t = mk('#text'); t.data = data; t
     show = (n) -> if n.tag is '#text' then n.data else n.childNodes.map(show).join('') + (if n.attrs.title? then "[#{n.attrs.title}]" else '')
+    Tag = component
+      @label := ''
+      render
+        u label
     C = component
       name := "a12"
       render
@@ -13411,8 +13415,10 @@ test 'a render match write declares its own `_` in a text, an attribute, a condi
           p title: (name =~ /^(\\w)/ and _[1]), "/"
           for w in name.split('')
             i (w =~ /(\\d)/ and _[1])
+          Tag label: (name =~ /(\\w)$/ and "<#{_[1]}>")
           if name =~ /b/
             b "B"
+            Tag label: (name =~ /^(\\w)/ and "{#{_[1]}}")
     D = component
       name := "ab"
       m ~= name.match(/a(b+)/)
@@ -13427,7 +13433,7 @@ test 'a render match write declares its own `_` in a text, an attribute, a condi
     c.name.value = "b7"
     d.name.value = "abbb"
     "#{before} #{show(rc)} #{show(rd)}"
-''', '12/[a]12 b 7/[b]7B bbb'
+''', '12/[a]12<2> b 7/[b]7<7>B{b} bbb'
 
 fail 'a branch reading the `_` its condition wrote rejects, naming the member spelling', '''
   A = component
@@ -13436,7 +13442,7 @@ fail 'a branch reading the `_` its condition wrote rejects, naming the member sp
       div
         if name =~ /a(b)/
           span _[1]
-  ''', ':6:14: emitter: this `_` reads no match — in a render, `_` holds only a match its own generated function wrote before it'
+  ''', ':6:14: emitter: `_` here holds no match — in a render that writes `_`, each generated function has its own `_`'
 
 fail 'a loop body reading the `_` its source wrote rejects', '''
   A = component
@@ -13445,7 +13451,57 @@ fail 'a loop body reading the `_` its source wrote rejects', '''
       ul
         for c in (name =~ /(a)/ and name.split(''))
           li _[1]
-  ''', ':6:12: emitter: this `_` reads no match'
+  ''', ':6:12: emitter: `_` here holds no match'
+
+fail 'a child prop cell re-runs apart from _create, so it reads no `_` _create wrote', '''
+  Tag = component
+    @label := ''
+    render
+      b label
+  A = component
+    name := "ab1"
+    render
+      div
+        span ("a1" =~ /(\\d)/ and _[1])
+        Tag label: ("p" + _[1] + name)
+  ''', ':10:25: emitter: `_` here holds no match'
+
+fail 'a handler reads no `_` the render wrote', '''
+  A = component
+    name := "ab1"
+    render
+      div
+        span (name =~ /(\\d)/ and _[1])
+        button @click: (-> console.log _), "x"
+  ''', ':6:38: emitter: `_` here holds no match'
+
+fail 'a handler expression cannot write `_` outside its own function', '''
+  A = component
+    name := "ab1"
+    render
+      div
+        span (name =~ /(\\d)/ and _[1])
+        button @click: ((name =~ /a/) and (-> 1)), "x"
+  ''', ':6:24: emitter: a handler cannot write `_` outside its own function'
+
+fail 'a render that writes `_` reads no module `_`', '''
+  "mod7" =~ /(\\d)/
+  A = component
+    name := "ab1"
+    render
+      div
+        span _[1]
+        span (name =~ /(\\d)/ and "w")
+  ''', ':6:12: emitter: `_` here holds no match'
+
+fail 'a render local cannot be named `_` where the render writes `_`', '''
+  A = component
+    name := "ab1"
+    render
+      _ = "loc"
+      div
+        span ("k7" =~ /(7)/ and _[1])
+  ''', ':4:5: emitter: a render local cannot be named `_` in a render that writes `_`'
 
 # Globals read through a path compile; a bare word naming nothing after a
 # head is the element's boolean attribute (`span console`), and `undefined`,

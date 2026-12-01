@@ -7483,17 +7483,37 @@
   "js": "1pi593555hrnn",
   "ts": "2n6qlo1g9h6co"
  },
- "row components.rip › test a render match write declares its own `_` in a text, an attribute, a condition and a loop body, mounted; the member spelling stays live": {
-  "js": "3v6vsnsojqc4q",
-  "ts": "1vfeve3jcoivl"
+ "row components.rip › test a render match write declares its own `_` in a text, an attribute, a condition, a loop body and a child prop cell, mounted; the member spelling stays live": {
+  "js": "v29uvonpbaf3",
+  "ts": "vilvpw4mjspc"
  },
  "row components.rip › fail a branch reading the `_` its condition wrote rejects, naming the member spelling": {
-  "js": "1jh7zapzw4qbl",
-  "ts": "1jh7zapzw4qbl"
+  "js": "bxbldblfjxn6",
+  "ts": "bxbldblfjxn6"
  },
  "row components.rip › fail a loop body reading the `_` its source wrote rejects": {
-  "js": "2nppu9holz1yf",
-  "ts": "2nppu9holz1yf"
+  "js": "bgw1bgcwhxhg",
+  "ts": "bgw1bgcwhxhg"
+ },
+ "row components.rip › fail a child prop cell re-runs apart from _create, so it reads no `_` _create wrote": {
+  "js": "bmnbg7vfwjp2",
+  "ts": "bmnbg7vfwjp2"
+ },
+ "row components.rip › fail a handler reads no `_` the render wrote": {
+  "js": "fvju4vdwvwho",
+  "ts": "fvju4vdwvwho"
+ },
+ "row components.rip › fail a handler expression cannot write `_` outside its own function": {
+  "js": "1m6b19oossegs",
+  "ts": "1m6b19oossegs"
+ },
+ "row components.rip › fail a render that writes `_` reads no module `_`": {
+  "js": "bgw1bgcwhxhg",
+  "ts": "bgw1bgcwhxhg"
+ },
+ "row components.rip › fail a render local cannot be named `_` where the render writes `_`": {
+  "js": "wwpn1ov22llt",
+  "ts": "wwpn1ov22llt"
  },
  "row components.rip › code host globals in render text compile": {
   "js": "ocy8ud15pixf",
