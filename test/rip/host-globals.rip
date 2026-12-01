@@ -436,24 +436,22 @@ test 'a function-local or parameter Node cannot capture a slot', '''
     [globalThis.document, globalThis.Node] = prior
 ''', [true, true]
 
-code 'an imported String moves a text conversion onto the intrinsic', '''
+code 'an imported String moves a slot\'s text conversion onto the intrinsic', '''
   import { String } from './fake.js'
   export Test = component
-    @n = 5
     render
-      p n
+      p
+        slot
 ''', '''
   import { String } from './fake.js';
   export const Test = class extends __Component {
-    static __props = ["n"];
     _init(__given) {
-      this.n = __given.n ?? 5;
     }
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(__global.String(this.n));
-      this._el0.appendChild(this._t0);
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__global.String(this.children)) : document.createComment(''));
+      this._el0.appendChild(this._slot1);
       return this._el0;
     }
   };
@@ -463,7 +461,7 @@ test 'a parameter String cannot capture a text child', '''
   prior = globalThis.document
   globalThis.document =
     createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
-    createTextNode: (data) -> { data }
+    createTextNode: (data) -> { data: "#{data}" }
     createComment: -> {}
   make = (String) ->
     component

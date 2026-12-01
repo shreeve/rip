@@ -1924,7 +1924,7 @@ test 'a component constructed in a value, or called through a shadowing paramete
           = [1].map((P) -> P + 1)[0]
     root = { appendChild: (c) -> root.el = c }
     App.new().mount(root)
-    root.el.kids.map (k) -> k.data
+    root.el.kids.map (k) -> "#{k.data}"
   finally
     globalThis.document = prior
 ''', ['7', '2']
@@ -1933,7 +1933,7 @@ test 'a render local shadowing a component is called as a value', '''
   prior = globalThis.document
   globalThis.document =
     createElement: (tag) -> { tag, kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
-    createTextNode: (data) -> { data }
+    createTextNode: (data) -> { data: "#{data}" }
     createComment: -> {}
   try
     P = component
@@ -2303,7 +2303,7 @@ code 'a render loop variable named like a node head is typed on the TS face', ''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = __ripText(`${call}`); });
+            __effect(() => { _t0.data = __ripText(`${call}`) ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching: any) {
@@ -2328,14 +2328,15 @@ code 'a render loop variable named like a node head is typed on the TS face', ''
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
 
-  declare function __ripText(value: string | number | bigint | boolean): string;
+  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
 ''', { face: 'ts' }
 
 # Every text child is typed by one rule on the TS face: its value passes
 # through the face-only `__ripText`, whose parameter admits a string,
-# number, bigint, boolean, null or undefined. A converting site keeps its String call
-# around the check; live text and a child component's children take the
-# same check. The JS face never sees it.
+# number, bigint, boolean, null or undefined. The text rule's `?? ''`
+# follows the check, a call, so no operand reads as never nullish there
+# (TS2869). Live text and a child component's children take the same
+# check. The JS face never sees it.
 code 'every text child site passes its value through __ripText on the TS face', '''
   n = 5
   Kid = component
@@ -2421,13 +2422,13 @@ code 'every text child site passes its value through __ripText on the TS face', 
       this._el0.setAttribute('data-part', 'A');
       this._t0 = document.createTextNode(__ripText("s"));
       this._el0.appendChild(this._t0);
-      this._t1 = document.createTextNode(__ripText(n));
+      this._t1 = document.createTextNode(__ripText(n) ?? '');
       this._el0.appendChild(this._t1);
       this._el1 = document.createElement('p');
-      this._t2 = document.createTextNode(String(__ripText(n + 1)));
+      this._t2 = document.createTextNode(__ripText((n + 1)) ?? '');
       this._el1.appendChild(this._t2);
       this._el0.appendChild(this._el1);
-      this._t3 = document.createTextNode(String(__ripText(this.m)));
+      this._t3 = document.createTextNode(__ripText(this.m) ?? '');
       this._el0.appendChild(this._t3);
       this._t4 = document.createTextNode('');
       this._el0.appendChild(this._t4);
@@ -2435,7 +2436,7 @@ code 'every text child site passes its value through __ripText on the TS face', 
       this._el0.appendChild(this._anchor2);
       [this._inst4, this._el5] = __mountChild(this, 'Kid', () => new Kid({}), null, undefined, null, (__host) => {
         this._frag6 = document.createDocumentFragment();
-        this._t6 = document.createTextNode(__ripText(n));
+        this._t6 = document.createTextNode(__ripText(n) ?? '');
         this._frag6.appendChild(this._t6);
         this._t7 = document.createTextNode('');
         this._frag6.appendChild(this._t7);
@@ -2445,7 +2446,7 @@ code 'every text child site passes its value through __ripText on the TS face', 
       return this._el0;
     }
     private _setup() {
-      __effect(() => { this._t4.data = __ripText(this.c.value); });
+      __effect(() => { this._t4.data = __ripText(this.c.value) ?? ''; });
       {
         const __s: any = { blocks: [], keys: [] };
         __effect(() => {
@@ -2454,7 +2455,7 @@ code 'every text child site passes its value through __ripText on the TS face', 
         __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
       }
       if (this._inst4) {
-        __effect(() => { this._t7.data = __ripText(this.c.value); });
+        __effect(() => { this._t7.data = __ripText(this.c.value) ?? ''; });
       }
       this._el5 = __setupChild(this._inst4, this._el5, 'Kid');
     }
@@ -2478,7 +2479,7 @@ code 'every text child site passes its value through __ripText on the TS face', 
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t5.data = __ripText(item); });
+            __effect(() => { _t5.data = __ripText(item) ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching: any) {
@@ -2505,8 +2506,208 @@ code 'every text child site passes its value through __ripText on the TS face', 
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
 
-  declare function __ripText(value: string | number | bigint | boolean): string;
+  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
 ''', { face: 'ts' }
+
+# A lone interpolation checks as the string it spells; a multi-part one
+# is a template, its own text.
+code 'a lone interpolation checks as its template on the TS face', '''
+  export A = component
+    s := 0
+    render
+      p
+        "#{s}"
+        "a #{s}"
+''', '''
+  export const A = class extends __Component {
+    declare s: { value: number; read(): number; touch(): void };
+    declare children?: __RipChildren;
+    declare __offers: {};
+    declare __host: {};
+    declare stash: any;
+    declare router: any;
+    declare params: any;
+    declare query: any;
+    declare mount: (target?: globalThis.Node | string) => this;
+    declare unmount: (options?: { removeDOM?: boolean }) => void;
+    [key: `_${string}`]: any;
+    declare static mount: (target?: globalThis.Node | string) => InstanceType<typeof this>;
+    constructor(props?: { children?: __RipChildren }) { super(props); }
+    _init(__given: { children?: __RipChildren }) {
+      this.s = __state(0);
+    }
+    private _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      this._t1 = document.createTextNode('');
+      this._el0.appendChild(this._t1);
+      return this._el0;
+    }
+    private _setup() {
+      __effect(() => { this._t0.data = __ripText(`${this.s.value}`) ?? ''; });
+      __effect(() => { this._t1.data = __ripText(`a ${this.s.value}`); });
+    }
+  };
+  export interface A {
+    s: { value: number; read(): number; touch(): void };
+    stash?: any;
+    router?: any;
+    params?: any;
+    query?: any;
+    children?: __RipChildren;
+    __offers?: {};
+    __host?: {};
+    mount(target?: globalThis.Node | string): A;
+    unmount(options?: { removeDOM?: boolean }): void;
+  }
+  /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
+  type __RipChildren = globalThis.Node | string | number | boolean | null;
+
+  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
+''', { face: 'ts' }
+
+# The text rule: a bare value, a `= value` line and a lone interpolation
+# (`"#{x}"`) render one value as `value ?? ''` (null and undefined show
+# nothing, 0 and false show), static and live alike; the DOM converts it,
+# so no String call. A multi-part interpolation is a template and a quoted
+# string a literal: each is its own text.
+code 'every single-value text path renders value ?? \'\'', '''
+  export A = component
+    s := null
+    @p = null
+    render
+      div
+        span s
+        = s
+        span "#{s}"
+        span "a #{s}"
+        span p
+        = p
+        "#{p}"
+        "a #{p}"
+        "x"
+''', '''
+  export const A = class extends __Component {
+    static __props = ['p'];
+    _init(__given) {
+      this.s = __state(null);
+      this.p = __given.p ?? null;
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('span');
+      this._t0 = document.createTextNode('');
+      this._el1.appendChild(this._t0);
+      this._el0.appendChild(this._el1);
+      this._t1 = document.createTextNode('');
+      this._el0.appendChild(this._t1);
+      this._el2 = document.createElement('span');
+      this._t2 = document.createTextNode('');
+      this._el2.appendChild(this._t2);
+      this._el0.appendChild(this._el2);
+      this._el3 = document.createElement('span');
+      this._t3 = document.createTextNode('');
+      this._el3.appendChild(this._t3);
+      this._el0.appendChild(this._el3);
+      this._el4 = document.createElement('span');
+      this._t4 = document.createTextNode(this.p ?? '');
+      this._el4.appendChild(this._t4);
+      this._el0.appendChild(this._el4);
+      this._t5 = document.createTextNode(this.p ?? '');
+      this._el0.appendChild(this._t5);
+      this._t6 = document.createTextNode(this.p ?? '');
+      this._el0.appendChild(this._t6);
+      this._t7 = document.createTextNode(`a ${this.p}`);
+      this._el0.appendChild(this._t7);
+      this._t8 = document.createTextNode("x");
+      this._el0.appendChild(this._t8);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = this.s.value ?? ''; });
+      __effect(() => { this._t1.data = this.s.value ?? ''; });
+      __effect(() => { this._t2.data = this.s.value ?? ''; });
+      __effect(() => { this._t3.data = `a ${this.s.value}`; });
+    }
+  };
+'''
+
+# The rule at runtime, against a document whose text converts as the DOM's
+# does: createTextNode(null) spells "null", a `data` write of null is "".
+# Every spelling, static (`p`) and live (`s`), in a loop and a conditional:
+# null and undefined show nothing, 0 and false show, and live text goes
+# from a value to null and back.
+test 'every single-value text path shows null and undefined as nothing', '''
+  prior = globalThis.document
+  node = (nodeType) ->
+    n = { nodeType, parentNode: null, kids: [] }
+    n.insertBefore = (c, ref) ->
+      if c.nodeType is 11
+        n.insertBefore(k, ref) for k in c.kids.slice()
+        return c
+      c.parentNode.removeChild(c) if c.parentNode
+      n.kids.splice (if ref? then n.kids.indexOf(ref) else n.kids.length), 0, c
+      c.parentNode = n
+      c
+    n.appendChild = (c) -> n.insertBefore c, null
+    n.removeChild = (c) ->
+      n.kids.splice n.kids.indexOf(c), 1
+      c.parentNode = null
+    n.setAttribute = ->
+    Object.defineProperty n, 'nextSibling', get: -> (n.parentNode?.kids[n.parentNode.kids.indexOf(n) + 1]) ?? null
+    n
+  text = (d) ->
+    t = node 3
+    Object.defineProperty t, 'data', get: (-> t._d), set: (v) -> t._d = if v is null then '' else "#{v}"
+    t._d = "#{d}"
+    t
+  globalThis.document =
+    createElement: -> node 1
+    createDocumentFragment: -> node 11
+    createComment: -> node 8
+    createTextNode: text
+  texts = (n) -> if n.nodeType is 3 then [n.data] else n.kids.flatMap(texts)
+  make = (val) ->
+    component
+      @s := val
+      @p = val
+      @on := true
+      render
+        div
+          span s
+          span p
+          = s
+          = p
+          span "#{s}"
+          span "#{p}"
+          for i in [1]
+            span s
+            = p
+          if on
+            = "#{s}"
+            span p
+  try
+    root = node 1
+    shown = (val) ->
+      root = node 1
+      c = make(val).new()
+      c.mount(root)
+      c
+    seen = for val in [null, undefined, 0, false]
+      shown(val)
+      texts(root).join(',')
+    c = shown('a')
+    seen.push texts(root).join(',')
+    for v in [null, 'b', undefined, 0]
+      c.s.value = v
+      seen.push texts(root).join(',')
+    seen
+  finally
+    globalThis.document = prior
+''', [',,,,,,,,,', ',,,,,,,,,', '0,0,0,0,0,0,0,0,0,0', 'false,false,false,false,false,false,false,false,false,false', 'a,a,a,a,a,a,a,a,a,a', ',a,,a,,a,,a,,a', 'b,a,b,a,b,a,b,a,b,a', ',a,,a,,a,,a,,a', '0,a,0,a,0,a,0,a,0,a']
 
 # A branch claim spells an existence test, an optional link, `unless`, and
 # the else branch's negation, so each guarded text read narrows on the TS
@@ -2660,7 +2861,7 @@ code 'existence, optional-link, unless and else claims narrow their branch on th
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { __ripNarrow((ctx.title.value != null)); _t0.data = __ripText(ctx.title.value); });
+            __effect(() => { __ripNarrow((ctx.title.value != null)); _t0.data = __ripText(ctx.title.value) ?? ''; });
           } finally { __popOwner(__o); }
         },
         f() { if (__fr) { __fr.dispose(); __fr = null; } },
@@ -2711,7 +2912,7 @@ code 'existence, optional-link, unless and else claims narrow their branch on th
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { __ripNarrow(ctx.title.value); _t2.data = __ripText(ctx.title.value); });
+            __effect(() => { __ripNarrow(ctx.title.value); _t2.data = __ripText(ctx.title.value) ?? ''; });
           } finally { __popOwner(__o); }
         },
         f() { if (__fr) { __fr.dispose(); __fr = null; } },
@@ -2740,7 +2941,7 @@ code 'existence, optional-link, unless and else claims narrow their branch on th
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { __ripNarrow(ctx.error.value.fields?.name); _t3.data = __ripText(ctx.error.value.fields?.name); });
+            __effect(() => { __ripNarrow(ctx.error.value.fields?.name); _t3.data = __ripText(ctx.error.value.fields?.name) ?? ''; });
           } finally { __popOwner(__o); }
         },
         f() { if (__fr) { __fr.dispose(); __fr = null; } },
@@ -2767,7 +2968,7 @@ code 'existence, optional-link, unless and else claims narrow their branch on th
   /** What a component projects through `slot`: the DOM its parent built for it — an element, a fragment, or a text node — or a value rendered as text. */
   type __RipChildren = globalThis.Node | string | number | boolean | null;
 
-  declare function __ripText(value: string | number | bigint | boolean): string;
+  declare function __ripText(value: string | number | bigint | boolean | null | undefined): string;
 
   declare function __ripNarrow(c: unknown): asserts c;
 ''', { face: 'ts' }
@@ -3380,7 +3581,7 @@ code 'a keyword-led custom element is one tag, and do-iife stays the iife', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = (() => this.name.value.toUpperCase())(); });
+      __effect(() => { this._t0.data = (() => this.name.value.toUpperCase())() ?? ''; });
     }
   };
   '''
@@ -3472,7 +3673,7 @@ code 'a hyphenated word on a line inside a render bracket is arithmetic', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = [(this.a.value - this.b.value)].join(); });
+      __effect(() => { this._t0.data = [(this.a.value - this.b.value)].join() ?? ''; });
     }
   };
   '''
@@ -3599,7 +3800,7 @@ code 'a spaced hyphen at a child line start stays subtraction', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(a - b));
+      this._t0 = document.createTextNode((a - b) ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -3853,7 +4054,7 @@ code 'reactive text node', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = this.name.value; });
+      __effect(() => { this._t0.data = this.name.value ?? ''; });
     }
   };
   '''
@@ -4919,7 +5120,7 @@ code 'reactive boolean + reactive text combined', '''
     }
     _setup() {
       __effect(() => { this._el0.toggleAttribute('disabled', !!this.disabled.value); });
-      __effect(() => { this._t0.data = this.label.value; });
+      __effect(() => { this._t0.data = this.label.value ?? ''; });
     }
   };
   '''
@@ -4946,7 +5147,7 @@ code 'multiple state and computed', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = this.sum.value; });
+      __effect(() => { this._t0.data = this.sum.value ?? ''; });
     }
   };
   '''
@@ -4969,7 +5170,7 @@ code 'reactive expression as text (x + 1)', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = (this.x.value + 1); });
+      __effect(() => { this._t0.data = (this.x.value + 1) ?? ''; });
     }
   };
   '''
@@ -4992,7 +5193,7 @@ code 'reactive binary op expression as text', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = (this.count.value * 2); });
+      __effect(() => { this._t0.data = (this.count.value * 2) ?? ''; });
     }
   };
   '''
@@ -5192,7 +5393,7 @@ code 'computed with block body', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = this.doubled.value; });
+      __effect(() => { this._t0.data = this.doubled.value ?? ''; });
     }
   };
   '''
@@ -5236,7 +5437,7 @@ code 'render = prefix: property access', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(String(item.textContent));
+      this._t0 = document.createTextNode(item.textContent ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -5255,7 +5456,7 @@ code 'render = prefix: deep property (nav is HTML tag)', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(String(nav.dataset.trigger));
+      this._t0 = document.createTextNode(nav.dataset.trigger ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -5274,41 +5475,40 @@ code 'render = prefix: link.href (link is HTML tag)', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(String(link.href));
+      this._t0 = document.createTextNode(link.href ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
   };
   '''
 
-# A text child converts through the global `String`, unless the program
-# binds its own: then through the intrinsic global object, its alias
-# minted against the program's bindings (a binding named `__global` moves
-# it aside). A program's `String`, at module level or in an enclosing
-# function, cannot capture the conversion.
-code 'a String binding moves a text conversion onto the intrinsic', '''
+# A text child's value reaches the DOM unconverted (the text rule's
+# `value ?? ''`), so a program's `String` — at module level, in an
+# enclosing function, a parameter, a render loop variable or a render
+# local — cannot capture it. The class `slot` converts a non-node child
+# through the global `String`, unless the program binds its own: then
+# through the intrinsic global object, its alias minted against the
+# program's bindings (a binding named `__global` moves it aside).
+code 'a String binding moves a slot\'s text conversion onto the intrinsic', '''
   String = (x) -> "hijacked"
   __global = 1
   export Test = component
-    @n = 5
     render
-      p n
+      p
+        slot
   ''', '''
-  let String, __global;
-  String = function(x) {
+  let String = function(x) {
     return "hijacked";
   };
-  __global = 1;
+  let __global = 1;
   export const Test = class extends __Component {
-    static __props = ["n"];
     _init(__given) {
-      this.n = __given.n ?? 5;
     }
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'Test');
-      this._t0 = document.createTextNode(__global_.String(this.n));
-      this._el0.appendChild(this._t0);
+      this._slot1 = this.children instanceof Node ? this.children : (this.children != null ? document.createTextNode(__global_.String(this.children)) : document.createComment(''));
+      this._el0.appendChild(this._slot1);
       return this._el0;
     }
   };
@@ -5339,7 +5539,7 @@ test 'a String binding in an enclosing function cannot capture a text child', ''
   prior = globalThis.document
   globalThis.document =
     createElement: -> { kids: [], setAttribute: (->), appendChild: (c) -> @kids.push c }
-    createTextNode: (data) -> { data }
+    createTextNode: (data) -> { data: "#{data}" }
     createComment: -> {}
   make = ->
     String = -> "hijacked"
@@ -5356,8 +5556,7 @@ test 'a String binding in an enclosing function cannot capture a text child', ''
 ''', '5'
 
 # A render loop variable or render local named `String` claims the name
-# for the render below it; the class `slot` converts a non-node child
-# through the same spelling.
+# for the render below it, and the text above and below it keeps its value.
 test 'a render loop variable named String cannot capture a text child', '''
   prior = [globalThis.document, globalThis.Node]
   globalThis.Node = class
@@ -5733,7 +5932,7 @@ code 'simple loop', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = item; });
+            __effect(() => { _t0.data = item ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -5783,21 +5982,21 @@ code 'a render loop index the body leaves no short name for dodges the body\'s w
         _s: true,
         c() {
           _el1 = document.createElement('p');
-          _t0 = document.createTextNode(i);
+          _t0 = document.createTextNode(i ?? '');
           _el1.appendChild(_t0);
-          _t1 = document.createTextNode(j);
+          _t1 = document.createTextNode(j ?? '');
           _el1.appendChild(_t1);
-          _t2 = document.createTextNode(k);
+          _t2 = document.createTextNode(k ?? '');
           _el1.appendChild(_t2);
-          _t3 = document.createTextNode(l);
+          _t3 = document.createTextNode(l ?? '');
           _el1.appendChild(_t3);
-          _t4 = document.createTextNode(m);
+          _t4 = document.createTextNode(m ?? '');
           _el1.appendChild(_t4);
-          _t5 = document.createTextNode(n);
+          _t5 = document.createTextNode(n ?? '');
           _el1.appendChild(_t5);
-          _t6 = document.createTextNode(__rip_idx);
+          _t6 = document.createTextNode(__rip_idx ?? '');
           _el1.appendChild(_t6);
-          _t7 = document.createTextNode(__rip_idx0);
+          _t7 = document.createTextNode(__rip_idx0 ?? '');
           _el1.appendChild(_t7);
           this._first = _el1;
         },
@@ -5857,7 +6056,7 @@ code 'text output in loop with postfix if else', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = String((item ? "Ready" : "No")); });
+            __effect(() => { _t0.data = (item ? "Ready" : "No") ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -6041,7 +6240,7 @@ code 'nested loops thread outer vars', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = cell; });
+            __effect(() => { _t0.data = cell ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -6085,7 +6284,7 @@ code 'tag-named local (`code`) shadows the HTML tag name', '''
         c() {
           code = ex.body;
           _el1 = document.createElement('div');
-          _t0 = document.createTextNode(code);
+          _t0 = document.createTextNode(code ?? '');
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -6144,7 +6343,7 @@ code 'tag-named loop variable (`code`) shadows the HTML tag name', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = code; });
+            __effect(() => { _t0.data = code ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -6188,7 +6387,7 @@ code 'tag-named local shadows the HTML tag in a property chain', '''
         c() {
           code = ex;
           _el1 = document.createElement('div');
-          _t0 = document.createTextNode(String(code.value));
+          _t0 = document.createTextNode(code.value ?? '');
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -6254,7 +6453,7 @@ code 'tag-named loop variable (`p`) ending a line leaves the block to the line\'
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = p; });
+            __effect(() => { _t0.data = p ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -6420,7 +6619,7 @@ code 'bare-ident — in-scope value is a text child, not an attribute', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = this.title.value; });
+      __effect(() => { this._t0.data = this.title.value ?? ''; });
     }
   };
   '''
@@ -6674,7 +6873,7 @@ code 'reactive text inside conditional factory', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = ctx.name.value; });
+            __effect(() => { _t0.data = ctx.name.value ?? ''; });
           } finally { __popOwner(__o); }
         },
         f() { if (__fr) { __fr.dispose(); __fr = null; } },
@@ -6733,7 +6932,7 @@ code 'loop inside parent element', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = item; });
+            __effect(() => { _t0.data = item ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -6840,7 +7039,7 @@ code 'a member named slot under a child component keeps its text reading', '''
     }
     _create() {
       [this._inst0, this._el1] = __mountChild(this, 'Section', () => new Section({}), null, undefined, null, (__host) => {
-        this._t0 = document.createTextNode(this.slot);
+        this._t0 = document.createTextNode(this.slot ?? '');
         return this._t0;
       });
       return this._el1;
@@ -6888,7 +7087,7 @@ code '@prop rendered as text (readonly)', '''
     _create() {
       this._el0 = document.createElement('span');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(this.name));
+      this._t0 = document.createTextNode(this.name ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -6906,7 +7105,7 @@ code 'static expression as text (2 + 3)', '''
     _create() {
       this._el0 = document.createElement('span');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(2 + 3));
+      this._t0 = document.createTextNode((2 + 3) ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -7484,7 +7683,7 @@ code 'a bare tag word that also names a module value is the value', '''
     }
     _create() {
       [this._inst0, this._el1] = __mountChild(this, 'Btn', () => new Btn({}), null, undefined, null, (__host) => {
-        this._t0 = document.createTextNode(link);
+        this._t0 = document.createTextNode(link ?? '');
         return this._t0;
       });
       return this._el1;
@@ -7984,7 +8183,7 @@ code 'outer auto-index avoids body-level render-local declaration', '''
         c() {
           i = 5;
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(String(`${i}`));
+          _t0 = document.createTextNode(i ?? '');
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -8043,7 +8242,7 @@ code 'reactive iter var: member access wrapped in __effect', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = `${item.qty}`; });
+            __effect(() => { _t0.data = item.qty ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -8083,7 +8282,7 @@ code 'reactive iter var: literal-array source stays static', '''
         _s: true,
         c() {
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(String(`${item.qty}`));
+          _t0 = document.createTextNode(item.qty ?? '');
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -8132,7 +8331,7 @@ code 'reactive iter var: alias is NOT tracked (deferred)', '''
         c() {
           local = item;
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(String(`${local.qty}`));
+          _t0 = document.createTextNode(local.qty ?? '');
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -8181,7 +8380,7 @@ code 'render-local binding compiles to a hoisted `let`, not a textnode', '''
         c() {
           sum = item.a + item.b;
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(String(`${sum}`));
+          _t0 = document.createTextNode(sum ?? '');
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -8234,7 +8433,7 @@ code 'compound assignment mutates a render-local without re-declaring', '''
           sum += item.b;
           sum *= 2;
           _el1 = document.createElement('span');
-          _t0 = document.createTextNode(String(`${sum}`));
+          _t0 = document.createTextNode(sum ?? '');
           _el1.appendChild(_t0);
           this._first = _el1;
         },
@@ -9261,7 +9460,7 @@ code 'a module binding spelled like a tag renders its value and keeps the block 
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
       this._el1 = document.createElement('p');
-      this._t0 = document.createTextNode(menu);
+      this._t0 = document.createTextNode(menu ?? '');
       this._el1.appendChild(this._t0);
       this._el2 = document.createElement('b');
       this._t1 = document.createTextNode("x");
@@ -9269,7 +9468,7 @@ code 'a module binding spelled like a tag renders its value and keeps the block 
       this._el1.appendChild(this._el2);
       this._el0.appendChild(this._el1);
       this._el3 = document.createElement('p');
-      this._t2 = document.createTextNode(nav);
+      this._t2 = document.createTextNode(nav ?? '');
       this._el3.appendChild(this._t2);
       this._el4 = document.createElement('b');
       this._t3 = document.createTextNode("x");
@@ -9277,7 +9476,7 @@ code 'a module binding spelled like a tag renders its value and keeps the block 
       this._el3.appendChild(this._el4);
       this._el0.appendChild(this._el3);
       this._el5 = document.createElement('p');
-      this._t4 = document.createTextNode(data);
+      this._t4 = document.createTextNode(data ?? '');
       this._el5.appendChild(this._t4);
       this._el6 = document.createElement('b');
       this._t5 = document.createTextNode("x");
@@ -9285,7 +9484,7 @@ code 'a module binding spelled like a tag renders its value and keeps the block 
       this._el5.appendChild(this._el6);
       this._el0.appendChild(this._el5);
       this._el7 = document.createElement('p');
-      this._t6 = document.createTextNode(label);
+      this._t6 = document.createTextNode(label ?? '');
       this._el7.appendChild(this._t6);
       this._el8 = document.createElement('b');
       this._t7 = document.createTextNode("x");
@@ -9436,7 +9635,7 @@ code 'a state member spelled like a tag renders its value and keeps the block on
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = this.menu.value; });
+      __effect(() => { this._t0.data = this.menu.value ?? ''; });
     }
   };
   '''
@@ -9456,7 +9655,7 @@ code 'a render local spelled like a tag renders its value and keeps the block on
       menu = 5;
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(menu);
+      this._t0 = document.createTextNode(menu ?? '');
       this._el0.appendChild(this._t0);
       this._el1 = document.createElement('b');
       this._t1 = document.createTextNode("x");
@@ -9496,7 +9695,7 @@ code 'a loop variable spelled like a tag renders its value and keeps the block o
         _s: true,
         c() {
           _el1 = document.createElement('p');
-          _t0 = document.createTextNode(menu);
+          _t0 = document.createTextNode(menu ?? '');
           _el1.appendChild(_t0);
           _el2 = document.createElement('b');
           _t1 = document.createTextNode("x");
@@ -9540,7 +9739,7 @@ code 'a word before a children arrow is a text child, never a call of the childr
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = this.hidden.value; });
+      __effect(() => { this._t0.data = this.hidden.value ?? ''; });
     }
   };
   '''
@@ -9567,7 +9766,7 @@ code 'a transition directive inside a nested call is that call\'s argument', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = f(~this.mask.value); });
+      __effect(() => { this._t0.data = f(~this.mask.value) ?? ''; });
     }
   };
   '''
@@ -9594,7 +9793,7 @@ code 'a parenthesized branch among an element\'s arguments is a value', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = (this.ok.value ? (this.a.value - this.b.value) : 0); });
+      __effect(() => { this._t0.data = (this.ok.value ? (this.a.value - this.b.value) : 0) ?? ''; });
     }
   };
   '''
@@ -9639,7 +9838,7 @@ code 'a component\'s positional argument before its children arrow is its first 
     }
     _setup() {
       if (this._inst0) {
-        __effect(() => { this._t0.data = this.n.value; });
+        __effect(() => { this._t0.data = this.n.value ?? ''; });
       }
       this._el1 = __setupChild(this._inst0, this._el1, 'Bar');
     }
@@ -9699,7 +9898,7 @@ code 'a one-line arrow after a value word is that word\'s callback', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(later(() => "x")));
+      this._t0 = document.createTextNode(later(() => "x") ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -10144,7 +10343,7 @@ code 'an arrow in a render loop head is a function', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = x; });
+            __effect(() => { _t0.data = x ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -10193,7 +10392,7 @@ code 'an inline render takes the text form', '''
       return this._t0;
     }
     _setup() {
-      __effect(() => { this._t0.data = String(this.x.value); });
+      __effect(() => { this._t0.data = this.x.value ?? ''; });
     }
   };
   '''
@@ -10221,7 +10420,7 @@ code 'an arrow after a juxtaposed call on an element line is that call\'s callba
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = fmt(this.v.value, () => span("k")); });
+      __effect(() => { this._t0.data = fmt(this.v.value, () => span("k")) ?? ''; });
     }
   };
   '''
@@ -10372,7 +10571,7 @@ code 'a tilde inside a bound name\'s parentheses is a bitwise not', '''
       code = x => String(x);
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(code(~mask)));
+      this._t0 = document.createTextNode(code(~mask) ?? '');
       this._el0.appendChild(this._t0);
       this._anchor1 = document.createComment('for');
       this._el0.appendChild(this._anchor1);
@@ -10395,7 +10594,7 @@ code 'a tilde inside a bound name\'s parentheses is a bitwise not', '''
       return {
         _s: true,
         c() {
-          _t1 = document.createTextNode(String(a.f(~a.n)));
+          _t1 = document.createTextNode(a.f(~a.n) ?? '');
           this._first = _t1;
         },
         m(target, anchor) {
@@ -10489,11 +10688,11 @@ code 'an own-line bound word under an element is text, as inline', '''
     _create() {
       this._frag0 = document.createDocumentFragment();
       this._el1 = document.createElement('div');
-      this._t0 = document.createTextNode(greeting);
+      this._t0 = document.createTextNode(greeting ?? '');
       this._el1.appendChild(this._t0);
       this._frag0.appendChild(this._el1);
       this._el2 = document.createElement('p');
-      this._t1 = document.createTextNode(greeting);
+      this._t1 = document.createTextNode(greeting ?? '');
       this._el2.appendChild(this._t1);
       this._frag0.appendChild(this._el2);
       this._nodes = [...this._frag0.childNodes];
@@ -10513,7 +10712,7 @@ code 'a bound word at the render root is text', '''
     _init(__given) {
     }
     _create() {
-      this._t0 = document.createTextNode(greeting);
+      this._t0 = document.createTextNode(greeting ?? '');
       return this._t0;
     }
   };
@@ -10567,7 +10766,7 @@ code 'a bound word at a branch root is text', '''
       let _t0;
       return {
         c() {
-          _t0 = document.createTextNode(greeting);
+          _t0 = document.createTextNode(greeting ?? '');
           this._first = _t0;
         },
         m(target, anchor) {
@@ -10622,11 +10821,11 @@ code 'an own-line loop variable and render local read at their own spelling, as 
           _frag2 = document.createDocumentFragment();
           note = item;
           _el3 = document.createElement('li');
-          _t0 = document.createTextNode(item);
+          _t0 = document.createTextNode(item ?? '');
           _el3.appendChild(_t0);
           _frag2.appendChild(_el3);
           _el4 = document.createElement('li');
-          _t1 = document.createTextNode(note);
+          _t1 = document.createTextNode(note ?? '');
           _el4.appendChild(_t1);
           _frag2.appendChild(_el4);
           this._first = _el3;
@@ -10666,7 +10865,7 @@ code 'a parenthesized branch whose value is a bound word is a value', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = (this.ok.value ? greeting : "no"); });
+      __effect(() => { this._t0.data = (this.ok.value ? greeting : "no") ?? ''; });
     }
   };
   '''
@@ -10687,18 +10886,18 @@ code 'a parenthesized component name is its value at every word site, never a mo
     }
     _create() {
       this._frag0 = document.createDocumentFragment();
-      this._t0 = document.createTextNode(Kid);
+      this._t0 = document.createTextNode(Kid ?? '');
       this._frag0.appendChild(this._t0);
       this._el1 = document.createElement('p');
-      this._t1 = document.createTextNode(Kid);
+      this._t1 = document.createTextNode(Kid ?? '');
       this._el1.appendChild(this._t1);
       this._frag0.appendChild(this._el1);
       this._el2 = document.createElement('div');
-      this._t2 = document.createTextNode(Kid);
+      this._t2 = document.createTextNode(Kid ?? '');
       this._el2.appendChild(this._t2);
       this._frag0.appendChild(this._el2);
       [this._inst3, this._el4] = __mountChild(this, 'Kid', () => new Kid({}), null, undefined, null, (__host) => {
-        this._t3 = document.createTextNode(Kid);
+        this._t3 = document.createTextNode(Kid ?? '');
         return this._t3;
       });
       this._frag0.appendChild(this._el4);
@@ -10734,15 +10933,15 @@ code 'a parenthesized name or member path renders its value; the bare forms moun
     }
     _create() {
       this._frag0 = document.createDocumentFragment();
-      this._t0 = document.createTextNode(Title);
+      this._t0 = document.createTextNode(Title ?? '');
       this._frag0.appendChild(this._t0);
       this._el1 = document.createElement('p');
-      this._t1 = document.createTextNode(Title);
+      this._t1 = document.createTextNode(Title ?? '');
       this._el1.appendChild(this._t1);
       this._frag0.appendChild(this._el1);
       [this._inst2, this._el3] = __mountChild(this, 'Kid', () => new Kid({}), null, undefined, null, (__host) => {
         this._frag4 = document.createDocumentFragment();
-        this._t2 = document.createTextNode(Title);
+        this._t2 = document.createTextNode(Title ?? '');
         this._frag4.appendChild(this._t2);
         this._t3 = document.createTextNode('');
         this._frag4.appendChild(this._t3);
@@ -10760,10 +10959,10 @@ code 'a parenthesized name or member path renders its value; the bare forms moun
     }
     _setup() {
       if (this._inst2) {
-        __effect(() => { this._t3.data = ui.Title; });
+        __effect(() => { this._t3.data = ui.Title ?? ''; });
       }
       this._el3 = __setupChild(this._inst2, this._el3, 'Kid');
-      __effect(() => { this._t4.data = ui.Title; });
+      __effect(() => { this._t4.data = ui.Title ?? ''; });
       this._el6 = __setupChild(this._inst5, this._el6, 'Title');
       this._el8 = __setupChild(this._inst7, this._el8, 'ui.Title');
     }
@@ -10831,7 +11030,7 @@ code 'a parenthesized component name in an inline branch body is its value, neve
       let _t0;
       return {
         c() {
-          _t0 = document.createTextNode(Kid);
+          _t0 = document.createTextNode(Kid ?? '');
           this._first = _t0;
         },
         m(target, anchor) {
@@ -10849,7 +11048,7 @@ code 'a parenthesized component name in an inline branch body is its value, neve
       let _t1;
       return {
         c() {
-          _t1 = document.createTextNode(Kid);
+          _t1 = document.createTextNode(Kid ?? '');
           this._first = _t1;
         },
         m(target, anchor) {
@@ -10885,7 +11084,7 @@ code 'a parenthesized lowercase or one-letter word keeps its attribute reading, 
       this._el2.setAttribute('foo', '');
       this._frag0.appendChild(this._el2);
       this._el3 = document.createElement('p');
-      this._t0 = document.createTextNode(String(globalThis.Nope));
+      this._t0 = document.createTextNode(globalThis.Nope ?? '');
       this._el3.appendChild(this._t0);
       this._frag0.appendChild(this._el3);
       this._nodes = [...this._frag0.childNodes];
@@ -10910,7 +11109,7 @@ code 'a parenthesized component name is never the extends host: the bare line af
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'Pa');
-      this._t0 = document.createTextNode(Kid);
+      this._t0 = document.createTextNode(Kid ?? '');
       this._el0.appendChild(this._t0);
       [this._inst1, this._el2] = __mountChild(this, 'Kid', () => new Kid({ ...this._rest, label: "x" }), null, undefined, ["label"]);
       this._el0.appendChild(this._el2);
@@ -10982,7 +11181,7 @@ code 'a member named slot under an element keeps its text reading', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(this.slot));
+      this._t0 = document.createTextNode(this.slot ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -11101,10 +11300,10 @@ code 'a module binding spelled like a tag renders its value', '''
     _create() {
       this._frag0 = document.createDocumentFragment();
       this._el1 = document.createElement('div');
-      this._t0 = document.createTextNode(title);
+      this._t0 = document.createTextNode(title ?? '');
       this._el1.appendChild(this._t0);
       this._frag0.appendChild(this._el1);
-      this._t1 = document.createTextNode(title);
+      this._t1 = document.createTextNode(title ?? '');
       this._frag0.appendChild(this._t1);
       this._nodes = [...this._frag0.childNodes];
       return this._frag0;
@@ -11126,7 +11325,7 @@ code 'a module binding named slot renders its value', '''
     _create() {
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(slot);
+      this._t0 = document.createTextNode(slot ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -11158,7 +11357,7 @@ code 'a parameter, catch binding and loop variable spelled like a tag render the
       }
       _create() {
         this._el0 = document.createElement('div');
-        this._t0 = document.createTextNode(label);
+        this._t0 = document.createTextNode(label ?? '');
         this._el0.appendChild(this._t0);
         return this._el0;
       }
@@ -11173,7 +11372,7 @@ code 'a parameter, catch binding and loop variable spelled like a tag render the
       _create() {
         this._el0 = document.createElement('ul');
         this._el0.setAttribute('data-part', 'B');
-        this._t0 = document.createTextNode(title);
+        this._t0 = document.createTextNode(title ?? '');
         this._el0.appendChild(this._t0);
         this._anchor1 = document.createComment('for');
         this._el0.appendChild(this._anchor1);
@@ -11194,7 +11393,7 @@ code 'a parameter, catch binding and loop variable spelled like a tag render the
           _s: true,
           c() {
             _el2 = document.createElement('li');
-            _t1 = document.createTextNode(option);
+            _t1 = document.createTextNode(option ?? '');
             _el2.appendChild(_t1);
             this._first = _el2;
           },
@@ -11462,7 +11661,7 @@ code 'a call on a render local passes a bare arrow as a callback', '''
       fmt = f => "x";
       this._el0 = document.createElement('div');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(fmt(async () => await load())));
+      this._t0 = document.createTextNode(fmt(async () => await load()) ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -11778,7 +11977,7 @@ code 'a reactive binding named call does not make every render call live', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(fmt(1)));
+      this._t0 = document.createTextNode(fmt(1) ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }
@@ -11800,7 +11999,7 @@ code 'an optional member call in render text stays static', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(`${this.g?.(2)}`));
+      this._t0 = document.createTextNode(this.g?.(2) ?? '');
       this._el0.appendChild(this._t0);
       return this._el0;
     }

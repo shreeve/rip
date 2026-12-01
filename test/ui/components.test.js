@@ -729,7 +729,7 @@ describe('the static render DSL: emission pins', () => {
     expect(code).toContain(`this._el4.setAttribute('data-lucide', "search");`);
     expect(code).toContain(`{ const __v = "color: red"; __style(this._el5, __v); }`);
     expect(code).toContain('this._el5.innerHTML = "<b>x</b>";');
-    expect(code).toContain('__effect(() => { this._t1.data = String(this.active.value); });');
+    expect(code).toContain('__effect(() => { this._t1.data = this.active.value ?? \'\'; });');
     expect(code).toContain('createTextNode("literal")');
     expect(code).toContain("this._el0.className = 'card';");
   });
@@ -828,7 +828,7 @@ describe('the static render DSL: emission pins', () => {
     // precedence the inline shorthand carries (a member named `open`
     // stays a live text read).
     const shadowed = compile('P = component\n  open := true\n  render\n    div\n      open\n').code;
-    expect(shadowed).toContain('this._t0.data = this.open.value;');
+    expect(shadowed).toContain('this._t0.data = this.open.value ?? \'\';');
     expect(shadowed).not.toContain(`setAttribute('open'`);
     // The colon form is untouched by the bare rule (static and
     // reactive lowerings pinned in the boolean-attributes fork above).
@@ -947,7 +947,7 @@ describe('the static render DSL: emission pins', () => {
     expect(child).toContain('createTextNode("go")');
     const text = one('C = component\n  count := 0\n  onClick = -> 1\n  render\n    button @click: onClick\n      = count\n');
     expect(text).toContain(handler);
-    expect(text).toContain('__effect(() => { this._t0.data = String(this.count.value); });');
+    expect(text).toContain('__effect(() => { this._t0.data = this.count.value ?? \'\'; });');
   });
 
   test('`@prop` at an element-argument position takes the listener rejection, which names the `= @prop` text form; a member chain there stays text', () => {
@@ -957,14 +957,14 @@ describe('the static render DSL: emission pins', () => {
       .toContain('this.user.value.name');
   });
 
-  test('text children: reactive members bind live; plain members stringify once; a module binding renders text on its own line and as an argument', () => {
+  test('text children: reactive members bind live; plain members write once; a module binding renders text on its own line and as an argument', () => {
     const { code } = compile('lbl = "static"\nP = component\n  count := 0\n  note = "n"\n  render\n    div\n      count\n      note\n      lbl\n');
-    expect(code).toContain('__effect(() => { this._t0.data = this.count.value; });');
-    expect(code).toContain('this._t1 = document.createTextNode(String(this.note));');
-    expect(code).toContain('this._t2 = document.createTextNode(lbl);');
+    expect(code).toContain('__effect(() => { this._t0.data = this.count.value ?? \'\'; });');
+    expect(code).toContain('this._t1 = document.createTextNode(this.note ?? \'\');');
+    expect(code).toContain('this._t2 = document.createTextNode(lbl ?? \'\');');
     expect(code).not.toContain("createElement('lbl')");
     const arg = compile('lbl = "static"\nP = component\n  render\n    em lbl\n').code;
-    expect(arg).toContain('this._t0 = document.createTextNode(lbl);');
+    expect(arg).toContain('this._t0 = document.createTextNode(lbl ?? \'\');');
   });
 
   test('`= expr` with an indented continuation rejects — never a silent discard', () => {
@@ -1006,12 +1006,12 @@ describe('the static render DSL: emission pins', () => {
     // catalog carries the class, the spaced spelling stays a comment.
     const { code } = compile('T = component\n  render\n    div\n      #note this was a comment\n');
     expect(code).toContain("this._el1.id = 'note';");
-    expect(code).toContain('document.createTextNode(String(this(was(a(comment)))))');
+    expect(code).toContain("document.createTextNode(this(was(a(comment))) ?? '')");
   });
 
   test('module-level reactive names bind LIVE in render ', () => {
     const { code } = compile('mcount := 5\nP = component\n  render\n    div\n      = mcount + 1\n');
-    expect(code).toContain('__effect(() => { this._t0.data = String((mcount.value + 1)); });');
+    expect(code).toContain('__effect(() => { this._t0.data = (mcount.value + 1) ?? \'\'; });');
   });
 
   test('multi-root renders capture their top-level nodes for unmount', () => {
@@ -1034,7 +1034,7 @@ describe('the static render DSL: emission pins', () => {
   test('unknown lowercase words: a BARE line names no element and rejects; with args it is a CALL rendered as text', () => {
     emitFails('P = component\n  render\n    widget\n', /'widget' names no element, component or value in scope/);
     expect(compile('P = component\n  render\n    widget "x"\n').code)
-      .toContain('document.createTextNode(String(widget("x")))');
+      .toContain(`document.createTextNode(widget("x") ?? '')`);
   });
 });
 
@@ -1182,7 +1182,7 @@ describe('conditionals: anchor + branch factories + one swap effect', () => {
 
   test('`= expr` with an expression-if stays TEXT (never a block factory)', () => {
     const { code } = compile('T = component\n  vis := true\n  render\n    div\n      = if vis then "y" else "n"\n');
-    expect(code).toContain(`__effect(() => { this._t0.data = String((this.vis.value ? "y" : "n")); });`);
+    expect(code).toContain(`__effect(() => { this._t0.data = (this.vis.value ? "y" : "n") ?? ''; });`);
     expect(code).not.toContain('create_block');
   });
 
@@ -1198,7 +1198,7 @@ describe('loops: __reconcile with WORKING keys (#126 compile half)', () => {
     expect(code).toContain('__reconcile(this._anchor1, __s, this.items.value, this, this.create_block_0, (item, i) => item.id);');
     expect(code).not.toContain("setAttribute('key'");
     expect(code).toContain('create_block_0(ctx, item, i) {');
-    expect(code).toContain('__effect(() => { _t0.data = String(item.name); });');
+    expect(code).toContain('__effect(() => { _t0.data = item.name ?? \'\'; });');
     expect(code).toContain('__ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });');
     expect(() => new Function(code)).not.toThrow();
   });
@@ -1231,8 +1231,8 @@ describe('loops: __reconcile with WORKING keys (#126 compile half)', () => {
 
   test('item AND index reads are live over a reactive collection ; loop vars shadow members', () => {
     const { code } = compile('L = component\n  items := ["a"]\n  render\n    ul\n      for item, idx in items\n        li\n          = idx\n          span item\n');
-    expect(code).toContain('__effect(() => { _t0.data = String(idx); });');
-    expect(code).toContain('__effect(() => { _t1.data = item; });');
+    expect(code).toContain('__effect(() => { _t0.data = idx ?? \'\'; });');
+    expect(code).toContain('__effect(() => { _t1.data = item ?? \'\'; });');
   });
 
   test('the auto-picked index dodges every name the body spells — an `<i>` element line survives (\'s auto `i` swallows it)', () => {
@@ -1311,15 +1311,15 @@ describe('render locals: \'s scope rules plus the structural loudness edges', ()
     expect(code).toContain('let total;');
     expect(code).toContain('total = this.items.value.length;');
     expect(code).toContain('total += 1;');
-    expect(code).toContain('createTextNode(String(total))');
+    expect(code).toContain("createTextNode(total ?? '')");
     // A local shadowing a tag name: reads are values, never elements,
     // and the own-line read is the same-line argument's.
     const shadow = compile('T = component\n  render\n    code = 42\n    span\n      code\n').code;
     expect(shadow).toContain('code = 42;');
-    expect(shadow).toContain('createTextNode(code)');
+    expect(shadow).toContain("createTextNode(code ?? '')");
     expect(shadow).not.toContain("createElement('code')");
     const arg = compile('T = component\n  render\n    code = 42\n    span code\n').code;
-    expect(arg).toContain('createTextNode(code)');
+    expect(arg).toContain("createTextNode(code ?? '')");
   });
 
   test('factory scopes hoist their locals into the factory `let` (fresh scope per block)', () => {
@@ -1987,7 +1987,7 @@ App = component
     const { code } = compile('__host = 9\nBox = component\n  render\n    div\n      slot\nApp = component\n  render\n    Box\n      Box\n        span "#{__host}"\n');
     expect(code).toContain("__mountChild(this, 'Box', () => new Box({}), null, undefined, null, (__host_) => {\n" +
       "      [this._inst2, this._el3] = __mountChild(this, 'Box', () => new Box({}), null, __host_, null, (__host__) => {\n");
-    expect(code).toContain('document.createTextNode(String(`${__host}`))');
+    expect(code).toContain("document.createTextNode(__host ?? '')");
   });
 });
 
@@ -2049,7 +2049,7 @@ App = component
 `);
     expect(code.match(/__prop\('label', \(\) => this\.fieldError\("a"\)\)/g)).toHaveLength(2);
     expect(code).toContain('label: helper("a")');
-    expect(code).toMatch(/__effect\(\(\) => \{ this\._t\d+\.data = this\.fieldError\("a"\); \}\);/);
+    expect(code).toMatch(/__effect\(\(\) => \{ this\._t\d+\.data = this\.fieldError\("a"\) \?\? ''; \}\);/);
   });
 
   test('a function-literal prop takes no cell; a callback INVOKED while the prop evaluates still does', () => {
@@ -2323,7 +2323,7 @@ App = component
     // Module-bound (hoisted and exported spellings): the binding wins.
     for (const decl of ['div = "TEXT"', 'export div = "TEXT"']) {
       const { code } = compile(`${decl}\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card div\n`);
-      expect(code).toContain('document.createTextNode(div)');
+      expect(code).toContain("document.createTextNode(div ?? '')");
       expect(code).not.toContain('div: true');
     }
     // Render locals and loop variables keep the shadow-to-text rule.
@@ -2333,7 +2333,7 @@ App = component
     // A module-bound NON-tag word is a text child too (the in-scope
     // rule; the unbound spelling stays boolean shorthand).
     const bound = compile('export compact = "c"\nCard = component\n  render\n    section\n      slot\nApp = component\n  render\n    Card compact\n').code;
-    expect(bound).toContain('document.createTextNode(compact)');
+    expect(bound).toContain("document.createTextNode(compact ?? '')");
     expect(bound).not.toContain('compact: true');
   });
 
@@ -2367,14 +2367,14 @@ App = component
     expect(code).not.toContain('children:');
   });
 
-  test('a single child passes directly (\'s shape); inline text children keep \'s bytes — no String() wrap, reactive binds live', () => {
+  test('a single child passes directly (\'s shape); inline text children keep their shape, reactive binds live', () => {
     const single = compile('Card = component\n  render\n    div\n      slot\nApp = component\n  render\n    Card "just text"\n').code;
     expect(single).toContain('this._t0 = document.createTextNode("just text");');
     expect(single).toContain('() => new Card({}), null, undefined, null, (__host) => {');
     expect(single).toContain('return this._t0;');
     const live = compile('Card = component\n  render\n    div\n      slot\nApp = component\n  v := 1\n  render\n    Card v\n').code;
     expect(live).toContain("this._t0 = document.createTextNode('');");
-    expect(live).toContain('__effect(() => { this._t0.data = this.v.value; });');
+    expect(live).toContain('__effect(() => { this._t0.data = this.v.value ?? \'\'; });');
     expect(live).toContain('return this._t0;');
   });
 
@@ -2388,8 +2388,8 @@ App = component
 
   test('two inline text args both render ', () => {
     const { code } = compile('Card = component\n  render\n    div\n      slot\nApp = component\n  v := 1\n  w := 2\n  render\n    Card v, w\n');
-    expect(code).toContain('__effect(() => { this._t0.data = this.v.value; });');
-    expect(code).toContain('__effect(() => { this._t1.data = this.w.value; });');
+    expect(code).toContain('__effect(() => { this._t0.data = this.v.value ?? \'\'; });');
+    expect(code).toContain('__effect(() => { this._t1.data = this.w.value ?? \'\'; });');
     expect(code.match(/return this\._frag\d+;/g)).toEqual(['return this._frag2;']);
   });
 
@@ -2808,7 +2808,7 @@ describe('component tags through a member path', () => {
 
   test('a lowercase leaf is a member read: text, not a construction', () => {
     const { code } = compile(page('    div\n      Menu.helper\n'));
-    expect(code).toContain('this._t0.data = Menu.helper;');
+    expect(code).toContain('this._t0.data = Menu.helper ?? \'\';');
     expect(code).not.toContain('new Menu.helper');
   });
 
@@ -2932,7 +2932,7 @@ describe('the template gate', () => {
 
   test('`div ->` children are template: text, transitions and listeners keep their meaning there', () => {
     const block = js('Foo = component\n  go: -> 1\n  n := 1\n  shown := true\n  render\n    div ->\n      = n\n      button @click: go, "b"\n      if shown\n        p ~fade, "x"\n');
-    expect(block).toContain('String(this.n.value)');
+    expect(block).toContain("this.n.value ?? ''");
     expect(block).toContain("addEventListener('click'");
     expect(block).toContain('__transition');
     lexFails('Foo = component\n  onClick: -> 1\n  render\n    div ->\n      button @click\n', /`@click` needs a handler/);
@@ -2973,7 +2973,7 @@ describe('the template gate', () => {
 
   test('an inline render with a block under it keeps the whole block as template', () => {
     const code = js('Foo = component\n  n := 1\n  ok := true\n  render div\n    span "a"\n    = n\n    .card "c"\n    if ok\n      p ~fade, "x"\n  helper: -> log @click\n');
-    expect(code).toContain('String(this.n.value)');
+    expect(code).toContain("this.n.value ?? ''");
     expect(code).toContain("className = 'card'");
     expect(code).toContain('__transition');
     expect(code).not.toContain('String(~fade)');
@@ -3155,10 +3155,10 @@ describe('selector shorthands', () => {
   test('a bound name heading a line is a value: its chain stays code, exactly as on any other line', () => {
     const loop = (body) => `Foo = component\n  items := [{w: 3, title: 't', parts: [1, 2]}]\n  render\n    div\n      for a in items\n        ${body}\n`;
     expect(js(loop('a.w-1.toFixed(2)'))).toContain('a.w - (1).toFixed(2)');
-    expect(js(loop('a.parts[1]'))).toContain('_t0.data = a.parts[1]');
-    expect(js(loop('a.title'))).toContain('_t0.data = a.title');
+    expect(js(loop('a.parts[1]'))).toContain('_t0.data = a.parts[1] ?? \'\'');
+    expect(js(loop('a.title'))).toContain('_t0.data = a.title ?? \'\'');
     expect(js(loop('a.w/2'))).toContain('a.w / 2');
-    expect(js(loop('p a.title'))).toContain('_t0.data = a.title');
+    expect(js(loop('p a.title'))).toContain('_t0.data = a.title ?? \'\'');
     // A loop variable named like a tag, on its own line (packages/email's preview layout).
     const layout = js(`Foo = component\n  templates := [{path: 'x'}]\n  render\n    for template in templates\n      a\n        href: "/x"\n        template.path\n`);
     expect(layout).toContain('template.path');
@@ -3385,7 +3385,7 @@ describe('render scanner: ids, classes, and line shapes', () => {
   });
 
   test('else glued to a digit is else and a number', () => {
-    expect(js(at('if name\n        p "a"\n      else-1'))).toContain('String(-1)');
+    expect(js(at('if name\n        p "a"\n      else-1'))).toContain("(-1) ?? ''");
   });
 
   test('digit runs after a name or event shorthand never become classes', () => {

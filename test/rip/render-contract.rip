@@ -555,7 +555,7 @@ code 'for in keyed by a shorthand key pair', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t0.data = String(key); });
+            __effect(() => { _t0.data = key ?? ''; });
           } finally { __popOwner(__o); }
         },
         d(detaching) {
@@ -761,7 +761,7 @@ code 'inline if then Element, and postfix if', '''
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
             if (_inst2) {
-              __effect(() => { _t0.data = ctx.error.value; });
+              __effect(() => { _t0.data = ctx.error.value ?? ''; });
             }
             _el3 = __setupChild(_inst2, _el3, 'Alert', this);
           } finally { __popOwner(__o); }
@@ -793,7 +793,7 @@ code 'inline if then Element, and postfix if', '''
           if (__fr) __fr.dispose();
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
-            __effect(() => { _t1.data = ctx.status.value; });
+            __effect(() => { _t1.data = ctx.status.value ?? ''; });
           } finally { __popOwner(__o); }
         },
         f() { if (__fr) { __fr.dispose(); __fr = null; } },
@@ -833,7 +833,7 @@ code 'a tag with a string argument, a bare string line, a bare expression line',
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t2.data = this.submitLabel.value; });
+      __effect(() => { this._t2.data = this.submitLabel.value ?? ''; });
     }
   };
   '''
@@ -856,7 +856,7 @@ code 'optional chaining in text', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = this.user.value?.name; });
+      __effect(() => { this._t0.data = this.user.value?.name ?? ''; });
     }
   };
   '''
@@ -927,7 +927,7 @@ code '@member read in text and interpolation', '''
     _create() {
       this._el0 = document.createElement('p');
       this._el0.setAttribute('data-part', 'A');
-      this._t0 = document.createTextNode(String(`count ${this.count}`));
+      this._t0 = document.createTextNode(`count ${this.count}`);
       this._el0.appendChild(this._t0);
       return this._el0;
     }

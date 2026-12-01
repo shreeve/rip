@@ -102,7 +102,7 @@ const REGION_SHAPES = [
   /^declare function __ripNarrow_*\(c: unknown\): asserts c;$/u, // the narrowing helper declare
   /^__ripIndexed\($/u,                                     // indexed-loop wrap opener (an iterable `for k, v in` / `by` reads by index)
   /^__ripText_*\($/u,                                      // text-child check opener (the one text rule; the name minted against source bindings)
-  /^declare function __ripText_*\(value: string \| number \| bigint \| boolean\): string;$/u, // the text-check helper declare
+  /^declare function __ripText_*\(value: string \| number \| bigint \| boolean \| null \| undefined\): string;$/u, // the text-check helper declare
   /^declare function __ripIndexed<T>\(xs: T & __RipIndexed<T>\): .*;\ntype __RipIndexed<T> = .*;$/su, // the indexed-loop helper declare and its constraint
 ];
 
@@ -2826,13 +2826,13 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
         expect(REGION_SHAPES.some((re) => re.test(text)), `unrecognized TS-only region shape: ${JSON.stringify(text)}`).toBe(true);
       }
       const guard = '__ripNarrow(ctx.session.value.user); __ripNarrow(ctx.store.value.flag); ';
-      expect(faced.code).toContain(`__effect(() => { ${guard}_t0.data = __ripText(ctx.session.value.user.email); })`);
-      expect(faced.code).toContain(`__effect(() => { ${guard}_t1.data = __ripText(ctx.store.value.flag.x); })`);
-      expect(faced.code).toContain(`__effect(() => { ${guard}_t2.data = __ripText(ctx.store.value.other.y); })`);
+      expect(faced.code).toContain(`__effect(() => { ${guard}_t0.data = __ripText(ctx.session.value.user.email) ?? ''; })`);
+      expect(faced.code).toContain(`__effect(() => { ${guard}_t1.data = __ripText(ctx.store.value.flag.x) ?? ''; })`);
+      expect(faced.code).toContain(`__effect(() => { ${guard}_t2.data = __ripText(ctx.store.value.other.y) ?? ''; })`);
       expect(faced.code).toContain('(() => ctx.session.value.user.z)');
       expect(faced.code).toContain(`${guard.trim()}\n              const show = !!(ctx.session.value.user.address);`);
-      expect(faced.code).toContain(`__effect(() => { ${guard}__ripNarrow(ctx.session.value.user.address); _t4.data = __ripText(ctx.session.value.user.address.city); })`);
-      expect(faced.code).toContain('__effect(() => { __ripNarrow(!(ctx.session.value.user && ctx.store.value.flag)); _t5.data = __ripText(ctx.session.value.user.email); })');
+      expect(faced.code).toContain(`__effect(() => { ${guard}__ripNarrow(ctx.session.value.user.address); _t4.data = __ripText(ctx.session.value.user.address.city) ?? ''; })`);
+      expect(faced.code).toContain('__effect(() => { __ripNarrow(!(ctx.session.value.user && ctx.store.value.flag)); _t5.data = __ripText(ctx.session.value.user.email) ?? \'\'; })');
       expect(faced.code).toContain('declare function __ripNarrow(c: unknown): asserts c;');
       expect(plain.code).not.toContain('__ripNarrow');
     }
@@ -2862,7 +2862,7 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     const faced = ts(src, { path: 'narrow-bare.rip' });
     const plain = js(src, { path: 'narrow-bare.rip' });
     expect(stripFace(faced.code, faced.tsRegions)).toBe(plain.code);
-    expect(faced.code).toContain('__effect(() => { __ripNarrow(ctx.found.value); _t0.data = __ripText(ctx.found.value.html); })');
+    expect(faced.code).toContain('__effect(() => { __ripNarrow(ctx.found.value); _t0.data = __ripText(ctx.found.value.html) ?? \'\'; })');
     // The wrap is the branch's: the same pass outside any branch stays bare.
     expect(faced.code).toContain('new Child({ item: __ripNarrowed(ctx.found), other: ctx.page })');
     expect(faced.code.match(/new Child\(\{ item: __ripNarrowed\(ctx\.found\) \}\)/g)).toHaveLength(2);
@@ -2962,7 +2962,7 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     expect(faced.code).toContain('c() {\n        __ripNarrow((it.kind === "b"));\n');
     expect(faced.code).toContain("__mountChild(ctx, 'CardB', () => { __ripNarrow((it.kind === \"b\")); return new CardB({ item: __prop('item', () => { __ripNarrow((it.kind === \"b\")); return it; }) }); }, _factoryChildren);");
     expect(faced.code).toContain('c() {\n        __ripNarrow(((it.kind === "c") || (it.kind === "d")));\n');
-    expect(faced.code).toContain('__effect(() => { __ripNarrow(((it.kind === "c") || (it.kind === "d"))); _t0.data = __ripText(`${it.z}`); });');
+    expect(faced.code).toContain('__effect(() => { __ripNarrow(((it.kind === "c") || (it.kind === "d"))); _t0.data = __ripText(`${it.z}`) ?? \'\'; });');
     // The default arm alone holds every test's negation, an `or` list's
     // one per test; no link or middle arm repeats an earlier one.
     expect(faced.code).toContain('c() {\n        __ripNarrow(!(it.kind === "a")); __ripNarrow(!(it.kind === "b")); __ripNarrow(!(it.kind === "c")); __ripNarrow(!(it.kind === "d"));\n');
@@ -3016,9 +3016,9 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
       '',
     ].join('\n');
     const faced = ts(src, { path: 'narrow-loop-shadow.rip' });
-    expect(faced.code).toContain('__effect(() => { __ripNarrow(row.current); _t0.data = __ripText(row.current.email); })');
+    expect(faced.code).toContain('__effect(() => { __ripNarrow(row.current); _t0.data = __ripText(row.current.email) ?? \'\'; })');
     expect(faced.code).toContain('__ripNarrow(row.current); _t1.data = __ripText(`${sub.name} ${row.current.email}`);');
-    expect(faced.code).toContain('__effect(() => { _t2.data = __ripText(row.name); })');
+    expect(faced.code).toContain('__effect(() => { _t2.data = __ripText(row.name) ?? \'\'; })');
     expect(faced.code).not.toContain('__ripNarrow(row_.current)');
   });
   test('a loop variable that rebinds the chain\'s root drops the chain for the row record only', () => {
@@ -3034,9 +3034,9 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
       '',
     ].join('\n');
     const faced = ts(src, { path: 'narrow-shadow-loop.rip' });
-    expect(faced.code).toContain('__effect(() => { __ripNarrow(ctx.session.value.user); _t0.data = __ripText(ctx.session.value.user.name); })');
+    expect(faced.code).toContain('__effect(() => { __ripNarrow(ctx.session.value.user); _t0.data = __ripText(ctx.session.value.user.name) ?? \'\'; })');
     expect(faced.code).toContain('__ripNarrow(ctx.session.value.user); __reconcile(');
-    expect(faced.code).toContain('__effect(() => { _t1.data = __ripText(session.name); })');
+    expect(faced.code).toContain('__effect(() => { _t1.data = __ripText(session.name) ?? \'\'; })');
     expect(faced.code).not.toContain('__ripNarrow(session.user)');
   });
 

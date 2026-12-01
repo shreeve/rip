@@ -19,7 +19,7 @@ code 'gate: hoists static __gates and binds via __gateBind', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = this.user.value.name; });
+      __effect(() => { this._t0.data = this.user.value.name ?? ''; });
     }
   };
 '''
@@ -43,7 +43,7 @@ code 'gate: a parenthesized path is the path', '''
       return this._el0;
     }
     _setup() {
-      __effect(() => { this._t0.data = this.user.value.name; });
+      __effect(() => { this._t0.data = this.user.value.name ?? ''; });
     }
   };
 '''
