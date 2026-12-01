@@ -752,17 +752,17 @@ function rejectUnboundText(cx, node, root, at) {
 }
 
 // A text value's bare word reads what a render word reads: an operand,
-// an argument or a callee that names nothing here rejects rather than
-// read a global — after a head it most likely meant markup (`p ok and a`;
-// `button disabled "Go"`, an attribute and text), or is a typo
-// (`p fomat(x)`). A name a delivered runtime injects (`kind`, `zip`,
-// `getContext`) and the last-match `_` are bound; a type-only import is
-// not, its import being erased. Value spellings read a global as code
-// does: a path's root (`window.x`, `Math.max(…)`), a template's tag
-// (`sql"…"`), a component-spelled word (`NaN`, `String(x)`, and so any
-// capitalized name), and the operand `typeof` or `?` probes. A function,
-// comprehension, loop or class binds names out of this walk's sight, and
-// a symbol, regex or type reads none.
+// an argument or a spaced call's callee that names nothing here rejects
+// rather than read a global — after a head it most likely meant markup
+// (`p ok and a`; `button disabled "Go"`, an attribute and text). A name
+// a delivered runtime injects (`kind`, `zip`, `getContext`) and the
+// last-match `_` are bound; a type-only import is not, its import being
+// erased. Value spellings read a global as code does: a path's root
+// (`window.x`, `Math.max(…)`), a tight call's callee or a template's tag
+// (`parseInt(s)`), a component-spelled word (`NaN`, `String(x)`, and so
+// any capitalized name), and the operand `typeof` or `?` probes. A
+// function, comprehension, loop or class binds names out of this walk's
+// sight, and a symbol, regex or type reads none.
 const OPAQUE_TEXT_HEADS = new Set(['def', 'class', 'comprehension', 'do-iife', 'loop', 'try', 'schema',
   'symbol', 'regex', 'here-regex', 'pickitem', 'import', 'type-decl']);
 function rejectUnboundReads(cx, value, inline) {
@@ -791,7 +791,7 @@ function unboundRead(cx, x) {
   if (OPAQUE_TEXT_HEADS.has(h) || isFunc(x)) return null;
   const root = (r) => (wordOf(r) === undefined ? r : null);
   const kids = (h === '.' || h === '?.' || h === '.{}' || h === '?.{}') ? [root(x[2])]
-    : h === 'tagged-template' ? [root(x[2]), ...x.slice(3)]
+    : tightCall(cx, x) || h === 'tagged-template' ? [root(x[2]), ...x.slice(3)]
     : (h === '[]' || h === 'optindex') && x.length === 4 ? [root(x[2]), x[3]]
     : h === ':' && x.length === 4 ? [isStruct(x[2]) ? x[2] : null, x[3]]
     : (h === 'typeof' || h === '?') && x.length === 3 ? [root(x[2])]

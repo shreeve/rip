@@ -3372,8 +3372,8 @@
   "ts": "1wopmup0r9tjw"
  },
  "row basic.rip › code a render child calling a function named comprehension is a text child": {
-  "js": "30oh9xir58i1f",
-  "ts": "o2bqdrbh75uh"
+  "js": "1umn940feipmn",
+  "ts": "4b1rqjjfy76o"
  },
  "row basic.rip › type a member initialized by a call of a function named array is not an array literal": {
   "js": "20qmdil8ovsic",
@@ -6568,8 +6568,8 @@
   "ts": "2t80681u4psuc"
  },
  "row components.rip › fail nested text interpolation cannot await": {
-  "js": "82wfg01fx5gz",
-  "ts": "82wfg01fx5gz"
+  "js": "2tpc3phnuv0yy",
+  "ts": "2tpc3phnuv0yy"
  },
  "row components.rip › fail nested handler expression cannot await": {
   "js": "1i0gfljgqt64l",
@@ -7140,8 +7140,8 @@
   "ts": "10jz4sdrz9rir"
  },
  "row components.rip › fail a tag word heading its line takes `->` as the element's children, even below a sibling block's local": {
-  "js": "1810uy2nc1so4",
-  "ts": "1810uy2nc1so4"
+  "js": "16n7usl6qjmbw",
+  "ts": "16n7usl6qjmbw"
  },
  "row components.rip › test an element under a postfix condition keeps its handler function": {
   "js": "7zd15yvv1paj",
@@ -7272,12 +7272,12 @@
   "ts": "154kya374dmde"
  },
  "row components.rip › fail a dead render local named call still rejects when the render makes calls": {
-  "js": "193hk8v9ymk4x",
-  "ts": "193hk8v9ymk4x"
+  "js": "eop2vdpt6z4u",
+  "ts": "eop2vdpt6z4u"
  },
  "row components.rip › code a reactive binding named call does not make every render call live": {
-  "js": "2nmpkc6aj4k8n",
-  "ts": "2tbnkqvlvcuil"
+  "js": "22gbw7i7i0iwi",
+  "ts": "aghkh7mgze03"
  },
  "row components.rip › code an optional member call in render text stays static": {
   "js": "g9gdnikgc3j0",
@@ -7467,10 +7467,6 @@
   "js": "9aiporfqk4so",
   "ts": "9aiporfqk4so"
  },
- "row components.rip › fail an unbound tight callee in a text value rejects": {
-  "js": "1em9ygfmpendq",
-  "ts": "1em9ygfmpendq"
- },
  "row components.rip › code a text value reads the names a delivered runtime injects": {
   "js": "2ytxeohzohz1f",
   "ts": "12trik5f8m0d0"
@@ -7479,9 +7475,9 @@
   "js": "v3sbsu8225ej",
   "ts": "2qhqhvizbxgu6"
  },
- "row components.rip › code a text value reads a global through a path, a component spelling or a probe": {
-  "js": "1b6zti5ztmu9s",
-  "ts": "18g1ycz0p3sl2"
+ "row components.rip › code a text value reads a global through a path, a tight call, a component spelling or a probe": {
+  "js": "2ef8gftldx4r4",
+  "ts": "2v5hoe5vwq9p9"
  },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
   "js": "3boljizupnza",
