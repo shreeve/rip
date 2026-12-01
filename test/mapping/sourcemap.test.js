@@ -9,7 +9,7 @@ import { makeParserLexer } from '../../src/lexer.js';
 import { emit } from '../../src/emit/emitter.js';
 import { Mappings } from '../../src/stores.js';
 import { SourceFile } from '../../src/source.js';
-import { encodeVLQ, decodeMappings, toSourceMap, createLookup } from '../../src/sourcemap.js';
+import { encodeVLQ, decodeMappings, toSourceMap } from '../../src/sourcemap.js';
 import { isIdentifierName } from '../../src/ident.js';
 import { ripFiles } from '../support/rip-files.js';
 
@@ -22,7 +22,6 @@ const compile = (src) => {
   return {
     ...out,
     map: toSourceMap(out, { source: src }),
-    lookup: createLookup(out, { source: src }),
     queries: new Mappings(out.mappings),
   };
 };
@@ -196,7 +195,7 @@ describe('round-trip over the corpus', () => {
   for (const file of corpusFiles) {
     test(file, () => {
       const src = readFileSync(join(corpusDir, file), 'utf8');
-      const { mappings, lookup } = compile(src);
+      const { mappings, queries } = compile(src);
       const srcFile = new SourceFile(src);
       for (const m of mappings) {
         if (m.mappingKind !== 'exact') continue;
@@ -207,9 +206,9 @@ describe('round-trip over the corpus', () => {
         // 1-char synthetic `-` row anchored exactly there).
         const p = m.sourceStart;
         const { line, col } = srcFile.lineColAt(p);
-        const toGen = lookup.fromSource(line, col);
+        const toGen = queries.bestAtSource(srcFile.offsetAt(line, col));
         expect(toGen).not.toBeNull();
-        const back = lookup.fromGeneratedOffset(toGen.row.generatedStart);
+        const back = queries.bestAtGenerated(toGen.generatedStart);
         const contains = back.sourceStart <= p && p < back.sourceEnd;
         const anchoredAt = back.sourceStart === p && back.sourceEnd === p;
         expect(contains || anchoredAt).toBe(true);

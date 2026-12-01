@@ -272,7 +272,7 @@ function readSchema(descriptor, dsl, ctx) {
           fail(`:input schemas are fields-only — '${e.name}' is a ${e.tag}; use :shape or :model if you need behavior`, e.start);
         }
         if (e.tag === 'directive' && e.name !== 'mixin') {
-          fail(`:${kind} schemas only accept '@mixin Name'${kind === 'input' ? " and '@ensure'" : ''} — '@${e.name}' is ${['times', 'softDelete', 'belongsTo', 'hasMany', 'hasOne', 'unique', 'index', 'idStart', 'table', 'tableWas', 'primary'].includes(e.name) ? ':model-only' : 'not a schema directive'}`, e.start);
+          fail(`:${kind} schemas only accept '@mixin Name'${kind === 'input' ? " and '@ensure'" : ''} — '@${e.name}' is ${e.name in MODEL_DIRECTIVES ? ':model-only' : 'not a schema directive'}`, e.start);
         }
       }
     }
@@ -375,7 +375,8 @@ function readFieldedLine(line, entries, ctx) {
         return;
       }
       const name = sym[2];
-      checkScopeName(name, at(sym) + 1, fail);
+      const issue = scopeNameIssue(name);
+      if (issue) fail(issue, at(sym) + 1);
       const bodyTokens = ctx.island(code);
       if (!bodyTokens.length) fail(`@scope :${name}: function body is empty`, at(fn));
       entries.push({ tag: 'scope', name, nameStart: at(sym) + 1, ...ctx.params(paramsNode, `'${name}'`), bodyTokens, start });
@@ -405,12 +406,10 @@ function readFieldedLine(line, entries, ctx) {
   }
 }
 
-// `@scope` names chain as query-builder methods.
-function checkScopeName(name, at, fail) {
-  if (!/^[a-z][a-zA-Z0-9]*$/.test(name)) {
-    fail(`@scope name ':${name}' must be a lowercase-first alphanumeric identifier — scopes chain as query-builder methods`, at);
-  }
-}
+// `@scope` names chain as query-builder methods: why `name` cannot be
+// one, or null.
+const scopeNameIssue = (name) => (/^[a-z][a-zA-Z0-9]*$/.test(name) ? null
+  : `@scope name ':${name}' must be a lowercase-first alphanumeric identifier — scopes chain as query-builder methods`);
 
 // ── fields ───────────────────────────────────────────────────────────
 //
@@ -882,7 +881,7 @@ function readRange(node, fieldName, ctx) {
 
 // A NUMBER's value. Separators are spelling (`1_000`); a BigInt (`1n`)
 // rejects, since a schema value serializes as a JSON number.
-function numberOf(raw, what, at, fail) {
+export function numberOf(raw, what, at, fail) {
   const text = raw.replace(/_/g, '');
   if (text.endsWith('n')) fail(`${what} cannot be a BigInt (${raw}) — schema values are JSON numbers`, at);
   return Number(text);
@@ -965,9 +964,8 @@ export function explainSchemaReject(payload, at) {
       if (!sym) return msg(`@scope requires ':name, -> body' (or ':name, (args) -> body')`, head);
       if (sym.kind !== 'S_SYMBOL') return msg(`@scope name must be a :symbol — '@scope :active, -> @where(active: true)'`, sym);
       const named = { start: sym.start + 1 };
-      if (!/^[a-z][a-zA-Z0-9]*$/.test(sym.value)) {
-        return msg(`@scope name ':${sym.value}' must be a lowercase-first alphanumeric identifier — scopes chain as query-builder methods`, named);
-      }
+      const issue = scopeNameIssue(sym.value);
+      if (issue) return msg(issue, named);
       const rest = toks.slice(toks[2]?.kind === ',' ? 3 : 2);
       if (!rest.length) return msg(`@scope :${sym.value} is missing its body — '@scope :${sym.value}, -> @where(...)'`, named);
       return fnMessage(rest, `@scope :${sym.value}`, msg);
@@ -1258,10 +1256,7 @@ function readModelDirectiveArgs(e, shape, ctx) {
       }
       const arg = { target: t0[2] };
       if (optional) arg.optional = true;
-      if (relAttrs?.as) arg.as = relAttrs.as;
-      if (relAttrs?.foreignKey) arg.foreignKey = relAttrs.foreignKey;
-      if (relAttrs?.through) arg.through = relAttrs.through;
-      if (relAttrs?.targetKey) arg.targetKey = relAttrs.targetKey;
+      for (const key in RELATION_ATTRS) if (relAttrs?.[key]) arg[key] = relAttrs[key];
       return [arg];
     }
     case 'columns': {
@@ -1581,7 +1576,7 @@ function directiveArgSegments(e, { emit, quoted }) {
     emit(', args: [{target: ');
     quoted(a.target, argAt(e, a.target));
     if (a.optional) emit(', optional: true');
-    for (const key of ['as', 'foreignKey', 'through', 'targetKey']) {
+    for (const key in RELATION_ATTRS) {
       if (a[key]) { emit(`, ${key}: `); quoted(a[key], argAt(e, a[key], 0, key)); }
     }
     emit('}]');
@@ -1614,7 +1609,7 @@ function serializeLiteral(v) {
   return String(v);
 }
 
-// ── Compile-time projection folding (opt-in: foldProjections) ──────────────
+// ── Compile-time projection folding (the client-projection extractor) ─────
 //
 // A derived schema like `UserView = User.pick("id", "name")` normally
 // compiles to a runtime method call, which (a) needs the source `User`
@@ -1630,9 +1625,9 @@ function serializeLiteral(v) {
 // runtime call untouched) on anything it can't prove — an unknown base,
 // dynamic args, a field the source doesn't expose, an extend collision.
 // The runtime path is always a correct fallback, so a bail is never a
-// regression. Folding is OFF by default (server/CLI/check keep the runtime
-// algebra, including its `_sourceModel` back-pointer); the browser-bundle
-// extractor turns it on.
+// regression. Only the client-projection extractor (src/projections.js)
+// folds; compiled programs keep the runtime algebra, including its
+// `_sourceModel` back-pointer.
 
 export const FOLD_ALGEBRA = new Set(['pick', 'omit', 'partial', 'required', 'extend']);
 
@@ -1885,7 +1880,7 @@ function foldParseStrLit(node) {
 
 // A schema literal's descriptor (["schema", {}, ["schema-body", {},
 // descriptor, dsl]]), or null.
-export function schemaLiteralOf(node) {
+function schemaLiteralOf(node) {
   if (!Array.isArray(node) || foldStr(node[0]) !== 'schema' || node.length !== 3) return null;
   const body = node[2];
   return Array.isArray(body) && body[0] === 'schema-body' && body[2] && typeof body[2] === 'object' &&
@@ -1899,10 +1894,10 @@ export function schemaLiteralOf(node) {
 // never writes to the tree, so a caller that only wants to READ the
 // projected shapes leaves the program alone.
 function walkDerivedSchemas(sexpr, onFolded) {
-  if (!Array.isArray(sexpr)) return;
+  const byName = new Map();
+  if (!Array.isArray(sexpr)) return byName;
   const head = foldStr(sexpr[0]);
   const stmts = (head === 'program' || head === 'block') ? sexpr.slice(2) : [sexpr];
-  const byName = new Map();
   for (const stmt of stmts) {
     if (!Array.isArray(stmt)) continue;
     // Unwrap `export <assign>` to reach the assignment node.
@@ -1929,13 +1924,15 @@ function walkDerivedSchemas(sexpr, onFolded) {
     byName.set(name, folded);
     onFolded({ name, descriptor: folded, node: assign, exported });
   }
+  return byName;
 }
 
 // Rewrite every foldable derived-schema assignment to a fresh,
-// self-contained schema literal. Mutates `sexpr`. Called by compile()
-// only when options.foldProjections is set.
+// self-contained schema literal. Mutates `sexpr`; returns the same-file
+// name → descriptor map, literals and folded projections alike (last
+// binding wins). The client-projection extractor reads that map.
 export function foldDerivedSchemas(sexpr) {
-  walkDerivedSchemas(sexpr, ({ descriptor, node }) => { node[3] = ['schema', {}, ['schema-body', {}, descriptor, ['none', {}]]]; });
+  return walkDerivedSchemas(sexpr, ({ descriptor, node }) => { node[3] = ['schema', {}, ['schema-body', {}, descriptor, ['none', {}]]]; });
 }
 
 // The same projections, READ rather than written: the shape each
