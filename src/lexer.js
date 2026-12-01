@@ -377,7 +377,7 @@ const OPS2 = {
 // '??' continues like its operator family ('&&'/'||'): a multi-line nullish
 // chain is one logical line. Deliberately excludes '=': it continues
 // through the grammar's dedicated `= TERMINATOR` / `= INDENT` rules instead.
-const UNFINISHED = new Set([
+export const UNFINISHED = new Set([
   '.', '?.', 'UNARY', 'DO', 'MATH', 'UNARY_MATH', '+', '-', '**', 'SHIFT',
   'RELATION', 'COMPARE', '&', '^', '|', '&&', '||', '??', 'TERNARY', 'EXTENDS',
 ]);

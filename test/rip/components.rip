@@ -9297,6 +9297,150 @@ code 'a module binding spelled like a tag renders its value and keeps the block 
   };
   '''
 
+# A word ending a key's value or an operator's operand is in a value: the
+# block below its line is the line head's (or the control head's), by
+# position alone, whatever binds the word.
+code "a word ending an attribute value leaves the block to its line's head", '''
+  import { label, data } from './m.js'
+  export A = component
+    render
+      nav aria-label: label
+        p title: 1 + data
+          hr
+  ''', '''
+  import { label, data } from './m.js';
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('nav');
+      this._el0.setAttribute('data-part', 'A');
+      { const __v = label; if (__v != null) this._el0.setAttribute('aria-label', __v); }
+      this._el1 = document.createElement('p');
+      { const __v = (1 + data); if (__v != null) this._el1.setAttribute('title', __v); }
+      this._el2 = document.createElement('hr');
+      this._el1.appendChild(this._el2);
+      this._el0.appendChild(this._el1);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a word ending a condition or a switch subject leaves the block to its control head', '''
+  import { label, data } from './m.js'
+  export A = component
+    render
+      div
+        if not data
+          hr
+        switch label
+          when 1
+            br
+  ''', '''
+  import { label, data } from './m.js';
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._anchor1 = document.createComment('if');
+      this._el0.appendChild(this._anchor1);
+      this._anchor3 = document.createComment('if');
+      this._el0.appendChild(this._anchor3);
+      return this._el0;
+    }
+    _setup() {
+      {
+        const anchor = this._anchor1;
+        let currentBlock = null;
+        let showing = null;
+        __effect(() => {
+          const show = !!(!data);
+          const want = show ? 'then' : null;
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_0(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+      {
+        const anchor = this._anchor3;
+        let currentBlock = null;
+        let showing = null;
+        __effect(() => {
+          const show = !!((label === 1));
+          const want = show ? 'then' : null;
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_1(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+    }
+    create_block_0(ctx) {
+      let _el2;
+      return {
+        c() {
+          _el2 = document.createElement('hr');
+          this._first = _el2;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el2, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_el2);
+        }
+      };
+    }
+    create_block_1(ctx) {
+      let _el4;
+      return {
+        c() {
+          _el4 = document.createElement('br');
+          this._first = _el4;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el4, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_el4);
+        }
+      };
+    }
+  };
+  '''
+
 fail "a module binding's one-line arrow on its line is that word's call, which takes no children", '''
   menu = 5
   A = component
