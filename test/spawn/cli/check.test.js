@@ -2265,6 +2265,69 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
+  // The arguments a package writes are its own wherever the reference sits:
+  // beside a nullable arm (`any[] | null` is `any[]`), at a sibling's
+  // reference (`Box<any>` defers `Box`, not the `any`), and inside a foreign
+  // member it instantiated (`PromiseFulfilledResult<PromiseFulfilledResult<any>>`).
+  // An `any` a dependency fixed by inheritance (`Foo extends Base<any>`) or
+  // in a static, a lib alias's insides (`BodyInit`, and `OnErrorEventHandler`
+  // whose name an optional arm drops), and an argument a declaration
+  // defaults (`CustomEvent`) are not. Each shape in both orders.
+  test('--public descends into the type arguments a package wrote, through nullable unions and sibling references', async () => {
+    const F = "{ value: string, status: 'fulfilled' }";
+    const ok = "  { value: 'x', status: 'fulfilled' }";
+    const dir = workspace({
+      'package.json': JSON.stringify({ name: '@q6/descend', exports: { '.': './index.rip' } }),
+      'node_modules/dep/package.json': JSON.stringify({ name: 'dep', types: './index.d.ts' }),
+      'node_modules/dep/index.d.ts': [
+        'export interface Base<T> { x: T }',
+        'export interface Foo extends Base<any> { k: 1 }',
+        'export type Handler = ((e: any) => void) | null',
+        'export declare class Klass { static x: any }',
+      ].join('\n') + '\n',
+      'index.rip': [
+        "import type { Foo, Handler } from 'dep'",
+        "import { Klass } from 'dep'",
+        'export interface Box<T>',
+        '  v: T',
+        'export def a(n: number): any[] | null', '  null',
+        'export def ar(n: number): null | any[]', '  null',
+        "export def b(n: number, x: Promise<any> | undefined): string", "  'x'",
+        "export def br(n: number, x: undefined | Promise<any>): string", "  'x'",
+        'export def c(n: number): Box<any> | null', '  null',
+        'export def d(n: number): { value: Box<any> }', '  { value: { v: 1 } }',
+        `export def e(n: number): PromiseFulfilledResult<PromiseFulfilledResult<any>> | ${F}`, ok,
+        `export def er(n: number): ${F} | PromiseFulfilledResult<PromiseFulfilledResult<any>>`, ok,
+        "export def f(n: number): Foo | { x: string, k: 1 }", "  { x: 'x', k: 1 }",
+        "export def fr(n: number): { x: string, k: 1 } | Foo", "  { x: 'x', k: 1 }",
+        "export def lib(n: number, body: BodyInit | null): string", "  'x'",
+        "export def libr(n: number, body: null | BodyInit): string", "  'x'",
+        "export def g(n: number, x?: OnErrorEventHandler, y?: Handler, z: CustomEvent | null): string", "  'x'",
+        "export def k(n: number): { x: string } | typeof Klass", "  { x: 'x' }",
+        "export def kr(n: number): typeof Klass | { x: string }", "  { x: 'x' }",
+        "export def s(n: number, x?: any[]): Box<any> | string", "  'x'",
+      ].join('\n') + '\n',
+    });
+    try {
+      const out = (await check(dir, ['--public'])).stdout;
+      const rows = out.split('\n').filter((l) => l.includes('└─')).map((l) => l.trim().replace(/\s+/g, ' '));
+      expect(rows.sort()).toEqual([
+        '└─ index.rip:11:26 any at: br(x)<0>',
+        '└─ index.rip:13:1 any at: c()<0>',
+        '└─ index.rip:15:28 any at: d().value<0>',
+        '└─ index.rip:17:1 any at: e().value|1<0>',
+        '└─ index.rip:19:1 any at: er().value|1<0>',
+        '└─ index.rip:35:1 any at: s()|1<0>',
+        '└─ index.rip:35:25 any at: s(x)[]',
+        '└─ index.rip:5:1 any at: a()[]',
+        '└─ index.rip:7:1 any at: ar()[]',
+        '└─ index.rip:9:25 any at: b(x)<0>',
+      ]);
+      for (const clean of ['Box', 'f', 'fr', 'lib', 'libr', 'g', 'k', 'kr']) expect(out).toMatch(new RegExp(`✓ ${clean} `));
+      expect(out).toContain('10 positions need a type');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   // Q4 — a package publishes from inside itself. `npm pack` roots the
   // tarball at the package directory, so an entry named with `../` is not in
   // the shipped artifact at all: the shape resolves only inside a symlinked
