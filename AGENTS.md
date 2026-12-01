@@ -149,7 +149,11 @@ repository root; consulted for UNDERSTANDING → docs/.
  binding: never `await` between a module-level match and its `_`
  read (pinned). A match write in a parameter default rejects
  positioned. The emitter-minted `_` is a write target, never a
- user declaring form.
+ user declaring form. In a render, each generated function (create,
+ effect, block factory, prop cell, handler) that holds a match write
+ declares its own `_`; a `_` read in one holding no match rejects
+ positioned, naming the `~=` computed spelling (docs/TEMPLATES-PLAN.md
+ decision 13).
 
 ## Lowering Doctrine (rule 2, in full)
 
