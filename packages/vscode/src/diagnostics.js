@@ -14,7 +14,7 @@ import {
   SUPPRESSED_TS_CODES, collapseCellArms, diagnosticTagsFor, prettifyRouteUnion, scrubFaceArtifacts, unmintFaceNames, nearestSpelling,
 } from './translate.js';
 import { alwaysReported, isSyntaxClass } from './scopes.js';
-import { declaredButUninstalled } from './mirror.js';
+import { declaredButUninstalled, isIdentifierName, ripPattern } from './mirror.js';
 
 // A CompileError → { reason, start, end } in SOURCE offsets: the first
 // message line with its `path:line:col:` prefix stripped (the excerpt
@@ -281,7 +281,7 @@ export function mapTsDiagnostic(good, d) {
   let message = unmintFaceNames(d.message, good.faceNames);
   if (d.code === 2502 || d.code === 7022) {
     const spanText = good.source.slice(span[0], span[1]);
-    if (/^[A-Za-z_$][\w$]*$/.test(spanText)) message = message.replace(/^'[^']*'/, `'${spanText}'`);
+    if (isIdentifierName(spanText)) message = message.replace(/^'[^']*'/, `'${spanText}'`);
   }
   // A route union in the message renders for READING: each dynamic
   // member re-labels as the parameterized display its route file
@@ -360,7 +360,7 @@ export function mapTsDiagnostic(good, d) {
   // another callee keeps its diagnostic.
   if (d.code === 2345) {
     const line = good.code.slice(good.code.lastIndexOf('\n', s) + 1, good.code.indexOf('\n', s) === -1 ? undefined : good.code.indexOf('\n', s)).trim();
-    const read = /^this\.([A-Za-z_$][\w$]*) = getContext_*\((.+), '([^']*)'\);$/.exec(line);
+    const read = ripPattern(/^this\.(%N) = getContext_*\((.+), '([^']*)'\);$/).exec(line);
     if (read && read[1] === read[3] && (good.kinds ?? []).some((k) => k.provider != null && k.name === read[1] && k.provider === read[2])) return null;
   }
   // A REQUIRED PROP THE CONSTRUCTION OMITS. The props parameter spells a
@@ -395,7 +395,7 @@ export function mapTsDiagnostic(good, d) {
     const lineEnd = good.code.indexOf('\n', s);
     const line = good.code.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
     if (line.includes("['__offers']>")) {
-      const name = /^declare ([A-Za-z_$][\w$]*): /.exec(line.trimStart())?.[1];
+      const name = ripPattern(/^declare (%N): /).exec(line.trimStart())?.[1];
       if (name === undefined) return null;
       const row = (good.kinds ?? []).find((k) => k.provider != null && k.name === name && k.start >= span[0] && k.end <= span[1]);
       if (row) {

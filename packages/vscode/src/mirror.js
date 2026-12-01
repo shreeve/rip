@@ -22,9 +22,19 @@ const compilerModule = async (rel, what) => {
   }
   throw new Error(`rip ${what} not found (looked for ../../../src/${rel} and ../compiler/src/${rel})`);
 };
-// Exported: the server's definition filter reads the same vocabulary —
-// one loader, one spelling of what an identifier is.
-export const { identifierRunAt } = await compilerModule('ident.js', 'identifier vocabulary');
+// Exported: one loader, one spelling of what an identifier is. Rip's
+// vocabulary (ident.js) reads Rip source and the faces that spell its
+// names — IDENT_PART is its one-character test, for scanners that walk
+// left, and IDENT_SOURCE its pattern. tsgo's own text (hover, completion,
+// probe answers) prints TypeScript identifiers, which TS_IDENT_SOURCE —
+// IDENT_SOURCE's one TS-text counterpart — spells by the ECMAScript rule
+// (a `u`-flag pattern).
+export const { identifierRunAt, isIdentifierName, IDENT_PART, IDENT_SOURCE } = await compilerModule('ident.js', 'identifier vocabulary');
+export const TS_IDENT_SOURCE = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*`;
+// A pattern whose every `%N` stands for one identifier: Rip's over Rip
+// text, TypeScript's over tsgo's.
+export const ripPattern = (re) => new RegExp(re.source.replaceAll('%N', IDENT_SOURCE), re.flags);
+export const tsPattern = (re) => new RegExp(re.source.replaceAll('%N', TS_IDENT_SOURCE), `${re.flags}u`);
 // One spelling of which checkout owns a path, shared with the runtime
 // loader: a second copy here could drift, and then a file would type
 // against one tree and execute against another.
@@ -804,7 +814,6 @@ export function mirrorRelForFsPath(fsPath, workspaceRoot) {
 // It must NOT be reused anywhere a mapping, diagnostic, or closure edge
 // depends on it.
 
-const IDENT = String.raw`[A-Za-z_$][A-Za-z0-9_$]*`;
 // Words that open a declaration form — never the exported NAME in
 // rip's bare `export name = …` production.
 const EXPORT_KEYWORDS = new Set([
@@ -813,15 +822,16 @@ const EXPORT_KEYWORDS = new Set([
 ]);
 const DECLARATION = new RegExp(
   String.raw`^(?:declare\s+)?(?:async\s+)?(?:abstract\s+)?(?:const\s+)?` +
-  String.raw`(type|interface|class|function|def|const|let|var|namespace|module)\s+(${IDENT})\b`,
+  String.raw`(type|interface|class|function|def|const|let|var|namespace|module)\s+(${IDENT_SOURCE})`,
 );
-const STAR = new RegExp(String.raw`^\*\s*(?:as\s+(${IDENT})\s+)?from\s*['"]([^'"]+)['"]`);
-const CLAUSE = new RegExp(String.raw`^(?:(type)\s+)?(${IDENT}|default)(?:\s+as\s+(${IDENT}|default))?$`);
+const STAR = new RegExp(String.raw`^\*\s*(?:as\s+(${IDENT_SOURCE})\s+)?from\s*['"]([^'"]+)['"]`);
+const CLAUSE = new RegExp(String.raw`^(?:(type)\s+)?(${IDENT_SOURCE}|default)(?:\s+as\s+(${IDENT_SOURCE}|default))?$`);
 // A pattern binding: an identifier before a separator, closer, end, or
 // `=` (a default's name is still bound). A renamed key's `a:` matches
 // none of these — `renamed` is the binding.
-const PATTERN_NAME = new RegExp(String.raw`(${IDENT})\s*(?:[,}\]=]|$)`, 'g');
+const PATTERN_NAME = new RegExp(String.raw`(${IDENT_SOURCE})\s*(?:[,}\]=]|$)`, 'g');
 const FROM_SPEC = /^from\s*['"]([^'"]+)['"]/;
+const GLOBAL_DECLARATION = new RegExp(String.raw`^globalThis\.(${IDENT_SOURCE})\s*\?\?=`);
 
 // The exported names of one `.rip` SOURCE, split by declaration space.
 // `stars` carries `export * from …` specifiers (the caller resolves them
@@ -846,7 +856,7 @@ export function scanExportNames(source) {
     // A top-level `globalThis.NAME ??=` declares the global (the face
     // emits the typed declaration); the stub carries an `any` twin so the
     // name resolves before anything compiles.
-    const g = /^globalThis\.([A-Za-z_$][A-Za-z0-9_$]*)\s*\?\?=/.exec(lines[i]);
+    const g = GLOBAL_DECLARATION.exec(lines[i]);
     if (g) { globals.add(g[1]); continue; }
     if (!/^export\b/.test(lines[i])) continue;   // exports are top-level: column 0
     let rest = lines[i].slice('export'.length).trim();
@@ -916,7 +926,7 @@ export function scanExportNames(source) {
     // rip's own production: `export name = …`, with any of the binding
     // markers the language spells after the name (`!`, `:=`, `=!`, an
     // annotation, a type-parameter list).
-    const bare = new RegExp(String.raw`^(${IDENT})`).exec(rest);
+    const bare = new RegExp(String.raw`^(${IDENT_SOURCE})`).exec(rest);
     if (!bare || EXPORT_KEYWORDS.has(bare[1])) continue;
     const name = bare[1];
     values.add(name);

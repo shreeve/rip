@@ -58,7 +58,7 @@
 
 import path from 'node:path';
 import { generatedSpanToSource } from './translate.js';
-import { ripSpecifierTarget } from './mirror.js';
+import { ripSpecifierTarget, isIdentifierName, ripPattern } from './mirror.js';
 
 // A defect no annotation answers. Reported under every mode — gating one of
 // these would hide a real bug behind "gradual mode", and there is no
@@ -443,7 +443,7 @@ export function assignmentFlowsOf(stores, source) {
     const value = stores.role(n.nodeId, 'value');
     if (typeof target?.sourceStart !== 'number' || typeof value?.sourceStart !== 'number') continue;
     const name = source.slice(target.sourceStart, target.sourceEnd);
-    if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) continue;
+    if (!isIdentifierName(name)) continue;
     const holes = bodies
       .filter((b) => b.bodyStart >= value.sourceStart && b.bodyEnd <= value.sourceEnd)
       .map((b) => [b.bodyStart, b.bodyEnd]);
@@ -595,15 +595,15 @@ export function importBindingsOf(stores, source) {
     const braced = /\{([^}]*)\}/.exec(text);
     for (const part of (braced?.[1] ?? '').split(',')) {
       const [imported, local] = part.trim().split(/\s+as\s+/).map((s) => s.trim());
-      if (!/^[A-Za-z_$\x7f-\uffff][\w$\x7f-\uffff]*$/.test(imported ?? '')) continue;
+      if (!isIdentifierName(imported)) continue;
       out.push({ local: local || imported, imported, module });
     }
     // The default binding: the bare name between `import` and the first
-    // comma or `from`, with any braced list removed first. The identifier
-    // class matches the lexer's IDENT_START/IDENT_PART — narrower here
-    // would drop a binding the compiler bound.
+    // comma or `from`, with any braced list removed first, in the lexer's
+    // identifier vocabulary — narrower would drop a binding the compiler
+    // bound.
     const head = text.replace(/\{[^}]*\}/, '').replace(/^import\s+/, '');
-    const def = /^([A-Za-z_$\x7f-\uffff][\w$\x7f-\uffff]*)\s*(?:,|from\b)/.exec(head);
+    const def = ripPattern(/^(%N)\s*(?:,|from\b)/).exec(head);
     if (def) out.push({ local: def[1], imported: 'default', module });
   }
   return out;
@@ -623,7 +623,7 @@ export function importBindingsOf(stores, source) {
 export function namespaceImportsOf(stores, source) {
   const out = [];
   for (const { module, text } of importNodesOf(stores, source)) {
-    const ns = /\*\s*as\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\b/.exec(text);
+    const ns = ripPattern(/\*\s*as\s+(%N)\s+from\b/).exec(text);
     if (ns) out.push({ local: ns[1], module });
   }
   return out;

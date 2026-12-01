@@ -76,6 +76,28 @@ const THREE_FILES = {
 const APP_AB = 'import { aa } from "./a.rip"\nimport { bb } from "./b.rip"\nk = aa + bb\n';
 
 describe.concurrent.skipIf(!tsgoAvailable)('completions', () => {
+  // A member ask the face cannot answer runs the dot probe, which swaps the
+  // buffer's face document under tsgo. Asks arriving meanwhile wait for the
+  // probe to restore: a hover never answers through the probe text, where
+  // the lines below the ask sit one statement off.
+  test('a completion probe holds tsgo alone: concurrent hovers answer the buffer\'s own face', async () => {
+    const good = 'obj = { alpha: 1, beta: "s" }\ncount := 1\nfirst = 10\nsecond = "text"\nconsole.log first, second, count\n';
+    const asking = 'obj = { alpha: 1, beta: "s" }\nq = obj.\ncount := 1\nfirst = 10\nsecond = "text"\nconsole.log first, second, count\n';
+    await inWorkspace({}, async (api) => {
+      await api.open('app.rip', good);
+      await api.change('app.rip', asking);
+      const hoverText = async (line) => (await api.hover('app.rip', line, 1))?.contents?.value ?? null;
+      const alone = [await hoverText(2), await hoverText(3), await hoverText(4)];
+      expect(alone[1]).toContain('first: number');
+      expect(alone[2]).toContain('second: string');
+      for (let round = 0; round < 3; round++) {
+        const [completion, ...hovers] = await Promise.all([api.completion('app.rip', 1, 8), hoverText(2), hoverText(3), hoverText(4)]);
+        expect(completion.items.map((i) => i.label)).toEqual(expect.arrayContaining(['alpha', 'beta']));
+        expect(hovers).toEqual(alone);
+      }
+    });
+  }, 30000);
+
   test('member completion serves with resolve-lazy detail; scaffolding labels never surface', async () => {
     await inWorkspace({}, async (api) => {
       // A reactive declaration brings the __ runtime into the face —

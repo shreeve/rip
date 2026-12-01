@@ -45,6 +45,7 @@ import { test, expect, describe } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // The harness wrapper and fixtures.
 //
@@ -312,6 +313,60 @@ describe.concurrent.skipIf(!tsgoAvailable)('the workspace project model', () => 
       fs.rmSync(ws, { recursive: true, force: true });
     }
   }, 60000);
+
+  // VS Code percent-encodes what a uri reserves — a space, `[id]`, `@` as
+  // %40, which pathToFileURL leaves bare — so an open buffer is found by its
+  // PATH: a uri spelled from the path misses it, the importer checks against
+  // the dependency's DISK face, and a symbol search never learns the open
+  // dependency does not compile.
+  test('percent-encoded uris: an open dependency governs its importer and refuses a search while it is broken', async () => {
+    const IMPORTER = "import { f } from './b.rip'\nr = f 'str'\nconsole.log r\n";
+    await inHarnessWorkspace({ 'b.rip': 'export f = (x) -> x\n', 'a.rip': IMPORTER }, async (api) => {
+      expect(api.uriOf('a.rip')).toMatch(/%20.*%5Bid%5D.*%40x/);
+      expect(api.uriOf('a.rip')).not.toBe(pathToFileURL(path.join(api.ws, 'a.rip')).href);
+      await api.open('b.rip', 'export f = (x: number): number -> x\n'); // unsaved annotation
+      await api.open('a.rip', IMPORTER);
+      expect(api.codes('a.rip')).toContain(2345);
+      const [definition] = await api.definition('a.rip', 1, 4);
+      expect(definition.uri).toBe(api.uriOf('b.rip')); // the open buffer, in the client's own spelling
+      await api.change('b.rip', 'q = {}.\ncount := 1\nexport f = (x) -> x\n'); // does not compile
+      await expect(api.references('a.rip', 1, 4)).rejects.toThrow(/b\.rip does not compile/);
+    }, { prefix: 'rip pm [id] @x-', ...SESSION });
+  }, 30000);
+
+  // An edit to an OPEN dependency can change which imports carry type
+  // information, and so the importer's gate, with the importer untouched.
+  test('annotating an open dependency re-gates its importer without an importer edit', async () => {
+    const IMPORTER = "import { f } from './b.rip'\nr = f 'str'\nconsole.log r\n";
+    await inWorkspace({ 'b.rip': 'export f = (x) -> x\n', 'a.rip': IMPORTER }, async (api) => {
+      await api.open('a.rip', IMPORTER);
+      await api.open('b.rip', 'export f = (x) -> x\n');
+      expect(api.codes('a.rip')).not.toContain(2345); // nothing typed crosses yet
+      await api.change('b.rip', 'export f = (x: number): number -> x\n');
+      await api.until('a.rip', (codes) => codes.includes(2345));
+    });
+  }, 30000);
+
+  // One root per session: a second folder outside the first folder's root
+  // is not served, and the session says so rather than answering every
+  // import there as unresolved. A folder inside the root is served.
+  test('a multi-root workspace names the folders it does not serve', async () => {
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'rip-pm-other-'));
+    try {
+      await inHarnessWorkspace({ 'a.rip': 'x = 1\n', 'sub/b.rip': 'y = 2\n' }, async (api) => {
+        expect(api.messages).toHaveLength(1);
+        expect(api.messages[0].type).toBe(2); // Warning
+        expect(api.messages[0].message).toContain(other);
+        expect(api.messages[0].message).not.toContain(path.join(api.ws, 'sub'));
+      }, { prefix: 'rip-pm-', ...SESSION, folders: [other] });
+      const ws = makeWorkspace({ 'sub/b.rip': 'y = 2\n' });
+      try {
+        await inHarnessSession(ws, async (api) => {
+          expect(api.messages).toEqual([]);
+        }, { ...SESSION, folders: [path.join(ws, 'sub')] });
+      } finally { fs.rmSync(ws, { recursive: true, force: true }); }
+    } finally { fs.rmSync(other, { recursive: true, force: true }); }
+  }, 30000);
 });
 
 // Disk-layer hygiene: mirror-tree ownership, collision guards, and
@@ -319,6 +374,22 @@ describe.concurrent.skipIf(!tsgoAvailable)('the workspace project model', () => 
 // clobber or escape user territory.
 describe.concurrent.skipIf(!tsgoAvailable)('disk-layer hygiene', () => {
   const mirrorFileOf = (ws, rel) => path.join(ws, '.rip', 'editor', rel + '.ts');
+
+  // A deletion skips an open buffer's mirror (the buffer owns it), so the
+  // close is where its face leaves: the importer is owed its TS2307, with
+  // no edit of its own.
+  test('a dependency deleted while open leaves the program when it closes', async () => {
+    await inWorkspace({ 'a.rip': APP, 'util.rip': UTIL }, async (api) => {
+      await api.open('a.rip', APP);
+      await api.open('util.rip', UTIL);
+      expect(api.codes('a.rip')).not.toContain(2307);
+      fs.rmSync(path.join(api.ws, 'util.rip'));
+      api.watched([['util.rip', 3]]);
+      api.close('util.rip');
+      await api.until('a.rip', (codes) => codes.includes(2307));
+      expect(fs.existsSync(mirrorFileOf(api.ws, 'util.rip'))).toBe(false);
+    });
+  }, 30000);
 
   // What a PRUNE must remove is the compiled face, not every byte. A
   // workspace `.rip` is stubbed into the program at startup (the gate
@@ -466,7 +537,7 @@ describe.concurrent.skipIf(!tsgoAvailable)('disk-layer hygiene', () => {
       fs.writeFileSync(path.join(outside, 'lonely.rip'), 'x = 1\nconsole.log x\n');
       fs.mkdirSync(path.join(outside, 'ws'));
       await inSession(path.join(outside, 'ws'), async (api) => {
-        await api.openUri('file://' + path.join(outside, 'lonely.rip'), 'x = 1\nconsole.log x\n');
+        await api.openUri(pathToFileURL(path.join(outside, 'lonely.rip')).href, 'x = 1\nconsole.log x\n');
         await api.sleep(800); // give a wrong wrapper write time to land
         // The user's tsconfig survives byte-identical, their dir gains
         // nothing, and the workspace's .rip/ holds only the mirror root.

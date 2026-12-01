@@ -13,6 +13,7 @@ import { test, expect, describe } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { compile } from '../../../../src/compiler.js';
 import {
   lineStartsOf, offsetToPosition, positionToOffset,
@@ -58,7 +59,7 @@ describe.skipIf(!tsgoAvailable)('rip → tsgo → rip round trip', () => {
 
     const { client } = await startTsgo(root);
     try {
-      const uri = 'file://' + path.join(root, 'demo.rip.ts');
+      const uri = pathToFileURL(path.join(root, 'demo.rip.ts')).href;
       client.notify('textDocument/didOpen', {
         textDocument: { uri, languageId: 'typescript', version: 1, text: code },
       });
@@ -139,7 +140,7 @@ describe.skipIf(!tsgoAvailable)('rip → tsgo → rip round trip', () => {
       },
     });
     try {
-      const uri = 'file://' + path.join(root, 'tags.rip.ts');
+      const uri = pathToFileURL(path.join(root, 'tags.rip.ts')).href;
       client.notify('textDocument/didOpen', {
         textDocument: { uri, languageId: 'typescript', version: 1, text: code },
       });
