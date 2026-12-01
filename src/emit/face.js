@@ -52,6 +52,10 @@ const isQuotedLiteral = (x) => {
 
 const NO_HOST = { hostSpan: null, hostNodeId: null };
 
+// The provision asks whose literal first argument the TS face checks (providedAsk).
+const SOURCE_ASKS = ['source'];
+const ROUTER_ASKS = ['push', 'replace'];
+
 // The face's records a capture diverts (tsScratchRecords).
 const SCRATCH_RECORDS = ['mutables', 'classDecls', 'attrNames', 'importedRefs', 'runtimeRefs', 'memberDecls', 'narrowedDecls', 'pendingTypeDecls', 'indexedLoops'];
 
@@ -420,13 +424,12 @@ export class TsFace extends JsFace {
   // whose error lands on an INNER line doesn't suppress it and
   // surfaces as TS2578 — visible and actionable, never a silent drop.
   tsWithDirectives(cx, node, pad, fn, padFirst = false) {
-    const attached = takeTsDirectives(cx, node);
-    if (attached !== undefined) for (const d of attached) directiveLine(cx, d, pad, padFirst);
+    this.tsDirectiveLines(cx, takeTsDirectives(cx, node), pad, padFirst);
     fn();
   }
 
   tsDirectiveLines(cx, directives, pad, padFirst = false) {
-    for (const d of directives ?? []) directiveLine(cx, d, pad, padFirst);
+    if (directives != null) for (const d of directives) directiveLine(cx, d, pad, padFirst);
   }
 
   // Directives inside RENDER bodies: a `# @ts-expect-error` above a
@@ -437,10 +440,7 @@ export class TsFace extends JsFace {
   // error landing on a later line of the same lowering stays visible
   // as TS2578 rather than silently dropping the author's marker.
   tsRenderDirectives(cx, node, pad) {
-    if (node == null) return;
-    const attached = takeTsDirectives(cx, node);
-    if (attached === undefined) return;
-    for (const d of attached) directiveLine(cx, d, pad, true);
+    if (node != null) this.tsDirectiveLines(cx, takeTsDirectives(cx, node), pad, true);
   }
 
   // TS-face emission of the type/interface declarations a statement
@@ -1154,15 +1154,14 @@ export class TsFace extends JsFace {
 
   // Registers a call's checked-ask argument for callArg's wrap.
   tsRegisterCheckedArgs(cx, n) {
-    const sourceKey = this.sourceKeyArgOf(cx, n);
-    if (sourceKey !== null) {
-      (this._sourceKeyArgs ??= new Set()).add(sourceKey);
+    if (this.appStashSpec !== null && this.providedAsk(cx, n, 'stash', SOURCE_ASKS) !== null) {
+      (this._sourceKeyArgs ??= new Set()).add(n[3]);
       this.needs.add('sourceKey');
     }
-    const routerArg = this.routerArgOf(cx, n);
-    if (routerArg !== null) {
-      (this._routerArgs ??= new Map()).set(routerArg.arg, routerArg.wrap);
-      if (routerArg.wrap) this.needs.add('route');
+    const via = this.routesUnion === null ? null : this.providedAsk(cx, n, 'router', ROUTER_ASKS);
+    if (via !== null) {
+      (this._routerArgs ??= new Map()).set(n[3], via === 'accessor');
+      if (via === 'accessor') this.needs.add('route');
     }
   }
 
@@ -1542,22 +1541,11 @@ export class TsFace extends JsFace {
     return kinds;
   }
 
-  // The component hooks below do nothing when `info` is null (a component
-  // with no typed-member record).
-  tsComponentDeclares(cx, info, pad) {
-    if (info !== null) this.componentMemberDeclares(cx, info, pad);
-  }
-
+  // The component hooks (tsComponentDeclares, tsComponentCtor,
+  // tsInitPropsType, this one) do nothing when `info` is null (a
+  // component with no typed-member record).
   tsNoteComponentProps(cx, info) {
     if (info !== null) this.componentProps[cx.componentBinding] = { required: requiredProps(info) };
-  }
-
-  tsComponentCtor(cx, info, pad) {
-    if (info !== null) this.componentCtorDecl(cx, info, pad);
-  }
-
-  tsInitPropsType(cx, info) {
-    if (info !== null) this.initPropsType(cx, info);
   }
 
   // A readonly (`=!`) member declares `readonly` on the class, and TS
@@ -2425,9 +2413,7 @@ export class TsFace extends JsFace {
     // alias, interface) declines: its errors land on inner lines
     // the directive cannot govern (place-or-decline).
     const directives = takeTsDirectives(cx, s);
-    if (directives !== undefined && !decl.text.includes('\n')) {
-      for (const d of directives) directiveLine(cx, d, pad, true);
-    }
+    if (!decl.text.includes('\n')) this.tsDirectiveLines(cx, directives, pad, true);
     cx.b.tsOnly(() => {
       cx.b.emit(pad);
       mark(cx, s, '$self', () => mark(cx, s, 'declaration', () => {
@@ -2595,49 +2581,25 @@ export class TsFace extends JsFace {
 
   // ── calls and operators, face-only members ─────────────────────────
 
-  // The checked spellings of a stash-handle ask: a call whose callee
-  // chain is EXACTLY `this.stash.source` (`@stash.source(...)`) or the
-  // barrel accessor's `currentStash().source` / `currentStash()?.source`,
-  // and whose first argument is a plain quoted string literal. A bound
-  // alias (`d = @stash; d.source(...)`) or a computed key stays on
-  // the package's permissive overload — the same syntactic-gate
-  // doctrine as the href wrap. A component declaring its OWN `stash`
-  // member shadows the ambient stash (the ambience splice skips the
-  // name too), so its `.source(...)` calls are not stash asks and stay
-  // unwrapped.
-  sourceKeyArgOf(cx, node) {
-    if (this.appStashSpec === null || !isCall(node)) return null;
-    const arg = node[3];
-    if (!isQuotedLiteral(arg)) return null;
+  // The checked spellings of a provision ask (`stash` with SOURCE_ASKS,
+  // `router` with ROUTER_ASKS): a call whose callee chain is EXACTLY
+  // `this.<name>.<method>` (`@stash.source(...)`, `@router.push(...)`)
+  // or the barrel accessor's `currentStash().source` /
+  // `currentRouter()?.push`, and whose first argument is a plain quoted
+  // string literal. Answers 'field' or 'accessor' for the spelling, or
+  // null. A bound alias (`d = @stash; d.source(...)`) or a computed key
+  // stays on the package's permissive overload — the same
+  // syntactic-gate doctrine as the href wrap. A component declaring its
+  // OWN `stash` or `router` member shadows the ambient provision (the
+  // ambience splice skips the name too), so its calls are not asks and
+  // stay unrecorded, as does every other `.source` / `.push`.
+  providedAsk(cx, node, name, methods) {
+    if (!isCall(node) || !isQuotedLiteral(node[3])) return null;
     const callee = node[2];
-    if (!isNode(callee) || callee.length !== 4 || wordOf(callee[3]) !== 'source') return null;
+    if (!isNode(callee) || callee.length !== 4 || !methods.includes(wordOf(callee[3]))) return null;
     const recv = callee[2];
-    if (callee[0] === '.' && thisField(recv) === 'stash') return shadowsProvision(cx, 'stash') ? null : arg;
-    if ((callee[0] === '.' || callee[0] === '?.') && isAccessorCall(cx, recv, cx.facts.appAccessors.stash)) return arg;
-    return null;
-  }
-
-  // The router surface's twin: a call whose callee chain is EXACTLY
-  // `this.router.push` / `this.router.replace`, or the barrel
-  // accessor's `currentRouter().push` / `currentRouter()?.push` (and
-  // `replace`), with a quoted string literal first argument. The
-  // argument span joins routeWraps so completions know the slot.
-  // On the ambient router nothing is emitted (its const conditional
-  // checks the literal); on the accessor `wrap` asks callArg for the
-  // `__ripRoute` wrap. A component declaring its own `router` member
-  // shadows the ambient router; its calls stay unrecorded, as does
-  // every non-router `.push`.
-  routerArgOf(cx, node) {
-    if (this.routesUnion === null || !isCall(node)) return null;
-    const arg = node[3];
-    if (!isQuotedLiteral(arg)) return null;
-    const callee = node[2];
-    if (!isNode(callee) || callee.length !== 4) return null;
-    const method = wordOf(callee[3]);
-    if (method !== 'push' && method !== 'replace') return null;
-    const recv = callee[2];
-    if (callee[0] === '.' && thisField(recv) === 'router') return shadowsProvision(cx, 'router') ? null : { arg, wrap: false };
-    if ((callee[0] === '.' || callee[0] === '?.') && isAccessorCall(cx, recv, cx.facts.appAccessors.router)) return { arg, wrap: true };
+    if (callee[0] === '.' && thisField(recv) === name) return shadowsProvision(cx, name) ? null : 'field';
+    if ((callee[0] === '.' || callee[0] === '?.') && isAccessorCall(cx, recv, cx.facts.appAccessors[name])) return 'accessor';
     return null;
   }
 
@@ -2683,7 +2645,8 @@ export class TsFace extends JsFace {
   // `_inst1` slots and the runtime's own `_root`/`_frame` family all
   // land here), so member accesses never draw TS2339-class noise on
   // generated shapes.
-  componentMemberDeclares(cx, info, pad) {
+  tsComponentDeclares(cx, info, pad) {
+    if (info === null) return;
     const line = (fn) => cx.b.tsOnly(() => {
       cx.b.emit(pad);
       fn();
@@ -2833,7 +2796,8 @@ export class TsFace extends JsFace {
   // `never` because the override must stay assignable to the REAL
   // base's static side in the editor (inline runtime — TS2417
   // otherwise); only bottom is both assignable and uncallable.
-  componentCtorDecl(cx, info, pad) {
+  tsComponentCtor(cx, info, pad) {
+    if (info === null) return;
     if (info.members.some((m) => m.kind === 'gate')) {
       cx.b.tsOnly(() => {
         cx.b.emit(`${pad}declare static mount: never;\n`);
@@ -2890,8 +2854,8 @@ export class TsFace extends JsFace {
   }
 
   // `_init`'s props parameter type.
-  initPropsType(cx, info) {
-    cx.b.tsOnly(() => { cx.b.emit(': '); this.emitDeclaredTypeCopies(cx, propsTypeText(info, { helper: this.helper })); });
+  tsInitPropsType(cx, info) {
+    if (info !== null) cx.b.tsOnly(() => { cx.b.emit(': '); this.emitDeclaredTypeCopies(cx, propsTypeText(info, { helper: this.helper })); });
   }
 
 
@@ -3768,6 +3732,8 @@ function emitStashType(cx, program, stashLocal) {
 // every earlier use. TS-only through the recorded region.
 function emitHelperDecls(cx) {
   const { b: builder, face } = cx;
+  // One TS-only declaration, emitted when the program needed it.
+  const declare = (need, emit) => { if (face.needs.has(need)) builder.tsOnly(emit); };
   // Ambient `RoutePath` — the route union under a clean public name, so
   // app code can annotate data-driven hrefs (a nav array, props
   // forwarded to an anchor) without reaching any internal spelling.
@@ -3785,18 +3751,14 @@ function emitHelperDecls(cx) {
   // expression-valued components included). Named apart from the
   // runtime's `globalThis.__ripStash` so the face never shadows the
   // launch global's name.
-  if (face.needs.has('ambience')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripAmbientStash')}<T>(v: T): T;\n`));
-  }
+  declare('ambience', () => builder.emit(`\ndeclare function ${face.helper('__ripAmbientStash')}<T>(v: T): T;\n`));
   // The route helper, for every `__ripRoute(...)` wrap. The parameter
   // type is the router surface's (routeArgType), the union INLINED, not
   // aliased: the error and the hover then read as the actual list of
   // routes instead of a helper's name. The `const T` keeps a literal
   // argument literal, so a typo reports against the union rather than
   // widening to `string` and passing.
-  if (face.needs.has('route')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripRoute')}<const T extends string>(s: ${routeArgType(face.routesUnion, 'T')}): T;\n`));
-  }
+  declare('route', () => builder.emit(`\ndeclare function ${face.helper('__ripRoute')}<const T extends string>(s: ${routeArgType(face.routesUnion, 'T')}): T;\n`));
   // The intrinsic-element surfaces (src/ts/dom-types.js): exactly the
   // per-tag interfaces this module's receiver casts named, plus the
   // shared helpers/bases they read, the __RipClassValue alias when the
@@ -3818,10 +3780,10 @@ function emitHelperDecls(cx) {
   // stash key, or a DOTTED path under one (legal, untyped at the package
   // surface). Spelled off the stash splice so it tracks the stash by
   // reference, never by copied text.
-  if (face.needs.has('sourceKey')) {
+  declare('sourceKey', () => {
     const stashKeys = `keyof import(${JSON.stringify(face.appStashSpec)}).__RipStash & string`;
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripSourceKey')}<const T extends ((${stashKeys}) | \`\${${stashKeys}}.\${string}\`)>(s: T): T;\n`));
-  }
+    builder.emit(`\ndeclare function ${face.helper('__ripSourceKey')}<const T extends ((${stashKeys}) | \`\${${stashKeys}}.\${string}\`)>(s: T): T;\n`);
+  });
   if (face.validatorRegistrations.length > 0) {
     const entries = face.validatorRegistrations
       .map(([name, fn]) => `${JSON.stringify(name)}: Exclude<ReturnType<typeof ${fn}>, null | undefined>;`).join(' ');
@@ -3836,36 +3798,28 @@ function emitHelperDecls(cx) {
   // is not a string index signature answering for one. A refused
   // argument yields `ArrayLike<any>`, so the header's `.length` and the
   // body's `[i]` draw no second complaint about the same loop.
-  if (face.needs.has('indexed')) {
+  declare('indexed', () => {
     const indexed = face.helper('__RipIndexed');
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripIndexed')}<T>(xs: T & ${indexed}<T>): [T] extends [never] ? T : [${indexed}<T>] extends [never] ? ArrayLike<any> : T;\ntype ${indexed}<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;\n`));
-  }
+    builder.emit(`\ndeclare function ${face.helper('__ripIndexed')}<T>(xs: T & ${indexed}<T>): [T] extends [never] ? T : [${indexed}<T>] extends [never] ? ArrayLike<any> : T;\ntype ${indexed}<T> = [T] extends [never] ? T : unknown extends T ? T : T extends null | undefined ? T : T extends Iterable<unknown> ? T : T extends { readonly length: number } ? (string extends keyof T ? never : T) : never;\n`);
+  });
   // The one text rule: a text child's value is a string, number, bigint or
   // boolean, each of which renders as its own spelling at every text site,
   // or null or undefined, which render nothing (`value ?? ''`). A symbol,
   // an object or a function is no intended text.
-  if (face.needs.has('text')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripText')}(value: string | number | bigint | boolean | null | undefined): string;\n`));
-  }
+  declare('text', () => builder.emit(`\ndeclare function ${face.helper('__ripText')}(value: string | number | bigint | boolean | null | undefined): string;\n`));
   // The narrowing assertion — an assertion signature over the condition
   // itself, so each `__ripNarrow(claim)` a block's function body opens
   // with narrows the claim's reads by control flow exactly as the tested
   // `if` would: a chain to its truthy part, a discriminant equality to
   // its arm, a negated claim to the rest.
-  if (face.needs.has('narrow')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripNarrow')}(c: unknown): asserts c;\n`));
-  }
+  declare('narrow', () => builder.emit(`\ndeclare function ${face.helper('__ripNarrow')}(c: unknown): asserts c;\n`));
   // The narrowed-container helper: a cell with the null dropped from its
   // value — what a child's required prop admits under a branch that
   // tested the member. A plain cell shape, not an intersection with the
   // argument: the editor's presenters collapse a cell to its value and
   // pass any other shape through raw.
-  if (face.needs.has('fresh')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripFresh')}<T>(v: NoInfer<T>): T;\n`));
-  }
-  if (face.needs.has('narrowed')) {
-    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripNarrowed')}<T extends { value: unknown }>(c: T): { readonly value: NonNullable<T['value']>; read(): NonNullable<T['value']> };\n`));
-  }
+  declare('fresh', () => builder.emit(`\ndeclare function ${face.helper('__ripFresh')}<T>(v: NoInfer<T>): T;\n`));
+  declare('narrowed', () => builder.emit(`\ndeclare function ${face.helper('__ripNarrowed')}<T extends { value: unknown }>(c: T): { readonly value: NonNullable<T['value']>; read(): NonNullable<T['value']> };\n`));
 }
 
 // A top-level `globalThis.NAME ??= expr` DECLARES the global. The
