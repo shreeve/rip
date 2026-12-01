@@ -130,6 +130,7 @@ export function useAnalysis(cx, facts) {
   cx.facts.schemaBound = facts.schemaBound;
   cx.facts.moduleBound = facts.moduleBound;
   cx.facts.typeOnlyImports = facts.typeOnlyImports;
+  cx.facts.runtimes = facts.runtimes;
   cx.facts.appAccessors = facts.appAccessors;
   cx.facts.components = facts.components;
   cx.facts.classes = facts.classes;

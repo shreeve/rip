@@ -1,11 +1,14 @@
 # ==============================================================================
-# vim tests: the indent file, driven through a headless Vim or Neovim
+# vim tests: the indent and syntax files, driven through a headless Vim or Neovim
 #
-# Each case is a correctly indented program. It is flattened to column
+# Each indent case is a correctly indented program. It is flattened to column
 # zero, reindented by `gg=G` under indent/rip.vim, and must come back as
 # written. A `then` and an `else` read two ways in Rip — the tail of a
 # conditional, or a loose `and` / `or` below assignment — and the indent
 # file must open a block for the first and never for the second.
+#
+# Each syntax case reads back the group syntax/rip.vim paints a span with,
+# where a construct once bled past its end or painted code as a comment.
 # ==============================================================================
 
 import { test, eq } from 'rip/testing'
@@ -30,6 +33,42 @@ reindent = (src) ->
     readFileSync output, 'utf8'
   finally
     rmSync dir, { recursive: true, force: true }
+
+# The syntax group of every column of every line, as Vim paints `src`.
+groups = (src) ->
+  dir = mkdtempSync join(tmpdir(), 'rip-vim-')
+  try
+    input  = join dir, 'in.rip'
+    output = join dir, 'groups.txt'
+    script = join dir, 'groups.vim'
+    writeFileSync input, src
+    writeFileSync script, """
+      let out = []
+      for l in range(1, line('$'))
+        let names = []
+        for c in range(1, col([l, '$']) - 1)
+          call add(names, synIDattr(synID(l, c, 1), 'name'))
+        endfor
+        call add(out, join(names, ' '))
+      endfor
+      call writefile(out, '#{output}')
+    """
+    result = Bun.spawnSync [VIM, '-N', '-u', 'NONE', '-i', 'NONE', '-es',
+      '-c', "set rtp^=#{PKG}", '-c', 'syntax on', '-c', "e #{input}", '-c', 'set ft=rip',
+      '-c', "source #{script}", '-c', 'qa!'], { stdout: 'pipe', stderr: 'pipe' }
+    throw Error.new("vim exited #{result.exitCode}: #{result.stderr.toString()}") unless result.exitCode is 0
+    readFileSync(output, 'utf8').split('\n').map (line) -> line.split(' ')
+  finally
+    rmSync dir, { recursive: true, force: true }
+
+# The group Vim paints `text` with at its first spot on line `n` (1-based)
+# of `src`, or every group it mixes, joined by `|`.
+painter = (src) ->
+  painted = groups src
+  lines = src.split '\n'
+  (n, text) ->
+    col = lines[n - 1].indexOf text
+    [...Set.new(painted[n - 1].slice(col, col + text.length))].join '|'
 
 flush = (text) -> text.split('\n').map((line) -> line.trimStart()).join('\n')
 lines = (list) -> list.join('\n') + '\n'
@@ -92,7 +131,48 @@ cases = [
 ]
 
 unless VIM?
-  console.log 'vim: no vim or nvim on PATH — indent cases not run'
+  console.log 'vim: no vim or nvim on PATH — indent and syntax cases not run'
 else
   for [name, expected] in cases
     test name, -> eq reindent(flush expected), expected
+
+  test 'a heregex comments only after whitespace and interpolates only the hash spelling', ->
+    at = painter 'r = ///(a#b)///\nx = 1\nr = ///\n  a # note\n  ${x} #{y}\n///g\n'
+    eq at(1, '///(a#b)///'), 'ripHeregex'
+    eq at(2, '1'), 'ripNumber'
+    eq at(4, '# note'), 'ripHeregexComment'
+    eq at(5, '${x}'), 'ripHeregex'
+    eq at(5, '#{'), 'ripInterpDelim'
+    at = painter 'r = ///Issue\\ #(\\d+)///\nx = 1\n'
+    eq at(1, '#('), 'ripHeregex'
+    eq at(2, '1'), 'ripNumber'
+
+  test 'a mid-line ### is a line comment, not a block opener', ->
+    at = painter 'x = 1 ### note\ny = 2\n'
+    eq at(1, '### note'), 'ripComment'
+    eq at(2, '2'), 'ripNumber'
+
+  test 'a regex opens after an operator or open paren; a spaced or tight division does not', ->
+    at = painter "ok = s =~ /^\\d+$/ then 1\nv.replace(/  +/g, ' ')\nz = w / @unit, h / @unit\na /= 2; b /= 3\n"
+    eq at(1, '/^'), 'ripRegexDelim|ripRegex'
+    eq at(1, 'then'), 'ripKeyword'
+    eq at(2, '/  +/g'), 'ripRegexDelim|ripRegex'
+    eq at(3, '/'), 'ripOperator'
+    eq at(3, ', h'), ''
+    eq at(4, '/='), 'ripOperator'
+    eq at(4, '3'), 'ripNumber'
+
+  test 'an operator before a spaced slash opens a regex; a dammit before a tight one divides; a class may hold a slash', ->
+    at = painter 'q = / "/\nx = 1\nhalf = count!/2 + f(a/b)\nq = /[/]x/.test(y)\n'
+    eq at(1, ' "'), 'ripRegex'
+    eq at(2, '1'), 'ripNumber'
+    eq at(3, '/2'), 'ripOperator|ripNumber'
+    eq at(3, '/b'), 'ripOperator|'
+    eq at(4, '[/]x'), 'ripRegex'
+    eq at(4, 'test'), 'ripMethodCall'
+
+  test 'a tight #name in a render block is an element id, not a comment', ->
+    at = painter 'A = component\n  render\n    div#main.card "x"\n    #sidebar\n    # a comment\n'
+    eq at(3, '#main'), 'ripRenderId'
+    eq at(4, '#sidebar'), 'ripRenderId'
+    eq at(5, '# a comment'), 'ripComment'

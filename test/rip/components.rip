@@ -9411,6 +9411,7 @@ fail 'a child component body cannot await', '''
 # so its inline text is a child position too, and so is the children block
 # an inline arrow opens.
 fail 'an inline text child cannot await', '''
+  fn = -> 1
   A = component
     render
       ul
@@ -10309,11 +10310,13 @@ fail 'a loop variable heading a chain with `->` spells the element, whose childr
   ''', ":5:21: emitter: bare `it` has no binding here"
 
 code "a children arrow after a tag word inside a value is the head's children", '''
+  data = 2
   A = component
     v := 1
     render
       p v + data -> b "x"
   ''', '''
+  let data = 2;
   let A = class extends __Component {
     _init(__given) {
       this.v = __state(1);
@@ -10882,10 +10885,11 @@ fail 'a dynamic class on a value word heading its line rejects', '''
 
 fail "a listener key on a value word's line rejects", '''
   fmt = (x) -> x
+  go = -> 1
   A = component
     render
       fmt @sl-change: go
-  ''', ":4:9: emitter: @-keys are only supported in class bodies"
+  ''', ":5:9: emitter: @-keys are only supported in class bodies"
 
 fail 'a transition after a value word heading its line rejects', '''
   mask = 6
@@ -11865,6 +11869,7 @@ test 'an element under a postfix condition keeps its handler function', '''
   ''', 'function'
 
 test 'a call rendered as text passes a bare arrow as a callback', '''
+  compute = (f) -> f
   A = component
     render
       div
@@ -11954,6 +11959,7 @@ fail 'a tag used above a same-named render local is still an element', '''
   ''', 'render body evaluates synchronously'
 
 fail 'the arguments of a render-local call are still render expressions', '''
+  load = -> 1
   A = component
     render
       fmt = (f) -> "x"
@@ -13127,6 +13133,222 @@ fail "an unbound tag word inside a tag word's text after a head reads nothing", 
     render
       p a b "t"
   ''', ":4:9: emitter: 'b' names nothing here, and `b \"t\"` after the head is the line's text"
+
+# A text value's bare reads name something, as a render word's do: an
+# operand, an argument or a spaced call's callee naming nothing rejects
+# rather than read a global. Value spellings read globals as code does.
+fail 'an unbound operand in a text value after a head rejects', '''
+  export A = component
+    render
+      p ok and a
+  ''', ":3:7: emitter: 'ok' names nothing here, so the text `ok and a` reads nothing — write `globalThis.ok` to read a global"
+
+fail 'an unbound spaced callee after a head was an attribute and text', '''
+  export A = component
+    render
+      button disabled "Go"
+  ''', ":3:12: emitter: 'disabled' names nothing here, so the text `disabled \"Go\"` reads nothing — for the `disabled` attribute and the text write `disabled, \"Go\"` (or `disabled: true, \"Go\"`), or write `globalThis.disabled(\"Go\")` to call a global"
+
+fail "an unbound tag word as a value call's argument rejects", '''
+  fmt = (x) -> x
+  export A = component
+    render
+      p fmt(span)
+  ''', ":4:11: emitter: 'span' names nothing here, so the text `fmt(span)` reads nothing"
+
+fail 'an unbound read in an interpolation of a text value rejects', '''
+  export A = component
+    render
+      p "n=#{zork}"
+  ''', ":3:12: emitter: 'zork' names nothing here"
+
+fail 'an unbound operand in a text value on its own line rejects', '''
+  export A = component
+    render
+      p
+        zork + 1
+  ''', ":4:7: emitter: 'zork' names nothing here, so the text `zork + 1` reads nothing"
+
+fail 'a component-spelled word naming nothing after a head is a global meant as text', '''
+  export A = component
+    render
+      span "n=", NaN
+  ''', ":3:16: emitter: 'NaN' names no element, component or value in scope — Rip knows the HTML and SVG elements its DOM vocabulary lists; write `\"NaN\"` for the text, or `(globalThis.NaN)` to read a global"
+
+fail 'an unbound spaced callee on its own line offers the global call', '''
+  export A = component
+    render
+      widget "x"
+  ''', ":3:5: emitter: 'widget' names nothing here, so the text `widget \"x\"` reads nothing — write `globalThis.widget(\"x\")` to call a global"
+
+fail 'a type-only import read in a text value rejects', '''
+  import type { cfg } from "./m.js"
+  export A = component
+    render
+      p cfg + 1
+  ''', ":4:7: emitter: 'cfg' is a type-only import, which the output erases, so the text `cfg + 1` reads nothing — import it as a value"
+
+code "a text value reads the names a delivered runtime injects", '''
+  fmt = (x) -> x
+  export A = component
+    render
+      p "type: #{kind 1}", fmt(zip)
+      p hasContext "k"
+  ''', '''
+  let fmt = function(x) {
+    return x;
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._frag0 = document.createDocumentFragment();
+      this._el1 = document.createElement('p');
+      this._t0 = document.createTextNode(`type: ${kind(1)}`);
+      this._el1.appendChild(this._t0);
+      this._t1 = document.createTextNode(fmt(zip) ?? '');
+      this._el1.appendChild(this._t1);
+      this._frag0.appendChild(this._el1);
+      this._el2 = document.createElement('p');
+      this._t2 = document.createTextNode(hasContext("k") ?? '');
+      this._el2.appendChild(this._t2);
+      this._frag0.appendChild(this._el2);
+      this._nodes = [...this._frag0.childNodes];
+      return this._frag0;
+    }
+  };
+  '''
+
+test "a text value reads the last-match `_`", '''
+  fmt = (x) -> x
+  A = component
+    render
+      p ("abc" =~ /b/) and _, fmt(_)
+  typeof A
+  ''', 'function'
+
+# Globals read through a path compile; a bare word naming nothing after a
+# head is the element's boolean attribute (`span console`), and `undefined`,
+# `null` and `true` are literals.
+code 'host globals in render text compile', '''
+  export A = component
+    render
+      div
+        span window.innerWidth
+        p document.title
+        p location.href
+        p navigator.language
+        p globalThis.x
+        span console
+        span document
+        span window
+        span undefined
+        span null
+        span true
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('span');
+      this._t0 = document.createTextNode(window.innerWidth ?? '');
+      this._el1.appendChild(this._t0);
+      this._el0.appendChild(this._el1);
+      this._el2 = document.createElement('p');
+      this._t1 = document.createTextNode(document.title ?? '');
+      this._el2.appendChild(this._t1);
+      this._el0.appendChild(this._el2);
+      this._el3 = document.createElement('p');
+      this._t2 = document.createTextNode(location.href ?? '');
+      this._el3.appendChild(this._t2);
+      this._el0.appendChild(this._el3);
+      this._el4 = document.createElement('p');
+      this._t3 = document.createTextNode(navigator.language ?? '');
+      this._el4.appendChild(this._t3);
+      this._el0.appendChild(this._el4);
+      this._el5 = document.createElement('p');
+      this._t4 = document.createTextNode(globalThis.x ?? '');
+      this._el5.appendChild(this._t4);
+      this._el0.appendChild(this._el5);
+      this._el6 = document.createElement('span');
+      this._el6.setAttribute('console', '');
+      this._el0.appendChild(this._el6);
+      this._el7 = document.createElement('span');
+      this._el7.setAttribute('document', '');
+      this._el0.appendChild(this._el7);
+      this._el8 = document.createElement('span');
+      this._el8.setAttribute('window', '');
+      this._el0.appendChild(this._el8);
+      this._el9 = document.createElement('span');
+      this._el0.appendChild(this._el9);
+      this._el10 = document.createElement('span');
+      this._el0.appendChild(this._el10);
+      this._el11 = document.createElement('span');
+      this._t5 = document.createTextNode('true');
+      this._el11.appendChild(this._t5);
+      this._el0.appendChild(this._el11);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a text value reads a global through a path, a tight call, a component spelling or a probe', '''
+  export A = component
+    o := {a: 1}
+    render
+      p
+        span window.innerWidth
+        span Math.max(1, 2), JSON.stringify(o)
+        span Object.keys(o).length
+        span parseInt("7"), String(1)
+        span typeof zork, globalThis.zork
+        = zork
+  ''', '''
+  export const A = class extends __Component {
+    _init(__given) {
+      this.o = __state({a: 1});
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('span');
+      this._t0 = document.createTextNode(window.innerWidth ?? '');
+      this._el1.appendChild(this._t0);
+      this._el0.appendChild(this._el1);
+      this._el2 = document.createElement('span');
+      this._t1 = document.createTextNode(Math.max(1, 2) ?? '');
+      this._el2.appendChild(this._t1);
+      this._t2 = document.createTextNode('');
+      this._el2.appendChild(this._t2);
+      this._el0.appendChild(this._el2);
+      this._el3 = document.createElement('span');
+      this._t3 = document.createTextNode('');
+      this._el3.appendChild(this._t3);
+      this._el0.appendChild(this._el3);
+      this._el4 = document.createElement('span');
+      this._t4 = document.createTextNode(parseInt("7") ?? '');
+      this._el4.appendChild(this._t4);
+      this._t5 = document.createTextNode(String(1) ?? '');
+      this._el4.appendChild(this._t5);
+      this._el0.appendChild(this._el4);
+      this._el5 = document.createElement('span');
+      this._t6 = document.createTextNode(typeof zork ?? '');
+      this._el5.appendChild(this._t6);
+      this._t7 = document.createTextNode(globalThis.zork ?? '');
+      this._el5.appendChild(this._t7);
+      this._el0.appendChild(this._el5);
+      this._t8 = document.createTextNode(zork ?? '');
+      this._el0.appendChild(this._t8);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t2.data = JSON.stringify(this.o.value) ?? ''; });
+      __effect(() => { this._t3.data = Object.keys(this.o.value).length ?? ''; });
+    }
+  };
+  '''
 
 # A word after a dynamic-class head is the head's text, and the block
 # below is the head's, whatever binds the word.

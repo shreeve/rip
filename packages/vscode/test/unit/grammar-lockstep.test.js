@@ -126,7 +126,7 @@ describe('maybe dammit lockstep (editor grammars ⇄ compiler)', () => {
   });
 
   test('Vim recognizes ?! as one special operator token', () => {
-    expect(vimSyntax).toContain('syn match  ripOperator      /!?\\|?!\\|??\\|?\\./');
+    expect(vimSyntax).toContain('syn match  ripOperator      /?!\\|??\\|?\\./');
   });
 
   test('Vim paints the callee of maybe dammit the way it paints dammit\'s', () => {
@@ -297,7 +297,8 @@ describe('__DATA__ marker lockstep (editor grammars ⇄ compiler)', () => {
     expect(dataRule.end).toBe('(?!)');
     expect(vimSyntax).toContain('start=/^__DATA__\\r\\=$/ end=/\\%$/');
     expect(hljs).toContain('begin: /^__DATA__(?=\\r?$)/m,');
-    expect(hljs).toMatch(/contains: \[\n\s+DATA_SECTION,/);
+    expect(hljs).toMatch(/const CODE = \[\n\s+DATA_SECTION,/);
+    expect(hljs).toContain('contains: [RENDER, ...CODE],');
   });
 
   test('the compiler reads the same marker: LF or CRLF, column 0, nothing else on the line', () => {
@@ -306,5 +307,198 @@ describe('__DATA__ marker lockstep (editor grammars ⇄ compiler)', () => {
     expect(run('p DATA\r\n__DATA__\r\na\r\n')).toContain('return "a";');
     expect(run('if a\n  __DATA__\n')).not.toContain('__data__');
     expect(run('__DATA__ = 1\n')).not.toContain('__data__');
+  });
+});
+
+// The constructs below once bled past their own end in the TextMate
+// grammar: a comment, regex or block swallowed the code after it. Each
+// pin reads the rule that owns the construct and holds it to the line the
+// compiler draws.
+const ruleWith = (key, needle) => (function find(list) {
+  for (const p of list ?? []) {
+    if (typeof p[key] === 'string' && p[key].includes(needle)) return p;
+    const hit = find(p.patterns);
+    if (hit) return hit;
+  }
+})([...grammar.patterns, ...Object.values(grammar.repository)]);
+const run = (src) => compile(src, { runtimeDelivery: 'none' }).code;
+
+// The lines a block covers: it opens on the first line `begin` matches and
+// closes before the first later line `end` matches at column 0, `\1` bound
+// to the indent the begin captured, the TextMate way.
+const blockLines = (rule, src) => {
+  const lines = src.split('\n');
+  const head = lines.findIndex((line) => new RegExp(rule.begin).test(line));
+  const end = new RegExp(rule.end.replace('\\1', new RegExp(rule.begin).exec(lines[head])[1]));
+  let last = head + 1;
+  while (last < lines.length && !end.test(lines[last])) last++;
+  return lines.slice(head, last);
+};
+
+describe('heregex lockstep (editor grammars ⇄ compiler)', () => {
+  const heregex = grammar.repository['regexp-heregex'];
+  const comment = heregex.patterns.find((p) => p.name === 'comment.line.number-sign.rip');
+
+  test('only a # after unescaped whitespace comments; a tight or escaped one is pattern text', () => {
+    const re = new RegExp(comment.match);
+    expect(re.test('(a#b)///')).toBe(false);
+    expect(re.test('Issue\\ #(\\d+)///')).toBe(false);
+    expect(re.exec('  a # note (')?.[0]).toBe('# note (');
+    expect(re.exec('# at the line start')?.[0]).toBe('# at the line start');
+    expect(re.test('  #{tail}')).toBe(false);
+    expect(run('r = ///(a#b)///\nx = 1\n')).toBe('let r = /(a#b)/;\nlet x = 1;');
+    expect(run('r = ///Issue\\ #(\\d+)///\nx = 1\n')).toBe('let r = /Issue\\ #(\\d+)/;\nlet x = 1;');
+  });
+
+  test('only #{ interpolates; ${ is pattern text', () => {
+    expect(heregex.patterns[0]).toEqual({ include: '#interpolation_hash' });
+    expect(JSON.stringify(heregex)).not.toContain('#interpolated_rip');
+    expect(grammar.repository.interpolation_hash.begin).toBe('\\#\\{');
+    expect(run('r = ///a ${x} #{y}///\n')).toBe('let r = RegExp(`a\\${x}${y}`);');
+  });
+
+  test('Vim and highlight.js scope the same comment and interpolation', () => {
+    expect(vimSyntax).toContain('contains=ripHeregexInterp,ripHeregexComment,ripEscape');
+    expect(vimSyntax).toContain('syn match  ripHeregexComment /\\%(^\\|^\\s\\|[^\\\\]\\s\\)\\@<=#\\%({\\)\\@!.*$/');
+    const hljs = readFileSync(path.resolve(import.meta.dir, '..', '..', '..', 'highlight', 'hljs-rip.js'), 'utf8');
+    expect(hljs).toContain('hljs.COMMENT(/(?<=^|^\\s|[^\\\\]\\s)#(?!\\{)/, /$/)');
+  });
+});
+
+describe('block comment lockstep (editor grammars ⇄ compiler)', () => {
+  const block = grammar.patterns.find((p) => p.name === 'comment.block.rip');
+
+  test('### opens a block only at the start of its line; mid-line it is a line comment', () => {
+    const re = new RegExp(block.begin);
+    expect(re.test('x = 1 ### note')).toBe(false);
+    expect(re.test('  ### a block')).toBe(true);
+    expect(re.test('#### banner')).toBe(false);
+    expect(run('x = 1 ### note\ny = 2\n')).toBe('let x = 1;\nlet y = 2;');
+  });
+
+  test('no block-comment toggle: VS Code would wrap a selection mid-line, where ### is a line comment', () => {
+    const config = JSON.parse(readFileSync(path.resolve(import.meta.dir, '..', '..', 'language-configuration.json'), 'utf8'));
+    expect(config.comments).toEqual({ lineComment: '#' });
+  });
+});
+
+describe('regex-or-division lockstep (editor grammars ⇄ compiler)', () => {
+  const regex = grammar.patterns.find((p) => p.name === 'string.regexp.rip');
+  // Where the first regex on the line opens (-1: none). The rule is one
+  // match, so a regex ends at its closing slash and never leaves its line.
+  const opens = (line) => line.search(new RegExp(regex.match));
+
+  test('a regex is a single-line match whose body is tokenized inside its capture', () => {
+    expect(regex.begin).toBeUndefined();
+    expect(regex.captures['2']).toEqual({ patterns: [{ include: '#regexp' }] });
+    expect(new RegExp(regex.match).exec('q = /a(b/ + 1')?.[0]).toBe('/a(b/');
+  });
+
+  test('a regex opens after an operator, a call head or an open paren, whatever follows it', () => {
+    expect(opens('ok = s =~ /^\\d+$/ then 1')).toBe(10);
+    expect(opens('x = /a#b/ unless q')).toBe(4);
+    expect(opens("v.replace(/  +/g, ' ')")).toBe(10);
+    expect(opens('m = text.match /ab+c/g')).toBe(15);
+    expect(opens('q = /[/]x/.test(y)')).toBe(4);
+    expect(opens('q = / "/')).toBe(4);
+    expect(run('q = / "/\n')).toBe('let q = / "/;');
+    expect(run('ok = s =~ /^\\d+$/ then 1\n')).toContain('/^\\d+$/');
+  });
+
+  test('a slash tight after a value, or spaced on both sides, divides', () => {
+    for (const line of ['z = [w / @unit, h / @unit]', 'fm / 100}/x', 'r = a / b / c', 'r = a/b/c', 'a /= 2; b /= 3', 'f(x)/2 + g/3', 'half = count!/2 + f(a/b)']) {
+      expect(opens(line)).toBe(-1);
+    }
+    expect(run('r = a / b / c\n')).toBe('let r = (a / b) / c;');
+    expect(run('half = count!/2 + f(a/b)\n')).toBe('let half = (await count() / 2) + f(a / b);');
+  });
+
+  test('Vim and highlight.js open a regex at the same slashes', () => {
+    expect(vimSyntax).toContain('start=+[A-Za-z0-9_$)\\]}@]\\@<!\\%([A-Za-z0-9_$)\\]][!?]\\)\\@<!\\%(\\%([A-Za-z0-9_$)\\]}@\'"]\\s\\)\\@<=/\\%([/*+?]\\|=\\=\\s\\)\\@!\\|\\%([A-Za-z0-9_$)\\]}@\'"]\\s\\)\\@<!\\s\\@<=/[/*+?]\\@!\\|\\s\\@<!/[/*+?]\\@!\\)+ skip=+\\\\.\\|\\[\\%(\\\\.\\|[^]\\\\]\\)*\\]+');
+    const hljs = readFileSync(path.resolve(import.meta.dir, '..', '..', '..', 'highlight', 'hljs-rip.js'), 'utf8');
+    expect(hljs).toContain('begin: /(?<![\\w$)\\]}@])(?<![\\w$)\\]][!?])(?:(?<=[\\w$)\\]}@\'"]\\s)\\/(?![/*+?]|=?\\s)|(?<![\\w$)\\]}@\'"]\\s)(?<=\\s)\\/(?![/*+?])|(?<!\\s)\\/(?![/*+?]))');
+  });
+});
+
+describe('declaration block extent (grammar ⇄ compiler)', () => {
+  test('a type or interface declared in a function ends with that function body\'s next line', () => {
+    const type = ruleWith('begin', '(type)\\s+');
+    const iface = ruleWith('begin', '(interface)\\s+');
+    expect(blockLines(type, 'f = ->\n  type Local = { a: number }\n  x = 1\n  x\ny = 2')).toEqual(['  type Local = { a: number }']);
+    expect(blockLines(iface, 'g = ->\n  interface P\n    a: number\n\n  x = 1')).toEqual(['  interface P', '    a: number', '']);
+    expect(new RegExp(type.begin).exec('export type Id = string').slice(2)).toEqual(['export', 'type', 'Id']);
+    expect(run('f = ->\n  type Local = { a: number }\n  x = 1\n  x\n')).toContain('x = 1;');
+  });
+
+  test('a schema body runs while its lines indent deeper; a value named schema closes at once', () => {
+    const schema = ruleWith('begin', '\\b(schema)\\b[ \\t]*(:[a-z][A-Za-z0-9_]*)?[ \\t]*$');
+    expect(blockLines(schema, '  User = schema :model\n    name! string\n  row = User.find! 7')).toEqual(['  User = schema :model', '    name! string']);
+    expect(blockLines(schema, 'g = ->\n  expected = schema\n  if ok\n    z = 1')).toEqual(['  expected = schema']);
+    expect(new RegExp(schema.begin).test('  # about the schema')).toBe(false);
+    expect(run('schema = [1]\nexpected = schema\nif expected\n  z = 1\n')).toContain('let expected = schema;');
+  });
+});
+
+describe('embedded Rip ends with its host (injection grammars)', () => {
+  const injection = (name) => JSON.parse(readFileSync(path.resolve(import.meta.dir, '..', '..', 'syntaxes', name), 'utf8'));
+
+  test('a __DATA__ section ends at the host\'s closer, claimed ahead of the source.rip include', () => {
+    for (const [file, closer] of [['rip-html-injection.tmLanguage.json', '</script>'], ['rip-markdown-injection.tmLanguage.json', '```']]) {
+      const host = injection(file);
+      const body = host.repository['rip-script-block']?.patterns[0] ?? host.repository['rip-fenced-block'];
+      expect(body.patterns).toEqual([{ include: '#data-section' }, { include: 'source.rip' }]);
+      const data = host.repository['data-section'];
+      expect(data.begin).toBe(ruleWith('begin', '__DATA__').begin);
+      expect(new RegExp(data.end).test(closer)).toBe(true);
+      expect(new RegExp(data.end).test('raw text')).toBe(false);
+    }
+  });
+});
+
+describe('render id lockstep (editor grammars ⇄ compiler)', () => {
+  const id = grammar.repository['render-prop-id'];
+  const implicitDiv = ruleWith('comment', 'Implicit div with CSS class shorthand');
+
+  test('a tight #name glued to the line\'s tag or class chain, or heading the line, is the element id', () => {
+    expect(new RegExp(id.match).exec('div#main.card "x"')?.slice(1)).toEqual(['#', 'main']);
+    expect(new RegExp(id.match).test('p "z" # trailing')).toBe(false);
+    expect(new RegExp(implicitDiv.begin).exec('    #sidebar')?.slice(1, 3)).toEqual(['#', 'sidebar']);
+    expect(new RegExp(implicitDiv.begin).exec('    # a comment')).toBeNull();
+    const code = run('A = component\n  render\n    div#main.card "x"\n    #sidebar\n      span "y"\n    # a comment\n');
+    expect(code).toContain("id = 'main'");
+    expect(code).toContain("id = 'sidebar'");
+  });
+
+  test('every render-line context claims the id before $self\'s comment rule', () => {
+    const render = grammar.patterns.find((p) => typeof p.begin === 'string' && p.begin.includes('(render)'));
+    const contexts = render.patterns.filter((p) => p.patterns?.some((q) => q.include === '#render-prop-class'));
+    expect(contexts).toHaveLength(3);
+    for (const context of contexts) {
+      const includes = context.patterns.map((q) => q.include);
+      expect(includes.indexOf('#render-prop-id')).toBeGreaterThanOrEqual(0);
+      expect(includes.indexOf('#render-prop-id')).toBeLessThan(includes.indexOf('$self'));
+    }
+  });
+
+  test('Vim and highlight.js carry the render id', () => {
+    expect(vimSyntax).toContain('syn match  ripRenderId');
+    const hljs = readFileSync(path.resolve(import.meta.dir, '..', '..', '..', 'highlight', 'hljs-rip.js'), 'utf8');
+    expect(hljs).toContain('contains: [RENDER_ID, ...CODE],');
+  });
+});
+
+describe('retired spellings stay retired (editor grammars ⇄ compiler)', () => {
+  test('a backtick is a template-literal type, never embedded JavaScript', () => {
+    const backtick = grammar.patterns.find((p) => p.name === 'string.template.rip');
+    expect(new RegExp(backtick.match).exec('type Px = `${number}px`')?.[2]).toBe('${number}px');
+    expect(JSON.stringify(grammar)).not.toContain('source.js');
+    expect(() => compile('f = `1+2`\n')).toThrow('a backtick opens a template literal type');
+  });
+
+  test('`!?` is no operator: `a!?` is the dammit bang, then existence', () => {
+    expect(grammar.patterns.some((p) => p.match === '!\\?')).toBe(false);
+    const dammit = grammar.patterns.find((p) => p.name === 'keyword.control.await.rip' && p.match?.startsWith('(?<='));
+    expect(new RegExp(dammit.match).exec('y = a!?')?.index).toBe(5);
+    expect(run('y = a!?\n')).toBe('let y = await a() != null;');
   });
 });

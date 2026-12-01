@@ -1001,12 +1001,9 @@ describe('the static render DSL: emission pins', () => {
     expect(inner).not.toContain("setAttribute('data-part', 'A')");
   });
 
-  test('a tight `#word` line meant as a comment becomes an id element — cataloged; the comment spelling is spaced `# word`', () => {
-    // Both compilers ship the same absurd-but-legal call chain; the
-    // catalog carries the class, the spaced spelling stays a comment.
-    const { code } = compile('T = component\n  render\n    div\n      #note this was a comment\n');
-    expect(code).toContain("this._el1.id = 'note';");
-    expect(code).toContain("document.createTextNode(this(was(a(comment))) ?? '')");
+  test('a tight `#word` line meant as a comment heads an id element; the comment spelling is spaced `# word`', () => {
+    // Its text is a call chain of words naming nothing, which rejects.
+    emitFails('T = component\n  render\n    div\n      #note this was a comment\n', /'was' names nothing here, so the text `this was a comment` reads nothing/);
   });
 
   test('module-level reactive names bind LIVE in render ', () => {
@@ -1031,10 +1028,9 @@ describe('the static render DSL: emission pins', () => {
     expect(code).toContain(`{ const __v = ("x" || undefined); if (__v != null) this._el2.setAttribute('lang', __v); }`);
   });
 
-  test('unknown lowercase words: a BARE line names no element and rejects; with args it is a CALL rendered as text', () => {
+  test('unknown lowercase words: a BARE line names no element and rejects; with args it calls nothing and rejects', () => {
     emitFails('P = component\n  render\n    widget\n', /'widget' names no element, component or value in scope/);
-    expect(compile('P = component\n  render\n    widget "x"\n').code)
-      .toContain(`document.createTextNode(widget("x") ?? '')`);
+    emitFails('P = component\n  render\n    widget "x"\n', /'widget' names nothing here, so the text `widget "x"` reads nothing/);
   });
 });
 
