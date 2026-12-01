@@ -5103,10 +5103,6 @@
   "js": "175eox36uva0e",
   "ts": "1aeysavq0f0ot"
  },
- "row components.rip › test a render switch plays the leaving arm's transition on every swap": {
-  "js": "2jqlwv3nc5p9b",
-  "ts": "9k386m3hn8l1"
- },
  "row components.rip › test a render switch in a loop row compares against the row's render local": {
   "js": "26tvkv2e7v6bp",
   "ts": "2u9jmnmcbffxn"
