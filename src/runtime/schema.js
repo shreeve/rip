@@ -1179,8 +1179,8 @@ class SchemaDef {
     const objIssue = objectIssue(data);
     if (objIssue) return { ok: false, errors: [objIssue] };
     const working = { ...data };
-    const failed = new Set();
     const existing = opts?.existing === true;
+    const failed = existing ? null : new Set();
     const early = existing ? [] : this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, this._validateFields(working, true, failed, opts));
     if (errs.length) return { ok: false, errors: errs };
@@ -1202,8 +1202,8 @@ class SchemaDef {
     const objIssue = objectIssue(data);
     if (objIssue) return { ok: false, errors: [objIssue] };
     const working = { ...data };
-    const failed = new Set();
     const existing = opts?.existing === true;
+    const failed = existing ? null : new Set();
     const early = existing ? [] : this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, await this._validateFieldsAsync(working, failed, opts));
     if (errs.length) return { ok: false, errors: errs };

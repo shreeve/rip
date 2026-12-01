@@ -26236,8 +26236,8 @@ class SchemaDef {
     if (objIssue)
       return { ok: false, errors: [objIssue] };
     const working = { ...data };
-    const failed = new Set;
     const existing = opts?.existing === true;
+    const failed = existing ? null : new Set;
     const early = existing ? [] : this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, this._validateFields(working, true, failed, opts));
     if (errs.length)
@@ -26258,8 +26258,8 @@ class SchemaDef {
     if (objIssue)
       return { ok: false, errors: [objIssue] };
     const working = { ...data };
-    const failed = new Set;
     const existing = opts?.existing === true;
+    const failed = existing ? null : new Set;
     const early = existing ? [] : this._prepare(data, working, failed);
     const errs = this._orderFieldErrors(early, await this._validateFieldsAsync(working, failed, opts));
     if (errs.length)
@@ -33616,7 +33616,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "a9caf14a69ecff75";
+var compilerBuild = () => "2e8a045df9adaa94";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
