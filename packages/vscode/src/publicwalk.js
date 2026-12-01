@@ -371,15 +371,20 @@ async function authored(typeNode, declPath, synthesized) {
   return typeof start !== 'number' || !synthesized(declPath, start);
 }
 
+// A symbol's first declaration, resolved: undefined when it has none, and
+// `node` null when the handle will not resolve.
+async function firstDeclaration(symbol) {
+  const handle = symbol?.declarations?.[0];
+  return handle === undefined ? undefined : { node: await handle.resolve().catch(() => null), path: String(handle.path) };
+}
+
 // Whether a position STATES a contract. An annotation is a claim about what
 // belongs here, however wide; a type that merely fell out of a default value
 // claims nothing, and `opts = {}` is a missing annotation rather than a
 // decision to accept any object.
 async function isStated(symbol, synthesized) {
-  const declaration = symbol?.declarations?.[0];
-  if (declaration === undefined) return true;
-  const node = await declaration.resolve().catch(() => null);
-  return node === null || await authored(node.type, declaration.path, synthesized);
+  const declaration = await firstDeclaration(symbol);
+  return declaration?.node == null || await authored(declaration.node.type, declaration.path, synthesized);
 }
 
 // Whether an EXPORT states its own type, which is a different question from
@@ -390,10 +395,9 @@ async function isStated(symbol, synthesized) {
 // resolves to `{}` because nothing said otherwise, and that is the position
 // this answers for.
 async function isStatedExport(symbol, synthesized) {
-  const declaration = symbol?.declarations?.[0];
-  if (declaration === undefined) return true;
-  const node = await declaration.resolve().catch(() => null);
-  if (node === null) return true;
+  const declaration = await firstDeclaration(symbol);
+  const node = declaration?.node;
+  if (node == null) return true;
   if (node.type != null) return authored(node.type, declaration.path, synthesized);
   return node.initializer === undefined;
 }
@@ -429,9 +433,7 @@ async function componentSurface(ck, props, cache) {
 // Whether a member is declared `private` (a class member no consumer can
 // name), read off its declaration's modifiers.
 async function isPrivate(symbol) {
-  const declaration = symbol?.declarations?.[0];
-  if (declaration === undefined) return false;
-  const node = await declaration.resolve().catch(() => null);
+  const node = (await firstDeclaration(symbol))?.node;
   return node?.modifiers?.some?.((m) => m.kind === SyntaxKind.PrivateKeyword) === true;
 }
 
@@ -443,14 +445,41 @@ async function isPrivate(symbol) {
 // that carries it belongs to a lambda several definitions away, and
 // annotating the obvious candidate changes nothing. The declaring symbol
 // knows the difference.
-async function declarationSiteOf(symbol) {
-  const declaration = symbol?.declarations?.[0];
-  if (declaration === undefined) return null;
-  const node = await declaration.resolve().catch(() => null);
-  if (node === null) return null;
+const declarationSiteOf = async (symbol) => siteOf(await firstDeclaration(symbol));
+
+// A resolved declaration's place as a generated-text offset, or null.
+async function siteOf(declaration) {
+  if (declaration?.node == null) return null;
   let start = null;
-  try { start = await node.getStart(); } catch { return null; }
-  return typeof start === 'number' ? { path: String(declaration.path), start } : null;
+  try { start = await declaration.node.getStart(); } catch { return null; }
+  return typeof start === 'number' ? { path: declaration.path, start } : null;
+}
+
+// The symbol that DECLARES a union's property. The checker synthesizes the
+// property from each member's own, its declarations theirs in member order.
+// A member missing it — an object literal normalized beside one that has
+// it — answers with an optional `undefined` whose declaration is borrowed
+// from whichever literal first gave the checker that name: checker history,
+// not source, and often a literal in another function. Skipping members
+// whose property is `undefined`, which carries nothing a finding could name,
+// makes the answer independent of the order the checker met the literals in.
+//
+// It does not make the answer exact. The union's property has the union of
+// its members' property types, and one member's declaration stands for all
+// of them: in `{ a: 1 } | { a: both }` an `unknown` under `both` is also
+// placed on `a: 1`, and in `'x' | { length: z }` the origin is the string's
+// own `length`, which no edit here reaches.
+//
+// Undefined when a member's type could not be resolved: the thread is lost.
+async function unionPropertyOrigin(ck, union, prop, members) {
+  for (const member of await union.getTypes()) {
+    const own = (await membersOf(ck, member, members)).props.find((p) => p.name === prop.name);
+    if (own === undefined) continue;
+    const type = await ck.getTypeOfSymbol(own);
+    if (type === undefined) return undefined;
+    if ((type.flags & TypeFlags.Undefined) === 0) return own;
+  }
+  return prop;
 }
 
 // The node that SPELLED a signature — a function type, a function
@@ -478,13 +507,7 @@ async function signatureDeclarationOf(sig) {
 // function in an initializer and carries no annotation of its own. A
 // signature with no declaration answers null, for the caller to fall back
 // on what exposed it.
-async function signatureSiteOf(sig) {
-  const found = await signatureDeclarationOf(sig);
-  if (found === null) return null;
-  let start = null;
-  try { start = await found.node.getStart(); } catch { return null; }
-  return typeof start === 'number' ? { path: found.path, start } : null;
-}
+const signatureSiteOf = async (sig) => siteOf(await signatureDeclarationOf(sig));
 
 // Whether a SIGNATURE states its return, read off the same node for the
 // same reason: the return carries no symbol of its own, so the annotation is
@@ -495,10 +518,7 @@ async function signatureSiteOf(sig) {
 async function returnIsStated(sig, origin, synthesized) {
   const found = await signatureDeclarationOf(sig);
   if (found !== null) return authored(found.node.type, found.path, synthesized);
-  const declaration = origin?.declarations?.[0];
-  if (declaration === undefined) return true;
-  const node = await declaration.resolve().catch(() => null);
-  return node === null || await authored(node.type, declaration.path, synthesized);
+  return isStated(origin, synthesized);
 }
 
 // One published name, walked breadth-first to its first defect.
@@ -594,6 +614,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       }
       const published = await componentSurface(ck, props, caches.members);
       if (published === undefined) { lost++; return; }
+      const union = await item.type.isUnionType();
       for (const prop of props) {
         if (!declaredUnder(prop, owns)) continue;
         // A private member is the class's own, not a consumer's surface:
@@ -616,12 +637,14 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         // annotate what the report names, and the field appears next run.
         const shadows = (item.ctorParams ?? []).some((cp) => cp.name === prop.name && cp.id === propType.id);
         if (shadows) continue;
+        const origin = union ? await unionPropertyOrigin(ck, item.type, prop, caches.members) : prop;
+        if (origin === undefined) { lost++; continue; }
         next.push({
           type: propType,
           at: `${item.at}${item.bare ? '' : '.'}${prop.name}`,
           bare: false,
-          stated: await isStated(prop, synthesized),
-          origin: prop,
+          stated: await isStated(origin, synthesized),
+          origin,
         });
       }
       // What a type CONTAINS as well as what it exposes. `any[]`,
@@ -678,7 +701,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         if (info.declaration == null && await isClassType(item.type)) continue;
         next.push({ type: info.valueType, at: `${item.at}[]`, bare: false, stated: item.stated, origin: item.origin });
       }
-      if (await item.type.isUnionType() || await item.type.isIntersectionType()) {
+      if (union || await item.type.isIntersectionType()) {
         // Ownership is asked of each MEMBER, not of the union. A union does
         // not reliably remember the name it came from: adding `null` and
         // `undefined` to a foreign alias — which is what an optional
