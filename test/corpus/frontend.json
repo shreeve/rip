@@ -7799,6 +7799,12 @@
   "tolerant": "2y6ivomibn8qy",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a keyed reorder mounts a row's branch for its new item only": {
+  "tokens": "1e6ps4aqp9zp5",
+  "tree": "3otkyv8nyw0vc",
+  "tolerant": "rq9vycnq4gdy",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test failing children leave no updater behind on the parent frame": {
   "tokens": "115l0dp3gr7al",
   "tree": "3hx0wr2oo1h70",

@@ -27809,8 +27809,10 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
     throw new Error("__reconcile: no anchor — the list's create phase never placed one");
   }
   const parent = anchor.parentNode;
-  if (!parent)
-    return;
+  if (parent)
+    __batch(() => reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer));
+}
+function reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer) {
   const oldKeys = state.keys;
   const oldItems = state.items || [];
   const oldBlocks = state.blocks;
@@ -33496,7 +33498,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "c680b1d0f834b3af";
+var compilerBuild = () => "fe21d93aa3c862c1";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
