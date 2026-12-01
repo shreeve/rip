@@ -1603,7 +1603,7 @@ function exprCore(cx, node) {
       if (!isNone(node[2])) {
         throw positionedError(cx, node, `emitter: a bound effect ('${wordOf(node[2]) ?? '…'} ~> …') is a statement — it lowers to a const declaration, which has no expression form ; a BARE '~> …' is the expression form`);
       }
-      mark(cx, node, '$self', () => effectValue(cx, node, node[3], cx.ind, true));
+      mark(cx, node, '$self', () => effectValue(cx, node, node[3], cx.ind, 'bare'));
       return;
     case 'schema': if (n === 3) return schemaExpr(cx, node); break;
     // A component declaration lowers to an anonymous class expression;

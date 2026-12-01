@@ -560,6 +560,7 @@ test "implicit it does not affect explicit params", '''
   ''', 50
 
 code "implicit it injects parameter", "arr.filter -> it > 5", "arr.filter(function(it) {\n  return (it > 5);\n});", {skipPreamble: true}
+fail "an implicit it is its function's parameter: a declaration of it rejects", "g = ->\n  log it\n  it := 2", ":3:3: emitter: 'it' was already declared as parameter — assign with 'it = …' to update it, or choose a different name"
 
 test 'implicit it in filter', '''
     [1, 2, 3, 4, 5].filter -> it > 3

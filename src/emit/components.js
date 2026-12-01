@@ -15,9 +15,9 @@
 import { isComponentName, memberPathText, componentPathRoot, restReadKeys, COMPONENT_NAME_HINT } from '../render.js';
 import { chainLeaves, isNone, wordOf } from '../sexpr.js';
 import { COMPONENT_RUNTIME_FIELDS, isHtmlTag } from './helpers.js';
-import { isFunc, isComponentKind, isBlock } from './tree.js';
+import { isComponentKind, isBlock } from './tree.js';
 import { capturedExprText, containsAwait, containsYield, emitLeaf, emitQuotedWord, expr, mark, noteSilence, noteVocabulary, positionedError, positionedErrorAt, rejectGuardReturn, roleRow, rowIdOf, withExpression, withField } from './core.js';
-import { blockFunctionBody, computedBody, effectBodyYields, effectExpressionBody, effectValue, firstAwaitIn, importSpecOf, operandExpr } from './reactive.js';
+import { checkComputedBody, computedBody, effectBodyYields, effectValue, firstAwaitIn, importSpecOf, operandExpr, withScope } from './reactive.js';
 import { hoistLine, hoistOf, inScope, loopTempName, runtimeName, scopedHoist } from './scope.js';
 import { renderBody } from './render.js';
 import { methodBlock } from './classes.js';
@@ -91,17 +91,6 @@ function hmrFingerprint(value) {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-// The scope `_init` emits in, over its hoisted names — shared by every
-// method that re-states a member initializer or an effect.
-function inInitScope(cx, names, fn) {
-  cx.scopes.push(names);
-  cx.rframes.push({ reactive: new Set(), bound: names });
-  try { fn(); } finally {
-    cx.rframes.pop();
-    cx.scopes.pop();
-  }
-}
-
 // A member initializer, in operand position under the declaration's
 // value role.
 export function emitMemberValue(cx, stmt, value) {
@@ -117,6 +106,14 @@ export function emitMemberName(cx, stmt, name, role = 'target') {
   cx.b.emit('this.');
   mark(cx, stmt, role, () => cx.b.emit(name));
   cx.face.tsMemberInitSite(cx, stmt, role, lhsStart);
+}
+
+// A computed member's cell: `this.name = __computed(() => …)`.
+function emitComputedCell(cx, m, ind) {
+  emitMemberName(cx, m.node, m.name);
+  cx.b.emit(` = ${runtimeName(cx, '__computed')}(() => `);
+  mark(cx, m.node, 'value', () => withExpression(cx, () => computedBody(cx, m.node, m.value, ind + 2)));
+  cx.b.emit(')');
 }
 
 // static __hmrId / __hmrSig for a module-scope named component.
@@ -138,7 +135,7 @@ function emitComponentHmrMeta(cx, pad, model, extendsHost, initNames) {
   // text its `__hmrInit` thunk re-states, so whitespace and quote
   // style never reset a slot. Source order, which is reset order.
   const inits = {};
-  inInitScope(cx, initNames, () => {
+  withScope(cx, initNames, () => {
     for (const m of membersOf(model, 'state')) {
       inits[m.name] = hmrFingerprint(capturedExprText(cx, () => operandExpr(cx, m.value)));
     }
@@ -164,7 +161,7 @@ function emitComponentHmrInit(cx, pad, stateVars, initNames, initFacts) {
   }
   if (slots.length === 0) return;
   cx.b.emit(`${pad}static __hmrInit = {\n`);
-  inInitScope(cx, initNames, () => {
+  withScope(cx, initNames, () => {
     for (const { m, entries } of slots) {
       cx.b.emit(`${pad}  ${m.name}() { `);
       if (entries.length) {
@@ -399,11 +396,7 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
       case 'state':
       case 'computed':
         if (kind === 'state') rejectInitAwait(stmt, m.value, 'state');
-        else if (containsAwait(cx, m.value)) {
-          throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)", node);
-        } else if (containsYield(cx, m.value)) {
-          throw positionedError(cx, stmt, "emitter: a computed ('~=') body cannot yield — computeds evaluate synchronously", node);
-        }
+        else checkComputedBody(cx, stmt, m.value, node);
         declare(name, kind, stmt, true);
         if (m.offer !== null) cx.face.tsNoteHeadKeyword(cx, 'context-channel', 'offer', m.offer);
         break;
@@ -413,8 +406,8 @@ function checkComponent(cx, node, body, stmts, extendsHost) {
         break;
       case 'effect':
         // The runtime calls the effect function, so a generator body
-        // would never run. Component effects emit outside effectValue,
-        // which makes the same check for every other effect position.
+        // would never run (effectValue's check, made here in the body's
+        // source order).
         if (effectBodyYields(cx, stmt[3])) {
           throw positionedError(cx, stmt, "emitter: an effect ('~>') body cannot yield — the runtime calls the effect function (make the generator a named function the effect calls)", stmt);
         }
@@ -557,7 +550,7 @@ export function componentExpr(cx, node) {
     // re-running `_init` (which would duplicate state containers).
     if (cx.options.hmr && effects.length > 0) {
       cx.b.emit(`${pad}_hmrBindEffects() {\n`);
-      inInitScope(cx, initNames, () => emitComponentEffects(cx, effects, ipad, ind));
+      withScope(cx, initNames, () => emitComponentEffects(cx, effects, ipad, ind));
       cx.b.emit(`${pad}}\n`);
     }
 
@@ -567,17 +560,14 @@ export function componentExpr(cx, node) {
     // (which would mint duplicate state containers).
     if (cx.options.hmr && computeds.length > 0) {
       cx.b.emit(`${pad}_hmrRefreshComputeds() {\n`);
-      inInitScope(cx, initNames, () => {
+      withScope(cx, initNames, () => {
         for (const m of computeds) {
           // Kill the prior computed before replacing it — frame
           // dispose owns effects, not computed containers, so a bare
           // reassignment would leave the old body subscribed to state.
-          cx.b.emit(`${ipad}this.${m.name}?.kill?.();\n`);
-          cx.b.emit(ipad);
-          emitMemberName(cx, m.node, m.name);
-          cx.b.emit(` = ${runtimeName(cx, '__computed')}(() => `);
-          mark(cx, m.node, 'value', () => withExpression(cx, () => computedBody(cx, m.node, m.value, ind + 2)));
-          cx.b.emit(');\n');
+          cx.b.emit(`${ipad}this.${m.name}?.kill?.();\n${ipad}`);
+          emitComputedCell(cx, m, ind);
+          cx.b.emit(';\n');
         }
       });
       cx.b.emit(`${pad}}\n`);
@@ -592,19 +582,14 @@ export function componentExpr(cx, node) {
     // tag IS the extended tag (factories never bind the target); a
     // render that never creates one would leave every rest prop with
     // nowhere to land, silently.
-    if (extendsTag !== null && frame.inheritedBound !== true) {
+    if (extendsHost !== null && frame.inheritedBound !== true) {
+      const [makes, first] = extendsTag !== null
+        ? [`creates a '<${extendsTag}>' element`, 'element of the extended tag']
+        : [`constructs a '${extendsComponent}'`, 'construction of the extended component'];
       throw positionedError(cx, node,
-        `emitter: this component extends '${extendsTag}' but its render never creates a '<${extendsTag}>' element ` +
-        'at class scope — rest props forward onto the FIRST class-scope element of the extended tag (at any ' +
-        'nesting depth; conditional branches and loop rows never bind it), and without one every caller prop ' +
-        'lands nowhere');
-    }
-    if (extendsComponent !== null && frame.inheritedBound !== true) {
-      throw positionedError(cx, node,
-        `emitter: this component extends '${extendsComponent}' but its render never constructs a '${extendsComponent}' ` +
-        'at class scope — rest props forward onto the FIRST class-scope construction of the extended component (at ' +
-        'any nesting depth; conditional branches and loop rows never bind it), and without one every caller prop ' +
-        'lands nowhere');
+        `emitter: this component extends '${extendsHost}' but its render never ${makes} at class scope — rest props ` +
+        `forward onto the FIRST class-scope ${first} (at any nesting depth; conditional branches and loop rows never ` +
+        'bind it), and without one every caller prop lands nowhere');
     }
 
     cx.b.emit('  '.repeat(ind) + '}');
@@ -705,7 +690,7 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
   cx.b.emit(`_init(${given}`);
   cx.face.tsInitPropsType(cx, tsInfo);
   cx.b.emit(') {\n');
-  inInitScope(cx, init.names, () => {
+  withScope(cx, init.names, () => {
     if (init.entries.length) {
       cx.b.emit(ipad);
       hoistLine(cx, init.entries, ipad);
@@ -771,12 +756,7 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
       cx.face.tsCaptureBehavior(cx, tsInfo, m, 'state');
     };
     const emitComputed = (m) => {
-      initLine(m.node, () => {
-        emitMemberName(cx, m.node, m.name);
-        cx.b.emit(` = ${runtimeName(cx, '__computed')}(() => `);
-        mark(cx, m.node, 'value', () => withExpression(cx, () => computedBody(cx, m.node, m.value, ind + 2)));
-        cx.b.emit(')');
-      });
+      initLine(m.node, () => emitComputedCell(cx, m, ind));
       // The face's behavior object captures the body from HERE, where
       // the component's frames are live.
       cx.face.tsCaptureBehavior(cx, tsInfo, m, 'computed');
@@ -817,34 +797,11 @@ function emitComponentInit(cx, model, effects, ind, tsInfo, init) {
 }
 
 // Component-body effects register on the instance's owner frame (the
-// runtime pushes it around _init — the runtime seam). An expression
-// body RETURNS its value (`{ return expr; }`), the cleanup channel,
-// as every effect does; a single-statement block reads as its
-// statement.
+// runtime pushes it around _init — the runtime seam).
 function emitComponentEffects(cx, effects, bodyPad, ind) {
   for (const { node: eff } of effects) {
-    const bodyNode = eff[3];
-    // An arrow-valued body is the effect function itself, as at
-    // module level.
-    if (isFunc(bodyNode)) {
-      cx.b.emit(bodyPad);
-      mark(cx, eff, '$self', () => effectValue(cx, eff, bodyNode, ind + 2, true));
-      cx.b.emit(';\n');
-      continue;
-    }
-    const isAsync = containsAwait(cx, bodyNode);
     cx.b.emit(bodyPad);
-    mark(cx, eff, '$self', () => {
-      mark(cx, eff, 'operator', () => cx.b.emit(runtimeName(cx, '__effect')));
-      cx.b.emit(isAsync ? '(async () => ' : '(() => ');
-      if (isBlock(bodyNode) && bodyNode.length > 3) {
-        mark(cx, eff, 'value', () => withExpression(cx, () => blockFunctionBody(cx, eff, bodyNode, ind + 2, true)));
-      } else {
-        const single = isBlock(bodyNode) ? bodyNode[2] : bodyNode;
-        effectExpressionBody(cx, eff, single, ind + 2, false);
-      }
-      cx.b.emit(')');
-    });
+    mark(cx, eff, '$self', () => effectValue(cx, eff, eff[3], ind + 2, 'member'));
     cx.b.emit(';\n');
   }
 }

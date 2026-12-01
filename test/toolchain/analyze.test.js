@@ -30,7 +30,8 @@ const rejectsWith = (src, message) => {
   expect(typeof err.end).toBe('number');
 };
 
-const scopeOf = (a, owner) => a.scopes.find((s) => s.ownerId === owner);
+// The names the program's hoist line declares.
+const programHoist = (a) => a.hoists.find((h) => h.list === null).entries.map(([n]) => n);
 
 describe('module facts', () => {
   test('the binding inventory: imports, then declarations by kind, then hoisted writes', () => {
@@ -53,7 +54,7 @@ describe('module facts', () => {
       const parsed = parseSource(src);
       const a = analyze(parsed.result, { source: src, dataLine: parsed.dataLine });
       expect(a.bindings).toEqual([{ name: 'DATA', kind: 'plain' }, { name: 'x', kind: 'plain' }]);
-      expect(a.programHoist.map(([n]) => n)).toEqual(['x']);
+      expect(programHoist(a)).toEqual(['x']);
       expect(a.bound.has('DATA')).toBe(true);
       expect(emitted(src).bindings).toEqual(a.bindings);
     }
@@ -71,7 +72,7 @@ describe('module facts', () => {
   test('a pick key is a property name: a keyword key declares nothing, and the default\'s write hoists here', () => {
     for (const key of ['class', 'component', 'def']) {
       const src = `x = o.{${key} = (a = 1)}\nlog a`;
-      expect(run(src).programHoist.map(([n]) => n)).toEqual(['a', 'x']);
+      expect(programHoist(run(src))).toEqual(['a', 'x']);
       expect(emitted(src).bindings).toEqual([{ name: 'x', kind: 'plain' }, { name: 'a', kind: 'plain' }]);
     }
     expect(run('a = o.{class}\nb = q.{class}\n').bindingNames).toEqual(['a', 'b']);
@@ -119,7 +120,7 @@ describe('module facts', () => {
 describe('scope boundaries', () => {
   test('a class: the collectors never enter it; the hoist reads its field values here', () => {
     const a = run('class A\n  f = (y = 1)\n  m: -> z := 1\n');
-    expect(a.programHoist.map(([n]) => n)).toEqual(['y']);
+    expect(programHoist(a)).toEqual(['y']);
     expect([...a.scopes[0].reactive.keys()]).toEqual([]);
   });
 
@@ -140,13 +141,6 @@ describe('scope boundaries', () => {
     expect(member.scopes.length).toBe(1);
     const module = run('~> log 1\n');
     expect(module.scopes.map((s) => s.checkOnly)).toEqual([false, true]);
-  });
-
-  test('a zero-parameter function that reads a bare `it` declares it', () => {
-    const parsed = parseSource('g = -> it * 2\n');
-    const a = analyze(parsed.result, { source: 'g = -> it * 2\n' });
-    const fn = parsed.result.stores.nodes.find((n) => n.semanticKind === 'func').nodeId;
-    expect([...scopeOf(a, fn).decls.keys()]).toEqual(['it']);
   });
 });
 
@@ -249,9 +243,18 @@ const hoistOf = (src, options = {}) => {
     const span = id === null ? null : stores.selfSpan(id);
     return span === null ? null : src.slice(span[0], span[1]);
   };
-  // The hoist of the program (null) or of the construct whose source
-  // starts with `owner`.
-  const find = (owner) => a.hoists.find((h) => (owner === null ? h.list === null : h.owner !== null && text(h.owner)?.startsWith(owner)));
+  // The hoist of the program (null) or of the first construct whose
+  // source starts with `owner` and holds a hoist: the one whose first
+  // statement starts first inside it (a nested scope's starts later).
+  const firsts = a.hoists.filter((h) => h.first !== null).map((h) => [h, stores.selfSpan(h.key)[0]]).sort((x, y) => x[1] - y[1]);
+  const find = (owner) => {
+    if (owner === null) return a.hoists.find((h) => h.list === null);
+    for (const n of [...parsed.result.stores.nodes].sort((x, y) => x.sourceStart - y.sourceStart || y.sourceEnd - x.sourceEnd)) {
+      if (!src.slice(n.sourceStart, n.sourceEnd).startsWith(owner)) continue;
+      const hit = firsts.find(([, at]) => at >= n.sourceStart && at < n.sourceEnd);
+      if (hit !== undefined) return hit[0];
+    }
+  };
   // The predicate bits of the node whose source is exactly `at`.
   const bits = (at) => {
     const node = parsed.result.stores.nodes.find((n) => src.slice(n.sourceStart, n.sourceEnd) === at);
@@ -261,6 +264,8 @@ const hoistOf = (src, options = {}) => {
   return { a, find, text, bits };
 };
 const names = (h) => h.entries.map(([n]) => n);
+// The targets that declare in place: name → declaring statement.
+const inPlace = (h) => new Map([...(h.captures ?? [])].filter(([, f]) => f.inPlace).map(([n, f]) => [n, f.decl]));
 
 describe('scope facts: hoist entries', () => {
   test('a nested scope hoists only what no enclosing scope binds', () => {
@@ -272,7 +277,6 @@ describe('scope facts: hoist entries', () => {
   test('every invocation owns its last match: `_` hoists under an outer `_`', () => {
     const { find } = hoistOf('"a" =~ /a/\nf = (s) ->\n  s =~ /b/\n  _\n');
     expect(names(find('(s) ->'))).toEqual(['_']);
-    expect(find('(s) ->').matchWrite).toBe(true);
   });
 
   test('a compound write to an enclosing exported const mints no local; a plain write shadows it', () => {
@@ -285,7 +289,8 @@ describe('scope facts: hoist entries', () => {
   test('component members never hoist; the member initializers hoist in `_init`', () => {
     const { find } = hoistOf('A = component\n  n := (t = 1; t + 1)\n  m: ->\n    n = 2\n    k = 3\n    k\n');
     expect(names(find('component'))).toEqual(['t']);
-    expect(find('component').declareInPlace).toBe(false);
+    // `_init` runs no declare-in-place scan.
+    expect(find('component').captures).toBe(null);
     expect(names(find('->\n    n ='))).toEqual(['k']);
   });
 
@@ -305,7 +310,7 @@ describe('scope facts: hoist entries', () => {
 describe('scope facts: declare in place and its scan', () => {
   test('the first write declares when it is the name\'s first occurrence and a statement of the scope', () => {
     const h = hoistOf('f = ->\n  a = 1\n  b = b + 1\n  if c\n    d = 1\n  e = 2\n  a + b + d + e\n').find('->');
-    expect([...h.inPlace.keys()]).toEqual(['a', 'e']);
+    expect([...inPlace(h).keys()]).toEqual(['a', 'e']);
     expect(h.captures.get('b').decl).toBe(null);
     // A block's write read after the block keeps the hoist.
     expect(h.captures.get('d').inside).toBe(false);
@@ -313,52 +318,52 @@ describe('scope facts: declare in place and its scan', () => {
 
   test('a nested block\'s write declares there when every occurrence sits inside it, and no loop closure reads it', () => {
     const h = hoistOf('f = ->\n  if c\n    d = 1\n    log d\n  for x in xs\n    w = x\n    log w\n  for y in ys\n    v = y\n    g = -> v\n  try\n    t = 1\n  catch\n    u = 2\n  0\n').find('->');
-    expect([...h.inPlace.keys()].sort()).toEqual(['d', 'g', 't', 'u', 'w']);
+    expect([...inPlace(h).keys()].sort()).toEqual(['d', 'g', 't', 'u', 'w']);
     expect([h.captures.get('v').closure, h.captures.get('v').block.loop]).toEqual([true, true]);
     // A def of the name in the block is a declaration a `let` cannot join.
     const def = hoistOf('if c\n  def x\n    1\n  x = 2\n  log x\n').find(null);
-    expect([def.captures.get('x').declared, def.inPlace.size]).toEqual([true, 0]);
+    expect([def.captures.get('x').declared, inPlace(def).size]).toEqual([true, 0]);
     // A REPL entry saves its bindings at its top level.
     const repl = hoistOf('if c\n  d = 1\n  log d\n', { repl: true }).find(null);
-    expect(repl.inPlace.size).toBe(0);
+    expect(inPlace(repl).size).toBe(0);
   });
 
   test('a function\'s returning tail lays its blocks out in place only in the shapes it keeps as statements', () => {
     const kept = hoistOf('f = ->\n  log 1\n  if c\n    d = 1\n    log d\n').find('->');
-    expect([...kept.inPlace.keys()]).toEqual(['d']);
+    expect([...inPlace(kept).keys()]).toEqual(['d']);
     // A one-statement body may inline as an expression.
-    expect(hoistOf('f = ->\n  if c\n    d = 1\n    log d\n').find('->').inPlace.size).toBe(0);
+    expect(inPlace(hoistOf('f = ->\n  if c\n    d = 1\n    log d\n').find('->')).size).toBe(0);
     // A ternary tail, and a write that is a returning block's own tail.
-    expect(hoistOf('f = ->\n  log 1\n  if c then log(2) else (d = 1; log d)\n').find('->').inPlace.size).toBe(0);
-    expect(hoistOf('f = ->\n  log 1\n  if c\n    log 2\n    d = 1\n').find('->').inPlace.size).toBe(0);
+    expect(inPlace(hoistOf('f = ->\n  log 1\n  if c then log(2) else (d = 1; log d)\n').find('->')).size).toBe(0);
+    expect(inPlace(hoistOf('f = ->\n  log 1\n  if c\n    log 2\n    d = 1\n').find('->')).size).toBe(0);
   });
 
   test('a def reading the name, a guard write and the implicit-return tail keep the hoist', () => {
     const h = hoistOf('f = ->\n  a = 1\n  def g\n    a\n  b = c or return 0\n  t = 2\n').find('->');
     expect(h.captures.get('a').inDef).toBe(true);
-    expect(h.inPlace.size).toBe(0);
+    expect(inPlace(h).size).toBe(0);
   });
 
   test('a pattern declares all its names or none', () => {
     const one = hoistOf('f = ->\n  [a, b] = pair\n  a + b\n').find('->');
-    expect([...one.inPlace.keys()]).toEqual(['a', 'b']);
+    expect([...inPlace(one).keys()]).toEqual(['a', 'b']);
     const none = hoistOf('f = ->\n  log b\n  [a, b] = pair\n  a + b\n').find('->');
-    expect(none.inPlace.size).toBe(0);
+    expect(inPlace(none).size).toBe(0);
   });
 
   test('a head of the emitter\'s tree is the node\'s kind, never a read of the name it spells', () => {
     // `str` heads every interpolated string; the write still declares in place.
     const h = hoistOf('f = ->\n  str = "x#{y}"\n  s2 = "x#{y}"\n  str + s2\n').find('->');
-    expect([...h.inPlace.keys()]).toEqual(['s2', 'str']);
+    expect([...inPlace(h).keys()]).toEqual(['s2', 'str']);
   });
 
   test('a headless array\'s first element is a child: a name there spelled `object` is read', () => {
     // The guard reads `object` before its write, and the nested handler's
     // binding is an occurrence there: both writes stay hoisted.
     const guard = hoistOf('x = (k for c in xs when object)\nobject = 1\n').find(null);
-    expect([...guard.inPlace.keys()]).toEqual(['x']);
+    expect([...inPlace(guard).keys()]).toEqual(['x']);
     const handler = hoistOf('object = ->\n  try\n    g()\n  catch object\n    log 1\n').find(null);
-    expect([...handler.inPlace.keys()]).toEqual([]);
+    expect([...inPlace(handler).keys()]).toEqual([]);
   });
 
   test('a nested write marks the name nested; a pattern binding records its accessor path', () => {
@@ -375,7 +380,7 @@ describe('scope facts: declare in place and its scan', () => {
 
   test('the REPL\'s tail keeps its hoist', () => {
     const program = hoistOf('a = 1\nb = 2\n', { repl: true }).find(null);
-    expect([...program.inPlace.keys()]).toEqual(['a']);
+    expect([...inPlace(program).keys()]).toEqual(['a']);
   });
 
   test('a parameter default\'s match write rejects', () => {
@@ -384,7 +389,7 @@ describe('scope facts: declare in place and its scan', () => {
 
   test('a pattern that binds an annotated name keeps the hoist', () => {
     const h = hoistOf('f = ->\n  [a, b] = pair\n  a: number = 3\n  a\n', { face: 'ts' }).find('->');
-    expect([...h.inPlace.keys()]).toEqual([]);
+    expect([...inPlace(h).keys()]).toEqual([]);
   });
 });
 

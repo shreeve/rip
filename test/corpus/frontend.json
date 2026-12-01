@@ -15971,6 +15971,12 @@
   "tolerant": "3o20wnvddbp58",
   "complete": "6j7t1thlgyju"
  },
+ "row functions.rip › fail an implicit it is its function's parameter: a declaration of it rejects": {
+  "tokens": "2w9k1oc2zkrq9",
+  "tree": "2xx464wsiwe1a",
+  "tolerant": "ctcog8pkp8mb",
+  "complete": "6j7t1thlgyju"
+ },
  "row functions.rip › test implicit it in filter": {
   "tokens": "2wo9qvtom8ngi",
   "tree": "9398pr5yh95v",

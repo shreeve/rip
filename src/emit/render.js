@@ -24,7 +24,7 @@ import { isAssignHead, PATTERN_LITERALS, isHtmlTag } from './helpers.js';
 import { isComprehensionNode, isFunc, isSpread, isChildren, thisField, isRenderBinding, renderReading, isBlock, isObjectShape, isValuePair, optionalGuard, templateClasses } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
 import { emitKeyLeaf, emitKeyWord, emitLeaf, emitLeafAs, emitQuotedWord, emitWordAt, expr, hostGlobal, isEffectDecl, isReactiveDecl, isReadonlyDecl, isStringLiteral, lexicallyBound, mark, needsGrouping, noteShorthandClasses, noteVocabulary, positionedError, positionedErrorAt, rowIdOf, takeTsDirectives, withExpression, withField } from './core.js';
-import { asReference, bareRewrite, firstAwaitIn, frameOwning, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, renderAmbiguity, renderSyncError, resolveBareRead, thisComponentFrame } from './reactive.js';
+import { asReference, bareRewrite, firstAwaitIn, frameOwning, importSpecOf, isRenderLoopName, loopBindingsOf, memberIsReactive, operandExpr, renderAmbiguity, renderSyncError, resolveBareRead, thisComponentFrame } from './reactive.js';
 import { inScope, loopTempName, runtimeName } from './scope.js';
 import { checkMatchSwitch, hasMatchArms, matchArmSexpr, matchChain, switchFrame, whenChain } from './match.js';
 import { SVG_NS } from './components.js';
@@ -316,10 +316,11 @@ function recordVar(cx, name) {
   return name;
 }
 
-// The comment a root position with nothing to render stands as.
-function renderPlaceholder(cx) {
-  const c = newRenderVar(cx, 'empty');
-  renderLine(cx, null, () => cx.b.emit(`${c} = ${hostGlobal(cx, 'document')}.createComment('')`));
+// A comment node: the `''` placeholder a root position with nothing to
+// render stands as (`empty`), or an if/for block's anchor.
+function renderComment(cx, hint, text) {
+  const c = newRenderVar(cx, hint);
+  renderLine(cx, null, () => cx.b.emit(`${c} = ${hostGlobal(cx, 'document')}.createComment('${text}')`));
   return c;
 }
 
@@ -1076,17 +1077,11 @@ function markupBranch(cx, x) {
 // statement and answers its node's var, or null when it renders none.
 function walkRootStmts(cx, stmts, build) {
   const renderables = stmts.reduce((n, s) => n + (isRenderBinding(s) || isNothing(wordOf(s)) ? 0 : 1), 0);
-  if (renderables === 0) {
-    for (const stmt of stmts) build(stmt);
-    return renderPlaceholder(cx);
-  }
-  if (renderables === 1) {
+  if (renderables < 2) {
     let only = null;
-    for (const stmt of stmts) {
-      const v = build(stmt);
-      if (v != null) only = v;
-    }
-    return only;
+    for (const stmt of stmts) only = build(stmt) ?? only;
+    // A counted renderable always builds a node, so only 0 takes the placeholder.
+    return only ?? renderComment(cx, 'empty', '');
   }
   const frag = newRenderVar(cx, 'frag');
   renderLine(cx, null, () => cx.b.emit(`${frag} = ${hostGlobal(cx, 'document')}.createDocumentFragment()`));
@@ -1118,7 +1113,7 @@ function walkChildStmts(cx, stmts) {
 // [statement] wrapper unwraps.
 function renderChildBlock(cx, body) {
   if (isBlock(body)) return walkChildStmts(cx, body.slice(2));
-  return renderNode(cx, body) ?? renderPlaceholder(cx);
+  return renderNode(cx, body) ?? renderComment(cx, 'empty', '');
 }
 
 // A text child's value, by the one text rule: null and undefined render
@@ -2415,11 +2410,6 @@ function claimSlot(cx, markNode) {
 // plain. The `slot` word answers the children it projects: the
 // `children` word of the first read is the typed position
 // (RULINGS.md, `slot`).
-function childrenReadText(cx) {
-  const s = cx.renderSelf ?? 'this';
-  return `${s}.children${memberIsReactive(cx, 'children') ? '.value' : ''}`;
-}
-
 function emitChildrenRead(cx, slotSpan) {
   cx.b.emit(`${cx.renderSelf ?? 'this'}.`);
   cx.face.tsNoteIntrinsic(cx, slotSpan, 'slot', cx.b.offset);
@@ -2452,7 +2442,7 @@ function renderSlot(cx, node, args) {
     return v;
   }
   renderLine(cx, markNode, () => {
-    const c = childrenReadText(cx);
+    const c = `${cx.renderSelf ?? 'this'}.children${memberIsReactive(cx, 'children') ? '.value' : ''}`;
     cx.b.emit(`${v} = `);
     emitChildrenRead(cx, slotSpan);
     const doc = hostGlobal(cx, 'document');
@@ -3167,7 +3157,7 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = [], 
   R.sink = rec;
   pushWalkFrame(cx, rec);
   try {
-    rec.root = walkChildStmts(cx, stmts) ?? renderPlaceholder(cx);
+    rec.root = walkChildStmts(cx, stmts) ?? renderComment(cx, 'empty', '');
   } finally {
     cx.rframes.pop();
     R.sink = parent;
@@ -3264,8 +3254,7 @@ function renderCond(cx, node) {
   const [, , cond, thenPart] = node;
   const elsePart = isNone(node[4]) ? null : node[4];
   checkBlockHead(cx, cond, node);
-  const anchorVar = newRenderVar(cx, 'anchor');
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('if')`));
+  const anchorVar = renderComment(cx, 'anchor', 'if');
   // An else-if link's record, which holds only the next link, carries the
   // chain's negations down unasserted to the last else: a middle arm proves
   // its own test, a link's test reads its subject unnarrowed as a switch's
@@ -3286,11 +3275,10 @@ function renderCond(cx, node) {
 function renderSwitch(cx, node) {
   const [, , disc, whens, dflt] = node;
   if (hasMatchArms(whens)) checkMatchSwitch(cx, node);
-  if (whens.length === 0) return isNone(dflt) ? renderPlaceholder(cx) : renderChildBlock(cx, dflt);
+  if (whens.length === 0) return isNone(dflt) ? renderComment(cx, 'empty', '') : renderChildBlock(cx, dflt);
   const conds = whens.map(([, , ts]) => ts.map((t) => (isNone(disc) ? t : matchArmSexpr(disc, t))).reduce((a, t) => mkNode('||', a, t)));
   for (const cond of conds) checkBlockHead(cx, cond, node);
-  const anchorVar = newRenderVar(cx, 'anchor');
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('if')`));
+  const anchorVar = renderComment(cx, 'anchor', 'if');
   const arms = whens.map(([, , , body], i) => walkFactory(cx, body, 'branch', node, null, narrowConjuncts(cx, conds[i])));
   if (!isNone(dflt)) arms.push(walkFactory(cx, dflt, 'branch', node, null, conds.flatMap((c) => narrowConjuncts(cx, c, true))));
   return pushSwap(cx, node, anchorVar, conds, arms);
@@ -3376,8 +3364,7 @@ function renderLoop(cx, node) {
     collectLeafNames(body, used, 'every-word');
     indexVar = ['i', 'j', 'k', 'l', 'm', 'n'].find((c) => !used.has(c)) ?? mintName('__rip_idx', used);
   }
-  const anchorVar = newRenderVar(cx, 'anchor');
-  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, 'document')}.createComment('for')`));
+  const anchorVar = renderComment(cx, 'anchor', 'for');
   const reactiveSource = renderReactive(cx, iter);
   const keyExpr = extractLoopKey(cx, body);
   const keySpan = keyExpr !== null ? (cx.rstate.keySpan ?? null) : null;
@@ -3617,17 +3604,12 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
       });
       try {
         withExpression(cx, () => {
-          const wrap = needsGrouping(keyExpr, 'operand') || isObjectShape(keyExpr);
           // The `key:` word answers the key's own type, read off the
           // served position around the expression — the same technique
           // a bind uses: the typed position is the expression, and the
           // word is the channel that spends it (RULINGS.md, `key:` in a
           // render loop).
-          const gen = cx.face.tsServedValue(cx, '__key', () => {
-            if (wrap) cx.b.emit('(');
-            expr(cx, keyExpr);
-            if (wrap) cx.b.emit(')');
-          });
+          const gen = cx.face.tsServedValue(cx, '__key', () => operandExpr(cx, keyExpr, true));
           cx.face.tsNoteIntrinsic(cx, keySpan, 'key', gen);
         });
       } finally {

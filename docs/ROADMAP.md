@@ -247,6 +247,26 @@ Render text reads names by their binding alone:
 - The spaced-call fix-it spells `globalThis.parseInt("7")`; it should
   offer the tight spelling (`parseInt("7")`).
 
+### Render loop-row locals in branch tests
+
+A render local of a loop row reads in a `switch`'s `when` test (the
+pick runs in the row's own factory), but the same local in an
+`else if` test rejects: each `else if` link is a block factory of its
+own, where the row's local is out of scope.
+
+```rip
+for r in rows
+  loc = r.id
+  div
+    switch k
+      when loc then span "L"         # compiles
+    if k is 1 then span "one"
+    else if k is loc then span "L"   # rejects
+```
+
+Flattening an if-chain into one swap, as a `switch` is, would make
+the two agree.
+
 ### Editor highlighting mis-colorings
 
 The VS Code grammar, highlight.js grammar and vim plugin color these

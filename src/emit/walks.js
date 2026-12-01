@@ -5,6 +5,7 @@ import { isIdentifierName } from '../ident.js';
 import { isPlainCall, isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { ASSIGNS, RENDER_BINDING_HEADS, isHtmlTag } from './helpers.js';
 import { childStart, isChildren, isTagHead, semanticKindIn, isBlock, isFunc, isIf, isSourceLoop, isPostfixTypeIn } from './tree.js';
+import { patternNames } from './scope.js';
 
 // Does the tree REFERENCE any of `names` as a free identifier?
 // Identifier references are words in VALUE position; the walk skips
@@ -33,26 +34,11 @@ import { childStart, isChildren, isTagHead, semanticKindIn, isBlock, isFunc, isI
 // that answers semanticKindIn / isPostfixTypeIn.
 export const referencesNames = (sexpr, names, stores) => {
   if (names.size === 0) return false;
-  // The names a parameter list binds: a bare name, the target of a
-  // default, a rest, an annotation, or a destructuring pattern's leaves.
-  const paramBindings = (params) => {
-    const out = new Set();
-    const bind = (p) => {
-      const w = wordOf(p);
-      if (w !== undefined) { out.add(w); return; }
-      if (!isNode(p)) return;
-      const h = p[0];
-      if (h === 'object' || h === 'array') p.slice(2).forEach(bind);
-      else if (h === ':' && p.length === 4) bind(p[3]);
-      else if ((h === '=' || h === 'default' || h === 'typed-var') && p.length === 4) bind(p[2]);
-      else if ((h === 'rest' || h === '...') && p.length === 3) bind(p[2]);
-    };
-    if (isList(params)) params.forEach(bind);
-    return out;
-  };
+  // The names a parameter list binds.
+  const paramBindings = (params) => (isList(params) ? params.flatMap((p) => patternNames(null, p)) : []);
   const walkBody = (params, body) => {
     const shadowed = paramBindings(params);
-    const live = [...names].filter((n) => !shadowed.has(n));
+    const live = [...names].filter((n) => !shadowed.includes(n));
     if (live.length === names.size) return walk(body);
     return referencesNames(body, new Set(live), stores);
   };
@@ -101,7 +87,7 @@ export const referencesNames = (sexpr, names, stores) => {
     if (h === ':' && x.length === 4) return (isStruct(x[2]) && walk(x[2])) || walk(x[3]);
     // An immediately invoked arrow passes each parameter the enclosing
     // binding of its own name, so those names are reads out here.
-    if (h === 'do-iife' && x.length === 3 && isFunc(x[2])) return [...paramBindings(x[2][2])].some((n) => names.has(n)) || walk(x[2]);
+    if (h === 'do-iife' && x.length === 3 && isFunc(x[2])) return paramBindings(x[2][2]).some((n) => names.has(n)) || walk(x[2]);
     if (isFunc(x)) return walkParams(x[2]) || walkBody(x[2], x[3]);
     if (h === 'def' && x.length === 5) return walkParams(x[3]) || walkBody(x[3], x[4]);
     if (h === 'render' && x.length === 3 && semanticKindIn(stores, x) === 'render') return walkRender(x[2]);

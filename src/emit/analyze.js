@@ -24,8 +24,6 @@
 //                            source bindings runtime aliases dodge
 //   runtimes                 the delivery decision, dependencies closed
 //   bound                    every name module-level emission declares
-//   programHoist             the program scope's hoisted targets,
-//                            name → declaring node id
 //   typeOnlyImports          imported names used only in type text
 //   appAccessors             the rip/app accessor bindings
 //   atoms                    every string the trees spell, the seed of
@@ -453,6 +451,7 @@ class Analysis {
     this.rawStmts = null;      // the program's statements, erased ones included
     this.schemaConsts = null;  // TS face: module consts a schema declares
     this.modBound = null;      // moduleBound's memo
+    this.modDecls = null;      // moduleDecls' memo
     // The execution-order walk's state (captureAll).
     this.interest = null;    // name → the declare-in-place records watching it
     this.capAt = null;       // a scope body → its record
@@ -1082,9 +1081,9 @@ class Analysis {
 
   // ── functions ──────────────────────────────────────────────────────
   // The names a parameter list binds (the free-reference walk's
-  // shadowing set). walks.js has its own reader for referencesNames:
-  // this one also reads a shorthand pair and an expansion, skips the
-  // absent marker, and records an elided array slot as ','.
+  // shadowing set). referencesNames (walks.js) reads scope.js's
+  // patternNames: this one also reads an expansion, skips the absent
+  // marker, and records an elided array slot as ','.
   paramBindings(params, out) {
     const bind = (p) => {
       const w = wordOf(p);
@@ -1609,6 +1608,15 @@ class Analysis {
     return tw;
   }
 
+  // A declaration the frame collector records by name, in each of `sets`;
+  // block-nested, the scope's first one is instead its `err` rejection,
+  // which `message` builds.
+  collect(cs, m, x, name, sets, err, message) {
+    if (cs === null) return;
+    if (m & CNEST) cs[err] ??= this.positioned(message(), x);
+    else if (name !== undefined) for (const set of sets) cs.record(set, name, this.idOf(x));
+  }
+
   // state (`:=`) and computed (`~=`): the name is a reactive binding the
   // collector records (a rejection when block-nested), an authoritative
   // form for the redeclaration walk, and never a hoist target. A computed
@@ -1619,20 +1627,10 @@ class Analysis {
     const name = this.declTarget(x, m);
     const block = isComputedBlock(x);
     if (m & HOIST && name !== undefined) this.hs.hreactive.add(name);
-    if (cs !== null) {
-      if (m & CNEST) {
-        if (cs.errReactive === null) {
-          const op = hv === 'state' ? ':=' : '~=';
-          cs.errReactive = this.positioned(
-            `emitter: a reactive declaration ('${name ?? '…'} ${op} …') must sit at module or function scope — ` +
-            `inside a statement block it lowers to a block-scoped const, and any later read would unwrap '.value' off a binding ` +
-            `that no longer exists`, x);
-        }
-      } else if (name !== undefined) {
-        cs.record('reactive', name, this.idOf(x));
-        if (hv === 'computed') cs.record('computed', name, this.idOf(x));
-      }
-    }
+    this.collect(cs, m, x, name, hv === 'computed' ? ['reactive', 'computed'] : ['reactive'], 'errReactive', () =>
+      `emitter: a reactive declaration ('${name ?? '…'} ${hv === 'state' ? ':=' : '~='} …') must sit at module or function scope — ` +
+      `inside a statement block it lowers to a block-scoped const, and any later read would unwrap '.value' off a binding ` +
+      `that no longer exists`);
     if (rs !== null) {
       this.auth(rs, name, hv === 'computed' ? 'computed' : 'state', x);
       this.noteAnnotation(rs, name, x);
@@ -1657,17 +1655,11 @@ class Analysis {
     let name;
     if (target !== null) name = this.declTarget(x, m);
     if (m & HOIST && name !== undefined) this.hs.hreactive.add(name);
-    if (target !== null && cs !== null) {
-      if (m & CNEST) {
-        if (cs.errHandle === null) {
-          cs.errHandle = this.positioned(
-            `emitter: a bound effect ('${name ?? '…'} ~> …') must sit at module or function scope — ` +
-            `inside a statement block its dispose handle would be a block-scoped const, dead to every later read; ` +
-            `a BARE '~> …' stays legal here`, x);
-        }
-      } else if (name !== undefined) {
-        cs.record('handles', name, this.idOf(x));
-      }
+    if (target !== null) {
+      this.collect(cs, m, x, name, ['handles'], 'errHandle', () =>
+        `emitter: a bound effect ('${name ?? '…'} ~> …') must sit at module or function scope — ` +
+        `inside a statement block its dispose handle would be a block-scoped const, dead to every later read; ` +
+        `a BARE '~> …' stays legal here`);
     }
     if (target !== null && rs !== null) this.auth(rs, name, 'effect', x);
     const body = x[3];
@@ -1716,17 +1708,9 @@ class Analysis {
   visitReadonly(x, m, cs, rs) {
     const name = this.declTarget(x, m);
     if (m & HOIST && name !== undefined) this.hs.hreactive.add(name);
-    if (cs !== null) {
-      if (m & CNEST) {
-        if (cs.errReadonly === null) {
-          cs.errReadonly = this.positioned(
-            `emitter: a readonly declaration ('${name ?? '…'} =! …') must sit at module or function scope — ` +
-            `inside a statement block it lowers to a block-scoped const, dead to every later read`, x);
-        }
-      } else if (name !== undefined) {
-        cs.record('readonly', name, this.idOf(x));
-      }
-    }
+    this.collect(cs, m, x, name, ['readonly'], 'errReadonly', () =>
+      `emitter: a readonly declaration ('${name ?? '…'} =! …') must sit at module or function scope — ` +
+      `inside a statement block it lowers to a block-scoped const, dead to every later read`);
     if (rs !== null) {
       this.auth(rs, name, 'readonly', x);
       this.noteAnnotation(rs, name, x);
@@ -2813,8 +2797,8 @@ class Analysis {
     }
     const ann = this.face === 'ts' && !init.sub && slot.ann !== null ? slot.ann : EMPTY_MAP;
     return new HoistFacts({
-      owner: init.owner, list: [slot.value], first: slot.value, entries: this.hoisted(targets, init.env, slot.matchWrite, false),
-      declareInPlace: false, annotations: ann, forwards: slot.forwards ?? EMPTY_ARRAY, chains: slot.chains, plans,
+      list: [slot.value], first: slot.value, entries: this.hoisted(targets, init.env, slot.matchWrite, false),
+      annotations: ann, forwards: slot.forwards ?? EMPTY_ARRAY, chains: slot.chains, plans,
     });
   }
 
@@ -3021,21 +3005,29 @@ class Analysis {
     return false;
   }
 
+  // The program's own-level classes, defs and writes, bare or exported,
+  // in source order: [name, kind, exported], the kind 'class', 'def',
+  // 'plain' (`=`) or 'write' (a compound assignment).
+  moduleDecls() {
+    if (this.modDecls !== null) return this.modDecls;
+    this.modDecls = [];
+    for (const st of this.rawStmts) {
+      const d = moduleDeclaration(st);
+      if (!isNode(d)) continue;
+      const hv = headOf(d);
+      const kind = hv === 'class' ? 'class' : hv === 'def' || hv === 'void-def' ? 'def'
+        : !ASSIGNS.has(hv) || d.length !== 4 ? null
+        : hv === '=' || hv === 'void-assign' ? 'plain' : 'write';
+      const name = kind === null ? undefined : wordOf(d[2]);
+      if (name !== undefined) this.modDecls.push([name, kind, d !== st]);
+    }
+    return this.modDecls;
+  }
+
   // The program's module-level bindings: its top-level writes, classes
   // and defs, bare and exported.
   moduleBound() {
-    if (this.modBound !== null) return this.modBound;
-    const names = new Set();
-    const note = (spec) => {
-      if (!isNode(spec)) return;
-      const hv = headOf(spec);
-      if (ASSIGNS.has(hv) && spec.length === 4 && wordOf(spec[2]) !== undefined) names.add(wordOf(spec[2]));
-      else if (hv === 'class' && wordOf(spec[2]) !== undefined) names.add(wordOf(spec[2]));
-      else if ((hv === 'def' || hv === 'void-def') && wordOf(spec[2]) !== undefined) names.add(wordOf(spec[2]));
-    };
-    for (const st of this.program.body) note(moduleDeclaration(st));
-    this.modBound = names;
-    return names;
+    return (this.modBound ??= new Set(this.moduleDecls().map(([n]) => n)));
   }
 
   // ── the execution-order walk ───────────────────────────────────────
@@ -3844,20 +3836,8 @@ class Analysis {
     for (const n of seeds) hoist.delete(n);
     const hoistNames = [...hoist.keys()].sort(byName);
 
-    // The program's own-level classes, defs and plain assignments, bare
-    // or exported, in source order: [name, kind, exported].
-    const topLevel = [];
-    const declare = (s, exported) => {
-      if (!isNode(s)) return;
-      const hv = headOf(s);
-      const kind = hv === 'class' ? 'class' : hv === 'def' || hv === 'void-def' ? 'def' : hv === '=' || hv === 'void-assign' ? 'plain' : null;
-      const name = kind === null ? undefined : wordOf(s[2]);
-      if (name !== undefined) topLevel.push([name, kind, exported]);
-    };
-    for (const s of stmts) {
-      const d = moduleDeclaration(s);
-      declare(d, d !== s);
-    }
+    // The program's own-level classes, defs and plain assignments.
+    const topLevel = this.moduleDecls().filter(([, kind]) => kind !== 'write');
 
     // Every name module-level emission declares: an injected runtime
     // binding of the same name would be a duplicate declaration.
@@ -3929,7 +3909,6 @@ class Analysis {
       runtimes,
       bound,
       moduleBound: this.moduleBound(),
-      programHoist: hoistNames.map((n) => [n, this.idOf(hoist.get(n))]),
       typeOnlyImports: this.typeOnlyImports(),
       appAccessors: this.appAccessors(),
       scopes,
@@ -3950,8 +3929,8 @@ class Analysis {
     const list = s === this.program ? null : s.hlist;
     const first = list === null ? null : list.find((x) => isStruct(x) && this.idOf(x) !== null) ?? null;
     const facts = new HoistFacts({
-      owner: s.owner, list, first, key: first === null ? null : this.idOf(first), raw: s.raw, entries: s.entries, matchWrite: s.matchWrite,
-      declareInPlace: s.declareInPlace, annotations: s.annotations, forwards: this.face === 'ts' ? forwards ?? EMPTY_ARRAY : EMPTY_ARRAY,
+      list, first, key: first === null ? null : this.idOf(first), entries: s.entries,
+      annotations: s.annotations, forwards: this.face === 'ts' ? forwards ?? EMPTY_ARRAY : EMPTY_ARRAY,
       chains: s.chains, plans: s.plans, facts: scanned ? s.captures : null, classBindings: scanned ? s.classBindings : EMPTY_ARRAY,
       pinnable: scanned ? s.pinnable : EMPTY_ARRAY,
     });
@@ -4022,7 +4001,6 @@ class Analysis {
       for (const [n, id] of s.readonly) own.set(n, id);
     }
     return {
-      owner: s.owner,
       ownerId: this.idOf(s.owner),
       stmtIds: s.stmtIds,
       checkOnly: s.checkOnly,
@@ -4036,8 +4014,6 @@ class Analysis {
       ctors: this.ctorsOf(s, [...(s.entries ?? EMPTY_ARRAY).map(([n]) => n), ...(s.declared ?? EMPTY_ARRAY).map(([n]) => n), ...s.reactive.keys(), ...s.readonly.keys(), ...s.exportedConst.keys()]),
       importSpecs: s.importSpecs.size ? s.importSpecs : EMPTY_MAP,
       exportedConst: s.exportedConst,
-      decls: s.decls === null ? null : s.decls.size === 0 ? EMPTY_MAP
-        : new Map([...s.decls].filter(([, f]) => f.auth).map(([n, f]) => [n, { kind: f.kind, nodeId: this.idOf(f.node) }])),
     };
   }
 
@@ -4095,13 +4071,13 @@ class Analysis {
 }
 
 // A hoisting scope's facts:
-//   list, raw        the statement list its hoist reads (null for the
-//                    program) and the one its declare-in-place scan reads
+//   list             the statement list its hoist reads (null for the
+//                    program)
 //   first, key       the list's first structure with an id, which no other
 //                    scope's list holds, and that id: how the emitter finds
 //                    the facts
-//   entries          [name, declaring node], by name
-//   matchWrite       a match write of its own (its `_` hoists)
+//   entries          [name, declaring node], by name (`_` for a match
+//                    write of its own)
 //   annotations      the TS face's hoist-line annotations, name → node
 //   forwards         the TS face's bare typed forwards, whose directives
 //                    the hoist line takes: the statement-level ones, then
@@ -4118,15 +4094,11 @@ class Analysis {
 //   slots            a component's `_init`: each state initializer's id →
 //                    its HMR thunk's facts
 class HoistFacts {
-  constructor({ owner, list, first = null, key = null, raw = list, entries, matchWrite = false, declareInPlace, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
-    this.owner = owner;
+  constructor({ list, first = null, key = null, entries, annotations, forwards, chains, plans, facts = null, classBindings = EMPTY_ARRAY, pinnable = EMPTY_ARRAY }) {
     this.list = list;
     this.first = first;
     this.key = key;
-    this.raw = raw;
     this.entries = entries;
-    this.matchWrite = matchWrite;
-    this.declareInPlace = declareInPlace;
     this.annotations = annotations;
     this.forwards = forwards;
     this.chains = chains;
@@ -4137,17 +4109,10 @@ class HoistFacts {
     this.slots = null;
   }
 
-  // The scan facts by name (null for a scope whose scan did not run),
-  // and the targets that declare in place (name → declaring statement).
+  // The scan facts by name (null for a scope whose scan did not run).
   get captures() {
     if (this.facts === null) return null;
     return new Map(this.entries.map(([n], i) => [n, this.facts[i] ?? undefined]).filter(([, f]) => f !== undefined));
-  }
-
-  get inPlace() {
-    const out = new Map();
-    if (this.facts !== null) this.entries.forEach(([n], i) => { const f = this.facts[i]; if (f !== null && f.inPlace) out.set(n, f.decl); });
-    return out;
   }
 }
 
