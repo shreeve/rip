@@ -2118,12 +2118,10 @@ export class TsFace extends JsFace {
   // intrinsic anchor's does. A component's tag is invisible cross-module,
   // so the PROP NAME is the key — `href` is a URL wherever it appears (a
   // forwarding component types it plain `string`, which would otherwise
-  // let every literal escape). Only the ctor-object emission wraps; the
-  // `_updateProp` re-emission stays unwrapped — the construction site
-  // already reported the literal, once. `routeKey` is filled by the
-  // ctor-object emission when it emits this prop's key (emitPair's
-  // recordAttr), BEFORE fn runs — the two spans pair up into one
-  // routeWraps entry here.
+  // let every literal escape). The value emits once, in the ctor object.
+  // `routeKey` is filled by the ctor-object emission when it emits this
+  // prop's key (emitPair's recordAttr), BEFORE fn runs — the two spans
+  // pair up into one routeWraps entry here.
   tsRoutedProp(cx, pair, key, value) {
     if (!this.tsArmRoute(cx, value)) return null;
     const rec = { pair, key, routeKey: null };
@@ -2136,6 +2134,19 @@ export class TsFace extends JsFace {
       if (rec.routeKey !== null) this.routeWraps.push({ key: rec.routeKey, value: [valStart, valEnd] });
     };
     return rec;
+  }
+
+  // A reactive prop's cell returns its value from an arrow, where an
+  // object literal is no longer fresh: TypeScript would infer the cell's
+  // type from it and drop the excess-key check the constructor object
+  // makes. `__ripFresh` takes the prop's type from the constructor's
+  // context instead and checks the literal against it as an argument.
+  tsCellValue(cx, value, fn) {
+    if (!isObjectShape(value)) return fn();
+    this.needs.add('fresh');
+    this.tsEmit(cx, `${this.helper('__ripFresh')}(`);
+    fn();
+    this.tsEmit(cx, ')');
   }
 
   // ── render: blocks, loops and refs ─────────────────────────────────
@@ -3848,6 +3859,9 @@ function emitHelperDecls(cx) {
   // tested the member. A plain cell shape, not an intersection with the
   // argument: the editor's presenters collapse a cell to its value and
   // pass any other shape through raw.
+  if (face.needs.has('fresh')) {
+    builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripFresh')}<T>(v: NoInfer<T>): T;\n`));
+  }
   if (face.needs.has('narrowed')) {
     builder.tsOnly(() => builder.emit(`\ndeclare function ${face.helper('__ripNarrowed')}<T extends { value: unknown }>(c: T): { readonly value: NonNullable<T['value']>; read(): NonNullable<T['value']> };\n`));
   }

@@ -7631,6 +7631,18 @@
   "tolerant": "2k0wvuogxstu2",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a reactive child prop evaluates once at mount and once per change, in class, conditional and loop sites": {
+  "tokens": "21qxda9a53jta",
+  "tree": "2ot9sq2q8go9z",
+  "tolerant": "35bnogcgd7v1k",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a reactive child prop pushes every re-evaluation and never the constructed value": {
+  "tokens": "z1rk6xgo3uea",
+  "tree": "pswu2n8lch7a",
+  "tolerant": "13ndxlucbu58i",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a component called in a handler function names the construction spelling": {
   "tokens": "1zo79z6y7vf6h",
   "tree": "21pcwo8app0wt",
@@ -7737,6 +7749,36 @@
   "tokens": "37jlkoox7fz9x",
   "tree": "2m1mzn08n0mg1",
   "tolerant": "2xkec7h6e8xh0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a reactive child prop recovers after a throwing evaluation and dies with a failing parent": {
+  "tokens": "25n12a53mntyk",
+  "tree": "3uvhap7qdzmg3",
+  "tolerant": "1cqw6gswbx9cy",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a child's own write during its setup stands over the prop it was constructed with": {
+  "tokens": "39vojn6jxe1a0",
+  "tree": "2j9j584rauk2y",
+  "tolerant": "32nlps3xlamro",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test one write drives the updaters of three thousand rows": {
+  "tokens": "18zbu5wr9zrdy",
+  "tree": "p88xmtt1s82g",
+  "tolerant": "2y6ivomibn8qy",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test failing children leave no updater behind on the parent frame": {
+  "tokens": "115l0dp3gr7al",
+  "tree": "3hx0wr2oo1h70",
+  "tolerant": "2z8o1kcrnn10h",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a child reaction writing back a pushed prop keeps its write": {
+  "tokens": "yx16jcl3w9df",
+  "tree": "ovvk1fmc5bug",
+  "tolerant": "5ym5677oy9lh",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a component passed as a prop by its parenthesized name or constructed renders": {
@@ -9849,6 +9891,18 @@
   "tokens": "3g1wj5u43onag",
   "tree": "2l55djoe9q6hs",
   "tolerant": "bldmzcdm46jt",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a word ending an attribute value leaves the block to its line's head": {
+  "tokens": "owu2ccr0qxag",
+  "tree": "syju7lepl38m",
+  "tolerant": "17od5c8gu5mvg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a word ending a condition or a switch subject leaves the block to its control head": {
+  "tokens": "21bo2dogozoep",
+  "tree": "1w3nra0p962wi",
+  "tolerant": "3i6k7dompxdjb",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a module binding's one-line arrow on its line is that word's call, which takes no children": {

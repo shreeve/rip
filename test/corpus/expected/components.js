@@ -501,7 +501,7 @@ let Deck = class extends __Component {
     this._el0.appendChild(this._el2);
     [this._inst3, this._el4] = __mountChild(this, 'Chip', () => new Chip({ label: "static", compact: true, onPick: this._bound("picked") }));
     this._el0.appendChild(this._el4);
-    [this._inst5, this._el6] = __mountChild(this, 'Chip', () => new Chip({ label: (this.name.value + "!") }));
+    [this._inst5, this._el6] = __mountChild(this, 'Chip', () => new Chip({ label: __prop('label', () => (this.name.value + "!")) }));
     this._el0.appendChild(this._el6);
     [this._inst7, this._el8] = __mountChild(this, 'Chip', () => new Chip({ __bind_label__: this.name }));
     this._el0.appendChild(this._el8);
@@ -516,7 +516,6 @@ let Deck = class extends __Component {
     this._el2 = __setupChild(this._inst1, this._el2, 'Chip');
     this._el4 = __setupChild(this._inst3, this._el4, 'Chip');
     this._el6 = __setupChild(this._inst5, this._el6, 'Chip');
-    __effect(() => { if (this._inst5) this._inst5._updateProp('label', (this.name.value + "!")); });
     this._el8 = __setupChild(this._inst7, this._el8, 'Chip');
     {
       const __s = { blocks: [], keys: [] };

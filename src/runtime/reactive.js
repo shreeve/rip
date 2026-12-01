@@ -22,6 +22,9 @@
 //                             out-of-order or repeated pop
 //   __detachRef(cell, el)   - compare-and-clear a template ref cell on
 //                             element detach (non-tracking read)
+//   __seedEffect(fn)        - __effect answering the effect itself, whose
+//                             adopt() later moves it under the frame
+//                             current then
 //
 // Harness-facing (exported, never delivered — user programs do not
 // reference it and delivery injects only referenced names):
@@ -201,20 +204,17 @@ function __pendingResidue() {
 // filtering avoids even calling run() on a known-dead effect. A write
 // during the flush enqueues into the same queue and its nested flush
 // drains that queue shallowest-first, so an owner queued by the outer
-// write still runs before anything it owns. An effect that throws
-// aborts the flush: the exception propagates to the writer, and the
-// effects still queued do not run (they are no longer pending; a
-// later write that re-notifies them re-queues them).
+// write still runs before anything it owns. An effect that
+// throws does not stop the flush: the rest still run, and the first
+// exception propagates to the writer once the queue is drained.
 function __flushEffects() {
-  try {
-    while (__pendingEffects.size > 0) {
-      const next = __pendingEffects.shift();
-      if (!next._disposed) next.run();
-    }
-  } catch (e) {
-    __pendingEffects.clear();
-    throw e;
+  let failed = false, error;
+  while (__pendingEffects.size > 0) {
+    const next = __pendingEffects.shift();
+    if (next._disposed) continue;
+    try { next.run(); } catch (e) { if (!failed) { failed = true; error = e; } }
   }
+  if (failed) throw error;
 }
 
 // ── The dependency graph ─────────────────────────────────────────────
@@ -494,7 +494,9 @@ function __state(initialValue) {
   return new State(initialValue);
 }
 
-const CLEAN = 0, CHECK = 1, DIRTY = 2;
+// FAILED: DIRTY whose last evaluation (or dependency check) threw. It never
+// returned to CLEAN, so the next invalidation must propagate again.
+const CLEAN = 0, CHECK = 1, DIRTY = 2, FAILED = 3;
 
 // Pull-check: did any computed this consumer read last run actually
 // change its output since? Recomputes those computeds on demand
@@ -552,13 +554,13 @@ class Computed extends Source {
 
   // hard: a state dependency changed (must recompute). soft: an
   // upstream computed was invalidated (recompute only if it turns out
-  // to have changed). Propagation happens once, on CLEAN → not.
+  // to have changed). Propagation happens once, on CLEAN or FAILED → not.
   markDirty(hard) {
     if (this._dead || this._locked) return;
     if (this._computing) throw new Error(DEPENDENCY_WRITE);
     const was = this._dirty;
-    if (hard) this._dirty = DIRTY; else if (was === CLEAN) this._dirty = CHECK;
-    if (was !== CLEAN) return;
+    if (hard || was === FAILED) this._dirty = DIRTY; else if (was === CLEAN) this._dirty = CHECK;
+    if (was !== CLEAN && was !== FAILED) return;
     for (let l = this._subsHead; l !== null; l = l.nextSub) {
       if (!live(l)) continue;
       const sub = l.sub;
@@ -584,9 +586,10 @@ class Computed extends Source {
         'recursive computed reads are not supported');
     }
     if (this._dirty === CHECK && !this._locked) {
-      this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN;
+      try { this._dirty = __computedDepsChanged(this) ? DIRTY : CLEAN; }
+      catch (e) { this._dirty = FAILED; throw e; }
     }
-    if (this._dirty === DIRTY && !this._locked) {
+    if (this._dirty >= DIRTY && !this._locked) {
       beginRun(this);
       this._written = null;
       __currentEffect = this;
@@ -597,6 +600,9 @@ class Computed extends Source {
         if (next !== this._value) this.version++;
         this._value = next;
         this._dirty = CLEAN;
+      } catch (e) {
+        this._dirty = FAILED;
+        throw e;
       } finally {
         this._computing = false;
         __computingStack.pop();
@@ -687,6 +693,7 @@ class Effect {
     this._cleanup = null;
     this._controller = null;
     this._runId = 0;   // increments per run; async resolutions check it to drop stale results
+    this._disposer = null; // what its owner frame holds
   }
 
   // AbortSignal for the current run; aborts on re-run / dispose. Made
@@ -796,10 +803,39 @@ class Effect {
     __runCleanup(this);
     dropAllDeps(this);
   }
+
+  // Moves the effect under the frame current now, disposal and flush
+  // depth alike: an effect built where its value was first needed (a
+  // child prop's updater, run while the parent's props build) belongs to
+  // the frame its consumer's setup runs under. A queued effect re-queues
+  // at its new depth. With no frame current nothing could dispose it.
+  adopt() {
+    const owner = __currentOwner;
+    if (owner === null) throw new Error('reactive runtime: adopt() needs a current owner frame');
+    if (this._disposed || owner === this._owner) return;
+    this._owner?.remove(this._disposer);
+    const queued = this._slot !== -1;
+    if (queued) __pendingEffects.delete(this);
+    this._owner = owner;
+    this.depth = owner ? owner.depth + 1 : 0;
+    if (queued) __pendingEffects.add(this);
+    owner.add(this._disposer);
+  }
+
+  // Disposes the effect and leaves its owner frame's list, so a frame
+  // that outlives it holds no dead disposer.
+  release() {
+    this._owner?.remove(this._disposer);
+    this.dispose();
+  }
 }
 Effect.prototype._isComputed = false;
 
 function __effect(fn) {
+  return __seedEffect(fn)._disposer;
+}
+
+function __seedEffect(fn) {
   const effect = new Effect(fn, __currentOwner);
   // A throwing creation run propagates to the creator, but the read
   // subscriptions the body made before throwing must not survive it:
@@ -813,12 +849,12 @@ function __effect(fn) {
     effect.dispose();
     throw e;
   }
-  const dispose = () => effect.dispose();
   // Ownership: the disposer registers on the creation-time owner frame,
   // so frame disposal (component unmount, render-block teardown) fires
   // it.
-  if (__currentOwner) __currentOwner.add(dispose);
-  return dispose;
+  effect._disposer = () => effect.dispose();
+  if (__currentOwner) __currentOwner.add(effect._disposer);
+  return effect;
 }
 
 // Defers the effect flush until fn returns (and while fn throws), then
@@ -984,4 +1020,4 @@ function __catchErrors(fn) {
 }
 
 // Host globals: AbortController Error Map Object Set String Symbol console
-export { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal, __setEffectErrorReporter, __pendingResidue, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked };
+export { __state, __computed, __effect, __batch, __readonly, __setErrorHandler, __handleError, __catchErrors, getEffectSignal, __setEffectErrorReporter, __pendingResidue, __ownerFrame, __pushOwner, __popOwner, __detachRef, __untracked, __seedEffect };

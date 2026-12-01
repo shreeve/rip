@@ -74,7 +74,7 @@ export const COMPONENT_CLASS = '{ '
   + '_beginProjection(owner: __Component | null): { prev: __Component | null; owner: __Component | null }; '
   + '_endProjection(token: { prev: __Component | null; owner: __Component | null }): void; '
   + '_setChildren(value: unknown): void; _adoptChild(): unknown; _rehost(): void; _rehostAbove(prev: unknown): void; '
-  + '_updateProp(name: string, value: unknown): void; _setRestProp(key: string, value: unknown): void; '
+  + '_propCells?: unknown; _updateProp(name: string, value: unknown): void; _propTarget(name: string): { value: unknown } | null; _setRestProp(key: string, value: unknown): void; '
   + '_applyRestToInheritedEl(): void; _mergeRestStyle<S extends __RipCSSProperties | string | null | undefined>(own: S): S | (this extends { rest?: { value: { style?: infer T } } } ? NonNullable<T> : never); '
   + '_applyInheritedProp(host: unknown, key: string, value: unknown): void; _applyPlainInheritedProp(host: unknown, key: string, value: unknown): void; '
   + '_beginMount(): void; _mountCreate(): boolean; _mountSetup(failurePlaceholder?: unknown): unknown; _failMount(error: unknown): void; '
@@ -154,6 +154,7 @@ export const RUNTIME_EXPORT_TYPES = {
       __setEffectErrorReporter: '(reporter: (label: string, error: unknown) => void) => (label: string, error: unknown) => void',
       __pendingResidue: '() => { held: number; length: number }',
       __untracked: '<T>(fn: () => T) => T',
+      __seedEffect: '(fn: () => unknown) => { adopt(): void; release(): void; dispose(): void }',
       ...OWNER_FRAME_TYPES,
     },
   },

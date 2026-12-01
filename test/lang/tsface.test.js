@@ -2906,7 +2906,7 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
   // which disposes the row's frame and re-tests every branch before an
   // arm exists again, so a claim about it holds in each arm exactly as a
   // member's does.
-  test('a guarded member path on a loop variable narrows the arm: c(), the effects, and the child prop expression', () => {
+  test('a guarded member path on a loop variable narrows the arm: c(), the effects, and the child prop cell', () => {
     const src = [
       'Timer = component',
       '  @duration: number',
@@ -2923,14 +2923,13 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     const plain = js(src, { path: 'narrow-loop-path.rip' });
     expect(stripFace(faced.code, faced.tsRegions)).toBe(plain.code);
     expect(faced.code).toContain('const show = !!(step.timer);');
-    // The construction thunk is a function body of its own, so the face
-    // re-asserts there what c() asserts.
-    expect(faced.code).toContain("      c() {\n        __ripNarrow(step.timer);\n        [_inst2, _el3] = __mountChild(ctx, 'Timer', () => { __ripNarrow(step.timer); return new Timer({ duration: step.timer }); }, _factoryChildren);");
-    expect(faced.code).toContain("__effect(() => { __ripNarrow(step.timer); if (_inst2) _inst2._updateProp('duration', step.timer); });");
+    // The construction thunk and the prop's cell are function bodies of
+    // their own, so the face re-asserts in each what c() asserts.
+    expect(faced.code).toContain("      c() {\n        __ripNarrow(step.timer);\n        [_inst2, _el3] = __mountChild(ctx, 'Timer', () => { __ripNarrow(step.timer); return new Timer({ duration: __prop('duration', () => { __ripNarrow(step.timer); return step.timer; }) }); }, _factoryChildren);");
     expect(plain.code).not.toContain('__ripNarrow');
   });
 
-  test('a switch on a discriminant asserts each arm\'s test — an `or` of them for a test list — at the top of the arm\'s c() and effects; the default asserts every test\'s negation', () => {
+  test('a switch on a discriminant asserts each arm\'s test — an `or` of them for a test list — at the top of the arm\'s c(), effects and prop cells; the default asserts every test\'s negation', () => {
     const src = [
       "type A = { kind: 'a', x: number }",
       "type B = { kind: 'b', y: string }",
@@ -2959,18 +2958,18 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     const plain = js(src, { path: 'narrow-switch.rip' });
     expect(stripFace(faced.code, faced.tsRegions)).toBe(plain.code);
     expect(faced.code).toContain('c() {\n        __ripNarrow((it.kind === "a"));\n');
-    expect(faced.code).toContain("__mountChild(ctx, 'CardA', () => { __ripNarrow((it.kind === \"a\")); return new CardA({ item: it }); }, _factoryChildren);");
-    expect(faced.code).toContain('__effect(() => { __ripNarrow((it.kind === "a")); if (_inst2) _inst2._updateProp(\'item\', it); });');
+    expect(faced.code).toContain("__mountChild(ctx, 'CardA', () => { __ripNarrow((it.kind === \"a\")); return new CardA({ item: __prop('item', () => { __ripNarrow((it.kind === \"a\")); return it; }) }); }, _factoryChildren);");
     expect(faced.code).toContain('c() {\n        __ripNarrow((it.kind === "b"));\n');
-    expect(faced.code).toContain('__effect(() => { __ripNarrow((it.kind === "b")); if (_inst5) _inst5._updateProp(\'item\', it); });');
+    expect(faced.code).toContain("__mountChild(ctx, 'CardB', () => { __ripNarrow((it.kind === \"b\")); return new CardB({ item: __prop('item', () => { __ripNarrow((it.kind === \"b\")); return it; }) }); }, _factoryChildren);");
     expect(faced.code).toContain('c() {\n        __ripNarrow(((it.kind === "c") || (it.kind === "d")));\n');
     expect(faced.code).toContain('__effect(() => { __ripNarrow(((it.kind === "c") || (it.kind === "d"))); _t0.data = __ripText(`${it.z}`); });');
     // The default arm alone holds every test's negation, an `or` list's
     // one per test; no link or middle arm repeats an earlier one.
     expect(faced.code).toContain('c() {\n        __ripNarrow(!(it.kind === "a")); __ripNarrow(!(it.kind === "b")); __ripNarrow(!(it.kind === "c")); __ripNarrow(!(it.kind === "d"));\n');
     expect(faced.code.match(/__ripNarrow\(!/g)).toHaveLength(4);
-    // Three arms, each asserting its test in c() and in its one effect, and
-    // the two component arms in their construction thunks.
+    // Three arms, each asserting its test in c(); the text arm in its one
+    // effect, and the two component arms in their construction thunks and
+    // prop cells.
     expect(faced.code.match(/__ripNarrow\(\(/g)).toHaveLength(8);
     expect(plain.code).not.toContain('__ripNarrow');
   });
@@ -2993,13 +2992,12 @@ describe('branch narrowing: a block\'s effects open with the assertion that narr
     const plain = js(src, { path: 'narrow-expr.rip' });
     expect(stripFace(faced.code, faced.tsRegions)).toBe(plain.code);
     expect(faced.code).toContain('c() {\n        __ripNarrow(ctx.kit.value);\n');
-    expect(faced.code).toContain('() => { __ripNarrow(ctx.kit.value); return new Child({ kit: __ripNarrowed(ctx.kit), workflow: `${ctx.kit.value.workflow}:${ctx.name.value}` }); }, _factoryChildren);');
-    expect(faced.code).toContain('__effect(() => { __ripNarrow(ctx.kit.value); if (_inst1) _inst1._updateProp(\'workflow\', `${ctx.kit.value.workflow}:${ctx.name.value}`); });');
+    expect(faced.code).toContain("() => { __ripNarrow(ctx.kit.value); return new Child({ kit: __ripNarrowed(ctx.kit), workflow: __prop('workflow', () => { __ripNarrow(ctx.kit.value); return `${ctx.kit.value.workflow}:${ctx.name.value}`; }) }); }, _factoryChildren);");
     // Both reads of `kit` under the branch record as narrowed: the pass
     // and the expression's.
     const lineOf = (d) => src.slice(0, d.start).split('\n').length;
     const at = faced.narrowedDecls.map((d) => `${lineOf(d)}:${src.slice(d.start, d.end)}`).sort();
-    expect(at).toEqual(['10:kit', '10:kit', '10:kit']);
+    expect(at).toEqual(['10:kit', '10:kit']);
     expect(plain.code).not.toContain('__ripNarrow');
   });
 

@@ -2084,6 +2084,45 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     }
   }, 90_000);
 
+  // Each name reaches `unknown[]` twice under its own declaration: as
+  // `Box`'s type argument, which the annotation claims, and as the index
+  // value of `pick`'s unannotated return, which claims nothing. The claimed
+  // arrival comes first — a level earlier for `h`, earlier in one level for
+  // `f` and `f2` whichever way the arms are written — and must not stand in
+  // for the unclaimed one, in either walk.
+  test('a position reached claimed and unclaimed is opened both ways, by both walks', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rip-check-claim-'));
+    try {
+      fs.copyFileSync(TSCONFIG, path.join(dir, 'tsconfig.json'));
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ workspaces: ['packages/*'] }));
+      for (const p of ['lib', 'app']) fs.mkdirSync(path.join(dir, 'packages', p), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'node_modules', '@s'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'packages', 'lib', 'package.json'),
+        JSON.stringify({ name: '@s/lib', exports: { '.': './lib.rip' } }));
+      fs.writeFileSync(path.join(dir, 'packages', 'lib', 'lib.rip'), [
+        'export interface Box<T>',
+        '  v: T',
+        '',
+        'pick = -> {} as { [k: string]: unknown[] }',
+        '',
+        'export f: Box<Box<unknown[]>> | typeof pick = pick',
+        'export f2: typeof pick | Box<Box<unknown[]>> = pick',
+        'export h: Box<unknown[]> | typeof pick = pick',
+      ].join('\n') + '\n');
+      fs.symlinkSync(path.join('..', '..', 'packages', 'lib'), path.join(dir, 'node_modules', '@s', 'lib'));
+      fs.writeFileSync(path.join(dir, 'packages', 'app', 'package.json'),
+        JSON.stringify({ name: '@s/app', rip: { strict: true } }));
+      fs.writeFileSync(path.join(dir, 'packages', 'app', 'app.rip'), "import { f, f2, h } from '@s/lib'\nconsole.log f, f2, h\n");
+      // In turn: two checks of one directory share its mirror.
+      const advisory = await check(dir, [path.join('packages', 'app')]);
+      const audit = await check(dir, ['--public', path.join('packages', 'lib')]);
+      expect(advisory.stdout).toContain('3 values imported from `@s/lib` are `any` (`f`, `f2`, `h`)');
+      expect(audit.stdout).toMatch(/lib\.rip:6:8 +unknown +at: f\|1\(\)\[\]\[\]/);
+      expect(audit.stdout).toMatch(/lib\.rip:7:8 +unknown +at: f2\|1\(\)\[\]\[\]/);
+      expect(audit.stdout).toMatch(/lib\.rip:8:8 +unknown +at: h\|1\(\)\[\]\[\]/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   // Q4 — a package publishes from inside itself. `npm pack` roots the
   // tarball at the package directory, so an entry named with `../` is not in
   // the shipped artifact at all: the shape resolves only inside a symlinked
@@ -3585,12 +3624,12 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
 
   // The advisory's walk overlaps each level's requests; the `--public`
   // walk runs them in order. `f` reaches `unknown[]` twice on one level,
-  // under the same declaration: first as its unannotated return's index
-  // value, which claims nothing, then as `Box`'s type argument, which
-  // `f`'s annotation claims. Only the first arrival is opened, so only
-  // admission in discovery order finds the `unknown` under it, and both
-  // walks must.
-  test('a pair reached twice on one level is admitted in discovery order by both walks', async () => {
+  // under the same declaration: as its unannotated return's index value,
+  // which claims nothing, and as `Box`'s type argument, which `f`'s
+  // annotation claims. The claim is part of the `seen` key, so both
+  // arrivals are opened and both walks find the `unknown` under the
+  // unclaimed one, whichever arrival comes first.
+  test('a pair reached claimed and unclaimed on one level finds the same `unknown` in both walks', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rip-check-admit-'));
     try {
       fs.copyFileSync(TSCONFIG, path.join(dir, 'tsconfig.json'));
