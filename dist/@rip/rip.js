@@ -9932,10 +9932,6 @@ class MappingBuilder {
     this.length += text.length;
     return this;
   }
-  get frameNode() {
-    const f = this.frames;
-    return f.length === 0 ? null : f[f.length - 1].nodeId;
-  }
   get currentMark() {
     const f = this.frames;
     return f.length === 0 ? null : f[f.length - 1];
@@ -10365,6 +10361,7 @@ var semanticKindIn = (stores, x) => {
   const id = stores.idOf(x);
   return id === null ? null : stores.node(id)?.semanticKind ?? null;
 };
+var isKinded = (stores, x, h) => isNode(x) && x[0] === h && semanticKindIn(stores, x) === h;
 var isBinary = (x) => isNode(x) && BINOPS.has(x[0]) && x.length === 4;
 var isUnary = (x) => isNode(x) && x.length === 3 && UNARY_HEADS.has(x[0]);
 var isAssign = (x) => isNode(x) && ASSIGNS.has(x[0]) && x.length === 4;
@@ -10439,7 +10436,7 @@ function componentMembers(stores, body) {
       return add("effect", s, null, { reject: isNone(s[2]) ? null : "bound" });
     if (isComponentKind(stores, s, "offer")) {
       const payload = s[2];
-      if (!isNode(payload) || payload[0] !== "state" || semanticKindIn(stores, payload) !== "state")
+      if (!isKinded(stores, payload, "state"))
         add("offer", s, null, { reject: "offer" });
       return classify(payload, s);
     }
@@ -10686,7 +10683,6 @@ function isPostfixTypeIn(stores, x) {
   const id = stores.idOf(x);
   return id === null || stores.node(id)?.semanticKind === x[0];
 }
-var isEffect = (stores, x) => x[0] === "effect" && semanticKindIn(stores, x) === "effect";
 function awaitsWithin(x, stores) {
   if (!Array.isArray(x))
     return false;
@@ -10701,7 +10697,7 @@ function awaitsWithin(x, stores) {
     return true;
   if (head === "class")
     return awaitsWithin(x[3], stores);
-  if (head === "->" || head === "=>" || head === "def" || head === "schema" || isEffect(stores, x))
+  if (head === "->" || head === "=>" || head === "def" || head === "schema" || isKinded(stores, x, "effect"))
     return false;
   for (let i = 2;i < x.length; i++)
     if (awaitsWithin(x[i], stores))
@@ -11175,8 +11171,7 @@ class Analysis {
     this.annotates = false;
   }
   kindOf(x) {
-    const id = this.stores.idOf(x);
-    return id === null ? null : this.stores.node(id)?.semanticKind ?? null;
+    return semanticKindIn(this.stores, x);
   }
   typeName(nameNode) {
     const reason = typeNameReason(wordOf(nameNode));
@@ -11238,26 +11233,22 @@ class Analysis {
     return line;
   }
   isReactiveDecl(x) {
-    const h = x[0];
-    if (h !== "state" && h !== "computed")
-      return false;
-    const k = this.kindOf(x);
-    return k === "state" || k === "computed";
+    return isKinded(this.stores, x, "state") || isKinded(this.stores, x, "computed");
   }
   isEffectDecl(x) {
-    return x[0] === "effect" && this.kindOf(x) === "effect";
+    return isKinded(this.stores, x, "effect");
   }
   isReadonlyDecl(x) {
-    return x[0] === "readonly" && this.kindOf(x) === "readonly";
+    return isKinded(this.stores, x, "readonly");
   }
   isGateDecl(x) {
-    return x[0] === "gate" && this.kindOf(x) === "gate";
+    return isKinded(this.stores, x, "gate");
   }
   isModuleImport(x) {
-    return x[0] === "import" && this.kindOf(x) === "import";
+    return isKinded(this.stores, x, "import");
   }
   isComponentDecl(x) {
-    return x[0] === "component" && this.kindOf(x) === "component";
+    return isKinded(this.stores, x, "component");
   }
   patternNames(p, out = [], binding = false, at = null, leaves = null) {
     if (!isStruct(p)) {
@@ -15678,12 +15669,7 @@ function emitFunc(cx, node) {
       const inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !laysOutTail(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
       if (inline) {
         mark(cx, node, "body", () => {
-          const wrap = needsGrouping(stmts[0], "operand") || isObjectShape(stmts[0]);
-          if (wrap)
-            cx.b.emit("(");
-          expr(cx, stmts[0]);
-          if (wrap)
-            cx.b.emit(")");
+          operandExpr(cx, stmts[0], true);
         });
       } else {
         funcBlock(cx, node, block, stmts, ind, hoist, isVoid);
@@ -17378,19 +17364,22 @@ function returnLines(cx, block, stmts, ind, effect, into = null) {
 `);
   });
 }
-function returnifyIf(cx, node, ind, effect = false, into = null) {
+function ifArms(cx, node, arm) {
   const [, , cond, then, otherwise] = node;
   cx.b.emit("if (");
   grouped(cx, node, "condition", cond, needsGrouping(cond, "operand"));
   cx.b.emit(") ");
-  mark(cx, node, "then", () => returnBlock(cx, then, ind, effect, into));
-  if (!isNone(otherwise)) {
-    cx.b.emit(" else ");
-    if (isIf(otherwise))
-      returnifyIf(cx, otherwise, ind, effect, into);
-    else
-      mark(cx, node, "else", () => returnBlock(cx, otherwise, ind, effect, into));
-  }
+  mark(cx, node, "then", () => arm(then));
+  if (isNone(otherwise))
+    return false;
+  cx.b.emit(" else ");
+  if (isIf(otherwise))
+    return ifArms(cx, otherwise, arm);
+  mark(cx, node, "else", () => arm(otherwise));
+  return true;
+}
+function returnifyIf(cx, node, ind, effect = false, into = null) {
+  ifArms(cx, node, (block) => returnBlock(cx, block, ind, effect, into));
 }
 function rejectEscapes(cx, node) {
   if (cx.valueChecked.has(node))
@@ -17473,31 +17462,12 @@ function valueSwitch(cx, node, effect = false) {
 }
 function switchArms(cx, node, ind, effect, into = null) {
   const [, , subject, cases, dflt] = node;
-  const pad = "  ".repeat(ind);
   const arm = (body) => returnBlock(cx, body, ind, effect, into);
   if (hasMatchArms(cases)) {
     checkMatchSwitch(cx, node);
     matchChain(cx, node, ind, arm);
   } else if (!isNone(subject)) {
-    liveScope(cx, () => {
-      cx.b.emit("switch (");
-      mark(cx, node, "subject", () => expr(cx, subject));
-      cx.b.emit(`) {
-`);
-      for (const when of cases) {
-        const [, , conditions, body] = when;
-        const braced = clauseDeclares(cx, body);
-        caseLabels(cx, conditions, braced, pad);
-        returnCaseBody(cx, body, ind, effect, braced, into);
-      }
-      if (!isNone(dflt)) {
-        const braced = clauseDeclares(cx, dflt);
-        cx.b.emit(`${pad}  default:${braced ? " {" : ""}
-`);
-        returnCaseBody(cx, dflt, ind, effect, braced, into);
-      }
-      cx.b.emit(`${pad}}`);
-    }, "switch");
+    switchFrame(cx, node, ind, (body, braced) => returnCaseBody(cx, body, ind, effect, braced, into));
   } else {
     whenChain(cx, cases, dflt, arm);
   }
@@ -17618,7 +17588,10 @@ function accumulateTail(cx, stmt, ind, into) {
   if (!ctrl)
     rejectEscapes(cx, stmt);
   if (isIf(stmt)) {
-    mark(cx, stmt, "$self", () => accumulateIf(cx, stmt, ind, into));
+    mark(cx, stmt, "$self", () => {
+      if (!ifArms(cx, stmt, (block) => accumulateBlock(cx, block, ind, into)))
+        accumulateMissingArm(cx, ind, into);
+    });
   } else if (stmt[0] === "switch") {
     switchStatement(cx, stmt, ind, into);
   } else if (isNone(stmt[4])) {
@@ -17634,22 +17607,6 @@ ${pad}`);
 ${pad}${into}.push(...${tmp});`);
   }
   return true;
-}
-function accumulateIf(cx, node, ind, into) {
-  const [, , cond, then, otherwise] = node;
-  cx.b.emit("if (");
-  grouped(cx, node, "condition", cond, needsGrouping(cond, "operand"));
-  cx.b.emit(") ");
-  mark(cx, node, "then", () => accumulateBlock(cx, then, ind, into));
-  if (!isNone(otherwise)) {
-    cx.b.emit(" else ");
-    if (isIf(otherwise))
-      accumulateIf(cx, otherwise, ind, into);
-    else
-      mark(cx, node, "else", () => accumulateBlock(cx, otherwise, ind, into));
-  } else {
-    accumulateMissingArm(cx, ind, into);
-  }
 }
 function accumulateMissingArm(cx, ind, into) {
   cx.b.emit(` else {
@@ -18772,7 +18729,6 @@ function whenTests(cx, conditions) {
 }
 function switchStatement(cx, node, ind, into = null) {
   const [, , subject, cases, dflt] = node;
-  const pad = "  ".repeat(ind);
   const block = (body) => into === null ? braceBlock(cx, body, ind) : accumulateBlock(cx, body, ind, into);
   if (hasMatchArms(cases)) {
     checkMatchSwitch(cx, node);
@@ -18790,34 +18746,39 @@ function switchStatement(cx, node, ind, into = null) {
         accumulateMissingArm(cx, ind, into);
       return;
     }
-    liveScope(cx, () => {
-      cx.b.emit("switch (");
-      mark(cx, node, "subject", () => expr(cx, subject));
-      cx.b.emit(`) {
-`);
-      mark(cx, node, "cases", () => {
-        for (const when of cases) {
-          mark(cx, when, "$self", () => {
-            const [, , conditions, body] = when;
-            const braced = clauseDeclares(cx, body);
-            caseLabels(cx, conditions, braced, pad);
-            caseBody(cx, body, ind, into, braced);
-          });
-        }
-      });
-      if (!isNone(dflt)) {
-        const braced = clauseDeclares(cx, dflt);
-        cx.b.emit(`${pad}  default:${braced ? " {" : ""}
-`);
-        caseBody(cx, dflt, ind, into, braced);
-      } else if (into !== null) {
-        cx.b.emit(`${pad}  default:
-${pad}    ${into}.push(undefined);
-`);
-      }
-      cx.b.emit(`${pad}}`);
-    }, "switch");
+    switchFrame(cx, node, ind, (body, braced) => caseBody(cx, body, ind, into, braced), mark, into === null ? null : `${into}.push(undefined);`);
   });
+}
+function switchFrame(cx, node, ind, clause, rowMark = (cx, n, role, fn) => fn(), fallback = null) {
+  const [, , subject, cases, dflt] = node;
+  const pad = "  ".repeat(ind);
+  liveScope(cx, () => {
+    cx.b.emit("switch (");
+    mark(cx, node, "subject", () => expr(cx, subject));
+    cx.b.emit(`) {
+`);
+    rowMark(cx, node, "cases", () => {
+      for (const when of cases) {
+        rowMark(cx, when, "$self", () => {
+          const [, , conditions, body] = when;
+          const braced = clauseDeclares(cx, body);
+          caseLabels(cx, conditions, braced, pad);
+          clause(body, braced);
+        });
+      }
+    });
+    if (!isNone(dflt)) {
+      const braced = clauseDeclares(cx, dflt);
+      cx.b.emit(`${pad}  default:${braced ? " {" : ""}
+`);
+      clause(dflt, braced);
+    } else if (fallback !== null) {
+      cx.b.emit(`${pad}  default:
+${pad}    ${fallback}
+`);
+    }
+    cx.b.emit(`${pad}}`);
+  }, "switch");
 }
 function whenChain(cx, cases, dflt, arm) {
   cases.forEach((when, i) => {
@@ -23559,19 +23520,16 @@ class Context {
   }
 }
 function isReactiveDecl(cx, x) {
-  if (!isNode(x) || x[0] !== "state" && x[0] !== "computed")
-    return false;
-  const kind = semanticKindIn(cx.stores, x);
-  return kind === "state" || kind === "computed";
+  return isKinded(cx.stores, x, "state") || isKinded(cx.stores, x, "computed");
 }
 function isGateDecl(cx, x) {
-  return isNode(x) && x[0] === "gate" && semanticKindIn(cx.stores, x) === "gate";
+  return isKinded(cx.stores, x, "gate");
 }
 function isEffectDecl(cx, x) {
-  return isNode(x) && x[0] === "effect" && semanticKindIn(cx.stores, x) === "effect";
+  return isKinded(cx.stores, x, "effect");
 }
 function isReadonlyDecl(cx, x) {
-  return isNode(x) && x[0] === "readonly" && semanticKindIn(cx.stores, x) === "readonly";
+  return isKinded(cx.stores, x, "readonly");
 }
 function pureSpine(cx, x) {
   if (wordOf(x) !== undefined)
@@ -24112,20 +24070,11 @@ function replDeclEcho(cx, node) {
   if (!cx.options.repl || node !== cx.lastProgramStmt || !isNode(node))
     return;
   const target = wordOf(node[2]);
-  if (target === undefined)
-    return;
-  let name = null;
-  let unwrap = false;
-  if (isReactiveDecl(cx, node)) {
-    name = target;
-    unwrap = true;
-  } else if (isReadonlyDecl(cx, node) || isEffectDecl(cx, node)) {
-    name = target;
-  }
-  if (name === null)
+  const unwrap = isReactiveDecl(cx, node);
+  if (target === undefined || !(unwrap || isReadonlyDecl(cx, node) || isEffectDecl(cx, node)))
     return;
   cx.b.emit(`
-const ${replSlot(cx)} = ${name}${unwrap ? ".value" : ""};`);
+const ${replSlot(cx)} = ${target}${unwrap ? ".value" : ""};`);
 }
 function containsAwait(cx, x) {
   return (predicateBits2(cx, x) & P_AWAIT) !== 0;
@@ -33967,7 +33916,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "43c6c31b093aeda0";
+var compilerBuild = () => "ba16904fc4a72309";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

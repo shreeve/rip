@@ -2,9 +2,9 @@
 // and implicit returns.
 
 import { isNode, isNone, isStruct, wordOf, mkNode, mkLeaf } from '../sexpr.js';
-import { atParamName, ifIsSimple, inPlaceValue, isComprehensionNode, isFunc, isLoopNode, laysOutTail, statementOnly, isBlock, isObjectShape } from './tree.js';
+import { atParamName, ifIsSimple, inPlaceValue, isComprehensionNode, isFunc, isLoopNode, laysOutTail, statementOnly, isBlock } from './tree.js';
 import { containsAwait, containsBareIt, containsYield, emitLeaf, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, statement, withDeclaredName, withExpression, withPattern, withField } from './core.js';
-import { effectBranchWrites, effectTailWrites, firstAwaitIn, inComponent, pushReactiveFrame } from './reactive.js';
+import { effectBranchWrites, effectTailWrites, firstAwaitIn, inComponent, operandExpr, pushReactiveFrame } from './reactive.js';
 import { bodyHoistLine, freshCtrl, liveStmts, loopTempName, scopedHoist } from './scope.js';
 import { assignInPlace, ifTernary, intoWrite, rejectEscapes, rejectYield, returnifyIf, returnifyLoop, switchArms, tryBranches } from './values.js';
 import { sliceTarget } from './assign.js';
@@ -218,10 +218,7 @@ function emitFunc(cx, node) {
           // `() => {}` is an empty block returning undefined, not
           // the object (the statement-start problem in arrow-body
           // position).
-          const wrap = needsGrouping(stmts[0], 'operand') || isObjectShape(stmts[0]);
-          if (wrap) cx.b.emit('(');
-          expr(cx, stmts[0]);
-          if (wrap) cx.b.emit(')');
+          operandExpr(cx, stmts[0], true);
         });
       } else {
         funcBlock(cx, node, block, stmts, ind, hoist, isVoid);

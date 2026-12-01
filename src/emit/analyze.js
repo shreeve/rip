@@ -58,7 +58,7 @@ import { schemaCodeSites, SCHEMA_TREES } from '../schema.js';
 import { isIdentifierName } from '../ident.js';
 import { typeNameReason } from '../types.js';
 import { RUNTIMES, runtimeRequires, bareSpecifier } from './runtimes.js';
-import { isChildren, isFunc, isPattern, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, isStaticKey, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration } from './tree.js';
+import { isChildren, isFunc, isPattern, isTagHead, renderReading, controlGuard, ifIsSimple, importBindings, importedNames, isBlock, isErasedStmt, isIf, countsRange, isMatchArm, isMembership, isRange, isSourceLoop, slicesRange, classBody, componentMembers, isStaticKey, testedRanges, rereadsPickSource, isSymbol, optionalGuard, hostSpelling, moduleDeclaration, isKinded, semanticKindIn } from './tree.js';
 import { ASSIGNS as ASSIGN_HEADS, CALL_KINDS, COMPARISONS, isHtmlTag, PATTERN_HEADS, PATTERN_LITERALS, SPINE_HEADS } from './helpers.js';
 import { RENDER_HOSTS, MEMBER_IN_PARAMETER, MEMBER_LOOP_VARIABLE, PROMOTED_IN_PATTERN, UNBOUND_IT, UPDATE_BEFORE_DECLARATION, bareItSpan, islandSpan, wordSafety } from './names.js';
 
@@ -462,10 +462,7 @@ class Analysis {
   }
 
   // The NodeStore semanticKind of a node, or null when it has no row.
-  kindOf(x) {
-    const id = this.stores.idOf(x);
-    return id === null ? null : (this.stores.node(id)?.semanticKind ?? null);
-  }
+  kindOf(x) { return semanticKindIn(this.stores, x); }
 
   // Every name that declares a type passes typeNameReason: the type
   // payloads' variables, aliases, interfaces, mapped keys and inferred
@@ -537,17 +534,12 @@ class Analysis {
   }
 
   // ── declaration predicates (the NodeStore kind decides) ────────────
-  isReactiveDecl(x) {
-    const h = x[0];
-    if (h !== 'state' && h !== 'computed') return false;
-    const k = this.kindOf(x);
-    return k === 'state' || k === 'computed';
-  }
-  isEffectDecl(x) { return x[0] === 'effect' && this.kindOf(x) === 'effect'; }
-  isReadonlyDecl(x) { return x[0] === 'readonly' && this.kindOf(x) === 'readonly'; }
-  isGateDecl(x) { return x[0] === 'gate' && this.kindOf(x) === 'gate'; }
-  isModuleImport(x) { return x[0] === 'import' && this.kindOf(x) === 'import'; }
-  isComponentDecl(x) { return x[0] === 'component' && this.kindOf(x) === 'component'; }
+  isReactiveDecl(x) { return isKinded(this.stores, x, 'state') || isKinded(this.stores, x, 'computed'); }
+  isEffectDecl(x) { return isKinded(this.stores, x, 'effect'); }
+  isReadonlyDecl(x) { return isKinded(this.stores, x, 'readonly'); }
+  isGateDecl(x) { return isKinded(this.stores, x, 'gate'); }
+  isModuleImport(x) { return isKinded(this.stores, x, 'import'); }
+  isComponentDecl(x) { return isKinded(this.stores, x, 'component'); }
 
   // ── binding names ──────────────────────────────────────────────────
 
