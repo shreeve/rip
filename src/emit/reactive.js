@@ -70,6 +70,18 @@ function frameOf(cx, stmts, owner) {
   return f;
 }
 
+// A generated function's scope over its hoisted names (an effect's
+// arrow, `_init` and the methods that re-state a member initializer or
+// an effect): they bind, and shadow every outer reactive name.
+export function withScope(cx, names, fn) {
+  cx.scopes.push(names);
+  cx.rframes.push({ reactive: new Set(), bound: names });
+  try { fn(); } finally {
+    cx.rframes.pop();
+    cx.scopes.pop();
+  }
+}
+
 // A binding-only frame (loop variables, catch bindings): the names
 // shadow outer reactive names for the wrapped emission. They are
 // DECLARATIONS of the block they head (`block` is what inScope
@@ -446,15 +458,7 @@ export function reactiveDecl(cx, node, ind) {
   if ((head === 'state' && target === '__state') || (head === 'computed' && target === '__computed')) {
     throw positionedError(cx, node, `emitter: '${target} ${op} …' would bind the very runtime name its own lowering calls (const ${target} = ${target}(…) — a TDZ self-reference); rename the variable`);
   }
-  // A computed body evaluates SYNCHRONOUSLY (the runtime computes
-  // lazily and caches — there is no async
-  // computed). Nested functions keep their own awaits/yields.
-  if (head === 'computed' && containsAwait(cx, value)) {
-    throw positionedError(cx, node, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)");
-  }
-  if (head === 'computed' && containsYield(cx, value)) {
-    throw positionedError(cx, node, "emitter: a computed ('~=') body cannot yield — computeds evaluate synchronously");
-  }
+  if (head === 'computed') checkComputedBody(cx, node, value);
   // A typed declaration's annotation role (side-band) covers the
   // whole emitted declaration — its only generated manifestation;
   // mark() is a no-op for the untyped rows.
@@ -489,6 +493,18 @@ export function reactiveDecl(cx, node, ind) {
     }
   }));
   cx.b.emit(';');
+}
+
+// A computed body evaluates SYNCHRONOUSLY (the runtime computes
+// lazily and caches — there is no async computed). Nested functions
+// keep their own awaits/yields.
+export function checkComputedBody(cx, node, value, ...fallbacks) {
+  if (containsAwait(cx, value)) {
+    throw positionedError(cx, node, "emitter: a computed ('~=') body cannot await — computeds evaluate synchronously (make it a state written by an effect)", ...fallbacks);
+  }
+  if (containsYield(cx, value)) {
+    throw positionedError(cx, node, "emitter: a computed ('~=') body cannot yield — computeds evaluate synchronously", ...fallbacks);
+  }
 }
 
 // `value` in operand position: parenthesized when its precedence
@@ -656,12 +672,12 @@ export function firstAwaitIn(cx, n) {
   return null;
 }
 
-// The `__effect(…)` call itself — shared by the statement form and
-// the bare form's expression position (`x = (~> f())` binds the
-// disposer). `markOp` marks the operator role over the emitted
-// `__effect` name (the bare form; the bound form's operator is its
-// `=`).
-export function effectValue(cx, node, body, ind, markOp) {
+// The `__effect(…)` call itself — shared by the statement form, the
+// bare form's expression position (`x = (~> f())` binds the
+// disposer) and a component body (`member`). `markOp` marks the
+// operator role over the emitted `__effect` name (the bare form and a
+// member; the bound form's operator is its `=`).
+export function effectValue(cx, node, body, ind, markOp, member = false) {
   // The runtime calls the effect function — a generator frame would
   // never run its body. Nested functions keep their own yields.
   if (effectBodyYields(cx, body)) {
@@ -691,9 +707,11 @@ export function effectValue(cx, node, body, ind, markOp) {
   emitName();
   cx.b.emit(isAsync ? '(async () => ' : '(() => ');
   // A returned function runs before the next run and on dispose; the
-  // runtime owns that contract.
-  if (isBlock(body)) mark(cx, node, 'value', () => withExpression(cx, () => blockFunctionBody(cx, node, body, ind, true)));
-  else effectExpressionBody(cx, node, body, ind);
+  // runtime owns that contract. A member's single-statement block reads
+  // as its statement.
+  const single = member && isBlock(body) && body.length === 3;
+  if (isBlock(body) && !single) mark(cx, node, 'value', () => withExpression(cx, () => blockFunctionBody(cx, node, body, ind, true)));
+  else effectExpressionBody(cx, node, single ? body[2] : body, ind, !member);
   cx.b.emit(')');
 }
 
@@ -702,26 +720,24 @@ export function effectValue(cx, node, body, ind, markOp) {
 // a statement. Still its own function scope: a new name it assigns
 // hoists INSIDE the wrapper.
 // A component body effect places no schema scope (`placeScope` false).
-export function effectExpressionBody(cx, node, body, ind, placeScope = true) {
+function effectExpressionBody(cx, node, body, ind, placeScope) {
   const { entries, names } = scopedHoist(cx, [body], []);
-  cx.scopes.push(names);
-  cx.rframes.push({ reactive: new Set(), bound: names });
-  cx.b.emit('{ ');
-  if (entries.length) {
-    hoistLine(cx, entries);
-    cx.b.emit(' ');
-  }
-  if (placeScope) cx.face.tsPlaceSchemaScope(cx, [body], '');
-  if (effectBranchWrites(cx, body)) {
-    mark(cx, node, 'value', () => withExpression(cx, () => implicitReturn(cx, body, ind, true)));
-    cx.b.emit(' }');
-  } else {
-    if (!effectTailWrites(cx, body)) cx.b.emit('return ');
-    mark(cx, node, 'value', () => withExpression(cx, () => operandExpr(cx, body, true)));
-    cx.b.emit('; }');
-  }
-  cx.scopes.pop();
-  cx.rframes.pop();
+  withScope(cx, names, () => {
+    cx.b.emit('{ ');
+    if (entries.length) {
+      hoistLine(cx, entries);
+      cx.b.emit(' ');
+    }
+    if (placeScope) cx.face.tsPlaceSchemaScope(cx, [body], '');
+    if (effectBranchWrites(cx, body)) {
+      mark(cx, node, 'value', () => withExpression(cx, () => implicitReturn(cx, body, ind, true)));
+      cx.b.emit(' }');
+    } else {
+      if (!effectTailWrites(cx, body)) cx.b.emit('return ');
+      mark(cx, node, 'value', () => withExpression(cx, () => operandExpr(cx, body, true)));
+      cx.b.emit('; }');
+    }
+  });
 }
 
 // An effect's tail returns as its cleanup unless the tail is a
