@@ -26178,7 +26178,7 @@ class SchemaDef {
     return errors;
   }
   _orderFieldErrors(early, fieldErrors) {
-    if (early.length === 0 && fieldErrors.length === 0)
+    if (early.length === 0)
       return fieldErrors;
     const order = new Map;
     let index = 0;
@@ -33601,7 +33601,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "760d6a56fb4972aa";
+var compilerBuild = () => "0278df4e09699732";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -1564,9 +1564,9 @@ class SchemaQuery {
           // the mechanics flags (g, y, u, d) do not apply to a
           // boolean match and drop.
           const options = [...v.flags].filter((f) => 'ims'.includes(f)).join('');
-          const args = options === '' ? [v.source] : [v.source, options];
-          this._clauses.push('regexp_matches(' + col + ', ?'.repeat(args.length) + ')');
-          this._params.push(...args);
+          this._clauses.push('regexp_matches(' + col + (options === '' ? ', ?)' : ', ?, ?)'));
+          this._params.push(v.source);
+          if (options !== '') this._params.push(options);
         } else if (isPlainObject(v) && !opaque) {
           const ops = Object.keys(v);
           if (ops.length === 0) {

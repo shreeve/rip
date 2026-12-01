@@ -1115,9 +1115,10 @@ class SchemaDef {
   }
 
   // Issues ranked by their root field's declaration position, stable
-  // within a rank; unknown roots rank last. Valid input has none to rank.
+  // within a rank; unknown roots rank last. Field validation already
+  // reports in declaration order, so only early issues need placing.
   _orderFieldErrors(early, fieldErrors) {
-    if (early.length === 0 && fieldErrors.length === 0) return fieldErrors;
+    if (early.length === 0) return fieldErrors;
     const order = new Map();
     let index = 0;
     for (const [name] of this._normalize().fields) order.set(name, index++);
