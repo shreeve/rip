@@ -5058,9 +5058,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row basic.rip › code a render child calling a function named comprehension is a text child": {
-  "tokens": "2elcbri9oxwp8",
-  "tree": "3rcw72tp5r0ry",
-  "tolerant": "1ng2rvpne71l",
+  "tokens": "3cag7igumlwcy",
+  "tree": "dxphbtauwwii",
+  "tolerant": "qxjjt9ah5vj",
   "complete": "6j7t1thlgyju"
  },
  "row basic.rip › type a member initialized by a call of a function named array is not an array literal": {
@@ -9852,9 +9852,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail nested text interpolation cannot await": {
-  "tokens": "3n3p7n3qqoymd",
-  "tree": "3sj62ler0fk7s",
-  "tolerant": "1nwdh3uh0y8z1",
+  "tokens": "2nbzb55otmdcd",
+  "tree": "2xqctfupscu20",
+  "tolerant": "29ybtgiyx4b60",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail nested handler expression cannot await": {
@@ -10710,9 +10710,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a tag word heading its line takes `->` as the element's children, even below a sibling block's local": {
-  "tokens": "364j7riz6fsyr",
-  "tree": "11mj55iztmclp",
-  "tolerant": "oubpgctvijf3",
+  "tokens": "2ch20hdt1sa2i",
+  "tree": "1k2siz6s4cnf6",
+  "tolerant": "3q5s0t268izf4",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test an element under a postfix condition keeps its handler function": {
@@ -10908,15 +10908,15 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a dead render local named call still rejects when the render makes calls": {
-  "tokens": "o604aafcuxcs",
-  "tree": "26w1u0gtbxvvp",
-  "tolerant": "svhntecs2ykv",
+  "tokens": "hfpili3ivdqp",
+  "tree": "q7hpwfhtvlip",
+  "tolerant": "1a7xdhq2be1mj",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a reactive binding named call does not make every render call live": {
-  "tokens": "34i4n773jr9he",
-  "tree": "3czgmu9dfbu7c",
-  "tolerant": "2pdyuk6ve73vz",
+  "tokens": "34f2i8n1zg9br",
+  "tree": "2myav6t9aqr7g",
+  "tolerant": "1pwxde1kvpdw8",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code an optional member call in render text stays static": {
@@ -11201,6 +11201,12 @@
   "tolerant": "yqqcge8h6kwm",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail an unbound tight callee in a text value rejects": {
+  "tokens": "gdp9f2s5cpfu",
+  "tree": "3nmzfjtxlapf5",
+  "tolerant": "26rmg6z0ofkya",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code a text value reads the names a delivered runtime injects": {
   "tokens": "32b3snsqr01ka",
   "tree": "3a4g5jr7tjlo8",
@@ -11213,10 +11219,10 @@
   "tolerant": "9dw252wo8v98",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a text value reads a global through a path, a tight call, a component spelling or a probe": {
-  "tokens": "ve1d88qivbd7",
-  "tree": "39bf08y1tpqpw",
-  "tolerant": "3mvnyd5ys3sdo",
+ "row components.rip › code a text value reads a global through a path, a component spelling or a probe": {
+  "tokens": "i5y3d8xh8bob",
+  "tree": "2lhh19b7std2z",
+  "tolerant": "1qipcvn8y57kx",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {

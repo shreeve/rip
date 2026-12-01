@@ -2985,7 +2985,7 @@ describe('the template gate', () => {
     expect(code).toContain('__transition');
     expect(code).not.toContain('String(~fade)');
     // A line-start call of a word that names no element is text.
-    const text = js('Foo = component\n  dir := "/a"\n  render\n    p\n      basename(@dir) + "/"\n');
+    const text = js('basename = (p) -> p\nFoo = component\n  dir := "/a"\n  render\n    p\n      basename(@dir) + "/"\n');
     expect(text).toContain('basename(this.dir.value) + "/"');
   });
 
@@ -3025,7 +3025,7 @@ describe('the template gate', () => {
   });
 
   test('values spanning lines are code: brackets, `key:` blocks and a value `if`\'s `else` line', () => {
-    const head = 'Bar = component\n  render span "b"\nFoo = component\n  ok := true\n  n := 1\n  a := 5\n  b := 2\n  render\n    div\n      ';
+    const head = 'f = (x) -> x\nBar = component\n  render span "b"\nFoo = component\n  ok := true\n  n := 1\n  a := 5\n  b := 2\n  render\n    div\n      ';
     for (const body of [
       'div title: (if ok\n        1\n      else a-b)',
       'div title: [if ok\n        1\n      else a-b]',

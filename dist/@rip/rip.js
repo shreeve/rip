@@ -19436,7 +19436,7 @@ function unboundRead(cx, x) {
   if (OPAQUE_TEXT_HEADS.has(h) || isFunc(x))
     return null;
   const root = (r) => wordOf(r) === undefined ? r : null;
-  const kids = h === "." || h === "?." || h === ".{}" || h === "?.{}" ? [root(x[2])] : tightCall(cx, x) || h === "tagged-template" ? [root(x[2]), ...x.slice(3)] : (h === "[]" || h === "optindex") && x.length === 4 ? [root(x[2]), x[3]] : h === ":" && x.length === 4 ? [isStruct(x[2]) ? x[2] : null, x[3]] : (h === "typeof" || h === "?") && x.length === 3 ? [root(x[2])] : isAssignHead(h) || h === "cast" || h === "satisfies" || h === "typed-var" ? [x[h.endsWith("=") ? 3 : 2]] : x.slice(2);
+  const kids = h === "." || h === "?." || h === ".{}" || h === "?.{}" ? [root(x[2])] : h === "tagged-template" ? [root(x[2]), ...x.slice(3)] : (h === "[]" || h === "optindex") && x.length === 4 ? [root(x[2]), x[3]] : h === ":" && x.length === 4 ? [isStruct(x[2]) ? x[2] : null, x[3]] : (h === "typeof" || h === "?") && x.length === 3 ? [root(x[2])] : isAssignHead(h) || h === "cast" || h === "satisfies" || h === "typed-var" ? [x[h.endsWith("=") ? 3 : 2]] : x.slice(2);
   return unboundRead(cx, kids);
 }
 var BRANCH_KINDS = new Set(["if", "switch", "loop", "slot"]);
@@ -33967,7 +33967,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "43c6c31b093aeda0";
+var compilerBuild = () => "decf6776d585fa85";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

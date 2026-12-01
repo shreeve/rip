@@ -680,10 +680,14 @@ test 'an effect ending in a call of a function named comprehension returns its c
   ''', "run:0,cleanup:0,run:1"
 
 code 'a render child calling a function named comprehension is a text child', '''
+  comprehension = (x) -> x
   C = component
     render
       div comprehension(1)
   ''', '''
+  let comprehension = function(x) {
+    return x;
+  };
   let C = class extends __Component {
     _init(__given) {
     }
