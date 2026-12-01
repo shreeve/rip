@@ -631,6 +631,12 @@ function __lis(arr) {
   return result;
 }
 
+// One reconcile is one batch. Patching a row re-arms its child props, and
+// a flush there would run effects still queued for rows not yet patched,
+// against their old items (a keyed reorder mounting a branch for a row's
+// previous data). So nothing flushes inside it: what a row's child writes
+// while the reconcile runs (a prop push, its own `mounted` write) takes
+// effect when the reconcile ends, as inside any batch.
 function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
   // The anchor is the comment the list's create phase placed; a list
   // whose create phase never ran has none, and reconciling against
@@ -639,8 +645,10 @@ function __reconcile(anchor, state, items, ctx, factory, keyFn, ...outer) {
     throw new Error('__reconcile: no anchor — the list\'s create phase never placed one');
   }
   const parent = anchor.parentNode;
-  if (!parent) return;
+  if (parent) __batch(() => __reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer));
+}
 
+function __reconcileRows(parent, anchor, state, items, ctx, factory, keyFn, outer) {
   const oldKeys = state.keys;
   const oldItems = state.items || [];
   const oldBlocks = state.blocks;
@@ -916,8 +924,9 @@ function __prop(name, fn) {
 }
 
 // The push batches: the child's reactions flush when `_updateProp`
-// returns, not inside its write, so one write driving many updaters
-// nests one short frame chain per updater (the stack holds thousands).
+// returns (or when an enclosing batch, such as a reconcile, ends), not
+// inside its write, so one write driving many updaters nests one short
+// frame chain per updater (the stack holds thousands).
 function __runProp(cell) {
   cell.value = cell.fn();
   if (cell.inst === null) cell.runs++;
