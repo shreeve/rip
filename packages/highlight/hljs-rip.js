@@ -50,6 +50,8 @@ export default function(hljs) {
     'raise', 'rand', 'sleep', 'todo', 'warn', 'zip', 'toMatchable',
   ];
 
+  const WORDS = { keyword: KEYWORDS, literal: LITERALS, built_in: BUILT_INS };
+
   // Rip interpolates both spellings in a double-quoted string or heredoc.
   const INTERPOLATION = {
     className: 'subst',
@@ -81,18 +83,27 @@ export default function(hljs) {
     contains: [hljs.BACKSLASH_ESCAPE],
   };
 
+  // A heregex interpolates `#{` alone (`${` is pattern text), and only a
+  // `#` after unescaped whitespace comments: `///(a#b)///` and
+  // `///Issue\ #(\d+)///` keep theirs as pattern text.
   const HEREGEX = {
     className: 'regexp',
     begin: '///', end: '///[gimsuy]*',
-    contains: [INTERPOLATION, hljs.HASH_COMMENT_MODE],
+    contains: [
+      { ...INTERPOLATION, begin: /#\{/ },
+      hljs.COMMENT(/(?<=^|^\s|[^\\]\s)#(?!\{)/, /$/),
+    ],
   };
 
-  // A slash after a value is division (`a / b / c`, `y/2`), never a
-  // regex: the lookbehind and the no-space-after-slash rule are the Vim
-  // grammar's guard. A regex is one line.
+  // A slash tight after a value divides (`y/2`, `f(x)/2`, `count!/2`);
+  // spaced after one, a space after the slash marks the division
+  // (`a / b / c`); after anything else it opens a regex whatever follows
+  // (`q = / "/`, `replace(/ +/g, ' ')`), so `s.match /x/` stays a regex.
+  // The Vim and TextMate grammars draw the same line. A regex is one line,
+  // and a class may hold a `/`.
   const REGEX = {
     className: 'regexp',
-    begin: /(?<![\w$)\]}])\/(?![/*+?\s])(?:[^\/\\\n]|\\.)*\/[gimsuy]*/,
+    begin: /(?<![\w$)\]}@])(?<![\w$)\]][!?])(?:(?<=[\w$)\]}@'"]\s)\/(?![/*+?]|=?\s)|(?<![\w$)\]}@'"]\s)(?<=\s)\/(?![/*+?])|(?<!\s)\/(?![/*+?]))(?:[^[\/\\\n]|\\.|\[(?:\\.|[^\]\\\n])*\])*\/[gimsuy]*/,
     relevance: 0,
   };
 
@@ -108,11 +119,12 @@ export default function(hljs) {
     ],
   };
 
-  // Exactly three hashes open and close a block; a `####` banner is a
-  // line comment (the editor grammars draw the same line).
+  // Exactly three hashes at the START of a line open a block; mid-line
+  // `###` and a `####` banner are line comments (the editor grammars
+  // draw the same line).
   const BLOCK_COMMENT = {
     className: 'comment',
-    begin: /(?<!#)###(?!#)/, end: /(?<!#)###(?!#)/,
+    begin: /^[ \t]*###(?!#)/, end: /(?<!#)###(?!#)/,
     contains: [hljs.PHRASAL_WORDS_MODE],
   };
 
@@ -151,11 +163,6 @@ export default function(hljs) {
   const SYMBOL_LIT = {
     className: 'symbol',
     match: /(?<![\w$]):[a-zA-Z_$][\w$]*(?:[.-][a-zA-Z_$][\w$]*)*(?:[!?](?=[\s,)\]};:]|$))?/,
-  };
-
-  const SIGIL_ATTR = {
-    className: 'attribute',
-    begin: /\$[a-zA-Z_][\w]*/,
   };
 
   const CLASS_NAME = {
@@ -225,7 +232,7 @@ export default function(hljs) {
   // compound assignments, shifts, and increments are one token each.
   const OPERATORS = {
     className: 'operator',
-    begin: /::|:=|~=|~>|<~|!>|<=>|\?=|\$(?=['"])|=!|!\?|\?!|=~|>>>=|<<=|>>=|\*\*=|\/\/=|%%=|&&=|\|\|=|\?\?=|[+\-*\/%&|^]=|\?\?|\?\.|\.\.\.|\.\.|=>|->|\+\+|--|\*\*|\/\/|%%|===|!==|==|!=|<=|>=|&&|\|\||>>>|<<|>>|[+\-*\/%&|^~<>=!?]/,
+    begin: /::|:=|~=|~>|<~|!>|<=>|\?=|\$(?=['"])|=!|\?!|=~|>>>=|<<=|>>=|\*\*=|\/\/=|%%=|&&=|\|\|=|\?\?=|[+\-*\/%&|^]=|\?\?|\?\.|\.\.\.|\.\.|=>|->|\+\+|--|\*\*|\/\/|%%|===|!==|==|!=|<=|>=|&&|\|\||>>>|<<|>>|[+\-*\/%&|^~<>=!?]/,
     relevance: 0,
   };
 
@@ -247,43 +254,68 @@ export default function(hljs) {
     begin: /\b(?:number|string|boolean|void|any|never|unknown|object|symbol|bigint)\b/,
   };
 
+  // A backtick opens a template-literal TYPE (type Px = `${number}px`):
+  // Rip strings are quote-based, so a backtick is the type spelling alone.
+  const TEMPLATE_TYPE = {
+    className: 'string',
+    begin: /`[^`\n]*`/,
+  };
+
+  const CODE = [
+    DATA_SECTION,
+    BLOCK_COMMENT,
+    LINE_COMMENT,
+    HEREDOC_DOUBLE,
+    HEREDOC_SINGLE,
+    STRING_DOUBLE,
+    STRING_SINGLE,
+    HEREGEX,
+    REGEX,
+    WORD_ARRAY,
+    SYMBOL_LIT,
+    COMPONENT_DEF,
+    FUNCTION_DEF,
+    METHOD_DEF,
+    OBJECT_KEY,
+    CLASS_DEF,
+    NUMBER,
+    INSTANCE_VAR,
+    TYPE_KEYWORDS,
+    NEW_TARGET,
+    CONSTRUCTION,
+    MAP_LITERAL,
+    OPERATORS,
+    TEMPLATE_TYPE,
+  ];
+
+  // Inside a render block a TIGHT `#word` is an element id, never a
+  // comment: glued to a word (`div#main.card`) or heading the line
+  // (`#main`, an implicit div). A spaced `# word` stays a comment. The
+  // lexer takes a glued id only after the tag or `.class` chain heading
+  // its line and rejects it elsewhere (`p n#note`), so painting it as an
+  // id there costs nothing. The block runs while the
+  // lines below `render` indent deeper than it, the span the scanner walks;
+  // its end is the newline before a shallower line, so no rule opening at
+  // that line's start can claim it first.
+  const RENDER_ID = {
+    className: 'selector-id',
+    match: /(?<=^[ \t]*|[\w-])#[A-Za-z_][\w-]*/,
+  };
+  const RENDER = {
+    begin: [/^[ \t]*/, /render(?=[ \t]*(?:#.*)?$)/],
+    beginScope: { 2: 'keyword' },
+    'on:begin': (m, resp) => { resp.data.indent = m[1].length; },
+    end: /\n(?=([ \t]*)\S)/,
+    'on:end': (m, resp) => { if (m[1].length > resp.data.indent) resp.ignoreMatch(); },
+    returnEnd: true,
+    keywords: WORDS,
+    contains: [RENDER_ID, ...CODE],
+  };
+
   return {
     name: 'Rip',
     aliases: ['rip'],
-    keywords: {
-      keyword: KEYWORDS,
-      literal: LITERALS,
-      built_in: BUILT_INS,
-    },
-    contains: [
-      DATA_SECTION,
-      BLOCK_COMMENT,
-      LINE_COMMENT,
-      HEREDOC_DOUBLE,
-      HEREDOC_SINGLE,
-      STRING_DOUBLE,
-      STRING_SINGLE,
-      HEREGEX,
-      REGEX,
-      WORD_ARRAY,
-      SYMBOL_LIT,
-      COMPONENT_DEF,
-      FUNCTION_DEF,
-      METHOD_DEF,
-      OBJECT_KEY,
-      CLASS_DEF,
-      NUMBER,
-      INSTANCE_VAR,
-      SIGIL_ATTR,
-      TYPE_KEYWORDS,
-      NEW_TARGET,
-      CONSTRUCTION,
-      MAP_LITERAL,
-      OPERATORS,
-      { // inline JS (backtick)
-        className: 'string',
-        begin: /`[^`]*`/,
-      },
-    ],
+    keywords: WORDS,
+    contains: [RENDER, ...CODE],
   };
 }

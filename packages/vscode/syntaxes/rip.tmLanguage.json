@@ -17,8 +17,9 @@
     },
     {"comment": "=== COMMENTS (ahead of every rule but __DATA__, to prevent # in strings from matching) ==="},
     {
-      "begin": "(?<!#)###(?!#)",
-      "beginCaptures": { "0": { "name": "punctuation.definition.comment.rip" } },
+      "comment": "A `###` opens a block only at the START of its line, after the indent, and runs to the next `###`. Mid-line, `###` is a line comment, as is a fourth hash (`####…`).",
+      "begin": "^[ \\t]*(###)(?!#)",
+      "beginCaptures": { "1": { "name": "punctuation.definition.comment.rip" } },
       "end": "###",
       "endCaptures": { "0": { "name": "punctuation.definition.comment.rip" } },
       "name": "comment.block.rip",
@@ -86,14 +87,14 @@
       ]
     },
 
-    {"comment": "=== INLINE JAVASCRIPT ==="},
+    {"comment": "=== TEMPLATE-LITERAL TYPES ==="},
     {
-      "match": "(`)(.*)(`)",
-      "name": "string.quoted.script.rip",
+      "comment": "A backtick opens a template-literal TYPE (type Px = `${number}px`), TS type text carried through verbatim; Rip strings are quote-based, so a backtick is the type spelling and nothing else.",
+      "match": "(`)([^`]*)(`)",
+      "name": "string.template.rip",
       "captures": {
-        "1": { "name": "punctuation.definition.string.begin.rip" },
-        "2": { "name": "source.js.embedded.rip", "patterns": [{ "include": "source.js" }] },
-        "3": { "name": "punctuation.definition.string.end.rip" }
+        "1": { "name": "punctuation.definition.string.template.begin.rip" },
+        "3": { "name": "punctuation.definition.string.template.end.rip" }
       }
     },
 
@@ -112,27 +113,27 @@
       ]
     },
     {
-      "begin": "(?<![\\w$])(/)(?=(?![/*+?])([^/\\\\]|\\\\.)*?/[gimsuy]*(?!\\s*[\\w$/(]))",
-      "beginCaptures": { "1": { "name": "punctuation.definition.string.begin.rip" } },
-      "end": "(/)([gimsuy]*)",
-      "endCaptures": {
-        "1": { "name": "punctuation.definition.string.end.rip" },
-        "2": { "name": "keyword.other.rip" }
+      "comment": "A `/` opens a regex unless it divides, the lexer's rule. Tight after a value (`a/b`, `f()/2`, `arr[0]/2`, `count!/2`) it divides; spaced after a value, a space AFTER the slash marks the division (`w / @unit`); after anything else it opens a regex whatever follows (`q = / \"/`, `replace(/ +/g, ' ')`), so `s.match /ab+c/` and `s =~ /^\\d+$/ then` stay regexes. A regex is one line, so the rule is one match and its body is tokenized inside the capture, where no group or class can run past the closing slash. A class may hold a `/`, and `//` is floor division (the heregex owns `///`).",
+      "match": "(?<![\\w$)\\]}@])(?<![\\w$)\\]][!?])((?<=[\\w$)\\]}@'\"]\\s)/(?![/*+?]|=?\\s)|(?<![\\w$)\\]}@'\"]\\s)(?<=\\s)/(?![/*+?])|(?<!\\s)/(?![/*+?]))((?:[^\\[/\\\\]|\\\\.|\\[(?:\\\\.|[^\\]\\\\])*\\])*)(/)([gimsuy]*)",
+      "captures": {
+        "1": { "name": "punctuation.definition.string.begin.rip" },
+        "2": { "patterns": [{ "include": "#regexp" }] },
+        "3": { "name": "punctuation.definition.string.end.rip" },
+        "4": { "name": "keyword.other.rip" }
       },
-      "name": "string.regexp.rip",
-      "patterns": [
-        { "include": "#regexp" }
-      ]
+      "name": "string.regexp.rip"
     },
 
     {"comment": "=== TYPE DECLARATIONS (type, interface — before keywords to get name capture) ==="},
     {
-      "begin": "\\b(type)\\s+([A-Z]\\w*)",
+      "comment": "A type or interface declaration heads its line and runs while the lines below it indent deeper, the render block's rule, so one declared inside a function ends with its own body.",
+      "begin": "^([ \\t]*)(?:(export)[ \\t]+)?(type)\\s+([A-Z]\\w*)",
       "beginCaptures": {
-        "1": { "name": "storage.type.type.rip" },
-        "2": { "name": "entity.name.type.alias.rip" }
+        "2": { "name": "keyword.control.rip" },
+        "3": { "name": "storage.type.type.rip" },
+        "4": { "name": "entity.name.type.alias.rip" }
       },
-      "end": "(?=^\\S)",
+      "end": "^(?!\\1[ \\t]|[ \\t]*$)",
       "patterns": [
         {
           "match": "\\b(readonly)\\b",
@@ -151,14 +152,15 @@
       ]
     },
     {
-      "begin": "\\b(interface)\\s+([A-Z]\\w*)(?:\\s+(extends)\\s+([A-Z]\\w*))?",
+      "begin": "^([ \\t]*)(?:(export)[ \\t]+)?(interface)\\s+([A-Z]\\w*)(?:\\s+(extends)\\s+([A-Z]\\w*))?",
       "beginCaptures": {
-        "1": { "name": "storage.type.interface.rip" },
-        "2": { "name": "entity.name.type.interface.rip" },
-        "3": { "name": "storage.modifier.extends.rip" },
-        "4": { "name": "entity.other.inherited-class.rip" }
+        "2": { "name": "keyword.control.rip" },
+        "3": { "name": "storage.type.interface.rip" },
+        "4": { "name": "entity.name.type.interface.rip" },
+        "5": { "name": "storage.modifier.extends.rip" },
+        "6": { "name": "entity.other.inherited-class.rip" }
       },
-      "end": "(?=^\\S)",
+      "end": "^(?!\\1[ \\t]|[ \\t]*$)",
       "patterns": [
         {
           "match": "\\b(readonly)\\b",
@@ -346,6 +348,7 @@
           "end": "$",
           "patterns": [
             { "include": "#render-prop-class" },
+            { "include": "#render-prop-id" },
             { "include": "#render-prop-event-region" },
             { "include": "#render-prop-key-region" },
             { "include": "#render-prop-bool-shorthand" },
@@ -361,6 +364,7 @@
           "end": "$",
           "patterns": [
             { "include": "#render-prop-class" },
+            { "include": "#render-prop-id" },
             { "include": "#render-prop-event-region" },
             { "include": "#render-prop-key-region" },
             { "include": "#render-prop-bool-shorthand" },
@@ -368,11 +372,16 @@
           ]
         },
         {
-          "comment": "Implicit div with CSS class shorthand (.class)",
-          "begin": "^[ \\t]+(?=\\.[a-zA-Z])",
+          "comment": "Implicit div with CSS class shorthand (.class) or an id (#main); a TIGHT `#word` at the head of a render line is the element's id, never a comment (`# word`, spaced, still is one).",
+          "begin": "^[ \\t]+(?:(#)([A-Za-z_][\\w-]*)|(?=\\.[a-zA-Z]))",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.entity.css.id.rip" },
+            "2": { "name": "entity.other.attribute-name.id.rip" }
+          },
           "end": "$",
           "patterns": [
             { "include": "#render-prop-class" },
+            { "include": "#render-prop-id" },
             { "include": "#render-prop-event-region" },
             { "include": "#render-prop-key-region" },
             { "include": "#render-prop-bool-shorthand" },
@@ -670,11 +679,10 @@
 
     {"comment": "=== SPECIAL OPERATORS (before general operators) ==="},
     { "match": "::",              "name": "keyword.operator.prototype.rip" },
-    { "match": "!\\?",            "name": "keyword.operator.otherwise.rip" },
     { "comment": "Maybe dammit: `?!` is the awaited optional call — `f?!` is `await f?.()`, and `f?!(x)` / `f?! x` pass arguments — so it reads in the control family with the dammit bang.", "match": "\\?!", "name": "keyword.control.await.rip" },
     { "match": "\\?\\?",          "name": "keyword.operator.nullish.rip" },
     { "match": "\\?\\.(?![0-9])", "name": "keyword.operator.optional-chaining.rip" },
-    { "comment": "The dammit bang IS await — `fetchIt!` is `await fetchIt()`, `Ticket.new!(7)` is `await new Ticket(7)`, `as!` is `for await … as` — so it reads in the control family, the same color the word `await` carries here and in TS. (The def-site bang is a different operator: `def announce!` suppresses the implicit return, and takes storage.modifier above.)", "match": "(?<=[a-zA-Z0-9_$)])!(?![=?])", "name": "keyword.control.await.rip" },
+    { "comment": "The dammit bang IS await — `fetchIt!` is `await fetchIt()`, `Ticket.new!(7)` is `await new Ticket(7)`, `as!` is `for await … as` — so it reads in the control family, the same color the word `await` carries here and in TS. (The def-site bang is a different operator: `def announce!` suppresses the implicit return, and takes storage.modifier above.)", "match": "(?<=[a-zA-Z0-9_$)])!(?!=)", "name": "keyword.control.await.rip" },
 
     {"comment": "=== REGEX MATCH (before comparison) ==="},
     { "match": "=~", "name": "keyword.operator.regex-match.rip" },
@@ -713,7 +721,7 @@
     {"comment": "=== LOGICAL ==="},
     { "match": "&&",  "name": "keyword.operator.logical.rip" },
     { "match": "\\|\\|",  "name": "keyword.operator.logical.rip" },
-    { "match": "!(?![=?])", "name": "keyword.operator.logical.rip" },
+    { "match": "!(?!=)", "name": "keyword.operator.logical.rip" },
 
     {"comment": "=== ARITHMETIC (longest match first) ==="},
     { "match": "\\*\\*", "name": "keyword.operator.arithmetic.rip" },
@@ -875,10 +883,10 @@
       ]
     },
     "regexp-heregex": {
-      "comment": "A `///…///` body: interpolation and `#` comments run THROUGHOUT it, nested groups included, so its groups recurse here rather than into #regexp. Interpolation is claimed before the comment (`#{` is not a comment), and the comment before regex structure, so a `(` or `[` inside a comment cannot open a group that swallows the rest of the pattern.",
+      "comment": "A `///…///` body: interpolation and `#` comments run THROUGHOUT it, nested groups included, so its groups recurse here rather than into #regexp. Only `#{` interpolates (`${` is pattern text), and only a `#` after unescaped whitespace comments (`///(a#b)///` and `///Issue\\ #(\\d+)///` keep theirs as pattern text), as the lexer strips them. Interpolation is claimed before the comment, and the comment before regex structure, so a `(` or `[` inside a comment cannot open a group that swallows the rest of the pattern.",
       "patterns": [
-        { "include": "#interpolated_rip" },
-        { "match": "#.*$", "name": "comment.line.number-sign.rip" },
+        { "include": "#interpolation_hash" },
+        { "match": "(?<=^|^\\s|[^\\\\]\\s)#(?!\\{).*$", "name": "comment.line.number-sign.rip" },
         { "include": "#regexp-operators" },
         {
           "name": "meta.group.assertion.regexp",
@@ -917,6 +925,14 @@
       "captures": {
         "1": { "name": "punctuation.definition.entity.css.class.rip" },
         "2": { "name": "entity.other.attribute-name.class.rip" }
+      }
+    },
+    "render-prop-id": {
+      "comment": "Element id shorthand: a `#name` glued to a word on a render line (`div#main.card`); a line headed by `#name` is the implicit-div rule's. The lexer reads it as the id only when the word heads the line's tag or `.class` chain and rejects it anywhere else (`p n#note`), so the rule paints the id without judging its place.",
+      "match": "(?<=[\\w-])(#)([A-Za-z_][\\w-]*)",
+      "captures": {
+        "1": { "name": "punctuation.definition.entity.css.id.rip" },
+        "2": { "name": "entity.other.attribute-name.id.rip" }
       }
     },
     "render-prop-event-region": {
@@ -1098,19 +1114,9 @@
       ]
     },
     "interpolated_rip": {
+      "comment": "A double-quoted string or heredoc interpolates both spellings; a heregex takes `#{` alone.",
       "patterns": [
-        {
-          "begin": "\\#\\{",
-          "beginCaptures": { "0": { "name": "punctuation.definition.template-expression.begin.rip" } },
-          "end": "\\}",
-          "endCaptures": { "0": { "name": "punctuation.definition.template-expression.end.rip" } },
-          "name": "meta.embedded.line.rip",
-          "contentName": "meta.template.expression.rip",
-          "patterns": [
-            { "include": "$self" },
-            { "match": "[a-zA-Z_$][\\w$]*", "name": "variable.other.readwrite.rip" }
-          ]
-        },
+        { "include": "#interpolation_hash" },
         {
           "begin": "\\$\\{",
           "beginCaptures": { "0": { "name": "punctuation.definition.template-expression.begin.rip" } },
@@ -1123,6 +1129,18 @@
             { "match": "[a-zA-Z_$][\\w$]*", "name": "variable.other.readwrite.rip" }
           ]
         }
+      ]
+    },
+    "interpolation_hash": {
+      "begin": "\\#\\{",
+      "beginCaptures": { "0": { "name": "punctuation.definition.template-expression.begin.rip" } },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.definition.template-expression.end.rip" } },
+      "name": "meta.embedded.line.rip",
+      "contentName": "meta.template.expression.rip",
+      "patterns": [
+        { "include": "$self" },
+        { "match": "[a-zA-Z_$][\\w$]*", "name": "variable.other.readwrite.rip" }
       ]
     },
     "function_params": {
@@ -1208,13 +1226,14 @@
     },
 
     "schema-block": {
-      "comment": "Inline schema declaration: a `... = schema [:kind]` head ending the line opens an indented block. The body runs until a line dedents back to column 0 (the next top-level statement); non-schema tokens (constraints, expression bodies, strings) fall through to $self. `schema` is the declaration keyword and takes storage.type with `class` and the rest; the `:kind` that follows says WHICH flavor is being declared, chosen from the closed set in src/schema.js, so it is a modifier on the declaration — the role `extends` and `abstract` play — and reads in their color rather than the keyword's. It only looks like a `:name` symbol literal; it is not one.",
-      "begin": "\\b(schema)\\b[ \\t]*(:[a-z][A-Za-z0-9_]*)?[ \\t]*$",
+      "comment": "Inline schema declaration: a `... = schema [:kind]` head ending the line opens an indented block. The body runs while the lines below indent deeper than the head's line, the render block's rule, so a bare value named `schema` ending a line (`expected = schema`) closes at the next line; what precedes the keyword on the head line is ordinary code. Non-schema tokens (constraints, expression bodies, strings) fall through to $self. `schema` is the declaration keyword and takes storage.type with `class` and the rest; the `:kind` that follows says WHICH flavor is being declared, chosen from the closed set in src/schema.js, so it is a modifier on the declaration — the role `extends` and `abstract` play — and reads in their color rather than the keyword's. It only looks like a `:name` symbol literal; it is not one.",
+      "begin": "^([ \\t]*)([^#]*?)\\b(schema)\\b[ \\t]*(:[a-z][A-Za-z0-9_]*)?[ \\t]*$",
       "beginCaptures": {
-        "1": { "name": "storage.type.schema.rip" },
-        "2": { "name": "storage.modifier.schema.rip" }
+        "2": { "patterns": [{ "include": "$self" }] },
+        "3": { "name": "storage.type.schema.rip" },
+        "4": { "name": "storage.modifier.schema.rip" }
       },
-      "end": "^(?=\\S)",
+      "end": "^(?!\\1[ \\t]|[ \\t]*$)",
       "patterns": [
         { "include": "#schema-directives" },
         { "include": "#schema-enum-member" },
