@@ -19388,10 +19388,35 @@ function rejectModifierRead(cx, x) {
     rejectModifierRead(cx, part);
 }
 function rejectUnboundText(cx, node, root, at) {
-  const text = textOf(cx, node);
-  const call = isCall(node) ? `, or give the call an attribute (\`${textOf(cx, node[2])}(class: …, …)\`)` : "";
-  const message = at === "inline" ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>${call}` : at === "line" ? `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>` : `emitter: '${root}' names nothing here, and the parentheses make \`${text}\` a value — drop them to build a <${root}>`;
+  const text = textOf(cx, node).split(`
+`)[0];
+  const message = at === "inline" ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>` : at === "line" ? `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>` : `emitter: '${root}' names nothing here, and the parentheses make \`${text}\` a value — drop them to build a <${root}>`;
   throw wordOf(node) !== undefined ? wordError(cx, node, message) : positionedError(cx, node, message, cx.rstate.node);
+}
+var MARKUP_ARG_READINGS = new Set(["tag", "unbound", "component", "slot"]);
+function rejectInlineMarkup(cx, x, r, outer = x) {
+  const own = () => {
+    const head = textOf(cx, isCall(outer) ? outer[2] : outer);
+    throw wordError(cx, tagLeaf(outer, renderReading(outer).tag) ?? outer, `emitter: every tag starts its own line — put ` + `\`${head}\` on its own indented line to nest it (after the head a tag word is the line's text, which takes no ` + "attributes or children)");
+  };
+  if (r.id !== undefined || r.classExprs !== undefined)
+    own();
+  for (const a of r.args) {
+    if (wordOf(a) !== undefined) {
+      if (MARKUP_ARG_READINGS.has(wordReading(cx, a)))
+        own();
+    } else if (isObjectShape(a) || isChildren(a))
+      own();
+    else if (isNode(a)) {
+      const ar = renderReading(a);
+      if (ar.kind === "element")
+        rejectInlineMarkup(cx, a, ar, outer);
+      else if (ar.kind !== "text")
+        own();
+    }
+  }
+  if (!pathRootBound(cx, r.tag))
+    rejectUnboundText(cx, x, r.tag, "inline");
 }
 function renderNode(cx, sexpr, probe = false, inline = false) {
   if (isSpread(sexpr))
@@ -19446,26 +19471,22 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
         break;
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case "element": {
+      if (inline) {
+        rejectInlineMarkup(cx, sexpr, r);
+        break;
+      }
       const chain = sexpr[0] === "." && r.classExprs === undefined;
       const spelled = r.id === undefined && !minted(cx, tagLeaf(sexpr, r.tag));
-      const tight = r.classExprs === undefined && tightCall(cx, sexpr);
-      if (inline ? chain || tight && !r.args.some(isObjectShape) : tight && r.args.length === 0 && spelled) {
+      if (r.classExprs === undefined && tightCall(cx, sexpr) && r.args.length === 0 && spelled) {
         if (!probe && !pathRootBound(cx, r.tag))
-          rejectUnboundText(cx, sexpr, r.tag, inline ? "inline" : "line");
+          rejectUnboundText(cx, sexpr, r.tag, "line");
         break;
       }
       const content = r.args.some((a) => !isObjectShape(a) && !isChildren(a)) && (r.classes.length > 0 || renderVarKind(cx, r.tag) !== null);
-      if (chain && !inline || content) {
-        if (spelled && pathRootBound(cx, r.tag)) {
-          if (probe)
-            return false;
-          rejectBoundMarkup(cx, sexpr, r.tag, true, content);
-        }
-      }
-      if (inline && spelled && isCall(sexpr) && wordOf(sexpr[2]) === r.tag && pathRootBound(cx, r.tag) && r.args.some((a) => !isObjectShape(a) && !isChildren(a)) && !r.args.some(isObjectShape)) {
-        const rest = cx.b.source.slice(spanOf(cx, sexpr[2])[1], spanOf(cx, sexpr)[1]).split(`
-`)[0].trim();
-        throw wordError(cx, sexpr[2], `emitter: \`${r.tag}\` is a binding; write \`${r.tag}(${rest.replace(/,\s*->.*$/, "")})\` for its value, or rename it to build a <${r.tag}>`);
+      if ((chain || content) && spelled && pathRootBound(cx, r.tag)) {
+        if (probe)
+          return false;
+        rejectBoundMarkup(cx, sexpr, r.tag, true, content);
       }
       return probe || renderElement(cx, sexpr, r);
     }
@@ -33875,7 +33896,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "0e6bcd2b5cdd70a1";
+var compilerBuild = () => "38c9d66c6eb66c9b";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
