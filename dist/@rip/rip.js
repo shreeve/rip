@@ -19450,8 +19450,8 @@ function renderWord(cx, leaf, word, reading) {
       if (word === "this")
         throw wordError(cx, leaf, "emitter: `this` is the component, not text — render a member with `= @name`");
       if (word === "true" || word === "false")
-        return renderStaticText(cx, null, () => emitQuotedWord(cx, leaf, word));
-      return renderStaticText(cx, null, () => /^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf));
+        return renderStaticText(cx, null, () => emitQuotedWord(cx, leaf, word), "literal");
+      return renderStaticText(cx, null, () => /^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf), "literal");
     case "local":
     case "loop":
       return renderStaticText(cx, null, () => emitLeaf(cx, leaf, word));
@@ -19460,7 +19460,7 @@ function renderWord(cx, leaf, word, reading) {
     case "reactive":
       return renderLiveText(cx, null, () => emitWordRead(cx, leaf));
     case "member":
-      return renderStaticText(cx, null, () => emitWordRead(cx, leaf), true);
+      return renderStaticText(cx, null, () => emitWordRead(cx, leaf));
     case "value":
       return renderStaticText(cx, null, () => expr(cx, leaf));
     case "component":
@@ -19568,7 +19568,7 @@ function renderNode(cx, sexpr, probe = false) {
     throw positionedError(cx, sexpr, "emitter: declarations and effects have no render-body reading — declare members in the component body, above render");
   }
   if (headStr === "text")
-    return !probe && renderTextExpr(cx, sexpr[2], sexpr, true);
+    return !probe && renderTextExpr(cx, sexpr[2], sexpr);
   if (isFunc(sexpr))
     throw positionedError(cx, sexpr, RENDER_FUNC_CHILD, cx.rstate.node);
   return !probe && renderTextExpr(cx, sexpr);
@@ -19626,46 +19626,45 @@ function renderChildBlock(cx, body) {
     return walkChildStmts(cx, body.slice(2));
   return renderNode(cx, body) ?? renderPlaceholder(cx);
 }
-function emitTextValue(cx, emitValue, convert) {
-  if (convert)
-    cx.b.emit(`${hostGlobal(cx, "String")}(`);
-  cx.face.tsTextValue(cx, emitValue);
-  if (convert)
-    cx.b.emit(")");
+function emitTextValue(cx, emitValue, kind) {
+  cx.face.tsTextValue(cx, emitValue, kind === "lone");
+  if (kind !== "literal")
+    cx.b.emit(" ?? ''");
 }
-function renderStaticText(cx, node, emitValue, convert = false) {
+function renderStaticText(cx, node, emitValue, kind = null) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => {
     cx.b.emit(`${t} = ${hostGlobal(cx, "document")}.createTextNode(`);
-    emitTextValue(cx, emitValue, convert);
+    emitTextValue(cx, emitValue, kind);
     cx.b.emit(")");
   });
   return t;
 }
-function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
+function renderLiveText(cx, node, emitValue, checkExpr, kind = null) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => cx.b.emit(`${t} = ${hostGlobal(cx, "document")}.createTextNode('')`));
   renderEffect(cx, node, () => {
     cx.b.emit(`${t}.data = `);
-    emitTextValue(cx, emitValue, convert);
+    emitTextValue(cx, emitValue, kind);
     cx.b.emit(";");
   }, checkExpr);
   return t;
 }
-function renderTextExpr(cx, value, owner = null, stringify = false) {
+function loneInterpolation(x) {
+  if (!isNode(x) || x[0] !== "str")
+    return null;
+  const parts = x.slice(2).filter((c) => isList(c) || !isNone(c) && wordOf(c).length > 2);
+  return parts.length === 1 && isList(parts[0]) && parts[0].length === 1 ? parts[0] : null;
+}
+function renderTextExpr(cx, value, owner = null) {
   const node = owner ?? (isStruct(value) ? value : null);
   rejectValueMarks(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
-  const exprMark = (fn) => {
-    if (stringify && owner !== null)
-      mark(cx, owner, "value", fn);
-    else
-      fn();
-  };
-  if (renderReactive(cx, value)) {
-    return renderLiveText(cx, node, () => exprMark(() => renderExpr(cx, value)), value, stringify);
-  }
-  return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
+  const lone = loneInterpolation(value);
+  const kind = lone !== null ? "lone" : isStringLiteral(value) || /^[0-9]/.test(wordOf(value) ?? "") ? "literal" : null;
+  const read = lone === null ? () => renderExpr(cx, value) : () => mark(cx, value, "$self", () => mark(cx, lone, "$self", () => renderExpr(cx, lone[0])));
+  const emitValue = owner === null ? read : () => mark(cx, owner, "value", read);
+  return renderReactive(cx, value) ? renderLiveText(cx, node, emitValue, value, kind) : renderStaticText(cx, node, emitValue, kind);
 }
 function rejectValueMarks(cx, value, node, site, top = value) {
   if (!Array.isArray(value))
@@ -20688,11 +20687,14 @@ function renderChildComponent(cx, node, name, args) {
       take(arg);
   }
   const buildChild = (arg) => {
-    if (wordOf(arg) === undefined || MARKUP_READINGS.has(wordReading(cx, arg, false)))
+    const reading = wordOf(arg) === undefined ? null : wordReading(cx, arg, false);
+    if (reading === null || MARKUP_READINGS.has(reading))
       return renderNode(cx, arg);
     checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
     const emitValue = () => emitWordRead(cx, arg);
-    return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
+    if (renderReactive(cx, arg))
+      return renderLiveText(cx, markNode, emitValue, arg);
+    return renderStaticText(cx, markNode, emitValue, reading === "literal" ? "literal" : null);
   };
   let projection = null;
   const renderables = domItems.filter((a) => !isRenderBinding(a));
@@ -33936,7 +33938,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "10605289ba609c33";
+var compilerBuild = () => "55da5f072382f608";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

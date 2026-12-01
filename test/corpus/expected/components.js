@@ -42,8 +42,8 @@ let Counter = class extends __Component {
     return this._el0;
   }
   _setup() {
-    __effect(() => { this._t1.data = String(this.count.value); });
-    __effect(() => { this._t2.data = this.total.value; });
+    __effect(() => { this._t1.data = this.count.value ?? ''; });
+    __effect(() => { this._t2.data = this.total.value ?? ''; });
     __effect(() => { this._el3.toggleAttribute('disabled', !!(this.count.value > 5)); });
   }
 };
@@ -91,7 +91,7 @@ let Panel = class extends __Component {
   }
   _setup() {
     __effect(() => { this._el2.className = __clsx("grid", (this.active.value && "on")); });
-    __effect(() => { this._t3.data = String(this.active.value); });
+    __effect(() => { this._t3.data = this.active.value ?? ''; });
   }
 };
 let Badge = class extends __Component {
@@ -121,7 +121,7 @@ let Badge = class extends __Component {
     return this._frag0;
   }
   _setup() {
-    __effect(() => { this._t1.data = String(this.name.value); });
+    __effect(() => { this._t1.data = this.name.value ?? ''; });
   }
 };
 let Two = class extends __Component {
@@ -153,7 +153,7 @@ let Roster = class extends __Component {
     this._el0 = document.createElement('section');
     this._el0.setAttribute('data-part', 'Roster');
     total = this.items.value.length;
-    this._t0 = document.createTextNode(String(total));
+    this._t0 = document.createTextNode(total ?? '');
     this._el0.appendChild(this._t0);
     this._anchor1 = document.createComment('if');
     this._el0.appendChild(this._anchor1);
@@ -278,8 +278,8 @@ let Roster = class extends __Component {
         if (__fr) __fr.dispose();
         const __o = __pushOwner(__fr = __ownerFrame());
         try {
-          __effect(() => { _t3.data = String(item.name); });
-          __effect(() => { _t4.data = idx; });
+          __effect(() => { _t3.data = item.name ?? ''; });
+          __effect(() => { _t4.data = idx ?? ''; });
         } finally { __popOwner(__o); }
       },
       d(detaching) {
@@ -484,7 +484,7 @@ let Chip = class extends __Component {
     return this._el0;
   }
   _setup() {
-    __effect(() => { this._t0.data = String(this.label.value); });
+    __effect(() => { this._t0.data = this.label.value ?? ''; });
   }
 };
 let Deck = class extends __Component {
@@ -580,7 +580,7 @@ let StaticRows = class extends __Component {
       c() {
         _el2 = document.createElement('li');
         _el2.className = "row";
-        _t0 = document.createTextNode(String(`${i}: ${entry.name}`));
+        _t0 = document.createTextNode(`${i}: ${entry.name}`);
         _el2.appendChild(_t0);
         this._first = _el2;
       },
@@ -639,7 +639,7 @@ let FancyBtn = class extends __Component {
     return this._el0;
   }
   _setup() {
-    __effect(() => { this._t0.data = String(this.label.value); });
+    __effect(() => { this._t0.data = this.label.value ?? ''; });
   }
 };
 let GatedOrder = class extends __Component {

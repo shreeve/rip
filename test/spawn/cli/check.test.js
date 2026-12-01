@@ -798,13 +798,14 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
-  // A nullable text value checks clean wherever its branch's claim excludes
-  // null — an existence test, `unless`, an else branch, an optional link,
-  // a loop variable's guard — and reports where nothing does: an unguarded
-  // read, the else of an existence test (where it IS null), and a handler,
+  // A nullable value's member read checks clean wherever its branch's claim
+  // excludes null — an existence test, `unless`, an else branch, an optional
+  // link, a loop variable's guard — and reports where nothing does: an
+  // unguarded read, the else of an existence test (where it IS null), and a handler,
   // which runs after the branch may have flipped and so carries no
-  // narrowing of a cell or a re-bound loop variable.
-  test('a guarded nullable text read checks clean under every claim form; an unguarded read and a handler stay flagged, and an else-if chain asserts its negations in its last else alone', async () => {
+  // narrowing of a cell or a re-bound loop variable. A nullable value as
+  // text is clean anywhere: the text rule shows null and undefined as nothing.
+  test('a guarded nullable read checks clean under every claim form; an unguarded read and a handler stay flagged, and an else-if chain asserts its negations in its last else alone', async () => {
     const dir = workspace({
       'guard.rip': [
         'export A = component',
@@ -815,31 +816,33 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
         '  render',
         '    div',
         '      if nc?',
-        '        p nc',
+        '        p nc.length',
         '        button @click: (-> console.log nc.length), "y"',
         '      else',
-        '        p nc',
+        '        p nc.length',
         '      unless nc is null',
-        '        p nc',
+        '        p nc.length',
         '      if title?',
-        '        p title',
+        '        p "#{title.length}"',
         '      if not nc',
         '        p "none"',
         '      else',
-        '        p nc',
+        '        p nc.length',
         '      unless nc?',
         '        p "none"',
         '      else',
-        '        p nc',
+        '        p nc.length',
         '      if error.fields?.name',
-        '        small error.fields?.name',
+        '        small error.fields?.name.length',
         '      for s in items',
         '        if s?',
-        '          li s',
+        '          li s.length',
         '          button @click: (-> console.log s.length), "x"',
+        '      p nc.length',
+        '      p "#{title.length}"',
+        '      p error.fields?.name.length',
         '      p nc',
-        '      p title',
-        '      p error.fields?.name',
+        '      = title',
         '',
       ].join('\n'),
       // An else-if chain's negations reach its last else alone: the second
@@ -866,7 +869,7 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     try {
       const bad = JSON.parse((await check(dir, ['--json'])).stdout);
       expect(bad.map((d) => [path.basename(d.file), d.code, d.line, d.column])).toEqual([
-        [18047, 10, 40], [2345, 12, 11], [18047, 30, 42], [2345, 31, 9], [2345, 32, 9], [2345, 33, 9],
+        [18047, 10, 40], [18047, 12, 11], [18047, 30, 42], [2531, 31, 9], [2532, 32, 12], [2532, 33, 9],
       ].map((at) => ['guard.rip', ...at]));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
@@ -2082,6 +2085,45 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally {
       for (const w of [repeated, cyclic, overloaded]) fs.rmSync(w, { recursive: true, force: true });
     }
+  }, 90_000);
+
+  // Each name reaches `unknown[]` twice under its own declaration: as
+  // `Box`'s type argument, which the annotation claims, and as the index
+  // value of `pick`'s unannotated return, which claims nothing. The claimed
+  // arrival comes first — a level earlier for `h`, earlier in one level for
+  // `f` and `f2` whichever way the arms are written — and must not stand in
+  // for the unclaimed one, in either walk.
+  test('a position reached claimed and unclaimed is opened both ways, by both walks', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rip-check-claim-'));
+    try {
+      fs.copyFileSync(TSCONFIG, path.join(dir, 'tsconfig.json'));
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ workspaces: ['packages/*'] }));
+      for (const p of ['lib', 'app']) fs.mkdirSync(path.join(dir, 'packages', p), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'node_modules', '@s'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'packages', 'lib', 'package.json'),
+        JSON.stringify({ name: '@s/lib', exports: { '.': './lib.rip' } }));
+      fs.writeFileSync(path.join(dir, 'packages', 'lib', 'lib.rip'), [
+        'export interface Box<T>',
+        '  v: T',
+        '',
+        'pick = -> {} as { [k: string]: unknown[] }',
+        '',
+        'export f: Box<Box<unknown[]>> | typeof pick = pick',
+        'export f2: typeof pick | Box<Box<unknown[]>> = pick',
+        'export h: Box<unknown[]> | typeof pick = pick',
+      ].join('\n') + '\n');
+      fs.symlinkSync(path.join('..', '..', 'packages', 'lib'), path.join(dir, 'node_modules', '@s', 'lib'));
+      fs.writeFileSync(path.join(dir, 'packages', 'app', 'package.json'),
+        JSON.stringify({ name: '@s/app', rip: { strict: true } }));
+      fs.writeFileSync(path.join(dir, 'packages', 'app', 'app.rip'), "import { f, f2, h } from '@s/lib'\nconsole.log f, f2, h\n");
+      // In turn: two checks of one directory share its mirror.
+      const advisory = await check(dir, [path.join('packages', 'app')]);
+      const audit = await check(dir, ['--public', path.join('packages', 'lib')]);
+      expect(advisory.stdout).toContain('3 values imported from `@s/lib` are `any` (`f`, `f2`, `h`)');
+      expect(audit.stdout).toMatch(/lib\.rip:6:8 +unknown +at: f\|1\(\)\[\]\[\]/);
+      expect(audit.stdout).toMatch(/lib\.rip:7:8 +unknown +at: f2\|1\(\)\[\]\[\]/);
+      expect(audit.stdout).toMatch(/lib\.rip:8:8 +unknown +at: h\|1\(\)\[\]\[\]/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
   // Q4 — a package publishes from inside itself. `npm pack` roots the

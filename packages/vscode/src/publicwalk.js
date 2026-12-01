@@ -499,10 +499,10 @@ async function returnIsStated(sig, origin, synthesized) {
 // Breadth-first so the shallowest leak is the one reported: the path a
 // consumer meets first is the one worth printing.
 //
-// Nothing bounds the number of levels. The `seen` pair below ends every
+// Nothing bounds the number of levels. The `seen` key below ends every
 // cycle, which is what a self-containing type is — but a generic that
 // instantiates itself with a growing argument (`Chain<T>` answering
-// `Chain<T[]>`) mints a type per level, and a pair that never repeats is
+// `Chain<T[]>`) mints a type per level, and a key that never repeats is
 // no cycle to end. That surface has no bottom and this loop does not
 // return. Two CLI paths arrive here and a hang wears either name: the
 // `--public` audit, and the inherited-`any` advisory an ordinary `rip
@@ -557,14 +557,14 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       if (unclaimed) {
         found.push({ why: 'inferred', at: item.at, origin: item.site ?? await declarationSiteOf(item.origin) });
       }
-      // This very type, already opened from this very declaration. The
-      // pair is the unit because the pair is what a finding names: one
-      // declaration reached by several paths is one edit, and remembering
-      // the type alone would be right if that were the whole story — but
-      // one type sitting at several declarations is an edit each, and a
-      // memory keyed on the type drops every arrival after the first.
-      // What it drops is a position the walk never examined, which leaves
-      // as clean surface.
+      // This very type, already opened from this very declaration under
+      // the same claim. Type and declaration pair up because the pair is
+      // what a finding names: one declaration reached by several paths is
+      // one edit, and remembering the type alone would be right if that
+      // were the whole story — but one type sitting at several
+      // declarations is an edit each, and a memory keyed on the type drops
+      // every arrival after the first. What it drops is a position the
+      // walk never examined, which leaves as clean surface.
       //
       // The declaration is the one a finding HERE would name, which is the
       // signature's own where the position has it and the arriving symbol
@@ -572,13 +572,21 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       // position the report would have placed somewhere new is dropped as
       // already covered.
       //
-      // The pair ends every CYCLE. A type that contains itself re-arrives
-      // through the same declaration that holds it, and stops there. It
-      // ends nothing else: a type made on demand is a pair that has never
-      // been seen, and there is no cycle in an arrival that never returns.
-      const arrival = item.site
-        ? `${item.type.id}|${item.site.path}:${item.site.start}`
-        : `${item.type.id}|${item.origin?.id ?? 0}`;
+      // Whether the arrival is claimed belongs to the key as well. `stated`
+      // passes down to a type argument, an index value and a union member,
+      // and beneath an unclaimed arrival a width that carries nothing is a
+      // defect where beneath a claimed one it is not. One pair reached both
+      // ways opens two different surfaces: keyed on the pair alone, the
+      // claimed arrival hides the `unknown` under the unclaimed one whenever
+      // it is met first, and the verdict follows discovery order.
+      //
+      // The key ends every CYCLE. A type that contains itself re-arrives
+      // through the same declaration that holds it, and stops there: the
+      // claim has two values, so the keys number at most twice the (type,
+      // declaration) pairs. It ends nothing else: a type made on demand is
+      // a pair that has never been seen, and there is no cycle in an
+      // arrival that never returns.
+      const arrival = `${item.type.id}|${item.site ? `${item.site.path}:${item.site.start}` : item.origin?.id ?? 0}|${item.stated}`;
       if (seen.has(arrival)) continue;
       seen.add(arrival);
       const { signatures, props, indexInfos } = await membersOf(ck, item.type, caches.members);

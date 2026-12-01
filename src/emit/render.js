@@ -653,10 +653,9 @@ function pathRootBound(cx, root) {
 const MARKUP_READINGS = new Set(['slot', 'component', 'tag']);
 
 // The node a word child renders as, by its reading; null for nothing.
-// Emission by reading: literal/local/loop -> static text; loop-reactive
-// and reactive -> live text; member -> static text, converted; value ->
-// static text; slot -> the received children; tag -> an element;
-// unbound -> rejects; component -> mounts it.
+// Emission by reading: literal/local/loop/member/value -> static text;
+// loop-reactive and reactive -> live text; slot -> the received children;
+// tag -> an element; unbound -> rejects; component -> mounts it.
 // An unbound word reaches here only where no element owns the line (a
 // render root, a block's root), so no attribute can take it.
 function renderWord(cx, leaf, word, reading) {
@@ -667,8 +666,8 @@ function renderWord(cx, leaf, word, reading) {
       if (word === 'this') throw wordError(cx, leaf, 'emitter: `this` is the component, not text — render a member with `= @name`');
       // `true`/`false` are their spelling as text: a string literal,
       // which the face's createTextNode(string) accepts.
-      if (word === 'true' || word === 'false') return renderStaticText(cx, null, () => emitQuotedWord(cx, leaf, word));
-      return renderStaticText(cx, null, () => (/^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf)));
+      if (word === 'true' || word === 'false') return renderStaticText(cx, null, () => emitQuotedWord(cx, leaf, word), 'literal');
+      return renderStaticText(cx, null, () => (/^["'`]/.test(word) ? cx.b.emit(word) : expr(cx, leaf)), 'literal');
     case 'local': case 'loop':
       return renderStaticText(cx, null, () => emitLeaf(cx, leaf, word));
     case 'loop-reactive':
@@ -676,7 +675,7 @@ function renderWord(cx, leaf, word, reading) {
     case 'reactive':
       return renderLiveText(cx, null, () => emitWordRead(cx, leaf));
     case 'member':
-      return renderStaticText(cx, null, () => emitWordRead(cx, leaf), true);
+      return renderStaticText(cx, null, () => emitWordRead(cx, leaf));
     case 'value':
       return renderStaticText(cx, null, () => expr(cx, leaf));
     case 'component':
@@ -820,7 +819,7 @@ function renderNode(cx, sexpr, probe = false) {
     throw positionedError(cx, sexpr,
       'emitter: declarations and effects have no render-body reading — declare members in the component body, above render');
   }
-  if (headStr === 'text') return !probe && renderTextExpr(cx, sexpr[2], sexpr, true);
+  if (headStr === 'text') return !probe && renderTextExpr(cx, sexpr[2], sexpr);
   if (isFunc(sexpr)) throw positionedError(cx, sexpr, RENDER_FUNC_CHILD, cx.rstate.node);
   return !probe && renderTextExpr(cx, sexpr);
 }
@@ -888,21 +887,23 @@ function renderChildBlock(cx, body) {
   return renderNode(cx, body) ?? renderPlaceholder(cx);
 }
 
-// A text child's value: converted through String where the site converts
-// (`convert`), left to the DOM elsewhere. Either way the face checks the
-// value by the one text rule (tsTextValue).
-function emitTextValue(cx, emitValue, convert) {
-  if (convert) cx.b.emit(`${hostGlobal(cx, 'String')}(`);
-  cx.face.tsTextValue(cx, emitValue);
-  if (convert) cx.b.emit(')');
+// A text child's value, by the one text rule: null and undefined render
+// nothing, any other value its string (`0`, `false`) — `value ?? ''`, which
+// the DOM converts. `kind` 'literal' is a quoted or numeric literal or an
+// interpolated string, never nullish and its own text; 'lone' is a string
+// that is one interpolation (`"#{x}"`), emitted as that value. The face
+// checks the value as text (tsTextValue).
+function emitTextValue(cx, emitValue, kind) {
+  cx.face.tsTextValue(cx, emitValue, kind === 'lone');
+  if (kind !== 'literal') cx.b.emit(" ?? ''");
 }
 
 // A text node written once: `t = document.createTextNode(<value>)`.
-function renderStaticText(cx, node, emitValue, convert = false) {
+function renderStaticText(cx, node, emitValue, kind = null) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => {
     cx.b.emit(`${t} = ${hostGlobal(cx, 'document')}.createTextNode(`);
-    emitTextValue(cx, emitValue, convert);
+    emitTextValue(cx, emitValue, kind);
     cx.b.emit(')');
   });
   return t;
@@ -910,35 +911,40 @@ function renderStaticText(cx, node, emitValue, convert = false) {
 
 // A text node bound live: created empty, its data written by an effect
 // (checkExpr as renderEffect takes it).
-function renderLiveText(cx, node, emitValue, checkExpr, convert = false) {
+function renderLiveText(cx, node, emitValue, checkExpr, kind = null) {
   const t = newRenderText(cx);
   renderLine(cx, node, () => cx.b.emit(`${t} = ${hostGlobal(cx, 'document')}.createTextNode('')`));
   renderEffect(cx, node, () => {
     cx.b.emit(`${t}.data = `);
-    emitTextValue(cx, emitValue, convert);
+    emitTextValue(cx, emitValue, kind);
     cx.b.emit(';');
   }, checkExpr);
   return t;
 }
 
+// The interpolation of a string that is one interpolation and nothing
+// else (`"#{x}"`), or null.
+function loneInterpolation(x) {
+  if (!isNode(x) || x[0] !== 'str') return null;
+  const parts = x.slice(2).filter((c) => isList(c) || (!isNone(c) && wordOf(c).length > 2));
+  return parts.length === 1 && isList(parts[0]) && parts[0].length === 1 ? parts[0] : null;
+}
+
 // Text from an expression: a live binding when anything reactive is
-// read, a one-time conversion otherwise. `stringify` (the `= expr`
-// path) converts in the effect too.
-function renderTextExpr(cx, value, owner = null, stringify = false) {
+// read, a one-time write otherwise. `owner` is the `= expr` line, whose
+// value role the face marks around the expression — its span IS the
+// expression, so a bare member/reactive read re-marks an EXACT row
+// inside the effect.
+function renderTextExpr(cx, value, owner = null) {
   const node = owner ?? (isStruct(value) ? value : null);
   rejectValueMarks(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
-  // The `= expr` path marks the text node's value role around the
-  // expression — its span IS the expression, so a bare member/reactive
-  // read re-marks an EXACT row inside the effect.
-  const exprMark = (fn) => {
-    if (stringify && owner !== null) mark(cx, owner, 'value', fn);
-    else fn();
-  };
-  if (renderReactive(cx, value)) {
-    return renderLiveText(cx, node, () => exprMark(() => renderExpr(cx, value)), value, stringify);
-  }
-  return renderStaticText(cx, node, () => exprMark(() => withExpression(cx, () => expr(cx, value))), true);
+  const lone = loneInterpolation(value);
+  const kind = lone !== null ? 'lone' : isStringLiteral(value) || /^[0-9]/.test(wordOf(value) ?? '') ? 'literal' : null;
+  const read = lone === null ? () => renderExpr(cx, value)
+    : () => mark(cx, value, '$self', () => mark(cx, lone, '$self', () => renderExpr(cx, lone[0])));
+  const emitValue = owner === null ? read : () => mark(cx, owner, 'value', read);
+  return renderReactive(cx, value) ? renderLiveText(cx, node, emitValue, value, kind) : renderStaticText(cx, node, emitValue, kind);
 }
 
 // A mark the token pass left on a template line has no reading in a
@@ -2520,14 +2526,16 @@ function renderChildComponent(cx, node, name, args) {
     else take(arg);
   }
 
-  // ── The children build. A text child keeps the shape, unconverted;
-  // a reactive one binds live. ──
+  // ── The children build. A text child keeps the shape; a reactive one
+  // binds live. ──
   const buildChild = (arg) => {
     // A word reading as text here: no element, slot or component.
-    if (wordOf(arg) === undefined || MARKUP_READINGS.has(wordReading(cx, arg, false))) return renderNode(cx, arg);
+    const reading = wordOf(arg) === undefined ? null : wordReading(cx, arg, false);
+    if (reading === null || MARKUP_READINGS.has(reading)) return renderNode(cx, arg);
     checkCrossScopeLocals(cx, arg, markNode ?? cx.rstate.node);
     const emitValue = () => emitWordRead(cx, arg);
-    return renderReactive(cx, arg) ? renderLiveText(cx, markNode, emitValue, arg) : renderStaticText(cx, markNode, emitValue);
+    if (renderReactive(cx, arg)) return renderLiveText(cx, markNode, emitValue, arg);
+    return renderStaticText(cx, markNode, emitValue, reading === 'literal' ? 'literal' : null);
   };
   // A body projection is built after the instance exists and under
   // it, so a part constructed inside it has the receiver on its
