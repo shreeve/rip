@@ -8054,8 +8054,6 @@ ${baseline}`).join(`
     pos = end;
   };
   const closeBracket = () => {
-    for (let t = dslTop();t?.kind === "island" && t.exit !== "params" && t.parens >= parens.length; t = dslTop())
-      closeIsland(t);
     const frame = parens.pop();
     if (!frame)
       return null;
@@ -8064,6 +8062,8 @@ ${baseline}`).join(`
     const blockEnd = lastRealEnd();
     while (indents.length > frame.depth)
       popIndent(blockEnd);
+    for (let t = dslTop();t?.kind === "island" && t.exit !== "params" && t.parens > parens.length; t = dslTop())
+      closeIsland(t);
     closeBlocksBelow();
     return frame;
   };
@@ -33652,7 +33652,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "cd0e77ba21fa9f31";
+var compilerBuild = () => "287c0651a58ef2e6";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
