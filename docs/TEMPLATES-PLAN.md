@@ -237,6 +237,16 @@ reflect them.
     indented line. Alone on its line a tag word or selector is the
     element, and one rooted at a binding rejects, naming `= x`. What a
     name binds never chooses a reading.
+13. **A match in a render keeps its `_` where it was written** (2026-12-01).
+    A render compiles into separate functions that run apart (creation,
+    each live effect, each branch and loop body, each child prop, each
+    handler), and each one that holds a `=~` declares its own `_`. So a
+    match and its `_` read work together in one expression
+    (`span (if code =~ /^(\d+)-/ then _[1] else '')`), and a plain test
+    (`if name =~ /admin/`) works anywhere. A `_` read anywhere else in a
+    render that writes `_` rejects, naming the computed spelling, which
+    stays live: `m ~= name.match(/a(b)/)`, then `if m` / `span m[1]`.
+    Outside render, `_` is per function as everywhere else.
 
 ## Verification
 
