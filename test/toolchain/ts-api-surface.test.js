@@ -35,6 +35,9 @@ const CHECKER = [
   // The type an optional position was written with, behind the
   // `undefined` strict null checks add to it.
   'getNonNullableType',
+  // A property as an interface or class DECLARES it, against what an
+  // instantiation of it carries.
+  'getPropertyOfType',
 ];
 
 const SYMBOL = ['getExports'];
