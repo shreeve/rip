@@ -148,7 +148,6 @@ function whenTests(cx, conditions) {
 // default then pushes `undefined` for the missing arm.
 export function switchStatement(cx, node, ind, into = null) {
   const [, , subject, cases, dflt] = node;
-  const pad = '  '.repeat(ind);
   const block = (body) => (into === null ? braceBlock(cx, body, ind) : accumulateBlock(cx, body, ind, into));
   if (hasMatchArms(cases)) {
     checkMatchSwitch(cx, node);
@@ -164,30 +163,43 @@ export function switchStatement(cx, node, ind, into = null) {
       if (into !== null && isNone(dflt)) accumulateMissingArm(cx, ind, into);
       return;
     }
-    liveScope(cx, () => {
-      cx.b.emit('switch (');
-      mark(cx, node, 'subject', () => expr(cx, subject));
-      cx.b.emit(') {\n');
-      mark(cx, node, 'cases', () => {
-        for (const when of cases) {
-          mark(cx, when, '$self', () => {
-            const [, , conditions, body] = when;
-            const braced = clauseDeclares(cx, body);
-            caseLabels(cx, conditions, braced, pad);
-            caseBody(cx, body, ind, into, braced);
-          });
-        }
-      });
-      if (!isNone(dflt)) {
-        const braced = clauseDeclares(cx, dflt);
-        cx.b.emit(`${pad}  default:${braced ? ' {' : ''}\n`);
-        caseBody(cx, dflt, ind, into, braced);
-      } else if (into !== null) {
-        cx.b.emit(`${pad}  default:\n${pad}    ${into}.push(undefined);\n`);
-      }
-      cx.b.emit(`${pad}}`);
-    }, 'switch');
+    switchFrame(cx, node, ind, (body, braced) => caseBody(cx, body, ind, into, braced), true,
+      into === null ? null : `${into}.push(undefined);`);
   });
+}
+
+// A subject switch: `switch (subject) {`, each clause's labels, and
+// `clause(body, braced)` for its statements. With no default clause,
+// `fallback` (when given) is the default's one statement. `mapped`: the
+// statement form maps its `cases` and each clause; a value switch maps
+// its arms through their bodies alone.
+export function switchFrame(cx, node, ind, clause, mapped = false, fallback = null) {
+  const [, , subject, cases, dflt] = node;
+  const pad = '  '.repeat(ind);
+  const rows = mapped ? (n, role, fn) => mark(cx, n, role, fn) : (n, role, fn) => fn();
+  liveScope(cx, () => {
+    cx.b.emit('switch (');
+    mark(cx, node, 'subject', () => expr(cx, subject));
+    cx.b.emit(') {\n');
+    rows(node, 'cases', () => {
+      for (const when of cases) {
+        rows(when, '$self', () => {
+          const [, , conditions, body] = when;
+          const braced = clauseDeclares(cx, body);
+          caseLabels(cx, conditions, braced, pad);
+          clause(body, braced);
+        });
+      }
+    });
+    if (!isNone(dflt)) {
+      const braced = clauseDeclares(cx, dflt);
+      cx.b.emit(`${pad}  default:${braced ? ' {' : ''}\n`);
+      clause(dflt, braced);
+    } else if (fallback !== null) {
+      cx.b.emit(`${pad}  default:\n${pad}    ${fallback}\n`);
+    }
+    cx.b.emit(`${pad}}`);
+  }, 'switch');
 }
 
 // A subjectless switch is an if/else chain: each `when` is an `if`
