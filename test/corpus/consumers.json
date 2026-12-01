@@ -7359,6 +7359,22 @@
   "js": "1jzeo2gtyodw4",
   "ts": "1jzeo2gtyodw4"
  },
+ "row components.rip › fail a parenthesized selector whose root names nothing rejects": {
+  "js": "218cp3ffa3dvl",
+  "ts": "218cp3ffa3dvl"
+ },
+ "row components.rip › code a tag word on its own line naming a child component's declared prop passes it": {
+  "js": "3w1zxvj0mndpf",
+  "ts": "plvbrkezylnr"
+ },
+ "row components.rip › code a tag word on its own line under a child component that declares no such prop is the element": {
+  "js": "2bbx4j7piqmvy",
+  "ts": "15zpmqn0fsi8d"
+ },
+ "row components.rip › code a member call spelled like a tag alone on its line renders its value": {
+  "js": "16rpbwckrndml",
+  "ts": "298jve9jq2kgy"
+ },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
   "js": "3boljizupnza",
   "ts": "2xaup1f6k9he"

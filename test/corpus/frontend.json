@@ -11039,6 +11039,30 @@
   "tolerant": "1tsut9vkpvx66",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › fail a parenthesized selector whose root names nothing rejects": {
+  "tokens": "1p0owpd7uu83v",
+  "tree": "6t9ke0d3cl48",
+  "tolerant": "xfltcq4l85q7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a tag word on its own line naming a child component's declared prop passes it": {
+  "tokens": "68aoz0jfn42k",
+  "tree": "1228h7wzefwty",
+  "tolerant": "33yu8p8hftsr7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a tag word on its own line under a child component that declares no such prop is the element": {
+  "tokens": "2x8gugy8sfqkb",
+  "tree": "6wkjniba6bju",
+  "tolerant": "2oo7mh51jfn51",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a member call spelled like a tag alone on its line renders its value": {
+  "tokens": "25ybw8h3d9xbu",
+  "tree": "2cxap6640chuf",
+  "tolerant": "okjyw9bzqudj",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
   "tokens": "3vuxes5giyisa",
   "tree": "2490wdb6fbwn8",
