@@ -697,6 +697,13 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   const failOpenAtEnd = (message, closer, at, end = at) => {
     throw Object.assign(source.error(message, at, end), { closer });
   };
+  // A delimiter that closes only on its own line (a one-quote string, a
+  // template-literal type): the repaint still retries with its closer,
+  // but no further line can close it (`lineBound`), so a REPL entry
+  // that ends inside one is broken, not unfinished.
+  const failOpenOnLine = (message, closer, at, end = at) => {
+    throw Object.assign(source.error(message, at, end), { closer, lineBound: true });
+  };
 
   const push = (kind, value, start, end, extra = {}) => {
     // Lazy FROM tagging: `from` scans as an IDENTIFIER; the module
@@ -957,7 +964,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (text[pos] === '\\') pos++;
       pos++;
     }
-    if (pos >= text.length) failOpenAtEnd('unterminated string', delim, opener);
+    if (pos >= text.length) (delim.length === 1 ? failOpenOnLine : failOpenAtEnd)('unterminated string', delim, opener);
     const content = text.slice(contentStart, pos);
     pos += delim.length;
     return content;
@@ -1039,7 +1046,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       }
       pos++;
     }
-    if (pos >= text.length) failOpenAtEnd('unterminated string', ctx.delim, ctx.opener);
+    if (pos >= text.length) (ctx.delim.length === 1 ? failOpenOnLine : failOpenAtEnd)('unterminated string', ctx.delim, ctx.opener);
 
     const rawChunk = text.slice(chunkStart, hash === -1 ? pos : hash);
     if (hash === -1 && !ctx.started) {
@@ -1304,7 +1311,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (c === '$' && text[i + 1] === '{') { i = scanTypeInterpEnd(i + 2); continue; }
       i++;
     }
-    failOpenAtEnd(unfinishedTemplate(true), '`', start, start + 1);
+    failOpenOnLine(unfinishedTemplate(true), '`', start, start + 1);
   };
 
   // One `${…}` interpolation: ends past the brace matching its opener.
@@ -1324,7 +1331,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       if (c === '}') { if (--depth === 0) return i + 1; i++; continue; }
       i++;
     }
-    failOpenAtEnd("unclosed '${' — the interpolation never closes", '}', start - 2, start);
+    failOpenOnLine("unclosed '${' — the interpolation never closes", '}', start - 2, start);
   };
 
   const scanTypeQuoteEnd = (start) => {

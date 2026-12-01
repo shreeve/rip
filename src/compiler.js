@@ -331,10 +331,11 @@ export function emitSource(parsed, options = {}) {
 //
 // The classification facts, in order:
 //   1. A lexer rejection whose delimiter was still OPEN at end of
-//      input (err.closer — unclosed bracket, unterminated
-//      string/heredoc, open heregex) is incomplete; any other lexer
-//      rejection is a hard error (a newline-broken single-line
-//      string can never be closed by more input).
+//      input (err.closer — unclosed bracket, unterminated heredoc,
+//      open heregex) is incomplete, unless that delimiter closes only
+//      on its own line (err.lineBound — a one-quote string, a
+//      template-literal type), which no further line can close; that
+//      and any other lexer rejection is a hard error.
 //   2. A parse diagnostic got 'end of input' is incomplete.
 //   3. Any other diagnostic classifies by the classifier's single
 //      owned probe: reparse with one INDENTED continuation line
@@ -362,7 +363,7 @@ export function classifyCompleteness(source) {
     result = parse(source);
   } catch (err) {
     if (typeof err.start !== 'number') throw err; // a bug, not a diagnostic
-    if (typeof err.closer === 'string') return { status: 'incomplete' };
+    if (typeof err.closer === 'string' && !err.lineBound) return { status: 'incomplete' };
     return { status: 'error', error: positioned(file, path, err.reason ?? err.message, err.start, err.end) };
   }
   if (result.diagnostics.length === 0) return { status: 'complete' };

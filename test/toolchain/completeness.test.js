@@ -16,7 +16,6 @@ describe('incomplete: open delimiters thrown by the lexer', () => {
   test('unclosed call paren', () => expect(status('f(1,')).toBe('incomplete'));
   test('unclosed array bracket', () => expect(status('[1, 2')).toBe('incomplete'));
   test('unclosed object brace', () => expect(status('{a: 1')).toBe('incomplete'));
-  test('unclosed double-quoted string', () => expect(status('"abc')).toBe('incomplete'));
   test('open heredoc', () => expect(status('"""\nline one')).toBe('incomplete'));
   test('open raw heredoc', () => expect(status("'''\nline one")).toBe('incomplete'));
   test('open interpolation', () => expect(status('"a#{b')).toBe('incomplete'));
@@ -87,6 +86,24 @@ describe('error: no continuation fixes it', () => {
     // newline, so continuation lines cannot help.
     expect(classifyCompleteness('x = "abc\ny = 1').status).toBe('error');
   });
+
+  // The same fact at end of input: a delimiter that closes only on its
+  // own line is not waiting for another one, so the REPL reports it at
+  // once instead of swallowing the next entry into it.
+  for (const [src, message] of [
+    ['x = `abc', "unclosed '`' — Rip strings are quote-based"],
+    ['x = "abc', 'unterminated string'],
+    ["x = 'abc", 'unterminated string'],
+    ['x = "a #{b}c', 'unterminated string'],
+    ['type T = `a', "unclosed '`' — the template-literal type never closes"],
+    ['type T = `a${', "unclosed '${' — the interpolation never closes"],
+  ]) {
+    test(`a line-bound delimiter open at end of input is a hard error: ${JSON.stringify(src)}`, () => {
+      const r = classifyCompleteness(src);
+      expect(r.status).toBe('error');
+      expect(r.error.message.split('\n')[0]).toEndWith(message);
+    });
+  }
 });
 
 describe('API guard', () => {

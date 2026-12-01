@@ -127,6 +127,15 @@ describe('repl: continuation and errors', () => {
     expect(r.status).toBe(0);
   });
 
+  test('a line ending inside a line-bound delimiter is an error at once; the next line runs', () => {
+    for (const open of ['x = `abc', 'x = "abc', "x = 'abc"]) {
+      const r = repl(`${open}\n1 + 1\n2 + 2\n`);
+      expect(results(r.stdout), open).toEqual(['2', '4']);
+      expect(r.stdout, open).toContain('<repl>:1:5:');
+      expect(r.status, open).toBe(0);
+    }
+  });
+
   test('a runtime error prints and the session continues', () => {
     const r = repl('nope.deep\n2\n');
     expect(r.stdout).toMatch(/ReferenceError|TypeError/);
