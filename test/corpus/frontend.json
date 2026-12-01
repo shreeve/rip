@@ -11045,16 +11045,16 @@
   "tolerant": "xfltcq4l85q7",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a tag word on its own line naming a child component's declared prop passes it": {
+ "row components.rip › code a tag word on its own line under a same-file child component is its boolean prop": {
   "tokens": "68aoz0jfn42k",
   "tree": "1228h7wzefwty",
   "tolerant": "33yu8p8hftsr7",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a tag word on its own line under a child component that declares no such prop is the element": {
-  "tokens": "2x8gugy8sfqkb",
-  "tree": "6wkjniba6bju",
-  "tolerant": "2oo7mh51jfn51",
+ "row components.rip › code a tag word on its own line under an imported child component is its boolean prop": {
+  "tokens": "3ezhzekhdyhk1",
+  "tree": "2h19bzpyjiux7",
+  "tolerant": "3bbmrfqmywfy5",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a member call spelled like a tag alone on its line renders its value": {
