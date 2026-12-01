@@ -85,12 +85,6 @@ export class MappingBuilder {
     return this;
   }
 
-  // The node the innermost open frame maps, or null outside every frame.
-  get frameNode() {
-    const f = this.frames;
-    return f.length === 0 ? null : f[f.length - 1].nodeId;
-  }
-
   get currentMark() {
     const f = this.frames;
     return f.length === 0 ? null : f[f.length - 1];

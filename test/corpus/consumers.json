@@ -7472,8 +7472,52 @@
   "ts": "12trik5f8m0d0"
  },
  "row components.rip › test a text value reads the last-match `_`": {
-  "js": "v3sbsu8225ej",
-  "ts": "2qhqhvizbxgu6"
+  "js": "2osd3sut3372y",
+  "ts": "1dd6v7an3yuha"
+ },
+ "row components.rip › code a render match write declares `_` in _create, an effect, a condition, a branch c() and a loop head": {
+  "js": "3uvurkvrmz52y",
+  "ts": "frm2r4nxlucr"
+ },
+ "row components.rip › code a render with no match write reads the enclosing `_`": {
+  "js": "1pi593555hrnn",
+  "ts": "2n6qlo1g9h6co"
+ },
+ "row components.rip › test a render match write declares its own `_` in a text, an attribute, a condition, a loop body, a child prop cell and a callback, mounted; the member spelling stays live": {
+  "js": "fndqyst5wabk",
+  "ts": "qbpsl0thedog"
+ },
+ "row components.rip › fail a branch reading the `_` its condition wrote rejects, naming the member spelling": {
+  "js": "3gwh7liob2ci3",
+  "ts": "3gwh7liob2ci3"
+ },
+ "row components.rip › fail a loop body reading the `_` its source wrote rejects": {
+  "js": "dc2vm83y7awc",
+  "ts": "dc2vm83y7awc"
+ },
+ "row components.rip › fail a child prop cell re-runs apart from _create, so it reads no `_` _create wrote": {
+  "js": "28tedpokpkain",
+  "ts": "28tedpokpkain"
+ },
+ "row components.rip › fail a handler reads no `_` the render wrote": {
+  "js": "27dr24tcqd8k7",
+  "ts": "27dr24tcqd8k7"
+ },
+ "row components.rip › fail a callback written in the render reads no `_` the render wrote": {
+  "js": "1zfuhehn77bm7",
+  "ts": "1zfuhehn77bm7"
+ },
+ "row components.rip › fail a handler expression cannot write `_` outside its own function": {
+  "js": "1m6b19oossegs",
+  "ts": "1m6b19oossegs"
+ },
+ "row components.rip › fail a render that writes `_` reads no module `_`": {
+  "js": "dc2vm83y7awc",
+  "ts": "dc2vm83y7awc"
+ },
+ "row components.rip › fail a render local cannot be named `_` where the render writes `_`": {
+  "js": "wwpn1ov22llt",
+  "ts": "wwpn1ov22llt"
  },
  "row components.rip › code host globals in render text compile": {
   "js": "ocy8ud15pixf",

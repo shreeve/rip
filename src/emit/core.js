@@ -15,7 +15,7 @@ import { renderType } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
-import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, semanticKindIn, optionalGuard, controlGuard, importedNames, ifIsSimple, isPattern } from './tree.js';
+import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, isKinded, optionalGuard, controlGuard, importedNames, ifIsSimple, isPattern } from './tree.js';
 import { bareRewrite, binderOf, checkBareRest, effectStatement, effectValue, importSpecOf, memberRead, notePlainRenderRead, pushReactiveFrame, reactiveDecl, reactiveRead, readonlyDecl } from './reactive.js';
 import { applyDeclareInPlace, classDeclNames, hoistEntries, hoistLine, inScope, liveStmts, patternNames, rejectDuplicateDefault, runtimeName } from './scope.js';
 import { exportStatement, importStatement } from './modules.js';
@@ -26,6 +26,7 @@ import { collectValue, forLoop } from './loops.js';
 import { assignInPlace, collectInto, plainLoopComprehension, rejectEscapes, valueIf, valueSwitch, valueTry } from './values.js';
 import { assign, middleRestAssign, middleRestPattern, optionalAssign, sliceAssignError, sliceAssignStatement, sliceTarget } from './assign.js';
 import { componentExpr, isAcceptNode, isComponentDecl, isOfferNode, isRenderNode } from './components.js';
+import { matchRead } from './render.js';
 import { call, chain, index, member, pick } from './chains.js';
 import { awaitExpr, binary, doIife, existence, floorDiv, matchOp, modulo, regexIndex, relation, synthCompound, ternary, unary, update, yieldExpr } from './operators.js';
 import { array, heregex, mapLiteral, negativeLiteralKey, object, range, spread, strTemplate, taggedTemplate } from './literals.js';
@@ -258,6 +259,9 @@ export class Context {
     // engine RangeError at a machine-dependent depth.
     this.exprDepth = 0;
     this.renderRecord = null;
+    // The render site being replayed, in a render holding a match write:
+    // { declared, wrote } (render.js matchSite).
+    this.matchSite = null;
     this.postfixGuardDepth = 0;
     // The binding name a schema value takes (assignment threading).
     this.schemaBinding = null;
@@ -342,25 +346,23 @@ export class Context {
 // The declaration forms, by the NodeStore semanticKind: a plumbing
 // list can spell the same heads.
 export function isReactiveDecl(cx, x) {
-  if (!isNode(x) || (x[0] !== 'state' && x[0] !== 'computed')) return false;
-  const kind = semanticKindIn(cx.stores, x);
-  return kind === 'state' || kind === 'computed';
+  return isKinded(cx.stores, x, 'state') || isKinded(cx.stores, x, 'computed');
 }
 
 // A render gate (`<~`), by the NodeStore semanticKind.
 export function isGateDecl(cx, x) {
-  return isNode(x) && x[0] === 'gate' && semanticKindIn(cx.stores, x) === 'gate';
+  return isKinded(cx.stores, x, 'gate');
 }
 
 // An effect: the bare form (no target) or the bound form (the dispose
 // handle).
 export function isEffectDecl(cx, x) {
-  return isNode(x) && x[0] === 'effect' && semanticKindIn(cx.stores, x) === 'effect';
+  return isKinded(cx.stores, x, 'effect');
 }
 
 // A readonly declaration (`x =! v`), by the NodeStore semanticKind.
 export function isReadonlyDecl(cx, x) {
-  return isNode(x) && x[0] === 'readonly' && semanticKindIn(cx.stores, x) === 'readonly';
+  return isKinded(cx.stores, x, 'readonly');
 }
 
 // A constructor spine with no call in it: a name or literal, or a
@@ -1198,17 +1200,9 @@ function replCapture(cx, node) {
 function replDeclEcho(cx, node) {
   if (!cx.options.repl || node !== cx.lastProgramStmt || !isNode(node)) return;
   const target = wordOf(node[2]);
-  if (target === undefined) return;
-  let name = null;
-  let unwrap = false;
-  if (isReactiveDecl(cx, node)) {
-    name = target;
-    unwrap = true;
-  } else if (isReadonlyDecl(cx, node) || isEffectDecl(cx, node)) {
-    name = target;
-  }
-  if (name === null) return;
-  cx.b.emit(`\nconst ${replSlot(cx)} = ${name}${unwrap ? '.value' : ''};`);
+  const unwrap = isReactiveDecl(cx, node);
+  if (target === undefined || !(unwrap || isReadonlyDecl(cx, node) || isEffectDecl(cx, node))) return;
+  cx.b.emit(`\nconst ${replSlot(cx)} = ${target}${unwrap ? '.value' : ''};`);
 }
 
 // Async marking: a function is async iff its BODY awaits — the walk
@@ -1721,6 +1715,7 @@ function leafExpr(cx, node, word) {
   if ((word === 'break' && cx.ctrlDepth === 0) || (word === 'continue' && cx.loopDepth === 0)) {
     throw positionedErrorInMark(cx, node, `emitter: '${word}' outside a loop${word === 'break' ? ' or switch' : ''}`);
   }
+  if (word === '_' && cx.matchSite !== null) matchRead(cx, node);
   emitLeaf(cx, node);
 }
 
