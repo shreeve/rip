@@ -3233,6 +3233,12 @@
   "tolerant": "yszeughf9p1b",
   "complete": "6j7t1thlgyju"
  },
+ "row assignment.rip › test a slice assignment whose end writes its start in a called function reads the start first": {
+  "tokens": "5pv4dpom4v21",
+  "tree": "1drw0njc19qsz",
+  "tolerant": "x6gawu6rgvwo",
+  "complete": "6j7t1thlgyju"
+ },
  "row assignment.rip › code a slice assignment binds an impure start to a temp": {
   "tokens": "2vtnpf4w9ti4b",
   "tree": "21ahodix23apb",
@@ -18999,6 +19005,12 @@
   "tokens": "2z65ov3ey80jj",
   "tree": "2suguz9nbcgoe",
   "tolerant": "bqfp425o9r78",
+  "complete": "6j7t1thlgyju"
+ },
+ "row loops.rip › test a step that writes the source name in a called function leaves the loop on its source": {
+  "tokens": "npvdl9f3izst",
+  "tree": "3kz34i8kn42z0",
+  "tolerant": "eshuodgl32vt",
   "complete": "6j7t1thlgyju"
  },
  "row loops.rip › fail a comprehension step that reads its range variable rejects": {

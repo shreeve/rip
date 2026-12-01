@@ -36,14 +36,15 @@ export const isRelation = (x) => isNode(x) && x.length === 4 && RELATION_HEADS.h
 export const isMembership = (x) => isNode(x) && x.length === 4 && (x[0] === 'in' || x[0] === '!in') && !isObjectShape(x[3]);
 // Whether evaluating `x` writes a binding: an assignment or an update
 // anywhere in it, a nested function's body aside (defining one writes
-// nothing). A lowering that reads a name before and after such an
-// operand captures the name first.
+// nothing) unless the function is called on the spot. A lowering that
+// reads a name before and after such an operand captures the name first.
 export const writesBinding = (x) => {
   if (!Array.isArray(x)) return false;
   if (isNode(x)) {
     const h = x[0];
     if (isFunc(x) || h === 'def' || h === 'class') return false;
     if ((ASSIGNS.has(h) && x.length === 4) || ((h === '++' || h === '--') && x.length === 3)) return true;
+    if ((h === 'call' || h === 'do-iife') && isFunc(x[2]) && writesBinding(x[2][3])) return true;
   }
   for (let i = isNode(x) ? 2 : 0; i < x.length; i++) if (writesBinding(x[i])) return true;
   return false;

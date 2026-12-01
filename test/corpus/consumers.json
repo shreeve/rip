@@ -2155,6 +2155,10 @@
   "js": "18sganutxdpau",
   "ts": "1sjnloyecjot6"
  },
+ "row assignment.rip › test a slice assignment whose end writes its start in a called function reads the start first": {
+  "js": "64y7i84nk0du",
+  "ts": "12c37eaf1vema"
+ },
  "row assignment.rip › code a slice assignment binds an impure start to a temp": {
   "js": "3dk2wkceg4dbp",
   "ts": "7jsvoooerwj0"
@@ -12666,6 +12670,10 @@
  "row loops.rip › test a step that writes the range end leaves the loop on the end it started with": {
   "js": "1dft13ilaiemh",
   "ts": "rjl79wb1o3va"
+ },
+ "row loops.rip › test a step that writes the source name in a called function leaves the loop on its source": {
+  "js": "1v12uu0uhc1j5",
+  "ts": "2gwdxqn1iran7"
  },
  "row loops.rip › fail a comprehension step that reads its range variable rejects": {
   "js": "mnwdhkcnb67h",

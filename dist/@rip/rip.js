@@ -10043,7 +10043,7 @@ var writesBinding = (x) => {
     return false;
   if (isNode(x)) {
     const h = x[0];
-    if (h === "->" || h === "=>" || h === "def" || h === "class")
+    if (isFunc(x) || h === "def" || h === "class")
       return false;
     if (ASSIGNS.has(h) && x.length === 4 || (h === "++" || h === "--") && x.length === 3)
       return true;
@@ -33585,7 +33585,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "f515896230636a5d";
+var compilerBuild = () => "70a048d6c1729022";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
