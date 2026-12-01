@@ -128,7 +128,7 @@ for (const [flag, key, , verbs] of FLAGS) {
   // just listing the verbs that do. It stays in table order, so the first
   // misplaced flag in FLAGS is the one reported.
   if (flags[key] && flag === '--force' && cmd === 'migrate') {
-    die('migrate no longer takes --force. A crashed run\'s lock is a LEASE that expires on its own, ' +
+    die('migrate takes no --force flag. A crashed run\'s lock is a LEASE that expires on its own, ' +
         'and the next migrate takes it over and says so — there is nothing to force. To break a lock ' +
         'that is still being renewed, use `rip schema unlock --force`, which applies nothing.', 2);
   }
