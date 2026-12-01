@@ -692,9 +692,10 @@ const TEXT = { kind: 'text' };
 //   element            a tag ({ tag, id, classes, classExprs, args }): by
 //                      spelling, whatever its root binds
 //   text               anything else: a value, or a shape that rejects
-// A parenthesized branch or component path is a value; the element
-// readings follow the call shapes `p "a"`, `div.card "a"`, `div#id`,
-// `.card`, and the dynamic-class `div.__clsx(…)` and `div.a.__clsx`.
+// A parenthesized branch, component path, selector or tag call is a
+// value; the element readings follow the call shapes `p "a"`,
+// `div.card "a"`, `div#id`, `.card`, and the dynamic-class `div.__clsx(…)`
+// and `div.a.__clsx`.
 export function renderReading(x) {
   const h = x[0];
   if (isRenderBinding(x)) return { kind: 'binding' };
@@ -709,6 +710,7 @@ export function renderReading(x) {
   if (path !== null && !x.parenthesized) return { kind: 'component', name: { text: path, node: x }, args };
   const head = callee !== null ? componentPathText(callee) : null;
   if (head !== null) return { kind: 'component', name: { text: head, node: callee }, args };
+  if (x.parenthesized) return TEXT;
   const element = (tag, more) => ({ kind: 'element', tag, args, ...more });
   if (h === '.') {
     const { tag, classes, id } = templateClasses(x);

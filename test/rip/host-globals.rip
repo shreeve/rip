@@ -601,9 +601,9 @@ test 'a module-level console binding cannot capture a factory child\'s unmount r
           if show
             Kid
     root = mk()
-    p = P.new()
-    p.mount(root)
-    p.show.value = false
+    inst = P.new()
+    inst.mount(root)
+    inst.show.value = false
     seen
   finally
     [globalThis.document, globalThis.console.error] = prior
@@ -742,9 +742,9 @@ test 'a function-local or parameter console cannot capture a factory child\'s un
             Kid
   try
     for C in [local(), param({ error: -> throw Error.new("hijacked") })]
-      p = C.new()
-      p.mount(mk())
-      p.show.value = false
+      inst = C.new()
+      inst.mount(mk())
+      inst.show.value = false
     seen.length
   finally
     [globalThis.document, globalThis.console.error] = prior

@@ -327,13 +327,15 @@ export function rewriteRender(tokens, mintId, fail) {
   const namesElement = (tok) => tok.kind === 'IDENTIFIER' && isTemplateTag(tok.value);
 
   // Does an element argument start at out[j]: after the head, a comma,
-  // the element's own `(`, at the start of a line of its body, or after a
-  // tag word or selector chain, which heads a nested element (`p a.btn
-  // ~fade`)? A word after any other word is that word's argument (`p f
-  // ~mask` is `p f(~mask)`), never the element's.
+  // the element's own `(`, its dynamic classes (`p.("a") b`), at the start
+  // of a line of its body, or after a tag word or selector chain, which
+  // heads a nested element (`p a.btn ~fade`)? A word after any other word
+  // is that word's argument (`p f ~mask` is `p f(~mask)`), never the
+  // element's.
   const argumentStarts = (j) => {
     const p = out[j - 1];
     if (p.kind === ',') return true;
+    if (p.kind === 'CALL_END') return closesClsx(j - 1);
     if (p.kind === 'IDENTIFIER' || p.kind === 'PROPERTY') return headStart(j - 1) >= 0 || headIsElement(chainStart(j - 1), j - 1);
     if (p.kind === 'CALL_START') return isHeadCall(j - 1);
     return p.kind === 'INDENT' || p.kind === 'TERMINATOR';
@@ -371,9 +373,9 @@ export function rewriteRender(tokens, mintId, fail) {
   // inside the element's own parentheses (`li(-> b "x")`). A tag word
   // nested past another word takes it (`p f a ->`), which the emitter
   // rejects. An arrow after `key:` or `=`, inside a juxtaposed call or
-  // other parentheses, on a control-flow line, or on a line its head
-  // starts as a value is a function: a callback is written in its call's
-  // parentheses (`menu(-> …)`).
+  // other parentheses, on a control-flow line or after a postfix branch,
+  // or on a line its head starts as a value is a function: a callback is
+  // written in its call's parentheses (`menu(-> …)`).
   const arrowReading = (t) => {
     const k = out.length;
     const prev = out[k - 1];
@@ -382,12 +384,13 @@ export function rewriteRender(tokens, mintId, fail) {
     if (out[head]?.kind !== 'IDENTIFIER') return 'function';
     const end = headEnd(head);
     if (!headIsElement(head, end)) return 'function';
-    if (end === k - 1 || prev.transitionValue) return 'children';
+    if (end === k - 1 || prev.transitionValue || closesClsx(k - 1)) return 'children';
+    if (prev.kind === 'CALL_END' && chainStart(openerOf[k - 1] - 1) === head) rejectChildrenAfterCall(openerOf[k - 1], t.start);
     // A head glued to more than its own call (`menu?.f ->`, `a[0] ->`) is a
     // value, not an element taking arguments.
     if (!out[end + 1].spaced && out[end + 1].kind !== 'CALL_START') return 'function';
     if (namesElement(prev) && !argumentStarts(k - 1) && !UNFINISHED.has(out[k - 2].kind) && out[k - 2].kind !== ':') return 'children';
-    if (top.sep === ':' || top.sep === '=' || opensCall(end + 1, k - 1)) return 'function';
+    if (top.sep === ':' || top.sep === '=' || top.valueHead > lastBound || opensCall(end + 1, k - 1)) return 'function';
     if (prev.kind === ',' || ARROW_COMMA_AFTER.has(prev.kind)) return 'children';
     return prev.kind === 'IDENTIFIER' || ELEMENT_TAILS.has(prev.kind) ? 'separated' : 'function';
   };
@@ -465,6 +468,15 @@ export function rewriteRender(tokens, mintId, fail) {
   // multiline `.()` args blind startsWithTag, so clsx ownership is
   // checked first, by its opener.)
   const isClsxCallEnd = () => top.at > 0 && out[top.at - 1].kind === 'PROPERTY' && out[top.at - 1].value === '__clsx';
+  // Does the CALL_END at out[j] close a dynamic-class call?
+  const closesClsx = (j) => out[j].kind === 'CALL_END' && out[openerOf[j] - 1]?.value === '__clsx';
+  // Children after an element's own parentheses have no reading: they go
+  // inside them, or the parentheses go.
+  const rejectChildrenAfterCall = (opener, at) => {
+    let head = '';
+    for (let j = chainStart(opener - 1); j < opener; j++) head += out[j].value;
+    fail(`an element's children go inside its own parentheses — write \`${head}(…, -> …)\`, or drop the parentheses`, at);
+  };
 
   // Does tokens[j] start a physical line?
   const startsLine = (j) => j === 0 || LINE_BREAKS.has(tokens[j - 1].kind);
@@ -793,6 +805,7 @@ export function rewriteRender(tokens, mintId, fail) {
       const isTagWord = (atLineStart && isTemplateTag(t.value)) || (namesElement(t) && !inValue && !argumentStarts(out.length));
 
       const clsxEnd = t.kind === 'CALL_END' && isClsxCallEnd();
+      if (t.kind === 'CALL_END' && !clsxEnd && isHeadCall(top.at)) rejectChildrenAfterCall(top.at, next.start);
       let isTemplateElement = false;
       if (clsxEnd || (isTagWord && !isAfterControlFlow)) {
         isTemplateElement = true;
