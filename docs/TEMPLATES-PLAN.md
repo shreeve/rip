@@ -4,7 +4,7 @@ This document plans the cleanup of Rip's template language (the `render`
 block of a component): what it means after the cleanup, which layer owns
 each decision, and the phases that get there. It is a plan, not a
 contract. Status: **in progress** — owner decisions are recorded in
-[Owner decisions](#owner-decisions); P0, P1 and P3 are done, and P2's
+[Owner decisions](#owner-decisions); P0, P1, P3 and P4 are done, and P2's
 selector half (decisions 1 and 2) is done; its scanner half is next.
 
 The evidence comes from a review of `main` (2026-10-10, after `d00d26b5`):
@@ -73,9 +73,9 @@ demos), `= expr` (3 lines), render locals (1 line).
 last sentinels.** Remove the unused sugar until the lexer has no render
 mode; make src/render.js the single owner of template positions with a
 nesting rule that does not depend on bindings; give `= expr` and `<=>`
-grammar productions. The emitter keeps sole ownership of what a word
-means, because tag-versus-value depends on bindings, which no parser
-can see.
+grammar productions. Position and spelling decide markup versus value
+(decision 12); the emitter keeps sole ownership of what a word binds,
+which no parser can see.
 
 Rejected: a grammar-owned template language (bindings decide tag versus
 value, implicit calls are token passes, and it would duplicate the
@@ -100,7 +100,8 @@ binding-guessing block attachment).
 | `class:`, `style:` | Unchanged |
 | A string (argument or line) | Static text |
 | `= expr` | The one explicit text form |
-| A bound word or expression | Text |
+| A value after the head: a word, a member chain, a call without an attribute, a string | Text, whatever it spells; a tag-spelled root that names nothing rejects |
+| A tag word or selector alone on its line | The element; one rooted at a binding rejects (`= x` renders the value) |
 | An unbound plain word | Boolean attribute (element) or prop (component) |
 | `@name: handler` | Listener; the value is a function, called with the event |
 | `innerHTML:` | Raw HTML for trusted content |
@@ -124,11 +125,14 @@ event position it is part of the event name. `@word` is `this.word` in
 code; in a template position only `@word:` (a listener) is legal. `/` is division. `#` is an id tight after a
 tag or selector chain or opening a line; anywhere else a comment. `.` is
 a class tight after a tag or opening a line; anywhere else member
-access. A bare word means: bound → value, tag → element, uppercase
-initial → component, else attribute; literals are text, `this` rejects. `=` opens text at a
+access. A bare word means, by position: alone on its line a tag is its
+element and an uppercase initial a component; after a head a bound word
+is text and an unbound one an attribute; literals are text, `this`
+rejects. `=` opens text at a
 line head and declares a render local as `name =`. `:` separates a key;
 on a native element a function value for a non-`@` key or an `on*:` key
-rejects. `->` is always a function; as a template argument it rejects.
+rejects. On a template line `->` means what an indented block there
+means; a callback is written in its call's parentheses (`menu(-> …)`).
 `~` rejects in a template position.
 
 **Removed, rejecting positioned with the explicit form:** bare `@event`
@@ -224,6 +228,14 @@ reflect them.
     built.
 11. **Custom elements stay**: a tight-hyphen word in a template position
     is an element; in code it is subtraction. One gate decides which.
+12. **A render line has four slots** (2026-11-30): its head (a component
+    or a tag, by spelling), its classes and attributes (boolean shorthand
+    included), its text, and its children (a block, or `->`). After the
+    head a word, a member chain, a call without an attribute, or a string
+    is text whatever it spells; a call with an attribute
+    (`span(class: k, "x")`) nests its element. Alone on its line a tag
+    word or selector is the element, and one rooted at a binding rejects,
+    naming `= x`. What a name binds never chooses a reading.
 
 ## Verification
 

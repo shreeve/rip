@@ -34,7 +34,6 @@ const POSITIONS = ['text', 'attribute', 'prop', 'key', 'condition', 'source'];
 const DIRECTIVE = 'a template directive has no reading in a value';
 const CHILDREN = 'here falls inside a value';
 const CLSX = 'sets an element\'s classes, and this line reads a value';
-const LINE_START = 'the rewrite applies only to a line head, which no value position holds';
 const AFTER_TEXT = (why) => Object.fromEntries(POSITIONS.slice(1).map((pos) => [pos, why]));
 const INVENTORY = [
   { rewrite: 'element children: a block (`div` + block) or a written arrow, minted or flagged as a children arrow',
@@ -42,7 +41,7 @@ const INVENTORY = [
     sigs: [["emit(gen('CALL_START', '(', t, { at: next.start }));", 1], ["emit(gen('CALL_END', ')', t));", 1],
       ["emit(gen(',', ',', t, { at: next.start }));", 2], ["children: true }));", 1], ["t.children = true;", 1],
       ["emit(gen(',', ',', out[out.length - 1], { at: t.start }));", 1]],
-    pins: { text: ['a loop variable heading a chain takes no `->`, naming the call', CHILDREN],
+    pins: { text: ['a children arrow after a tag word inside a call on the line rejects', CHILDREN],
       attribute: ['a children block in a value has no reading', CHILDREN], prop: ['a children block in a prop value has no reading', CHILDREN],
       condition: ['a children arrow in a render condition rejects', CHILDREN] },
     unreached: { key: 'an arrow after `key:` reads as a function', source: 'an arrow on a control-flow line reads as a function' } },
@@ -61,7 +60,7 @@ const INVENTORY = [
   { rewrite: '`value <=> name` → `__bind_value__: name`',
     mark: 'the `__bind_x__` pair key',
     sigs: [['prev.value = `__bind_${prev.value}__`;', 1], ["emit(gen(':', ':', t));", 1]],
-    pins: { text: ['a two-way binding after a render local heading its line rejects', DIRECTIVE],
+    pins: { text: ['a two-way binding after a value word heading its line rejects', DIRECTIVE],
       attribute: ['a two-way binding in an attribute value rejects', DIRECTIVE], prop: ['a two-way binding in a prop value rejects', DIRECTIVE],
       key: ['a two-way binding in a loop key rejects', DIRECTIVE], condition: ['a two-way binding in a render condition rejects', DIRECTIVE],
       source: ['a two-way binding in a loop source rejects', DIRECTIVE] } },
@@ -69,19 +68,19 @@ const INVENTORY = [
     mark: 'a `div` its source span does not spell',
     sigs: [["emit(gen('IDENTIFIER', 'div', t, { spaced: t.spaced, newLine: t.newLine }));", 2],
       ["t = { ...t, kind: 'IDENTIFIER', value: 'div' };", 2]],
-    pins: { text: ['a line starting with a dot builds no div over a render local named div', 'builds a <div>'] }, unreached: AFTER_TEXT(LINE_START) },
+    reason: 'a minted `div` heads its line, which builds the element whatever binds `div`' },
   { rewrite: '`.( … )` → a `__clsx` call',
     mark: 'a minted `__clsx`',
     sigs: [["next.kind = 'CALL_START';", 1], ["t.kind = 'CALL_END';", 1], ["emit(gen('PROPERTY', '__clsx', t));", 2],
       ["emit(gen('IDENTIFIER', '__clsx', t, { spaced: t.spaced, newLine: t.newLine }));", 1]],
-    pins: { text: ['a dynamic class on a value rejects', CLSX], attribute: ['a dynamic class on a value in an attribute rejects', CLSX],
+    pins: { text: ['a dynamic class on a value word heading its line rejects', CLSX], attribute: ['a dynamic class on a value in an attribute rejects', CLSX],
       prop: ['a dynamic class on a value in a prop rejects', CLSX], handler: ['a dynamic class on a value in a handler rejects', CLSX],
       key: ['a dynamic class on a value in a loop key rejects', CLSX], condition: ['a dynamic class on a value in a render condition rejects', CLSX],
       source: ['a dynamic class on a value in a loop source rejects', CLSX] } },
   { rewrite: "a line head's `.class` chain joins its tight `-` runs",
     mark: 'a class name no identifier spells',
     sigs: [['tokens.splice(j + 1, k - (j + 1), { ...cls, value: name, end: tokens[k - 1].end });', 1]],
-    pins: { text: ['a loop variable named like a tag takes no hyphenated class', 'names no property of it'] }, unreached: AFTER_TEXT(LINE_START) },
+    reason: 'a tag word heading its line builds its element whatever binds it, so its joined class reaches no value' },
   { rewrite: "an inline branch's custom element (`then sl-icon`) joins its hyphen run",
     mark: 'a hyphenated word',
     sigs: [['tokens.splice(i, j - i, { ...t, value: name, end: tokens[j - 1].end });', 1]],
@@ -89,12 +88,12 @@ const INVENTORY = [
   { rewrite: 'a listener key (`@sl-change: h`) joins its hyphen run',
     mark: 'a hyphenated `@` key',
     sigs: [['tokens.splice(i + 1, j - (i + 1), { ...next, value: name, end: tokens[j - 1].end });', 1]],
-    pins: { text: ['a listener key on a value line rejects', '@-keys are only supported in class bodies'] },
+    pins: { text: ["a listener key on a value word's line rejects", '@-keys are only supported in class bodies'] },
     unreached: AFTER_TEXT('inside a value the `@` key is code, so the pass never joins it there') },
   { rewrite: 'a bare component name ending its line → `Counter()`',
     mark: 'the call',
     sigs: [["emit(gen('CALL_START', '(', t));", 1], ["emit(gen('CALL_END', ')', t));", 1]],
-    reason: 'a component spelling mounts whatever binds it (a render local holding a component mounts it), so it has no value reading' },
+    reason: 'the call is minted only at a line head or an element argument, where a component spelling mounts whatever binds it (a render local holding a component mounts it), so it has no value reading' },
 ];
 
 describe('template-mark inventory', () => {

@@ -6,7 +6,7 @@ export Tag = component
 
   render
     span class: tone
-      label
+      = label
       slot
 
 console.log('lib:', typeof Tag)

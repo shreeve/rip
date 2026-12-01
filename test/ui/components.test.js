@@ -1306,20 +1306,19 @@ describe('loops: __reconcile with WORKING keys (#126 compile half)', () => {
 });
 
 describe('render locals: \'s scope rules plus the structural loudness edges', () => {
-  test('locals declare with `=`, mutate with compound forms, read as text, and shadow tags', () => {
+  test('locals declare with `=`, mutate with compound forms, and read as text after a head', () => {
     const { code } = compile('T = component\n  items := [1, 2]\n  render\n    total = items.length\n    total += 1\n    div\n      = total\n');
     expect(code).toContain('let total;');
     expect(code).toContain('total = this.items.value.length;');
     expect(code).toContain('total += 1;');
     expect(code).toContain("createTextNode(total ?? '')");
-    // A local shadowing a tag name: reads are values, never elements,
-    // and the own-line read is the same-line argument's.
-    const shadow = compile('T = component\n  render\n    code = 42\n    span\n      code\n').code;
-    expect(shadow).toContain('code = 42;');
-    expect(shadow).toContain("createTextNode(code ?? '')");
-    expect(shadow).not.toContain("createElement('code')");
+    // A local named like a tag: after a head it is the line's text; alone
+    // on its line the word spells the element, so the binding rejects.
     const arg = compile('T = component\n  render\n    code = 42\n    span code\n').code;
+    expect(arg).toContain('code = 42;');
     expect(arg).toContain("createTextNode(code ?? '')");
+    expect(arg).not.toContain("createElement('code')");
+    emitFails('T = component\n  render\n    code = 42\n    span\n      code\n', /`code` is a binding; write `= code` for its value/);
   });
 
   test('factory scopes hoist their locals into the factory `let` (fresh scope per block)', () => {
@@ -1425,29 +1424,31 @@ describe('a word ending a render line: bound is a value, unbound is an element t
     expect(code).not.toContain("createElement('s')");
   });
 
-  test('an unbound word names an element, and a block beneath its line rejects', () => {
-    expect(mounted('App = component\n  render\n    ul\n      li span\n      li title: "t", a\n')).toBe(
+  test('an unbound tag word is an element on its own line, and after a head it rejects, as before a block', () => {
+    expect(mounted('App = component\n  render\n    ul\n      li\n        span\n      li title: "t"\n        a\n')).toBe(
       '<main><ul data-part="App"><li><span></span></li><li title="t"><a></a></li></ul></main>');
+    emitFails('App = component\n  render\n    ul\n      li span\n', /'span' names nothing here, and `span` after the head is the line's text/);
+    emitFails('App = component\n  render\n    ul\n      li title: "t", a\n', /'a' names nothing here/);
     emitFails('App = component\n  render\n    ul\n      li span\n        b "kid"\n', /belongs to the head of its line, not to `span`/);
     emitFails('App = component\n  render\n    ul\n      li title: "t", a\n        "link"\n', /belongs to the head of its line, not to `a`/);
   });
 
   test('a name binds from its declaration on, and only as a render name', () => {
-    // Above its declaration the word is still the element.
-    expect(mounted('App = component\n  render\n    ul\n      li code\n      code = 1\n')).toBe(
-      '<main><ul data-part="App"><li><code></code></li></ul></main>');
+    // Above its declaration the word alone on its line is still the element.
+    expect(mounted('App = component\n  render\n    ul\n      li\n        code\n      code = 1\n      li code\n')).toBe(
+      '<main><ul data-part="App"><li><code></code></li><li>1</li></ul></main>');
     // A loop variable ends with its loop.
-    expect(mounted('App = component\n  rows := ["x"]\n  render\n    ul\n      for p in rows\n        li p\n      li p\n')).toBe(
+    expect(mounted('App = component\n  rows := ["x"]\n  render\n    ul\n      for p in rows\n        li p\n      li\n        p\n')).toBe(
       '<main><ul data-part="App"><li>x</li><!--for--><li><p></p></li></ul></main>');
     // A local of one arm is no name in the next; one declared in an
     // element's block lasts to the end of its factory.
     expect(mounted('App = component\n  kind := "b"\n  render\n    ul\n      switch kind\n        when "a"\n          em = 2\n          li em\n' +
-      '        else\n          li em\n')).toBe(
+      '        else\n          li\n            em\n')).toBe(
       '<main><ul data-part="App"><!--if--><li><em></em></li></ul></main>');
     expect(mounted('App = component\n  render\n    ul\n      li\n        code = 1\n      li code\n        b "kid"\n')).toBe(
       '<main><ul data-part="App"><li></li><li>1<b>kid</b></li></ul></main>');
     // A function body inside render declares JavaScript locals, never render names.
-    expect(mounted('App = component\n  render\n    ul\n      button @click: ->\n        code = 1\n        code\n      li code\n')).toBe(
+    expect(mounted('App = component\n  render\n    ul\n      button @click: ->\n        code = 1\n        code\n      li\n        code\n')).toBe(
       '<main><ul data-part="App"><button></button><li><code></code></li></ul></main>');
   });
 
@@ -2395,13 +2396,15 @@ App = component
 
   test('a bare TEMPLATE-TAG word under a child component is a PROP, and the props type judges it', () => {
     // Resolving to nothing, it is boolean-prop shorthand like any other
-    // bare word. The reading is not silent: an undeclared prop is TS2353
-    // against the component's own props type, at the word, which names
-    // the prop and the type the emitter could only call ambiguous — and
-    // does so for an IMPORTED component too, where the emitter can see
-    // no props at all.
-    const { code } = compile('Card = component\n  render\n    div\n      slot\nApp = component\n  render\n    Card\n      div\n');
-    expect(code).toContain('div: true');
+    // bare word, after the head or on its own line. The reading is not
+    // silent: an undeclared prop is TS2353 against the component's own
+    // props type, at the word, which names the prop and the type the
+    // emitter could only call ambiguous — and does so for an IMPORTED
+    // component too, where the emitter can see no props at all.
+    for (const use of ['Card div', 'Card\n      div']) {
+      const { code } = compile(`Card = component\n  render\n    div\n      slot\nApp = component\n  render\n    ${use}\n`);
+      expect(code).toContain('div: true');
+    }
   });
 
   test('props, events, and children mix in the indented body (\'s split)', () => {
@@ -3000,7 +3003,7 @@ describe('the template gate', () => {
   });
 
   test('`@click.prevent` with no `:` on a non-member rejects as a modifier', () => {
-    lexFails('A = component\n  render\n    button @click.prevent\n', /event modifiers are not supported — handle it in the listener: `@click: \(e\) -> e\.preventDefault\(\); …`/);
+    emitFails('A = component\n  render\n    button @click.prevent\n', /event modifiers are not supported — handle it in the listener: `@click: \(e\) -> e\.preventDefault\(\); …`/);
     const chain = js('A = component\n  click := {prevent: 1}\n  render\n    p @click.prevent\n');
     expect(chain).toContain('this.click.value.prevent');
   });
@@ -3152,21 +3155,24 @@ describe('selector shorthands', () => {
     expect(js(at('. role: "note"'))).toContain("setAttribute('role', \"note\")");
   });
 
-  test('a bound name heading a line is a value: its chain stays code, exactly as on any other line', () => {
+  test('a bound name heading a line spells its element: a value there is `= …`', () => {
     const loop = (body) => `Foo = component\n  items := [{w: 3, title: 't', parts: [1, 2]}]\n  render\n    div\n      for a in items\n        ${body}\n`;
-    expect(js(loop('a.w-1.toFixed(2)'))).toContain('a.w - (1).toFixed(2)');
-    expect(js(loop('a.parts[1]'))).toContain('_t0.data = a.parts[1] ?? \'\'');
-    expect(js(loop('a.title'))).toContain('_t0.data = a.title ?? \'\'');
-    expect(js(loop('a.w/2'))).toContain('a.w / 2');
+    expect(js(loop('= a.w-1.toFixed(2)'))).toContain('a.w - (1).toFixed(2)');
+    expect(js(loop('= a.parts[1]'))).toContain('_t0.data = a.parts[1] ?? \'\'');
+    expect(js(loop('= a.w/2'))).toContain('a.w / 2');
+    lexFails(loop('a.parts[1]'), /a class shorthand is letters, digits/);
+    expect(js(loop('a.w / 2'))).toContain('a.w / 2');
     expect(js(loop('p a.title'))).toContain('_t0.data = a.title ?? \'\'');
-    // A loop variable named like a tag, on its own line (packages/email's preview layout).
-    const layout = js(`Foo = component\n  templates := [{path: 'x'}]\n  render\n    for template in templates\n      a\n        href: "/x"\n        template.path\n`);
-    expect(layout).toContain('template.path');
+    emitFails(loop('a.title'), /`a` is a binding; write `= a.title` for its value/);
+    // A loop variable named like a tag, on its own line under an element.
+    const layout = `Foo = component\n  templates := [{path: 'x'}]\n  render\n    for template in templates\n      a\n        href: "/x"\n        `;
+    emitFails(layout + 'template.path\n', /`template` is a binding; write `= template.path` for its value/);
+    expect(js(layout + '= template.path\n')).toContain('template.path');
     // A member, a value block, an import: still code.
     const member = `Foo = component\n  label := {w: 3, parts: [1]}\n  ok := true\n  render\n    div\n`;
     expect(js(member + '      span\n        title:\n          label.w-1.toFixed(2)\n')).toContain('this.label.value.w - (1).toFixed(2)');
     expect(js(member + '      x = if ok\n        label.w-1.toFixed(2)\n      else 0\n      p x\n')).toContain('this.label.value.w - (1).toFixed(2)');
-    expect(js(`import { label } from './x.js'\nFoo = component\n  render\n    div\n      label.parts[1]\n`)).toContain('label.parts[1]');
+    expect(js(`import { label } from './x.js'\nFoo = component\n  render\n    div\n      = label.parts[1]\n`)).toContain('label.parts[1]');
   });
 
   test('an id after a digit class is kept, with what follows it', () => {
@@ -3192,8 +3198,8 @@ describe('selector shorthands', () => {
     expect(code).toContain('label.w - (1).toFixed(2)');
   });
 
-  test('an id glued to a digit run on a value line rejects; a value block after an operator is code', () => {
-    lexFails(`Foo = component\n  items := [{w: 3}]\n  render\n    div\n      for a in items\n        a.w-4#x\n`, /`#x` is no element id here/);
+  test('an id glued to a digit run off a selector rejects; a value block after an operator is code', () => {
+    lexFails(`Foo = component\n  items := [{w: 3}]\n  render\n    div\n      for a in items\n        = a.w-4#x\n`, /`#x` is no element id here/);
     expect(js(`Foo = component\n  ok := true\n  render\n    div\n      span title: "p" + if ok\n        label.w-1.toFixed(2)\n      else\n        "n"\n`)).toContain('label.w - (1).toFixed(2)');
     lexFails(at('div.p-4#x.p-6#z "y"'), /an element has one id/);
     // A `key:` before a branch makes its block a value's, however nested.
@@ -3413,7 +3419,7 @@ describe('render scanner: ids, classes, and line shapes', () => {
   });
 
   test('an inline else element takes a custom element after a block holding a handler', () => {
-    expect(inBody('div\n  if n\n    p @click: -> n\n  else span x-icon')).toContain(element);
+    expect(inBody('div\n  if n\n    p @click: -> n\n  else span x-icon "i"')).toContain(element);
   });
 
   test('a block under a compound assignment or a trailing comma continues the value', () => {
@@ -3424,7 +3430,7 @@ describe('render scanner: ids, classes, and line shapes', () => {
   test('a custom element may open a render block, on its line or the next', () => {
     expect(js('Foo = component\n  render\n    x-icon\n')).toContain(element);
     expect(js('Foo = component\n  render x-icon\n')).toContain(element);
-    expect(js('Foo = component\n  render .card x-icon\n')).toContain(element);
+    expect(js('Foo = component\n  render .card x-icon "i"\n')).toContain(element);
   });
 
   test('a render block outside a component rejects', () => {
@@ -3432,9 +3438,9 @@ describe('render scanner: ids, classes, and line shapes', () => {
   });
 
   test('a custom element nests after a class chain or a bare class line', () => {
-    expect(inBody('div.a.b x-icon')).toContain(element);
-    expect(inBody('div\n  .card x-icon')).toContain(element);
-    expect(inBody('div\n  p\n  .card x-icon')).toContain(element);
+    expect(inBody('div.a.b x-icon "i"')).toContain(element);
+    expect(inBody('div\n  .card x-icon "i"')).toContain(element);
+    expect(inBody('div\n  p\n  .card x-icon "i"')).toContain(element);
   });
 
   test('a hyphenated word after an operator or a member chain is subtraction', () => {

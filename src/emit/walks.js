@@ -145,9 +145,10 @@ export const referencesNames = (sexpr, names, stores) => {
 //   where a false hit counts the local as read and HIDES its rejection,
 //   so this mode skips every position that can never read a local.
 // - 'every-word' skips nothing. It picks a loop's automatic index name,
-//   where a tag word must count too (loop variables shadow tags); a
-//   false hit moves the index to its next candidate.
-export function collectLeafNames(x, set, mode = 'skip-keys') {
+//   where a tag word must count too (after a head it reads a loop
+//   variable); a false hit moves the index to its next candidate.
+export function collectLeafNames(x, set, mode = 'skip-keys', skip = null) {
+  if (skip?.has(x)) return;
   const word = wordOf(x);
   if (word !== undefined) {
     if (isIdentifierName(word)) set.add(word);
@@ -157,11 +158,11 @@ export function collectLeafNames(x, set, mode = 'skip-keys') {
   if (start < 0) return;
   if (mode !== 'every-word' && isNode(x) && x.length === 4) {
     const h = x[0];
-    if (h === ':' && wordOf(x[2]) !== undefined) return collectLeafNames(x[3], set, mode);
-    if ((h === '.' || h === '?.') && wordOf(x[3]) !== undefined) return collectLeafNames(x[2], set, mode);
+    if (h === ':' && wordOf(x[2]) !== undefined) return collectLeafNames(x[3], set, mode, skip);
+    if ((h === '.' || h === '?.') && wordOf(x[3]) !== undefined) return collectLeafNames(x[2], set, mode, skip);
     if (mode === 'skip-keys-and-targets' && RENDER_BINDING_HEADS.has(h) && x[1].void !== true && wordOf(x[2]) !== undefined) {
-      return collectLeafNames(x[3], set, mode);
+      return collectLeafNames(x[3], set, mode, skip);
     }
   }
-  for (let i = start; i < x.length; i++) collectLeafNames(x[i], set, mode);
+  for (let i = start; i < x.length; i++) collectLeafNames(x[i], set, mode, skip);
 }
