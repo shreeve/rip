@@ -47,7 +47,7 @@ import { TEMPLATE_TAGS } from './dom.js';
 import { counter } from './counter.js';
 import { isIdentifierName, isCustomElementName } from './ident.js';
 import { isNode, isStruct, wordOf } from './sexpr.js';
-import { ARROW_COMMA_AFTER, LINE_BOUNDS, headsTemplateLine, isHyphen } from './lexer.js';
+import { ARROW_COMMA_AFTER, LINE_BOUNDS, UNFINISHED, headsTemplateLine, isHyphen } from './lexer.js';
 import { NESTING, syntheticToken } from './implicit.js';
 
 // Bracket kinds only: the layout INDENT/OUTDENT pair is not a bracket.
@@ -93,7 +93,7 @@ const CONTROL_HEADS = new Set(['IF', 'UNLESS', 'ELSE', 'FOR', 'SWITCH', 'WHEN'])
 const FOR_SOURCES = new Set(['FORIN', 'FOROF', 'FORAS', 'FORASAWAIT']);
 // Kinds after which a block INDENT belongs to a control-flow head, never
 // to an element.
-const CONTROL_FLOW_TAILS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'WHEN', 'FORIN', 'FOROF', 'FORAS', 'FORASAWAIT', 'BY']);
+const CONTROL_FLOW_TAILS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'SWITCH', 'WHEN', 'FORIN', 'FOROF', 'FORAS', 'FORASAWAIT', 'BY']);
 // Kinds that can end a nested element's head on a line a tag starts.
 const ELEMENT_TAILS = new Set(['PROPERTY', 'STRING', 'STRING_END', 'NUMBER', 'BOOL', 'CALL_END', ')', ']', 'INDEX_END', '}', 'MAYBE_DAMMIT']);
 
@@ -921,8 +921,11 @@ export function rewriteRender(tokens, mintId, fail) {
       const atLineStart = t.kind === 'IDENTIFIER' && LINE_STARTS.has(pt);
 
       // A line's block belongs to its head: a word at an element argument
-      // takes it only through the comma (arrowReading's rule).
-      const isTagWord = (atLineStart && isTemplateTag(t.value)) || (namesElement(t) && !argumentStarts(out.length));
+      // takes it only through the comma (arrowReading's rule), and a word
+      // completing a key's value or an operator's operand (`aria-label:
+      // title`, `if not data`) never, whatever binds it.
+      const inValue = pt === ':' || UNFINISHED.has(pt);
+      const isTagWord = (atLineStart && isTemplateTag(t.value)) || (namesElement(t) && !inValue && !argumentStarts(out.length));
 
       const clsxEnd = t.kind === 'CALL_END' && isClsxCallEnd();
       let isTemplateElement = false;
