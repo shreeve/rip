@@ -7475,6 +7475,10 @@
   "js": "v3sbsu8225ej",
   "ts": "2qhqhvizbxgu6"
  },
+ "row components.rip › code host globals in render text compile": {
+  "js": "ocy8ud15pixf",
+  "ts": "6auudzjva6gy"
+ },
  "row components.rip › code a text value reads a global through a path, a tight call, a component spelling or a probe": {
   "js": "2ef8gftldx4r4",
   "ts": "2v5hoe5vwq9p9"

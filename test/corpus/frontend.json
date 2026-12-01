@@ -11213,6 +11213,12 @@
   "tolerant": "9dw252wo8v98",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code host globals in render text compile": {
+  "tokens": "318xxno3wkuzk",
+  "tree": "2g8iq7ecmvqvb",
+  "tolerant": "3ocyl75jeqa0w",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › code a text value reads a global through a path, a tight call, a component spelling or a probe": {
   "tokens": "ve1d88qivbd7",
   "tree": "39bf08y1tpqpw",
