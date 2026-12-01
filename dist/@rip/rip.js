@@ -8054,8 +8054,6 @@ ${baseline}`).join(`
     pos = end;
   };
   const closeBracket = () => {
-    for (let t = dslTop();t?.kind === "island" && t.exit !== "params" && t.parens >= parens.length; t = dslTop())
-      closeIsland(t);
     const frame = parens.pop();
     if (!frame)
       return null;
@@ -8064,6 +8062,8 @@ ${baseline}`).join(`
     const blockEnd = lastRealEnd();
     while (indents.length > frame.depth)
       popIndent(blockEnd);
+    for (let t = dslTop();t?.kind === "island" && t.exit !== "params" && t.parens > parens.length; t = dslTop())
+      closeIsland(t);
     closeBlocksBelow();
     return frame;
   };
@@ -18330,23 +18330,23 @@ function matchArmTest(cx, c, subj) {
     cx.b.emit("(");
     subj();
     cx.b.emit(" >= ");
-    expr(cx, c[2]);
+    emitOperand(cx, c[2]);
     cx.b.emit(" && ");
     subj();
     cx.b.emit(c[0] === ".." ? " <= " : " < ");
-    expr(cx, c[3]);
+    emitOperand(cx, c[3]);
     cx.b.emit(")");
   } else {
     subj();
     cx.b.emit(" === ");
-    expr(cx, c);
+    emitOperand(cx, c);
   }
 }
 function matchChain(cx, node, ind, arm) {
   const [, , subject, cases, dflt] = node;
   const pad = "  ".repeat(ind);
   const word = wordOf(subject);
-  const plainRead = word !== undefined && isIdentifierName(word) && !isReactiveName(cx, word);
+  const plainRead = isIdentifierName(word ?? "") && repeatSafeValue(cx, subject) && resolveBareRead(cx, word) === null;
   const ref = plainRead ? null : loopTempName(cx, "_switch");
   const subj = () => ref !== null ? cx.b.emit(ref) : mark(cx, node, "subject", () => expr(cx, subject));
   if (ref !== null) {
@@ -20768,57 +20768,71 @@ function isDotChain(n) {
     return o === "this" || isIdentifierName(o);
   return isDotChain(n[2]);
 }
-function renderCond(cx, node, markNode = node) {
-  if (rowIdOf(cx, markNode) === null && cx.chainMarkNode)
-    markNode = cx.chainMarkNode;
+function renderCond(cx, node) {
   const [, , cond, thenPart] = node;
   const elsePart = isNone(node[4]) ? null : node[4];
-  checkBlockHead(cx, cond, markNode);
+  checkBlockHead(cx, cond, node);
   const anchorVar = newRenderVar(cx, "anchor");
   renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('if')`));
   const link = isNode(elsePart) && elsePart[0] === "if";
   const negated = [...cx.rstate.sink.carried ?? [], ...narrowConjuncts(cx, cond, true)];
-  const thenRec = walkFactory(cx, thenPart, "branch", markNode, null, narrowConjuncts(cx, cond));
-  const chained = link && rowIdOf(cx, elsePart) === null;
-  const elseRec = elsePart === null ? null : withField(cx, "chainMarkNode", chained ? markNode : cx.chainMarkNode, () => walkFactory(cx, elsePart, "branch", markNode, null, link ? [] : negated, link ? negated : null));
-  const hasRef = thenRec.refs.length > 0 || elseRec !== null && elseRec.refs.length > 0;
-  const sink = cx.rstate.sink;
-  if (elseRec !== null) {
-    for (const [from, to] of [[thenRec, elseRec], [elseRec, thenRec]]) {
-      for (const held of from.hostParams) {
-        if (to.hostParams.includes(held))
-          continue;
-        to.hostParams.push(held);
-        to.paramNames.push(held);
-      }
-    }
-    elseRec.hostParams.sort((a, b) => thenRec.hostParams.indexOf(a) - thenRec.hostParams.indexOf(b));
-    elseRec.paramNames.splice(elseRec.paramNames.length - elseRec.hostParams.length, elseRec.hostParams.length, ...elseRec.hostParams);
-  }
-  const outer = threadedArgs(sink, thenRec);
-  sink.setups.push({
-    kind: "raw",
-    node: markNode,
-    match: holdsMatch(cx, cond),
-    fn: (pad) => emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer)
-  });
-  return anchorVar;
+  const arms = [walkFactory(cx, thenPart, "branch", node, null, narrowConjuncts(cx, cond))];
+  if (elsePart !== null)
+    arms.push(walkFactory(cx, elsePart, "branch", node, null, link ? [] : negated, link ? negated : null));
+  return pushSwap(cx, node, anchorVar, [cond], arms);
 }
 function renderSwitch(cx, node) {
   const [, , disc, whens, dflt] = node;
   if (hasMatchArms(whens))
     checkMatchSwitch(cx, node);
-  const either = (a, t) => a === null ? t : mkNode("||", a, t);
-  let chain = isNone(dflt) ? null : dflt;
-  for (let i = whens.length - 1;i >= 0; i--) {
-    const [, , tests, body] = whens[i];
-    const cond = isNone(disc) ? tests.reduce(either, null) : tests.map((t) => matchArmSexpr(disc, t)).reduce(either, null);
-    chain = mkNode("if", cond, body, chain ?? mkNode("none"));
+  if (whens.length === 0)
+    return isNone(dflt) ? renderPlaceholder(cx) : renderChildBlock(cx, dflt);
+  const conds = whens.map(([, , ts]) => ts.map((t) => isNone(disc) ? t : matchArmSexpr(disc, t)).reduce((a, t) => mkNode("||", a, t)));
+  for (const cond of conds)
+    checkBlockHead(cx, cond, node);
+  const anchorVar = newRenderVar(cx, "anchor");
+  renderLine(cx, null, () => cx.b.emit(`${anchorVar} = ${hostGlobal(cx, "document")}.createComment('if')`));
+  const arms = whens.map(([, , , body], i) => walkFactory(cx, body, "branch", node, null, narrowConjuncts(cx, conds[i])));
+  if (!isNone(dflt))
+    arms.push(walkFactory(cx, dflt, "branch", node, null, conds.flatMap((c) => narrowConjuncts(cx, c, true))));
+  return pushSwap(cx, node, anchorVar, conds, arms);
+}
+function pushSwap(cx, node, anchorVar, conds, arms) {
+  const hosts = [...new Set(arms.flatMap((rec) => rec.hostParams))];
+  for (const rec of arms) {
+    rec.paramNames.splice(rec.paramNames.length - rec.hostParams.length, rec.hostParams.length, ...hosts);
+    rec.hostParams = [...hosts];
   }
-  if (chain === null || chain[0] !== "if") {
-    return chain === null ? renderPlaceholder(cx) : renderChildBlock(cx, chain);
-  }
-  return renderCond(cx, chain, node);
+  const sink = cx.rstate.sink;
+  const outer = threadedArgs(sink, arms[0]);
+  const hasRef = arms.some((rec) => rec.refs.length > 0);
+  sink.setups.push({
+    kind: "raw",
+    node,
+    match: conds.some((cond) => holdsMatch(cx, cond)),
+    fn: (pad) => emitCondSetup(cx, pad, node, conds, anchorVar, arms, hasRef, outer)
+  });
+  return anchorVar;
+}
+function pickArm(cx, node, pad, want) {
+  const [, , subject, cases, dflt] = node;
+  const ind = pad.length / 2;
+  let k = 0;
+  const arm = () => cx.b.emit(`{ ${want} = ${k++}; }`);
+  cx.b.emit(pad);
+  mark(cx, node, "$self", () => {
+    if (hasMatchArms(cases))
+      matchChain(cx, node, ind, arm);
+    else if (isNone(subject))
+      whenChain(cx, cases, dflt, arm);
+    else
+      switchFrame(cx, node, ind, (body, braced) => cx.b.emit(`${pad}    ${want} = ${k++};
+${pad}    break;
+${braced ? `${pad}  }
+` : ""}`), mark);
+  });
+  cx.b.emit(`
+`);
 }
 function renderLoop(cx, node) {
   const [, , varNodes, iter, step, guard, body] = node;
@@ -20924,18 +20938,20 @@ function emitOuterLoopArgs(cx, outer) {
   cx.b.emit(", ");
   cx.b.echo(() => cx.b.emit(outer.join(", ")));
 }
-function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer) {
+function emitCondSetup(cx, pad, markNode, conds, anchorVar, arms, hasRef, outer) {
   const self = cx.renderSelf ?? "this";
   const p2 = pad + "  ";
   const p3 = p2 + "  ";
   const used = new Set([self, ...outer]);
-  collectLeafNames(node[2], used);
+  collectLeafNames(conds, used);
   const anchor = mintName("anchor", used);
   const cur = mintName("currentBlock", used);
   const showing = mintName("showing", used);
   const show = mintName("show", used);
   const want = mintName("want", used);
   const leaving = mintName("leaving", used);
+  const switched = markNode[0] === "switch";
+  const labels = switched ? arms.map((_, i) => String(i)) : ["'then'", "'else'"];
   const transition = runtimeName(cx, "__transition");
   const armLines = (rec) => {
     cx.b.emit(`${p3}  ${cur} = ${self}.${rec.name}(${self}`);
@@ -20969,12 +20985,17 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
       cx.b.emit(`${p3}let _;
 `);
     cx.face.tsNarrowGuard(cx, "line", p3);
-    cx.b.emit(`${p3}const ${show} = !!(`);
-    mark(cx, markNode, "$self", () => mark(cx, markNode, "condition", () => renderExpr(cx, node[2])));
-    cx.b.emit(`);
+    if (switched) {
+      emitScaffoldDecl(cx, `${p3}let ${want}`, "null");
+      pickArm(cx, markNode, p3, want);
+    } else {
+      cx.b.emit(`${p3}const ${show} = !!(`);
+      mark(cx, markNode, "$self", () => mark(cx, markNode, "condition", () => renderExpr(cx, conds[0])));
+      cx.b.emit(`);
 `);
-    cx.b.emit(`${p3}const ${want} = ${show} ? 'then' : ${elseRec !== null ? "'else'" : "null"};
+      cx.b.emit(`${p3}const ${want} = ${show} ? 'then' : ${arms.length > 1 ? "'else'" : "null"};
 `);
+    }
     cx.b.emit(`${p3}if (${want} === ${showing}) return;
 `);
     cx.b.emit(`${p3}if (${cur}) {
@@ -20991,18 +21012,13 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
 `);
     cx.b.emit(`${p3}${showing} = ${want};
 `);
-    cx.b.emit(`${p3}if (${want} === 'then') {
+    arms.forEach((rec, i) => {
+      cx.b.emit(`${p3}if (${want} === ${labels[i]}) {
 `);
-    armLines(thenRec);
-    cx.b.emit(`${p3}}
-`);
-    if (elseRec !== null) {
-      cx.b.emit(`${p3}if (${want} === 'else') {
-`);
-      armLines(elseRec);
+      armLines(rec);
       cx.b.emit(`${p3}}
 `);
-    }
+    });
     if (hasRef)
       cx.b.emit(`${p3}});
 `);
@@ -23209,7 +23225,6 @@ class Context {
     this.replayPad = undefined;
     this.rstate = undefined;
     this.componentTypeParams = undefined;
-    this.chainMarkNode = undefined;
     this.methodName = null;
     this.scopes = [];
     this.lastProgramStmt = null;
@@ -33601,7 +33616,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "0278df4e09699732";
+var compilerBuild = () => "a9caf14a69ecff75";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
