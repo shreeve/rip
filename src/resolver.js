@@ -103,12 +103,6 @@ const packageEntries = (pkgDir, name, byPath = false) => {
   return entries;
 };
 
-const stdlibEntries = () => {
-  const entries = [];
-  for (const name of readdirSync(packagesDir)) entries.push(...packageEntries(join(packagesDir, name), name, true));
-  return entries;
-};
-
 const hasLocal = (name) => {
   let dir = process.cwd();
   while (true) {
@@ -140,7 +134,9 @@ const globalEntries = () => {
 // then the global fallback under its published name.
 export const bareSpecifierMap = () => {
   const map = new Map();
-  for (const [sub, path] of stdlibEntries()) map.set(`rip/${sub}`, path);
+  for (const name of readdirSync(packagesDir)) {
+    for (const [sub, path] of packageEntries(join(packagesDir, name), name, true)) map.set(`rip/${sub}`, path);
+  }
   const shadowed = new Map();
   for (const [name, path] of globalEntries()) {
     // npm shims of node builtins (string_decoder, buffer, …) ride in

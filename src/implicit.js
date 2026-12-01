@@ -10,8 +10,10 @@
 // Each exported pass APPLIES itself. The collector/runner split below
 // is real and load-bearing — a collector returns `{at, token}` records
 // against ORIGINAL indices, so a mid-walk splice would invalidate every
-// subsequent `at` — but it is an implementation detail, so the runner
-// and the collectors are module-private and callers just run the pass.
+// subsequent `at` — but it is an implementation detail, so the
+// collectors are module-private and callers just run the pass. The
+// runner is exported for finishLayout's implied commas, the one other
+// insertion.
 
 import { counter } from './counter.js';
 
@@ -22,20 +24,20 @@ import { counter } from './counter.js';
 // pairs against ORIGINAL indices (non-decreasing `at`, the natural
 // product of a left-to-right walk; equal-`at` entries keep record
 // order). The runner applies the whole list in one backward merge —
-// O(tape + insertions), in place. The merge is module-private and the
-// collector's `{at, token}` records refer to ORIGINAL indices, so an
-// in-pass `splice` (O(tape) EACH — quadratic for a pass with O(n)
-// insertions) is incoherent with the signature: any mid-walk mutation
-// would invalidate every subsequent `at` this runner applies.
-function applyInsertions(tokens, collect, mintId, opened) {
-  const insertions = collect(tokens, mintId, opened);
+// O(tape + insertions), in place; it stops at the first insertion, below
+// which every token is already in place. The collector's `{at, token}`
+// records refer to ORIGINAL indices, so an in-pass `splice` (O(tape)
+// EACH — quadratic for a pass with O(n) insertions) is incoherent with
+// the signature: any mid-walk mutation would invalidate every
+// subsequent `at` this runner applies.
+export function applyInsertions(tokens, insertions) {
   if (insertions.length === 0) return tokens;
   let read = tokens.length - 1;
   let ins = insertions.length - 1;
   tokens.length += insertions.length;
-  for (let write = tokens.length - 1; write >= 0; write--) {
+  for (let write = tokens.length - 1; ins >= 0; write--) {
     if (counter.on) counter.n++;
-    if (ins >= 0 && (read < 0 || insertions[ins].at > read)) {
+    if (read < 0 || insertions[ins].at > read) {
       tokens[write] = insertions[ins--].token;
     } else {
       tokens[write] = tokens[read--];
@@ -1008,9 +1010,9 @@ function collectCalls(tokens, mintId, opened) {
 }
 
 // The pipeline surface: one call per pass, applied in place.
-export const implicitBlocks = (tokens, mintId) => applyInsertions(tokens, collectBlocks, mintId);
+export const implicitBlocks = (tokens, mintId) => applyInsertions(tokens, collectBlocks(tokens, mintId));
 // The object and call passes add each opener they place to `opened`: the
 // parser driver's parse-error(t) rule closes only a construct the layout
 // pass opened, and these are those.
-export const implicitObjects = (tokens, mintId, opened) => applyInsertions(tokens, collectObjects, mintId, opened);
-export const implicitCalls = (tokens, mintId, opened) => applyInsertions(tokens, collectCalls, mintId, opened);
+export const implicitObjects = (tokens, mintId, opened) => applyInsertions(tokens, collectObjects(tokens, mintId, opened));
+export const implicitCalls = (tokens, mintId, opened) => applyInsertions(tokens, collectCalls(tokens, mintId, opened));

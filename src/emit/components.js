@@ -13,9 +13,9 @@
 // declaration only.
 
 import { isComponentName, memberPathText, componentPathRoot, restReadKeys, COMPONENT_NAME_HINT } from '../render.js';
-import { isNone, wordOf } from '../sexpr.js';
+import { chainLeaves, isNone, wordOf } from '../sexpr.js';
 import { COMPONENT_RUNTIME_FIELDS, isHtmlTag } from './helpers.js';
-import { isFunc, chainLeaves, isComponentKind, isBlock } from './tree.js';
+import { isFunc, isComponentKind, isBlock } from './tree.js';
 import { capturedExprText, containsAwait, containsYield, emitLeaf, emitQuotedWord, expr, mark, noteSilence, noteVocabulary, positionedError, positionedErrorAt, rejectGuardReturn, roleRow, rowIdOf, withExpression, withField } from './core.js';
 import { blockFunctionBody, computedBody, effectBodyYields, effectExpressionBody, effectValue, firstAwaitIn, importSpecOf, operandExpr } from './reactive.js';
 import { hoistLine, hoistOf, inScope, loopTempName, runtimeName, scopedHoist } from './scope.js';

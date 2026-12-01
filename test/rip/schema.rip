@@ -4180,18 +4180,14 @@ test 'algebra preserves sourceModel through chain', '''
 ''', [true, true]
 
 # ==============================================================================
-# Compile-time projection folding (opt-in: foldProjections)
+# Derived schemas compile to the runtime algebra
 # ==============================================================================
 #
-# Folding statically evaluates a derived schema's algebra against the source's
-# descriptor and rewrites the assignment to a self-contained `__schema({...})`
-# literal — no reference to the source. That's what lets a projection cross the
-# client bundle boundary without dragging the model along. It's OFF by default
-# (the runtime algebra path is unchanged), so these tests pass foldProjections.
+# Only the client-projection extractor folds a derived schema into a
+# self-contained literal (test/schema/extract.test.js); a compiled program
+# keeps the runtime call, so the source stays coupled.
 
-# A derived schema is a plain runtime call by default — the source stays coupled.
-
-code "fold off by default: derived schema stays a runtime call", '''
+code "a derived schema compiles to a runtime call", '''
   User = schema :model
     name! string
     @times
@@ -4201,19 +4197,6 @@ code "fold off by default: derived schema stays a runtime call", '''
   User = __schema({kind: "model", name: "User", entries: [{tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}, {tag: "directive", name: "times"}]});
   V = User.pick("id", "name");
   ''', opts
-
-# With the option on, the same program folds: V references no User at all.
-
-code 'fold: pick emits a self-contained shape literal', '''
-  User = schema :model
-    name! string
-    @times
-  V = User.pick("id", "name")
-  ''', '''
-  let User, V;
-  User = __schema({kind: "model", name: "User", entries: [{tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}, {tag: "directive", name: "times"}]});
-  V = __schema({kind: "shape", name: "V", entries: [{tag: "field", name: "id", modifiers: ["!"], typeName: "integer", array: false}, {tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}]});
-  ''', { foldProjections: true }
 
 type "exported schema emits export declare const", '''
     export Foo = schema :input
@@ -5575,22 +5558,6 @@ test "the coercing form rejects impossible dates too", '''
     c? ~date
   [S.ok({c: "2024-02-30"}), S.ok({c: "2024-02-29"})]
 ''', [false, true]
-
-# Pick folding bails to the runtime call when a key is dynamic —
-# even with foldProjections on, anything unprovable keeps the runtime
-# path (a bail is never a regression).
-
-code "fold: bails to the runtime call on dynamic keys", '''
-  User = schema :model
-    name! string
-  k = "name"
-  V = User.pick(k)
-''', '''
-  let User, V, k;
-  User = __schema({kind: "model", name: "User", entries: [{tag: "field", name: "name", modifiers: ["!"], typeName: "string", array: false}]});
-  k = "name";
-  V = User.pick(k);
-''', { foldProjections: true }
 
 fail 'migration verbs are CLI-only in programs', '''
   schema.plan!

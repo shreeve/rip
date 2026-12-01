@@ -28415,13 +28415,7 @@
   "tolerant": "1vcgqdxyfrcl2",
   "complete": "6j7t1thlgyju"
  },
- "row schema.rip › code fold off by default: derived schema stays a runtime call": {
-  "tokens": "apkq4ghl2ni1",
-  "tree": "1nwhy8kzx0ug8",
-  "tolerant": "1ufmo8ixedgl9",
-  "complete": "6j7t1thlgyju"
- },
- "row schema.rip › code fold: pick emits a self-contained shape literal": {
+ "row schema.rip › code a derived schema compiles to a runtime call": {
   "tokens": "apkq4ghl2ni1",
   "tree": "1nwhy8kzx0ug8",
   "tolerant": "1ufmo8ixedgl9",
@@ -28953,12 +28947,6 @@
   "tokens": "395ozt2p8uvu9",
   "tree": "17j1jwujkv6ql",
   "tolerant": "15hm10tmxl5wr",
-  "complete": "6j7t1thlgyju"
- },
- "row schema.rip › code fold: bails to the runtime call on dynamic keys": {
-  "tokens": "3ok38y9zzkj27",
-  "tree": "2e19n4177g7d4",
-  "tolerant": "27xz15fnas1ts",
   "complete": "6j7t1thlgyju"
  },
  "row schema.rip › fail migration verbs are CLI-only in programs": {

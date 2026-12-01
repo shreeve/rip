@@ -27,7 +27,6 @@ import { Mappings } from './stores.js';
 // (callers read `.declarations` as a string), so this import is static;
 // the browser bundle stubs ts/dts.js so the artifact never carries it.
 import { emitDeclarations } from './ts/dts.js';
-import { foldDerivedSchemas } from './schema.js';
 
 export class CompileError extends Error {
   constructor(message, { path, start = null, end = null, line = null, col = null } = {}) {
@@ -151,10 +150,6 @@ const diagnosticError = (file, path, d) => {
 // result additionally carries `tsRegions` — the recorded [start, end)
 // generated spans of every TS-only byte, whose deletion reproduces
 // the JS emission exactly (the byte-equality invariant).
-// `foldProjections` statically folds derived-schema algebra
-// (`V = User.pick("id")`) into self-contained schema literals — the
-// browser-bundle extractor's option; OFF by default so every other
-// path keeps the runtime algebra and its `_sourceModel` back-pointer.
 // `ambientBindings` seeds the emitter's program scope with bindings
 // from OUTSIDE this source (the REPL's prior lines): `[{name, kind}]`
 // with kind plain / state / computed / effect / readonly / import /
@@ -197,13 +192,12 @@ export function compile(source, options = {}) {
 // compile() in its two halves, for a caller that emits one parse more
 // than once — `rip check` re-emits a file with pins after probing it,
 // and only the emission depends on pins. The parse is everything up to
-// the tree, including what rewrites the tree (projection folding), so
-// an emission never mutates what a later emission reads. Options that
-// shape the parse — the face, whether it is tolerant, folding — are
+// the tree, so an emission never mutates what a later emission reads.
+// Options that shape the parse — the face, whether it is tolerant — are
 // fixed by parseSource; emitSource rejects a different face or
 // tolerance rather than emit from a parse that does not carry what that
 // face reads.
-export function parseSource(source, { path = '<anonymous>', face = 'js', tolerant = false, foldProjections = false } = {}) {
+export function parseSource(source, { path = '<anonymous>', face = 'js', tolerant = false } = {}) {
   // One stable identifying error for a non-string source — without
   // it, malformed input fails in whichever subsystem dereferences it
   // first, with an incidental TypeError.
@@ -214,7 +208,7 @@ export function parseSource(source, { path = '<anonymous>', face = 'js', toleran
   // A non-boolean switch, or a face this build lacks (the browser bundle
   // has no TS face), rejects before the parse, whatever the source.
   try {
-    requireSwitches('compile', { tolerant, foldProjections });
+    requireSwitches('compile', { tolerant });
     faceClass(face);
   } catch (err) {
     throw new CompileError(`${path}: ${err.message}`, { path });
@@ -243,7 +237,6 @@ export function parseSource(source, { path = '<anonymous>', face = 'js', toleran
     throw diagnosticError(file, path, result.diagnostics[0]);
   }
 
-  if (foldProjections) foldDerivedSchemas(result.sexpr);
   // The scanner ends the program at a `__DATA__` line; the section's
   // text and the marker's 1-based line (where DATA is declared) ride to
   // the emitter. Offsets before the marker are the file's own, so every

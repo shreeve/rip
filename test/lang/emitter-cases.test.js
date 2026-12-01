@@ -678,12 +678,9 @@ describe('parseSource and emitSource', () => {
           expect(() => emit(result, { [name]: value })).toThrow(`emitter: ${name} must be true or false; got ${kind}`);
         }
       }
-      for (const name of ['tolerant', 'foldProjections']) {
-        expect(() => compile('x = (', { [name]: 1 })).toThrow(`<anonymous>: compile: ${name} must be true or false; got number`);
-      }
       // compile() checks every switch before the parse, so a bad switch
       // never hides behind a syntax error.
-      for (const name of ['mappings', 'strict', 'script', 'browserModule', 'repl', 'hmr']) {
+      for (const name of ['tolerant', 'mappings', 'strict', 'script', 'browserModule', 'repl', 'hmr']) {
         expect(() => compile('x = (', { [name]: 1 })).toThrow(`<anonymous>: compile: ${name} must be true or false; got number`);
       }
       // A truthy stand-in turns no mode half on: `hmr: 1` reserves no

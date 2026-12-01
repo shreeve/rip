@@ -261,18 +261,21 @@ function spellingFindingsOf(stores, source, rules, { real, tokenAt, lastRealEndB
   return found;
 }
 
+// The index of the `)` that closes the `(` at tokens[i], or -1.
+function closingParen(tokens, i) {
+  for (let j = i, depth = 0; j < tokens.length; j++) {
+    if (tokens[j].kind === '(') depth++;
+    else if (tokens[j].kind === ')' && --depth === 0) return j;
+  }
+  return -1;
+}
+
 // A call whose whole argument list is one parenthesized group (`f (a)`): the
 // group's own parens become the call's.
 function soleParenGroup(tokens, args) {
   const i = tokens.findIndex((t) => t.start === args.sourceStart && t.kind === '(' && !t.generated);
-  if (i === -1) return false;
-  let depth = 0;
-  for (let j = i; j < tokens.length; j++) {
-    const k = tokens[j].kind;
-    if (k === '(') depth++;
-    else if (k === ')') { depth--; if (depth === 0) return tokens[j].end === args.sourceEnd; }
-  }
-  return false;
+  const j = i === -1 ? -1 : closingParen(tokens, i);
+  return j !== -1 && tokens[j].end === args.sourceEnd;
 }
 
 // Whether the call's last argument is a multi-line heredoc (`"""` or `'''`)
@@ -305,16 +308,9 @@ function enclosingGroup(tokens, source, node) {
     i = k;
   }
   if (i === -1 || tokens[i].kind !== '(' || source.slice(tokens[i].end, node.sourceStart).trim() !== '') return null;
-  let depth = 0;
-  for (let j = i; j < tokens.length; j++) {
-    const k = tokens[j].kind;
-    if (k === '(') depth++;
-    else if (k === ')' && --depth === 0) {
-      if (tokens[j].start < node.sourceEnd || source.slice(node.sourceEnd, tokens[j].start).trim() !== '') return null;
-      return { open: tokens[i], close: tokens[j] };
-    }
-  }
-  return null;
+  const j = closingParen(tokens, i);
+  if (j === -1 || tokens[j].start < node.sourceEnd || source.slice(node.sourceEnd, tokens[j].start).trim() !== '') return null;
+  return { open: tokens[i], close: tokens[j] };
 }
 
 // Whether the group is exactly the argument list of the implicit call that

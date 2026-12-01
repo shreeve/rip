@@ -508,20 +508,21 @@ const fieldType = (entry, known) => aliasText(fieldTypeSegs(entry, known));
 // `suffix` after it.
 const fieldMember = (e, optional, type, suffix = '') => [{ text: e.name, member: e, optional }, optional ? '?: ' : ': ', ...type, suffix];
 
+// A descriptor's field members; `shape(e, required, type)` decides each
+// one's `[optional, suffix]`.
+const fieldMembers = (descriptor, known, shape) => descriptor.entries.filter((e) => e.tag === 'field').map((e) => {
+  const type = fieldTypeSegs(e, known);
+  const [optional, suffix] = shape(e, !e.modifiers.includes('!'), type);
+  return fieldMember(e, optional, type, suffix);
+});
+const endsNullable = (type) => aliasText(type).endsWith(' | null');
+
 // A field a projection folded from a :model (`column`, set by the
 // fold) is a row column: optional, it admits the `null` a loaded row
 // holds for a NULL column beside omission, so the alias agrees with
 // the algebra's own `Pick<Data, K>` answer for a row.
-const fieldProps = (descriptor, known) => {
-  const props = [];
-  for (const e of descriptor.entries) {
-    if (e.tag !== 'field') continue;
-    const required = e.modifiers.includes('!');
-    const type = fieldTypeSegs(e, known);
-    props.push(fieldMember(e, !required, type, !required && e.column === true && !aliasText(type).endsWith(' | null') ? ' | null' : ''));
-  }
-  return props;
-};
+const fieldProps = (descriptor, known) => fieldMembers(descriptor, known, (e, optional, type) =>
+  [optional, optional && e.column === true && !endsNullable(type) ? ' | null' : '']);
 
 // A :model's declared fields as ROW properties. An optional field's
 // column is nullable, and a loaded row holds `null` for a NULL column
@@ -530,16 +531,8 @@ const fieldProps = (descriptor, known) => {
 // `T | null`, with no `?`. `absent` admits omission as well, for the
 // ensure shape, whose create-path data is input the optional field may
 // be missing from.
-const modelFieldProps = (descriptor, known, absent) => {
-  const props = [];
-  for (const e of descriptor.entries) {
-    if (e.tag !== 'field') continue;
-    const required = e.modifiers.includes('!');
-    const type = fieldTypeSegs(e, known);
-    props.push(fieldMember(e, !required && absent, type, required || aliasText(type).endsWith(' | null') ? '' : ' | null'));
-  }
-  return props;
-};
+const modelFieldProps = (descriptor, known, absent) => fieldMembers(descriptor, known, (e, optional, type) =>
+  [optional && absent, !optional || endsNullable(type) ? '' : ' | null']);
 
 // `& Mixin` intersections for @mixin directives whose target is a
 // same-module :mixin schema (unknown targets contribute nothing —

@@ -26,7 +26,6 @@
 //                               (resolves the renderer's captured
 //                               source through __gateMetadata)
 //   __hmrRegistry             - id → { definition, instances }
-//   __hmrLookup(id)           - registry entry or undefined
 //   __hmrRegisterDefinition(c)- record/replace a component definition
 //   __hmrClassify(old, next)  - 'patch' | 'migrate' | 'remount'
 //   __hmrInitDiff(old, next)  - `:=` slots whose compiled initializer changed
@@ -35,7 +34,6 @@
 //                               the new instance's value)
 //   __hmrPatch(inst, NewCtor) - prototype swap + _hmrRerender; changed
 //                               initializers re-run on the instance
-//   __hmrMigrateRemount(...)  - new instance + preserve (app remounts)
 //   __hmrSnapshotUi()         - focus/selection/scroll snapshot
 //   __hmrRestoreUi(snap)      - restore a snapshot
 //   __clsx(...args)           - flatten strings/arrays/objects to a
@@ -150,10 +148,6 @@ function __hmrSameNames(a, b) {
 function __hmrIdOf(ctor) {
   const id = ctor?.__hmrId;
   return typeof id === 'string' && id ? id : null;
-}
-
-function __hmrLookup(id) {
-  return __hmrRegistry.get(id);
 }
 
 function __hmrEntries() {
@@ -445,14 +439,6 @@ function __hmrAdopt(ctor, props) {
   // must see it.
   match._hmrRebindPending = true;
   return match;
-}
-
-// Migrate keeps intersecting state on a fresh instance; the app layer
-// remounts that instance into the tree (replace the dirty subtree).
-function __hmrMigrateRemount(oldInstance, NewCtor, props = {}) {
-  const next = new NewCtor(props);
-  __hmrPreserveState(oldInstance, next);
-  return next;
 }
 
 // The private app renderer claims the construction capability exactly
@@ -1955,6 +1941,6 @@ export {
   __clsx, __style, __lis, __reconcile, __transition, __handleComponentError, __gateBind, __detach, __heldSlot,
   __mountChild, __setupChild, __prop, __reportChildFailure, __setChildFailureReporter, __hostOf,
   __ownerFrame, __pushOwner, __popOwner, __detachRef, __claimGateConstructor,
-  __hmrRegistry, __hmrLookup, __hmrEntries, __hmrRegisterDefinition, __hmrClassify, __hmrMigrateDiff, __hmrInitDiff,
-  __hmrPreserveState, __hmrEmit, __hmrEvents, __hmrPatch, __hmrMigrateRemount, __hmrSnapshotUi, __hmrRestoreUi,
+  __hmrRegistry, __hmrEntries, __hmrRegisterDefinition, __hmrClassify, __hmrMigrateDiff, __hmrInitDiff,
+  __hmrPreserveState, __hmrEmit, __hmrEvents, __hmrPatch, __hmrSnapshotUi, __hmrRestoreUi,
 };

@@ -46,7 +46,7 @@
 import { TEMPLATE_TAGS } from './dom.js';
 import { counter } from './counter.js';
 import { isIdentifierName, isCustomElementName } from './ident.js';
-import { isNode, isStruct, wordOf } from './sexpr.js';
+import { chainLeaves, isNode, isPropertyRead, wordOf } from './sexpr.js';
 import { ARROW_COMMA_AFTER, LINE_BOUNDS, UNFINISHED, headsTemplateLine, isHyphen } from './lexer.js';
 import { NESTING, syntheticToken } from './implicit.js';
 
@@ -101,23 +101,12 @@ export const isComponentName = (name) => typeof name === 'string' && COMPONENT_R
 export const COMPONENT_NAME_HINT = "a component's name is ASCII letters and digits, a capital first and a lowercase letter among them, such as 'Ui' or 'Para'";
 const isTemplateTag = (name) => isHtmlTag(name) || isComponentName(name);
 
-// A property read: [".", {}, object, property].
-const isPropertyRead = (x) => isNode(x) && x[0] === '.' && x.length === 4 && wordOf(x[3]) !== undefined;
-
 // A plain member path as its dotted text: property access only, rooted at
 // an identifier; null for any other node. `this` never roots one.
 export function memberPathText(node) {
   if (!isPropertyRead(node)) return null;
-  const segs = [];
-  let cur = node;
-  for (; isStruct(cur); cur = cur[2]) {
-    if (!isPropertyRead(cur)) return null;
-    segs.push(wordOf(cur[3]));
-  }
-  const root = wordOf(cur);
-  if (root === undefined || root === 'this' || !isIdentifierName(root)) return null;
-  segs.push(root);
-  return segs.reverse().join('.');
+  const words = chainLeaves(node).map(wordOf);
+  return words[0] === undefined || words[0] === 'this' || !isIdentifierName(words[0]) ? null : words.join('.');
 }
 // A member path whose leaf is a component name; a lowercase leaf is a
 // member read, never a tag.
@@ -822,16 +811,9 @@ export function rewriteRender(tokens, mintId, fail) {
         // A `.class`/`#id` tail PROPERTY of a line-starting template
         // tag counts as the bare tag itself, and so does the component
         // leaf of a line-starting member path (`UI.Menu.Popup`).
-        let isClassOrIdTail = false;
-        if (t.kind === 'PROPERTY' && out[out.length - 1]?.kind === '.') {
-          let j = out.length;
-          while (j >= 2 && out[j - 1].kind === '.' && out[j - 2].kind === 'PROPERTY') j -= 2;
-          if (j >= 2 && out[j - 1].kind === '.' && out[j - 2].kind === 'IDENTIFIER' &&
-              (isTemplateTag(out[j - 2].value) || isComponentName(t.value))) {
-            const before = out[j - 3];
-            if (before === undefined || LINE_BOUNDS.has(before.kind)) isClassOrIdTail = true;
-          }
-        }
+        const root = t.kind === 'PROPERTY' && out[out.length - 1]?.kind === '.' ? chainStart(out.length - 2) : -1;
+        const isClassOrIdTail = out[root]?.kind === 'IDENTIFIER' && (isTemplateTag(out[root].value) || isComponentName(t.value)) &&
+          (root === 0 || LINE_BOUNDS.has(out[root - 1].kind));
         const isBareTag = clsxEnd || isTagWord || atLineStart || isClassOrIdTail;
         emit(t);
         if (isBareTag) {

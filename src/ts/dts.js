@@ -383,14 +383,15 @@ export function emitDeclarations({ sexpr, stores, source }) {
   // container carries the `read(): T` structural brand (the runtime's
   // detection predicate — src/ts/components.js has the doctrine).
   // A computed's container is read-only from the outside; both bind
-  // `const`.
-  const reactiveDecl = (node, exported) => {
+  // `const`. A typed BOUND effect (`h: T ~> body`) declares its dispose
+  // handle AS the annotated type — a plain const, no container wrapping
+  // (`typeOf` is the identity).
+  const typedConstDecl = (node, exported, typeOf = (annotation) => annotation) => {
     const name = wordOf(node[2]);
     if (name === undefined) return;
     const annotation = annotationOf(node);
     if (annotation === null) return;
-    const ro = node[0] === 'computed' ? 'readonly ' : '';
-    pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${containerType(annotation, ro, MINTED)};`);
+    pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${typeOf(annotation)};`);
     pass.values.add(name);
   };
 
@@ -426,18 +427,6 @@ export function emitDeclarations({ sexpr, stores, source }) {
     pass.lines.push('};');
     pass.values.add(name);
     pass.types.add(name);
-  };
-
-  // A typed BOUND effect (`h: T ~> body`) declares its dispose handle
-  // AS the annotated type — the handle is a plain const, no container
-  // wrapping (unlike the reactive declarations above).
-  const effectDecl = (node, exported) => {
-    const name = wordOf(node[2]);
-    if (name === undefined) return;
-    const annotation = annotationOf(node);
-    if (annotation === null) return;
-    pass.lines.push(`${exported ? 'export ' : ''}declare const ${name}: ${annotation};`);
-    pass.values.add(name);
   };
 
   // ── module edges ─────────────────────────────────────────────────
@@ -528,11 +517,11 @@ export function emitDeclarations({ sexpr, stores, source }) {
       return;
     }
     if (declIs(stmt, 'state', 'computed')) {
-      reactiveDecl(stmt, exported);
+      typedConstDecl(stmt, exported, (annotation) => containerType(annotation, head === 'computed' ? 'readonly ' : '', MINTED));
       return;
     }
     if (declIs(stmt, 'effect') || declIs(stmt, 'readonly')) {
-      effectDecl(stmt, exported);
+      typedConstDecl(stmt, exported);
       return;
     }
     const plainAssign = head === '=' && stmt.length === 4 && stmt[1].void !== true;

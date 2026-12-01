@@ -3,10 +3,10 @@
 //
 //   HTML_TAGS / SVG_TAGS / TEMPLATE_TAGS — the element names the render
 //     DSL recognizes as tags (TypeScript's lib.dom.d.ts tag-name maps).
-//   DOM_EVENTS — the event names the bare `@click` directive shorthand
-//     validates against (lib.dom.d.ts GlobalEventHandlersEventMap et
-//     al.; explicit `@name:` bindings are NOT gated on this set —
-//     custom events are legal DOM).
+//   DOM_EVENTS — the event names whose handler parameter the TS face
+//     types (lib.dom.d.ts GlobalEventHandlersEventMap et al.); an
+//     `@name:` binding outside the set is a custom event, legal DOM,
+//     and its handler stays untyped.
 //   knownBareAttribute(tag, name) — the known-attribute
 //     vocabulary: whether a name is a real attribute for that element
 //     — the HTML GLOBAL attribute set, the per-tag content attributes

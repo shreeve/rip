@@ -1073,6 +1073,14 @@ export async function bootApp(opts = {}) {
     }
 
     const activeSources = () => Object.fromEntries(workspace.listAll().map(path => [path, workspace.read(path)]));
+    // A candidate that failed `stage` leaves the active program as it was.
+    const reject = (stage, error) => {
+      program.sources(activeSources());
+      rejected.add(change.hash);
+      report(`[Rip] changed Rip program failed to ${stage}:`, error);
+      showHmrOverlay(stage, error);
+      return 'rejected';
+    };
     const nextSources = activeSources();
     const changedRip = [];
     for (const entry of change.entries) {
@@ -1091,11 +1099,7 @@ export async function bootApp(opts = {}) {
       applyPaths = staged.invalidated.filter(path => !path.startsWith('rip/'));
       validatePrepared({ compiled: nextCompiled, seed: seedFor(nextCompiled) });
     } catch (error) {
-      program.sources(activeSources());
-      rejected.add(change.hash);
-      report('[Rip] changed Rip program failed to compile:', error);
-      showHmrOverlay('compile', error);
-      return 'rejected';
+      return reject('compile', error);
     }
     cache?.flush();
 
@@ -1135,11 +1139,7 @@ export async function bootApp(opts = {}) {
       return true;
     } catch (error) {
       if (transaction && !committed) transaction.rollback();
-      program.sources(activeSources());
-      rejected.add(change.hash);
-      report('[Rip] changed Rip program failed to activate:', error);
-      showHmrOverlay('activate', error);
-      return 'rejected';
+      return reject('activate', error);
     }
   };
 

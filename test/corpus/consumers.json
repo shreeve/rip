@@ -18943,11 +18943,7 @@
   "js": "1wutwfixwozg5",
   "ts": "3gn04cwtwy3k7"
  },
- "row schema.rip › code fold off by default: derived schema stays a runtime call": {
-  "js": "ygcgix5cnzsv",
-  "ts": "nb0prhtsqasu"
- },
- "row schema.rip › code fold: pick emits a self-contained shape literal": {
+ "row schema.rip › code a derived schema compiles to a runtime call": {
   "js": "ygcgix5cnzsv",
   "ts": "nb0prhtsqasu"
  },
@@ -19302,10 +19298,6 @@
  "row schema.rip › test the coercing form rejects impossible dates too": {
   "js": "3ji57j1gw0lau",
   "ts": "27vpfefbh4eqd"
- },
- "row schema.rip › code fold: bails to the runtime call on dynamic keys": {
-  "js": "3k9kd56egsh55",
-  "ts": "5o0zuceu6fj"
  },
  "row schema.rip › fail migration verbs are CLI-only in programs": {
   "js": "22mehhpf2xki8",
