@@ -9912,9 +9912,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail an inline text child cannot await": {
-  "tokens": "36w1stf1fbvqr",
-  "tree": "20ivqd3mvoyi4",
-  "tolerant": "cemfcpwjtdnc",
+  "tokens": "3k6vjw4qqgnfd",
+  "tree": "3539v0qxai4lp",
+  "tolerant": "kqcjgm0fmbx3",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail an inline children arrow cannot await": {
@@ -10158,9 +10158,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a children arrow after a tag word inside a value is the head's children": {
-  "tokens": "15gu1wtsniemd",
-  "tree": "29lejb73eka0a",
-  "tolerant": "2wvkyitlaegbi",
+  "tokens": "1ze8z9iq39ex4",
+  "tree": "39jvpi9gwzm30",
+  "tolerant": "1kg511ytvavrw",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a dynamic class on a loop variable's tag word builds the element": {
@@ -10368,9 +10368,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a listener key on a value word's line rejects": {
-  "tokens": "1gp216qjlb0yq",
-  "tree": "1uy22qyqhjqqw",
-  "tolerant": "1cimtpw92fgg5",
+  "tokens": "91yj9keisz8j",
+  "tree": "38m7u78d21nod",
+  "tolerant": "144la719bdueu",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a transition after a value word heading its line rejects": {
@@ -10722,9 +10722,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a call rendered as text passes a bare arrow as a callback": {
-  "tokens": "13ktp5h0571hf",
-  "tree": "yk50m3txw5zs",
-  "tolerant": "3hmqjcaggjbnu",
+  "tokens": "20wybgo6ophmw",
+  "tree": "3n5ao2o00lqy0",
+  "tolerant": "1e5sc6rky2wdg",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail a tag word after a head takes no listener": {
@@ -10764,9 +10764,9 @@
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › fail the arguments of a render-local call are still render expressions": {
-  "tokens": "1gw33g104vh02",
-  "tree": "2bssvjb263hxw",
-  "tolerant": "11mfkiak2j0n2",
+  "tokens": "1ez83vg5i3amx",
+  "tree": "3ee5o0cezpwi7",
+  "tolerant": "27lavjhlgo72k",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › test a callback inside a nested render expression owns its own await": {
@@ -11151,6 +11151,48 @@
   "tokens": "2i81vcss8kaaf",
   "tree": "2yu96nz506a5h",
   "tolerant": "1wj9kope3vkzf",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound operand in a text value after a head rejects": {
+  "tokens": "1nf2yfu4mffh1",
+  "tree": "2o1j16ddxen8i",
+  "tolerant": "2t1m41vtre73b",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound spaced callee after a head was an attribute and text": {
+  "tokens": "12j47biwq5trh",
+  "tree": "3pg9bvw6px9j4",
+  "tolerant": "2b8dc462qq2ff",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound tag word as a value call's argument rejects": {
+  "tokens": "12j86w62yb8bp",
+  "tree": "z86n73go39q1",
+  "tolerant": "oqhfyl6vbrr2",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound read in an interpolation of a text value rejects": {
+  "tokens": "2ywyaqwndh8hf",
+  "tree": "3qagi15hfc7ks",
+  "tolerant": "m4oay1gqcln7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail an unbound operand in a text value on its own line rejects": {
+  "tokens": "nrln79vdtsuq",
+  "tree": "3olqcwo35gr5i",
+  "tolerant": "qqpr2etdqz01",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component-spelled word naming nothing after a head is a global meant as text": {
+  "tokens": "2l7x1bjolz7pl",
+  "tree": "38tyh79vh8unb",
+  "tolerant": "288z47ut7j45l",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a text value reads a global through a path, a tight call, a component spelling or a probe": {
+  "tokens": "ve1d88qivbd7",
+  "tree": "39bf08y1tpqpw",
+  "tolerant": "3mvnyd5ys3sdo",
   "complete": "6j7t1thlgyju"
  },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {

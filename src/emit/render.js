@@ -750,6 +750,46 @@ function rejectUnboundText(cx, node, root, at) {
   throw wordOf(node) !== undefined ? wordError(cx, node, message) : positionedError(cx, node, message, cx.rstate.node);
 }
 
+// A text value's bare word reads what a render word reads: an operand,
+// an argument or a spaced call's callee that names nothing here rejects
+// rather than read a global — after a head it most likely meant markup
+// (`p ok and a`; `button disabled "Go"`, an attribute and text). Value
+// spellings read a global as code does: a path's root (`window.x`,
+// `Math.max(…)`), a tight call's callee or a template's tag (`parseInt(s)`), a
+// component-spelled word (`NaN`, `String(x)`), and the operand `typeof`
+// or `?` probes. A function, comprehension, loop or class binds names out
+// of this walk's sight, and a symbol, regex or type reads none.
+const OPAQUE_TEXT_HEADS = new Set(['def', 'class', 'comprehension', 'do-iife', 'loop', 'try', 'schema',
+  'symbol', 'regex', 'here-regex', 'pickitem', 'import', 'type-decl']);
+function rejectUnboundReads(cx, value, inline) {
+  const hit = unboundRead(cx, value);
+  if (hit === null) return;
+  const word = wordOf(hit), after = cx.b.source.slice(spanOf(cx, hit)[1], spanOf(cx, value)[1]), rest = after.trim();
+  const plain = isCall(value) && value[2] === hit && value.slice(3).every((a) => wordOf(a) !== undefined || a[0] === 'str');
+  const fix = inline && plain && /^[ \t]/.test(after)
+    ? `for the \`${word}\` attribute and the text write \`${word}, ${rest}\` (or \`${word}: true, ${rest}\`); \`globalThis.${word}\` reads a global`
+    : `write \`globalThis.${word}\` to read a global`;
+  throw wordError(cx, hit, `emitter: '${word}' names nothing here, so the text \`${textOf(cx, value).split('\n')[0]}\` reads nothing — ${fix}`);
+}
+function unboundRead(cx, x) {
+  if (!isNode(x)) return isList(x) ? x.reduce((hit, c) => hit ?? unboundRead(cx, c), null) : null;
+  const h = x[0];
+  if (h === 'name') {
+    const word = wordOf(x);
+    return isIdentifierName(word) && !isComponentName(word) && !minted(cx, x) && !pathRootBound(cx, word) ? x : null;
+  }
+  if (OPAQUE_TEXT_HEADS.has(h) || isFunc(x)) return null;
+  const root = (r) => (wordOf(r) === undefined ? r : null);
+  const kids = (h === '.' || h === '?.' || h === '.{}' || h === '?.{}') ? [root(x[2])]
+    : tightCall(cx, x) || h === 'tagged-template' ? [root(x[2]), ...x.slice(3)]
+    : (h === '[]' || h === 'optindex') && x.length === 4 ? [root(x[2]), x[3]]
+    : h === ':' && x.length === 4 ? [isStruct(x[2]) ? x[2] : null, x[3]]
+    : (h === 'typeof' || h === '?') && x.length === 3 ? [root(x[2])]
+    : isAssignHead(h) || h === 'cast' || h === 'satisfies' || h === 'typed-var' ? [x[h.endsWith('=') ? 3 : 2]]
+    : x.slice(2);
+  return unboundRead(cx, kids);
+}
+
 // Every tag starts its own line: after a head, a tag-spelled word, chain or
 // call (`x`, reading `r`) is the line's text, so one carrying what only an
 // element takes (an id, classes, attributes, a branch or children) rejects.
@@ -799,6 +839,13 @@ function ownLineError(cx, x, fix = '') {
     'which takes no attributes or children)');
 }
 
+// Nothing mounts after a head; a component-spelled word there naming
+// nothing is a global meant as text (`span Infinity`).
+function inlineComponentError(cx, x, leaf = x) {
+  const word = wordOf(leaf);
+  return pathRootBound(cx, word) ? ownLineError(cx, x) : unboundWordError(cx, leaf, word, `(globalThis.${word})`);
+}
+
 // The main render-tree dispatch, by the node's reading (renderReading).
 // Returns the created node's var name, or null for a statement with no
 // DOM child (a render local). `probe` asks the same dispatch without
@@ -815,7 +862,7 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       if (reading === 'unbound') throw unboundWordError(cx, sexpr, word, `globalThis.${word}`);
       return MARKUP_READINGS.has(reading);
     }
-    if (inline && reading === 'component') throw ownLineError(cx, sexpr);
+    if (inline && reading === 'component') throw inlineComponentError(cx, sexpr);
     rejectBoundMarkup(cx, sexpr, word, VALUE_READINGS.has(reading));
     return renderWord(cx, sexpr, word, reading);
   }
@@ -857,7 +904,7 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       // (`span Card(1)` calls `Card`, a render local's or a class's, which
       // rejects without `new`), and any other component or path rejects.
       if (inline && tightCall(cx, sexpr) && !r.args.some(isObjectShape)) break;
-      if (inline) throw ownLineError(cx, sexpr);
+      if (inline) throw sexpr.length === 3 && wordOf(sexpr[2]) !== undefined ? inlineComponentError(cx, sexpr, sexpr[2]) : ownLineError(cx, sexpr);
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case 'element': {
       // A tag word or selector heads an element by its spelling; after a
@@ -927,7 +974,7 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
   }
   if (headStr === 'text') return !probe && renderTextExpr(cx, sexpr[2], sexpr);
   if (isFunc(sexpr)) throw positionedError(cx, sexpr, RENDER_FUNC_CHILD, cx.rstate.node);
-  return !probe && renderTextExpr(cx, sexpr);
+  return !probe && renderTextExpr(cx, sexpr, null, inline);
 }
 
 // The first branch value of an if/switch that the render lowering
@@ -1040,11 +1087,13 @@ function loneInterpolation(x) {
 // read, a one-time write otherwise. `owner` is the `= expr` line, whose
 // value role the face marks around the expression — its span IS the
 // expression, so a bare member/reactive read re-marks an EXACT row
-// inside the effect.
-function renderTextExpr(cx, value, owner = null) {
+// inside the effect. Only that line reads a global bare; `inline` text
+// follows a head.
+function renderTextExpr(cx, value, owner = null, inline = false) {
   const node = owner ?? (isStruct(value) ? value : null);
   rejectValueMarks(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
+  if (owner === null) rejectUnboundReads(cx, value, inline);
   const lone = loneInterpolation(value);
   const kind = lone !== null ? 'lone' : isStringLiteral(value) || /^[0-9]/.test(wordOf(value) ?? '') ? 'literal' : null;
   const read = lone === null ? () => renderExpr(cx, value)
@@ -1518,7 +1567,7 @@ function renderElementWord(cx, el, siblings, k, owner, inline) {
   const reading = wordReading(cx, leaf);
   if (reading === 'unbound') return renderBareAttribute(cx, el, word, siblings, k, owner);
   if (inline && reading === 'tag') rejectUnboundText(cx, leaf, word, 'inline');
-  if (inline && reading === 'component') throw ownLineError(cx, leaf);
+  if (inline && reading === 'component') throw inlineComponentError(cx, leaf);
   if (!inline) rejectBoundMarkup(cx, leaf, word, VALUE_READINGS.has(reading));
   if (reading !== 'nothing') renderAppend(cx, el, renderWord(cx, leaf, word, reading));
 }

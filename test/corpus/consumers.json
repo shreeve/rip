@@ -6608,8 +6608,8 @@
   "ts": "3slgipifh2xmf"
  },
  "row components.rip › fail an inline text child cannot await": {
-  "js": "2tpc3phnuv0yy",
-  "ts": "2tpc3phnuv0yy"
+  "js": "82wfg01fx5gz",
+  "ts": "82wfg01fx5gz"
  },
  "row components.rip › fail an inline children arrow cannot await": {
   "js": "a6ur41cun6wr",
@@ -6772,8 +6772,8 @@
   "ts": "1dls2h8noeun2"
  },
  "row components.rip › code a children arrow after a tag word inside a value is the head's children": {
-  "js": "1gk7mo10lftrd",
-  "ts": "2fqek5a0hlxr6"
+  "js": "36zqevni847q9",
+  "ts": "1dannpsy4rtk8"
  },
  "row components.rip › code a dynamic class on a loop variable's tag word builds the element": {
   "js": "wgxyhdggr2sv",
@@ -6912,8 +6912,8 @@
   "ts": "yclg3xwwygmj"
  },
  "row components.rip › fail a listener key on a value word's line rejects": {
-  "js": "3b1339ve2xqgv",
-  "ts": "3b1339ve2xqgv"
+  "js": "2w2geu051s5tg",
+  "ts": "2w2geu051s5tg"
  },
  "row components.rip › fail a transition after a value word heading its line rejects": {
   "js": "30nwqgvihnnjm",
@@ -7148,8 +7148,8 @@
   "ts": "pt6ft1vfs42g"
  },
  "row components.rip › test a call rendered as text passes a bare arrow as a callback": {
-  "js": "3r1ul3evjq5ws",
-  "ts": "11sunhdg91dkx"
+  "js": "2p2rhxqoxo7lz",
+  "ts": "2ruwq6kfxmyzc"
  },
  "row components.rip › fail a tag word after a head takes no listener": {
   "js": "3f99scktz7mig",
@@ -7176,8 +7176,8 @@
   "ts": "1kiqvz5o04tet"
  },
  "row components.rip › fail the arguments of a render-local call are still render expressions": {
-  "js": "o58zqqqfd5vg",
-  "ts": "o58zqqqfd5vg"
+  "js": "1ymj8m8tmbufd",
+  "ts": "1ymj8m8tmbufd"
  },
  "row components.rip › test a callback inside a nested render expression owns its own await": {
   "js": "1d4nkc8jnmme2",
@@ -7434,6 +7434,34 @@
  "row components.rip › fail an unbound tag word inside a tag word's text after a head reads nothing": {
   "js": "1dk7liq5eak9g",
   "ts": "1dk7liq5eak9g"
+ },
+ "row components.rip › fail an unbound operand in a text value after a head rejects": {
+  "js": "kchwzfwm6l49",
+  "ts": "kchwzfwm6l49"
+ },
+ "row components.rip › fail an unbound spaced callee after a head was an attribute and text": {
+  "js": "7plljrud8jp7",
+  "ts": "7plljrud8jp7"
+ },
+ "row components.rip › fail an unbound tag word as a value call's argument rejects": {
+  "js": "1z74zx2qlfufz",
+  "ts": "1z74zx2qlfufz"
+ },
+ "row components.rip › fail an unbound read in an interpolation of a text value rejects": {
+  "js": "bijg7jhof384",
+  "ts": "bijg7jhof384"
+ },
+ "row components.rip › fail an unbound operand in a text value on its own line rejects": {
+  "js": "6dhji2vlykxt",
+  "ts": "6dhji2vlykxt"
+ },
+ "row components.rip › fail a component-spelled word naming nothing after a head is a global meant as text": {
+  "js": "1ep429xrsdpii",
+  "ts": "1ep429xrsdpii"
+ },
+ "row components.rip › code a text value reads a global through a path, a tight call, a component spelling or a probe": {
+  "js": "2ef8gftldx4r4",
+  "ts": "2v5hoe5vwq9p9"
  },
  "row components.rip › code a bound word after a dynamic-class head is its text, and the block is the head's": {
   "js": "3boljizupnza",
