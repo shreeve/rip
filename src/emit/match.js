@@ -163,27 +163,26 @@ export function switchStatement(cx, node, ind, into = null) {
       if (into !== null && isNone(dflt)) accumulateMissingArm(cx, ind, into);
       return;
     }
-    switchFrame(cx, node, ind, (body, braced) => caseBody(cx, body, ind, into, braced), true,
+    switchFrame(cx, node, ind, (body, braced) => caseBody(cx, body, ind, into, braced), mark,
       into === null ? null : `${into}.push(undefined);`);
   });
 }
 
 // A subject switch: `switch (subject) {`, each clause's labels, and
 // `clause(body, braced)` for its statements. With no default clause,
-// `fallback` (when given) is the default's one statement. `mapped`: the
-// statement form maps its `cases` and each clause; a value switch maps
-// its arms through their bodies alone.
-export function switchFrame(cx, node, ind, clause, mapped = false, fallback = null) {
+// `fallback` (when given) is the default's one statement. `rowMark`
+// marks the `cases` and each clause: the statement form passes `mark`;
+// a value switch maps its arms through their bodies alone.
+export function switchFrame(cx, node, ind, clause, rowMark = (cx, n, role, fn) => fn(), fallback = null) {
   const [, , subject, cases, dflt] = node;
   const pad = '  '.repeat(ind);
-  const rows = mapped ? (n, role, fn) => mark(cx, n, role, fn) : (n, role, fn) => fn();
   liveScope(cx, () => {
     cx.b.emit('switch (');
     mark(cx, node, 'subject', () => expr(cx, subject));
     cx.b.emit(') {\n');
-    rows(node, 'cases', () => {
+    rowMark(cx, node, 'cases', () => {
       for (const when of cases) {
-        rows(when, '$self', () => {
+        rowMark(cx, when, '$self', () => {
           const [, , conditions, body] = when;
           const braced = clauseDeclares(cx, body);
           caseLabels(cx, conditions, braced, pad);

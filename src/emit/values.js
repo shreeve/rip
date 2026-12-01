@@ -117,7 +117,8 @@ function returnLines(cx, block, stmts, ind, effect, into = null) {
 }
 
 // An if/else-if chain whose every arm lays out through `arm(block)`.
-// Returns whether the chain ends in an else.
+// Returns whether the chain ends in an else: an accumulating tail `if`
+// without one adds its missing arm.
 function ifArms(cx, node, arm) {
   const [, , cond, then, otherwise] = node;
   // The condition emits in 'value' context —

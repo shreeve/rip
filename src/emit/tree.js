@@ -20,7 +20,7 @@ export const semanticKindIn = (stores, x) => {
 };
 
 // A node headed `h` whose NodeStore row is kinded `h`: the grammar's own
-// form, not a plumbing list spelling the same head.
+// form, not a plumbing list spelling the same head (isComponentKind adds arity).
 export const isKinded = (stores, x, h) => isNode(x) && x[0] === h && semanticKindIn(stores, x) === h;
 
 // Node-shape predicates test the head AND the arity (`length` counts
@@ -114,7 +114,7 @@ const memberTarget = (t) => {
 
 // A component construct by head, arity and NodeStore semanticKind: a
 // plumbing list can begin with the names `render`, `offer` or `accept`,
-// so the kind decides everywhere (the head-naming convention).
+// so the kind decides everywhere (the head-naming convention; isKinded).
 const COMPONENT_ARITY = { component: 4, render: 3, offer: 3, accept: 4 };
 export const isComponentKind = (stores, x, kind) =>
   isNode(x) && x[0] === kind && x.length === COMPONENT_ARITY[kind] && semanticKindIn(stores, x) === kind;

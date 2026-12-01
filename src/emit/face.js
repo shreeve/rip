@@ -1541,9 +1541,8 @@ export class TsFace extends JsFace {
     return kinds;
   }
 
-  // The component hooks (tsComponentDeclares, tsComponentCtor,
-  // tsInitPropsType, this one) do nothing when `info` is null (a
-  // component with no typed-member record).
+  // Like every component hook, nothing when `info` is null (a component
+  // with no typed-member record).
   tsNoteComponentProps(cx, info) {
     if (info !== null) this.componentProps[cx.componentBinding] = { required: requiredProps(info) };
   }
@@ -2644,7 +2643,8 @@ export class TsFace extends JsFace {
   // (`__`-prefixed user names reject at parse; minted `_el0`/`_t0`/
   // `_inst1` slots and the runtime's own `_root`/`_frame` family all
   // land here), so member accesses never draw TS2339-class noise on
-  // generated shapes.
+  // generated shapes. Nothing when `info` is null, as in tsComponentCtor
+  // and tsInitPropsType.
   tsComponentDeclares(cx, info, pad) {
     if (info === null) return;
     const line = (fn) => cx.b.tsOnly(() => {
