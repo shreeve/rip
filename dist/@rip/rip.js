@@ -7541,6 +7541,9 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
   const failOpenAtEnd = (message, closer, at, end = at) => {
     throw Object.assign(source.error(message, at, end), { closer });
   };
+  const failOpenOnLine = (message, closer, at, end = at) => {
+    throw Object.assign(source.error(message, at, end), { closer, lineBound: true });
+  };
   const push = (kind, value, start, end, extra = {}) => {
     if ((kind === "STRING" || kind === "STRING_START") && (inMode("import") || inMode("export"))) {
       const prevTok = tokens[tokens.length - 1];
@@ -7730,7 +7733,7 @@ function tokenize(text, path = "<anonymous>", { tolerant = false } = {}) {
       pos++;
     }
     if (pos >= text.length)
-      failOpenAtEnd("unterminated string", delim, opener);
+      (delim.length === 1 ? failOpenOnLine : failOpenAtEnd)("unterminated string", delim, opener);
     const content = text.slice(contentStart, pos);
     pos += delim.length;
     return content;
@@ -7796,7 +7799,7 @@ ${baseline}`).join(`
       pos++;
     }
     if (pos >= text.length)
-      failOpenAtEnd("unterminated string", ctx.delim, ctx.opener);
+      (ctx.delim.length === 1 ? failOpenOnLine : failOpenAtEnd)("unterminated string", ctx.delim, ctx.opener);
     const rawChunk = text.slice(chunkStart, hash === -1 ? pos : hash);
     if (hash === -1 && !ctx.started) {
       const end = pos + ctx.delim.length;
@@ -7987,7 +7990,7 @@ ${baseline}`).join(`
       }
       i++;
     }
-    failOpenAtEnd(unfinishedTemplate(true), "`", start, start + 1);
+    failOpenOnLine(unfinishedTemplate(true), "`", start, start + 1);
   };
   const scanTypeInterpEnd = (start) => {
     let i = start, depth = 1;
@@ -8021,7 +8024,7 @@ ${baseline}`).join(`
       }
       i++;
     }
-    failOpenAtEnd("unclosed '${' — the interpolation never closes", "}", start - 2, start);
+    failOpenOnLine("unclosed '${' — the interpolation never closes", "}", start - 2, start);
   };
   const scanTypeQuoteEnd = (start) => {
     const quote = text[start];
@@ -33527,7 +33530,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "c5dbb9a9e1867927";
+var compilerBuild = () => "9dc1d5befeb273d5";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
