@@ -34,6 +34,10 @@ export const isRelation = (x) => isNode(x) && x.length === 4 && RELATION_HEADS.h
 // A membership test the intrinsic `__in` decides: a container literal
 // that is an object takes plain JavaScript `in`.
 export const isMembership = (x) => isNode(x) && x.length === 4 && (x[0] === 'in' || x[0] === '!in') && !isObjectShape(x[3]);
+// A slice as an assignment target: `["[]", obj, ["..", from, to]]`
+// (either end may be null — an open end).
+export const sliceTarget = (t) => (isNode(t) && t[0] === '[]' && t.length === 4 && isNode(t[3]) &&
+  (t[3][0] === '..' || t[3][0] === '...') && t[3].length === 4 ? t : null);
 // A pick source read once per key: a bare name or `this`. Any other
 // source binds once to its reference plan's temp.
 export const rereadsPickSource = (source) => {

@@ -15,7 +15,7 @@ import { renderType } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
-import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, isKinded, optionalGuard, controlGuard, importedNames, ifIsSimple, isPattern } from './tree.js';
+import { isBinary, isUnary, isAssign, sliceTarget, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, isKinded, optionalGuard, controlGuard, importedNames, ifIsSimple, isPattern } from './tree.js';
 import { bareRewrite, binderOf, checkBareRest, effectStatement, effectValue, importSpecOf, memberRead, notePlainRenderRead, pushReactiveFrame, reactiveDecl, reactiveRead, readonlyDecl } from './reactive.js';
 import { applyDeclareInPlace, classDeclNames, hoistEntries, hoistLine, inScope, liveStmts, patternNames, rejectDuplicateDefault, runtimeName } from './scope.js';
 import { exportStatement, importStatement } from './modules.js';
@@ -24,7 +24,7 @@ import { defStatement, ifStatement, loopStatement, returnGuardStatement, returnS
 import { switchStatement } from './match.js';
 import { collectValue, forLoop } from './loops.js';
 import { assignInPlace, collectInto, plainLoopComprehension, rejectEscapes, valueIf, valueSwitch, valueTry } from './values.js';
-import { assign, middleRestAssign, middleRestPattern, optionalAssign, sliceAssignError, sliceAssignStatement, sliceTarget } from './assign.js';
+import { assign, middleRestAssign, middleRestPattern, optionalAssign, sliceAssignError, sliceAssignStatement } from './assign.js';
 import { componentExpr, isAcceptNode, isComponentDecl, isOfferNode, isRenderNode } from './components.js';
 import { matchRead } from './render.js';
 import { call, chain, index, member, pick } from './chains.js';
@@ -1459,9 +1459,21 @@ export function emitOperand(cx, x) {
 }
 
 // `child` as a chain head (the object of a member, index or call), marked
-// as `node`'s `role`; groups when needsGrouping(child, 'head').
+// as `node`'s `role`; groups when headGroups says so.
 export function head(cx, node, role, child) {
-  grouped(cx, node, role, child, needsGrouping(child, 'head'));
+  grouped(cx, node, role, child, headGroups(cx, child));
+}
+
+// The constructs whose value form is an IIFE; one that awaits emits
+// `await (async () => …)()`.
+const VALUE_IIFE_HEADS = new Set(['if', 'try', 'switch', 'loop', 'while', 'comprehension', 'throw']);
+
+// Whether `child` groups as a chain head: when needsGrouping says so,
+// and when it is a value block that awaits, an await expression the
+// structural tiers cannot see (bare, `await (…)().x` reads `.x` from the
+// Promise).
+export function headGroups(cx, child) {
+  return needsGrouping(child, 'head') || (isNode(child) && VALUE_IIFE_HEADS.has(child[0]) && containsAwait(cx, child));
 }
 
 // `child` marked as `node`'s `role`, in parentheses when `wrap`. The parens

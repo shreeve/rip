@@ -1031,3 +1031,9 @@ test 'a dammit call result is the left side of in', "f = -> 2\nf! in [3]", false
 # The expected list names what could follow: the dammit `!` the state
 # shifts is spelled like the unary `!` that just failed, so it is left out.
 fail 'a trailing bang lists no bang among the expected tokens', 'user <~ @stash.user(1)!', "Unexpected '!' — expected newline, $, (, ."
+
+# A value block that awaits is an await expression: a trailing accessor
+# reads the awaited value, never the Promise.
+test 'an awaiting try block read by a member reads the awaited value', "g = -> Promise.resolve({x: 7})\nf = -> (try await g() catch then null).x\nf()", 7
+test 'an awaiting switch block read by an index reads the awaited value', "g = -> Promise.resolve([5])\nf = (c) -> (switch c\n  when 1 then await g()\n  else [0])[0]\nf(1)", 5
+code 'an awaiting value block groups as a chain head', 'f = -> (try await g() catch then null).x', 'let f = async function() {\n  return (await (async () => { try {\n    return await g();\n  } catch {\n    return null;\n  } })()).x;\n};'

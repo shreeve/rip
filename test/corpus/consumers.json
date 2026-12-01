@@ -2140,8 +2140,20 @@
   "ts": "2kqpq7geir6kk"
  },
  "row assignment.rip › code slice assignment with expression ends spells the count": {
-  "js": "2j420gotpiarh",
-  "ts": "172xoygul9zs0"
+  "js": "3tpdbazsm2zkr",
+  "ts": "1461ix15amlq"
+ },
+ "row assignment.rip › test a slice assignment evaluates its start once": {
+  "js": "1gng1gpx3fyrr",
+  "ts": "1p25y0ibrd8io"
+ },
+ "row assignment.rip › test a slice assignment evaluates its start before its end": {
+  "js": "2jpalvs9kchfu",
+  "ts": "1jhqf5w3amzym"
+ },
+ "row assignment.rip › code a slice assignment binds an impure start to a temp": {
+  "js": "3dk2wkceg4dbp",
+  "ts": "7jsvoooerwj0"
  },
  "row assignment.rip › fail a slice assignment has no value form": {
   "js": "1mhtl4s1glzyj",
@@ -2739,6 +2751,18 @@
   "js": "2nb3lqdeg8lko",
   "ts": "2nb3lqdeg8lko"
  },
+ "row async.rip › test an awaiting try block read by a member reads the awaited value": {
+  "js": "122himd8d1ito",
+  "ts": "1al75qb90masj"
+ },
+ "row async.rip › test an awaiting switch block read by an index reads the awaited value": {
+  "js": "gfq1xlxc254t",
+  "ts": "12i0nn6g5pm5d"
+ },
+ "row async.rip › code an awaiting value block groups as a chain head": {
+  "js": "13ehoeq75weom",
+  "ts": "3if7411552e89"
+ },
  "row basic.rip › test empty array": {
   "js": "22lclok0q5cyq",
   "ts": "cdnn2uirrgbo"
@@ -2998,6 +3022,14 @@
  "row basic.rip › test slice entire array": {
   "js": "3p21yktnxh3u8",
   "ts": "uyfe4g64t68s"
+ },
+ "row basic.rip › test an inclusive slice end evaluates as written": {
+  "js": "2m5ps0ef38kfl",
+  "ts": "iisnq8h6eed4"
+ },
+ "row basic.rip › code an inclusive slice end groups under its coercion": {
+  "js": "3uuck5pt8hsli",
+  "ts": "3i7gui6e791ut"
  },
  "row basic.rip › test slice from property to end": {
   "js": "2h3aarwoaw230",
@@ -9463,6 +9495,14 @@
   "js": "16tac9mwgbzgj",
   "ts": "24diybhppuy2f"
  },
+ "row control.rip › fail a counted loop whose count reads 'it' rejects": {
+  "js": "mg83yffzvkfk",
+  "ts": "mg83yffzvkfk"
+ },
+ "row control.rip › test a counted loop's count may hold a function that owns its own 'it'": {
+  "js": "2gm5npkwoojds",
+  "ts": "2s3cgqkorv555"
+ },
  "row control.rip › fail a yield in a tail counted loop rejects": {
   "js": "1npo20hr6h3pq",
   "ts": "1npo20hr6h3pq"
@@ -12092,8 +12132,8 @@
   "ts": "1wjim2o3qs7iw"
  },
  "row loops.rip › test a runtime-step loop body's chained comparison leaves the loop source alone": {
-  "js": "1yib16p3oof89",
-  "ts": "27cz23cwi6g4p"
+  "js": "17a1fh8op74w6",
+  "ts": "vyj758udihb0"
  },
  "row loops.rip › test a stepped range body's chained comparison leaves the bound alone": {
   "js": "5njoou9wgvvo",
@@ -12582,6 +12622,10 @@
  "row loops.rip › fail a step that reads the range loop variable rejects": {
   "js": "3mppozftfb2hi",
   "ts": "3mppozftfb2hi"
+ },
+ "row loops.rip › test a stepped loop evaluates its source before its step": {
+  "js": "233kmmzeh55z9",
+  "ts": "38bg4ml948n7x"
  },
  "row loops.rip › fail a comprehension step that reads its range variable rejects": {
   "js": "mnwdhkcnb67h",

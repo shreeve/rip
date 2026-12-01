@@ -2291,6 +2291,9 @@ fail 'a return in a tail operand rejects', "f = (c) ->\n  10 + if c\n    a = 1\n
 fail 'a return in a tail call argument rejects', "f = (c, log) ->\n  log.push if c\n    a = 1\n    return 5\n  else 1", ":4:5: emitter: 'return' cannot leave a construct used as a value"
 fail 'a return in a tail assignment value rejects', "f = (c) ->\n  x = if c\n    a = 1\n    return 5\n  else 2", ":4:5: emitter: 'return' cannot leave a construct used as a value"
 test 'a tail counted loop returns from its body', "f = ->\n  loop 3\n    return 5 if it is 1\n    it\nf()", 5
+# `loop n` binds `it` as its counter before the count evaluates.
+fail "a counted loop whose count reads 'it' rejects", "f = ->\n  loop it\n    1", "a `loop` count cannot read 'it'"
+test "a counted loop's count may hold a function that owns its own 'it'", "xs = [1, -2, 3]\nn = 0\nloop xs.filter(-> it > 0).length\n  n += 1\nn", 2
 fail "a yield in a tail counted loop rejects", "g = ->\n  loop 3\n    yield 1", "yield cannot suspend a construct used as a value"
 # A collecting loop's tail construct lays out in place: a nested loop
 # collects into its own temp, which pushes, and each arm of an if, try or

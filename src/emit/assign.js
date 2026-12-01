@@ -3,7 +3,7 @@
 
 import { isNode, isNone, isStruct, wordOf, mkLeaf } from '../sexpr.js';
 import { PROTO_GENERIC_PARAMS, SPINE_HEADS } from './helpers.js';
-import { protoMemberTarget, isSpread, isObjectShape, isPattern } from './tree.js';
+import { protoMemberTarget, isSpread, isObjectShape, isPattern, sliceTarget } from './tree.js';
 import { aliasCopy, annotationValue, checkExportedConstWrite, checkImportWrite, expr, head, hostGlobal, isIntegerLiteral, mark, positionedError, positionedErrorAt, registerVoidValue, repeatSafeValue, withDeopt, withExpression, withPattern, withTarget } from './core.js';
 import { checkMemberWrite, isAmbientReadonly, isComputedName, isSeededName } from './reactive.js';
 import { loopTempName, patternNames } from './scope.js';
@@ -408,13 +408,6 @@ export function middleRestAssign(cx, node, ind) {
   });
 }
 
-// A slice as an assignment target: `["[]", obj, ["..", from, to]]`
-// (either end may be null — an open end).
-export function sliceTarget(t) {
-  return isNode(t) && t[0] === '[]' && t.length === 4 && isNode(t[3]) &&
-    (t[3][0] === '..' || t[3][0] === '...') && t[3].length === 4 ? t : null;
-}
-
 // `a[i..j] = v` → `a.splice(i, count, ...[].concat(v))`: the range's
 // elements are replaced in place by the value's — an array's items,
 // a scalar as one item (CoffeeScript's concat reading). An open end
@@ -423,7 +416,9 @@ export function sliceTarget(t) {
 // exclusive one, folded when both ends are integer literals. An
 // array-literal value without holes spreads inline. A negative
 // literal bound rejects: a count from the end needs the length,
-// which the read form (`slice`) has and `splice` does not.
+// which the read form (`slice`) has and `splice` does not. A start the
+// count reads again binds once to its plan's temp (`a.splice(_k = f(),
+// j - _k + 1, …)`).
 export function sliceAssignStatement(cx, node) {
   const [, , target, value] = node;
   const [, , obj, range] = target;
@@ -440,12 +435,15 @@ export function sliceAssignStatement(cx, node) {
     if (plain(x)) expr(cx, x);
     else { cx.b.emit('('); expr(cx, x); cx.b.emit(')'); }
   };
+  const start = refPlan(cx, node).key;
   mark(cx, node, '$self', () => {
     mark(cx, node, 'target', () => mark(cx, target, '$self', () => {
       head(cx, target, 'object', obj);
       cx.b.emit('.splice(');
       mark(cx, target, 'key', () => {
-        if (isNone(from)) cx.b.emit('0'); else endExpr(from);
+        if (isNone(from)) cx.b.emit('0');
+        else if (start !== null) { cx.b.emit(`${start} = `); expr(cx, from); }
+        else endExpr(from);
         cx.b.emit(', ');
         if (isNone(to)) {
           cx.b.emit(hostGlobal(cx, 'Infinity'));
@@ -453,7 +451,7 @@ export function sliceAssignStatement(cx, node) {
           cx.b.emit(String(int(to) - (isNone(from) ? 0 : int(from)) + (op === '..' ? 1 : 0)));
         } else {
           endExpr(to);
-          if (!isNone(from)) { cx.b.emit(' - '); endExpr(from); }
+          if (!isNone(from)) { cx.b.emit(' - '); if (start !== null) cx.b.emit(start); else endExpr(from); }
           if (op === '..') cx.b.emit(' + 1');
         }
       });

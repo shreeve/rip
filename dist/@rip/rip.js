@@ -10035,6 +10035,7 @@ var isUnary = (x) => isNode(x) && x.length === 3 && UNARY_HEADS.has(x[0]);
 var isAssign = (x) => isNode(x) && ASSIGNS.has(x[0]) && x.length === 4;
 var isRelation = (x) => isNode(x) && x.length === 4 && RELATION_HEADS.has(x[0]);
 var isMembership = (x) => isNode(x) && x.length === 4 && (x[0] === "in" || x[0] === "!in") && !isObjectShape(x[3]);
+var sliceTarget = (t) => isNode(t) && t[0] === "[]" && t.length === 4 && isNode(t[3]) && (t[3][0] === ".." || t[3][0] === "...") && t[3].length === 4 ? t : null;
 var rereadsPickSource = (source) => {
   const word = wordOf(source);
   return word !== undefined && (word === "this" || isIdentifierName(word));
@@ -11378,6 +11379,12 @@ class Analysis {
     }
     if (x.length !== 4)
       return;
+    const slice = h === "=" ? sliceTarget(x[2]) : null;
+    if (slice !== null) {
+      if (!isNone(slice[3][2]) && !isNone(slice[3][3]))
+        this.ps.planSites.push({ node: x, slice: true, extra: this.extra });
+      return;
+    }
     const synth = h === "//=" || h === "%%=";
     const target = x[2];
     const optLink = optionalGuard(target);
@@ -13088,6 +13095,11 @@ class Analysis {
           return false;
         return this.repeatSafe(w, site.extra, env, pre, sub) || known.has(w);
       };
+      if (site.slice) {
+        if (!safe(site.node[2][3][2]))
+          plans.push({ node: site.node, recv: false, obj: false, key: true });
+        continue;
+      }
       const target = site.node[2];
       const recv = site.optLink !== null && !safe(site.optLink[2]);
       let obj = false;
@@ -15443,7 +15455,7 @@ function classCode(cx, node, ind) {
   }
   if (!isNone(parent)) {
     cx.b.emit(" extends ");
-    grouped(cx, node, "parent", parent, needsGrouping(parent, "head"));
+    grouped(cx, node, "parent", parent, headGroups(cx, parent));
   }
   cx.b.emit(` {
 `);
@@ -15995,7 +16007,7 @@ function taggedTemplate(cx, node) {
   mark(cx, node, "$self", () => {
     const tag = node[2];
     mark(cx, node, "tag", () => {
-      if (needsGrouping(tag, "head")) {
+      if (headGroups(cx, tag)) {
         cx.b.emit("(");
         expr(cx, tag);
         cx.b.emit(")");
@@ -16542,7 +16554,7 @@ function chain(cx, node) {
       f.savedTarget = cx.inTarget;
       cx.inTarget = false;
       if (isInner)
-        asReference(cx, n[2], () => grouped(cx, n, "object", n[2], needsGrouping(n[2], "head") || isIntegerLiteral(wordOf(n[2]))));
+        asReference(cx, n[2], () => grouped(cx, n, "object", n[2], headGroups(cx, n[2]) || isIntegerLiteral(wordOf(n[2]))));
       else
         f.role = beginMark(cx, n, "object");
     } else if (kind === "index") {
@@ -16780,7 +16792,8 @@ function slice(cx, range) {
       mark(cx, range, "to", () => cx.b.emit(String(Number(end) + 1)));
     } else {
       cx.b.emit("+");
-      mark(cx, range, "to", () => expr(cx, to));
+      const fuses = isUpdate(to) || isNode(to) && to[0] === "+" && to.length === 3;
+      grouped(cx, range, "to", to, fuses || jsTier(to) !== "unary" && needsGrouping(to, "operand"));
       cx.b.emit(" + 1 || 9e9");
     }
   }
@@ -17357,8 +17370,10 @@ function ifChain(cx, node, ind) {
 
 // src/emit/loops.js
 function loopBindingNames(cx, node) {
-  if (isNode(node) && node[0] === "loop" && node[1].over === "times")
+  if (isNode(node) && node[0] === "loop" && node[1].over === "times") {
+    checkLoopCount(cx, node);
     return ["it"];
+  }
   const clause = isSourceLoop(node) ? node : isComprehensionNode(node) ? node[3] : null;
   if (clause === null)
     return [];
@@ -17413,6 +17428,12 @@ function checkLoopSource(cx, loop, names) {
     throw loopPartError(cx, loop, source, ["iterable", "object"], `emitter: the loop variable '${hit}' is read in its own source — the loop binds '${hit}' before ` + `its source evaluates, so the source cannot reach an outer '${hit}'; rename the loop variable`);
   }
   checkLoopStep(cx, loop, step, new Set(ranged ? names : header), names);
+}
+function checkLoopCount(cx, loop) {
+  const count = loop[3];
+  if (!containsBareIt(cx, count))
+    return;
+  throw loopPartError(cx, loop, count, ["count"], "emitter: a `loop` count cannot read 'it' — the loop binds 'it' as its counter before the count evaluates, " + "so the count cannot reach an outer 'it'; compute the count into another name first (`n = it` then `loop n`)");
 }
 function checkLoopStep(cx, loop, step, header, names) {
   if (step === null)
@@ -17815,10 +17836,11 @@ function indexedHeader(cx, node, clause, step) {
     }
   } else {
     const stp = liveTemp(cx, "_step");
-    cx.b.emit(`for (let ${stp} = `);
+    cx.b.emit("for (let ");
+    bind();
+    cx.b.emit(`${stp} = `);
     mark(cx, node, "step", () => expr(cx, step));
     cx.b.emit(", ");
-    bind();
     declIdx();
     cx.b.emit(` = ${stp} > 0 ? 0 : `);
     ref();
@@ -22056,9 +22078,6 @@ ${"  ".repeat(ind)}`);
     });
   });
 }
-function sliceTarget(t) {
-  return isNode(t) && t[0] === "[]" && t.length === 4 && isNode(t[3]) && (t[3][0] === ".." || t[3][0] === "...") && t[3].length === 4 ? t : null;
-}
 function sliceAssignStatement(cx, node) {
   const [, , target, value] = node;
   const [, , obj, range] = target;
@@ -22079,6 +22098,7 @@ function sliceAssignStatement(cx, node) {
       cx.b.emit(")");
     }
   };
+  const start = refPlan(cx, node).key;
   mark(cx, node, "$self", () => {
     mark(cx, node, "target", () => mark(cx, target, "$self", () => {
       head(cx, target, "object", obj);
@@ -22086,7 +22106,10 @@ function sliceAssignStatement(cx, node) {
       mark(cx, target, "key", () => {
         if (isNone(from))
           cx.b.emit("0");
-        else
+        else if (start !== null) {
+          cx.b.emit(`${start} = `);
+          expr(cx, from);
+        } else
           endExpr(from);
         cx.b.emit(", ");
         if (isNone(to)) {
@@ -22097,7 +22120,10 @@ function sliceAssignStatement(cx, node) {
           endExpr(to);
           if (!isNone(from)) {
             cx.b.emit(" - ");
-            endExpr(from);
+            if (start !== null)
+              cx.b.emit(start);
+            else
+              endExpr(from);
           }
           if (op === "..")
             cx.b.emit(" + 1");
@@ -23856,7 +23882,11 @@ function emitOperand(cx, x) {
     cx.b.emit(")");
 }
 function head(cx, node, role, child) {
-  grouped(cx, node, role, child, needsGrouping(child, "head"));
+  grouped(cx, node, role, child, headGroups(cx, child));
+}
+var VALUE_IIFE_HEADS = new Set(["if", "try", "switch", "loop", "while", "comprehension", "throw"]);
+function headGroups(cx, child) {
+  return needsGrouping(child, "head") || isNode(child) && VALUE_IIFE_HEADS.has(child[0]) && containsAwait(cx, child);
 }
 function grouped(cx, node, role, child, wrap) {
   if (wrap)
@@ -33525,7 +33555,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "cad08eab4f3f8fcb";
+var compilerBuild = () => "6089b6664f761db0";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
