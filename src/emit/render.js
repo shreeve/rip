@@ -752,24 +752,51 @@ function rejectUnboundText(cx, node, root, at) {
 
 // Every tag starts its own line: after a head, a tag-spelled word, chain or
 // call (`x`, reading `r`) is the line's text, so one carrying what only an
-// element takes (an id, classes, attributes, a branch or children) rejects,
-// and so does an argument it holds that would build markup or name nothing
-// (`p a disabled`, `p a b "t"` with `b` unbound); its root naming nothing
-// rejects as text that reads nothing. `outer` is the word heading the call.
-const MARKUP_ARG_READINGS = new Set(['tag', 'unbound', 'component', 'slot']);
+// element takes (an id, classes, attributes, a branch or children) rejects.
+// A tight call is a value call (`span caption(Object)`): only those reject
+// among its arguments. A spaced one's words are text or reject naming the
+// word (`p a b`, `p a disabled` with `b`, `disabled` unbound), and a tag
+// word with its own text there gets the same check. Its root naming
+// nothing rejects as text that reads nothing. `outer` heads the call.
+const BRANCH_KINDS = new Set(['if', 'switch', 'loop', 'slot']);
 function rejectInlineMarkup(cx, x, r, outer = x) {
-  const markup = (a) => (wordOf(a) !== undefined ? MARKUP_ARG_READINGS.has(wordReading(cx, a))
-    : isObjectShape(a) || isChildren(a) || (isNode(a) && !['text', 'element'].includes(renderReading(a).kind)));
+  const tight = tightCall(cx, x);
+  const markup = (a) => isObjectShape(a) || isChildren(a) || (wordOf(a) === undefined && isNode(a) &&
+    (tight ? BRANCH_KINDS.has(renderReading(a).kind) : !['text', 'element'].includes(renderReading(a).kind)));
   if (r.id !== undefined || r.classExprs !== undefined || r.args.some(markup)) {
-    throw wordError(cx, tagLeaf(outer, renderReading(outer).tag) ?? outer, 'emitter: every tag starts its own line — put ' +
-      `\`${textOf(cx, isCall(outer) ? outer[2] : outer)}\` on its own indented line to nest it (after the head a tag word ` +
-      "is the line's text, which takes no attributes or children)");
-  }
-  for (const a of r.args) {
-    const ar = wordOf(a) === undefined && isNode(a) ? renderReading(a) : null;
-    if (ar?.kind === 'element') rejectInlineMarkup(cx, a, ar, outer);
+    // A bound word whose only markup is its children may have meant its value.
+    const value = outer === x && r.id === undefined && r.classExprs === undefined && pathRootBound(cx, r.tag) &&
+      r.args.every((a) => isChildren(a) || !markup(a));
+    const text = r.args.filter((a) => !isChildren(a)).map((a) => textOf(cx, a)).join(', ');
+    throw ownLineError(cx, outer, value ? `, or write \`${textOf(cx, x[2])}(${text})\` for its value` : '');
   }
   if (!pathRootBound(cx, r.tag)) rejectUnboundText(cx, x, r.tag, 'inline');
+  if (tight) return;
+  for (const a of r.args) {
+    const word = wordOf(a);
+    const reading = word === undefined ? null : wordReading(cx, a);
+    if (reading === 'tag') rejectUnboundText(cx, a, word, 'inline');
+    if (reading === 'unbound') {
+      throw wordError(cx, a, `emitter: '${word}' names nothing here, so the text \`${textOf(cx, x).split('\n')[0]}\` reads ` +
+        `nothing — put \`${ownLineHead(cx, outer)}\` on its own indented line to give it the \`${word}\` attribute`);
+    }
+    if (reading === 'component' || reading === 'slot') throw ownLineError(cx, outer);
+    const ar = word === undefined && isNode(a) ? renderReading(a) : null;
+    if (ar?.kind === 'element') rejectInlineMarkup(cx, a, ar, outer);
+  }
+}
+
+// The one-tag rejection for `x`, a tag or component heading markup after a
+// head; `fix` adds a fix-it. A dynamic-class head is named whole.
+function ownLineHead(cx, x) {
+  const head = textOf(cx, isCall(x) ? x[2] : x);
+  return head.endsWith('.') ? textOf(cx, x).split('\n')[0] : head;
+}
+function ownLineError(cx, x, fix = '') {
+  const r = renderReading(x);
+  return wordError(cx, tagLeaf(x, r.tag) ?? (isCall(x) ? x[2] : x), 'emitter: every tag starts its own line — put ' +
+    `\`${ownLineHead(cx, x)}\` on its own indented line to nest it${fix} (after the head a word is the line's text, ` +
+    'which takes no attributes or children)');
 }
 
 // The main render-tree dispatch, by the node's reading (renderReading).
@@ -788,6 +815,7 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       if (reading === 'unbound') throw unboundWordError(cx, sexpr, word, `globalThis.${word}`);
       return MARKUP_READINGS.has(reading);
     }
+    if (inline && reading === 'component') throw ownLineError(cx, sexpr);
     rejectBoundMarkup(cx, sexpr, word, VALUE_READINGS.has(reading));
     return renderWord(cx, sexpr, word, reading);
   }
@@ -825,9 +853,11 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
     case 'loop': return probe || renderLoop(cx, sexpr);
     case 'slot': return probe || renderSlot(cx, sexpr, r.args);
     case 'component':
-      // After a head, a call with no attribute is text (`span Card(1)` calls
-      // `Card`, a render local's or a class's, which rejects without `new`).
+      // After a head nothing mounts: a tight call with no attribute is text
+      // (`span Card(1)` calls `Card`, a render local's or a class's, which
+      // rejects without `new`), and any other component or path rejects.
       if (inline && tightCall(cx, sexpr) && !r.args.some(isObjectShape)) break;
+      if (inline) throw ownLineError(cx, sexpr);
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case 'element': {
       // A tag word or selector heads an element by its spelling; after a
@@ -1488,6 +1518,7 @@ function renderElementWord(cx, el, siblings, k, owner, inline) {
   const reading = wordReading(cx, leaf);
   if (reading === 'unbound') return renderBareAttribute(cx, el, word, siblings, k, owner);
   if (inline && reading === 'tag') rejectUnboundText(cx, leaf, word, 'inline');
+  if (inline && reading === 'component') throw ownLineError(cx, leaf);
   if (!inline) rejectBoundMarkup(cx, leaf, word, VALUE_READINGS.has(reading));
   if (reading !== 'nothing') renderAppend(cx, el, renderWord(cx, leaf, word, reading));
 }

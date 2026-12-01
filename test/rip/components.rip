@@ -9408,8 +9408,8 @@ fail 'a child component body cannot await', '''
   ''', 'render body evaluates synchronously'
 
 # An element renders every argument but its attribute objects as a child,
-# so an element nested INLINE on the line is a child position too, and so
-# is the children block an inline arrow opens.
+# so its inline text is a child position too, and so is the children block
+# an inline arrow opens.
 fail 'an inline text child cannot await', '''
   A = component
     render
@@ -10221,33 +10221,13 @@ fail 'a component before the block takes none of it', '''
         b "x"
   ''', ':6:7: emitter: a block or `->` belongs to the head of its line, not to `Card` — start a line with `Card` to nest it there'
 
-code 'a component path before the block leaves it to the head', '''
+fail 'a component path after a head rejects before a block', '''
   import UI from './ui.js'
   A = component
     render
       p UI.Card
         b "x"
-  ''', '''
-  import UI from './ui.js';
-  let A = class extends __Component {
-    _init(__given) {
-    }
-    _create() {
-      this._el0 = document.createElement('p');
-      this._el0.setAttribute('data-part', 'A');
-      [this._inst1, this._el2] = __mountChild(this, 'UI.Card', () => new UI.Card({}));
-      this._el0.appendChild(this._el2);
-      this._el3 = document.createElement('b');
-      this._t0 = document.createTextNode("x");
-      this._el3.appendChild(this._t0);
-      this._el0.appendChild(this._el3);
-      return this._el0;
-    }
-    _setup() {
-      this._el2 = __setupChild(this._inst1, this._el2, 'UI.Card');
-    }
-  };
-  '''
+  ''', ':4:7: emitter: every tag starts its own line — put `UI.Card` on its own indented line to nest it'
 
 fail 'an unbound selector before the block is the text of the head, which reads nothing', '''
   A = component
@@ -10310,7 +10290,7 @@ fail 'a word after a nested component path takes no block', '''
     render
       p UI.Card i
         b "x"
-  ''', ':4:15: emitter: a block or `->` belongs to the head of its line, not to `i` — give `UI.Card` and `i` lines of their own to nest it there'
+  ''', ':4:7: emitter: every tag starts its own line — put `UI.Card` on its own indented line to nest it'
 
 fail "a word after an inline branch's element takes no block", '''
   A = component
@@ -10799,7 +10779,7 @@ fail 'a parenthesized switch whose branch reads as render markup has no reading'
         else span "y")
   ''', 'a parenthesized branch is a value, and this branch reads as render markup'
 
-fail 'a transition after a nested tag word belongs to the nested element', '''
+fail 'a transition after a tag word after a head rejects', '''
   A = component
     ok := true
     render
@@ -10965,7 +10945,7 @@ fail 'a nested tag word with its own text takes no children arrow', '''
         span "k"
   ''', ':3:7: emitter: every tag starts its own line — put `a` on its own indented line to nest it'
 
-fail 'a word nested in a nested element takes no one-line arrow', '''
+fail 'a tag word with a word after a head takes no one-line arrow', '''
   export A = component
     render
       p a b -> span "k"
@@ -11448,11 +11428,11 @@ fail 'a parenthesized component path with an unbound root rejects, as the mounte
     render
       p (nope.Title)
 ''', ":3:8: emitter: 'nope' names nothing in scope, so `(nope.Title)` reads no value — write `(globalThis.nope.Title)` to read a global"
-fail 'a component path with an unbound root rejects', '''
+fail 'a component path with an unbound root after a head rejects', '''
   export A = component
     render
       p nope.Title
-''', ":3:7: emitter: component 'nope.Title' is not defined in this module"
+''', ':3:7: emitter: every tag starts its own line — put `nope.Title` on its own indented line to nest it'
 fail 'a parenthesized type-only import names no value', '''
   import type { Title } from './t.rip'
   export A = component
@@ -12382,6 +12362,132 @@ code 'a tight call after a head is a value call, its callee spelled like a tag o
   };
   '''
 
+# A tight call's arguments are values, whatever its callee spells.
+
+code 'a tag-spelled tight call after a head takes a global as its argument', '''
+  caption = (s) -> s
+  export A = component
+    render
+      span caption(Object)
+  ''', '''
+  let caption = function(s) {
+    return s;
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('span');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(caption(Object) ?? '');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  '''
+
+code 'a tag-spelled tight call after a head takes a capitalized member as its argument', '''
+  I18N = {Save: "s"}
+  label = (s) -> s
+  export A = component
+    render
+      button label(I18N.Save)
+  ''', '''
+  let I18N = {Save: "s"};
+  let label = function(s) {
+    return s;
+  };
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('button');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = label(I18N.Save) ?? ''; });
+    }
+  };
+  '''
+
+code 'a tag-spelled selector call after a head takes an unbound capitalized path as its argument', '''
+  data = {get: (x) -> x}
+  export A = component
+    render
+      p data.get(Keys.Name)
+  ''', '''
+  let data = {get(x) {
+    return x;
+  }};
+  export const A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('p');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode('');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { this._t0.data = data.get(Keys.Name) ?? ''; });
+    }
+  };
+  '''
+
+# After a head nothing mounts: a component or capitalized path there rejects,
+# bare, with arguments, or with attributes; only its tight call is a value.
+fail 'a component with attributes after a head rejects', '''
+  Card = component
+    @title := ""
+    render
+      div
+        slot
+  export A = component
+    render
+      p "x", Card(title: 1)
+  ''', ':8:12: emitter: every tag starts its own line — put `Card` on its own indented line to nest it'
+
+fail 'a capitalized path after a head rejects', '''
+  Status = {Active: 1}
+  export A = component
+    render
+      p Status.Active
+  ''', ':4:7: emitter: every tag starts its own line — put `Status.Active` on its own indented line to nest it'
+
+fail 'a capitalized path with text after a head rejects', '''
+  Status = {Active: 1}
+  export A = component
+    render
+      p Status.Active 1
+  ''', ':4:7: emitter: every tag starts its own line — put `Status.Active` on its own indented line to nest it'
+
+fail 'a capitalized path with attributes after a head rejects', '''
+  Status = {Active: 1}
+  export A = component
+    render
+      p Status.Active(x: 1)
+  ''', ':4:7: emitter: every tag starts its own line — put `Status.Active` on its own indented line to nest it'
+
+# A bound tag word whose children make it markup may have meant its value.
+fail 'a bound tag word with text and a block after a head offers its value', '''
+  export A = component
+    a := (x) -> x
+    render
+      p a "t"
+        b "x"
+  ''', ':4:7: emitter: every tag starts its own line — put `a` on its own indented line to nest it, or write `a("t")` for its value'
+
+fail 'a dynamic-class tag word after a head is named whole', '''
+  export A = component
+    render
+      ul
+        li a.("x")
+  ''', ':4:10: emitter: every tag starts its own line — put `a.("x")` on its own indented line to nest it'
+
 fail 'a tight call with an attribute after a head rejects', '''
   export A = component
     render
@@ -12908,8 +13014,8 @@ code 'a member call spelled like a tag alone on its line renders its value', '''
   };
   '''
 
-# After a head, a bound word with its own text and no attribute rejects;
-# its tight call is the value, and unbound or with an attribute it nests.
+# After a head a tag word with its own text is its value, spaced or tight;
+# unbound it reads nothing, and with an attribute it rejects.
 code 'a bound word after a head with its own text is its value', '''
   import { caption } from './x.rip'
   export A = component
@@ -13013,7 +13119,7 @@ fail "a bare word inside a tag word's text after a head rejects", '''
     a := 1
     render
       p a disabled
-  ''', ':4:7: emitter: every tag starts its own line — put `a` on its own indented line to nest it'
+  ''', ":4:9: emitter: 'disabled' names nothing here, so the text `a disabled` reads nothing — put `a` on its own indented line to give it the `disabled` attribute"
 
 fail "an unbound tag word inside a tag word's text after a head reads nothing", '''
   export A = component
@@ -13327,21 +13433,22 @@ code "an element's children inside its own parentheses", '''
   };
   '''
 
-# A tilde after a nested selector is its transition, never a bitwise not.
-fail "a transition after a nested selector is that element's", '''
+# A tilde after a selector after a head is a transition, never a bitwise
+# not, so the selector rejects.
+fail 'a transition after a selector after a head rejects', '''
   A = component
     render
       p a.btn ~fade
   ''', ':3:7: emitter: every tag starts its own line — put `a.btn` on its own indented line to nest it'
 
-fail "a transition after a nested component path is that component's", '''
+fail 'a transition after a nested component path rejects', '''
   import UI from './ui.js'
   A = component
     ok := true
     render
       if ok
         p UI.Card ~fade
-  ''', ":6:18: emitter: a transition directive has no child-component reading"
+  ''', ':6:9: emitter: every tag starts its own line — put `UI.Card` on its own indented line to nest it'
 
 # An exported name is a binding like any other.
 fail 'an exported binding counts as one for a custom element that reads as a subtraction', '''
