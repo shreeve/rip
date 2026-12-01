@@ -3625,6 +3625,42 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
+  // The advisory's walk overlaps each level's requests; the `--public`
+  // walk runs them in order. `f` reaches `unknown[]` twice on one level,
+  // under the same declaration: as its unannotated return's index value,
+  // which claims nothing, and as `Box`'s type argument, which `f`'s
+  // annotation claims. The claim is part of the `seen` key, so both
+  // arrivals are opened and both walks find the `unknown` under the
+  // unclaimed one, whichever arrival comes first.
+  test('a pair reached claimed and unclaimed on one level finds the same `unknown` in both walks', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rip-check-admit-'));
+    try {
+      fs.copyFileSync(TSCONFIG, path.join(dir, 'tsconfig.json'));
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ workspaces: ['packages/*'] }));
+      for (const p of ['lib', 'app']) fs.mkdirSync(path.join(dir, 'packages', p), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'node_modules', '@k'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'packages', 'lib', 'package.json'),
+        JSON.stringify({ name: '@k/lib', exports: { '.': './lib.rip' } }));
+      fs.writeFileSync(path.join(dir, 'packages', 'lib', 'lib.rip'), [
+        'export interface Box<T>',
+        '  v: T',
+        '',
+        'pick = -> {} as { [k: string]: unknown[] }',
+        '',
+        'export f: Box<unknown[]> & typeof pick = Object.assign(pick, { v: [] })',
+      ].join('\n') + '\n');
+      fs.symlinkSync(path.join('..', '..', 'packages', 'lib'), path.join(dir, 'node_modules', '@k', 'lib'));
+      fs.writeFileSync(path.join(dir, 'packages', 'app', 'package.json'),
+        JSON.stringify({ name: '@k/app', rip: { strict: true } }));
+      fs.writeFileSync(path.join(dir, 'packages', 'app', 'app.rip'), "import { f } from '@k/lib'\nconsole.log f.v\n");
+      // In turn: two checks of one directory share its mirror.
+      const advisory = await check(dir, [path.join('packages', 'app')]);
+      const audit = await check(dir, ['--public', path.join('packages', 'lib')]);
+      expect(advisory.stdout).toContain('1 value imported from `@k/lib` is `any` (`f`)');
+      expect(audit.stdout).toMatch(/lib\.rip:6:8 +unknown +at: f\(\)\[\]\[\]/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   // An `export { name }` clause forwards what came in untyped; nothing at
   // that position consumes it — the same rule as the import specifier one
   // node over.

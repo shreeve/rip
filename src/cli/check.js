@@ -1396,6 +1396,7 @@ if (compiled.size > 0) {
                 only: names,
                 synthesized,
                 claims: false,
+                ordered: false,
               }).catch(() => null);
               if (walked === null || walked.unresolved !== null) continue;
               // A name this importer took can also be clean only because
