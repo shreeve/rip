@@ -191,6 +191,14 @@ is the owner's call.
   before applying edits. Unmeasured.
 - tsgo crashes on a request for a closed document's diagnostics. Noted
   here only; no upstream report.
+- A workspace path containing `[id]` loses `rip/*` and `process` once the
+  first file closes.
+- An answer can be mapped through a newer face than the one it was asked
+  against (a race between a request and a face rewrite).
+- Adding a folder to an already multi-root workspace gets no warning;
+  the warning is issued at startup only.
+- Re-gating an importer when an open dependency's annotations change
+  costs about 0.8 ms per re-pull for a 10-import importer.
 
 ### `rip check` speed
 
@@ -265,6 +273,10 @@ lines wrongly (counts are corpus sites):
 - Contextual words used as identifiers color as keywords: `from`,
   `own`, `it`, and `use` (not a keyword at all).
 - `s =~` splits into `=` and `~`.
+
+Grammar pins test each rule's regex; a tokenization harness on the real
+TextMate engine (`vscode-textmate` + `vscode-oniguruma` as dev
+dependencies) would catch bleeds the regex pins cannot.
 
 ### Render-DSL intelligence — CLOSED
 
