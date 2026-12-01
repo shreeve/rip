@@ -1377,6 +1377,144 @@ test 'a render switch reads its subject once per evaluation and mounts the match
     globalThis.document = prior
 ''', ['mount 2 B+ab', 'z 2 other+rest', 'c 2 B+rest', 'a 2 A+ab']
 
+# A switch's arms are one swap, so every arm that declares a transition
+# plays its leave when the switch moves off it — the default arm and a
+# later `when` arm alike.
+test 'a render switch plays the leaving arm\'s transition on every swap', '''
+  saved = [globalThis.document, globalThis.requestAnimationFrame]
+  log = []
+  mk = (tag, data) ->
+    n = { tag, data, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->), addEventListener: (->), removeEventListener: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) ->
+      n.childNodes.splice(n.childNodes.indexOf(c), 1)
+      c.parentNode = null
+      c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  play = (n) -> n.classList = { add: ((...cs) -> log.push "#{c.split('-')[1]}:#{n.tag}" for c in cs when c.endsWith('-active')), remove: (->) }; n
+  globalThis.document = { createElement: ((t) -> play mk(t)), createComment: (-> mk('#comment')), createTextNode: ((t) -> mk('#text', t)), head: mk('head') }
+  globalThis.requestAnimationFrame = ->
+  try
+    App = component
+      k := 'b'
+      render
+        div
+          switch k
+            when 'a'
+              span ~fade, 'A'
+            when 'b'
+              em ~fade, 'B'
+            else
+              b ~fade, 'other'
+    app = App.new()
+    app.mount(mk('root'))
+    for v in ['z', 'a']
+      log.push v
+      app.k.value = v
+    log
+  finally
+    [globalThis.document, globalThis.requestAnimationFrame] = saved
+''', ['enter:em', 'z', 'leave:em', 'enter:b', 'a', 'leave:b', 'enter:span']
+
+# A switch's `when` tests run in the swap's own scope: inside a loop row,
+# the row's render local is in scope there.
+test 'a render switch in a loop row compares against the row\'s render local', '''
+  prior = globalThis.document
+  mk = (tag, data) ->
+    n = { tag, data, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->), addEventListener: (->), removeEventListener: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      if c.tag is '#fragment'
+        n.insertBefore(k, ref) for k in c.childNodes.slice()
+        return c
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) ->
+      n.childNodes.splice(n.childNodes.indexOf(c), 1)
+      c.parentNode = null
+      c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: ((t) -> mk('#text', t)), createDocumentFragment: (-> mk('#fragment')) }
+  text = (n) -> if n.tag is '#text' then String(n.data) else n.childNodes.map(text).join('')
+  try
+    App = component
+      k := 7
+      render
+        ul
+          for r in [5, 7]
+            loc = r
+            li
+              switch k
+                when 1 then span "one"
+                when loc then span "L"
+                else span "-"
+    app = App.new()
+    root = mk('root')
+    app.mount(root)
+    out = [text(root)]
+    for v in [5, 1]
+      app.k.value = v
+      out.push text(root)
+    out
+  finally
+    globalThis.document = prior
+''', ['-L', 'L-', 'oneone']
+
+# A bare member reads through `this`, so a regex switch over one binds
+# it once, in a method and in a render alike.
+test 'a regex switch over a plain member reads it once, in a method and in a render', '''
+  prior = globalThis.document
+  mk = (tag, data) ->
+    n = { tag, data, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->), addEventListener: (->), removeEventListener: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) ->
+      n.childNodes.splice(n.childNodes.indexOf(c), 1)
+      c.parentNode = null
+      c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: ((t) -> mk('#text', t)) }
+  try
+    C = component
+      label = 'yy'
+      pick = ->
+        switch label
+          when /^x/ then 'x'
+          when 'yy' then 'y'
+      render
+        div
+          switch label
+            when /^x/ then span 'x'
+            when 'yy' then span 'y'
+    c = C.new()
+    reads = 0
+    Object.defineProperty c, 'label', get: -> reads += 1; 'yy'
+    out = [c.pick(), reads]
+    reads = 0
+    c.mount(mk('root'))
+    out.push reads
+    out
+  finally
+    globalThis.document = prior
+''', ['y', 1, 1]
+
 # The updater re-runs on every dependency change, so every re-evaluation
 # reaches the child as a direct read did: an identical value re-asserts
 # over a child's own write,

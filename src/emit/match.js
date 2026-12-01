@@ -5,7 +5,7 @@ import { isNode, isNone, mkCall, mkNode, mkLeaf, wordOf } from '../sexpr.js';
 import { CTRL_BREAK } from './helpers.js';
 import { isMatchArm, isBlock } from './tree.js';
 import { containsCtrl, emitOperand, expr, mark, positionedError, repeatSafeValue, statement } from './core.js';
-import { isReactiveName } from './reactive.js';
+import { resolveBareRead } from './reactive.js';
 import { inCtrl, liveScope, liveStmts, loopTempName } from './scope.js';
 import { braceBlock } from './control.js';
 import { accumulateBlock, accumulateBody, accumulateMissingArm, findCapturedCtrl } from './values.js';
@@ -87,14 +87,16 @@ function matchArmTest(cx, c, subj) {
 }
 
 // The if/else chain a match switch lowers to. The subject binds
-// once unless it is a repeat-safe, non-reactive name, which every test
-// reads directly; `arm(body)` lays out one arm's body (a brace
-// block in statement position, a returning block in value position).
+// once unless it is a repeat-safe name that reads as itself, which
+// every test reads directly — a bare member or reactive name reads
+// through `this` or `.value` and binds; `arm(body)` lays out one arm's
+// body (a brace block in statement position, a returning block in
+// value position).
 export function matchChain(cx, node, ind, arm) {
   const [, , subject, cases, dflt] = node;
   const pad = '  '.repeat(ind);
   const word = wordOf(subject);
-  const plainRead = isIdentifierName(word ?? '') && repeatSafeValue(cx, subject) && !isReactiveName(cx, word);
+  const plainRead = isIdentifierName(word ?? '') && repeatSafeValue(cx, subject) && resolveBareRead(cx, word) === null;
   const ref = plainRead ? null : loopTempName(cx, '_switch');
   const subj = () => (ref !== null ? cx.b.emit(ref) : mark(cx, node, 'subject', () => expr(cx, subject)));
   if (ref !== null) {

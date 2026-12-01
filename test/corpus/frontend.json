@@ -7655,6 +7655,24 @@
   "tolerant": "24n5us4fmh8ls",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a render switch plays the leaving arm's transition on every swap": {
+  "tokens": "1o8bpxkwkou5r",
+  "tree": "2jlcc63li8v4n",
+  "tolerant": "37h7an33tiuly",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a render switch in a loop row compares against the row's render local": {
+  "tokens": "1cgfq7e1wsm7k",
+  "tree": "29v68jsq7lwyc",
+  "tolerant": "3fajg92zlikgc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a regex switch over a plain member reads it once, in a method and in a render": {
+  "tokens": "2jfqpp6yflrul",
+  "tree": "1fv9xo82s4zi",
+  "tolerant": "3pygfmk7eo3a9",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test a reactive child prop pushes every re-evaluation and never the constructed value": {
   "tokens": "z1rk6xgo3uea",
   "tree": "pswu2n8lch7a",

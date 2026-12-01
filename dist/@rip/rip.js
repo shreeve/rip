@@ -18346,7 +18346,7 @@ function matchChain(cx, node, ind, arm) {
   const [, , subject, cases, dflt] = node;
   const pad = "  ".repeat(ind);
   const word = wordOf(subject);
-  const plainRead = isIdentifierName(word ?? "") && repeatSafeValue(cx, subject) && !isReactiveName(cx, word);
+  const plainRead = isIdentifierName(word ?? "") && repeatSafeValue(cx, subject) && resolveBareRead(cx, word) === null;
   const ref = plainRead ? null : loopTempName(cx, "_switch");
   const subj = () => ref !== null ? cx.b.emit(ref) : mark(cx, node, "subject", () => expr(cx, subject));
   if (ref !== null) {
@@ -33652,7 +33652,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "bbb460f2d496f465";
+var compilerBuild = () => "cd0e77ba21fa9f31";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
