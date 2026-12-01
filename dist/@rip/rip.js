@@ -9602,10 +9602,6 @@ class MappingBuilder {
     this.length += text.length;
     return this;
   }
-  get frameNode() {
-    const f = this.frames;
-    return f.length === 0 ? null : f[f.length - 1].nodeId;
-  }
   get currentMark() {
     const f = this.frames;
     return f.length === 0 ? null : f[f.length - 1];
@@ -10035,6 +10031,7 @@ var semanticKindIn = (stores, x) => {
   const id = stores.idOf(x);
   return id === null ? null : stores.node(id)?.semanticKind ?? null;
 };
+var isKinded = (stores, x, h) => isNode(x) && x[0] === h && semanticKindIn(stores, x) === h;
 var isBinary = (x) => isNode(x) && BINOPS.has(x[0]) && x.length === 4;
 var isUnary = (x) => isNode(x) && x.length === 3 && UNARY_HEADS.has(x[0]);
 var isAssign = (x) => isNode(x) && ASSIGNS.has(x[0]) && x.length === 4;
@@ -10109,7 +10106,7 @@ function componentMembers(stores, body) {
       return add("effect", s, null, { reject: isNone(s[2]) ? null : "bound" });
     if (isComponentKind(stores, s, "offer")) {
       const payload = s[2];
-      if (!isNode(payload) || payload[0] !== "state" || semanticKindIn(stores, payload) !== "state")
+      if (!isKinded(stores, payload, "state"))
         add("offer", s, null, { reject: "offer" });
       return classify(payload, s);
     }
@@ -10348,7 +10345,6 @@ function isPostfixTypeIn(stores, x) {
   const id = stores.idOf(x);
   return id === null || stores.node(id)?.semanticKind === x[0];
 }
-var isEffect = (stores, x) => x[0] === "effect" && semanticKindIn(stores, x) === "effect";
 function awaitsWithin(x, stores) {
   if (!Array.isArray(x))
     return false;
@@ -10363,7 +10359,7 @@ function awaitsWithin(x, stores) {
     return true;
   if (head === "class")
     return awaitsWithin(x[3], stores);
-  if (head === "->" || head === "=>" || head === "def" || head === "schema" || isEffect(stores, x))
+  if (head === "->" || head === "=>" || head === "def" || head === "schema" || isKinded(stores, x, "effect"))
     return false;
   for (let i = 2;i < x.length; i++)
     if (awaitsWithin(x[i], stores))
@@ -10837,8 +10833,7 @@ class Analysis {
     this.annotates = false;
   }
   kindOf(x) {
-    const id = this.stores.idOf(x);
-    return id === null ? null : this.stores.node(id)?.semanticKind ?? null;
+    return semanticKindIn(this.stores, x);
   }
   typeName(nameNode) {
     const reason = typeNameReason(wordOf(nameNode));
@@ -10900,26 +10895,22 @@ class Analysis {
     return line;
   }
   isReactiveDecl(x) {
-    const h = x[0];
-    if (h !== "state" && h !== "computed")
-      return false;
-    const k = this.kindOf(x);
-    return k === "state" || k === "computed";
+    return isKinded(this.stores, x, "state") || isKinded(this.stores, x, "computed");
   }
   isEffectDecl(x) {
-    return x[0] === "effect" && this.kindOf(x) === "effect";
+    return isKinded(this.stores, x, "effect");
   }
   isReadonlyDecl(x) {
-    return x[0] === "readonly" && this.kindOf(x) === "readonly";
+    return isKinded(this.stores, x, "readonly");
   }
   isGateDecl(x) {
-    return x[0] === "gate" && this.kindOf(x) === "gate";
+    return isKinded(this.stores, x, "gate");
   }
   isModuleImport(x) {
-    return x[0] === "import" && this.kindOf(x) === "import";
+    return isKinded(this.stores, x, "import");
   }
   isComponentDecl(x) {
-    return x[0] === "component" && this.kindOf(x) === "component";
+    return isKinded(this.stores, x, "component");
   }
   patternNames(p, out = [], binding = false, at = null, leaves = null) {
     if (!isStruct(p)) {
@@ -12947,7 +12938,7 @@ class Analysis {
     const params = s.implicitIt && s.bareIt ? IT_PARAMS : s.hparams;
     if (!program) {
       for (const p of params) {
-        const hit = paramMatchWrite(p);
+        const hit = ownMatchWrite(p);
         if (hit !== null) {
           s.paramErr = this.positioned("emitter: a parameter default cannot write the last-match binding — " + "`_` lives in the enclosing body, which a default cannot reach (move the match into the body)", hit);
           break;
@@ -14524,7 +14515,7 @@ function isMatchWrite(x) {
   }
   return false;
 }
-function paramMatchWrite(p) {
+function ownMatchWrite(p) {
   if (!Array.isArray(p) || wordOf(p) !== undefined || isNone(p))
     return null;
   if (isFunc(p) || isNode(p) && p[0] === "def")
@@ -14532,7 +14523,7 @@ function paramMatchWrite(p) {
   if (isMatchWrite(p))
     return p;
   for (let i = isNode(p) ? 2 : 0;i < p.length; i++) {
-    const hit = paramMatchWrite(p[i]);
+    const hit = ownMatchWrite(p[i]);
     if (hit !== null)
       return hit;
   }
@@ -15340,12 +15331,7 @@ function emitFunc(cx, node) {
       const inline = !isVoid && !gap && stmts.length === 1 && hoist.length === 0 && !statementOnly(stmts[0]) && !laysOutTail(stmts[0]) && !(isNode(stmts[0]) && (["def", "return", "if", "while"].includes(stmts[0][0]) || isBlock(stmts[0])));
       if (inline) {
         mark(cx, node, "body", () => {
-          const wrap = needsGrouping(stmts[0], "operand") || isObjectShape(stmts[0]);
-          if (wrap)
-            cx.b.emit("(");
-          expr(cx, stmts[0]);
-          if (wrap)
-            cx.b.emit(")");
+          operandExpr(cx, stmts[0], true);
         });
       } else {
         funcBlock(cx, node, block, stmts, ind, hoist, isVoid);
@@ -16425,6 +16411,7 @@ function matchReceiverClose(cx) {
   cx.b.emit(".match(");
 }
 function regexIndex(cx, node, obj, regex, capture) {
+  matchWritten(cx, node);
   mark(cx, node, "$self", () => {
     cx.b.emit(`((_ = ${runtimeName(cx, "toMatchable")}(`);
     mark(cx, node, "object", () => expr(cx, obj));
@@ -16442,6 +16429,7 @@ function matchOp(cx, node) {
   if (isNode(node[2]) && node[2][0] === "=~" && !node[2].parenthesized) {
     throw positionedError(cx, node, "emitter: `=~` does not chain — `a =~ b =~ c` would match the first match RESULT against the second pattern (parenthesize: `(a =~ b) =~ c`, or split the matches)");
   }
+  matchWritten(cx, node);
   mark(cx, node, "$self", () => {
     cx.b.emit(`(_ = ${runtimeName(cx, "toMatchable")}(`);
     mark(cx, node, "left", () => expr(cx, node[2]));
@@ -17040,19 +17028,22 @@ function returnLines(cx, block, stmts, ind, effect, into = null) {
 `);
   });
 }
-function returnifyIf(cx, node, ind, effect = false, into = null) {
+function ifArms(cx, node, arm) {
   const [, , cond, then, otherwise] = node;
   cx.b.emit("if (");
   grouped(cx, node, "condition", cond, needsGrouping(cond, "operand"));
   cx.b.emit(") ");
-  mark(cx, node, "then", () => returnBlock(cx, then, ind, effect, into));
-  if (!isNone(otherwise)) {
-    cx.b.emit(" else ");
-    if (isIf(otherwise))
-      returnifyIf(cx, otherwise, ind, effect, into);
-    else
-      mark(cx, node, "else", () => returnBlock(cx, otherwise, ind, effect, into));
-  }
+  mark(cx, node, "then", () => arm(then));
+  if (isNone(otherwise))
+    return false;
+  cx.b.emit(" else ");
+  if (isIf(otherwise))
+    return ifArms(cx, otherwise, arm);
+  mark(cx, node, "else", () => arm(otherwise));
+  return true;
+}
+function returnifyIf(cx, node, ind, effect = false, into = null) {
+  ifArms(cx, node, (block) => returnBlock(cx, block, ind, effect, into));
 }
 function rejectEscapes(cx, node) {
   if (cx.valueChecked.has(node))
@@ -17135,31 +17126,12 @@ function valueSwitch(cx, node, effect = false) {
 }
 function switchArms(cx, node, ind, effect, into = null) {
   const [, , subject, cases, dflt] = node;
-  const pad = "  ".repeat(ind);
   const arm = (body) => returnBlock(cx, body, ind, effect, into);
   if (hasMatchArms(cases)) {
     checkMatchSwitch(cx, node);
     matchChain(cx, node, ind, arm);
   } else if (!isNone(subject)) {
-    liveScope(cx, () => {
-      cx.b.emit("switch (");
-      mark(cx, node, "subject", () => expr(cx, subject));
-      cx.b.emit(`) {
-`);
-      for (const when of cases) {
-        const [, , conditions, body] = when;
-        const braced = clauseDeclares(cx, body);
-        caseLabels(cx, conditions, braced, pad);
-        returnCaseBody(cx, body, ind, effect, braced, into);
-      }
-      if (!isNone(dflt)) {
-        const braced = clauseDeclares(cx, dflt);
-        cx.b.emit(`${pad}  default:${braced ? " {" : ""}
-`);
-        returnCaseBody(cx, dflt, ind, effect, braced, into);
-      }
-      cx.b.emit(`${pad}}`);
-    }, "switch");
+    switchFrame(cx, node, ind, (body, braced) => returnCaseBody(cx, body, ind, effect, braced, into));
   } else {
     whenChain(cx, cases, dflt, arm);
   }
@@ -17280,7 +17252,10 @@ function accumulateTail(cx, stmt, ind, into) {
   if (!ctrl)
     rejectEscapes(cx, stmt);
   if (isIf(stmt)) {
-    mark(cx, stmt, "$self", () => accumulateIf(cx, stmt, ind, into));
+    mark(cx, stmt, "$self", () => {
+      if (!ifArms(cx, stmt, (block) => accumulateBlock(cx, block, ind, into)))
+        accumulateMissingArm(cx, ind, into);
+    });
   } else if (stmt[0] === "switch") {
     switchStatement(cx, stmt, ind, into);
   } else if (isNone(stmt[4])) {
@@ -17296,22 +17271,6 @@ ${pad}`);
 ${pad}${into}.push(...${tmp});`);
   }
   return true;
-}
-function accumulateIf(cx, node, ind, into) {
-  const [, , cond, then, otherwise] = node;
-  cx.b.emit("if (");
-  grouped(cx, node, "condition", cond, needsGrouping(cond, "operand"));
-  cx.b.emit(") ");
-  mark(cx, node, "then", () => accumulateBlock(cx, then, ind, into));
-  if (!isNone(otherwise)) {
-    cx.b.emit(" else ");
-    if (isIf(otherwise))
-      accumulateIf(cx, otherwise, ind, into);
-    else
-      mark(cx, node, "else", () => accumulateBlock(cx, otherwise, ind, into));
-  } else {
-    accumulateMissingArm(cx, ind, into);
-  }
 }
 function accumulateMissingArm(cx, ind, into) {
   cx.b.emit(` else {
@@ -18434,7 +18393,6 @@ function whenTests(cx, conditions) {
 }
 function switchStatement(cx, node, ind, into = null) {
   const [, , subject, cases, dflt] = node;
-  const pad = "  ".repeat(ind);
   const block = (body) => into === null ? braceBlock(cx, body, ind) : accumulateBlock(cx, body, ind, into);
   if (hasMatchArms(cases)) {
     checkMatchSwitch(cx, node);
@@ -18452,34 +18410,39 @@ function switchStatement(cx, node, ind, into = null) {
         accumulateMissingArm(cx, ind, into);
       return;
     }
-    liveScope(cx, () => {
-      cx.b.emit("switch (");
-      mark(cx, node, "subject", () => expr(cx, subject));
-      cx.b.emit(`) {
-`);
-      mark(cx, node, "cases", () => {
-        for (const when of cases) {
-          mark(cx, when, "$self", () => {
-            const [, , conditions, body] = when;
-            const braced = clauseDeclares(cx, body);
-            caseLabels(cx, conditions, braced, pad);
-            caseBody(cx, body, ind, into, braced);
-          });
-        }
-      });
-      if (!isNone(dflt)) {
-        const braced = clauseDeclares(cx, dflt);
-        cx.b.emit(`${pad}  default:${braced ? " {" : ""}
-`);
-        caseBody(cx, dflt, ind, into, braced);
-      } else if (into !== null) {
-        cx.b.emit(`${pad}  default:
-${pad}    ${into}.push(undefined);
-`);
-      }
-      cx.b.emit(`${pad}}`);
-    }, "switch");
+    switchFrame(cx, node, ind, (body, braced) => caseBody(cx, body, ind, into, braced), mark, into === null ? null : `${into}.push(undefined);`);
   });
+}
+function switchFrame(cx, node, ind, clause, rowMark = (cx, n, role, fn) => fn(), fallback = null) {
+  const [, , subject, cases, dflt] = node;
+  const pad = "  ".repeat(ind);
+  liveScope(cx, () => {
+    cx.b.emit("switch (");
+    mark(cx, node, "subject", () => expr(cx, subject));
+    cx.b.emit(`) {
+`);
+    rowMark(cx, node, "cases", () => {
+      for (const when of cases) {
+        rowMark(cx, when, "$self", () => {
+          const [, , conditions, body] = when;
+          const braced = clauseDeclares(cx, body);
+          caseLabels(cx, conditions, braced, pad);
+          clause(body, braced);
+        });
+      }
+    });
+    if (!isNone(dflt)) {
+      const braced = clauseDeclares(cx, dflt);
+      cx.b.emit(`${pad}  default:${braced ? " {" : ""}
+`);
+      clause(dflt, braced);
+    } else if (fallback !== null) {
+      cx.b.emit(`${pad}  default:
+${pad}    ${fallback}
+`);
+    }
+    cx.b.emit(`${pad}}`);
+  }, "switch");
 }
 function whenChain(cx, cases, dflt, arm) {
   cases.forEach((when, i) => {
@@ -18562,7 +18525,8 @@ function renderBody(cx, renderStmt, ind, frame) {
     forceNonStatic: false,
     root: null,
     originNode: renderStmt,
-    renameHazardNames: new Set
+    renameHazardNames: new Set,
+    matchCreate: false
   };
   cx.rstate = {
     elCount: 0,
@@ -18585,7 +18549,8 @@ function renderBody(cx, renderStmt, ind, frame) {
     transitionSlot: null,
     suppressedPairs: new Set,
     slotSeen: false,
-    scopeDepth: cx.scopes.length
+    scopeDepth: cx.scopes.length,
+    match: ownMatchWrite(renderStmt[2]) !== null
   };
   const body = renderStmt[2];
   const stmts = isBlock(body) ? body.slice(2) : [body];
@@ -18608,6 +18573,9 @@ function renderBody(cx, renderStmt, ind, frame) {
         cx.b.emit(`${ipad}let ${[...classRecord.locals].join(", ")};
 `);
       }
+      if (classRecord.matchCreate = createsMatch(cx, classRecord))
+        cx.b.emit(`${ipad}let _;
+`);
       replayCreates(cx, classRecord, ipad);
     });
     cx.b.emit(`${ipad}return ${rootVar};
@@ -18663,6 +18631,8 @@ function pushReplayFrame(cx, rec) {
 }
 function replayCreates(cx, rec, pad) {
   const prevPad = cx.replayPad;
+  const prevSite = cx.matchSite;
+  cx.matchSite = matchSite(cx, rec.matchCreate);
   try {
     for (const { node, fn, semi, indent = "" } of rec.creates) {
       const linePad = pad + indent;
@@ -18676,15 +18646,20 @@ function replayCreates(cx, rec, pad) {
     }
   } finally {
     cx.replayPad = prevPad;
+    cx.matchSite = prevSite;
   }
 }
 function replaySetups(cx, rec, pad) {
+  const prevSite = cx.matchSite;
   for (const s of rec.setups) {
+    cx.matchSite = matchSite(cx, s.match === true);
     if (s.kind === "effect") {
       cx.face.tsRenderDirectives(cx, s.node, pad);
       cx.b.emit(pad);
       mark(cx, s.node, "$self", () => {
         cx.b.emit(`${runtimeName(cx, "__effect")}(() => { `);
+        if (s.match)
+          cx.b.emit("let _; ");
         withNarrowedReads(cx, () => {
           cx.face.tsNarrowGuard(cx);
           s.fn();
@@ -18698,10 +18673,45 @@ function replaySetups(cx, rec, pad) {
       s.fn(pad);
     }
   }
+  cx.matchSite = prevSite;
 }
 var withNarrowedReads = (cx, fn) => withField(cx, "narrowedReads", cx.face.tsNarrowedReadNames(cx), fn);
 function renderLine(cx, node, fn, semi = true) {
   cx.rstate.sink.creates.push({ node, fn, semi });
+}
+var holdsMatch = (cx, x) => cx.rstate.match && x != null && ownMatchWrite(x) !== null;
+var OWN_LINE_KINDS = new Set(["element", "if", "switch", "loop"]);
+function createsMatch(cx, rec) {
+  if (!cx.rstate.match)
+    return false;
+  const live = new Set(rec.setups.map((s) => s.node));
+  return rec.creates.some(({ node }) => !live.has(node) && node != null && !OWN_LINE_KINDS.has(renderReading(node).kind) && holdsMatch(cx, node));
+}
+var matchSite = (cx, declared) => cx.rstate.match ? { declared, wrote: false } : null;
+var rejectMatchName = (cx, name, node, what) => {
+  if (name === "_" && cx.rstate.match) {
+    throw positionedError(cx, node, `emitter: a ${what} cannot be named \`_\` in a render that writes \`_\` — there \`_\` is the last match; choose another name`);
+  }
+};
+var ownsMatch = (cx) => cx.scopes.slice(cx.rstate.scopeDepth).some((s) => s.has("_"));
+function matchWritten(cx, node) {
+  const site = cx.matchSite;
+  if (site === null || ownsMatch(cx))
+    return;
+  if (site.declared === null) {
+    throw positionedError(cx, node, "emitter: a handler cannot write `_` outside its own function — the expression runs " + "at each event, apart from the render; write the match inside the handler (`@click: -> …`)");
+  }
+  if (!site.declared)
+    throw new Error("emitter: a render match write landed in a site that declares no `_`");
+  site.wrote = true;
+}
+function matchRead(cx, node) {
+  const site = cx.matchSite;
+  if (site === null || ownsMatch(cx))
+    return;
+  if (site.wrote && cx.scopes.length === cx.rstate.scopeDepth)
+    return;
+  throw wordError(cx, node, "emitter: `_` here holds no match — in a render that writes `_`, the matches claim the name, and each generated function and each function written there has its own `_`, " + "set only by a match written before this point in it, never an enclosing `_` (rename an import or binding called " + "`_`): each live text, attribute, condition, loop head, child prop and event handler is a site, and so is each " + "branch and loop body; name the match as a member, which stays live: `m ~= name.match(/a(b)/)`, then `if m` and " + "`span m[1]`");
 }
 function newRenderVar(cx, hint = "el") {
   return recordVar(cx, `_${hint}${cx.rstate.elCount++}`);
@@ -18731,7 +18741,7 @@ function newBlockName(cx) {
 function renderEffect(cx, node, fn, checkExpr) {
   if (checkExpr !== undefined)
     checkSetupLocalRefs(cx, checkExpr, node);
-  cx.rstate.sink.setups.push({ kind: "effect", node, fn });
+  cx.rstate.sink.setups.push({ kind: "effect", node, fn, match: holdsMatch(cx, checkExpr ?? node) });
 }
 function renderVarKind(cx, name, node) {
   const R = cx.rstate;
@@ -18812,6 +18822,7 @@ function renderBinding(cx, stmt) {
   if (name.startsWith("__")) {
     throw positionedError(cx, stmt, reservedRenderName("render local", name));
   }
+  rejectMatchName(cx, name, stmt, "render local");
   if (loopEntryOf(cx, name) !== null) {
     throw positionedError(cx, stmt, `emitter: '${name}' is a loop variable — a render local cannot re-declare or assign it; give the local another name`);
   }
@@ -20035,7 +20046,7 @@ function renderBind(cx, el, pair, prop, value, objExpr, site) {
     cx.face.tsEventParam(cx, el, event);
     cx.b.emit(") => { ");
     const targetStart = cx.b.offset;
-    withExpression(cx, () => expr(cx, value));
+    withField(cx, "matchSite", matchSite(cx, null), () => withExpression(cx, () => expr(cx, value)));
     site([targetStart, cx.b.offset]);
     cx.b.emit(` = ${ev}.${accessor};`);
     if (touch !== null) {
@@ -20126,7 +20137,7 @@ function checkUserSpelledBind(cx, pair) {
   }
 }
 function handlerExpr(cx, value) {
-  withField(cx, "handler", value, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value))));
+  withField(cx, "matchSite", matchSite(cx, null), () => withField(cx, "handler", value, () => withExpression(cx, () => asReference(cx, value, () => expr(cx, value)))));
 }
 function rejectClassHandler(cx, value) {
   if (wordOf(value) !== undefined)
@@ -20232,15 +20243,20 @@ function renderChildComponent(cx, node, name, args) {
   const props = [];
   const propCell = (key, value, fn) => () => {
     cx.b.emit(`${runtimeName(cx, "__prop")}('${unquote(key)}', () => `);
+    const declared = holdsMatch(cx, value);
+    if (declared)
+      cx.b.emit("{ let _; ");
     const narrowed = cx.face.tsNarrowGuard(cx, "thunk");
+    if (declared && !narrowed)
+      cx.b.emit("return ");
     const group = isObjectShape(value);
     if (group)
       cx.b.emit("(");
-    cx.face.tsCellValue(cx, value, fn);
+    withField(cx, "matchSite", matchSite(cx, declared), () => cx.face.tsCellValue(cx, value, fn));
     if (group)
       cx.b.emit(")");
     cx.face.tsNarrowGuardClose(cx, narrowed, "thunk");
-    cx.b.emit(")");
+    cx.b.emit(declared ? "; })" : ")");
   };
   const eventBindings = [];
   const seenKeys = new Map;
@@ -20665,6 +20681,7 @@ function walkFactory(cx, part, kind, originNode, loopEntry = null, claims = [], 
     root: null,
     isStatic: false,
     originNode,
+    matchCreate: false,
     hasKids: false,
     kidsVar: null,
     renameHazardNames,
@@ -20784,6 +20801,7 @@ function renderCond(cx, node, markNode = node) {
   sink.setups.push({
     kind: "raw",
     node: markNode,
+    match: holdsMatch(cx, cond),
     fn: (pad) => emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, hasRef, outer)
   });
   return anchorVar;
@@ -20823,6 +20841,7 @@ function renderLoop(cx, node) {
     if (v.startsWith("__")) {
       throw positionedError(cx, node, reservedRenderName("render loop variable", v));
     }
+    rejectMatchName(cx, v, node, "render loop variable");
   }
   checkBlockHead(cx, iter, node);
   const itemVar = vars[0];
@@ -20855,6 +20874,7 @@ function renderLoop(cx, node) {
   sink.setups.push({
     kind: "raw",
     node,
+    match: holdsMatch(cx, iter) || holdsMatch(cx, keyExpr),
     fn: (pad) => emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan)
   });
   return anchorVar;
@@ -20947,6 +20967,9 @@ function emitCondSetup(cx, pad, markNode, node, anchorVar, thenRec, elseRec, has
     if (hasRef)
       cx.b.emit(`${p3}${runtimeName(cx, "__batch")}(() => {
 `);
+    if (cx.matchSite?.declared)
+      cx.b.emit(`${p3}let _;
+`);
     cx.face.tsNarrowGuard(cx, "line", p3);
     cx.b.emit(`${p3}const ${show} = !!(`);
     mark(cx, markNode, "$self", () => mark(cx, markNode, "condition", () => renderExpr(cx, node[2])));
@@ -21008,6 +21031,9 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
 `);
     emitScaffoldDecl(cx, `${p2}const ${state}`, "{ blocks: [], keys: [] }");
     cx.b.emit(`${p2}${runtimeName(cx, "__effect")}(() => {
+`);
+    if (cx.matchSite?.declared)
+      cx.b.emit(`${p3}let _;
 `);
     cx.b.emit(p3);
     if (hasRef)
@@ -21141,6 +21167,9 @@ function emitFactory(cx, rec, ind, renderStmt) {
         cx.b.emit(`${p3}_s: true,
 `);
       cx.b.emit(`${p3}c() {
+`);
+      if (rec.matchCreate = createsMatch(cx, rec))
+        cx.b.emit(`${p4}let _;
 `);
       cx.face.tsNarrowGuard(cx, "line", p4);
       withNarrowedReads(cx, () => replayCreates(cx, rec, p4));
@@ -23196,6 +23225,7 @@ class Context {
     this.voidReason = null;
     this.exprDepth = 0;
     this.renderRecord = null;
+    this.matchSite = null;
     this.postfixGuardDepth = 0;
     this.schemaBinding = null;
     this.schemaCode = new Map;
@@ -23221,19 +23251,16 @@ class Context {
   }
 }
 function isReactiveDecl(cx, x) {
-  if (!isNode(x) || x[0] !== "state" && x[0] !== "computed")
-    return false;
-  const kind = semanticKindIn(cx.stores, x);
-  return kind === "state" || kind === "computed";
+  return isKinded(cx.stores, x, "state") || isKinded(cx.stores, x, "computed");
 }
 function isGateDecl(cx, x) {
-  return isNode(x) && x[0] === "gate" && semanticKindIn(cx.stores, x) === "gate";
+  return isKinded(cx.stores, x, "gate");
 }
 function isEffectDecl(cx, x) {
-  return isNode(x) && x[0] === "effect" && semanticKindIn(cx.stores, x) === "effect";
+  return isKinded(cx.stores, x, "effect");
 }
 function isReadonlyDecl(cx, x) {
-  return isNode(x) && x[0] === "readonly" && semanticKindIn(cx.stores, x) === "readonly";
+  return isKinded(cx.stores, x, "readonly");
 }
 function pureSpine(cx, x) {
   if (wordOf(x) !== undefined)
@@ -23774,20 +23801,11 @@ function replDeclEcho(cx, node) {
   if (!cx.options.repl || node !== cx.lastProgramStmt || !isNode(node))
     return;
   const target = wordOf(node[2]);
-  if (target === undefined)
-    return;
-  let name = null;
-  let unwrap = false;
-  if (isReactiveDecl(cx, node)) {
-    name = target;
-    unwrap = true;
-  } else if (isReadonlyDecl(cx, node) || isEffectDecl(cx, node)) {
-    name = target;
-  }
-  if (name === null)
+  const unwrap = isReactiveDecl(cx, node);
+  if (target === undefined || !(unwrap || isReadonlyDecl(cx, node) || isEffectDecl(cx, node)))
     return;
   cx.b.emit(`
-const ${replSlot(cx)} = ${name}${unwrap ? ".value" : ""};`);
+const ${replSlot(cx)} = ${target}${unwrap ? ".value" : ""};`);
 }
 function containsAwait(cx, x) {
   return (predicateBits2(cx, x) & P_AWAIT) !== 0;
@@ -24253,6 +24271,8 @@ function leafExpr(cx, node, word) {
   if (word === "break" && cx.ctrlDepth === 0 || word === "continue" && cx.loopDepth === 0) {
     throw positionedErrorInMark(cx, node, `emitter: '${word}' outside a loop${word === "break" ? " or switch" : ""}`);
   }
+  if (word === "_" && cx.matchSite !== null)
+    matchRead(cx, node);
   emitLeaf(cx, node);
 }
 function repeatSafeValue(cx, x, extra = null) {
@@ -33627,7 +33647,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "07db56ef57ff4aa6";
+var compilerBuild = () => "73ef08a1b1dabbcc";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
