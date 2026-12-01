@@ -455,32 +455,72 @@ async function siteOf(declaration) {
   return typeof start === 'number' ? { path: declaration.path, start } : null;
 }
 
-// The symbol that DECLARES a union's property. The checker synthesizes the
-// property from each member's own, its declarations theirs in member order.
-// A member missing it — an object literal normalized beside one that has
+// The members' own declarations of a union's property, each with the types
+// it CARRIES. The checker synthesizes the property from every member's own:
+// its type is the union of theirs and its declarations are theirs in member
+// order, so neither says which member put a given type there. A member
+// missing the property — an object literal normalized beside one that has
 // it — answers with an optional `undefined` whose declaration is borrowed
-// from whichever literal first gave the checker that name: checker history,
-// not source, and often a literal in another function. Skipping members
-// whose property is `undefined`, which carries nothing a finding could name,
-// makes the answer independent of the order the checker met the literals in.
+// from whichever literal first gave the checker that name, which follows
+// checker history rather than source. An `undefined` carries nothing a
+// finding could name, so such a member carries nothing here.
 //
-// It does not make the answer exact. The union's property has the union of
-// its members' property types, and one member's declaration stands for all
-// of them: in `{ a: 1 } | { a: both }` an `unknown` under `both` is also
-// placed on `a: 1`, and in `'x' | { length: z }` the origin is the string's
-// own `length`, which no edit here reaches.
+// Whose a carried type is, by rank. 2: the package declared the property.
+// 1: a foreign declaration whose type the package's INSTANTIATION made — the
+// `any` in `PromiseFulfilledResult<any>` was written at the reference, so it
+// is placed where the union itself is, as the union's own members are. 0:
+// the foreign declaration's own type (`PromiseRejectedResult.reason: any`),
+// which is that declaration's insides. A property with no declaration to
+// compare, a mapped one, came from the instantiation too.
 //
 // Undefined when a member's type could not be resolved: the thread is lost.
-async function unionPropertyOrigin(ck, union, prop, members) {
-  for (const member of await union.getTypes()) {
+async function unionCarriers(ck, item, prop, owns, members, synthesized) {
+  const carriers = [];
+  for (const member of await item.type.getTypes()) {
     const own = (await membersOf(ck, member, members)).props.find((p) => p.name === prop.name);
     if (own === undefined) continue;
-    const type = await ck.getTypeOfSymbol(own);
-    if (type === undefined) return undefined;
-    if ((type.flags & TypeFlags.Undefined) === 0) return own;
+    const declared = await ck.getTypeOfSymbol(own);
+    if (declared === undefined) return undefined;
+    if ((declared.flags & TypeFlags.Undefined) !== 0) continue;
+    const type = await writtenType(ck, own, declared);
+    const ids = new Set([carried(type)]);
+    if (await type.isUnionType()) for (const t of await type.getTypes()) ids.add(carried(t));
+    if (declaredUnder(own, owns)) {
+      carriers.push({ ids, rank: 2, origin: own, site: undefined, stated: await isStated(own, synthesized) });
+    } else if (await instantiated(ck, own, declared)) {
+      carriers.push({ ids, rank: 1, origin: item.origin, site: item.site, stated: item.stated });
+    } else {
+      carriers.push({ ids, rank: 0, origin: own, site: undefined, stated: true });
+    }
   }
-  return prop;
+  return carriers;
 }
+
+// Whether a property's type differs from the one its declaration states:
+// the instantiation of a generic put it there.
+async function instantiated(ck, symbol, type) {
+  const node = (await firstDeclaration(symbol))?.node;
+  if (node?.name == null) return true;
+  const declaredSymbol = await ck.getSymbolAtLocation(node.name).catch(() => undefined);
+  const declared = declaredSymbol == null ? undefined : await ck.getTypeOfSymbol(declaredSymbol);
+  return declared === undefined || declared.id !== type.id;
+}
+
+// The member that carries a type found under a union's property: the
+// highest-ranked one, the first of them in member order. Null when no
+// member's own type is that one, which the checker's reduction of the
+// property type (`1 | number` is `number`) can leave.
+function carrierOf(carriers, type) {
+  const key = carried(type);
+  let best = null;
+  for (const c of carriers) if (c.ids.has(key) && (best === null || c.rank > best.rank)) best = c;
+  return best;
+}
+
+// What a carrier is matched on: a type's identity, except that `any` has
+// several (an inferred one, an error one) and a union of them keeps only
+// one, so every `any` is the same thing carried.
+const carried = (type) => ((type.flags & TypeFlags.Any) !== 0 ? 'any' : type.id);
 
 // The node that SPELLED a signature — a function type, a function
 // expression, a method — resolved from the signature's own handle, with the
@@ -637,14 +677,26 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         // annotate what the report names, and the field appears next run.
         const shadows = (item.ctorParams ?? []).some((cp) => cp.name === prop.name && cp.id === propType.id);
         if (shadows) continue;
-        const origin = union ? await unionPropertyOrigin(ck, item.type, prop, caches.members) : prop;
-        if (origin === undefined) { lost++; continue; }
+        // A union's property is placed on the member whose own property
+        // carries what is found, never on a sibling that merely shares the
+        // name, and a type only a foreign declaration's own carries is that
+        // declaration's insides. Its type, when itself a union, is
+        // apportioned in the union branch below, member by member; whatever
+        // no member carries alone falls to the first.
+        const carriers = union ? await unionCarriers(ck, item, prop, owns, caches.members, synthesized) : null;
+        if (carriers === undefined) { lost++; continue; }
+        const apportioned = carriers !== null && await propType.isUnionType();
+        const carrier = carriers === null || apportioned ? null : carrierOf(carriers, propType);
+        if (carrier?.rank === 0) continue;
+        const placed = carrier ?? carriers?.[0];
         next.push({
           type: propType,
           at: `${item.at}${item.bare ? '' : '.'}${prop.name}`,
           bare: false,
-          stated: await isStated(origin, synthesized),
-          origin,
+          stated: placed === undefined ? await isStated(prop, synthesized) : placed.stated,
+          origin: placed?.origin ?? prop,
+          site: placed?.site,
+          carriers: apportioned ? carriers : null,
         });
       }
       // What a type CONTAINS as well as what it exposes. `any[]`,
@@ -713,7 +765,16 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         for (const [i, member] of members.entries()) {
           const symbol = await member.getSymbol();
           if (symbol != null && !declaredUnder(symbol, owns)) continue;
-          next.push({ type: member, at: `${item.at}|${i}`, bare: false, stated: item.stated, origin: item.origin, site: item.site });
+          const carrier = item.carriers == null ? null : carrierOf(item.carriers, member);
+          if (carrier?.rank === 0) continue;
+          next.push({
+            type: member,
+            at: `${item.at}|${i}`,
+            bare: false,
+            stated: carrier?.stated ?? item.stated,
+            origin: carrier?.origin ?? item.origin,
+            site: carrier === null ? item.site : carrier.site,
+          });
         }
       }
     };
