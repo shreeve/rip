@@ -213,7 +213,8 @@ function nestedDef(typeName) {
 // parent writes it back (a parent must never retain raw input its
 // child's own schema would transform). Returns { value } on success,
 // { errors } on failure; issues arrive unprefixed and the caller
-// prefixes once at the field boundary.
+// prefixes once at the field boundary. `opts` (incl. `existing`) is
+// handed down unchanged, so a child runs in the parent's mode.
 function validateValue(v, typeName, opts) {
   const prim = types[typeName];
   if (prim) {
@@ -1116,7 +1117,8 @@ class SchemaDef {
 
   // Issues ranked by their root field's declaration position, stable
   // within a rank; unknown roots rank last. Field validation already
-  // reports in declaration order, so only early issues need placing.
+  // reports in declaration order, each issue rooted at its own field,
+  // so only early issues need placing.
   _orderFieldErrors(early, fieldErrors) {
     if (early.length === 0) return fieldErrors;
     const order = new Map();
