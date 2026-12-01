@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { managerRuntime } from '../../control.rip'
+import { streamText } from '../appliance/support.rip'
 
 PRELOAD = process.execArgv.find (arg) -> arg.startsWith '--preload='
 SERVER = join(import.meta.dir, '..', '..', 'manager.rip')
@@ -67,9 +68,9 @@ run = (cwd, args, env = {}) ->
     stdout: 'pipe'
     stderr: 'pipe'
     env: { ...process.env, ...env }
-  out = Response.new(proc.stdout).text()
-  err = Response.new(proc.stderr).text()
-  { proc, out, err }
+  outLog = streamText proc.stdout
+  errLog = streamText proc.stderr
+  { proc, out: outLog.done, err: errLog.done, outLog, errLog }
 
 test! 'manager loads and normalizes the app-local declaration before registering', ->
   dir = mkdtempSync join(tmpdir(), 'rip-manager-boundary-')
@@ -148,6 +149,8 @@ test! 'a project with no declared hosts claims <name>.localhost and <name>.local
     eq registration.body.hosts, ['quick.localhost', 'quick.local']
     eq registration.body.upstreams.length, 1
     eq registration.body.files.proxy_first, ['/api', '/hub']
+    # The startup report prints after registration; stop only once it has.
+    waitFor! 'startup report', -> started.outLog.text.includes 'https://quick.local/'
     process.kill 'SIGTERM'
     eq await process.exited, 143
     out = await started.out
@@ -314,7 +317,7 @@ test! 'a file root symlink that leaves its root while watching is named', ->
     waitFor! 'watched registration', ->
       calls.find (call) -> call.method is 'POST' and call.path is '/1.0/apps'
     symlinkSync outside, join(project, 'public', 'one.css')
-    sleep! 1000
+    waitFor! 'escaping link report', -> started.errLog.text.includes "File root link 'one.css'"
     started.proc.kill 'SIGTERM'
     await started.proc.exited
     stderr = await started.err
