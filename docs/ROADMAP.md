@@ -206,12 +206,9 @@ an earlier REPL line.
 
 ### Render text
 
-- The slot's text still goes through `String(children)`. The
-  single-value text rule (`x ?? ''`) does not cover it: the TS face
-  needs `__ripText` routing.
-- A trailing capitalized word in element text, as in
-  `span a instanceof Object`, compiles to `instanceof Object()`, a
-  runtime TypeError the compiler accepts silently (rule 1).
+The slot's text still goes through `String(children)`. The
+single-value text rule (`x ?? ''`) does not cover it: the TS face
+needs `__ripText` routing.
 
 ### Render-DSL intelligence — CLOSED
 
