@@ -343,12 +343,10 @@ async function widthOf(ck, type, owns, functionTypeId, members) {
 
 // The type an OPTIONAL position was written with. Under `strictNullChecks`
 // the checker adds `undefined` to an optional property or parameter —
-// `first?: any[]` arrives as `any[] | undefined` — and that arm is the
-// checker's, not the package's: a union is asked about per member, the
-// array member is a foreign reference the union rule skips, and the `any`
-// the package wrote at it would be lost behind a name the author never
-// gave (`first|0[]`). The arm is removed before the walk, so an optional
-// position reads the same under every posture. A nullable arm the author
+// `first?: Box` arrives as `Box | undefined` — and that arm is the
+// checker's, not the package's. The arm is removed before the walk, so a
+// sibling stop, a constructor's shadow ledger and a union's carriers see
+// the type the author wrote under every posture. A nullable arm the author
 // wrote goes with it; neither arm can hold an `any`.
 async function writtenType(ck, symbol, type) {
   if (type === undefined || (symbol.flags & SymbolFlags.Optional) === 0) return type;
@@ -470,8 +468,7 @@ async function siteOf(declaration) {
 // `any` in `PromiseFulfilledResult<any>` was written at the reference, so it
 // is placed where the union itself is, as the union's own members are. 0:
 // the foreign declaration's own type (`PromiseRejectedResult.reason: any`),
-// which is that declaration's insides. A property with no declaration to
-// compare, a mapped one, came from the instantiation too.
+// which is that declaration's insides.
 //
 // Undefined when a member's type could not be resolved: the thread is lost.
 async function unionCarriers(ck, item, prop, owns, members, synthesized) {
@@ -487,7 +484,7 @@ async function unionCarriers(ck, item, prop, owns, members, synthesized) {
     if (await type.isUnionType()) for (const t of await type.getTypes()) ids.add(carried(t));
     if (declaredUnder(own, owns)) {
       carriers.push({ ids, rank: 2, origin: own, site: undefined, stated: await isStated(own, synthesized) });
-    } else if (await instantiated(ck, own, declared)) {
+    } else if (await instantiated(ck, member, own, declared)) {
       carriers.push({ ids, rank: 1, origin: item.origin, site: item.site, stated: item.stated });
     } else {
       carriers.push({ ids, rank: 0, origin: own, site: undefined, stated: true });
@@ -496,13 +493,29 @@ async function unionCarriers(ck, item, prop, owns, members, synthesized) {
   return carriers;
 }
 
-// Whether a property's type differs from the one its declaration states:
-// the instantiation of a generic put it there.
-async function instantiated(ck, symbol, type) {
-  const node = (await firstDeclaration(symbol))?.node;
-  if (node?.name == null) return true;
-  const declaredSymbol = await ck.getSymbolAtLocation(node.name).catch(() => undefined);
-  const declared = declaredSymbol == null ? undefined : await ck.getTypeOfSymbol(declaredSymbol);
+// Whether a member's property type differs from the one the member itself
+// declares: the package's instantiation of a generic put it there. An
+// INSTANCE of a class or interface is asked through its declared form,
+// because what it inherits is fixed by its declaration — `interface Foo
+// extends Base<any>` carries the dependency's `any`, which `Base.x: T`
+// alone would credit to the package. Anything else, a `typeof C` with its
+// statics included, is asked through the property's declaration; a
+// property with none to compare, a mapped one, came from the instantiation
+// too.
+async function instantiated(ck, member, symbol, type) {
+  const memberSymbol = await member.getSymbol();
+  const form = memberSymbol != null && (memberSymbol.flags & (SymbolFlags.Class | SymbolFlags.Interface)) !== 0
+    ? await ck.getDeclaredTypeOfSymbol(memberSymbol).catch(() => undefined) : undefined;
+  const instance = form !== undefined && (await member.isTypeReference() ? await member.getTarget() : member).id === form.id;
+  let declaring;
+  if (instance) {
+    declaring = await ck.getPropertyOfType(form, symbol.name).catch(() => undefined);
+  } else {
+    const node = (await firstDeclaration(symbol))?.node;
+    if (node?.name == null) return true;
+    declaring = await ck.getSymbolAtLocation(node.name).catch(() => undefined);
+  }
+  const declared = declaring == null ? undefined : await ck.getTypeOfSymbol(declaring);
   return declared === undefined || declared.id !== type.id;
 }
 
@@ -521,6 +534,38 @@ function carrierOf(carriers, type) {
 // several (an inferred one, an error one) and a union of them keeps only
 // one, so every `any` is the same thing carried.
 const carried = (type) => ((type.flags & TypeFlags.Any) !== 0 ? 'any' : type.id);
+
+// The arguments of a reference, as positions under `item`: a class or
+// interface reference's own, else a generic alias's. Each is placed where
+// the reference is, which is where it was written.
+//
+// `written` keeps only what the reference WROTE. An argument its parameter
+// defaults to was filled in by the declaration — the DOM's `CustomEvent`
+// is `CustomEvent<any>`, and a bare reference to a sibling defaulting to
+// `Record<string, any>` repeats that sibling's choice — so it is not this
+// position's to fix. An argument written equal to its default reads as the
+// default.
+async function argumentsAt(ck, type, item, written = false) {
+  const reference = await type.isTypeReference();
+  const args = reference ? await ck.getTypeArguments(type) : await type.getAliasTypeArguments() ?? [];
+  const array = reference && await ck.isArrayType(type);
+  const defaults = written && args.length > 0 ? await defaultsOf(ck, type, reference) : [];
+  const out = [];
+  for (const [i, arg] of args.entries()) {
+    if (defaults[i] != null && carried(defaults[i]) === carried(arg)) continue;
+    out.push({ type: arg, at: array ? `${item.at}[]` : `${item.at}<${i}>`, bare: false, stated: item.stated, origin: item.origin, site: item.site });
+  }
+  return out;
+}
+
+// The type each parameter of a reference's generic declares as its
+// default, by position; undefined where it declares none.
+async function defaultsOf(ck, type, reference) {
+  const params = reference
+    ? await Promise.all((await (await type.getTarget()).getTypeParameters()).map(async (p) => (await firstDeclaration(await p.getSymbol()))?.node))
+    : (await firstDeclaration(await type.getAliasSymbol()))?.node?.typeParameters ?? [];
+  return await Promise.all(params.map((p) => (p?.defaultType == null ? undefined : ck.getTypeFromTypeNode(p.defaultType).catch(() => undefined))));
+}
 
 // The node that SPELLED a signature — a function type, a function
 // expression, a method — resolved from the signature's own handle, with the
@@ -588,8 +633,20 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
   let lost = 0;
   let level = [{ type: rootType, at: rootName, bare: false, stated: await isStatedExport(rootSymbol, synthesized), origin: rootSymbol }];
   while (level.length) {
+    // Queues a position, unless it names another published export. That
+    // row answers for the export's body, and only what this position wrote
+    // at the reference — the `any` in `Box<any>` — stays here.
+    const admit = async (position, next) => {
+      const stop = await siblingStop(ck, position.type, siblings, rootSymbol, owns, functionTypeId, caches);
+      if (stop === null) { next.push(position); return; }
+      deferred.add(stop);
+      next.push(...await argumentsAt(ck, position.type, position, true));
+    };
     // Opens an admitted position: what it exposes becomes the next level.
+    // A SEALED one is a foreign type the package wrote arguments into, and
+    // only those arguments are its.
     const open = async (item, next) => {
+      if (item.sealed) { next.push(...await argumentsAt(ck, item.type, item, true)); return; }
       const { signatures, props, indexInfos } = await membersOf(ck, item.type, caches.members);
       for (const [isCtor, sigs] of signatures) {
         for (const sig of sigs) {
@@ -614,22 +671,18 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
             // TAKES, and a parameter whose defects belong to another row is
             // still a parameter a field was fed from.
             if (isCtor) ctorParams.push({ name: p.name, id: pType.id });
-            const pStop = await siblingStop(ck, pType, siblings, rootSymbol, owns, functionTypeId, caches);
-            if (pStop !== null) { deferred.add(pStop); continue; }
-            next.push({
+            await admit({
               type: pType,
               at: isCtor ? `${item.at}.new(${p.name})` : `${item.at}(${p.name})`,
               bare: false,
               signature: true,
               stated: await isStated(p, synthesized),
               origin: p,
-            });
+            }, next);
           }
           const returnType = await ck.getReturnTypeOfSignature(sig);
           if (returnType === undefined) { lost++; continue; }
-          const rStop = await siblingStop(ck, returnType, siblings, rootSymbol, owns, functionTypeId, caches);
-          if (rStop !== null) { deferred.add(rStop); continue; }
-          next.push({
+          await admit({
             type: returnType,
             at: isCtor ? `${item.at}#` : `${item.at}()`,
             bare: isCtor,
@@ -649,7 +702,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
             origin: item.origin,
             site: await signatureSiteOf(sig),
             ctorParams,
-          });
+          }, next);
         }
       }
       const published = await componentSurface(ck, props, caches.members);
@@ -667,8 +720,6 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         if (published !== null && !published.has(prop.name)) continue;
         const propType = await writtenType(ck, prop, await ck.getTypeOfSymbol(prop));
         if (propType === undefined) { lost++; continue; }
-        const propStop = await siblingStop(ck, propType, siblings, rootSymbol, owns, functionTypeId, caches);
-        if (propStop !== null) { deferred.add(propStop); continue; }
         // A field that is the shadow of a constructor parameter is not its
         // own work: annotating the parameter answers both, and reporting it
         // twice overstates the edits. Decided on name AND type, never on
@@ -689,7 +740,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         const carrier = carriers === null || apportioned ? null : carrierOf(carriers, propType);
         if (carrier?.rank === 0) continue;
         const placed = carrier ?? carriers?.[0];
-        next.push({
+        await admit({
           type: propType,
           at: `${item.at}${item.bare ? '' : '.'}${prop.name}`,
           bare: false,
@@ -697,7 +748,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
           origin: placed?.origin ?? prop,
           site: placed?.site,
           carriers: apportioned ? carriers : null,
-        });
+        }, next);
       }
       // What a type CONTAINS as well as what it exposes. `any[]`,
       // `Promise<any>` and `Record<string, any>` each hand a consumer an
@@ -721,18 +772,7 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       // is not written at the reference — it is a member with a
       // declaration of its own, which is the declaration that owns it and
       // the one an edit goes to — so the site stops there.
-      if (await item.type.isTypeReference()) {
-        const args = await ck.getTypeArguments(item.type);
-        const array = await ck.isArrayType(item.type);
-        args.forEach((arg, i) => next.push({
-          type: arg,
-          at: array ? `${item.at}[]` : `${item.at}<${i}>`,
-          bare: false,
-          stated: item.stated,
-          origin: item.origin,
-          site: item.site,
-        }));
-      }
+      if (await item.type.isTypeReference()) next.push(...await argumentsAt(ck, item.type, item));
       for (const info of indexInfos) {
         // Only GENERAL indexing — a `string` or `number` key. An index
         // keyed by a pattern describes a family of names rather than the
@@ -761,20 +801,35 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
         // no alias at all. Reading that absence as "written here" opens the
         // foreign definition and reports its insides as this package's
         // defect. A member carries its own declaration and cannot lose it.
+        // Two exceptions. Beside nothing but nullable arms, which carry
+        // nothing, the union is its one other member: `any[] | null`
+        // publishes what `any[]` does, and `x: Box | null` what `x?: Box`
+        // does. A foreign alias's own union stays its insides, and so does a
+        // foreign member: an added arm drops the alias's name
+        // (`x?: OnErrorEventHandler`), so the member is sealed, checked for
+        // its own width and opened only for the arguments written into it.
+        // And a foreign member the package INSTANTIATED (a carrier of rank
+        // 1) holds the arguments the package wrote, and only those.
         const members = await item.type.getTypes();
+        const solid = union ? members.filter((m) => (m.flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0) : members;
+        const alias = solid.length === 1 ? await item.type.getAliasSymbol() : null;
+        const sole = solid.length === 1 && (alias == null || declaredUnder(alias, owns)) ? solid[0] : null;
         for (const [i, member] of members.entries()) {
-          const symbol = await member.getSymbol();
-          if (symbol != null && !declaredUnder(symbol, owns)) continue;
+          if (sole !== null && member.id !== sole.id) continue;
           const carrier = item.carriers == null ? null : carrierOf(item.carriers, member);
           if (carrier?.rank === 0) continue;
-          next.push({
+          const placed = {
             type: member,
-            at: `${item.at}|${i}`,
+            at: sole === null ? `${item.at}|${i}` : item.at,
             bare: false,
             stated: carrier?.stated ?? item.stated,
             origin: carrier?.origin ?? item.origin,
             site: carrier === null ? item.site : carrier.site,
-          });
+          };
+          const symbol = await member.getSymbol();
+          if (symbol == null || declaredUnder(symbol, owns)) await admit(placed, next);
+          else if (sole !== null) next.push({ ...placed, sealed: true });
+          else if (carrier?.rank === 1) next.push(...await argumentsAt(ck, member, placed, true));
         }
       }
     };
@@ -847,10 +902,10 @@ async function walkOne(ck, rootType, rootName, owns, rootSymbol, siblings, funct
       // The key ends every CYCLE. A type that contains itself re-arrives
       // through the same declaration that holds it, and stops there: the
       // claim has two values, so the keys number at most twice the (type,
-      // declaration) pairs. It ends nothing else: a type made on demand is
+      // declaration) pairs; a sealed arrival opens less, so it keys apart. It ends nothing else: a type made on demand is
       // a pair that has never been seen, and there is no cycle in an
       // arrival that never returns.
-      const arrival = `${item.type.id}|${item.site ? `${item.site.path}:${item.site.start}` : item.origin?.id ?? 0}|${item.stated}`;
+      const arrival = `${item.type.id}|${item.site ? `${item.site.path}:${item.site.start}` : item.origin?.id ?? 0}|${item.stated}|${item.sealed === true}`;
       if (seen.has(arrival)) continue;
       seen.add(arrival);
       const opening = open(item, slots[i]);

@@ -197,6 +197,23 @@ is the owner's call.
 The pin pass stays serial: pin text depends on shared checker state.
 The inherited-`any` walk costs about 23k round trips on `packages/ui`.
 
+### `rip check --public` attribution
+
+The audit reads the checker's resolved types, so a position whose
+`any` is written in source but erased or sealed by resolution needs the
+WRITTEN type node to be seen:
+
+- Under-reports: `PromiseSettledResult<any> | {…}`; an intersection
+  with a lib generic carrying a package `any`; an explicit type
+  argument equal to its default (`CustomEvent<any> | null`);
+  `Promise<any> | number`; `any[] | false`; a dependency alias
+  (`Nullable<any[]>`); and the `any` in packages/app's `StashRecord`
+  (`type StashRecord = Record<string, any>`), reported nowhere.
+- Misattribution: an optional property of a foreign alias blames the
+  lib (`{ h?: OnErrorEventHandler }` reports `p().h()` with no site),
+  and a bare `x: CustomEvent` reports the lib's default `any`; only
+  the `| null` forms are sealed.
+
 ### Calls the no-`new` rule does not yet reject
 
 A capitalized call on a class is a missing `new`. Still uncaught:
@@ -209,6 +226,45 @@ an earlier REPL line.
 The slot's text still goes through `String(children)`. The
 single-value text rule (`x ?? ''`) does not cover it: the TS face
 needs `__ripText` routing.
+
+Render text reads names by their binding alone:
+
+- A tight call on an unbound name (`p fomat(x)`) compiles to a global
+  call, where a spaced call or a bare unbound name rejects. Render
+  text should learn the JS globals tsgo's lib knows, so only those
+  stay legal and an unbound tight call rejects like a bare name.
+- `p _ + 1` with no match in scope reads a global `_`.
+- A type-only import used as a path root (`p cfg.a`) compiles to a
+  value read of a name that has no value.
+- The spaced-call fix-it spells `globalThis.parseInt("7")`; it should
+  offer the tight spelling (`parseInt("7")`).
+
+### Render-body last-match `_`
+
+A `=~` or regex index in a component render (text, attribute, `if`
+condition, loop) assigns an undeclared `_` and throws in strict
+modules. The fix belongs in the emitter: give `renderBody` a
+per-function match-write fact (analyze.js `HMATCH` over render nodes)
+and declare a minted `let _` in `_create`, `_setup`, each effect arrow
+and each factory `c()`/`p()` that holds one. Pin: mount a component
+with `=~` in render and read `_`.
+
+### Editor highlighting mis-colorings
+
+The VS Code grammar, highlight.js grammar and vim plugin color these
+lines wrongly (counts are corpus sites):
+
+- Object values read as type annotations (PascalCase, CONST, `null`,
+  `onError: (err) => …`): 486; interpolation is lost.
+- `@prop: Type` loses its annotation (636), as do `name?: T :=`,
+  qualified types, and params before a return type or in nested parens.
+- Render text such as `item.name` scopes as a CSS class, and values
+  cut at the first comma leave a trailing identifier as an attribute.
+- Keywords used as object keys or members keep keyword color (959;
+  `yes:`/`no:` 746).
+- Contextual words used as identifiers color as keywords: `from`,
+  `own`, `it`, and `use` (not a keyword at all).
+- `s =~` splits into `=` and `~`.
 
 ### Render-DSL intelligence — CLOSED
 

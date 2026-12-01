@@ -15122,6 +15122,7 @@ function useAnalysis(cx, facts) {
   cx.facts.schemaBound = facts.schemaBound;
   cx.facts.moduleBound = facts.moduleBound;
   cx.facts.typeOnlyImports = facts.typeOnlyImports;
+  cx.facts.runtimes = facts.runtimes;
   cx.facts.appAccessors = facts.appAccessors;
   cx.facts.components = facts.components;
   cx.facts.classes = facts.classes;
@@ -19393,6 +19394,51 @@ function rejectUnboundText(cx, node, root, at) {
   const message = at === "inline" ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>` : at === "line" ? `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>` : `emitter: '${root}' names nothing here, and the parentheses make \`${text}\` a value — drop them to build a <${root}>`;
   throw wordOf(node) !== undefined ? wordError(cx, node, message) : positionedError(cx, node, message, cx.rstate.node);
 }
+var OPAQUE_TEXT_HEADS = new Set([
+  "def",
+  "class",
+  "comprehension",
+  "do-iife",
+  "loop",
+  "try",
+  "schema",
+  "symbol",
+  "regex",
+  "here-regex",
+  "pickitem",
+  "import",
+  "type-decl"
+]);
+function rejectUnboundReads(cx, value, inline) {
+  const hit = unboundRead(cx, value);
+  if (hit === null)
+    return;
+  const word = wordOf(hit), text = textOf(cx, value).split(`
+`)[0];
+  if (importSpecOf(cx, word)?.typeOnly === true) {
+    throw wordError(cx, hit, `emitter: '${word}' is a type-only import, which the output erases, so the text \`${text}\` reads nothing — import it as a value`);
+  }
+  const after = cx.b.source.slice(spanOf(cx, hit)[1], spanOf(cx, value)[1]), rest = after.trim();
+  const spaced = isCall(value) && value[2] === hit && /^[ \t]/.test(after) && value.slice(3).every((a) => wordOf(a) !== undefined || a[0] === "str");
+  const attr = `for the \`${word}\` attribute and the text write \`${word}, ${rest}\` (or \`${word}: true, ${rest}\`), or `;
+  const fix = !spaced ? `write \`globalThis.${word}\` to read a global` : `${inline ? attr : ""}write \`globalThis.${word}(${rest})\` to call a global`;
+  throw wordError(cx, hit, `emitter: '${word}' names nothing here, so the text \`${text}\` reads nothing — ${fix}`);
+}
+function unboundRead(cx, x) {
+  if (!isNode(x))
+    return isList(x) ? x.reduce((hit, c) => hit ?? unboundRead(cx, c), null) : null;
+  const h = x[0];
+  if (h === "name") {
+    const word = wordOf(x);
+    const bound = word === "_" || (pathRootBound(cx, word) ? importSpecOf(cx, word)?.typeOnly !== true : RUNTIMES.some((rt) => cx.facts.runtimes.has(rt.key) && rt.names.includes(word)));
+    return isIdentifierName(word) && !isComponentName(word) && !minted(cx, x) && !bound ? x : null;
+  }
+  if (OPAQUE_TEXT_HEADS.has(h) || isFunc(x))
+    return null;
+  const root = (r) => wordOf(r) === undefined ? r : null;
+  const kids = h === "." || h === "?." || h === ".{}" || h === "?.{}" ? [root(x[2])] : tightCall(cx, x) || h === "tagged-template" ? [root(x[2]), ...x.slice(3)] : (h === "[]" || h === "optindex") && x.length === 4 ? [root(x[2]), x[3]] : h === ":" && x.length === 4 ? [isStruct(x[2]) ? x[2] : null, x[3]] : (h === "typeof" || h === "?") && x.length === 3 ? [root(x[2])] : isAssignHead(h) || h === "cast" || h === "satisfies" || h === "typed-var" ? [x[h.endsWith("=") ? 3 : 2]] : x.slice(2);
+  return unboundRead(cx, kids);
+}
 var BRANCH_KINDS = new Set(["if", "switch", "loop", "slot"]);
 function rejectInlineMarkup(cx, x, r, outer = x) {
   const tight = tightCall(cx, x);
@@ -19431,6 +19477,10 @@ function ownLineError(cx, x, fix = "") {
   const r = renderReading(x);
   return wordError(cx, tagLeaf(x, r.tag) ?? (isCall(x) ? x[2] : x), "emitter: every tag starts its own line — put " + `\`${ownLineHead(cx, x)}\` on its own indented line to nest it${fix} (after the head a word is the line's text, ` + "which takes no attributes or children)");
 }
+function inlineComponentError(cx, x, leaf = x) {
+  const word = wordOf(leaf);
+  return pathRootBound(cx, word) ? ownLineError(cx, x) : unboundWordError(cx, leaf, word, `(globalThis.${word})`);
+}
 function renderNode(cx, sexpr, probe = false, inline = false) {
   if (isSpread(sexpr))
     throw renderSpreadError(cx, sexpr);
@@ -19443,7 +19493,7 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       return MARKUP_READINGS.has(reading);
     }
     if (inline && reading === "component")
-      throw ownLineError(cx, sexpr);
+      throw inlineComponentError(cx, sexpr);
     rejectBoundMarkup(cx, sexpr, word, VALUE_READINGS.has(reading));
     return renderWord(cx, sexpr, word, reading);
   }
@@ -19485,7 +19535,7 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       if (inline && tightCall(cx, sexpr) && !r.args.some(isObjectShape))
         break;
       if (inline)
-        throw ownLineError(cx, sexpr);
+        throw sexpr.length === 3 && wordOf(sexpr[2]) !== undefined ? inlineComponentError(cx, sexpr, sexpr[2]) : ownLineError(cx, sexpr);
       return probe || renderChildComponent(cx, sexpr, r.name, r.args);
     case "element": {
       if (inline) {
@@ -19533,7 +19583,7 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
     return !probe && renderTextExpr(cx, sexpr[2], sexpr);
   if (isFunc(sexpr))
     throw positionedError(cx, sexpr, RENDER_FUNC_CHILD, cx.rstate.node);
-  return !probe && renderTextExpr(cx, sexpr);
+  return !probe && renderTextExpr(cx, sexpr, null, inline);
 }
 function markupBranch(cx, x) {
   const branches = x[0] === "if" ? [x[3], x[4]] : [...x[3].map((w) => w[3]), x[4]];
@@ -19618,10 +19668,12 @@ function loneInterpolation(x) {
   const parts = x.slice(2).filter((c) => isList(c) || !isNone(c) && wordOf(c).length > 2);
   return parts.length === 1 && isList(parts[0]) && parts[0].length === 1 ? parts[0] : null;
 }
-function renderTextExpr(cx, value, owner = null) {
+function renderTextExpr(cx, value, owner = null, inline = false) {
   const node = owner ?? (isStruct(value) ? value : null);
   rejectValueMarks(cx, value, node);
   checkCrossScopeLocals(cx, value, node ?? cx.rstate.node);
+  if (owner === null)
+    rejectUnboundReads(cx, value, inline);
   const lone = loneInterpolation(value);
   const kind = lone !== null ? "lone" : isStringLiteral(value) || /^[0-9]/.test(wordOf(value) ?? "") ? "literal" : null;
   const read = lone === null ? () => renderExpr(cx, value) : () => mark(cx, value, "$self", () => mark(cx, lone, "$self", () => renderExpr(cx, lone[0])));
@@ -19956,7 +20008,7 @@ function renderElementWord(cx, el, siblings, k, owner, inline) {
   if (inline && reading === "tag")
     rejectUnboundText(cx, leaf, word, "inline");
   if (inline && reading === "component")
-    throw ownLineError(cx, leaf);
+    throw inlineComponentError(cx, leaf);
   if (!inline)
     rejectBoundMarkup(cx, leaf, word, VALUE_READINGS.has(reading));
   if (reading !== "nothing")
@@ -23455,7 +23507,7 @@ class Context {
     this.valueChecked = new WeakSet;
     this.tsDirectiveMap = new Map;
     this.tsNocheck = null;
-    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null, classes: null };
+    this.facts = { hoists: new Map, programHoist: null, fieldPlans: new Map, schemaBound: null, frames: new Map, predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null, classes: null, runtimes: null };
     this.declaringName = false;
     this.vocabulary = [];
     this.silences = [];
@@ -33915,7 +33967,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "a35ed8890dfc8133";
+var compilerBuild = () => "43c6c31b093aeda0";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -152,7 +152,7 @@ export class Context {
     // values from 'rip/app'), null for one the module does not import —
     // a call of either is a checked receiver alongside the ambient
     // `@stash` / `@router`.
-    this.facts = { hoists: new Map(), programHoist: null, fieldPlans: new Map(), schemaBound: null, frames: new Map(), predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null, classes: null };
+    this.facts = { hoists: new Map(), programHoist: null, fieldPlans: new Map(), schemaBound: null, frames: new Map(), predicates: null, moduleBound: null, typeOnlyImports: null, appAccessors: null, components: null, classes: null, runtimes: null };
     // Inside an emission that WRITES A NAME BEING DECLARED (a parameter,
     // a class member). The token-correction channels record references,
     // and a declaration of the same spelling is not one — see
