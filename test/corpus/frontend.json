@@ -10097,7 +10097,7 @@
   "tolerant": "3m0g9u3nk9hgn",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › code a component path before the block leaves it to the head": {
+ "row components.rip › fail a component path after a head rejects before a block": {
   "tokens": "1trssgx55ic2a",
   "tree": "1yhsq6txaf130",
   "tolerant": "3qkyga6q6b7mf",
@@ -10337,7 +10337,7 @@
   "tolerant": "l1cbzhjjeqzf",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a transition after a nested tag word belongs to the nested element": {
+ "row components.rip › fail a transition after a tag word after a head rejects": {
   "tokens": "dw0c7v5rzepx",
   "tree": "3i11w0v3eh4h3",
   "tolerant": "2pxcamwrj6qj2",
@@ -10415,7 +10415,7 @@
   "tolerant": "35lj2nbbm36dm",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a word nested in a nested element takes no one-line arrow": {
+ "row components.rip › fail a tag word with a word after a head takes no one-line arrow": {
   "tokens": "jmqho39evfr7",
   "tree": "2mf1t9k5pfe6",
   "tolerant": "36stt12ba144p",
@@ -10499,7 +10499,7 @@
   "tolerant": "36tlg1ov97i70",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a component path with an unbound root rejects": {
+ "row components.rip › fail a component path with an unbound root after a head rejects": {
   "tokens": "18vdus8y6hz7h",
   "tree": "2h6lbtv77pp9u",
   "tolerant": "1gncu2wes2grv",
@@ -10937,6 +10937,60 @@
   "tolerant": "26yq27bpkw0p6",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › code a tag-spelled tight call after a head takes a global as its argument": {
+  "tokens": "954frd0axzux",
+  "tree": "1jk4o5yrfidwm",
+  "tolerant": "27diguqoptz1q",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a tag-spelled tight call after a head takes a capitalized member as its argument": {
+  "tokens": "1qm34q4ybmchw",
+  "tree": "2mkvs10w6fxph",
+  "tolerant": "e3jnq49ygg34",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › code a tag-spelled selector call after a head takes an unbound capitalized path as its argument": {
+  "tokens": "xiwlzlygggnk",
+  "tree": "oxgjpgpzayr8",
+  "tolerant": "2nr32az88tz29",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a component with attributes after a head rejects": {
+  "tokens": "1ttjpxgzz2beg",
+  "tree": "1wmidu2l9bjb1",
+  "tolerant": "2mtq6xxpkc4s6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a capitalized path after a head rejects": {
+  "tokens": "1bkkfocgabjhe",
+  "tree": "1h0b5dd569x45",
+  "tolerant": "2rb94ll3mpp0m",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a capitalized path with text after a head rejects": {
+  "tokens": "2nds4pwg2sivx",
+  "tree": "3ky7ctrpu6fg7",
+  "tolerant": "23lu2zzm3c0uj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a capitalized path with attributes after a head rejects": {
+  "tokens": "17i8ltag1sesg",
+  "tree": "10v70vxqil9hx",
+  "tolerant": "lzzuuq0av1pz",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a bound tag word with text and a block after a head offers its value": {
+  "tokens": "26txf8o0pytyv",
+  "tree": "1lh83jh3ivhai",
+  "tolerant": "37pazv2frjrpr",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › fail a dynamic-class tag word after a head is named whole": {
+  "tokens": "3mwdj2kk9n88",
+  "tree": "301h34e9jb398",
+  "tolerant": "2kcgly1bzg3vd",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › fail a tight call with an attribute after a head rejects": {
   "tokens": "9c4h10p3z2qa",
   "tree": "xzeiycngpd6x",
@@ -11183,13 +11237,13 @@
   "tolerant": "26pnboa4hcxd6",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a transition after a nested selector is that element's": {
+ "row components.rip › fail a transition after a selector after a head rejects": {
   "tokens": "p2s1575hw6c3",
   "tree": "2ylbk5cl4ikex",
   "tolerant": "9meng7oxml56",
   "complete": "6j7t1thlgyju"
  },
- "row components.rip › fail a transition after a nested component path is that component's": {
+ "row components.rip › fail a transition after a nested component path rejects": {
   "tokens": "2gg5hzng5sptt",
   "tree": "28h8lzfcv2kk9",
   "tolerant": "1m7jinne4fxyx",
