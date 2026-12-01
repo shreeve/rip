@@ -75,9 +75,12 @@ export const RUNTIME_TYPES = {
     types: {
       __toPropertyKey: '(value: unknown) => string | symbol',
       __defineOwnDataProperty: '<T extends object>(target: T, key: PropertyKey, value: unknown) => T',
-      // A list or string container takes `includes`, so any value may be
-      // sought; any other container's test takes only a property key.
-      __in: '<C>(key: [C] extends [readonly unknown[] | string] ? unknown : PropertyKey, container: C) => boolean',
+      // A list takes any key that could equal one of its elements: a
+      // wider key is a fair question (`s in ['a', 'b']` with `s: string`),
+      // a disjoint one is always false and fails against the element
+      // type, and an empty `never[]` list takes anything. A string takes
+      // `includes`, so any value; any other container, a property key.
+      __in: '<K, C>(key: [C] extends [readonly (infer E)[]] ? ([K & E] extends [never] ? ([E] extends [never] ? K : E) : K) : [C] extends [string] ? K : K & PropertyKey, container: C) => boolean',
       __mod: '(n: number, d: number) => number',
       __range: '(from: number, to: number, exclusive?: boolean) => number[]',
     },

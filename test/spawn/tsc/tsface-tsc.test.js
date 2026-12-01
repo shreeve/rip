@@ -225,6 +225,9 @@ const CLEAN_ROWS = [
     // `in` over a list is membership, so any value may be sought in it,
     // through a bound container and a constructed one alike
  'f = (x: unknown, xs: unknown[], s: string, word: string) ->\n  a: boolean = x in xs\n  b: boolean = x in xs.slice()\n  c: boolean = s in word\n  d: boolean = "k" in { k: 1 }\n  [a, b, c, d]\nconsole.log f',
+    // a key that could equal an element is a fair question, however much
+    // wider its type; an empty list takes any key
+ 'f = (n: number | undefined, u: unknown, s: string, xs: number[]) ->\n  a: boolean = n in xs\n  b: boolean = u in xs\n  c: boolean = s in ["a", "b"]\n  d: boolean = "x" in []\n  e: boolean = s not in ["a"]\n  [a, b, c, d, e]\nconsole.log f',
     // a required field its transform supplies is optional at create: the
     // transform reads the whole input, and `!` judges what it returns
  'T = schema :model\n  eid! string, -> it.eid or "minted"\n  name! string\nrun = ->\n  t = await T.create(name: "x")\n  s: string = t.eid',
@@ -418,6 +421,15 @@ describeTscExtended('tier 2: self-contained typed faces check CLEAN — annotati
   test('a key test has teeth: `in` over an object still takes only a property key', () => {
     for (const body of ['a = x in o', 'a = x in (-> o)()']) {
       const faced = compile(`f = (x: unknown, o: Record<string, number>) ->\n  ${body}\n  a\nconsole.log f\n`, { runtimeDelivery: 'none', face: 'ts' });
+      const { status, output } = tscRun({ 'ambient.d.ts': AMBIENT, 'mod.ts': `${faced.code}\nexport {};\n` });
+      expect(status, body).not.toBe(0);
+      expect(output, body).toContain('TS2345');
+    }
+  }, TSC_TIMEOUT);
+
+  test('a membership test has teeth: a key no element can equal FAILS (TS2345)', () => {
+    for (const body of ['a = "a" in xs', 'a = "a" not in xs', 'a = 1 in ["a", "b"]', 'a = "a" in xs.slice()']) {
+      const faced = compile(`f = (xs: number[]) ->\n  ${body}\n  a\nconsole.log f\n`, { runtimeDelivery: 'none', face: 'ts' });
       const { status, output } = tscRun({ 'ambient.d.ts': AMBIENT, 'mod.ts': `${faced.code}\nexport {};\n` });
       expect(status, body).not.toBe(0);
       expect(output, body).toContain('TS2345');
