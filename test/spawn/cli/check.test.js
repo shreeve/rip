@@ -2172,6 +2172,99 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     }
   }, 90_000);
 
+  // A union's property has the union of its members' property types. The
+  // `unknown` under `p().a` is in `both`, so `a: 1` carries nothing, and the
+  // `any` under `q().length` is `z`, so the string's own `length` (a lib
+  // declaration, no site) carries nothing either. Each finding names the
+  // member that carries it, once.
+  test('--public places a finding under a union property on the member whose own property carries it', async () => {
+    const dir = workspace({
+      'package.json': JSON.stringify({ name: '@q6/carrier', exports: { '.': './index.rip' } }),
+      'index.rip': [
+        'export interface Box<T>',
+        '  v: T',
+        '',
+        'def fn(): { [k: string]: unknown[] }',
+        '  {}',
+        'box: Box<unknown[]> = { v: [] }',
+        'both: typeof fn & Box<unknown[]> = Object.assign(fn, box)',
+        '',
+        'def p(n: number)',
+        '  if n > 0 then { a: 1 } else { a: both }',
+        '',
+        'def q(n: number, z: any)',
+        "  if n > 0 then 'x' else { length: z }",
+        '',
+        'export interface Api',
+        '  p: typeof p',
+        '  q: typeof q',
+        '',
+        'export api: Api = { p, q }',
+      ].join('\n') + '\n',
+    });
+    try {
+      const out = (await check(dir, ['--public'])).stdout;
+      const rows = out.split('\n').filter((l) => l.includes('└─') && l.includes('api.'));
+      expect(rows.map((l) => l.trim().replace(/\s+/g, ' ')).sort()).toEqual([
+        '└─ index.rip:10:33 unknown at: api.p().a|1|1<0>[]',
+        '└─ index.rip:12:1 inferred at: api.q()',
+        '└─ index.rip:12:18 any at: api.q(z)',
+        '└─ index.rip:13:28 any at: api.q().length',
+        '└─ index.rip:9:1 inferred at: api.p()',
+      ]);
+      expect(out).toContain('5 positions need a type');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
+  // A foreign member of a union carries what the package's instantiation put
+  // in it: the `any` in `PromiseFulfilledResult<any>` was written where the
+  // union is, and is reported there, or deeper where the package declared it
+  // (`{ x: any }`). A foreign declaration's OWN `any`
+  // (`PromiseRejectedResult.reason`) is not the package's. Each shape is
+  // written with the foreign member first (n) and last (nr).
+  test('--public reports what a package instantiated a foreign union member with, and not that member\'s own types', async () => {
+    const F = "{ value: string, status: 'fulfilled' }";
+    const shapes = [
+      ['a1', 'PromiseFulfilledResult<{ x: any }>', F, "{ value: 'x', status: 'fulfilled' }"],
+      ['a2', 'PromiseFulfilledResult<any>', F, "{ value: 'x', status: 'fulfilled' }"],
+      ['a3', "Record<'a', any>", '{ a: string }', "{ a: 'x' }"],
+      ['a4', 'IteratorResult<any, string>', '{ done: true, value: number }', '{ done: true, value: 1 }'],
+      ['a5', '(PromiseFulfilledResult<any> & { k: 1 })', F, "{ value: 'x', status: 'fulfilled' }"],
+      ['d3', 'PromiseFulfilledResult<{ x: any }>', "{ value: { y: any }, status: 'fulfilled' }", "{ value: { y: 1 }, status: 'fulfilled' }"],
+      ['lib', 'PromiseRejectedResult', "{ reason: string, status: 'rejected' }", "{ reason: 'x', status: 'rejected' }"],
+    ];
+    const dir = workspace({
+      'package.json': JSON.stringify({ name: '@q6/instantiated', exports: { '.': './index.rip' } }),
+      'index.rip': shapes.flatMap(([n, foreign, own, body]) => [
+        `export def ${n}(n: number): ${foreign} | ${own}`, `  ${body}`,
+        `export def ${n}r(n: number): ${own} | ${foreign}`, `  ${body}`,
+      ]).join('\n') + '\n',
+    });
+    try {
+      const out = (await check(dir, ['--public'])).stdout;
+      const rows = out.split('\n').filter((l) => l.includes('└─')).map((l) => l.trim().replace(/\s+/g, ' '));
+      expect(rows.sort()).toEqual([
+        '└─ index.rip:11:1 any at: a3r().a',
+        '└─ index.rip:13:1 any at: a4().value',
+        '└─ index.rip:15:1 any at: a4r().value',
+        '└─ index.rip:17:1 any at: a5().value',
+        '└─ index.rip:19:1 any at: a5r().value',
+        '└─ index.rip:1:52 any at: a1().value|1.x',
+        '└─ index.rip:21:52 any at: d3().value|0.x',
+        '└─ index.rip:21:75 any at: d3().value|1.y',
+        '└─ index.rip:23:39 any at: d3r().value|0.y',
+        '└─ index.rip:23:98 any at: d3r().value|1.x',
+        '└─ index.rip:3:94 any at: a1r().value|1.x',
+        '└─ index.rip:5:1 any at: a2().value',
+        '└─ index.rip:7:1 any at: a2r().value',
+        '└─ index.rip:9:1 any at: a3().a',
+      ]);
+      expect(out).toMatch(/✓ lib /);
+      expect(out).toMatch(/✓ libr /);
+      expect(out).toContain('14 positions need a type');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 90_000);
+
   // Q4 — a package publishes from inside itself. `npm pack` roots the
   // tarball at the package directory, so an entry named with `../` is not in
   // the shipped artifact at all: the shape resolves only inside a symlinked
