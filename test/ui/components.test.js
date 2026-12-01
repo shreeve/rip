@@ -1168,11 +1168,13 @@ describe('conditionals: anchor + branch factories + one swap effect', () => {
     expect(postfix).toContain("document.createComment('if')");
   });
 
-  test('switch folds to the if-chain (\'s transformation): === tests, OR-joined lists, else → the final branch', () => {
+  test('switch is one swap: one subject read picks the arm index, test lists share a clause, else is the last arm', () => {
     const { code } = compile('T = component\n  n := 1\n  render\n    div\n      switch n\n        when 1\n          span "one"\n        when 2, 3\n          span "few"\n        else\n          span "many"\n');
-    expect(code).toContain('const show = !!((this.n.value === 1));');
-    expect(code).toContain('const show = !!(((ctx.n.value === 2) || (ctx.n.value === 3)));');
-    expect(code.match(/create_block_\d+\(ctx\) \{/g).length).toBe(4);
+    expect(code.match(/this\.n\.value/g)).toEqual(['this.n.value']);
+    expect(code).toContain('switch (this.n.value) {');
+    expect(code).toMatch(/case 2:\n\s*case 3:\n\s*want = 1;/);
+    expect(code).toMatch(/default:\n\s*want = 2;/);
+    expect(code.match(/create_block_\d+\(ctx\) \{/g).length).toBe(3);
     expect(() => new Function(code)).not.toThrow();
   });
 
