@@ -2126,6 +2126,52 @@ describeExtended.concurrent('rip check: type diagnostics over the real server', 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 90_000);
 
+  // `p1` and `p2` each return a union of object literals, and the checker
+  // normalizes each member missing `a` to an optional `undefined` whose
+  // declaration it borrows from whichever literal it met first — the order
+  // `Api` lists them. The `unknown` beneath `p2().a` is p2's literal to fix
+  // either way, never p1's `a: 1`, and the count does not follow the order.
+  test('--public places a finding under a union property on the member that carries it, whatever the checker met first', async () => {
+    const lib = (first, second) => [
+      'export interface Box<T>',
+      '  v: T',
+      '',
+      'def fn(): { [k: string]: unknown[] }',
+      '  {}',
+      'box: Box<unknown[]> = { v: [] }',
+      'both: typeof fn & Box<unknown[]> = Object.assign(fn, box)',
+      '',
+      'def p1(n: number)',
+      '  if n > 0 then { b: 1, a: 1 } else { c: true }',
+      '',
+      'def p2(n: number)',
+      '  if n > 0 then { c: true } else { a: both, b: fn }',
+      '',
+      'export interface Api',
+      `  ${first}: typeof ${first}`,
+      `  ${second}: typeof ${second}`,
+      '',
+      'export api: Api = { p1, p2 }',
+    ].join('\n') + '\n';
+    const dirs = [['p1', 'p2'], ['p2', 'p1']].map(([a, b]) => workspace({
+      'package.json': JSON.stringify({ name: '@q6/union-site', exports: { '.': './index.rip' } }),
+      'index.rip': lib(a, b),
+    }));
+    try {
+      const sites = [];
+      for (const dir of dirs) {
+        const out = (await check(dir, ['--public'])).stdout;
+        expect(out).toMatch(/index\.rip:13:36 +unknown +at: api\.p2\(\)\.a\|1<0>\[\]/);
+        expect(out).not.toContain('index.rip:10:');
+        expect(out).toContain('3 positions need a type');
+        sites.push(out.split('\n').filter((l) => l.includes('└─')).sort());
+      }
+      expect(sites[1]).toEqual(sites[0]);
+    } finally {
+      for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 90_000);
+
   // Q4 — a package publishes from inside itself. `npm pack` roots the
   // tarball at the package directory, so an entry named with `../` is not in
   // the shipped artifact at all: the shape resolves only inside a symlinked
