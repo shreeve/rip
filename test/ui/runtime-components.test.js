@@ -1022,17 +1022,20 @@ describe('retention: an unmounted component is collectable', () => {
     const mod = new Function(...names, `${code}\nreturn { P, on, shared };`)(...names.map((n) => RT[n]));
     const app = new mod.P({});
     app.mount(document.createElement('div'));
-    const ref = globalThis.__ripKidRef;
-    delete globalThis.__ripKidRef;
-    mod.on.value = false;
-    let gone = false;
-    for (let i = 0; i < 50 && !gone; i++) {
-      await Bun.sleep(1);
-      Bun.gc(true);
-      gone = ref.deref() === undefined;
+    try {
+      const ref = globalThis.__ripKidRef;
+      delete globalThis.__ripKidRef;
+      mod.on.value = false;
+      let gone = false;
+      for (let i = 0; i < 50 && !gone; i++) {
+        await Bun.sleep(1);
+        Bun.gc(true);
+        gone = ref.deref() === undefined;
+      }
+      expect(gone).toBe(true);
+    } finally {
+      app.unmount();
     }
-    expect(gone).toBe(true);
-    app.unmount();
   });
 });
 

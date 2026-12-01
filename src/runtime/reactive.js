@@ -29,8 +29,8 @@
 // Harness-facing (exported, never delivered — user programs do not
 // reference it and delivery injects only referenced names):
 //   __setEffectErrorReporter(fn) - swap the report-and-continue printer
-//                                  for async effect failures; returns
-//                                  the previous reporter
+//                                  for effect failures no caller
+//                                  receives; returns the previous one
 //   __pendingResidue()           - what the effect queue still holds:
 //                                  {held, length} = non-null slots and
 //                                  total array length across depths;
@@ -168,11 +168,12 @@ const __pendingEffects = {
 let __batching = false;            // inside __batch()?
 let __currentOwner = null;         // the owner frame effects register on
 
-// The report-and-continue printer for async effect failures (a
-// rejected async body, a superseded run's cleanup throwing). These
-// are handled-by-design: an async rejection has no synchronous caller
-// to propagate to, so the runtime reports and the program continues
-// (the handle rule). The PRINTER is swappable so a harness that owns
+// The report-and-continue printer for effect failures no caller
+// receives: a rejected async body, a superseded run's cleanup or a
+// frame's disposer throwing, every flush error after the first, and
+// every flush error when the batch body itself threw. None has a
+// synchronous caller left to propagate to, so the runtime reports and
+// the program continues (the handle rule). The PRINTER is swappable so a harness that owns
 // error display (src/cli/run.js remaps stack frames to .rip coordinates)
 // can make the report tell the truth about source positions —
 // swallow-don't-crash semantics stay the runtime's, only the printing
@@ -207,13 +208,13 @@ function __pendingResidue() {
 // write still runs before anything it owns. An effect that throws does
 // not stop the flush: the rest still run, each later error goes to the
 // effect error reporter, and the first propagates to the writer once the
-// queue is drained. No error is lost, and the writer catches the error
-// it would have caught alone. The drain after a failure is its own loop:
-// error bookkeeping inside this one measurably slows every write.
+// queue is drained. No error is lost. The drain after a failure is its
+// own loop: error bookkeeping inside this one costs a state write that
+// runs one effect about 12% (scripts/reactive-bench.mjs).
 function __flushEffects() {
   while (__pendingEffects.size > 0) {
     const next = __pendingEffects.shift();
-    if (next._disposed) continue;
+    if (next._dead) continue;
     try { next.run(); } catch (e) { drainReporting(); throw e; }
   }
 }
@@ -221,9 +222,15 @@ function __flushEffects() {
 function drainReporting() {
   while (__pendingEffects.size > 0) {
     const next = __pendingEffects.shift();
-    if (next._disposed) continue;
-    try { next.run(); } catch (e) { __effectErrorReporter('[Rip] effect error:', e); }
+    if (next._dead) continue;
+    try { next.run(); } catch (e) { reportEffectError(e); }
   }
+}
+
+// The reporter is swappable; one that throws must not strand the queue.
+function reportEffectError(e) {
+  try { __effectErrorReporter('[Rip] effect error:', e); }
+  catch (r) { console.error('[Rip] effect error reporter failed:', r, e); }
 }
 
 // ── The dependency graph ─────────────────────────────────────────────
@@ -391,9 +398,12 @@ function unlink(l) {
   if (l.dep._readLink === l) l.dep._readLink = null;
 }
 
-// A dropped link also stops counting as read this run: a subscriber
-// freed or disposed mid-run that reads the source again gets a fresh
-// link in its own list, never the dropped one re-attached outside it.
+// A dropped link also stops counting as read this run (its epoch is
+// what a computed's post-evaluation check compares): a subscriber freed
+// mid-run that reads the source again gets a fresh link in its own
+// list, never the dropped one re-attached outside it. A disposed effect
+// or killed computed (`_dead`) tracks nothing more: reads skip it, so it
+// never subscribes again.
 function dropAllDeps(sub) {
   for (let l = sub._depsHead; l !== null; l = l.nextDep) { unlink(l); l.epoch = 0; }
   sub._depsHead = null;
@@ -434,7 +444,7 @@ class State extends Source {
 
   get value() {
     const cur = __currentEffect;
-    if (cur === null || this._dead) return this._value;
+    if (cur === null || this._dead || cur._dead) return this._value;
     if (cur._isComputed && writtenDuringComputation(this)) throw new Error(DEPENDENCY_WRITE);
     track(this, cur);
     return this._value;
@@ -596,7 +606,7 @@ class Computed extends Source {
     // computed as changed (conservative).
     const cur = __currentEffect;
     let link = null;
-    if (cur !== null && cur !== this) { link = track(this, cur); link.version = -1; }
+    if (cur !== null && cur !== this && !cur._dead) { link = track(this, cur); link.version = -1; }
     if (this._computing) {
       throw new Error(
         'reactive runtime: computed value read during its own evaluation — ' +
@@ -628,7 +638,7 @@ class Computed extends Source {
         endRun(this);
       }
     }
-    if (link !== null) {
+    if (link !== null && !cur._dead) {
       // The evaluation ran the reader again, and that run did not read
       // this computed: the edge is gone, but the read still happened, so
       // the reader's pull-check still compares this version.
@@ -706,7 +716,7 @@ class Effect {
     this._epoch = 0;
     this._running = 0;
     this._hard = true; // the creation run always runs; a state write sets it again
-    this._disposed = false;
+    this._dead = false;
     this._cleanup = null;
     this._controller = null;
     this._runId = 0;   // increments per run; async resolutions check it to drop stale results
@@ -720,7 +730,7 @@ class Effect {
   get signal() {
     if (!this._controller && typeof AbortController !== 'undefined') {
       this._controller = new AbortController();
-      if (this._disposed) this._controller.abort();
+      if (this._dead) this._controller.abort();
     }
     return this._controller ? this._controller.signal : null;
   }
@@ -731,7 +741,7 @@ class Effect {
     // the same flush may have disposed it. Running it anyway would
     // re-subscribe it to every signal its body reads, leaking one
     // subscriber per flush cycle that hits the race.
-    if (this._disposed) return;
+    if (this._dead) return;
     // Reached only through computeds? Pull-check them; if none changed
     // its output, this run is a no-op: edges, cleanup and the
     // AbortSignal all stay as the previous run left them.
@@ -773,7 +783,7 @@ class Effect {
         // different run.
         result.then(
           (cleanup) => {
-            if (myRun !== this._runId || this._disposed) {
+            if (myRun !== this._runId || this._dead) {
               if (typeof cleanup === 'function') {
                 try { cleanup(); }
                 catch (e) { __effectErrorReporter('[Rip] superseded async cleanup error:', e); }
@@ -789,7 +799,7 @@ class Effect {
             if (err && err.name === 'AbortError') return;
             // Stale rejection from a superseded run: the caller has
             // already moved on.
-            if (myRun !== this._runId || this._disposed) return;
+            if (myRun !== this._runId || this._dead) return;
             __effectErrorReporter('[Rip] async effect error:', err);
           }
         );
@@ -805,8 +815,8 @@ class Effect {
     // Idempotent: tangled cleanup paths may reach the same effect twice.
     // The quick exit avoids re-running cleanup and re-walking
     // already-empty dependencies.
-    if (this._disposed) return;
-    this._disposed = true;
+    if (this._dead) return;
+    this._dead = true;
     // Proactive pending-queue eviction. The flush-time guard also handles
     // this, but evicting here releases the effect across long batched
     // cycles and makes disposal semantics direct rather than dependent
@@ -829,7 +839,7 @@ class Effect {
   adopt() {
     const owner = __currentOwner;
     if (owner === null) throw new Error('reactive runtime: adopt() needs a current owner frame');
-    if (this._disposed || owner === this._owner) return;
+    if (this._dead || owner === this._owner) return;
     this._owner?.remove(this._disposer);
     const queued = this._slot !== -1;
     if (queued) __pendingEffects.delete(this);
@@ -875,15 +885,20 @@ function __seedEffect(fn) {
 }
 
 // Defers the effect flush until fn returns (and while fn throws), then
-// answers fn's value. Nested calls join the outer batch.
+// answers fn's value. Nested calls join the outer batch. When fn throws,
+// its error is the one that propagates; the flush after it reports
+// every effect error instead.
 function __batch(fn) {
   if (__batching) return fn();
   __batching = true;
+  let returned = false;
   try {
-    return fn();
+    const result = fn();
+    returned = true;
+    return result;
   } finally {
     __batching = false;
-    __flushEffects();
+    if (returned) __flushEffects(); else drainReporting();
   }
 }
 

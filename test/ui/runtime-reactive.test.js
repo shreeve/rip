@@ -1425,6 +1425,38 @@ describe('no flush error is lost', () => {
       v4mod.__setEffectErrorReporter(prev);
     }
   });
+
+  test('a reporter that throws strands nothing: the rest run, the writer still catches the first', () => {
+    const ran = [];
+    const printed = [];
+    const prev = v4mod.__setEffectErrorReporter(() => { throw new Error('reporter'); });
+    const log = console.error;
+    console.error = (...args) => printed.push(args.map((a) => a?.message ?? a).join(' '));
+    try {
+      const s = v4mod.__state(0);
+      for (const name of ['A', 'B', 'C', 'D']) v4mod.__effect(() => { if (s.value === 1) { ran.push(name); if (name !== 'D') throw new Error(name); } });
+      expect(caught(() => { s.value = 1; })).toEqual(['throw', 'Error', 'A']);
+      expect(ran).toEqual(['A', 'B', 'C', 'D']);
+      expect(printed).toEqual(['[Rip] effect error reporter failed: reporter B', '[Rip] effect error reporter failed: reporter C']);
+      expect(v4mod.__pendingResidue()).toEqual({ held: 0, length: 0 });
+    } finally {
+      console.error = log;
+      v4mod.__setEffectErrorReporter(prev);
+    }
+  });
+
+  test('a batch body that throws keeps its error; the flush after it reports every effect error', () => {
+    const seen = [];
+    const prev = v4mod.__setEffectErrorReporter((label, err) => seen.push([label, err.message]));
+    try {
+      const s = v4mod.__state(0);
+      v4mod.__effect(() => { if (s.value === 1) throw new Error('effect'); });
+      expect(caught(() => v4mod.__batch(() => { s.value = 1; throw new Error('body'); }))).toEqual(['throw', 'Error', 'body']);
+      expect(seen).toEqual([['[Rip] effect error:', 'effect']]);
+    } finally {
+      v4mod.__setEffectErrorReporter(prev);
+    }
+  });
 });
 
 // A source remembers the last link that read it; that memo must not
@@ -1461,6 +1493,25 @@ describe('retention: a source does not keep a stopped reader alive', () => {
       return new WeakRef(big);
     })).toBe(true);
     gate.value = true;
+  });
+
+  test('an effect that disposes itself mid-run, then reads', async () => {
+    const go = v4mod.__state(0);
+    expect(await collected(() => {
+      const big = { rows: new Array(1000).fill(0) };
+      const stop = v4mod.__effect(() => { if (go.value === 1) stop(); s.value; big.rows; });
+      go.value = 1;
+      return new WeakRef(big);
+    })).toBe(true);
+  });
+
+  test('a computed that kills itself mid-evaluation, then reads', async () => {
+    expect(await collected(() => {
+      const big = { rows: new Array(1000).fill(0) };
+      const c = v4mod.__computed(() => { c.kill(); return s.value + big.rows.length; });
+      c.value;
+      return new WeakRef(big);
+    })).toBe(true);
   });
 
   test('a killed computed', async () => {

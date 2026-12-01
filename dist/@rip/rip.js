@@ -26685,7 +26685,7 @@ function __pendingResidue() {
 function __flushEffects() {
   while (__pendingEffects.size > 0) {
     const next = __pendingEffects.shift();
-    if (next._disposed)
+    if (next._dead)
       continue;
     try {
       next.run();
@@ -26698,13 +26698,20 @@ function __flushEffects() {
 function drainReporting() {
   while (__pendingEffects.size > 0) {
     const next = __pendingEffects.shift();
-    if (next._disposed)
+    if (next._dead)
       continue;
     try {
       next.run();
     } catch (e) {
-      __effectErrorReporter("[Rip] effect error:", e);
+      reportEffectError(e);
     }
+  }
+}
+function reportEffectError(e) {
+  try {
+    __effectErrorReporter("[Rip] effect error:", e);
+  } catch (r) {
+    console.error("[Rip] effect error reporter failed:", r, e);
   }
 }
 var __runCounter = 0;
@@ -26904,7 +26911,7 @@ class State extends Source {
   }
   get value() {
     const cur = __currentEffect;
-    if (cur === null || this._dead)
+    if (cur === null || this._dead || cur._dead)
       return this._value;
     if (cur._isComputed && writtenDuringComputation(this))
       throw new Error(DEPENDENCY_WRITE);
@@ -27071,7 +27078,7 @@ class Computed extends Source {
       return this._value;
     const cur = __currentEffect;
     let link = null;
-    if (cur !== null && cur !== this) {
+    if (cur !== null && cur !== this && !cur._dead) {
       link = track(this, cur);
       link.version = -1;
     }
@@ -27109,7 +27116,7 @@ class Computed extends Source {
         endRun(this);
       }
     }
-    if (link !== null) {
+    if (link !== null && !cur._dead) {
       if (link.epoch !== cur._epoch)
         link = linkThisRun(this, cur) ?? versionLink(this, cur);
       link.version = this.version;
@@ -27170,7 +27177,7 @@ class Effect {
     this._epoch = 0;
     this._running = 0;
     this._hard = true;
-    this._disposed = false;
+    this._dead = false;
     this._cleanup = null;
     this._controller = null;
     this._runId = 0;
@@ -27179,13 +27186,13 @@ class Effect {
   get signal() {
     if (!this._controller && typeof AbortController !== "undefined") {
       this._controller = new AbortController;
-      if (this._disposed)
+      if (this._dead)
         this._controller.abort();
     }
     return this._controller ? this._controller.signal : null;
   }
   run() {
-    if (this._disposed)
+    if (this._dead)
       return;
     const hard = this._hard;
     this._hard = false;
@@ -27210,7 +27217,7 @@ class Effect {
         this._cleanup = result;
       } else if (result && typeof result.then === "function") {
         result.then((cleanup) => {
-          if (myRun !== this._runId || this._disposed) {
+          if (myRun !== this._runId || this._dead) {
             if (typeof cleanup === "function") {
               try {
                 cleanup();
@@ -27225,7 +27232,7 @@ class Effect {
         }, (err) => {
           if (err && err.name === "AbortError")
             return;
-          if (myRun !== this._runId || this._disposed)
+          if (myRun !== this._runId || this._dead)
             return;
           __effectErrorReporter("[Rip] async effect error:", err);
         });
@@ -27237,9 +27244,9 @@ class Effect {
     }
   }
   dispose() {
-    if (this._disposed)
+    if (this._dead)
       return;
-    this._disposed = true;
+    this._dead = true;
     __pendingEffects.delete(this);
     if (this._controller) {
       try {
@@ -27253,7 +27260,7 @@ class Effect {
     const owner = __currentOwner;
     if (owner === null)
       throw new Error("reactive runtime: adopt() needs a current owner frame");
-    if (this._disposed || owner === this._owner)
+    if (this._dead || owner === this._owner)
       return;
     this._owner?.remove(this._disposer);
     const queued = this._slot !== -1;
@@ -27291,11 +27298,17 @@ function __batch(fn) {
   if (__batching)
     return fn();
   __batching = true;
+  let returned = false;
   try {
-    return fn();
+    const result = fn();
+    returned = true;
+    return result;
   } finally {
     __batching = false;
-    __flushEffects();
+    if (returned)
+      __flushEffects();
+    else
+      drainReporting();
   }
 }
 function __ownerFrame({ nested = true } = {}) {
@@ -33508,7 +33521,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "c5b566803a953539";
+var compilerBuild = () => "981d280e97960242";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
