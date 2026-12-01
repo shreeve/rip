@@ -11133,6 +11133,7 @@ class Analysis {
     this.hscopes = [];
     this.fieldScopes = [];
     this.components = new Map;
+    this.componentNames = new Map;
     this.writes = [];
     this.classes = new Map;
     this.hoistAt = new Map;
@@ -13020,6 +13021,8 @@ class Analysis {
     let v = node[0] === "class" ? node : wordOf(node[2]) === name ? node[3] : undefined;
     while (isNode(v) && v[0] === "=" && v.length === 4)
       v = v[3];
+    if (isNode(v) && v[0] !== "class" && this.isComponentDecl(v))
+      this.componentNames.set(v, name);
     return isNode(v) && (v[0] === "class" ? "class" : this.isComponentDecl(v) && "component");
   }
   fold(owner, name, stores) {
@@ -14628,8 +14631,10 @@ class Analysis {
     for (const [n, stores, env] of this.writes)
       this.fold(this.writeOwner(n, env), n, stores);
     const scopes = this.scopes.filter((s) => !s.frameless).map((s) => this.scopeFacts(s));
-    for (const c of this.components.values())
+    for (const [x, c] of this.components) {
       c.ctors = this.ctorsOf(c, c.names);
+      c.name = this.componentNames.get(x);
+    }
     return withAtoms(words, {
       bindings,
       bindingNames: [...aliasUsed],
@@ -19294,6 +19299,14 @@ function rejectUnmountable(cx, leaf, word, call = null) {
     }
   }
 }
+function declaredPropsOf(cx, name) {
+  if (typeof name !== "string" || frameOwning(cx, name, "ctors")?.ctors.get(name) !== "component")
+    return null;
+  const decls = [...cx.facts.components.values()].filter((c) => c.name === name);
+  if (decls.length !== 1)
+    return null;
+  return new Set(decls[0].members.filter((m) => m.isPublic && ["state", "prop", "readonly", "plain"].includes(m.kind)).map((m) => m.name));
+}
 function rejectClassCall(cx, call, at = call[2]) {
   const member = thisField(at);
   const name = member ?? wordOf(at);
@@ -19387,10 +19400,10 @@ function rejectModifierRead(cx, x) {
   for (const part of parts)
     rejectModifierRead(cx, part);
 }
-function rejectUnboundText(cx, node, root, inline = true) {
+function rejectUnboundText(cx, node, root, at) {
   const text = textOf(cx, node);
   const call = isCall(node) ? `, or give the call an attribute (\`${textOf(cx, node[2])}(class: …, …)\`)` : "";
-  const message = inline ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>${call}` : `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>`;
+  const message = at === "inline" ? `emitter: '${root}' names nothing here, and \`${text}\` after the head is the line's text — put it on a line of its own to nest a <${root}>${call}` : at === "line" ? `emitter: '${root}' names nothing here, and \`${text}\` calls it — drop the \`()\` to build a <${root}>` : `emitter: '${root}' names nothing here, and the parentheses make \`${text}\` a value — drop them to build a <${root}>`;
   throw wordOf(node) !== undefined ? wordError(cx, node, message) : positionedError(cx, node, message, cx.rstate.node);
 }
 function renderNode(cx, sexpr, probe = false, inline = false) {
@@ -19424,6 +19437,11 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       throw positionedError(cx, sexpr, `emitter: '${root}' names nothing in scope, so \`(${memberTag})\` reads no value — ` + `write \`(globalThis.${memberTag})\` to read a global`, cx.rstate.node);
     }
   }
+  if (sexpr.parenthesized && !probe) {
+    const { tag } = templateClasses(isCall(sexpr) ? sexpr[2] : sexpr);
+    if (tag !== null && isHtmlTag(tag) && !pathRootBound(cx, tag))
+      rejectUnboundText(cx, sexpr, tag, "paren");
+  }
   const r = renderReading(sexpr);
   switch (r.kind) {
     case "binding":
@@ -19446,7 +19464,7 @@ function renderNode(cx, sexpr, probe = false, inline = false) {
       const tight = r.classExprs === undefined && tightCall(cx, sexpr);
       if (inline ? chain || tight && !r.args.some(isObjectShape) : tight && r.args.length === 0 && spelled) {
         if (!probe && !pathRootBound(cx, r.tag))
-          rejectUnboundText(cx, sexpr, r.tag, inline);
+          rejectUnboundText(cx, sexpr, r.tag, inline ? "inline" : "line");
         break;
       }
       const content = r.args.some((a) => !isObjectShape(a) && !isChildren(a)) && (r.classes.length > 0 || renderVarKind(cx, r.tag) !== null);
@@ -19906,7 +19924,7 @@ function renderElementWord(cx, el, siblings, k, owner, inline) {
   if (reading === "unbound")
     return renderBareAttribute(cx, el, word, siblings, k, owner);
   if (inline && reading === "tag")
-    rejectUnboundText(cx, leaf, word);
+    rejectUnboundText(cx, leaf, word, "inline");
   if (!inline)
     rejectBoundMarkup(cx, leaf, word, VALUE_READINGS.has(reading));
   if (reading !== "nothing")
@@ -20587,6 +20605,7 @@ function renderChildComponent(cx, node, name, args) {
   };
   const domItems = [];
   const inlineItems = new Set;
+  const declared = declaredPropsOf(cx, name);
   let forwardSlot = false;
   const classifyChild = (arg, inline) => {
     if (arg == null)
@@ -20599,11 +20618,12 @@ function renderChildComponent(cx, node, name, args) {
       return;
     if (word === undefined)
       rejectModifierRead(cx, arg);
+    const shorthand = inline || declared?.has(word);
     if (reading === "slot")
       forwardSlot = true;
-    else if (isIdentifierName(word) && (reading === "unbound" || reading === "literal" || inline && reading === "tag"))
+    else if (isIdentifierName(word) && (reading === "unbound" || reading === "literal" || shorthand && reading === "tag"))
       return addBareWord(arg, word);
-    else if (!inline && word !== undefined)
+    else if (!shorthand && word !== undefined)
       rejectBoundMarkup(cx, arg, word, VALUE_READINGS.has(reading));
     if (inline)
       inlineItems.add(arg);
@@ -33865,7 +33885,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "ccb87f5da23f35ac";
+var compilerBuild = () => "17e785fa711372ee";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
