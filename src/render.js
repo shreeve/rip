@@ -9,9 +9,8 @@
 //                      written `div ->` is the same arrow, and the
 //                      matching CALL_END lands after the OUTDENT)
 //   <tag> w INDENT … <tag> w, CHILDREN INDENT … (a word at an element
-//                      argument leaves the block to the line's element:
-//                      the emitter renders a bound `w` and rejects one
-//                      that reads as markup, which would own it)
+//                      argument leaves the block to the line's element,
+//                      whose text it is)
 //   .card            → div.card          (implicit div for class-only)
 //   .                → div               (bare dot with children)
 //   . foo: bar       → div foo: bar      (dot + attribute line)
@@ -19,7 +18,8 @@
 //   value <=> name   → __bind_value__: name  (two-way binding)
 //   .('a', b)        → div.__clsx('a', b) / tag.__clsx(...) /
 //                      class: __clsx(...)  (dynamic classes)
-//   Counter          → Counter()         (bare PascalCase reference)
+//   Counter          → Counter()         (a bare PascalCase word heading a
+//                      line or at an element argument)
 //
 // A children arrow keeps the arrow kind through the layout passes, which
 // open its block as they open any arrow's, and finishLayout retags it
@@ -79,18 +79,12 @@ const VALUE_STARTS = new Set(['IDENTIFIER', 'NUMBER', 'STRING', 'STRING_START', 
   'REGEX', 'REGEX_START', '@', 'THIS', '[', '{', '(', 'PARAM_START', '->', '=>']);
 // The event-modifier names other template languages put after a dot,
 // and the listener statement a rejection suggests in their place.
-const MODIFIERS = new Set(['prevent', 'stop', 'once', 'self', 'capture', 'passive']);
-const MODIFIER_CALLS = { __proto__: null, prevent: 'e.preventDefault(); ', stop: 'e.stopPropagation(); ' };
+export const MODIFIERS = new Set(['prevent', 'stop', 'once', 'self', 'capture', 'passive']);
+export const MODIFIER_CALLS = { __proto__: null, prevent: 'e.preventDefault(); ', stop: 'e.stopPropagation(); ' };
 // A line that continues the statement above it at the same indent.
 const VALUE_CONTINUATIONS = new Set(['ELSE', 'CATCH', 'FINALLY']);
 // Heads whose block a later `else`/`catch`/`finally` line continues.
 const BLOCK_VALUE_HEADS = new Set(['IF', 'UNLESS', 'TRY', 'SWITCH']);
-const REACTIVE_DECLS = new Set(['REACTIVE_ASSIGN', 'COMPUTED_ASSIGN']);
-const PLAIN_ASSIGN = new Set(['=']);
-// Line heads whose block is a render scope of its own.
-const CONTROL_HEADS = new Set(['IF', 'UNLESS', 'ELSE', 'FOR', 'SWITCH', 'WHEN']);
-// What ends a `for` line's variable list.
-const FOR_SOURCES = new Set(['FORIN', 'FOROF', 'FORAS', 'FORASAWAIT']);
 // Kinds after which a block INDENT belongs to a control-flow head, never
 // to an element.
 const CONTROL_FLOW_TAILS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'SWITCH', 'WHEN', 'FORIN', 'FOROF', 'FORAS', 'FORASAWAIT', 'BY']);
@@ -98,7 +92,6 @@ const CONTROL_FLOW_TAILS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'SWITCH', 
 const ELEMENT_TAILS = new Set(['PROPERTY', 'STRING', 'STRING_END', 'NUMBER', 'BOOL', 'CALL_END', ')', ']', 'INDEX_END', '}', 'MAYBE_DAMMIT']);
 
 const isArrow = (t) => t.kind === '->' || t.kind === '=>';
-const isAssignKind = (kind) => kind !== undefined && /ASSIGN$|^=$/.test(kind);
 
 export const isHtmlTag = (name) => { const tag = String(name).split('#')[0]; return TEMPLATE_TAGS.has(tag) || isCustomElementName(tag); };
 export const isComponentName = (name) => typeof name === 'string' && COMPONENT_RE.test(name);
@@ -154,14 +147,10 @@ export function rewriteRender(tokens, mintId, fail) {
   // directly open — a bare `@event` line at one of these levels is a
   // continuation directive of that element.
   const elementBodyLevels = [];
-  const memberFrames = [];   // { level, names } per open component body
-  const renderScopes = [];   // { level, names, loops } per open render control-flow block
   const codeLevels = [];     // indent levels of open function bodies inside render
-  let lineHead = null;       // kind of the current line's first token
   let valueLine = null;      // indent of an open render-local line (`x = …`): its value, blocks and
                              // `else`/`catch`/`finally` continuations included, is code
   let textLine = null;       // indent of an open `= expr` line, code the same way
-  let loopVars = null;       // the variables of the `for` line being read
   const leaveRender = () => {
     inRender = false;
     inlineRender = false;
@@ -310,8 +299,7 @@ export function rewriteRender(tokens, mintId, fail) {
   const isHeadCall = (k) => {
     const j = chainStart(k - 1);
     const head = out[j];
-    return head?.kind === 'IDENTIFIER' && !head.generated && isTemplateTag(head.value) &&
-      !readsAsValue(head.value) && headsTemplateLine(out, j);
+    return head?.kind === 'IDENTIFIER' && !head.generated && isTemplateTag(head.value) && headsTemplateLine(out, j);
   };
 
   // Where the word or member chain that ends at out[j] starts.
@@ -332,32 +320,21 @@ export function rewriteRender(tokens, mintId, fail) {
     return j;
   };
   // Does the head out[from..to] name an element: a component, or a tag
-  // word or selector chain that no render local of the current block and
-  // no enclosing loop variable shadows (the emitter's tag rule: members
-  // and module bindings never shadow a tag heading a line)? `scoped`
-  // false asks the spelling alone.
-  const headIsElement = (from, to, scoped = true) => {
-    if (isComponentName(out[to].value)) return true;
-    const root = String(out[from].value).split('#')[0];
-    const scope = renderScopes[renderScopes.length - 1];
-    return isHtmlTag(root) && (!scoped || (!scope?.names.has(root) && !renderScopes.some((s) => s.loops?.has(root))));
-  };
-  // Does a word after the line's head start an element nested in the
-  // line: a tag or a component the program binds no value to? (A word
-  // starting the line is its head, whatever it names.)
-  const namesElement = (tok) => tok.kind === 'IDENTIFIER' && isTemplateTag(tok.value) && !readsAsValue(tok.value);
+  // word or selector chain? Spelling decides; what a name binds is the
+  // emitter's question.
+  const headIsElement = (from, to) => isComponentName(out[to].value) || isHtmlTag(String(out[from].value).split('#')[0]);
+  // Does a word after the line's head start an element nested in the line?
+  const namesElement = (tok) => tok.kind === 'IDENTIFIER' && isTemplateTag(tok.value);
 
   // Does an element argument start at out[j]: after the head, a comma,
   // the element's own `(`, at the start of a line of its body, or after a
-  // tag word the emitter reads as a nested element when called (no render
-  // local or loop variable shadows it)? A word after any other word is
-  // that word's argument (`p f ~mask` is `p f(~mask)`), never the
-  // element's.
+  // tag word or selector chain, which heads a nested element (`p a.btn
+  // ~fade`)? A word after any other word is that word's argument (`p f
+  // ~mask` is `p f(~mask)`), never the element's.
   const argumentStarts = (j) => {
     const p = out[j - 1];
     if (p.kind === ',') return true;
-    if (p.kind === 'IDENTIFIER') return headStart(j - 1) >= 0 || headIsElement(j - 1, j - 1);
-    if (p.kind === 'PROPERTY') return headStart(j - 1) >= 0;
+    if (p.kind === 'IDENTIFIER' || p.kind === 'PROPERTY') return headStart(j - 1) >= 0 || headIsElement(chainStart(j - 1), j - 1);
     if (p.kind === 'CALL_START') return isHeadCall(j - 1);
     return p.kind === 'INDENT' || p.kind === 'TERMINATOR';
   };
@@ -370,50 +347,49 @@ export function rewriteRender(tokens, mintId, fail) {
 
   // Does a juxtaposed call (`wrap go`) open at bracket depth 0 within
   // out[from..to]? Its arguments run on to the end of the line, commas
-  // and arrows included. A word heading a nested element (`p a "t" ->`)
-  // opens that element's arguments instead.
+  // and arrows included. A word or selector chain heading a nested
+  // element (`p a "t" ->`, `p a.btn i ->`) opens that element's arguments
+  // instead.
   const opensCall = (from, to) => {
     for (let k = from, depth = 0; k < to; k++) {
       const a = out[k];
       if (CLOSERS.has(a.kind)) depth--;
       else if (OPENERS.has(a.kind)) depth++;
-      else if (depth === 0 && (a.kind === 'IDENTIFIER' || a.kind === 'PROPERTY') && a.spaced && !namesElement(a) &&
-               VALUE_STARTS.has(out[k + 1].kind)) return true;
+      else if (depth === 0 && (a.kind === 'IDENTIFIER' || a.kind === 'PROPERTY') && a.spaced &&
+               !headIsElement(chainStart(k), k) && VALUE_STARTS.has(out[k + 1].kind)) return true;
     }
     return false;
   };
 
   // ── The template gate ──
   // How an arrow the program wrote reads: as an element's 'children', as
-  // its children 'separated' from the word before it by a comma, or as a
-  // 'function' (its body is code). It opens children at the argument
-  // level of an element's line: after the head (`div ->`; a tag-spelled
-  // head whatever binds it, which the emitter rejects when bound), a
-  // comma (`div title: t, ->`), a literal (`div "hi" ->`), and inside the
-  // element's own parentheses (`li(-> b "x")`). After a word heading a
-  // nested element it is that element's (`li a ->`, which the emitter
-  // rejects: a line's children belong to its head). After a value word
-  // only a block makes it the element's (`div hidden ->` + block); on one
-  // line `p later -> "x"` is the word's callback, as an arrow after `key:`
-  // or `=`, inside a juxtaposed call, or on a control-flow line is a
-  // function.
-  const arrowReading = (t, block) => {
+  // its children 'separated' from the value before it by a comma, or as a
+  // 'function' (its body is code). On an element's line an arrow means
+  // what a block in its place means: the children of the line's head
+  // (`div ->`, `div title: t, ->`, `div "hi" ->`, `li a ->`, `p v + a ->`),
+  // or of a nested element after its own arguments (`p a "t" ->`), and
+  // inside the element's own parentheses (`li(-> b "x")`). A tag word
+  // nested past another word takes it (`p f a ->`), which the emitter
+  // rejects. An arrow after `key:` or `=`, inside a juxtaposed call or
+  // other parentheses, on a control-flow line, or on a line its head
+  // starts as a value is a function: a callback is written in its call's
+  // parentheses (`menu(-> …)`).
+  const arrowReading = (t) => {
     const k = out.length;
     const prev = out[k - 1];
     if (prev.kind === 'CALL_START') return isHeadCall(k - 1) ? 'children' : 'function';
     const head = constructStart(t);
     if (out[head]?.kind !== 'IDENTIFIER') return 'function';
     const end = headEnd(head);
-    // An inline branch's head keeps the scoped reading: the token pass sees
-    // an enclosing render local there, but the emitter reads the branch as a
-    // block of its own, where the local is no name, and would build the tag.
-    const spelled = end === k - 1 && out[head - 1]?.kind !== 'THEN' && out[head - 1]?.kind !== 'ELSE';
-    if (!headIsElement(head, end, !spelled)) return 'function';
+    if (!headIsElement(head, end)) return 'function';
     if (end === k - 1 || prev.transitionValue) return 'children';
+    // A head glued to more than its own call (`menu?.f ->`, `a[0] ->`) is a
+    // value, not an element taking arguments.
+    if (!out[end + 1].spaced && out[end + 1].kind !== 'CALL_START') return 'function';
+    if (namesElement(prev) && !argumentStarts(k - 1) && !UNFINISHED.has(out[k - 2].kind) && out[k - 2].kind !== ':') return 'children';
     if (top.sep === ':' || top.sep === '=' || opensCall(end + 1, k - 1)) return 'function';
     if (prev.kind === ',' || ARROW_COMMA_AFTER.has(prev.kind)) return 'children';
-    if (prev.kind !== 'IDENTIFIER' && prev.kind !== 'PROPERTY') return 'function';
-    return namesElement(out[chainStart(k - 1)]) ? 'children' : block ? 'separated' : 'function';
+    return prev.kind === 'IDENTIFIER' || ELEMENT_TAILS.has(prev.kind) ? 'separated' : 'function';
   };
 
   // Does a function arrow earlier on this physical line own the rest of
@@ -490,90 +466,8 @@ export function rewriteRender(tokens, mintId, fail) {
   // checked first, by its opener.)
   const isClsxCallEnd = () => top.at > 0 && out[top.at - 1].kind === 'PROPERTY' && out[top.at - 1].value === '__clsx';
 
-  // ── Words that read as values ──
-  // A word that spells a tag name is a VALUE wherever the program
-  // binds it — a render loop variable, a render local, a member of the
-  // enclosing component, a module-level reactive name: the names the
-  // emitter reads as text in a child position. The nesting rule asks
-  // here before it hands a trailing word the block beneath its line,
-  // so a bound word keeps its value reading and the block belongs to
-  // the element the line starts. Every binding form is a line-start
-  // token shape, read off the tape:
-  //   module   `name :=` / `name ~=` at depth 0, anywhere in the file
-  //   member   the first name of each component-body line, anywhere
-  //            in the body (every body line declares a member)
-  //   loop     `for item, index in …` — bound for the loop's block
-  //   local    `name = …` at a render line start — bound from there
-  //            to the end of its control-flow block (a read from a
-  //            nested block is the emitter's positioned rejection)
-  // A function body inside render binds nothing here: its names are
-  // plain JavaScript locals, never render names.
+  // Does tokens[j] start a physical line?
   const startsLine = (j) => j === 0 || LINE_BREAKS.has(tokens[j - 1].kind);
-  const declares = (j, kinds) => {
-    const after = tokens[j + 1]?.kind === 'TYPE' ? tokens[j + 2] : tokens[j + 1];
-    return after !== undefined && kinds.has(after.kind);
-  };
-
-  // The members of the component whose body opens after tokens[from].
-  const memberNames = (from) => {
-    const names = new Set();
-    let j = from + 1;
-    while (j < tokens.length && !LINE_BREAKS.has(tokens[j].kind)) j++;
-    if (tokens[j]?.kind !== 'INDENT') return names;
-    for (let depth = 0; j < tokens.length; j++) {
-      if (counter.on) counter.n++;
-      const k = tokens[j].kind;
-      if (k === 'INDENT') depth++;
-      else if (k === 'OUTDENT' && --depth === 0) break;
-      if (depth !== 1 || !LINE_BREAKS.has(k)) continue;
-      let h = j + 1;
-      if (tokens[h]?.kind === 'OFFER' || tokens[h]?.kind === 'ACCEPT') h++;
-      if (tokens[h]?.kind === '@') h++;
-      if (tokens[h]?.kind === 'IDENTIFIER' || tokens[h]?.kind === 'PROPERTY') names.add(tokens[h].value);
-    }
-    return names;
-  };
-
-  const readsAsValue = (name) =>
-    renderScopes.some((s) => s.names.has(name)) ||
-    (memberFrames.length > 0 && memberFrames[memberFrames.length - 1].names.has(name)) ||
-    moduleValues.has(name);
-
-  // Module-level names a template line head may read as a value: plain
-  // and reactive declarations and import bindings (readsAsValue keeps the
-  // reactive ones alone, `moduleValues`, for block attachment).
-  const moduleValues = new Set();
-  const moduleBindings = new Set();
-  for (let j = 0, depth = 0, importLine = false; j < tokens.length; j++) {
-    if (counter.on) counter.n++;
-    const k = tokens[j].kind;
-    if (k === 'INDENT') depth++;
-    else if (k === 'OUTDENT') depth--;
-    if (LINE_BREAKS.has(k)) { importLine = false; continue; }
-    if (depth !== 0) continue;
-    if (k === 'IDENTIFIER' && (startsLine(j) || tokens[j - 1].kind === 'EXPORT') && declares(j, REACTIVE_DECLS)) {
-      moduleValues.add(tokens[j].value);
-      moduleBindings.add(tokens[j].value);
-    }
-    if (k === 'IMPORT' && startsLine(j)) importLine = true;
-    else if (importLine && k === 'IDENTIFIER') moduleBindings.add(tokens[j].value);
-    else if ((k === 'DEF' || k === 'CLASS') && tokens[j + 1]?.kind === 'IDENTIFIER') moduleBindings.add(tokens[j + 1].value);
-    else if ((k === '{' || k === '[') && startsLine(j)) {
-      // A destructuring declaration (`{a} = …`, `[a, b] = …`).
-      let m = j;
-      for (let d = 0; m < tokens.length; m++) {
-        if (OPENERS.has(tokens[m].kind)) d++;
-        else if (CLOSERS.has(tokens[m].kind) && --d === 0) break;
-      }
-      if (isAssignKind(tokens[m + 1]?.kind)) {
-        for (let n = j; n < m; n++) if (tokens[n].kind === 'IDENTIFIER') moduleBindings.add(tokens[n].value);
-      }
-    }
-    else if (k === 'IDENTIFIER' && (startsLine(j) || tokens[j - 1]?.kind === 'EXPORT') && isAssignKind(tokens[j + 1]?.kind)) {
-      moduleBindings.add(tokens[j].value);
-    }
-  }
-  const boundHere = (name) => readsAsValue(name) || moduleBindings.has(name);
 
   // The tight hyphen run continuing the word that ends at tokens[j - 1]
   // (`sl-icon`, `@sl-change`): the joined name and the index past it.
@@ -647,7 +541,6 @@ export function rewriteRender(tokens, mintId, fail) {
     inputCode = inRender && NESTING[t.kind] === 1 ? opensCode(i, t) : undefined;
 
     if (!LINE_BREAKS.has(t.kind) && startsLine(i)) {
-      lineHead = t.kind;
       const ends = (level) => level !== null && (currentIndent < level || (currentIndent === level && !VALUE_CONTINUATIONS.has(t.kind)));
       if (ends(valueLine)) valueLine = null;
       if (ends(textLine)) textLine = null;
@@ -656,14 +549,12 @@ export function rewriteRender(tokens, mintId, fail) {
         valueLine = currentIndent;
       }
     }
-    if (t.kind === 'COMPONENT') memberFrames.push({ level: currentIndent + 1, names: memberNames(i) });
 
     if (t.kind === 'RENDER') {
       inRender = true;
       for (const g of groups) g.code = undefined;
       inlineRender = next !== null && next.kind !== 'INDENT';
       renderIndentLevel = currentIndent + 1;
-      renderScopes.push({ level: renderIndentLevel, names: new Set() });
       emit(t);
       continue;
     }
@@ -675,20 +566,13 @@ export function rewriteRender(tokens, mintId, fail) {
         } else if (isArrow(tokens[i - 1]) && out[out.length - 1] === tokens[i - 1]) {
           if (tokens[i - 1].children) elementBodyLevels.push(currentIndent);
           else codeLevels.push(currentIndent);
-        } else if (codeLevels.length === 0 && CONTROL_HEADS.has(lineHead)) {
-          const vars = lineHead === 'FOR' ? loopVars ?? [] : [];
-          renderScopes.push({ level: currentIndent, names: new Set(vars), loops: new Set(vars) });
         }
       }
-      loopVars = null;
       emit(t);
       continue;
     }
     if (t.kind === 'OUTDENT') {
       currentIndent--;
-      for (const stack of [memberFrames, renderScopes]) {
-        while (stack.length > 0 && stack[stack.length - 1].level > currentIndent) stack.pop();
-      }
       while (codeLevels.length > 0 && codeLevels[codeLevels.length - 1] > currentIndent) codeLevels.pop();
       while (elementBodyLevels.length > 0 && elementBodyLevels[elementBodyLevels.length - 1] > currentIndent) {
         elementBodyLevels.pop();
@@ -720,15 +604,14 @@ export function rewriteRender(tokens, mintId, fail) {
       fail(`\`${word}\` here is a value, not an element — write it with spaces (\`${word.split('-').join(' - ')}\`) for subtraction`, t.start);
     }
 
-    // A template line headed by an element's selector — a tag word no
-    // binding shadows, or a bare `.` with a glued class. The scanner joins
-    // letter runs into class names; the gate, which knows this line is an
-    // element, joins the rest (`p-4`, `col-span-2`, `w-2xl`) and rejects a
-    // class the shorthand cannot hold, pointing at `class: '…'`. A bound
-    // name heading a line is a value, and its chain stays code.
+    // A template line headed by an element's selector — a tag word,
+    // whatever binds it, or a bare `.` with a glued class. The scanner
+    // joins letter runs into class names; the gate, which knows this line
+    // is an element, joins the rest (`p-4`, `col-span-2`, `w-2xl`) and
+    // rejects a class the shorthand cannot hold, pointing at `class: '…'`.
     if (headsTemplateLine(out, out.length) && !inCode()) {
       const head = String(t.value ?? '').split('#')[0];
-      if (t.kind === 'IDENTIFIER' && !t.generated && isHtmlTag(head) && !boundHere(head)) joinSelectorClasses(i + 1);
+      if (t.kind === 'IDENTIFIER' && !t.generated && isHtmlTag(head)) joinSelectorClasses(i + 1);
       else if (t.kind === '.' && tokens[i + 1]?.kind === 'PROPERTY' && !tokens[i + 1].spaced) joinSelectorClasses(i);
     }
 
@@ -751,17 +634,6 @@ export function rewriteRender(tokens, mintId, fail) {
         tokens.splice(i, j - i, { ...t, value: name, end: tokens[j - 1].end });
         t = tokens[i];
         next = tokens[i + 1] ?? null;
-      }
-    }
-
-    if (codeLevels.length === 0 && startsLine(i)) {
-      if (t.kind === 'FOR') {
-        loopVars = [];
-        for (let j = i + 1; j < tokens.length && !FOR_SOURCES.has(tokens[j].kind) && !LINE_BREAKS.has(tokens[j].kind); j++) {
-          if (tokens[j].kind === 'IDENTIFIER') loopVars.push(tokens[j].value);
-        }
-      } else if (t.kind === 'IDENTIFIER' && declares(i, PLAIN_ASSIGN)) {
-        renderScopes[renderScopes.length - 1]?.names.add(t.value);
       }
     }
 
@@ -894,13 +766,6 @@ export function rewriteRender(tokens, mintId, fail) {
           const call = MODIFIER_CALLS[tokens[i + 3].value] ?? '';
           fail(`event modifiers are not supported — handle it in the listener: \`@${ev}: (e) -> ${call}…\``, after.start);
         }
-        // `@click.prevent` with no `:` reads as the member chain
-        // `this.click.prevent` — unless `click` is no member and the
-        // property is a modifier, where it is a listener written wrong.
-        if (after?.kind === '.' && MODIFIERS.has(tokens[i + 3]?.value) && !readsAsValue(ev)) {
-          const call = MODIFIER_CALLS[tokens[i + 3].value] ?? '';
-          fail(`\`@${ev}.${tokens[i + 3].value}\` reads \`${ev}\`, which is no member here; event modifiers are not supported — handle it in the listener: \`@${ev}: (e) -> ${call}…\``, after.start);
-        }
         if (j === i + 2 && isHyphen(after)) {
           fail('an event name after `@` is words joined by tight hyphens, like `@sl-change: handler`', t.start);
         }
@@ -968,7 +833,7 @@ export function rewriteRender(tokens, mintId, fail) {
     // ── A children arrow the program wrote opens the element's children
     // as a minted one does ──
     if (isArrow(t) && !inCode()) {
-      const reading = arrowReading(t, next?.kind === 'INDENT');
+      const reading = arrowReading(t);
       if (reading !== 'function') t.children = true;
       if (reading === 'separated') emit(gen(',', ',', out[out.length - 1], { at: t.start }));
       emit(t);
@@ -976,8 +841,12 @@ export function rewriteRender(tokens, mintId, fail) {
     }
 
     // ── Bare PascalCase reference: `Counter` → `Counter()` ──
+    // Only where markup stands: a line head or an element argument. A
+    // capitalized word ending a value (`Wrap of: Config`, `a instanceof
+    // Object`) is that value.
     if (t.kind === 'IDENTIFIER' && isComponentName(t.value) && !inCode() &&
-        (next?.kind === 'OUTDENT' || next?.kind === 'TERMINATOR')) {
+        (next?.kind === 'OUTDENT' || next?.kind === 'TERMINATOR') &&
+        (HEAD_BOUNDS.has(out[out.length - 1].kind) || argumentStarts(out.length))) {
       emit(t);
       emit(gen('CALL_START', '(', t));
       emit(gen('CALL_END', ')', t));

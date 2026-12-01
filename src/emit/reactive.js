@@ -118,23 +118,6 @@ export function renderAmbiguity(cx, node, message) {
   return positionedErrorInMark(cx, node, message, cx.rstate?.node);
 }
 
-// A member chain rooted at a name that is both a tag and a component
-// member or module binding (`summary.total`, `i.icon`) reads either
-// way; render locals and loop variables shadow the tag by rule, and
-// everything else bound rejects rather than guess.
-export function rejectBoundTagRoot(cx, node, tag) {
-  if (bindsName(cx, tag)) {
-    throw renderAmbiguity(cx, node,
-      `emitter: '${tag}' names both an element and a binding here, so this chain could build a <${tag}> or read the binding — ` +
-      `put \`= …\` on its own line under the element for the value, or rename the binding to use the element`);
-  }
-}
-
-// Does any reactive frame bind `name` (reactive, plain, or member)?
-export function bindsName(cx, name) {
-  return binderOf(cx, name) !== null;
-}
-
 // The innermost frame whose `own` table (`classes`, `ctors`,
 // `loopVars`, `importSpecs`) holds `name`, or null when another binding of the
 // spelling answers first: an inner binding that re-uses the spelling

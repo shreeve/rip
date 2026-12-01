@@ -198,7 +198,7 @@ Step = component extends button
 
   render
     button class: { outline: outline }
-      label
+      = label
       slot
 
 Stepper = component
