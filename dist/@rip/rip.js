@@ -26911,7 +26911,7 @@ class State extends Source {
   }
   get value() {
     const cur = __currentEffect;
-    if (cur === null || this._dead || cur._dead)
+    if (cur === null || this._dead)
       return this._value;
     if (cur._isComputed && writtenDuringComputation(this))
       throw new Error(DEPENDENCY_WRITE);
@@ -27078,7 +27078,7 @@ class Computed extends Source {
       return this._value;
     const cur = __currentEffect;
     let link = null;
-    if (cur !== null && cur !== this && !cur._dead) {
+    if (cur !== null && cur !== this) {
       link = track(this, cur);
       link.version = -1;
     }
@@ -27116,7 +27116,7 @@ class Computed extends Source {
         endRun(this);
       }
     }
-    if (link !== null && !cur._dead) {
+    if (link !== null) {
       if (link.epoch !== cur._epoch)
         link = linkThisRun(this, cur) ?? versionLink(this, cur);
       link.version = this.version;
@@ -27138,6 +27138,8 @@ class Computed extends Source {
   }
   kill() {
     this._dead = true;
+    if (__currentEffect === this)
+      __currentEffect = null;
     const result = this._value;
     this.free();
     return result;
@@ -27241,6 +27243,8 @@ class Effect {
       __currentEffect = prev;
       __currentOwner = prevOwner;
       endRun(this);
+      if (this._dead)
+        dropAllDeps(this);
     }
   }
   dispose() {
@@ -33521,7 +33525,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "981d280e97960242";
+var compilerBuild = () => "cad08eab4f3f8fcb";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -401,9 +401,9 @@ function unlink(l) {
 // A dropped link also stops counting as read this run (its epoch is
 // what a computed's post-evaluation check compares): a subscriber freed
 // mid-run that reads the source again gets a fresh link in its own
-// list, never the dropped one re-attached outside it. A disposed effect
-// or killed computed (`_dead`) tracks nothing more: reads skip it, so it
-// never subscribes again.
+// list, never the dropped one re-attached outside it. An effect disposed
+// during its run keeps nothing it read after that: the run's end drops
+// those reads again (a killed computed stops tracking in kill()).
 function dropAllDeps(sub) {
   for (let l = sub._depsHead; l !== null; l = l.nextDep) { unlink(l); l.epoch = 0; }
   sub._depsHead = null;
@@ -444,7 +444,7 @@ class State extends Source {
 
   get value() {
     const cur = __currentEffect;
-    if (cur === null || this._dead || cur._dead) return this._value;
+    if (cur === null || this._dead) return this._value;
     if (cur._isComputed && writtenDuringComputation(this)) throw new Error(DEPENDENCY_WRITE);
     track(this, cur);
     return this._value;
@@ -606,7 +606,7 @@ class Computed extends Source {
     // computed as changed (conservative).
     const cur = __currentEffect;
     let link = null;
-    if (cur !== null && cur !== this && !cur._dead) { link = track(this, cur); link.version = -1; }
+    if (cur !== null && cur !== this) { link = track(this, cur); link.version = -1; }
     if (this._computing) {
       throw new Error(
         'reactive runtime: computed value read during its own evaluation — ' +
@@ -638,7 +638,7 @@ class Computed extends Source {
         endRun(this);
       }
     }
-    if (link !== null && !cur._dead) {
+    if (link !== null) {
       // The evaluation ran the reader again, and that run did not read
       // this computed: the edge is gone, but the read still happened, so
       // the reader's pull-check still compares this version.
@@ -659,8 +659,11 @@ class Computed extends Source {
     detachAllSubs(this);
     return this;
   }
+  // Killed during its own evaluation, it reads nothing more: the rest of
+  // that evaluation runs untracked, so no read re-subscribes it.
   kill() {
     this._dead = true;
+    if (__currentEffect === this) __currentEffect = null;
     const result = this._value;
     this.free();
     return result;
@@ -808,6 +811,7 @@ class Effect {
       __currentEffect = prev;
       __currentOwner = prevOwner;
       endRun(this);
+      if (this._dead) dropAllDeps(this);
     }
   }
 
