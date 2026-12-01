@@ -13227,6 +13227,300 @@ test "a text value reads the last-match `_`", '''
   typeof A
   ''', 'function'
 
+# Last-match `_` in a render is per generated function (render.js
+# matchSite): each one holding a match write declares `_`, and a read
+# sees only a write before it in its own function. With no render match
+# write, `_` reads the enclosing binding.
+code 'a render match write declares `_` in _create, an effect, a condition, a branch c() and a loop head', '''
+  A = component
+    name := "a1"
+    render
+      div
+        span ("xy" =~ /(y)/ and _[1])
+        span (name =~ /(\\d)/ and _[1])
+        if name =~ /a/
+          b ("q" =~ /(q)/ and _[1])
+        for w in (name =~ /(a)/ and name.split(''))
+          i w
+  ''', '''
+  let A = class extends __Component {
+    _init(__given) {
+      this.name = __state("a1");
+    }
+    _create() {
+      let _;
+      this._el0 = document.createElement('div');
+      this._el0.setAttribute('data-part', 'A');
+      this._el1 = document.createElement('span');
+      this._t0 = document.createTextNode(((_ = toMatchable("xy").match(/(y)/)) && _[1]) ?? '');
+      this._el1.appendChild(this._t0);
+      this._el0.appendChild(this._el1);
+      this._el2 = document.createElement('span');
+      this._t1 = document.createTextNode('');
+      this._el2.appendChild(this._t1);
+      this._el0.appendChild(this._el2);
+      this._anchor3 = document.createComment('if');
+      this._el0.appendChild(this._anchor3);
+      this._anchor5 = document.createComment('for');
+      this._el0.appendChild(this._anchor5);
+      return this._el0;
+    }
+    _setup() {
+      __effect(() => { let _; this._t1.data = ((_ = toMatchable(this.name.value).match(/(\\d)/)) && _[1]) ?? ''; });
+      {
+        const anchor = this._anchor3;
+        let currentBlock = null;
+        let showing = null;
+        __effect(() => {
+          let _;
+          const show = !!((_ = toMatchable(this.name.value).match(/a/)));
+          const want = show ? 'then' : null;
+          if (want === showing) return;
+          if (currentBlock) {
+            const leaving = currentBlock;
+            if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
+            else { leaving.d(true); }
+            currentBlock = null;
+          }
+          showing = want;
+          if (want === 'then') {
+            currentBlock = this.create_block_0(this);
+            currentBlock.c();
+            if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
+            currentBlock.p(this);
+            if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+          }
+        });
+        __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+      }
+      {
+        const __s = { blocks: [], keys: [] };
+        __effect(() => {
+          let _;
+          __reconcile(this._anchor5, __s, (_ = toMatchable(this.name.value).match(/(a)/)) && this.name.value.split(""), this, this.create_block_1, null);
+        });
+        __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+      }
+    }
+    create_block_0(ctx) {
+      let _el4, _t2;
+      return {
+        c() {
+          let _;
+          _el4 = document.createElement('b');
+          _t2 = document.createTextNode(((_ = toMatchable("q").match(/(q)/)) && _[1]) ?? '');
+          _el4.appendChild(_t2);
+          this._first = _el4;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el4, anchor);
+        },
+        p(ctx) {
+        },
+        f() { },
+        d(detaching) {
+          if (detaching) __detach(_el4);
+        }
+      };
+    }
+    create_block_1(ctx, w, j) {
+      let _el6, _t3;
+      let __fr;
+      return {
+        c() {
+          _el6 = document.createElement('i');
+          _t3 = document.createTextNode('');
+          _el6.appendChild(_t3);
+          this._first = _el6;
+        },
+        m(target, anchor) {
+          if (target) target.insertBefore(_el6, anchor);
+        },
+        p(ctx, __w, __j) {
+          w = __w; j = __j;
+          if (__fr) __fr.dispose();
+          const __o = __pushOwner(__fr = __ownerFrame());
+          try {
+            __effect(() => { _t3.data = w ?? ''; });
+          } finally { __popOwner(__o); }
+        },
+        d(detaching) {
+          if (__fr) { __fr.dispose(); __fr = null; }
+          if (detaching) __detach(_el6);
+        }
+      };
+    }
+  };
+  '''
+
+code 'a render with no match write reads the enclosing `_`', '''
+  m = "zq" =~ /(q)/
+  A = component
+    render
+      span _[1]
+  ''', '''
+  let _;
+
+  let m = (_ = toMatchable("zq").match(/(q)/));
+  let A = class extends __Component {
+    _init(__given) {
+    }
+    _create() {
+      this._el0 = document.createElement('span');
+      this._el0.setAttribute('data-part', 'A');
+      this._t0 = document.createTextNode(_[1] ?? '');
+      this._el0.appendChild(this._t0);
+      return this._el0;
+    }
+  };
+  '''
+
+test 'a render match write declares its own `_` in a text, an attribute, a condition, a loop body, a child prop cell and a callback, mounted; the member spelling stays live', '''
+    mk = (tag) ->
+      n = { tag, childNodes: [], parentNode: null, attrs: {} }
+      n.appendChild = (c) -> n.insertBefore(c, null)
+      n.insertBefore = (c, ref) ->
+        return (n.insertBefore(k, ref) for k in c.childNodes.slice()) if c.tag is '#frag'
+        c.parentNode.removeChild(c) if c.parentNode
+        c.parentNode = n
+        i = if ref? then n.childNodes.indexOf(ref) else -1
+        if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+        c
+      n.removeChild = (c) ->
+        n.childNodes.splice(n.childNodes.indexOf(c), 1)
+        c.parentNode = null
+        c
+      n.remove = -> n.parentNode?.removeChild(n)
+      n.setAttribute = (k, v) -> n.attrs[k] = v
+      n.removeAttribute = (k) -> delete n.attrs[k]
+      Object.defineProperty n, 'nextSibling', get: ->
+        s = n.parentNode?.childNodes
+        s and s[s.indexOf(n) + 1] or null
+      n
+    globalThis.document =
+      createElement: mk
+      createComment: -> mk('#comment')
+      createDocumentFragment: -> mk('#frag')
+      createTextNode: (data) -> t = mk('#text'); t.data = data; t
+    show = (n) -> if n.tag is '#text' then n.data else n.childNodes.map(show).join('') + (if n.attrs.title? then "[#{n.attrs.title}]" else '')
+    Tag = component
+      @label := ''
+      render
+        u label
+    Pick = component
+      @onPick := null
+      render
+        s onPick("x9")
+    C = component
+      name := "a12"
+      render
+        div
+          span (if name =~ /(\\d+)/ then _[1] else '')
+          p title: (name =~ /^(\\w)/ and _[1]), "/"
+          for w in name.split('')
+            i (w =~ /(\\d)/ and _[1])
+          Tag label: (name =~ /(\\w)$/ and "<#{_[1]}>")
+          Pick onPick: ((v) -> v =~ /(\\d)/ and "##{_[1]}")
+          if name =~ /b/
+            b "B"
+            Tag label: (name =~ /^(\\w)/ and "{#{_[1]}}")
+    D = component
+      name := "ab"
+      m ~= name.match(/a(b+)/)
+      render
+        div
+          if m
+            span m[1]
+    [c, d, rc, rd] = [C.new(), D.new(), mk('root'), mk('root')]
+    c.mount(rc)
+    d.mount(rd)
+    before = "#{show(rc)} #{show(rd)}"
+    c.name.value = "b7"
+    d.name.value = "abbb"
+    "#{before} #{show(rc)} #{show(rd)}"
+''', '12/[a]12<2>#9 b 7/[b]7<7>#9B{b} bbb'
+
+fail 'a branch reading the `_` its condition wrote rejects, naming the member spelling', '''
+  A = component
+    name := "ab"
+    render
+      div
+        if name =~ /a(b)/
+          span _[1]
+  ''', ':6:14: emitter: `_` here holds no match — in a render that writes `_`, the matches claim the name'
+
+fail 'a loop body reading the `_` its source wrote rejects', '''
+  A = component
+    name := "ab"
+    render
+      ul
+        for c in (name =~ /(a)/ and name.split(''))
+          li _[1]
+  ''', ':6:12: emitter: `_` here holds no match'
+
+fail 'a child prop cell re-runs apart from _create, so it reads no `_` _create wrote', '''
+  Tag = component
+    @label := ''
+    render
+      b label
+  A = component
+    name := "ab1"
+    render
+      div
+        span ("a1" =~ /(\\d)/ and _[1])
+        Tag label: ("p" + _[1] + name)
+  ''', ':10:25: emitter: `_` here holds no match'
+
+fail 'a handler reads no `_` the render wrote', '''
+  A = component
+    name := "ab1"
+    render
+      div
+        span (name =~ /(\\d)/ and _[1])
+        button @click: (-> console.log _), "x"
+  ''', ':6:38: emitter: `_` here holds no match'
+
+fail 'a callback written in the render reads no `_` the render wrote', '''
+  Pick = component
+    @onPick := null
+    render
+      b "x"
+  A = component
+    name := "ab1"
+    render
+      div
+        span ("a1" =~ /(\\d)/ and _[1])
+        Pick onPick: (-> "picked " + _[1])
+  ''', ':10:36: emitter: `_` here holds no match'
+
+fail 'a handler expression cannot write `_` outside its own function', '''
+  A = component
+    name := "ab1"
+    render
+      div
+        span (name =~ /(\\d)/ and _[1])
+        button @click: ((name =~ /a/) and (-> 1)), "x"
+  ''', ':6:24: emitter: a handler cannot write `_` outside its own function'
+
+fail 'a render that writes `_` reads no module `_`', '''
+  "mod7" =~ /(\\d)/
+  A = component
+    name := "ab1"
+    render
+      div
+        span _[1]
+        span (name =~ /(\\d)/ and "w")
+  ''', ':6:12: emitter: `_` here holds no match'
+
+fail 'a render local cannot be named `_` where the render writes `_`', '''
+  A = component
+    name := "ab1"
+    render
+      _ = "loc"
+      div
+        span ("k7" =~ /(7)/ and _[1])
+  ''', ':4:5: emitter: a render local cannot be named `_` in a render that writes `_`'
+
 # Globals read through a path compile; a bare word naming nothing after a
 # head is the element's boolean attribute (`span console`), and `undefined`,
 # `null` and `true` are literals.

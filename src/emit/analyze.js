@@ -2703,7 +2703,7 @@ class Analysis {
     const params = s.implicitIt && s.bareIt ? IT_PARAMS : s.hparams;
     if (!program) {
       for (const p of params) {
-        const hit = paramMatchWrite(p);
+        const hit = ownMatchWrite(p);
         if (hit !== null) {
           s.paramErr = this.positioned('emitter: a parameter default cannot write the last-match binding — ' +
             '`_` lives in the enclosing body, which a default cannot reach (move the match into the body)', hit);
@@ -4180,14 +4180,14 @@ function isMatchWrite(x) {
   return false;
 }
 
-// The first match write in a parameter, or null; a function or def in
-// a default owns its own `_`.
-function paramMatchWrite(p) {
+// The first match write in `p` (a parameter, a render), or null; a
+// function or def inside owns its own `_`.
+export function ownMatchWrite(p) {
   if (!Array.isArray(p) || wordOf(p) !== undefined || isNone(p)) return null;
   if (isFunc(p) || (isNode(p) && p[0] === 'def')) return null;
   if (isMatchWrite(p)) return p;
   for (let i = isNode(p) ? 2 : 0; i < p.length; i++) {
-    const hit = paramMatchWrite(p[i]);
+    const hit = ownMatchWrite(p[i]);
     if (hit !== null) return hit;
   }
   return null;

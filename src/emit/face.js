@@ -32,6 +32,7 @@ import { PATTERN_LITERALS } from './helpers.js';
 import { atParamField, chainLeaves, childStart, clsxTagExpr, ctorAtFields, importBindings, importedNames, isComprehensionNode, isFunc, isModuleImportNode, isPostfixTypeIn, isSourceLoop, isSymbol, isValuePair, isTypedWrapper, templateClasses, thisField, isBlock, isObjectShape } from './tree.js';
 import { collectLeafNames, referencesNames } from './walks.js';
 import { bareSpecifier } from './runtimes.js';
+import { ownMatchWrite } from './analyze.js';
 import { SCHEMA_BODY_KINDS, schemaBodyReference } from './schema.js';
 import { bindTarget, unquote, renderTagOf, rehomeDirectives, renderExpr, withRecordContext } from './render.js';
 import { annotationValue, capturedExprText, chainHeadSlot, containsAwait, containsYield, emitKeyLeaf, emitLeaf, emitQuotedWord, emitWordAt, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, jsTier, mark, positionedError, roleRow, rowIdOf, takeTsDirectives } from './core.js';
@@ -3467,10 +3468,11 @@ function emitHostRecord(cx, childName) {
 // the reconcile call one scope up — so a declaration the header can
 // name is the one bridge. Null where the method would not see what
 // the evaluation sees: the loop's own vars, the self param, a rename
-// hazard, a render local of the enclosing block, or an async or
-// generator context; the item then stays bare, an implicit `any` the
-// strict gauge reports, where a name the method cannot see would
-// type it `any` silently. A misspelled name is not such a case: the
+// hazard, a render local of the enclosing block, a match write (its
+// `_` is the reconcile effect's), or an async or generator context;
+// the item then stays bare, an implicit `any` the strict gauge
+// reports, where a name the method cannot see would type it `any`
+// silently. A misspelled name is not such a case: the
 // thunk re-spells it as an echo, the real copy at the reconcile call
 // reports it, and the item takes `any` from the error type as a
 // `for…of` binding would. Decided from the entry alone, so the
@@ -3482,6 +3484,7 @@ function iterThunkName(cx, entry) {
   const { iter } = entry;
   if (rec === undefined || iter === undefined) return null;
   if (containsAwait(cx, iter) || containsYield(cx, iter)) return null;
+  if (ownMatchWrite(iter) !== null) return null;
   if (referencesNames(iter, rec.parent.locals, cx.stores)) return null;
   const leaves = new Set();
   collectLeafNames(iter, leaves);
