@@ -268,7 +268,7 @@ describe('route options: TS-only wraps, strip identity, JS indifference', () => 
     expect(faced.code).toContain('href: __ripRoute("/cart?x=1#y")');
     // The ambient router emits nothing around its argument, and the
     // parameter type does the judging; a quoted argument's slot records
-    // for completions, a template's does not (routerArgOf).
+    // for completions, a template's does not (providedAsk).
     expect(faced.code).toContain('this.router.push("/?page=2")');
     expect(faced.code).toContain('this.router.replace(`/?template=${this.x.value}`)');
     expect(faced.routeWraps.filter((w) => w.key === null).map((w) => faced.code.slice(...w.value))).toEqual(['"/?page=2"']);

@@ -14,9 +14,9 @@ import { CTRL_ALL } from './helpers.js';
 import { branchStmts, ifBranches, ifIsSimple, inPlaceValue, isBlock, isComprehensionNode, isFunc, isIf, isLoopNode, statementOnly } from './tree.js';
 import { annotationText, containsAwait, containsCtrl, containsReturn, containsYield, emitOperand, expr, grouped, isEffectDecl, isReactiveDecl, isReadonlyDecl, lexicallyBound, mark, needsGrouping, positionedError, repeatSafeValue, replSlot, statement, withTarget } from './core.js';
 import { bareRewrite, effectBranchWrites, effectTailWrites, isSeededName } from './reactive.js';
-import { inCtrl, liveScope, liveStmts, liveTemp, loopTempName } from './scope.js';
+import { inCtrl, liveStmts, liveTemp, loopTempName } from './scope.js';
 import { braceBlock, tryForm, tryStatement } from './control.js';
-import { caseLabels, checkMatchSwitch, clauseDeclares, hasMatchArms, matchChain, switchStatement, whenChain } from './match.js';
+import { checkMatchSwitch, hasMatchArms, matchChain, switchFrame, switchStatement, whenChain } from './match.js';
 import { checkChainedClauses, clauseHeader, clauseOpen, comprehensionLoop, emitSetups, guardOpen, inLoop } from './loops.js';
 import { checkWrite, sliceTarget } from './assign.js';
 import { isComponentDecl } from './components.js';
@@ -116,22 +116,29 @@ function returnLines(cx, block, stmts, ind, effect, into = null) {
   });
 }
 
-// An if/else-if chain at `ind` whose every branch returns its value
-// (returnBlock). `effect`: effect-tail rules; `into`: write the value
-// to that in-place target instead of returning it.
-export function returnifyIf(cx, node, ind, effect = false, into = null) {
+// An if/else-if chain whose every arm lays out through `arm(block)`.
+// Returns whether the chain ends in an else: an accumulating tail `if`
+// without one adds its missing arm.
+function ifArms(cx, node, arm) {
   const [, , cond, then, otherwise] = node;
   // The condition emits in 'value' context —
   // compound conditions arrive double-parenthesized: `if ((v > 0))`.
   cx.b.emit('if (');
   grouped(cx, node, 'condition', cond, needsGrouping(cond, 'operand'));
   cx.b.emit(') ');
-  mark(cx, node, 'then', () => returnBlock(cx, then, ind, effect, into));
-  if (!isNone(otherwise)) {
-    cx.b.emit(' else ');
-    if (isIf(otherwise)) returnifyIf(cx, otherwise, ind, effect, into);
-    else mark(cx, node, 'else', () => returnBlock(cx, otherwise, ind, effect, into));
-  }
+  mark(cx, node, 'then', () => arm(then));
+  if (isNone(otherwise)) return false;
+  cx.b.emit(' else ');
+  if (isIf(otherwise)) return ifArms(cx, otherwise, arm);
+  mark(cx, node, 'else', () => arm(otherwise));
+  return true;
+}
+
+// An if/else-if chain at `ind` whose every branch returns its value
+// (returnBlock). `effect`: effect-tail rules; `into`: write the value
+// to that in-place target instead of returning it.
+export function returnifyIf(cx, node, ind, effect = false, into = null) {
+  ifArms(cx, node, (block) => returnBlock(cx, block, ind, effect, into));
 }
 
 // A construct used as a value is an expression: control never leaves
@@ -244,29 +251,12 @@ export function valueSwitch(cx, node, effect = false) {
 // switch's IIFE, or a function's tail statement.
 export function switchArms(cx, node, ind, effect, into = null) {
   const [, , subject, cases, dflt] = node;
-  const pad = '  '.repeat(ind);
   const arm = (body) => returnBlock(cx, body, ind, effect, into);
   if (hasMatchArms(cases)) {
     checkMatchSwitch(cx, node);
     matchChain(cx, node, ind, arm);
   } else if (!isNone(subject)) {
-    liveScope(cx, () => {
-      cx.b.emit('switch (');
-      mark(cx, node, 'subject', () => expr(cx, subject));
-      cx.b.emit(') {\n');
-      for (const when of cases) {
-        const [, , conditions, body] = when;
-        const braced = clauseDeclares(cx, body);
-        caseLabels(cx, conditions, braced, pad);
-        returnCaseBody(cx, body, ind, effect, braced, into);
-      }
-      if (!isNone(dflt)) {
-        const braced = clauseDeclares(cx, dflt);
-        cx.b.emit(`${pad}  default:${braced ? ' {' : ''}\n`);
-        returnCaseBody(cx, dflt, ind, effect, braced, into);
-      }
-      cx.b.emit(`${pad}}`);
-    }, 'switch');
+    switchFrame(cx, node, ind, (body, braced) => returnCaseBody(cx, body, ind, effect, braced, into));
   } else {
     whenChain(cx, cases, dflt, arm);
   }
@@ -396,7 +386,10 @@ function accumulateTail(cx, stmt, ind, into) {
   }
   if (!ctrl) rejectEscapes(cx, stmt);
   if (isIf(stmt)) {
-    mark(cx, stmt, '$self', () => accumulateIf(cx, stmt, ind, into));
+    // A tail `if`: every arm accumulates.
+    mark(cx, stmt, '$self', () => {
+      if (!ifArms(cx, stmt, (block) => accumulateBlock(cx, block, ind, into))) accumulateMissingArm(cx, ind, into);
+    });
   } else if (stmt[0] === 'switch') {
     switchStatement(cx, stmt, ind, into);
   } else if (isNone(stmt[4])) {
@@ -414,22 +407,6 @@ function accumulateTail(cx, stmt, ind, into) {
     cx.b.emit(`\n${pad}${into}.push(...${tmp});`);
   }
   return true;
-}
-
-// A tail `if` of an accumulating loop body, every arm accumulating.
-function accumulateIf(cx, node, ind, into) {
-  const [, , cond, then, otherwise] = node;
-  cx.b.emit('if (');
-  grouped(cx, node, 'condition', cond, needsGrouping(cond, 'operand'));
-  cx.b.emit(') ');
-  mark(cx, node, 'then', () => accumulateBlock(cx, then, ind, into));
-  if (!isNone(otherwise)) {
-    cx.b.emit(' else ');
-    if (isIf(otherwise)) accumulateIf(cx, otherwise, ind, into);
-    else mark(cx, node, 'else', () => accumulateBlock(cx, otherwise, ind, into));
-  } else {
-    accumulateMissingArm(cx, ind, into);
-  }
 }
 
 // A collecting branch with no else arm collects `undefined`, as the
