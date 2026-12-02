@@ -10580,6 +10580,8 @@ function renderSink(locals, loops, parent = null) {
 }
 var FUNC_HEADS = new Set(["->", "=>"]);
 var STMT_BLOCK_HEADS = new Set(["if", "while", "loop", "try", "switch", "block"]);
+var isBinaryLink = (x) => isNode(x) && x.length === 4 && BINOPS.has(x[0]);
+var isSpineLink = (x) => isBinaryLink(x) || isNode(x) && x.length === 4 && (x[0] === "." || x[0] === "?.");
 var isComputedBlock = (x) => {
   const v = x[3];
   return x[0] === "computed" && Array.isArray(v) && v[0] === "block" && isAttrs(v[1]) && v.length > 3;
@@ -11415,6 +11417,8 @@ class Analysis {
     this.ps.planSites.push({ node: x, synth, optLink, extra: this.extra });
   }
   generic(x, hv, m, cs, rs) {
+    if (BINOPS.has(hv) && x.length === 4 && isBinaryLink(x[2]))
+      return this.genericSpine(x, hv, m, cs, rs);
     this.noteNode(x, hv, m);
     if (hv === "%%" || hv === "%%=" || isMembership(x) || isRange(x) && !this.held.has(x))
       this.trig.intrinsic = true;
@@ -11439,6 +11443,20 @@ class Analysis {
     const c = childMode(m, hv);
     for (let i = 2;i < x.length; i++)
       this.visit(x[i], c, cs, rs);
+  }
+  genericSpine(x, hv, m, cs, rs) {
+    const spine = [];
+    let n = x, mode = m;
+    do {
+      spine.push(n, mode);
+      mode = childMode(mode, n[0]);
+      n = n[2];
+    } while (isBinaryLink(n) && !this.renderPos.has(n) && !this.hoistAt.has(n) && hostSpelling(n) === null);
+    for (let j = 0;j < spine.length; j += 2)
+      this.noteNode(spine[j], spine[j][0], spine[j + 1]);
+    this.visit(n, mode, cs, rs);
+    for (let j = spine.length - 2;j >= 0; j -= 2)
+      this.visit(spine[j][3], childMode(spine[j + 1], spine[j][0]), cs, rs);
   }
   visitBlock(x, m, cs, rs) {
     if ((m & RN) !== RN_RENDER) {
@@ -11820,16 +11838,29 @@ class Analysis {
   }
   visitAccess(x, m, cs, rs) {
     const hv = x[0];
-    const rn = m & RN;
     const c = childMode(m, hv);
-    if (rn === RN_RENDER && hv === "." && isTagHead(x)) {
+    if ((m & RN) === RN_RENDER && hv === "." && isTagHead(x)) {
       this.visit(x[2], c & ~RN, cs, rs);
       this.visit(x[3], c & ~RN | NOIT, cs, rs);
       return;
     }
-    this.visit(x[2], c, cs, rs);
-    const prop = wordOf(x[3]);
-    this.visit(x[3], c & ~RN | (prop !== undefined ? NOIT : 0), cs, rs);
+    if (!(isNode(x[2]) && x[2].length === 4 && (x[2][0] === "." || x[2][0] === "?."))) {
+      this.visit(x[2], c, cs, rs);
+      this.visit(x[3], c & ~RN | (wordOf(x[3]) !== undefined ? NOIT : 0), cs, rs);
+      return;
+    }
+    const spine = [x, c];
+    let n = x[2], mode = c;
+    while (isNode(n) && n.length === 4 && (n[0] === "." || n[0] === "?.") && (mode & RN) !== RN_RENDER && !this.renderPos.has(n) && !this.hoistAt.has(n) && hostSpelling(n) === null) {
+      mode = childMode(mode, n[0]);
+      spine.push(n, mode);
+      n = n[2];
+    }
+    this.visit(n, mode, cs, rs);
+    for (let j = spine.length - 2;j >= 0; j -= 2) {
+      const link = spine[j];
+      this.visit(link[3], spine[j + 1] & ~RN | (wordOf(link[3]) !== undefined ? NOIT : 0), cs, rs);
+    }
   }
   visitClassField(x, m, rs) {
     const hv = headOf2(x);
@@ -13776,17 +13807,10 @@ class Analysis {
         return bits;
       }
       case ".":
-      case "?.": {
-        if (x.length !== 4)
-          break;
-        let bits = this.cw(x[2]);
-        const p = wordOf(x[3]);
-        if (p === undefined)
-          bits |= this.cw(x[3]);
-        else if (p === "break" || p === "continue")
-          bits |= P_CTRL;
-        return bits;
-      }
+      case "?.":
+        if (x.length === 4)
+          return this.cwSpine(x);
+        break;
       case "object": {
         let bits = 0;
         for (let i = 2;i < x.length; i++) {
@@ -13913,10 +13937,37 @@ class Analysis {
     const hv = headOf2(x);
     if (ASSIGNS2.has(hv) && x.length === 4)
       return this.cwAssign(x, hv);
+    if (BINOPS.has(hv) && x.length === 4)
+      return this.cwSpine(x);
     let bits = 0;
     for (let i = 2;i < x.length; i++)
       bits |= this.cw(x[i]);
     return bits;
+  }
+  cwSpine(x) {
+    if (!isSpineLink(x[2]))
+      return this.cw(x[2]) | this.cwLinkRest(x);
+    const spine = [];
+    let n = x;
+    while (isSpineLink(n)) {
+      spine.push(n);
+      n = n[2];
+    }
+    let bits = this.cw(n);
+    for (let j = spine.length - 1;j >= 0; j--) {
+      bits |= this.cwLinkRest(spine[j]);
+      if (j !== 0)
+        this.keep(spine[j], bits);
+    }
+    return bits;
+  }
+  cwLinkRest(link) {
+    if (link[0] !== "." && link[0] !== "?.")
+      return this.cw(link[3]);
+    const p = wordOf(link[3]);
+    if (p === undefined)
+      return this.cw(link[3]);
+    return p === "break" || p === "continue" ? P_CTRL : 0;
   }
   cwSchema(x) {
     const annotates = this.annotates, capAt = this.capAt;
@@ -33587,7 +33638,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "6fdb383cf90efc63";
+var compilerBuild = () => "872c8cb5fabba92d";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

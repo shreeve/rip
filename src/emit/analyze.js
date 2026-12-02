@@ -136,8 +136,10 @@ function renderSink(locals, loops, parent = null) {
 const FUNC_HEADS = new Set(['->', '=>']);
 // Statement constructs whose blocks the emitter can lay out in place.
 const STMT_BLOCK_HEADS = new Set(['if', 'while', 'loop', 'try', 'switch', 'block']);
-// A link cwSpine walks in its loop: a member link or a binary operator.
-const isSpineLink = (x) => isNode(x) && x.length === 4 && (x[0] === '.' || x[0] === '?.' || BINOPS.has(x[0]));
+// The links the chain walks take in a loop: a binary operator, and for
+// cwSpine a member link too.
+const isBinaryLink = (x) => isNode(x) && x.length === 4 && BINOPS.has(x[0]);
+const isSpineLink = (x) => isBinaryLink(x) || (isNode(x) && x.length === 4 && (x[0] === '.' || x[0] === '?.'));
 // A multi-statement computed block: its own scope.
 const isComputedBlock = (x) => {
   const v = x[3];
@@ -1008,7 +1010,7 @@ class Analysis {
   // marks ranges held by a slice or switch, and an `++`/`--` update form
   // for the redeclaration walk.
   generic(x, hv, m, cs, rs) {
-    if (BINOPS.has(hv) && x.length === 4) return this.genericSpine(x, hv, m, cs, rs);
+    if (BINOPS.has(hv) && x.length === 4 && isBinaryLink(x[2])) return this.genericSpine(x, hv, m, cs, rs);
     this.noteNode(x, hv, m);
     if (hv === '%%' || hv === '%%=' || isMembership(x) || (isRange(x) && !this.held.has(x))) this.trig.intrinsic = true;
     if (slicesRange(x)) this.held.add(x[3]);
@@ -1043,7 +1045,7 @@ class Analysis {
       spine.push(n, mode);
       mode = childMode(mode, n[0]);
       n = n[2];
-    } while (isNode(n) && n.length === 4 && BINOPS.has(n[0]) && !this.renderPos.has(n) && !this.hoistAt.has(n) && hostSpelling(n) === null);
+    } while (isBinaryLink(n) && !this.renderPos.has(n) && !this.hoistAt.has(n) && hostSpelling(n) === null);
     for (let j = 0; j < spine.length; j += 2) this.noteNode(spine[j], spine[j][0], spine[j + 1]);
     this.visit(n, mode, cs, rs);
     for (let j = spine.length - 2; j >= 0; j -= 2) this.visit(spine[j][3], childMode(spine[j + 1], spine[j][0]), cs, rs);
@@ -1492,6 +1494,11 @@ class Analysis {
     if ((m & RN) === RN_RENDER && hv === '.' && isTagHead(x)) {
       this.visit(x[2], c & ~RN, cs, rs);
       this.visit(x[3], (c & ~RN) | NOIT, cs, rs);
+      return;
+    }
+    if (!(isNode(x[2]) && x[2].length === 4 && (x[2][0] === '.' || x[2][0] === '?.'))) {
+      this.visit(x[2], c, cs, rs);
+      this.visit(x[3], (c & ~RN) | (wordOf(x[3]) !== undefined ? NOIT : 0), cs, rs);
       return;
     }
     const spine = [x, c];
@@ -3630,20 +3637,25 @@ class Analysis {
   // overflowed. Each inner link keeps its own bits, as the recursive
   // walk kept them.
   cwSpine(x) {
+    if (!isSpineLink(x[2])) return this.cw(x[2]) | this.cwLinkRest(x);
     const spine = [];
     let n = x;
     while (isSpineLink(n)) { spine.push(n); n = n[2]; }
     let bits = this.cw(n);
     for (let j = spine.length - 1; j >= 0; j--) {
-      const link = spine[j];
-      if (link[0] === '.' || link[0] === '?.') {
-        const p = wordOf(link[3]);
-        if (p === undefined) bits |= this.cw(link[3]);
-        else if (p === 'break' || p === 'continue') bits |= P_CTRL;
-      } else bits |= this.cw(link[3]);
-      if (j !== 0) this.keep(link, bits);
+      bits |= this.cwLinkRest(spine[j]);
+      if (j !== 0) this.keep(spine[j], bits);
     }
     return bits;
+  }
+
+  // A chain link's bits past its left operand: a binary operator's right
+  // operand, or a member link's computed property.
+  cwLinkRest(link) {
+    if (link[0] !== '.' && link[0] !== '?.') return this.cw(link[3]);
+    const p = wordOf(link[3]);
+    if (p === undefined) return this.cw(link[3]);
+    return p === 'break' || p === 'continue' ? P_CTRL : 0;
   }
 
   // A schema's code bodies are functions its value holds. Their reads
