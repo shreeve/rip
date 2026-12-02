@@ -513,6 +513,20 @@ describeExtended('emission scaling', () => {
     }
   });
 
+  // The analysis walks take a left-nested chain's spine in a loop: a
+  // chain far deeper than one stack frame per link would allow emits, so
+  // the S6 sizes sit nowhere near a stack limit, whatever the JIT state.
+  test('a chain of 40,000 links of every S6 shape emits', async () => {
+    const { emit } = await import('../../src/emit/emitter.js');
+    const n = 40000;
+    for (const src of [
+      'x = ' + Array.from({ length: n + 1 }, (_, i) => `a${i}`).join(' + '),
+      'x = ' + Array.from({ length: n + 1 }, (_, i) => `a${i}`).join(' and '),
+      'x = ' + Array.from({ length: n + 1 }, (_, i) => `a${i}`).join(' < '),
+      'x = a' + Array.from({ length: n }, (_, i) => `.b${i}`).join(''),
+    ]) expect(emit(parser.parse(src), { source: src }).code.length).toBeGreaterThan(n);
+  });
+
   // A ternary-shaped if with a construct arm lays out as arms at a sink,
   // and deciding that asks every arm what it lays out. Asking again at
   // each level of the chain made each level cost twice the one inside
