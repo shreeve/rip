@@ -5,7 +5,7 @@
 import { isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { JS_OP } from './helpers.js';
 import { isBinary, isRubyNew, isChainLink, isRange, isFunc, isUpdate, isPostfixTernary, optionalGuard, isMembership } from './tree.js';
-import { beginMark, checkExportedConstWrite, checkImportWrite, emitsBareUnary, endMark, expr, grouped, head, hostGlobal, isStrRepeat, jsTier, mark, needsGrouping, operand, positionedError, repeatSafeValue, ternaryHoists, withTarget } from './core.js';
+import { awaitedBlock, beginMark, checkExportedConstWrite, fusesAfter, checkImportWrite, emitsBareUnary, endMark, expr, grouped, head, hostGlobal, isStrRepeat, jsTier, mark, needsGrouping, operand, positionedError, repeatSafeValue, ternaryHoists, withTarget } from './core.js';
 import { asReference, checkMemberWrite, isReactiveName, renderSyncGuard } from './reactive.js';
 import { runtimeName } from './scope.js';
 import { checkNameWrite, emitPlanCaptures, planTarget, refPlan } from './assign.js';
@@ -86,7 +86,7 @@ export function binary(cx, node) {
   // operand of `**`; symbol unaries parse OUTSIDE the power and never
   // reach this slot.
   const l = inner[2];
-  if (inner[0] === '**' && jsTier(l) === 'unary' && emitsBareUnary(l)) {
+  if (inner[0] === '**' && ((jsTier(l) === 'unary' && emitsBareUnary(l)) || awaitedBlock(cx, l))) {
     cx.b.emit('(');
     operand(cx, inner, 'left', l);
     cx.b.emit(')');
@@ -253,7 +253,7 @@ export function unary(cx, node) {
     // `delete a.b`); symbols bind directly (`!x`, `-y`).
     if (/^[a-z]/.test(op)) cx.b.emit(' ');
     if (op === 'delete') asReference(cx, arg, () => operand(cx, node, 'operand', arg));
-    else operand(cx, node, 'operand', arg);
+    else grouped(cx, node, 'operand', arg, fusesAfter(op, arg) || needsGrouping(arg, 'operand'));
   });
 }
 

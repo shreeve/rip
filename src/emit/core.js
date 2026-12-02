@@ -15,7 +15,7 @@ import { renderType } from '../ts/types.js';
 import { P_AWAIT, P_YIELD, P_IT, P_RETURN, P_CTRL } from './analyze.js';
 import { isCall, isAwaitedCall, isDammit, isSuperCall, isDynamicImport, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { BINOPS, isAssignHead, SPINE_HEADS } from './helpers.js';
-import { isBinary, isUnary, isAssign, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, isKinded, optionalGuard, controlGuard, importedNames, ifIsSimple, isPattern } from './tree.js';
+import { isBinary, isUnary, isAssign, sliceTarget, isRelation, isMembership, isIf, isRange, isObjectShape, isFunc, isUpdate, isTernary, isComprehensionNode, isBlock, isChainLink, isRubyNew, isPostfixTernary, isModuleImportNode, isSymbol, isKinded, optionalGuard, controlGuard, importedNames, ifIsSimple, isPattern } from './tree.js';
 import { bareRewrite, binderOf, checkBareRest, effectStatement, effectValue, importSpecOf, memberRead, notePlainRenderRead, pushReactiveFrame, reactiveDecl, reactiveRead, readonlyDecl } from './reactive.js';
 import { applyDeclareInPlace, classDeclNames, hoistEntries, hoistLine, inScope, liveStmts, patternNames, rejectDuplicateDefault, runtimeName } from './scope.js';
 import { exportStatement, importStatement } from './modules.js';
@@ -24,7 +24,7 @@ import { defStatement, ifStatement, loopStatement, returnGuardStatement, returnS
 import { switchStatement } from './match.js';
 import { collectValue, forLoop } from './loops.js';
 import { assignInPlace, collectInto, plainLoopComprehension, rejectEscapes, valueIf, valueSwitch, valueTry } from './values.js';
-import { assign, middleRestAssign, middleRestPattern, optionalAssign, sliceAssignError, sliceAssignStatement, sliceTarget } from './assign.js';
+import { assign, middleRestAssign, middleRestPattern, optionalAssign, sliceAssignError, sliceAssignStatement } from './assign.js';
 import { componentExpr, isAcceptNode, isComponentDecl, isOfferNode, isRenderNode } from './components.js';
 import { matchRead } from './render.js';
 import { call, chain, index, member, pick } from './chains.js';
@@ -1369,7 +1369,7 @@ export function needsGrouping(child, context, stores) {
   }
   // An update expression cannot head a chain: `(--x).z` printed bare is
   // `--x.z`, which updates the MEMBER, and `x++.z` does not parse.
-  if (context === 'head') return tier !== 'primary' || isUpdate(child);
+  if (context === 'head') return tier !== 'primary' || isUpdate(isNode(child) ? castInner(child) : child);
   // context === 'statement'
   // A statement whose FIRST TOKEN would be `{` parses as a block in
   // JS no matter what follows — the leading-operand walk catches an
@@ -1459,9 +1459,35 @@ export function emitOperand(cx, x) {
 }
 
 // `child` as a chain head (the object of a member, index or call), marked
-// as `node`'s `role`; groups when needsGrouping(child, 'head').
+// as `node`'s `role`; groups when headGroups says so.
 export function head(cx, node, role, child) {
-  grouped(cx, node, role, child, needsGrouping(child, 'head'));
+  grouped(cx, node, role, child, headGroups(cx, child));
+}
+
+// The constructs whose value form is an IIFE; one that awaits emits
+// `await (async () => …)()`.
+const VALUE_IIFE_HEADS = new Set(['if', 'try', 'switch', 'loop', 'while', 'comprehension', 'throw']);
+
+// A value block that awaits: an await expression the structural tiers
+// cannot see, so it groups wherever an await does (bare as a chain head,
+// `await (…)().x` reads `.x` from the Promise).
+export const awaitedBlock = (cx, x) => isNode(x) && VALUE_IIFE_HEADS.has(x[0]) && containsAwait(cx, x);
+
+// Whether `child` groups as a chain head.
+export function headGroups(cx, child) {
+  return needsGrouping(child, 'head') || awaitedBlock(cx, child);
+}
+
+// A cast or a satisfies erases to its value.
+const castInner = (x) => ((x[0] === 'cast' || x[0] === 'satisfies') && x.length === 4 ? castInner(x[2]) : x);
+
+// Whether `arg` printed right after the prefix operator `op` fuses into
+// another token: `-` before `--m` or `-m`, `+` before `++m` or `+m`
+// (`---m`, `+++m`), a cast read through.
+export function fusesAfter(op, arg) {
+  if (!isNode(arg) || (op !== '+' && op !== '-')) return false;
+  const x = castInner(arg);
+  return (isUpdate(x) && x[1].postfix !== true && x[0][0] === op) || (isUnary(x) && x[0] === op);
 }
 
 // `child` marked as `node`'s `role`, in parentheses when `wrap`. The parens

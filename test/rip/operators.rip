@@ -650,3 +650,10 @@ test "a tight else colon after any value-ending token closes the ternary", '''
 ''', [9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
 
 fail 'a dangling not in rejects at not', 'x = not in b', '1:5: Unexpected'
+
+# A prefix operator never fuses with its operand into another token
+# (`---m`, `+++m`), a cast read through; an update under a cast still
+# groups as a chain head.
+test 'a negated predecrement and a coerced preincrement keep their operands', "m = 2\nn = 1\n[-(--m), m, +(++n), n]", [-1, 1, 2, 2]
+code 'a negated predecrement groups', 'y = -(--m)', 'let y = -(--m);'
+test 'an update under a cast groups as a chain head', "n = 1\n[((++n) as number).toFixed(1), n]", ['2.0', 2]
