@@ -10047,6 +10047,8 @@ var writesBinding = (x) => {
       return false;
     if (ASSIGNS.has(h) && x.length === 4 || (h === "++" || h === "--") && x.length === 3)
       return true;
+    if ((h === "call" || h === "do-iife") && isFunc(x[2]) && writesBinding(x[2][3]))
+      return true;
   }
   for (let i = isNode(x) ? 2 : 0;i < x.length; i++)
     if (writesBinding(x[i]))
@@ -33585,7 +33587,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "70a048d6c1729022";
+var compilerBuild = () => "6fdb383cf90efc63";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
