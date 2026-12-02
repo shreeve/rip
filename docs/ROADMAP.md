@@ -267,6 +267,23 @@ for r in rows
 Flattening an if-chain into one swap, as a `switch` is, would make
 the two agree.
 
+### Row content that a move leaves behind
+
+A keyed row that moves carries the nodes its own block owns. Three
+shapes still lose or strand content:
+
+- A child component in a row whose own render root is an `if`, a
+  `switch` or a `for`, or that renders several roots: its content
+  stays where the row was, and a row created mid-update loses it.
+- A child component with several roots, placed beside another root of
+  a block, renders nothing at mount: its nodes stay in a fragment that
+  is never inserted.
+- An arm leaving through a transition (`~fade`) when its row moves
+  stays in the old spot until the transition ends.
+
+The fix belongs to the component's mount seam: a component handle that
+moves all of its rendered nodes, as a block's `m()` does.
+
 ### Editor highlighting mis-colorings
 
 The VS Code grammar, highlight.js grammar and vim plugin color these
