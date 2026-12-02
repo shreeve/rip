@@ -21034,7 +21034,7 @@ function emitFactory(cx, rec, ind, renderStmt) {
   const hasFrame = rec.setups.length > 0;
   const roots = blockNodes(cx, rec);
   const flows = rec.setups.filter((st) => st.flow !== undefined && roots.includes(st.anchorVar));
-  rec.live = new Map(flows.map((st) => [st.anchorVar, st.anchorVar.replace(/^_anchor/, "_live")]));
+  rec.live = new Map(flows.map((st) => [st.anchorVar, mintName(st.anchorVar.replace(/^_anchor/, "_live"), rec.takenNames)]));
   for (const name of rec.live.values())
     rec.vars.add(name);
   const used = rec.takenNames;
@@ -33565,7 +33565,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "4890d64ce98b3af5";
+var compilerBuild = () => "dd9a017d224e5b43";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

@@ -3556,7 +3556,8 @@ function emitCondSetup(cx, pad, markNode, conds, anchorVar, arms, hasRef, outer,
   });
 }
 
-// The loop reconcile block. `__s` holds the row state __reconcile
+// The loop reconcile block. Its row state (`__s`, or the factory's
+// live name when the loop is a block root) holds what __reconcile
 // threads across runs; teardown destroys the live blocks on scope
 // close.
 function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan, live) {
@@ -3650,12 +3651,13 @@ function emitFactory(cx, rec, ind, renderStmt) {
   const hasFrame = rec.setups.length > 0;
   // A root that is a conditional's or a loop's anchor has content beside
   // it (a branch after it, rows before it) that is no root of its own.
-  // Its live state (the mounted arm, the row state) moves up to the
-  // factory, named after the anchor, so m() can move that content with
-  // the anchor, and _first can answer a loop's first row.
+  // Its live state (the mounted arm, the row state) lives at factory
+  // scope, minted against every name the factory binds or spells, so
+  // m() can move that content with the anchor, and _first can answer a
+  // loop's first row.
   const roots = blockNodes(cx, rec);
   const flows = rec.setups.filter((st) => st.flow !== undefined && roots.includes(st.anchorVar));
-  rec.live = new Map(flows.map((st) => [st.anchorVar, st.anchorVar.replace(/^_anchor/, '_live')]));
+  rec.live = new Map(flows.map((st) => [st.anchorVar, mintName(st.anchorVar.replace(/^_anchor/, '_live'), rec.takenNames)]));
   for (const name of rec.live.values()) rec.vars.add(name);
   // The p() re-bind params mint against everything the factory
   // binds or spells, the minted scaffold included — a body
@@ -3740,8 +3742,9 @@ function emitFactory(cx, rec, ind, renderStmt) {
       // The handle's `_first`/`_t` slots write onto the object
       // literal from inside its own methods — the face casts `this`
       // (the literal's contextual type has only c/m/p/d; the slots
-      // are the handle contract's, read as `any` everywhere else).
-      // A first root that is a loop's anchor answers its first row.
+      // are the handle contract's, read as `any` everywhere else). A
+      // first root that is a loop's anchor answers `_first` through a
+      // getter instead: the loop's first row, else the anchor.
       const firstRows = flows.find((st) => st.anchorVar === nodes[0] && st.flow === 'for');
       if (firstRows === undefined) {
         cx.b.emit(p4);

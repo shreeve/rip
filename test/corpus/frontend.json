@@ -7823,6 +7823,12 @@
   "tolerant": "2rs2kodq43biv",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a row conditional root reads a user binding spelled like the live name": {
+  "tokens": "23q2hfo1lt96a",
+  "tree": "3gq6gak05huy2",
+  "tolerant": "8udmzeh0gmzz",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test failing children leave no updater behind on the parent frame": {
   "tokens": "115l0dp3gr7al",
   "tree": "3hx0wr2oo1h70",

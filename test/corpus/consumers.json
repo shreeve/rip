@@ -5215,6 +5215,10 @@
   "js": "23svlubd8nn86",
   "ts": "23527fbc9ln8t"
  },
+ "row components.rip › test a row conditional root reads a user binding spelled like the live name": {
+  "js": "3de5zfmmzw9l",
+  "ts": "10vxjfzintc00"
+ },
  "row components.rip › test failing children leave no updater behind on the parent frame": {
   "js": "oy7ryeylk50o",
   "ts": "ognoyurd38os"
