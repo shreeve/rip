@@ -232,8 +232,8 @@
   "ts": "2estvlvwhdk77"
  },
  "pkg packages/email/preview/app/routes/[...rest].rip": {
-  "js": "2bhdp215oi3ep",
-  "ts": "11viqdpe1gd88"
+  "js": "segrhvlqvd28",
+  "ts": "bdl8rz8ubmnq"
  },
  "pkg packages/email/preview/app/routes/_layout.rip": {
   "js": "1n1en8y8hh4wf",
@@ -416,8 +416,8 @@
   "ts": "2rm7hlkwkkhdh"
  },
  "pkg packages/sites/demos/cart/app/routes/cart.rip": {
-  "js": "2gefj3kilwhzo",
-  "ts": "1nyxcojeqk9pm"
+  "js": "f55ad9g35c72",
+  "ts": "1y5mulxpk2g4s"
  },
  "pkg packages/sites/demos/cart/app/routes/index.rip": {
   "js": "1o1d5zc7aujgm",
@@ -920,8 +920,8 @@
   "ts": "2xz884fsqtx5w"
  },
  "pkg packages/tui/demo/hn/app.rip": {
-  "js": "aregvbu3eh4u",
-  "ts": "1e0xpc919znh4"
+  "js": "1lvpowbh3g8cz",
+  "ts": "21pybegsi6qhl"
  },
  "pkg packages/tui/demo/hn/fake.rip": {
   "js": "3j9zrg7kwj99o",
@@ -1024,8 +1024,8 @@
   "ts": "1390pqnchl9p0"
  },
  "pkg packages/tui/test.rip": {
-  "js": "2lggawrcdcgfj",
-  "ts": "2jdkoeeo5482i"
+  "js": "35crs5pmeloz6",
+  "ts": "3aygy28mm7wyv"
  },
  "pkg packages/tui/test/cost.rip": {
   "js": "1gpbnz7a7x9cx",
@@ -1052,8 +1052,8 @@
   "ts": "3c9vu5fwxkhbg"
  },
  "pkg packages/tui/test/events/ink.rip": {
-  "js": "1aifb9kh36epo",
-  "ts": "307wqtkbonrmg"
+  "js": "2ncc7svvr4i3k",
+  "ts": "3bniakmfuxesa"
  },
  "pkg packages/tui/test/fuzz.rip": {
   "js": "2rgn2vsvlcmd6",
@@ -5255,6 +5255,18 @@
   "js": "w4lnu29orymc",
   "ts": "wnk8z0f0xm7g"
  },
+ "row components.rip › test a moved row carries the arm of its conditional root": {
+  "js": "3w3emam4lhmhx",
+  "ts": "26uyvd4y4xka5"
+ },
+ "row components.rip › test a row whose only root is a conditional or a loop keeps its content when rows are rebuilt": {
+  "js": "23svlubd8nn86",
+  "ts": "23527fbc9ln8t"
+ },
+ "row components.rip › test a row conditional root reads a user binding spelled like the live name": {
+  "js": "3de5zfmmzw9l",
+  "ts": "10vxjfzintc00"
+ },
  "row components.rip › test failing children leave no updater behind on the parent frame": {
   "js": "oy7ryeylk50o",
   "ts": "ognoyurd38os"
@@ -5496,8 +5508,8 @@
   "ts": "3t4re5nu4zb6o"
  },
  "row components.rip › test a render loop variable named it answers a branch inside its loop": {
-  "js": "3dgyi1naascc6",
-  "ts": "vopehzpp69wo"
+  "js": "3o1ik0lk53sl7",
+  "ts": "2wpspq10qrhob"
  },
  "row components.rip › test a render local it answers its children blocks": {
   "js": "2ptuui3cl2oes",
@@ -6148,12 +6160,12 @@
   "ts": "2n2lwn8v9e30n"
  },
  "row components.rip › code conditional inside loop threads loop vars": {
-  "js": "17wp2ojegyu95",
-  "ts": "2g7hjglejuhtg"
+  "js": "321p6zg7nnrrx",
+  "ts": "1m7gqi6lxrsym"
  },
  "row components.rip › code nested loops thread outer vars": {
-  "js": "23yq43c9wqm0w",
-  "ts": "2vqapl98gcsp6"
+  "js": "1omaoiglfwd8y",
+  "ts": "1l1wq12dxhfh"
  },
  "row components.rip › code tag-named local (`code`) shadows the HTML tag name": {
   "js": "9geff1abatyf",
@@ -6380,20 +6392,20 @@
   "ts": "3qa29is670it5"
  },
  "row components.rip › test nested loops with auto outer + explicit inner `i` execute correctly": {
-  "js": "1d2rkk3ybg51s",
-  "ts": "1zilbgpe2khl6"
+  "js": "swmt0se6noq6",
+  "ts": "1pxfhlq5r9guz"
  },
  "row components.rip › test three-deep nested loops with i/j/k mix never collide": {
-  "js": "3qe86hwj7rsqc",
-  "ts": "2or7w1ayt4ka0"
+  "js": "1lsmqmmx69wl0",
+  "ts": "2ky5eewhefgwn"
  },
  "row components.rip › test optional typed prop without default omitted by caller is undefined at runtime": {
   "js": "25v748ujcgfeg",
   "ts": "14y37pq52mukx"
  },
  "row components.rip › code outer auto-index avoids inner explicit `i`": {
-  "js": "24bdc4omihnfd",
-  "ts": "36gs55lfxj86e"
+  "js": "1exvevo5jvwr2",
+  "ts": "3s7t168gxudtb"
  },
  "row components.rip › code outer auto-index avoids body-level render-local declaration": {
   "js": "2dy24xag909l8",
@@ -17468,8 +17480,8 @@
   "ts": "3x0j83l7zift"
  },
  "row render-contract.rip › code if / else if / else in render": {
-  "js": "2zfak8udrgye8",
-  "ts": "1k3bgb5hjp6il"
+  "js": "23ue00jcuwdzt",
+  "ts": "99lsdb46gp2q"
  },
  "row render-contract.rip › code for in with an index, and key:": {
   "js": "jje4sl12lib6",

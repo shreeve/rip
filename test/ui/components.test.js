@@ -1246,7 +1246,7 @@ describe('loops: __reconcile with WORKING keys (#126 compile half)', () => {
     expect(code).toContain('create_block_1(ctx, cell, j, row, i) {');
     expect(code).toContain('p(ctx, __cell, __j, __row, __i) {');
     expect(code).toContain('cell = __cell; j = __j; row = __row; i = __i;');
-    expect(code).toContain('__reconcile(_anchor2, __s, row, ctx, ctx.create_block_1, null, row, i);');
+    expect(code).toContain('__reconcile(_anchor2, _live2, row, ctx, ctx.create_block_1, null, row, i);');
     expect(() => new Function(code)).not.toThrow();
   });
 

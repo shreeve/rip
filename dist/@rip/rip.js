@@ -20816,7 +20816,9 @@ function pushSwap(cx, node, anchorVar, conds, arms) {
     kind: "raw",
     node,
     match: conds.some((cond) => holdsMatch(cx, cond)),
-    fn: (pad) => emitCondSetup(cx, pad, node, conds, anchorVar, arms, hasRef, outer)
+    flow: "if",
+    anchorVar,
+    fn: (pad) => emitCondSetup(cx, pad, node, conds, anchorVar, arms, hasRef, outer, sink.live?.get(anchorVar) ?? null)
   });
   return anchorVar;
 }
@@ -20892,7 +20894,9 @@ function renderLoop(cx, node) {
     kind: "raw",
     node,
     match: holdsMatch(cx, iter) || holdsMatch(cx, keyExpr),
-    fn: (pad) => emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan)
+    flow: "for",
+    anchorVar,
+    fn: (pad) => emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan, sink.live?.get(anchorVar) ?? null)
   });
   return anchorVar;
 }
@@ -20943,14 +20947,14 @@ function emitOuterLoopArgs(cx, outer) {
   cx.b.emit(", ");
   cx.b.echo(() => cx.b.emit(outer.join(", ")));
 }
-function emitCondSetup(cx, pad, markNode, conds, anchorVar, arms, hasRef, outer) {
+function emitCondSetup(cx, pad, markNode, conds, anchorVar, arms, hasRef, outer, live) {
   const self = cx.renderSelf ?? "this";
   const p2 = pad + "  ";
   const p3 = p2 + "  ";
   const used = new Set([self, ...outer]);
   collectLeafNames(conds, used);
   const anchor = mintName("anchor", used);
-  const cur = mintName("currentBlock", used);
+  const cur = live ?? mintName("currentBlock", used);
   const showing = mintName("showing", used);
   const show = mintName("show", used);
   const want = mintName("want", used);
@@ -20979,7 +20983,8 @@ function emitCondSetup(cx, pad, markNode, conds, anchorVar, arms, hasRef, outer)
 `);
     cx.b.emit(`${p2}const ${anchor} = ${anchorVar};
 `);
-    emitScaffoldDecl(cx, `${p2}let ${cur}`, "null");
+    if (live === null)
+      emitScaffoldDecl(cx, `${p2}let ${cur}`, "null");
     emitScaffoldDecl(cx, `${p2}let ${showing}`, "null");
     cx.b.emit(`${p2}${runtimeName(cx, "__effect")}(() => {
 `);
@@ -21035,7 +21040,7 @@ function emitCondSetup(cx, pad, markNode, conds, anchorVar, arms, hasRef, outer)
 `);
   });
 }
-function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan = null) {
+function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, indexVar, hasRef, outer, keySpan, live) {
   const self = cx.renderSelf ?? "this";
   const p2 = pad + "  ";
   const p3 = p2 + "  ";
@@ -21043,12 +21048,16 @@ function emitLoopSetup(cx, pad, node, anchorVar, iter, rec, keyExpr, itemVar, in
   collectLeafNames(iter, used);
   if (keyExpr !== null)
     collectLeafNames(keyExpr, used);
-  const state = mintName("__s", used);
+  const state = live ?? mintName("__s", used);
   const each = mintName("__b", used);
   mark(cx, node, "$self", () => {
     cx.b.emit(`${pad}{
 `);
-    emitScaffoldDecl(cx, `${p2}const ${state}`, "{ blocks: [], keys: [] }");
+    if (live === null)
+      emitScaffoldDecl(cx, `${p2}const ${state}`, "{ blocks: [], keys: [] }");
+    else
+      cx.b.emit(`${p2}${state} = { blocks: [], keys: [] };
+`);
     cx.b.emit(`${p2}${runtimeName(cx, "__effect")}(() => {
 `);
     if (cx.matchSite?.declared)
@@ -21115,6 +21124,11 @@ function emitFactory(cx, rec, ind, renderStmt) {
   const { self, frameVar, ownerVar } = rec;
   const headerParams = [self, ...rec.paramNames];
   const hasFrame = rec.setups.length > 0;
+  const roots = blockNodes(cx, rec);
+  const flows = rec.setups.filter((st) => st.flow !== undefined && roots.includes(st.anchorVar));
+  rec.live = new Map(flows.map((st) => [st.anchorVar, mintName(st.anchorVar.replace(/^_anchor/, "_live"), rec.takenNames)]));
+  for (const name of rec.live.values())
+    rec.vars.add(name);
   const used = rec.takenNames;
   const pParams = [self, ...rec.paramNames.map((n) => mintName(`__${n}`, used))];
   const kidC = rec.kidsVar !== null ? mintName("__c", used) : null;
@@ -21185,22 +21199,43 @@ function emitFactory(cx, rec, ind, renderStmt) {
 `);
       cx.face.tsNarrowGuard(cx, "line", p4);
       withNarrowedReads(cx, () => replayCreates(cx, rec, p4));
-      const nodes = blockNodes(cx, rec);
-      cx.b.emit(p4);
-      cx.face.tsCast(cx, () => cx.b.emit("this"));
-      cx.b.emit(`._first = ${nodes[0]};
+      const nodes = roots;
+      if (nodes.length === 1 && rec.live.has(nodes[0])) {
+        cx.b.emit(`${p4}${hostGlobal(cx, "document")}.createDocumentFragment().appendChild(${nodes[0]});
 `);
+      }
+      const firstRows = flows.find((st) => st.anchorVar === nodes[0] && st.flow === "for");
+      if (firstRows === undefined) {
+        cx.b.emit(p4);
+        cx.face.tsCast(cx, () => cx.b.emit("this"));
+        cx.b.emit(`._first = ${nodes[0]};
+`);
+      }
       cx.b.emit(`${p3}},
 `);
+      if (firstRows !== undefined) {
+        const rows = rec.live.get(nodes[0]);
+        cx.b.emit(`${p3}get _first() { return ${rows}?.blocks.length ? ${rows}.blocks[0]._first : ${nodes[0]}; },
+`);
+      }
       cx.b.emit(`${p3}m(target`);
       cx.face.tsScaffoldType(cx);
       cx.b.emit(", anchor");
       cx.face.tsScaffoldType(cx);
       cx.b.emit(`) {
 `);
-      for (const child of nodes)
+      for (const child of nodes) {
+        const live = rec.live.get(child);
+        const flow = live === undefined ? null : flows.find((st) => st.anchorVar === child).flow;
+        if (flow === "for")
+          cx.b.emit(`${p4}if (target && ${live}) for (const __row of ${live}.blocks) __row.m(target, anchor);
+`);
         cx.b.emit(`${p4}if (target) target.insertBefore(${child}, anchor);
 `);
+        if (flow === "if")
+          cx.b.emit(`${p4}if (target && ${live}) ${live}.m(target, anchor);
+`);
+      }
       for (const r of rec.refs) {
         cx.b.emit(p4);
         mark(cx, r.node, "$self", () => {
@@ -33638,7 +33673,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "872c8cb5fabba92d";
+var compilerBuild = () => "47726393359490fc";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
