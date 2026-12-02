@@ -2,12 +2,11 @@
 // and implicit returns.
 
 import { isNode, isNone, isStruct, wordOf, mkNode, mkLeaf } from '../sexpr.js';
-import { atParamName, ifIsSimple, inPlaceValue, isComprehensionNode, isFunc, isLoopNode, laysOutTail, statementOnly, isBlock } from './tree.js';
+import { atParamName, ifIsSimple, inPlaceValue, isComprehensionNode, isFunc, isLoopNode, laysOutTail, sliceTarget, statementOnly, isBlock } from './tree.js';
 import { containsAwait, containsBareIt, containsYield, emitLeaf, expr, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, statement, withDeclaredName, withExpression, withPattern, withField } from './core.js';
 import { effectBranchWrites, effectTailWrites, firstAwaitIn, inComponent, operandExpr, pushReactiveFrame } from './reactive.js';
 import { bodyHoistLine, freshCtrl, liveStmts, loopTempName, scopedHoist } from './scope.js';
 import { assignInPlace, ifTernary, intoWrite, rejectEscapes, rejectYield, returnifyIf, returnifyLoop, switchArms, tryBranches } from './values.js';
-import { sliceTarget } from './assign.js';
 import { returnGuard, stmtGuard } from './chains.js';
 
 // One parameter: a plain name, a rest (`...name`), a default

@@ -205,6 +205,11 @@ test 'basic exclusive slice', '[0,1,2,3,4,5][2...4]', [2,3]
 test 'slice from index to end', '[0,1,2,3,4,5][3..]', [3,4,5]
 test 'slice from beginning to index', '[0,1,2,3,4,5][...3]', [0,1,2]
 test 'slice entire array', '[0,1,2,3,4,5][..]', [0,1,2,3,4,5]
+# An inclusive end that is not a primary keeps its own grouping under the
+# `+` that coerces it: `+(n + 1) + 1`, never `+n + 1 + 1`.
+test 'an inclusive slice end evaluates as written', "n = '1'\nm = 2\n[[0,1,2,3,4,5][0..n + 1], [0,1,2,3,4,5][0..+m]]", [[0,1,2,3,4,5], [0,1,2]]
+code 'an inclusive slice end groups under its coercion', 'xs[1..n + 1]', 'xs.slice(1, +(n + 1) + 1 || 9e9);'
+test 'an inclusive slice end that is a cast unary plus never fuses into an update', "m = 2\n[[0, 1, 2, 3, 4][0..(+m as number)], m]", [[0, 1, 2], 2]
 
 # Slicing with property access as start index
 test 'slice from property to end', 'arr = [0,1,2,3,4,5]; _ = [{length: 3}]; arr[_[0].length..]', [3,4,5]

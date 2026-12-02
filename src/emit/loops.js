@@ -3,7 +3,7 @@
 
 import { isList, isNode, isNone, isStruct, wordOf } from '../sexpr.js';
 import { ASSIGNS } from './helpers.js';
-import { countsRange, isComprehensionNode, isFunc, isSourceLoop, isUpdate, isBlock } from './tree.js';
+import { countsRange, isComprehensionNode, isFunc, isSourceLoop, isUpdate, isBlock, writesBinding } from './tree.js';
 import { referencesNames } from './walks.js';
 import { containsAwait, emitLeaf, emitOperand, expr, grouped, hostGlobal, mark, needsGrouping, positionedError, positionedErrorAt, singleReadIterable, statement, withPattern } from './core.js';
 import { renderSyncGuard, withBindings } from './reactive.js';
@@ -17,7 +17,10 @@ import { paramCore } from './functions.js';
 // Loop variables are new bindings for the loop's whole emission —
 // they shadow same-named reactive declarations (a frame per loop).
 function loopBindingNames(cx, node) {
-  if (isNode(node) && node[0] === 'loop' && node[1].over === 'times') return ['it'];
+  if (isNode(node) && node[0] === 'loop' && node[1].over === 'times') {
+    checkLoopCount(cx, node);
+    return ['it'];
+  }
   const clause = isSourceLoop(node) ? node : isComprehensionNode(node) ? node[3] : null;
   if (clause === null) return [];
   const vars = clause[2];
@@ -89,6 +92,17 @@ function checkLoopSource(cx, loop, names) {
       `its source evaluates, so the source cannot reach an outer '${hit}'; rename the loop variable`);
   }
   checkLoopStep(cx, loop, step, new Set(ranged ? names : header), names);
+}
+
+// `loop n` binds `it` as its counter before the count evaluates, so a
+// count that reads `it` reads the counter (`loop it` runs zero times)
+// and never an outer `it`. It rejects at the count.
+function checkLoopCount(cx, loop) {
+  const count = loop[3];
+  if (!referencesNames(count, new Set(['it']), cx.stores)) return;
+  throw loopPartError(cx, loop, count, ['count'],
+    "emitter: a `loop` count cannot read 'it' — the loop binds 'it' as its counter before the count evaluates, " +
+    "so the count cannot reach an outer 'it'; compute the count into another name first (`n = it` then `loop n`)");
 }
 
 // A step evaluates once, as the loop starts: it cannot write a loop
@@ -436,7 +450,7 @@ function rangedHeader(cx, node, markVar, vars, iter, step) {
     : stepLit !== null && stepLit < 0;
   const v = wordOf(vars[0]);
   const idx = vars.length === 2 ? wordOf(vars[1]) : null;
-  const toRef = toLit !== null || singleReadIterable(cx, to) ? null : liveTemp(cx, '_ref');
+  const toRef = toLit !== null || (singleReadIterable(cx, to) && !(step !== null && writesBinding(step))) ? null : liveTemp(cx, '_ref');
   const stepRef = step === null || stepLit !== null ? null : liveTemp(cx, '_step');
   cx.b.emit('for (let ');
   markVar(vars[0]);
@@ -492,8 +506,9 @@ function indexedHeader(cx, node, clause, step) {
     throw positionedError(cx, node, 'emitter: a BY step of 0 never advances the loop');
   }
   // An impure iterable binds ONCE in the init; every later read
-  // (bounds, element) uses the binding.
-  const it = singleReadIterable(cx, iter) ? null : liveTemp(cx, '_ref');
+  // (bounds, element) uses the binding. So does one a step that writes
+  // could change before its first read (`by (xs = ys; 1)`).
+  const it = singleReadIterable(cx, iter) && !(step !== null && writesBinding(step)) ? null : liveTemp(cx, '_ref');
   const read = indexedReader(cx, node, clause);
   const bind = () => { if (it) { cx.b.emit(`${it} = `); read(); cx.b.emit(', '); } };
   const ref = () => { if (it) cx.b.emit(it); else read(); };
@@ -532,11 +547,13 @@ function indexedHeader(cx, node, clause, step) {
       });
     }
   } else {
+    // The source evaluates before the step, as written.
     const stp = liveTemp(cx, '_step');
-    cx.b.emit(`for (let ${stp} = `);
+    cx.b.emit('for (let ');
+    bind();
+    cx.b.emit(`${stp} = `);
     mark(cx, node, 'step', () => expr(cx, step));
     cx.b.emit(', ');
-    bind();
     declIdx();
     cx.b.emit(` = ${stp} > 0 ? 0 : `);
     ref();

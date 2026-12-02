@@ -375,7 +375,14 @@ test 'slice assignment with a computed value', 'a = [0,1,2]\nv = [7,7]\na[0..0] 
 test 'slice assignment with expression ends', 'a = [0,1,2,3,4]\ni = 1\na[i..i+1] = [9]\na', [0,9,3,4]
 code 'slice assignment lowers to splice', 'a[1..2] = [9]', 'a.splice(1, 2, 9);'
 code 'an open-ended slice assignment splices to the end', 'a[2..] = v', 'a.splice(2, Infinity, ...[].concat(v));'
-code 'slice assignment with expression ends spells the count', 'a[i...j] = v', 'a.splice(i, j - i, ...[].concat(v));'
+code 'slice assignment with expression ends spells the count', 'f = (a, i, j, v) ->\n  a[i...j] = v\n  a', 'let f = function(a, i, j, v) {\n  a.splice(i, j - i, ...[].concat(v));\n  return a;\n};'
+# The count reads the start again, so a start that is not repeat-safe
+# (a call, a member, an unbound name) binds once to a hoisted temp.
+test 'a slice assignment evaluates its start once', 'n = 0\nf = -> n += 1\nxs = [0, 1, 2, 3, 4]\nxs[f()..2] = [9]\n[xs, n]', [[0, 9, 3, 4], 1]
+test 'a slice assignment evaluates its start before its end', 'log = []\na = -> log.push "a"; 1\nb = -> log.push "b"; 2\nxs = [0, 1, 2, 3]\nxs[a()..b()] = [9]\n[xs, log]', [[0, 9, 3], ['a', 'b']]
+test 'a slice assignment whose end writes its start reads the start first', 'f = (a, i) ->\n  a[i..(i = 3)] = [9]\n  a\nf([0, 1, 2, 3, 4], 1)', [0, 9, 4]
+test 'a slice assignment whose end writes its start in a called function reads the start first', 'f = (a, i) ->\n  a[i..(-> i = 3)()] = [9]\n  a\nf([0, 1, 2, 3, 4], 1)', [0, 9, 4]
+code 'a slice assignment binds an impure start to a temp', 'a[f()..g()] = v', 'let _k;\n\na.splice(_k = f(), (g()) - _k + 1, ...[].concat(v));'
 fail 'a slice assignment has no value form', 'y = (a[1..2] = [9])', 'slice assignment'
 
 test 'a scalar value splices in as one element', '''

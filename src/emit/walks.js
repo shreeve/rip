@@ -25,7 +25,8 @@ import { patternNames } from './scope.js';
 // reference; only patterns bind). String/number literals keep
 // their source spelling (quotes included), so they never equal a
 // name. A function's parameters shadow the names they bind
-// throughout its body, and a word in a render block's tag position
+// throughout its body, as does the `it` a parameterless function value
+// or a counted loop's body binds, and a word in a render block's tag position
 // names an element, never a value: a tag word that a render local,
 // loop variable or member shadows is that component's own name, and
 // any other is the element. Every other function-scope binding
@@ -36,8 +37,10 @@ export const referencesNames = (sexpr, names, stores) => {
   if (names.size === 0) return false;
   // The names a parameter list binds.
   const paramBindings = (params) => (isList(params) ? params.flatMap((p) => patternNames(null, p)) : []);
-  const walkBody = (params, body) => {
-    const shadowed = paramBindings(params);
+  // `owns` adds names the construct binds beyond its parameters: a
+  // parameterless function value's implicit `it`, a counted loop's `it`.
+  const walkBody = (params, body, owns = []) => {
+    const shadowed = [...paramBindings(params), ...owns];
     const live = [...names].filter((n) => !shadowed.includes(n));
     if (live.length === names.size) return walk(body);
     return referencesNames(body, new Set(live), stores);
@@ -88,7 +91,8 @@ export const referencesNames = (sexpr, names, stores) => {
     // An immediately invoked arrow passes each parameter the enclosing
     // binding of its own name, so those names are reads out here.
     if (h === 'do-iife' && x.length === 3 && isFunc(x[2])) return paramBindings(x[2][2]).some((n) => names.has(n)) || walk(x[2]);
-    if (isFunc(x)) return walkParams(x[2]) || walkBody(x[2], x[3]);
+    if (isFunc(x)) return walkParams(x[2]) || walkBody(x[2], x[3], isList(x[2]) && x[2].length === 0 ? ['it'] : []);
+    if (h === 'loop' && x.length === 7 && x[1].over === 'times') return walk(x[3]) || walkBody([], x[6], ['it']);
     if (h === 'def' && x.length === 5) return walkParams(x[3]) || walkBody(x[3], x[4]);
     if (h === 'render' && x.length === 3 && semanticKindIn(stores, x) === 'render') return walkRender(x[2]);
     if (ASSIGNS.has(h) && x.length === 4) return (isStruct(x[2]) && walkPattern(x[2])) || walk(x[3]);

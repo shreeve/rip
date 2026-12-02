@@ -3,7 +3,7 @@
 
 import { isSuperCall, isNode, isNone, isStruct, wordOf, mkNode } from '../sexpr.js';
 import { atParamName, isFunc, isTypedWrapper, isObjectShape, isBlock, isStaticKey, memberName } from './tree.js';
-import { aliasCopy, containsAwait, containsYield, emitLeaf, expr, grouped, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, needsGrouping, positionedError, rejectGuardReturn, roleRow, statement, withDeclaredName, withExpression } from './core.js';
+import { aliasCopy, containsAwait, containsYield, emitLeaf, expr, grouped, headGroups, isEffectDecl, isReactiveDecl, isReadonlyDecl, mark, positionedError, rejectGuardReturn, roleRow, statement, withDeclaredName, withExpression } from './core.js';
 import { pushReactiveFrame, withThisBoundary } from './reactive.js';
 import { bodyHoistLine, factNodes, freshCtrl, hoistLine, liveStmts, pushPlanTemps, scopedHoist } from './scope.js';
 import { callArg } from './chains.js';
@@ -44,7 +44,7 @@ function classCode(cx, node, ind) {
     // JavaScript takes a LeftHandSideExpression here, which is what a
     // chain HEAD is: a primary stands bare, and an await, a logical or
     // a conditional groups, or `class extends a || b {` does not parse.
-    grouped(cx, node, 'parent', parent, needsGrouping(parent, 'head'));
+    grouped(cx, node, 'parent', parent, headGroups(cx, parent));
   }
   cx.b.emit(' {\n');
   if (!isNone(body)) withThisBoundary(cx, () => mark(cx, node, 'body', () => classMembers(cx, body, ind)));
