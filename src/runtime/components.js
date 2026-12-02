@@ -53,8 +53,7 @@
 //   _first                 - the block's FIRST node: the anchor
 //                            __reconcile inserts and moves against
 //                            (phase 3a's insertion point, phase 4's
-//                            LIS move walk); a getter when the first
-//                            root is a loop's anchor (its first row)
+//                            LIS move walk)
 //   _s                     - the static flag: a block with no
 //                            item-dependent parts; __reconcile skips
 //                            p() on it entirely
