@@ -3210,9 +3210,39 @@
   "complete": "6j7t1thlgyju"
  },
  "row assignment.rip › code slice assignment with expression ends spells the count": {
-  "tokens": "sj9rarglpf6k",
-  "tree": "39vgdg0fknupz",
-  "tolerant": "25ye3z760563x",
+  "tokens": "3i5mwh27mhqku",
+  "tree": "1wiu8v9t2b0bl",
+  "tolerant": "2qtcesdl4c89d",
+  "complete": "6j7t1thlgyju"
+ },
+ "row assignment.rip › test a slice assignment evaluates its start once": {
+  "tokens": "1vcio46iom1gm",
+  "tree": "3e9pcuwfv0v1w",
+  "tolerant": "2jsnrunjkspmp",
+  "complete": "6j7t1thlgyju"
+ },
+ "row assignment.rip › test a slice assignment evaluates its start before its end": {
+  "tokens": "3rsitc14nd8kn",
+  "tree": "pb3q34jtmxyk",
+  "tolerant": "uhbgghlhohhj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row assignment.rip › test a slice assignment whose end writes its start reads the start first": {
+  "tokens": "2boym5a5fp57k",
+  "tree": "3f0jnrida3x7e",
+  "tolerant": "yszeughf9p1b",
+  "complete": "6j7t1thlgyju"
+ },
+ "row assignment.rip › test a slice assignment whose end writes its start in a called function reads the start first": {
+  "tokens": "5pv4dpom4v21",
+  "tree": "1drw0njc19qsz",
+  "tolerant": "x6gawu6rgvwo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row assignment.rip › code a slice assignment binds an impure start to a temp": {
+  "tokens": "2vtnpf4w9ti4b",
+  "tree": "21ahodix23apb",
+  "tolerant": "pqplsrh1nagv",
   "complete": "6j7t1thlgyju"
  },
  "row assignment.rip › fail a slice assignment has no value form": {
@@ -4109,6 +4139,30 @@
   "tolerant": "2x77z9w2qczhi",
   "complete": "fvbocsz606m2"
  },
+ "row async.rip › test an awaiting try block read by a member reads the awaited value": {
+  "tokens": "1yw8fkzqeecxw",
+  "tree": "3khjlxszfh1y4",
+  "tolerant": "qr3q1hi3rz9u",
+  "complete": "6j7t1thlgyju"
+ },
+ "row async.rip › test an awaiting switch block read by an index reads the awaited value": {
+  "tokens": "1cqfvmvdnfy3v",
+  "tree": "2ja5vcq8p25xu",
+  "tolerant": "2nhv2djm1ok3r",
+  "complete": "6j7t1thlgyju"
+ },
+ "row async.rip › code an awaiting value block groups as a chain head": {
+  "tokens": "m0fmap79bm98",
+  "tree": "ey92z04fnrf2",
+  "tolerant": "14gzmojxur8oo",
+  "complete": "6j7t1thlgyju"
+ },
+ "row async.rip › test an awaiting value block groups as the base of a power": {
+  "tokens": "2hs9peq8lyapi",
+  "tree": "zsjtz636qqh3",
+  "tolerant": "3qtzbw1l3f9qf",
+  "complete": "6j7t1thlgyju"
+ },
  "row basic.rip › test empty array": {
   "tokens": "2cdp83o9zjwt3",
   "tree": "rz1jm6ejn85r",
@@ -4497,6 +4551,24 @@
   "tokens": "1x3c7e8qlxn2o",
   "tree": "k7rtwwy2d3zd",
   "tolerant": "1v0zc68ebe631",
+  "complete": "6j7t1thlgyju"
+ },
+ "row basic.rip › test an inclusive slice end evaluates as written": {
+  "tokens": "1hi04tbzqre20",
+  "tree": "38nx02m8spmr1",
+  "tolerant": "2jzgbfdjjw0yt",
+  "complete": "6j7t1thlgyju"
+ },
+ "row basic.rip › code an inclusive slice end groups under its coercion": {
+  "tokens": "c8bc3qgr4em0",
+  "tree": "nlyv85935h58",
+  "tolerant": "x5h4qemhhu8v",
+  "complete": "6j7t1thlgyju"
+ },
+ "row basic.rip › test an inclusive slice end that is a cast unary plus never fuses into an update": {
+  "tokens": "29822ardfmglx",
+  "tree": "1ffraslxjp3su",
+  "tolerant": "2kx3iejhv3n8b",
   "complete": "6j7t1thlgyju"
  },
  "row basic.rip › test slice from property to end": {
@@ -14207,6 +14279,36 @@
   "tolerant": "3mfeoghyj2pfw",
   "complete": "6j7t1thlgyju"
  },
+ "row control.rip › fail a counted loop whose count reads 'it' rejects": {
+  "tokens": "1nyo8v2qsqa7m",
+  "tree": "1tifb4q959cxq",
+  "tolerant": "qkpmv85yrovd",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a counted loop's count may hold a function that owns its own 'it'": {
+  "tokens": "325e0ee4nrmdt",
+  "tree": "215e6df9jtvd0",
+  "tolerant": "3lyi0k6djpic0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › fail a counted loop whose count reads 'it' through a function with parameters rejects": {
+  "tokens": "34zlpwz16tq9o",
+  "tree": "291fni7a5u22w",
+  "tolerant": "1v7rnlva6glc3",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a counted loop's count may hold a counted loop that reads its own 'it'": {
+  "tokens": "38z6chy60zk3o",
+  "tree": "2fu908uqrl191",
+  "tolerant": "h3hqczbummf7",
+  "complete": "6j7t1thlgyju"
+ },
+ "row control.rip › test a function whose only 'it' is a counted loop's counter takes no parameter": {
+  "tokens": "9pbypgobr0zw",
+  "tree": "1s73f5ck2hjix",
+  "tolerant": "zy3t2wo90bhu",
+  "complete": "6j7t1thlgyju"
+ },
  "row control.rip › fail a yield in a tail counted loop rejects": {
   "tokens": "26pczpt06vue5",
   "tree": "3qfh8x7nk4v95",
@@ -18887,6 +18989,30 @@
   "tolerant": "1ougv3w54jq08",
   "complete": "6j7t1thlgyju"
  },
+ "row loops.rip › test a stepped loop evaluates its source before its step": {
+  "tokens": "1bi0gv0n6z63m",
+  "tree": "npds3sfk8fe2",
+  "tolerant": "2vj468qw8zgvm",
+  "complete": "6j7t1thlgyju"
+ },
+ "row loops.rip › test a step that writes the source name leaves the loop on the source it started with": {
+  "tokens": "1icf37cvg8gt7",
+  "tree": "3ltwuvnq0wovy",
+  "tolerant": "2v2zbcyf1dx31",
+  "complete": "6j7t1thlgyju"
+ },
+ "row loops.rip › test a step that writes the range end leaves the loop on the end it started with": {
+  "tokens": "2z65ov3ey80jj",
+  "tree": "2suguz9nbcgoe",
+  "tolerant": "bqfp425o9r78",
+  "complete": "6j7t1thlgyju"
+ },
+ "row loops.rip › test a step that writes the source name in a called function leaves the loop on its source": {
+  "tokens": "npvdl9f3izst",
+  "tree": "3kz34i8kn42z0",
+  "tolerant": "eshuodgl32vt",
+  "complete": "6j7t1thlgyju"
+ },
  "row loops.rip › fail a comprehension step that reads its range variable rejects": {
   "tokens": "3pypitvniob76",
   "tree": "2jufumwwfs1v0",
@@ -22030,6 +22156,24 @@
   "tree": "vndcqg9nf1c8",
   "tolerant": "ne0z0608dzqu",
   "complete": "29u6f10zmhwfd"
+ },
+ "row operators.rip › test a negated predecrement and a coerced preincrement keep their operands": {
+  "tokens": "p51ywt4zzpjp",
+  "tree": "nu95r4h0c015",
+  "tolerant": "2mflcfkt3u5ft",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › code a negated predecrement groups": {
+  "tokens": "d00rc82hazcv",
+  "tree": "k6xecnfro6cl",
+  "tolerant": "38p6cbyrk2uy5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row operators.rip › test an update under a cast groups as a chain head": {
+  "tokens": "1ds6pwb2rhrai",
+  "tree": "1f8wtqtaoic76",
+  "tolerant": "2g6fydwyyk8wd",
+  "complete": "6j7t1thlgyju"
  },
  "row optional.rip › test existence check value": {
   "tokens": "1x8i98kyqy8o7",

@@ -11,14 +11,14 @@
 
 import { isList, isNode, isNone, wordOf } from '../sexpr.js';
 import { CTRL_ALL } from './helpers.js';
-import { branchStmts, ifBranches, ifIsSimple, inPlaceValue, isBlock, isComprehensionNode, isFunc, isIf, isLoopNode, statementOnly } from './tree.js';
+import { branchStmts, ifBranches, ifIsSimple, inPlaceValue, isBlock, isComprehensionNode, isFunc, isIf, isLoopNode, sliceTarget, statementOnly } from './tree.js';
 import { annotationText, containsAwait, containsCtrl, containsReturn, containsYield, emitOperand, expr, grouped, isEffectDecl, isReactiveDecl, isReadonlyDecl, lexicallyBound, mark, needsGrouping, positionedError, repeatSafeValue, replSlot, statement, withTarget } from './core.js';
 import { bareRewrite, effectBranchWrites, effectTailWrites, isSeededName } from './reactive.js';
 import { inCtrl, liveStmts, liveTemp, loopTempName } from './scope.js';
 import { braceBlock, tryForm, tryStatement } from './control.js';
 import { checkMatchSwitch, hasMatchArms, matchChain, switchFrame, switchStatement, whenChain } from './match.js';
 import { checkChainedClauses, clauseHeader, clauseOpen, comprehensionLoop, emitSetups, guardOpen, inLoop } from './loops.js';
-import { checkWrite, sliceTarget } from './assign.js';
+import { checkWrite } from './assign.js';
 import { isComponentDecl } from './components.js';
 import { returnGuard, stmtGuard } from './chains.js';
 import { implicitReturn, implicitReturnCore } from './functions.js';

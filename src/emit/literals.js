@@ -3,7 +3,7 @@
 
 import { isIdentifierName } from '../ident.js';
 import { isNode, isNone, isList, isStruct, wordOf } from '../sexpr.js';
-import { containsAwait, containsYield, emitLeaf, emitOperand, escapeTemplate, expr, hostGlobal, mark, needsGrouping, operand, positionedError, registerVoidValue, rejectGuardReturn, withExpression } from './core.js';
+import { containsAwait, containsYield, emitLeaf, emitOperand, escapeTemplate, expr, headGroups, hostGlobal, mark, needsGrouping, operand, positionedError, registerVoidValue, rejectGuardReturn, withExpression } from './core.js';
 import { bareRewrite, withThisBoundary } from './reactive.js';
 import { collectValue, objectComprehension } from './loops.js';
 import { methodBlock } from './classes.js';
@@ -364,7 +364,7 @@ export function taggedTemplate(cx, node) {
   mark(cx, node, '$self', () => {
     const tag = node[2];
     mark(cx, node, 'tag', () => {
-      if (needsGrouping(tag, 'head')) {
+      if (headGroups(cx, tag)) {
         cx.b.emit('(');
         expr(cx, tag);
         cx.b.emit(')');
