@@ -7811,6 +7811,18 @@
   "tolerant": "9wpctsuynkye",
   "complete": "6j7t1thlgyju"
  },
+ "row components.rip › test a moved row carries the arm of its conditional root": {
+  "tokens": "2j6uiqbtujpm1",
+  "tree": "1kygnqq3nqiep",
+  "tolerant": "27rfvzuwlrnea",
+  "complete": "6j7t1thlgyju"
+ },
+ "row components.rip › test a row whose only root is a conditional or a loop keeps its content when rows are rebuilt": {
+  "tokens": "3qjsydiv3xvm3",
+  "tree": "30b0c7ks8d79b",
+  "tolerant": "2rs2kodq43biv",
+  "complete": "6j7t1thlgyju"
+ },
  "row components.rip › test failing children leave no updater behind on the parent frame": {
   "tokens": "115l0dp3gr7al",
   "tree": "3hx0wr2oo1h70",

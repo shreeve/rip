@@ -2053,6 +2053,91 @@ test 'a row child\'s mounted write takes effect when its reconcile ends', '''
     globalThis.document = prior
 ''', ['1:0 wrote 1 1:1 2:0 wrote 2 2:1', '11']
 
+# A row root that is a conditional's or a loop's anchor moves with its
+# content (the mounted arm after it, the rows before it), and a new row
+# patched before it mounts builds that content where its roots stand.
+test 'a moved row carries the arm of its conditional root', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      if c.tag is '#fragment'
+        n.insertBefore(k, ref) for k in c.childNodes.slice()
+        return c
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      throw Error.new('ref is not a child') if ref? and i < 0
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) -> n.childNodes.splice(n.childNodes.indexOf(c), 1); c.parentNode = null; c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')), createDocumentFragment: (-> mk('#fragment')) }
+  text = (n) -> if n.tag is '#text' then n.data else n.childNodes.map(text).join('')
+  try
+    L = component
+      rows := [{id: 1, n: 'one'}, {id: 2, n: 'two'}]
+      render
+        ul
+          for r in rows
+            li key: r.id
+              = r.n
+            if rows.length > 2
+              b r.n
+    root = mk('root')
+    list = L.new()
+    list.mount(root)
+    list.rows.value = [{id: 2, n: 'two'}, {id: 3, n: 'three'}, {id: 1, n: 'one'}]
+    a = text(root)
+    list.rows.value = [{id: 4, n: 'four'}, list.rows.value[2], list.rows.value[0]]
+    [a, text(root)]
+  finally
+    globalThis.document = prior
+''', ['twotwothreethreeoneone', 'fourfouroneonetwotwo']
+
+test 'a row whose only root is a conditional or a loop keeps its content when rows are rebuilt', '''
+  prior = globalThis.document
+  mk = (tag) ->
+    n = { tag, childNodes: [], parentNode: null, nodeType: (if tag is '#comment' then 8 else 1), setAttribute: (->) }
+    n.appendChild = (c) -> n.insertBefore(c, null)
+    n.insertBefore = (c, ref) ->
+      if c.tag is '#fragment'
+        n.insertBefore(k, ref) for k in c.childNodes.slice()
+        return c
+      c.parentNode.removeChild(c) if c.parentNode
+      c.parentNode = n
+      i = if ref? then n.childNodes.indexOf(ref) else -1
+      throw Error.new('ref is not a child') if ref? and i < 0
+      if i >= 0 then n.childNodes.splice(i, 0, c) else n.childNodes.push c
+      c
+    n.removeChild = (c) -> n.childNodes.splice(n.childNodes.indexOf(c), 1); c.parentNode = null; c
+    Object.defineProperty n, 'nextSibling', get: -> n.parentNode?.childNodes[n.parentNode.childNodes.indexOf(n) + 1] ?? null
+    n
+  globalThis.document = { createElement: mk, createComment: (-> mk('#comment')), createTextNode: (-> mk('#text')), createDocumentFragment: (-> mk('#fragment')) }
+  text = (n) -> if n.tag is '#text' then n.data else n.childNodes.map(text).join('')
+  try
+    L = component
+      rows := [{on: true, n: 'a', tags: ['x']}]
+      render
+        div
+          for r in rows
+            if r.on
+              b r.n
+        p
+          for r in rows
+            for t in r.tags
+              i t
+    root = mk('root')
+    list = L.new()
+    list.mount(root)
+    list.rows.value = [{on: true, n: 'b', tags: ['y', 'z']}, {on: true, n: 'c', tags: ['w']}]
+    text(root)
+  finally
+    globalThis.document = prior
+''', 'bcyzw'
+
 # A child that never stands, or whose setup fails, releases its updaters
 # from the frame they were born on: a parent re-rendering failing
 # children holds a steady frame. A loud target check at arm releases
@@ -6396,15 +6481,17 @@ code 'conditional inside loop threads loop vars', '''
       }
     }
     create_block_0(ctx, item, i) {
-      let _anchor1;
+      let _anchor1, _live1;
       let __fr;
       return {
         c() {
           _anchor1 = document.createComment('if');
+          document.createDocumentFragment().appendChild(_anchor1);
           this._first = _anchor1;
         },
         m(target, anchor) {
           if (target) target.insertBefore(_anchor1, anchor);
+          if (target && _live1) _live1.m(target, anchor);
         },
         p(ctx, __item, __i) {
           item = __item; i = __i;
@@ -6413,28 +6500,27 @@ code 'conditional inside loop threads loop vars', '''
           try {
             {
               const anchor = _anchor1;
-              let currentBlock = null;
               let showing = null;
               __effect(() => {
                 const show = !!(item.active);
                 const want = show ? 'then' : null;
                 if (want === showing) return;
-                if (currentBlock) {
-                  const leaving = currentBlock;
+                if (_live1) {
+                  const leaving = _live1;
                   if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
                   else { leaving.d(true); }
-                  currentBlock = null;
+                  _live1 = null;
                 }
                 showing = want;
                 if (want === 'then') {
-                  currentBlock = ctx.create_block_1(ctx, item, i);
-                  currentBlock.c();
-                  if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
-                  currentBlock.p(ctx, item, i);
-                  if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+                  _live1 = ctx.create_block_1(ctx, item, i);
+                  _live1.c();
+                  if (anchor.parentNode) _live1.m(anchor.parentNode, anchor.nextSibling);
+                  _live1.p(ctx, item, i);
+                  if (_live1._t) __transition(_live1._first, _live1._t, 'enter', undefined);
                 }
               });
-              __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+              __ownerFrame().add(() => { if (_live1) { _live1.d(true); _live1 = null; } });
             }
           } finally { __popOwner(__o); }
         },
@@ -6494,14 +6580,16 @@ code 'nested loops thread outer vars', '''
       }
     }
     create_block_0(ctx, row, ri) {
-      let _anchor1;
+      let _anchor1, _live1;
       let __fr;
       return {
         c() {
           _anchor1 = document.createComment('for');
-          this._first = _anchor1;
+          document.createDocumentFragment().appendChild(_anchor1);
         },
+        get _first() { return _live1?.blocks.length ? _live1.blocks[0]._first : _anchor1; },
         m(target, anchor) {
+          if (target && _live1) for (const __row of _live1.blocks) __row.m(target, anchor);
           if (target) target.insertBefore(_anchor1, anchor);
         },
         p(ctx, __row, __ri) {
@@ -6510,11 +6598,11 @@ code 'nested loops thread outer vars', '''
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
             {
-              const __s = { blocks: [], keys: [] };
+              _live1 = { blocks: [], keys: [] };
               __effect(() => {
-                __reconcile(_anchor1, __s, row, ctx, ctx.create_block_1, null, row, ri);
+                __reconcile(_anchor1, _live1, row, ctx, ctx.create_block_1, null, row, ri);
               });
-              __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+              __ownerFrame().add(() => { for (const __b of _live1.blocks) { try { __b.d(true); } catch {} } _live1.blocks = []; _live1.keys = []; _live1.items = []; });
             }
           } finally { __popOwner(__o); }
         },
@@ -8342,14 +8430,16 @@ code 'outer auto-index avoids inner explicit `i`', '''
       }
     }
     create_block_0(ctx, item, j) {
-      let _anchor1;
+      let _anchor1, _live1;
       let __fr;
       return {
         c() {
           _anchor1 = document.createComment('for');
-          this._first = _anchor1;
+          document.createDocumentFragment().appendChild(_anchor1);
         },
+        get _first() { return _live1?.blocks.length ? _live1.blocks[0]._first : _anchor1; },
         m(target, anchor) {
+          if (target && _live1) for (const __row of _live1.blocks) __row.m(target, anchor);
           if (target) target.insertBefore(_anchor1, anchor);
         },
         p(ctx, __item, __j) {
@@ -8358,11 +8448,11 @@ code 'outer auto-index avoids inner explicit `i`', '''
           const __o = __pushOwner(__fr = __ownerFrame());
           try {
             {
-              const __s = { blocks: [], keys: [] };
+              _live1 = { blocks: [], keys: [] };
               __effect(() => {
-                __reconcile(_anchor1, __s, item.options, ctx, ctx.create_block_1, null, item, j);
+                __reconcile(_anchor1, _live1, item.options, ctx, ctx.create_block_1, null, item, j);
               });
-              __ownerFrame().add(() => { for (const __b of __s.blocks) { try { __b.d(true); } catch {} } __s.blocks = []; __s.keys = []; __s.items = []; });
+              __ownerFrame().add(() => { for (const __b of _live1.blocks) { try { __b.d(true); } catch {} } _live1.blocks = []; _live1.keys = []; _live1.items = []; });
             }
           } finally { __popOwner(__o); }
         },

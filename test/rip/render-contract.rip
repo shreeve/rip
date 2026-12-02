@@ -350,15 +350,17 @@ code 'if / else if / else in render', '''
       };
     }
     create_block_1(ctx) {
-      let _anchor3;
+      let _anchor3, _live3;
       let __fr;
       return {
         c() {
           _anchor3 = document.createComment('if');
+          document.createDocumentFragment().appendChild(_anchor3);
           this._first = _anchor3;
         },
         m(target, anchor) {
           if (target) target.insertBefore(_anchor3, anchor);
+          if (target && _live3) _live3.m(target, anchor);
         },
         p(ctx) {
           if (__fr) __fr.dispose();
@@ -366,35 +368,34 @@ code 'if / else if / else in render', '''
           try {
             {
               const anchor = _anchor3;
-              let currentBlock = null;
               let showing = null;
               __effect(() => {
                 const show = !!((ctx.n.value === 1));
                 const want = show ? 'then' : 'else';
                 if (want === showing) return;
-                if (currentBlock) {
-                  const leaving = currentBlock;
+                if (_live3) {
+                  const leaving = _live3;
                   if (leaving._t) { leaving.f(); __transition(leaving._first, leaving._t, 'leave', () => leaving.d(true)); }
                   else { leaving.d(true); }
-                  currentBlock = null;
+                  _live3 = null;
                 }
                 showing = want;
                 if (want === 'then') {
-                  currentBlock = ctx.create_block_2(ctx);
-                  currentBlock.c();
-                  if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
-                  currentBlock.p(ctx);
-                  if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+                  _live3 = ctx.create_block_2(ctx);
+                  _live3.c();
+                  if (anchor.parentNode) _live3.m(anchor.parentNode, anchor.nextSibling);
+                  _live3.p(ctx);
+                  if (_live3._t) __transition(_live3._first, _live3._t, 'enter', undefined);
                 }
                 if (want === 'else') {
-                  currentBlock = ctx.create_block_3(ctx);
-                  currentBlock.c();
-                  if (anchor.parentNode) currentBlock.m(anchor.parentNode, anchor.nextSibling);
-                  currentBlock.p(ctx);
-                  if (currentBlock._t) __transition(currentBlock._first, currentBlock._t, 'enter', undefined);
+                  _live3 = ctx.create_block_3(ctx);
+                  _live3.c();
+                  if (anchor.parentNode) _live3.m(anchor.parentNode, anchor.nextSibling);
+                  _live3.p(ctx);
+                  if (_live3._t) __transition(_live3._first, _live3._t, 'enter', undefined);
                 }
               });
-              __ownerFrame().add(() => { if (currentBlock) { currentBlock.d(true); currentBlock = null; } });
+              __ownerFrame().add(() => { if (_live3) { _live3.d(true); _live3 = null; } });
             }
           } finally { __popOwner(__o); }
         },
