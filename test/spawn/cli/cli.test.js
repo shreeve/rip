@@ -737,13 +737,15 @@ describe('emitter nesting bound', () => {
   });
 
   test('no depth ever surfaces a bare RangeError (the compile() backstop)', () => {
-    // Far past any bound the engine stack can die in a pre-emission
-    // walk (hoist collection) before the expr counter is reached —
-    // machine-dependent which guard fires, but BOTH are CompileErrors
-    // naming the nesting problem.
+    // The analysis walks take a comparison or binary chain's spine in a
+    // loop, so even 40,000 links compile. An index chain still recurses:
+    // far past any bound the engine stack can die in a pre-emission walk
+    // before the expr counter is reached — machine-dependent which guard
+    // fires, but BOTH are CompileErrors naming the nesting problem.
+    expect(compile(chain(40000), { path: 'deep.rip' }).code).toContain('(a < b) && (b > a)');
     let err = null;
     try {
-      compile(chain(40000), { path: 'deep.rip' });
+      compile('x = a' + '[0]'.repeat(40000) + '\n', { path: 'deep.rip' });
     } catch (e) {
       err = e;
     }
