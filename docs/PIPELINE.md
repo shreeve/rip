@@ -39,7 +39,7 @@ passes, in this order:
 | `tagCompoundKeys` | lexer.js | dotted and dashed keys (`{ data-src: 1 }`) |
 | `implicitBlocks` | [implicit.js](../src/implicit.js) | indentation blocks (`then` bodies) |
 | `tagPostfixConditionals` | lexer.js | postfix `if`/`unless` |
-| `implicitObjects`, `implicitCalls` | implicit.js | braceless objects, parenthesis-free calls |
+| `implicitLists` | implicit.js | braceless objects, parenthesis-free calls |
 | `finishLayout` | lexer.js | loose `then`/`else`, `do (…)` tails, commas before arrow arguments (one walk) |
 
 Each pass either retags tokens or inserts generated ones (an implicit

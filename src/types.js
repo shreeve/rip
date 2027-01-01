@@ -40,7 +40,7 @@ import { sourceToken, syntheticToken } from './implicit.js';
 //   TYPE — `: run` (span from the colon through the type's end)
 //   CAST — `as run` (span from `as` through the type's end)
 //   SATISFIES — `satisfies run` (the same span shape)
-// Runs before implicitBlocks/implicitObjects/implicitCalls:
+// Runs before implicitBlocks/implicitLists:
 // a claimed colon can no longer open an implicit object, and a
 // claimed `as`/`satisfies` can no longer become an implicit call's
 // callee/argument.
@@ -1088,7 +1088,7 @@ const matchingOutdent = (tokens, at) => {
 // its separators must not reset the segment and its colons are never
 // param annotations. Two disjoint claims, each airtight by grammar
 // shape (an over-broad claim exempts the NEXT param's annotation,
-// whose un-erased type then falls to implicitObjects as a
+// whose un-erased type then falls to implicitLists as a
 // destructuring pattern — a silent miscompile):
 //
 //   IMMEDIATE heads (`->`/`=>`, do, try, loop) own an INDENT only when
@@ -1762,7 +1762,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
       }
 
       // A catch binding's annotation: `catch error: any`. Claimed here,
-      // before implicitObjects, which would otherwise read the line as
+      // before implicitLists, which would otherwise read the line as
       // the pattern `{error: any}`. TypeScript admits `any` and
       // `unknown` there and reports any other spelling at the annotation.
       if (atStatementLevel() && (prev.kind === 'PROPERTY' || prev.kind === 'IDENTIFIER') &&
@@ -1782,7 +1782,7 @@ export function rewriteTypes(tokens, mintId, text, fail, payloads, bodyKinds = n
       // lowers to an ES for-of, whose binding TypeScript forbids
       // annotating, so no loop shape takes an annotation: the typed
       // spelling is a cast on the iterable. Rejected here because
-      // implicitObjects would otherwise read `x: T, i` as the pattern
+      // implicitLists would otherwise read `x: T, i` as the pattern
       // `{x: T}, i` — a destructuring RENAME binding T — which parses.
       if ((prev.kind === 'PROPERTY' || prev.kind === 'IDENTIFIER' || prev.kind === '}' || prev.kind === ']') &&
           endsLoopVariables(out, out.length - 1)) {
