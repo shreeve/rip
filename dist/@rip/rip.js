@@ -3987,49 +3987,27 @@ function thenIntroducesBody(tokens, i) {
 function collectBlocks(tokens, mintId) {
   const insertions = [];
   const pending = [];
-  const scanBackFromComma = (start, i, controlBlocks, verdictAt) => {
-    let levels = 0;
-    for (let j = i - 1;j >= start; j--) {
-      if (counter.on)
-        counter.n++;
-      const k = tokens[j].kind;
-      if (NESTING[k] === -1) {
-        levels++;
-        continue;
-      }
-      if (NESTING[k] === 1) {
-        if (controlBlocks && k === "INDENT" && levels <= 1)
-          return false;
-        levels--;
-        if (levels < 0)
-          return false;
-        continue;
-      }
-      if (levels > 0)
-        continue;
-      const verdict = verdictAt(j, k);
-      if (verdict !== undefined)
-        return verdict;
-    }
-    return false;
-  };
-  const commaInImplicitCall = (start, i) => scanBackFromComma(start, i, true, (j) => startsImplicitCall(tokens, j) ? true : undefined);
-  const commaInImplicitObject = (start, i) => scanBackFromComma(start, i, false, (j, k) => {
-    if (k === ":" && tokens[j - 1]?.kind === "PROPERTY")
-      return looksObjectishAt(tokens, i + 1);
-    if (k === "TERMINATOR")
-      return false;
-  });
   const BODY_BLOCK_CLAIMERS = new Set(["IF", "UNLESS", "TRY", "CATCH", "FINALLY", "SWITCH", "FOR", "CLASS"]);
   const bodyEnd = (start) => {
     let depth = 0;
     let inlineIfs = 0;
     let pendingBlocks = 0;
+    let call = false, pair = false;
     for (let j = start;j < tokens.length; j++) {
       if (counter.on)
         counter.n++;
       const t = tokens[j];
       const k = t.kind;
+      if (depth === 0) {
+        if (k === "INDENT")
+          call = false;
+        else if (k === "TERMINATOR")
+          call = pair = false;
+        else if (k === ":" && tokens[j - 1]?.kind === "PROPERTY")
+          pair = true;
+        else if (!call && startsImplicitCall(tokens, j))
+          call = true;
+      }
       if (k === "INDENT") {
         if (depth === 0 && j > start && (tokens[j - 1].kind === "->" || tokens[j - 1].kind === "=>")) {
           depth++;
@@ -4047,6 +4025,8 @@ function collectBlocks(tokens, mintId) {
         if (depth === 0)
           return j;
         depth--;
+        if (depth === 0 && !call && startsImplicitCall(tokens, j))
+          call = true;
       } else if (depth === 0 && (k === "IF" || k === "UNLESS")) {
         inlineIfs++;
         pendingBlocks++;
@@ -4061,7 +4041,7 @@ function collectBlocks(tokens, mintId) {
         return j;
       } else if (depth === 0 && (k === "." || k === "?.") && t.newLine) {
         return j;
-      } else if (depth === 0 && k === "," && !commaInImplicitCall(start, j) && !commaInImplicitObject(start, j)) {
+      } else if (depth === 0 && k === "," && !call && !(pair && looksObjectishAt(tokens, j + 1))) {
         return j;
       }
     }
@@ -4183,9 +4163,6 @@ var IMPLICIT_END = new Set([
   "WHILE",
   "UNTIL",
   "TERMINATOR",
-  "||",
-  "&&",
-  "??",
   "THEN",
   "ELSE",
   "LOOSE_ELSE"
@@ -4291,6 +4268,10 @@ var startsImplicitCall = (tokens, j) => {
     return false;
   if (IMPLICIT_CALL_STARTERS.has(next.kind))
     return true;
+  if (next.kind === "+" || next.kind === "-") {
+    const arg = tokens[j + 2];
+    return arg != null && !arg.spaced && !arg.newLine;
+  }
   return next.kind === "..." && tokens[j + 2] != null && IMPLICIT_CALL_STARTERS.has(tokens[j + 2].kind);
 };
 var looksObjectishAt = (tokens, j) => {
@@ -4308,107 +4289,49 @@ var looksObjectishAt = (tokens, j) => {
 var BLOCK_ARG_CARRIERS = new Set(["->", "=>", "[", "(", ",", "{", "ELSE", "LOOSE_ELSE", "="]);
 var LINE_BREAK_KINDS = new Set(["INDENT", "OUTDENT", "TERMINATOR"]);
 var CALL_BLOCKING_HEADS = new Set(["CLASS", "EXTENDS", "IF", "CATCH", "SWITCH", "WHEN", "FOR", "WHILE", "UNTIL", "DEF"]);
-var controlHeadBackwards = (tokens, j) => {
-  let depth = 0;
-  for (;j >= 0; j--) {
-    if (counter.on)
-      counter.n++;
-    const k = tokens[j].kind;
-    if (depth === 0 && CALL_BLOCKING_HEADS.has(k))
-      return true;
-    if (NESTING[k] === -1) {
-      depth++;
-      continue;
-    }
-    if (NESTING[k] === 1) {
-      if (depth > 0) {
-        depth--;
-        continue;
-      }
-      if (!tokens[j].generated || LINE_BREAK_KINDS.has(k))
-        return false;
-      continue;
-    }
-    if (depth === 0 && LINE_BREAK_KINDS.has(k))
-      return false;
-  }
-  return false;
-};
-function collectObjects(tokens, mintId, opened) {
+var BRACES = new Set(["{", "PICK_START", "OPTPICK_START"]);
+var implicit = (fr) => fr?.kind === "call" || fr?.kind === "object";
+function implicitLists(tokens, mintId, opened) {
   const stack = [];
   const insertions = [];
   const ternary = new TernaryClaims;
-  const claimedColons = new Set;
+  let claimedColon = -1;
   let lastReal = null;
-  let continuationComma = -1;
-  const top = () => stack[stack.length - 1];
-  const makeBrace = (kind, at, origin, flags = {}) => syntheticToken(mintId(), kind, kind, at, at, origin, flags.spaced, flags.newLine);
+  let continuation = null;
+  let header = false;
+  const top = () => stack.length ? stack[stack.length - 1] : null;
+  const open = (at, frame, anchor) => {
+    const call = frame.kind === "call";
+    const token = call ? syntheticToken(mintId(), "CALL_START", "(", anchor.start, anchor.start, anchor.id) : syntheticToken(mintId(), "{", "{", anchor.start, anchor.start, anchor.id, anchor.spaced, anchor.newLine);
+    frame.options = top()?.options ?? (call ? null : stack.length);
+    opened.add(token);
+    stack.push(frame);
+    insertions.push({ at, token });
+  };
+  const close = (at) => {
+    const call = stack.pop().kind === "call";
+    const end = lastReal?.end ?? 0;
+    const token = syntheticToken(mintId(), call ? "CALL_END" : "}", call ? ")" : "}", end, end, lastReal?.id ?? null);
+    insertions.push({ at, token });
+  };
+  const closeLists = (at) => {
+    while (implicit(top()) || top()?.kind === "CONTROL") {
+      if (top().kind === "CONTROL")
+        stack.pop();
+      else
+        close(at);
+    }
+  };
   const leaveLine = () => {
     for (let d = stack.length - 1;d >= 0; d--) {
       const fr = stack[d];
-      if (fr.kind !== "object" && fr.kind !== "CONTROL")
+      if (!implicit(fr) && fr.kind !== "CONTROL")
         break;
       if (fr.kind === "object")
         fr.sameLine = false;
     }
   };
-  const closeObject = (at) => {
-    stack.pop();
-    insertions.push({ at, token: makeBrace("}", lastReal ? lastReal.end : 0, lastReal ? lastReal.id : null) });
-  };
-  const looksObjectish = (j) => looksObjectishAt(tokens, j);
-  const listObjectFrame = () => {
-    for (let d = stack.length - 1;d >= 0; d--) {
-      if (counter.on)
-        counter.n++;
-      const fr = stack[d];
-      if (fr.kind === "object")
-        return fr;
-      if (!(fr.kind === "INDENT" && fr.listContinuation))
-        return null;
-    }
-    return null;
-  };
-  const spreadContinues = (fr, j) => {
-    if (tokens[j]?.kind !== "...")
-      return false;
-    const below = stack[stack.indexOf(fr) - 1];
-    if (!below || !(below.kind === "[" || below.kind === "CALL_START"))
-      return true;
-    return openCallBetween(below.at, fr.at);
-  };
-  const pendingIndentedObjectCallAt = (indentAt) => {
-    const before = tokens[indentAt - 1];
-    return Boolean(before && IMPLICIT_FUNC.has(before.kind) && looksObjectish(indentAt + 1) && !controlHeadBackwards(tokens, indentAt - 1));
-  };
-  const openCallBetween = (from, i) => {
-    let levels = 0;
-    for (let j = i - 1;j > from; j--) {
-      if (counter.on)
-        counter.n++;
-      const k = tokens[j].kind;
-      if (NESTING[k] === -1) {
-        levels++;
-        continue;
-      }
-      if (NESTING[k] === 1) {
-        if (k === "INDENT" && levels === 0) {
-          return pendingIndentedObjectCallAt(j);
-        }
-        levels--;
-        if (levels < 0)
-          return false;
-        continue;
-      }
-      if (levels > 0)
-        continue;
-      if (k === "TERMINATOR")
-        return false;
-      if (startsImplicitCall(tokens, j))
-        return true;
-    }
-    return false;
-  };
+  const continues = (fr, j) => looksObjectishAt(tokens, j) || fr.spread && tokens[j]?.kind === "...";
   const objectContinues = (j) => {
     for (let d = 0;j < tokens.length; j++) {
       if (counter.on)
@@ -4421,7 +4344,7 @@ function collectObjects(tokens, mintId, opened) {
           return false;
         d--;
       } else if (k === "TERMINATOR" && d === 0) {
-        return looksObjectish(j + 1);
+        return looksObjectishAt(tokens, j + 1);
       }
     }
     return false;
@@ -4434,46 +4357,56 @@ function collectObjects(tokens, mintId, opened) {
     const prev = tokens[i - 1];
     if (prev && !prev.generated)
       lastReal = prev;
-    if (top()?.kind === "object" && CONTROL_IN_IMPLICIT.has(k) && !(k === "FOR" && !t.newLine && prev && VALUE_END.has(prev.kind))) {
-      stack.push({ kind: "CONTROL" });
+    if (CALL_BLOCKING_HEADS.has(k))
+      header = true;
+    if (implicit(top()) && CONTROL_IN_IMPLICIT.has(k) && !(k === "FOR" && !t.newLine && VALUE_END.has(prev?.kind))) {
+      if (k === "CATCH" || k === "FINALLY") {
+        let d = stack.length - 1;
+        while (implicit(stack[d])) {
+          if (counter.on)
+            counter.n++;
+          d--;
+        }
+        if (stack[d]?.head === "TRY")
+          continue;
+      }
+      stack.push({ kind: "CONTROL", head: k });
       continue;
     }
     if (k === "INDENT") {
-      if (prev && !BLOCK_ARG_CARRIERS.has(prev.kind) && !pendingIndentedObjectCallAt(i)) {
-        while (top()?.kind === "object" && prev.kind !== ":")
-          closeObject(i);
+      if (!header && IMPLICIT_FUNC.has(prev?.kind) && looksObjectishAt(tokens, i + 1)) {
+        open(i, { kind: "call", at: i }, tokens[i + 1]);
+      } else if (!BLOCK_ARG_CARRIERS.has(prev?.kind)) {
+        while (implicit(top()) && !(prev?.kind === ":" && top().kind === "object"))
+          close(i);
       }
       if (top()?.kind === "CONTROL")
         stack.pop();
-      const listContinuation = continuationComma === i - 1 && Boolean(listObjectFrame());
-      stack.push({ kind: "INDENT", at: i, listContinuation });
+      stack.push({ kind: k, at: i, continuation, header });
+      header = false;
+      continuation = null;
       ternary.step(k);
       continue;
     }
     if (NESTING[k] === 1) {
-      stack.push({ kind: k, at: i });
+      stack.push({ kind: k, at: i, header });
+      if (!t.generated)
+        header = false;
       ternary.step(k);
       continue;
     }
     if (NESTING[k] === -1) {
-      while (top()?.kind === "object" || top()?.kind === "CONTROL") {
-        if (top().kind === "object")
-          closeObject(i);
-        else
-          stack.pop();
-      }
-      stack.pop();
+      closeLists(i);
+      header = stack.pop()?.header ?? false;
       ternary.step(k);
-      if (k === "OUTDENT") {
+      if (k === "OUTDENT")
         leaveLine();
-      }
-      continue;
     }
     if (k === "TERNARY")
       ternary.step(k);
     if (k === ":") {
       if (ternary.step(k)) {
-        claimedColons.add(i);
+        claimedColon = i;
         continue;
       }
       if (!prev || LINE_BREAK_KINDS.has(prev.kind))
@@ -4487,166 +4420,71 @@ function collectObjects(tokens, mintId, opened) {
       if (tokens[s - 1]?.kind === "PRIVATE")
         s--;
       const before = tokens[s - 1];
-      const callWillOpen = startsImplicitCall(tokens, s - 1);
-      const startsLine = !callWillOpen && (s <= 0 || LINE_BREAK_KINDS.has(before?.kind) || Boolean(before?.newLine));
-      const f = top();
-      const under = stack[stack.length - 2];
-      const isBraceFrame = (fr) => fr && (fr.kind === "{" || fr.kind === "PICK_START" || fr.kind === "OPTPICK_START" || fr.kind === "object");
-      const isBraceKind = (kd) => kd === "{" || kd === "PICK_START" || kd === "OPTPICK_START";
-      const listFrame = f?.kind === "INDENT" && f.listContinuation ? listObjectFrame() : null;
-      const underContinuedList = Boolean(listFrame);
-      const callFrom = listFrame ? listFrame.at : f?.kind === "INDENT" && under ? under.at : f?.at;
-      if (f && (isBraceFrame(f) || f.kind === "INDENT" && (isBraceKind(under?.kind) || underContinuedList)) && !(callFrom != null && openCallBetween(callFrom, s)) && (startsLine || before?.kind === "," || isBraceKind(before?.kind) || tokens[s]?.kind === "{")) {
+      const frame = top();
+      const firstArg = frame?.kind === "call" && frame.at === s;
+      const startsLine = !firstArg && (s <= 0 || LINE_BREAK_KINDS.has(before?.kind) || Boolean(before?.newLine));
+      const inBrace = frame?.kind === "object" || BRACES.has(frame?.kind) || frame?.kind === "INDENT" && (frame.continuation || BRACES.has(stack[stack.length - 2]?.kind));
+      if (inBrace && (startsLine || before?.kind === "," || BRACES.has(before?.kind) || tokens[s]?.kind === "{"))
         continue;
+      if (claimedColon >= 0 && claimedColon === s - 1)
+        continue;
+      if (!firstArg && tokens[s].spaced && IMPLICIT_FUNC.has(before?.kind)) {
+        open(s, { kind: "call", at: s }, tokens[s]);
       }
-      if (claimedColons.has(s - 1))
-        continue;
-      const opener = makeBrace("{", tokens[s].start, tokens[s].id, { spaced: tokens[s].spaced, newLine: tokens[s].newLine });
-      opened.add(opener);
-      stack.push({ kind: "object", at: s, sameLine: true, startsLine });
-      insertions.push({ at: s, token: opener });
+      const spread = top()?.kind !== "[" && top()?.kind !== "CALL_START";
+      open(s, { kind: "object", at: s, sameLine: true, startsLine, spread }, tokens[s]);
       continue;
     }
     if (IMPLICIT_END.has(k) || (k === "." || k === "?.") && t.newLine) {
-      if (k === "||" || k === "&&" || k === "??" || k === "ELSE" || k === "LOOSE_ELSE")
-        continue;
       if (k === "TERMINATOR") {
+        header = false;
         ternary.step(k);
         leaveLine();
       }
-      while (top()?.kind === "object" || k === "TERMINATOR" && top()?.kind === "CONTROL") {
+      while (implicit(top()) || k === "TERMINATOR" && top()?.kind === "CONTROL") {
         const fr = top();
         if (fr.kind === "CONTROL") {
           stack.pop();
           continue;
         }
-        if (k === "TERMINATOR") {
-          if (prev?.kind !== "," && !(fr.startsLine && (looksObjectish(i + 1) || spreadContinues(fr, i + 1))))
-            closeObject(i);
-          else
+        if (fr.kind === "call") {
+          if (prev?.kind === "," || k === "ELSE" && prev?.kind === "OUTDENT")
+            break;
+        } else if (k === "TERMINATOR") {
+          if (prev?.kind === "," || fr.startsLine && continues(fr, i + 1))
             break;
         } else {
-          if (fr.sameLine && prev?.kind !== ":" && !((k === "POST_IF" || k === "POST_UNLESS") && fr.startsLine && objectContinues(i + 1)))
-            closeObject(i);
-          else
+          if (!fr.sameLine || prev?.kind === ":" || k === "ELSE" || k === "LOOSE_ELSE")
+            break;
+          if ((k === "POST_IF" || k === "POST_UNLESS") && fr.startsLine && objectContinues(i + 1))
             break;
         }
+        close(i);
       }
       continue;
     }
     if (k === ",") {
-      const list = listObjectFrame();
-      const continues = (j) => looksObjectish(j) || spreadContinues(list, j);
-      if (list && !openCallBetween(list.at, i) && !continues(i + 1) && (tokens[i + 1]?.kind !== "TERMINATOR" || !continues(i + 2))) {
-        if (tokens[i + 1]?.kind === "INDENT" && continues(i + 2)) {
-          continuationComma = i;
-        } else if (top()?.kind === "object") {
-          const offset = tokens[i + 1]?.kind === "OUTDENT" ? 1 : 0;
-          while (top()?.kind === "object")
-            closeObject(i + offset);
-        }
-      }
-    }
-  }
-  if (tokens.length && !tokens[tokens.length - 1].generated)
-    lastReal = tokens[tokens.length - 1];
-  while (top()?.kind === "object" || top()?.kind === "CONTROL") {
-    if (top().kind === "object")
-      closeObject(tokens.length);
-    else
-      stack.pop();
-  }
-  return insertions;
-}
-function collectCalls(tokens, mintId, opened) {
-  const stack = [];
-  const insertions = [];
-  let callIndentAt = -1;
-  const makeCallToken = (kind, at, origin) => syntheticToken(mintId(), kind, kind === "CALL_START" ? "(" : ")", at, at, origin);
-  let lastReal = null;
-  const closeCall = (at) => {
-    stack.pop();
-    insertions.push({ at, token: makeCallToken("CALL_END", lastReal ? lastReal.end : 0, lastReal ? lastReal.id : null) });
-  };
-  const openCall = (at, start, origin) => {
-    const opener = makeCallToken("CALL_START", start, origin);
-    opened.add(opener);
-    stack.push("call");
-    insertions.push({ at, token: opener });
-  };
-  for (let i = 0;i < tokens.length; i++) {
-    if (counter.on)
-      counter.n++;
-    const t = tokens[i];
-    const next = tokens[i + 1];
-    const k = t.kind;
-    if (i > 0 && !tokens[i - 1].generated)
-      lastReal = tokens[i - 1];
-    if (stack[stack.length - 1] === "call" && CONTROL_IN_IMPLICIT.has(k) && !(k === "FOR" && !t.newLine && tokens[i - 1] && VALUE_END.has(tokens[i - 1].kind))) {
-      stack.push("CONTROL");
-      continue;
-    }
-    if (k === "INDENT") {
-      if (i === callIndentAt) {
-        stack.push("INDENT");
-        continue;
-      }
-      const prev = tokens[i - 1];
-      if (!prev || !BLOCK_ARG_CARRIERS.has(prev.kind)) {
-        while (stack[stack.length - 1] === "call")
-          closeCall(i);
-      }
-      if (stack[stack.length - 1] === "CONTROL")
-        stack.pop();
-      stack.push("INDENT");
-      continue;
-    }
-    if (NESTING[k] === 1) {
-      stack.push(k);
-    } else if (NESTING[k] === -1) {
-      while (stack[stack.length - 1] === "call" || stack[stack.length - 1] === "CONTROL") {
-        if (stack[stack.length - 1] === "call")
-          closeCall(i);
-        else
-          stack.pop();
-      }
-      stack.pop();
-    }
-    if (IMPLICIT_END.has(k) || (k === "." || k === "?.") && t.newLine) {
-      if (k === "||" || k === "&&" || k === "??")
-        continue;
-      if (k === "ELSE" && tokens[i - 1]?.kind === "OUTDENT")
-        continue;
-      if (tokens[i - 1]?.kind !== ",") {
-        while (stack[stack.length - 1] === "call" || k === "TERMINATOR" && stack[stack.length - 1] === "CONTROL") {
-          if (stack[stack.length - 1] === "call")
-            closeCall(i);
-          else
-            stack.pop();
+      const list = top()?.kind === "object" ? top() : top()?.continuation;
+      if (list && !continues(list, i + 1) && !(tokens[i + 1]?.kind === "TERMINATOR" && continues(list, i + 2))) {
+        if (tokens[i + 1]?.kind === "INDENT" && continues(list, i + 2)) {
+          continuation = list;
+        } else if (top().kind === "object") {
+          const at = tokens[i + 1]?.kind === "OUTDENT" ? i + 1 : i;
+          while (stack.length > list.options)
+            close(at);
         }
       }
       continue;
     }
-    if (startsImplicitCall(tokens, i) || IMPLICIT_FUNC.has(k) && next && next.spaced && (next.kind === "+" || next.kind === "-") && tokens[i + 2] && !tokens[i + 2].spaced && !tokens[i + 2].newLine) {
-      openCall(i + 1, next.start, next.generated ? next.origin : next.id);
-    } else if (IMPLICIT_FUNC.has(k) && next?.kind === "INDENT" && tokens[i + 2]?.kind === "{" && tokens[i + 2].generated && !controlHeadBackwards(tokens, i)) {
-      openCall(i + 1, tokens[i + 2].start, tokens[i + 2].origin);
-      callIndentAt = i + 1;
-    }
+    if (startsImplicitCall(tokens, i))
+      open(i + 1, { kind: "call", at: i + 1 }, tokens[i + 1]);
   }
   if (tokens.length && !tokens[tokens.length - 1].generated)
     lastReal = tokens[tokens.length - 1];
-  while (stack[stack.length - 1] === "call" || stack[stack.length - 1] === "CONTROL") {
-    if (stack[stack.length - 1] === "call")
-      closeCall(tokens.length);
-    else
-      stack.pop();
-  }
-  return insertions;
+  closeLists(tokens.length);
+  return applyInsertions(tokens, insertions);
 }
 var implicitBlocks = (tokens, mintId) => applyInsertions(tokens, collectBlocks(tokens, mintId));
-var implicitObjects = (tokens, mintId, opened) => applyInsertions(tokens, collectObjects(tokens, mintId, opened));
-var implicitCalls = (tokens, mintId, opened) => applyInsertions(tokens, collectCalls(tokens, mintId, opened));
 
 // src/render.js
 var bracketKinds = (n) => new Set(Object.keys(NESTING).filter((k) => NESTING[k] === n && k !== "INDENT" && k !== "OUTDENT"));
@@ -9284,8 +9122,7 @@ ${baseline}`).join(`
     tagCompoundKeys(toks);
     implicitBlocks(toks, mintId);
     tagPostfixConditionals(toks);
-    implicitObjects(toks, mintId, opened);
-    implicitCalls(toks, mintId, opened);
+    implicitLists(toks, mintId, opened);
     finishLayout(toks, fail);
   };
   const implicitOpeners = new Set;
@@ -33673,7 +33510,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "47726393359490fc";
+var compilerBuild = () => "eb852ad5416d05bc";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";

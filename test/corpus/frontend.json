@@ -16601,6 +16601,72 @@
   "tolerant": "1y9i1r7d6ygwm",
   "complete": "6j7t1thlgyju"
  },
+ "row functions.rip › code a signed argument keeps the comma inside a pair value": {
+  "tokens": "rgm04y0b4dp0",
+  "tree": "1u9a569g0u237",
+  "tolerant": "3u2zcp97sr8jz",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a signed argument keeps the comma inside an array element": {
+  "tokens": "19n3z35ow8n03",
+  "tree": "1tk5s064wk6yr",
+  "tolerant": "1tsxw8rqyfjqc",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a signed argument keeps the comma inside an arrow": {
+  "tokens": "2d12kmmoaj8vc",
+  "tree": "1zc96re31tnwd",
+  "tolerant": "1yzj1e524tzn5",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a spaced minus leaves the comma to the outer call": {
+  "tokens": "39aaqmewezksq",
+  "tree": "12ixdzvll0ua0",
+  "tolerant": "3s6pcvl3daxqg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a returned callee owns its arguments inside a pair": {
+  "tokens": "1643i1znhlk7v",
+  "tree": "3ph599hw6e36b",
+  "tolerant": "1qr068lfopyjj",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code an indexed callee owns its arguments inside a pair": {
+  "tokens": "6jgkxi6zhn1o",
+  "tree": "2dil3l3twvg51",
+  "tolerant": "3vu7v9wwm7obs",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a returned callee owns its arguments inside an arrow": {
+  "tokens": "bngwlaimmt6a",
+  "tree": "342xajhv0lu9p",
+  "tolerant": "1skarie6llb5f",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a semicolon retires the call before the next arrow statement": {
+  "tokens": "sd2wcimj8r0l",
+  "tree": "3tzl603y8qn6y",
+  "tolerant": "31yqfn5nf94eu",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code loose else ends a call inside a pair": {
+  "tokens": "17or7dugg6b1v",
+  "tree": "2yhax5nnd5deu",
+  "tolerant": "gca9fk0usgox",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a positional argument leaves nested options": {
+  "tokens": "1vehneoiayisl",
+  "tree": "3lm6qv2yrdpba",
+  "tolerant": "q5phfg4ub7kl",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › test the catch body consumes the inline try head before an indented list continuation": {
+  "tokens": "21q9t9rxl8hr8",
+  "tree": "2cqzn3ylxe5uq",
+  "tolerant": "2vt70ryklu9x",
+  "complete": "6j7t1thlgyju"
+ },
  "row functions.rip › fail an implicit object never closes past an explicit brace": {
   "tokens": "3jaaxtfw9mvqd",
   "tree": "314n9ekydr7ko",

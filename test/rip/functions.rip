@@ -793,6 +793,35 @@ fail 'an implicit call never closes after a dangling comma', 'x = f a, < b', "1:
 # would hand it to the object instead, as a shorthand key nobody wrote.
 fail 'an implicit call never closes early over a comma it owns', 'g k: ok ? f a : b, c', "1:15: Unexpected ':'"
 code 'a comma inside a later implicit call stays that call', 'x = ok ? f a : g b, c', 'let x = ok ? f(a) : g(b, c);'
+code 'a signed argument keeps the comma inside a pair value', 'g a: f -1, 2', 'g({a: f(-1, 2)});'
+code 'a signed argument keeps the comma inside an array element', 'x = [a: f +1, 2]', 'let x = [{a: f(+1, 2)}];'
+code 'a signed argument keeps the comma inside an arrow', 'g -> f -1, 2', '''
+  g(function() {
+    return f(-1, 2);
+  });
+'''
+code 'a spaced minus leaves the comma to the outer call', 'g a: f - 1, 2', 'g({a: (f - 1)}, 2);'
+code 'a returned callee owns its arguments inside a pair', 'g a: f(1) 2, 3', 'g({a: f(1)(2, 3)});'
+code 'an indexed callee owns its arguments inside a pair', 'g a: f[1] 2, 3', 'g({a: f[1](2, 3)});'
+code 'a returned callee owns its arguments inside an arrow', 'g -> f(1) 2, 3', '''
+  g(function() {
+    return f(1)(2, 3);
+  });
+'''
+code 'a semicolon retires the call before the next arrow statement', 'g -> f 1; x, 2', '''
+  g(function() {
+    f(1);
+    return x;
+  }, 2);
+'''
+code 'loose else ends a call inside a pair', 'g a: f 1 else 2, 3', 'g({a: (f(1) || 2)}, 3);'
+code 'a positional argument leaves nested options', 'g a: f b: 1, 2', 'g({a: f({b: 1})}, 2);'
+test 'the catch body consumes the inline try head before an indented list continuation', '''
+  f = (o) -> o.a
+  h = (x) -> x
+  [f a: try h 1 catch then 2
+    3]
+''', [1, 3]
 # An implicit closer is the same terminal as an explicit one, so nothing
 # closes past an explicit bracket: the closer would close that bracket.
 fail 'an implicit object never closes past an explicit brace', 'x = k: { in y }', "1:10: Unexpected 'in'"
