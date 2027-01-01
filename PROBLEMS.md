@@ -240,6 +240,42 @@ emits `f({__bind_a__: this.name.value})`; both belong to the element only.
 `if ok then .card "y"` rejects "Unexpected '.'"; `if ok then div.card "y"`
 works.
 
+**T31 M — `@query` and `@params` are `undefined` in a component that is not a page, and nothing says so until it runs.**
+```coffee
+export Lister = component
+  term := @query.q ?? ''
+  render
+    div term
+```
+`rip check` passes. Mounted inside a page, it throws "Cannot read
+properties of undefined (reading 'q')" and the page shows a gap where the
+component was. `@router.query.q` works. Route-only is deliberate (the
+runtime says so); the checker types both as present in every component. A
+component under `components/` that names either should reject.
+
+**T32 M — `rip check` rejects a component nested in another that is defined later in the same file.**
+```coffee
+export Page = component
+  render
+    Outer
+      Inner
+Outer = component
+  render
+    div
+      slot
+Inner = component
+  render
+    span 'hi'
+```
+"Type 'Outer' is missing the following properties from type 'Component':
+_state, _owner, …", at `Inner`. It runs correctly. With `Outer` defined
+above `Page`, or imported, the same source checks clean.
+
+**T33 M — An array holding an inline branch, followed by another attribute, loses the element's children.**
+`button class: [if on then 'b' else 'c'], id: 'z'` + an indented
+`span 'y'` rejects "Unexpected 'indent'" at the child. With the array last,
+or the branch in parentheses outside an array, it compiles.
+
 **T24 M — A call or a string as a handler runs at the wrong time or never.**
 `@click: go()` emits `(this.go())(e)` — `go` runs on every click and the
 result is called; `@click: "go()"` emits `("go()")(e)`.
@@ -285,6 +321,25 @@ default `[:viewer]` becomes `'viewer'` and `read()` accepts symbols.
 `a! ~:pz2, 1..5` with a coercer returning a non-number passes (S3's class,
 reached through a coercer).
 
+**S15 H — A schema's name is global to the app even when the module does not export it, and `rip check` does not see a collision.**
+```coffee
+# a.rip
+Report = schema
+  at! string
+export aOf = (v: unknown) -> Report.parse(v)
+# b.rip
+import { aOf } from './a.rip'
+Report = schema
+  pdf! string
+```
+`rip check` passes both; loading `b.rip` throws "schema name 'Report' is
+already registered with a different definition". In a browser app that
+takes down every page, not just the one that imports it: the spinner stays
+and the only word of it is in the console. A name that is not exported
+should be its module's own, or the checker should report the pair.
+
+**S16 L — `Enum.toJSONSchema().enum` is typed `unknown`.** `for s in Status.toJSONSchema().enum` runs and fails `rip check`. An enum has no typed way to list its members.
+
 ---
 
 ## Rip Sites
@@ -321,6 +376,18 @@ Date`.
 **A6 L — Keyed sources split one key by property order.**
 `cellFor({a:1,b:2})` and `cellFor({b:2,a:1})` are different cells (the
 flip side of A5).
+
+**A7 H — A stash entry named `has`, `keys`, `del`, `inc`, `dec`, `flip`, `join`, `peek`, `reset`, or `source` is silently hidden by the stash's own method.**
+A store object with `has: (id) -> …` answers the stash's path lookup
+instead, so `store.has('a')` is false and a list comes up empty. No
+error at creation, and `rip check` passes. Creating or assigning such a key
+should reject, naming it.
+
+**A8 M — The outgoing page reacts to the incoming address before it is unmounted.** A page with `order ~= find(@params.id)` recomputes with the next page's params while it is still mounted, so an effect that redirects when nothing is found sends the visitor away from where they were going. `id =! @params.id` avoids it. A page's `@params` and `@query` should stay as they were from the moment it is leaving.
+
+**A9 M — A failure while loading or drawing a page shows nothing on the page in development.** A module that throws leaves the launch spinner turning; a child whose construction fails leaves a gap (`__childFailureReporter` writes to the console only). HMR has a popup for a failed update; a first load has none.
+
+**A10 M — Editing a schema during development pops "update failed to compile".** The edited module registers its name again with a new definition, and `SchemaRegistry.replace`, which the message itself recommends, is never set by `src/browser.js`. A reload clears it.
 
 ---
 
@@ -370,6 +437,21 @@ group 00 and serial 0000 pass; `state` accepts `ZZ`. Tighten or document.
 
 **X4 L — `rip check emptydir` exits 0.** "no .rip files found" passes CI;
 a missing path exits 2.
+
+**X5 M — Assigning in a function to a name the module uses for a function replaces it, and nothing warns when the types agree.**
+```coffee
+size = (v: string) -> v.length
+export bump = (v: string) ->
+  size = (x: string) -> x.length * 2
+  size(v)
+p size('ab'), bump('ab'), size('ab')   # 2 4 4
+```
+The scope rule is deliberate (HANDOFF.md). `rip check` catches it only
+when the types differ, as in `text = String(v)` under a helper named
+`text`. A lint rule for writing to a module-level function from inside
+another would catch the rest.
+
+**X6 L — `rip check` and `rip lint` read every file under the directory, and only naming paths on each run leaves any out.** A project with ignored scratch files (`misc/agents/…`) gets their errors in its own list, so a clean project cannot exit 0. Skipping what git ignores, or an `exclude` in `package.json#rip`, would do.
 
 ---
 
