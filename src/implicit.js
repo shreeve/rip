@@ -1,19 +1,6 @@
-// Implicit structure — the three INSERTION passes, and the runner that
-// applies them. Everything here ADDS tokens to a finished tape; the
-// retag passes, which only change kinds in place, stay in lexer.js.
-// That is the line this file is cut along.
-//
-// `tokenize` runs these in order (blocks, then postfix-conditional
-// retagging, then objects, then calls); the ordering constraints are
-// documented with the pipeline in lexer.js, not here.
-//
-// Each exported pass APPLIES itself. The collector/runner split below
-// is real and load-bearing — a collector returns `{at, token}` records
-// against ORIGINAL indices, so a mid-walk splice would invalidate every
-// subsequent `at` — but it is an implementation detail, so the
-// collectors are module-private and callers just run the pass. The
-// runner is exported for finishLayout's implied commas, the one other
-// insertion.
+// Layout runs on each program tape, including embedded schema code.
+// Single-line blocks make prefix and postfix guards distinguishable.
+// With the guards tagged, calls and objects share one nesting stack.
 
 import { counter } from './counter.js';
 
@@ -72,6 +59,7 @@ export function applyInsertions(tokens, insertions) {
 // when/catch/while/for/class) head. Anywhere else it is the loose `and`
 // operator and must reach the parser as THEN.
 const BODY_THEN_HEADS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'WHEN', 'CATCH', 'FOR', 'LOOP', 'CLASS']);
+const GROUP_KEY_END = new Set([']', 'STRING_END', 'HEREGEX_END']);
 
 function thenIntroducesBody(tokens, i) {
   let depth = 0, pastElse = false;
@@ -102,50 +90,6 @@ function collectBlocks(tokens, mintId) {
   const insertions = []; // {at, token} against original indices
   const pending = []; // open generated blocks: {end, closeAt, afterId}
 
-  // A depth-0 comma inside the body belongs to an implicit CALL or
-  // OBJECT opened WITHIN the body — the argument/property list owns it
-  // and the body extends past it. The scan walks the original tape,
-  // bounded at the body's START
-  // index — the one cross-pass import here is the call pass's start
-  // predicate (spaced IMPLICIT_FUNC + call starter), evaluated on the
-  // pre-insertion tape (implicitBlocks runs before
-  // implicitObjects/implicitCalls, so those passes' frames do not
-  // exist yet).
-  // Walks back from the comma at `i` to the body's `start`, tracking
-  // bracket levels; `verdictAt(j, k)` judges each token at the comma's own
-  // level (true or false ends the scan, undefined goes on). With
-  // `controlBlocks`, an INDENT whose OUTDENT sat at the body's own level
-  // is a control block (`if f x` + block): calls in its head closed at its
-  // INDENT and own no comma after it. An INDENT nested in brackets
-  // (`f [` + indented elements + `], 2`) is only layout.
-  const scanBackFromComma = (start, i, controlBlocks, verdictAt) => {
-    let levels = 0;
-    for (let j = i - 1; j >= start; j--) {
-      if (counter.on) counter.n++;
-      const k = tokens[j].kind;
-      if (NESTING[k] === -1) { levels++; continue; }
-      if (NESTING[k] === 1) {
-        if (controlBlocks && k === 'INDENT' && levels <= 1) return false;
-        levels--;
-        if (levels < 0) return false;
-        continue;
-      }
-      if (levels > 0) continue;
-      const verdict = verdictAt(j, k);
-      if (verdict !== undefined) return verdict;
-    }
-    return false;
-  };
-
-  const commaInImplicitCall = (start, i) =>
-    scanBackFromComma(start, i, true, (j) => startsImplicitCall(tokens, j) ? true : undefined);
-
-  const commaInImplicitObject = (start, i) =>
-    scanBackFromComma(start, i, false, (j, k) => {
-      if (k === ':' && tokens[j - 1]?.kind === 'PROPERTY') return looksObjectishAt(tokens, i + 1);
-      if (k === 'TERMINATOR') return false;
-    });
-
   // A body ends at the first depth-0 LINE end (a newline TERMINATOR —
   // semicolon TERMINATORs separate statements INSIDE the body, for
   // every single-line introducer), enclosing closer, an
@@ -153,7 +97,7 @@ function collectBlocks(tokens, mintId) {
   // (nested-inline-branch counting), a line-starting `.`/`?.` (a chain
   // line binds the WHOLE single-liner as its receiver, so the body ends
   // before it), an UNCLAIMED depth-0 INDENT (see below), or a comma the
-  // body does not own (see above).
+  // body does not own.
   //
   // INDENT claiming: a control construct opened at depth 0 INSIDE the
   // body owns its block INDENT — `m = -> f switch a` + indented arms
@@ -165,12 +109,39 @@ function collectBlocks(tokens, mintId) {
   const BODY_BLOCK_CLAIMERS = new Set(['IF', 'UNLESS', 'TRY', 'CATCH', 'FINALLY', 'SWITCH', 'FOR', 'CLASS']);
   const bodyEnd = (start) => {
     let depth = 0;
-    let inlineIfs = 0;
+    const inlineIfs = [];
+    let ternary;
     let pendingBlocks = 0;
+    // Only lists opened at the body's own depth can claim its commas.
+    // An inline body shields the call taking it as an argument from
+    // guards inside it (`f if c then x unless d, 3`).
+    let call = false, outerCall = false, pair = false;
     for (let j = start; j < tokens.length; j++) {
       if (counter.on) counter.n++;
       const t = tokens[j];
       const k = t.kind;
+      if (depth === 0) {
+        if (k === 'INDENT' || k === 'WHILE' || k === 'UNTIL' || k === 'FOR') call = false;
+        else if (k === 'THEN') {
+          if (inlineIfs.at(-1)) outerCall = true;
+          call = false;
+        } else if (call && (k === '->' || k === '=>' || k === 'TRY')) {
+          outerCall = true;
+        } else if (k === 'TERMINATOR') {
+          call = outerCall = pair = false;
+          ternary = null;
+        } else if (k === 'TERNARY') {
+          // A call in the true arm cannot claim a comma beyond the
+          // colon. A call taking the whole ternary still can.
+          ternary ??= { claims: new TernaryClaims(), arms: [] };
+          ternary.claims.step(k);
+          ternary.arms.push({ call, outerCall, pair });
+        } else if (k === ':') {
+          const prev = tokens[j - 1]?.kind;
+          if (ternary?.claims.step(k)) ({ call, outerCall, pair } = ternary.arms.pop());
+          else if (prev === 'PROPERTY' || GROUP_KEY_END.has(prev)) pair = true;
+        } else if (!call && startsImplicitCall(tokens, j)) call = true;
+      }
       if (k === 'INDENT') {
         // An arrow owns the block right after it (`-> (b) ->` + an
         // indented body): the block is that inner function's body, so
@@ -189,21 +160,27 @@ function collectBlocks(tokens, mintId) {
       } else if (NESTING[k] === -1) {
         if (depth === 0) return j;
         depth--;
+        if (depth === 0 && !call && startsImplicitCall(tokens, j)) call = true;
       } else if (depth === 0 && (k === 'IF' || k === 'UNLESS')) {
-        inlineIfs++;
+        // A postfix guard ends the call. If a THEN supplies a body,
+        // restore only the call taking the conditional as an argument,
+        // never a call in its condition (`f if check x then 1, 3`).
+        inlineIfs.push(call && j > start && (tokens[j - 1].kind === ',' || startsImplicitCall(tokens, j - 1)));
+        call = false;
         pendingBlocks++;
       } else if (depth === 0 && BODY_BLOCK_CLAIMERS.has(k)) {
         pendingBlocks++;
       } else if (depth === 0 && k === 'ELSE') {
-        if (inlineIfs === 0) return j;
-        inlineIfs--;
+        if (!inlineIfs.length) return j;
+        inlineIfs.pop();
+        call = false;
         pendingBlocks++;
       } else if (depth === 0 && (k === 'TERMINATOR' && t.value !== ';')) {
         return j;
       } else if (depth === 0 && (k === '.' || k === '?.') && t.newLine) {
         return j;
       } else if (depth === 0 && k === ',' &&
-                 !commaInImplicitCall(start, j) && !commaInImplicitObject(start, j)) {
+                 !call && !outerCall && !(pair && looksObjectishAt(tokens, j + 1))) {
         return j;
       }
     }
@@ -284,33 +261,8 @@ function collectBlocks(tokens, mintId) {
   return insertions;
 }
 
-// Implicit function calls (the CALL portion only; implicit objects are a
-// separate pass), run AFTER tagPostfixConditionals so a postfix IF can never look like a
-// call argument (`f if x` guards f; `f x if y` ends the call before the
-// guard).
-//
-// Start rule: a spaced IMPLICIT_FUNC token followed by an
-// IMPLICIT_CALL-able token opens a call — plus the unspaced +/- form
-// (`f -1` calls, `f - 1` subtracts). End rule: an implicit call closes
-// at IMPLICIT_END tokens (statement/guard boundaries; logical operators
-// are the exception — like `+` they continue the argument and never
-// close the call, so `f a, b or c` reads `f(a, b or c)`), at any
-// enclosing closer, at INDENT unless the previous
-// token can carry a block argument, and at end of tape. Control-flow
-// constructs opening INSIDE an implicit call (CONTROL_IN_IMPLICIT)
-// push a CONTROL frame so their block INDENT never closes the call —
-// `f if a then 1 else 2` stays one call spanning the whole conditional.
-// FOR is the one control token with a postfix form and no dedicated
-// POST_ token: after a value-completing token on the same line it is a
-// postfix comprehension and falls through to IMPLICIT_END, closing the
-// call so the comprehension wraps it. Inserted CALL_START/CALL_END are
-// generated zero-width tokens anchored at the argument extent's edges,
-// so call spans stay honest.
-// Postfix existence `?` and maybe dammit `?!` are callable the same
-// way DAMMIT is: a spaced argument after either opens an implicit call
-// (`f? x` is optional; `f?! x` also awaits). Without an argument `?`
-// is the postfix existence check and `?!` is the call with none. The
-// grammar productions own both forks.
+// Postfix `?` and `?!` are callable with a spaced argument. Without
+// one, the grammar reads existence and a zero-argument call respectively.
 export const IMPLICIT_FUNC = new Set(['IDENTIFIER', 'PROPERTY', 'SUPER', ')', 'CALL_END', ']', 'INDEX_END', '@', 'THIS', 'DAMMIT', '?', 'MAYBE_DAMMIT']);
 const IMPLICIT_CALL_STARTERS = new Set([
   'IDENTIFIER', 'PROPERTY', 'NUMBER', 'STRING', 'STRING_START', 'REGEX', 'HEREGEX_START', 'SYMBOL', 'MAP_START',
@@ -326,7 +278,7 @@ const IMPLICIT_CALL_STARTERS = new Set([
 // needs no entry: the parser driver closes the construct in front of it.
 const IMPLICIT_END = new Set([
   'POST_IF', 'POST_UNLESS', 'FOR', 'WHILE', 'UNTIL',
-  'TERMINATOR', '||', '&&', '??', 'THEN', 'ELSE', 'LOOSE_ELSE',
+  'TERMINATOR', 'THEN', 'ELSE', 'LOOSE_ELSE',
 ]);
 // A CONTROL frame comes off at its construct's block INDENT. One still on
 // top at a TERMINATOR belongs to a construct that finished on its line —
@@ -402,15 +354,8 @@ export class TernaryClaims {
   }
 }
 
-// The implicit-call START predicate: will the call pass open a call
-// after token j? A spaced call-starter argument — or a spread of one
-// (`g ...args`) — following a
-// callable token, minus the closer-before-arrow exclusion. Shared by
-// the call pass itself and by every cross-pass reconstruction site:
-// implicitBlocks' comma ownership, implicitObjects' startsLine
-// and open-call scans. The unspaced `+`/`-` form (`f -1`) belongs to
-// the call pass's start site ONLY — the shared predicate deliberately
-// excludes it, keeping the reconstruction sites consistent.
+// Both the single-line body and the list stack use this decision.
+// `f -1` calls, `f - 1` subtracts.
 const startsImplicitCall = (tokens, j) => {
   const t = tokens[j];
   const next = tokens[j + 1];
@@ -422,13 +367,17 @@ const startsImplicitCall = (tokens, j) => {
   if (t.kind === 'IDENTIFIER' && (t.value === 'Infinity' || t.value === 'NaN') &&
       (next.kind === '->' || next.kind === '=>')) return false;
   if (IMPLICIT_CALL_STARTERS.has(next.kind)) return true;
+  if (next.kind === '+' || next.kind === '-') {
+    const arg = tokens[j + 2];
+    return arg != null && !arg.spaced && !arg.newLine;
+  }
   return next.kind === '...' && tokens[j + 2] != null && IMPLICIT_CALL_STARTERS.has(tokens[j + 2].kind);
 };
 
 // Does the expression starting at j read as a
 // `key:` pair? (`@key:`, `token:`, or a balanced bracket group followed
 // by `:`.) Shared by implicitBlocks (comma ownership) and
-// implicitObjects (continuation decisions).
+// implicitLists (continuation decisions).
 const looksObjectishAt = (tokens, j) => {
   // A class-member modifier is transparent: `private fn: ->` is the
   // pair after it.
@@ -453,197 +402,62 @@ const LINE_BREAK_KINDS = new Set(['INDENT', 'OUTDENT', 'TERMINATOR']);
 // and wrapping it as a call argument would miscompile the def.
 const CALL_BLOCKING_HEADS = new Set(['CLASS', 'EXTENDS', 'IF', 'CATCH', 'SWITCH', 'WHEN', 'FOR', 'WHILE', 'UNTIL', 'DEF']);
 
-// Does the current line (scanning backward from j at bracket level 0)
-// carry a control-flow head? MATCHED bracket pairs are skipped entirely —
-// a head to the left of a balanced pair still owns the INDENT (`def m()`:
-// the DEF must be visible past the params' parens). An UNMATCHED real
-// opener or a line-break token bounds the line; unmatched generated
-// braces (implicit-object wrappers) pass through.
-const controlHeadBackwards = (tokens, j) => {
-  let depth = 0;
-  for (; j >= 0; j--) {
-    if (counter.on) counter.n++;
-    const k = tokens[j].kind;
-    if (depth === 0 && CALL_BLOCKING_HEADS.has(k)) return true;
-    if (NESTING[k] === -1) {
-      depth++;
-      continue;
-    }
-    if (NESTING[k] === 1) {
-      if (depth > 0) {
-        depth--;
-        continue;
-      }
-      if (!tokens[j].generated || LINE_BREAK_KINDS.has(k)) return false;
-      continue;
-    }
-    if (depth === 0 && LINE_BREAK_KINDS.has(k)) return false;
-  }
-  return false;
-};
+// A comma belongs to the innermost list. In `a: f 1, b: 2` that's
+// f's call, so b opens a nested object. In `a: 1, b: 2` it's a's
+// object, so b continues it. Only the implicit frames can close early
+// through the parser's parse-error(t) rule.
+const BRACES = new Set(['{', 'PICK_START', 'OPTPICK_START']);
+const implicit = (fr) => fr?.kind === 'call' || fr?.kind === 'object';
 
-// Implicit objects (the OBJECT portion), run BEFORE implicitCalls. Calls and
-// objects are separate passes; splitting them requires an order, and
-// objects-first is the one that composes: the object pass wraps `key:`
-// runs in generated `{`/`}` (real brace tokens by the time the call
-// pass runs), so the call pass's existing bracket-frame discipline
-// handles every interleaving for free — `f a: 1 && 2` keeps the call
-// open because the `&&` sits inside the object's brace frame (logical
-// operators never close implicit objects, and an object frame
-// atop the call shields it). Calls-first would instead need the call
-// pass to reconstruct not-yet-inserted object state at every boundary.
-// The ONE fact objects-first must import from the call pass is
-// call-before-key precedence (a call opening at the key's own
-// position takes the key as its first argument): `startsLine`
-// is false when the call pass WILL open a call before the key —
-// evaluated with the call pass's own start predicate.
-//
-// Start rule: a non-ternary `:` starts an implicit object at its
-// key (`@`-prefixed keys start at the `@`; a closer before the `:`
-// starts at the enclosing frame's start) — unless the pair is already
-// inside a brace context (explicit `{`, the current implicit object,
-// or a brace's INDENT block). End rule: single-line objects
-// (sameLine) close at IMPLICIT_END boundaries except logical operators
-// (`a: 1 && 2` binds the value) and except a POST_IF/POST_UNLESS whose
-// property list continues (the guard binds the first line's value —
-// objectContinues below). That exception is gated on startsLine for the
-// same reason the TERMINATOR rule below is: objectContinues looks PAST a
-// line break, and only a line-starting object may span one. A key that
-// opens an implicit call is never line-starting, so in `f a: 1 if c` the
-// guard belongs to the STATEMENT — without the gate, a following
-// `x: 1` line (an implicit-return object, say) made the pair look like a
-// continuing property list and the guard collapsed into the argument as
-// `f({a: c ? 1 : undefined})`, calling f unconditionally with undefined;
-// multi-line objects (startsLine) stay open
-// across TERMINATOR while the next line looks objectish; a comma whose
-// next element is not objectish closes (`x = a: 1, b` is an object
-// then a syntax error) — but a TRAILING comma before an indented
-// objectish line CONTINUES the list (`f x: 1,` + indent + `y: 2` is
-// one object), where CoffeeScript would start a second one and hand it
-// to the call as an extra argument nobody wrote a parameter for;
-// enclosing closers and INDENT (unless
-// the previous token is `:` — an indented VALUE — a block-argument
-// carrier — or an IMPLICIT_FUNC whose indented body looks objectish,
-// the pending indented-object call the call pass will wrap) close;
-// end of tape closes. CONTROL_IN_IMPLICIT frames shield an object
-// from a control construct's block INDENT exactly as in the call
-// pass. Inserted `{`/`}` are zero-width generated tokens:
-// `{` anchored at the key's start (origin = the key), `}` at the last
-// real token's end (origin = that token) — object spans in
-// NodeStore/MappingStore are the real source extent by construction.
-function collectObjects(tokens, mintId, opened) {
-  // Frames: openers/'INDENT' as {kind, at}; implicit objects as
-  // {kind: 'object', at, sameLine, startsLine}; 'CONTROL' as {kind}.
+export function implicitLists(tokens, mintId, opened) {
   const stack = [];
-  const insertions = []; // {at, token} against original indices
+  const insertions = [];
+  let closed, needsOrdering = false;
   const ternary = new TernaryClaims();
-  const claimedColons = new Set(); // indices of the colons ternaries claimed
+  let claimedColon = -1;
   let lastReal = null;
-  // Index of a comma that kept its property list open for an indented
-  // continuation line; the very next INDENT consumes it.
-  let continuationComma = -1;
+  let continuation = null;
+  // A header owns the next block at its own depth. Opening a written
+  // group suspends the decision; closing it restores it (`def m()`).
+  let header = false;
+  const top = () => stack.length ? stack[stack.length - 1] : null;
 
-  const top = () => stack[stack.length - 1];
-
-  const makeBrace = (kind, at, origin, flags = {}) =>
-    syntheticToken(mintId(), kind, kind, at, at, origin, flags.spaced, flags.newLine);
-
-  // A line break: the objects still open at the top of the stack are no
-  // longer same-line.
+  const open = (at, frame, anchor) => {
+    const call = frame.kind === 'call';
+    const token = call
+      ? syntheticToken(mintId(), 'CALL_START', '(', anchor.start, anchor.start, anchor.id)
+      : syntheticToken(mintId(), '{', '{', anchor.start, anchor.start, anchor.id, anchor.spaced, anchor.newLine);
+    // All contiguous implicit frames share the outermost options
+    // object's boundary. A block, bracket or control head breaks it.
+    frame.options = top()?.options ?? (call ? null : stack.length);
+    opened.add(token);
+    stack.push(frame);
+    if (insertions.length && insertions[insertions.length - 1].at > at) needsOrdering = true;
+    insertions.push({ at, token });
+  };
+  const close = (at) => {
+    const call = stack.pop().kind === 'call';
+    const end = lastReal?.end ?? 0;
+    const token = syntheticToken(mintId(), call ? 'CALL_END' : '}', call ? ')' : '}', end, end, lastReal?.id ?? null);
+    insertions.push({ at, token });
+  };
+  const closeLists = (at) => {
+    while (implicit(top()) || top()?.kind === 'CONTROL') {
+      if (top().kind === 'CONTROL') stack.pop();
+      else close(at);
+    }
+  };
   const leaveLine = () => {
     for (let d = stack.length - 1; d >= 0; d--) {
       const fr = stack[d];
-      if (fr.kind !== 'object' && fr.kind !== 'CONTROL') break;
+      if (!implicit(fr) && fr.kind !== 'CONTROL') break;
       if (fr.kind === 'object') fr.sameLine = false;
     }
   };
 
-  const closeObject = (at) => {
-    stack.pop();
-    insertions.push({ at, token: makeBrace('}', lastReal ? lastReal.end : 0, lastReal ? lastReal.id : null) });
-  };
-
-  const looksObjectish = (j) => looksObjectishAt(tokens, j);
-
-  // The open property list, seen THROUGH the INDENT frames that earlier
-  // trailing-comma continuations pushed (`a: 1,` / indent / `b: 2,` /
-  // indent / `c: 3`). Those INDENTs are transparent to the list: the
-  // pairs under them belong to the object below, so the comma and `:`
-  // rules have to look past them to find the frame they act on.
-  const listObjectFrame = () => {
-    for (let d = stack.length - 1; d >= 0; d--) {
-      if (counter.on) counter.n++;
-      const fr = stack[d];
-      if (fr.kind === 'object') return fr;
-      if (!(fr.kind === 'INDENT' && fr.listContinuation)) return null;
-    }
-    return null;
-  };
-
-  // Does a `...` at `j` continue the object frame `fr`? Only when the
-  // object is not an element of an explicit bracket list: inside `[…]`
-  // or `f(…)` the spread is the list's next ELEMENT (`[x: 1, ...opts]`
-  // is two elements, as CoffeeScript reads it); at statement level,
-  // in plain parens, or under an implicit call — inside a bracket list
-  // too (`[1, g a, x: 1, ...opts]`) — it spreads into the object
-  // (`f a, x: 1, ...opts, y: 2` is one options object, as the braced
-  // form reads). A multi-line list (`[` then INDENT) keeps the
-  // continuation reading: its lines are pairs, and a spread among them
-  // belongs to the object they build.
-  const spreadContinues = (fr, j) => {
-    if (tokens[j]?.kind !== '...') return false;
-    const below = stack[stack.indexOf(fr) - 1];
-    if (!below || !(below.kind === '[' || below.kind === 'CALL_START')) return true;
-    return openCallBetween(below.at, fr.at);
-  };
-
-  // Is an implicit CALL open between tape position `from` (exclusive)
-  // and `i`? The call pass runs after this one, so its frames don't
-  // exist yet — backward reconstruction answers the question:
-  // walk back at bracket level 0 looking for the call pass's start
-  // pattern (spaced IMPLICIT_FUNC + call-starter). A TERMINATOR or a
-  // level-0 INDENT means any such call already closed (in-scope
-  // calls never span an unbracketed TERMINATOR).
-  // Decides whether a `,` or `key:` sits inside the pair's VALUE call
-  // (the comma feeds the
-  // call and the key starts a NESTED object) or at the object's own
-  // level (the comma/key continues or ends the property list).
-  // Pending indented-object call: `f` + INDENT + `key:` body. The call
-  // pass inserts CALL_START before that INDENT; objects-first must keep
-  // the outer object open and treat keys under the INDENT as the call
-  // argument's nested object (`a: source` / indent / `fetch:`).
-  const pendingIndentedObjectCallAt = (indentAt) => {
-    const before = tokens[indentAt - 1];
-    return Boolean(
-      before &&
-      IMPLICIT_FUNC.has(before.kind) &&
-      looksObjectish(indentAt + 1) &&
-      !controlHeadBackwards(tokens, indentAt - 1),
-    );
-  };
-
-  const openCallBetween = (from, i) => {
-    let levels = 0;
-    for (let j = i - 1; j > from; j--) {
-      if (counter.on) counter.n++;
-      const k = tokens[j].kind;
-      if (NESTING[k] === -1) { levels++; continue; }
-      if (NESTING[k] === 1) {
-        if (k === 'INDENT' && levels === 0) {
-          // A level-0 INDENT ends in-scope spaced calls — unless it is
-          // the indented-object call argument (callee before INDENT).
-          return pendingIndentedObjectCallAt(j);
-        }
-        levels--;
-        if (levels < 0) return false;
-        continue;
-      }
-      if (levels > 0) continue;
-      if (k === 'TERMINATOR') return false;
-      if (startsImplicitCall(tokens, j)) return true;
-    }
-    return false;
-  };
+  // A spread in `[x: 1, ...opts]` or `f(x: 1, ...opts)` belongs to
+  // the explicit list; in `f x: 1, ...opts` it belongs to the object.
+  const continues = (fr, j) => looksObjectishAt(tokens, j) || (fr.spread && tokens[j]?.kind === '...');
 
   // objectContinues: from j, does the current property list reach
   // a depth-0 TERMINATOR followed by another objectish line (i.e. the
@@ -657,7 +471,7 @@ function collectObjects(tokens, mintId, opened) {
         if (d === 0) return false;
         d--;
       } else if (k === 'TERMINATOR' && d === 0) {
-        return looksObjectish(j + 1);
+        return looksObjectishAt(tokens, j + 1);
       }
     }
     return false;
@@ -669,59 +483,60 @@ function collectObjects(tokens, mintId, opened) {
     const k = t.kind;
     const prev = tokens[i - 1];
     if (prev && !prev.generated) lastReal = prev;
+    if (CALL_BLOCKING_HEADS.has(k)) header = true;
 
-    // A control construct opening directly inside an implicit object
-    // becomes part of the pair's VALUE: its CONTROL frame shields the
-    // object from the construct's block INDENT. Postfix FOR falls
-    // through to IMPLICIT_END (the comprehension wraps the object).
-    if (top()?.kind === 'object' && CONTROL_IN_IMPLICIT.has(k) &&
-        !(k === 'FOR' && !t.newLine && prev && VALUE_END.has(prev.kind))) {
-      stack.push({ kind: 'CONTROL' });
+    // A control head inside a list owns its block. Postfix FOR
+    // wraps the list instead of becoming another value in it.
+    if (implicit(top()) && CONTROL_IN_IMPLICIT.has(k) &&
+        !(k === 'FOR' && !t.newLine && VALUE_END.has(prev?.kind))) {
+      // `try h 1 catch then ...` has one block to protect. A call in
+      // the try expression must not make the catch claim a second one.
+      if (k === 'CATCH' || k === 'FINALLY') {
+        let d = stack.length - 1;
+        while (implicit(stack[d])) {
+          if (counter.on) counter.n++;
+          d--;
+        }
+        if (stack[d]?.head === 'TRY') continue;
+      }
+      stack.push({ kind: 'CONTROL', head: k });
       continue;
     }
 
     if (k === 'INDENT') {
-      // INDENT closes a same-line object — except after `:` (the pair's
-      // value is the indented block), a block-argument carrier, or a
-      // pending indented-object call (`user: source` + indent + pairs)
-      // — and consumes the CONTROL frame whose block this is.
-      if (prev && !BLOCK_ARG_CARRIERS.has(prev.kind) && !pendingIndentedObjectCallAt(i)) {
-        while (top()?.kind === 'object' && prev.kind !== ':') closeObject(i);
+      // `user: source` followed by indented pairs: the call owns the
+      // INDENT, and its argument is nested inside the user pair.
+      if (!header && IMPLICIT_FUNC.has(prev?.kind) && looksObjectishAt(tokens, i + 1)) {
+        open(i, { kind: 'call', at: i }, tokens[i + 1]);
+      } else if (!BLOCK_ARG_CARRIERS.has(prev?.kind)) {
+        while (implicit(top()) && !(prev?.kind === ':' && top().kind === 'object')) close(i);
       }
       if (top()?.kind === 'CONTROL') stack.pop();
-      // A trailing comma before this INDENT means the indented pairs
-      // CONTINUE the open property list rather than starting a fresh
-      // object (the trailing-comma continuation; see the `,` rule).
-      const listContinuation = continuationComma === i - 1 && Boolean(listObjectFrame());
-      stack.push({ kind: 'INDENT', at: i, listContinuation });
+      stack.push({ kind: k, at: i, continuation, header });
+      header = false;
+      continuation = null;
       ternary.step(k);
       continue;
     }
     if (NESTING[k] === 1) {
-      stack.push({ kind: k, at: i });
+      stack.push({ kind: k, at: i, header });
+      if (!t.generated) header = false;
       ternary.step(k);
       continue;
     }
     if (NESTING[k] === -1) {
-      while (top()?.kind === 'object' || top()?.kind === 'CONTROL') {
-        if (top().kind === 'object') closeObject(i);
-        else stack.pop();
-      }
-      stack.pop();
+      closeLists(i);
+      closed = stack.pop();
+      header = closed?.header ?? false;
       ternary.step(k);
-      // A dedent is a line break: objects still open below the popped
-      // block are no longer same-line.
-      if (k === 'OUTDENT') {
-        leaveLine();
-      }
-      continue;
+      if (k === 'OUTDENT') leaveLine();
+      // A closer may itself be callable: `f(1) 2`.
     }
 
     if (k === 'TERNARY') ternary.step(k);
-
     if (k === ':') {
       if (ternary.step(k)) {
-        claimedColons.add(i);
+        claimedColon = i;
         continue;
       }
       // A non-ternary colon whose key carries a trailing bang is a
@@ -734,285 +549,103 @@ function collectObjects(tokens, mintId, opened) {
       if (prev.kind === 'DAMMIT') prev.kind = 'VOID_MARKER';
       const bang = prev.kind === 'VOID_MARKER' ? 1 : 0;
 
-      // The key's start: normally the previous token (one further back
-      // past a void marker); `@`-prefixed keys start at the `@`; a
-      // closer before the `:` starts the pair at the enclosing frame's
-      // start (forms this admits beyond the grammar
-      // still produce a consistent tape and reject loudly at parse).
-      let s = NESTING[prev?.kind] === -1 ? (top()?.at ?? i - 1) : i - 1 - bang;
-      if (tokens[i - 2 - bang]?.kind === '@') s = i - 2 - bang;
+      // A computed or interpolated key starts at its own opener, not
+      // the first argument of the surrounding call (`g x, [k]: 1`).
+      let s = GROUP_KEY_END.has(prev.kind) ? (closed?.at ?? i - 1) : i - 1 - bang;
+      if (tokens[s - 1]?.kind === '@') s--;
       // A class-member modifier belongs to its pair: the brace opens
       // before it, and the pair after it continues an open object.
       if (tokens[s - 1]?.kind === 'PRIVATE') s--;
 
-      // startsLine — with the two-pass bridge: a key OPENING an
-      // implicit call is never line-starting. The call pass runs after
-      // this one; evaluate its start predicate directly.
       const before = tokens[s - 1];
-      const callWillOpen = startsImplicitCall(tokens, s - 1);
-      const startsLine = !callWillOpen &&
-        (s <= 0 || LINE_BREAK_KINDS.has(before?.kind) || Boolean(before?.newLine));
-
-      // Already inside a brace context: an explicit `{`, the current
-      // implicit object, or a brace's INDENT block — this `:` is a
-      // continuing pair, not a new object —
-      // UNLESS an implicit call opened since the enclosing pair
-      // boundary: then this key sits inside the pair's VALUE and
-      // starts a NESTED object fed to that call
-      // (`x = a: 1, b: f 2, c: 3` is {a: 1, b: f(2, {c: 3})};
-      // `a: source` + indent + `fetch:` is the indented-object form).
-      const f = top();
-      const under = stack[stack.length - 2];
-      const isBraceFrame = (fr) => fr && (fr.kind === '{' || fr.kind === 'PICK_START' || fr.kind === 'OPTPICK_START' || fr.kind === 'object');
-      const isBraceKind = (kd) => kd === '{' || kd === 'PICK_START' || kd === 'OPTPICK_START';
-      // When the top frame is an INDENT under a brace, search from the
-      // brace — openCallBetween's walk starts after `from`, so starting
-      // at the INDENT itself would never see the callee before it.
-      const listFrame = f?.kind === 'INDENT' && f.listContinuation ? listObjectFrame() : null;
-      const underContinuedList = Boolean(listFrame);
-      const callFrom = listFrame ? listFrame.at : (f?.kind === 'INDENT' && under) ? under.at : f?.at;
-      if (f && (isBraceFrame(f) || (f.kind === 'INDENT' && (isBraceKind(under?.kind) || underContinuedList))) &&
-          !(callFrom != null && openCallBetween(callFrom, s)) &&
-          (startsLine || before?.kind === ',' || isBraceKind(before?.kind) || tokens[s]?.kind === '{')) {
-        continue;
-      }
+      const frame = top();
+      const firstArg = frame?.kind === 'call' && frame.at === s;
+      const startsLine = !firstArg && (s <= 0 || LINE_BREAK_KINDS.has(before?.kind) || Boolean(before?.newLine));
+      const inBrace = frame?.kind === 'object' || BRACES.has(frame?.kind) ||
+        (frame?.kind === 'INDENT' && (frame.continuation || BRACES.has(stack[stack.length - 2]?.kind)));
+      if (inBrace && (startsLine || before?.kind === ',' || BRACES.has(before?.kind) || tokens[s]?.kind === '{')) continue;
 
       // A key straight after a ternary's ELSE colon (`ok ? a : b : c`)
       // is a second colon on a finished ternary, not an object: it opens
       // none, and the stray `:` rejects at parse. `ok ? a : f k: d`
       // (a call's pairs) and `ok ? a : {b: c}` stay legal.
-      if (claimedColons.has(s - 1)) continue;
+      if (claimedColon >= 0 && claimedColon === s - 1) continue;
 
-      const opener = makeBrace('{', tokens[s].start, tokens[s].id, { spaced: tokens[s].spaced, newLine: tokens[s].newLine });
-      opened.add(opener);
-      stack.push({ kind: 'object', at: s, sameLine: true, startsLine });
-      insertions.push({ at: s, token: opener });
+      // The brace is an argument even when the key alone can't start
+      // one (`x as T: 1` rejects at the cast, inside the object).
+      if (!firstArg && tokens[s].spaced && IMPLICIT_FUNC.has(before?.kind)) {
+        open(s, { kind: 'call', at: s }, tokens[s]);
+      }
+      const spread = top()?.kind !== '[' && top()?.kind !== 'CALL_START';
+      open(s, { kind: 'object', at: s, sameLine: true, startsLine, spread }, tokens[s]);
       continue;
     }
 
-    // A line-starting `.`/`?.` (a chain line) closes a same-line object
-    // exactly like a non-TERMINATOR boundary: the chain's receiver is the
-    // completed object (`x = a: b` + `.c` line reads `({a: b}).c`).
+    // Logical operators continue the value. A chain on its own line
+    // takes the completed list as its receiver. An if-tail ELSE belongs
+    // to its block; loose ELSE ends a call but binds into a pair.
     if (IMPLICIT_END.has(k) || ((k === '.' || k === '?.') && t.newLine)) {
-      // Logical operators never close an implicit object — the operator
-      // binds the pair's value (`x = a: 1 && 2` is {a: (1 && 2)}).
-      // ELSE stays open too: postfix `a: 1 if c else 2` is one pair,
-      // and loose `a: x else y` binds the value like `||`.
-      if (k === '||' || k === '&&' || k === '??' || k === 'ELSE' || k === 'LOOSE_ELSE') continue;
       if (k === 'TERMINATOR') {
-        // A statement boundary clears unconsumed ternary claims at
-        // this depth and un-samelines every open implicit frame.
+        header = false;
         ternary.step(k);
         leaveLine();
       }
-      while (top()?.kind === 'object' ||
-             (k === 'TERMINATOR' && top()?.kind === 'CONTROL')) {
+      while (implicit(top()) || (k === 'TERMINATOR' && top()?.kind === 'CONTROL')) {
         const fr = top();
-        // An unconsumed CONTROL frame at a statement boundary retires
-        // (see CONTROL_IN_IMPLICIT) and the close proceeds beneath it.
         if (fr.kind === 'CONTROL') {
           stack.pop();
           continue;
         }
-        if (k === 'TERMINATOR') {
-          if (prev?.kind !== ',' && !(fr.startsLine && (looksObjectish(i + 1) || spreadContinues(fr, i + 1)))) closeObject(i);
-          else break;
+        if (fr.kind === 'call') {
+          if (prev?.kind === ',' || (k === 'ELSE' && prev?.kind === 'OUTDENT')) break;
+        } else if (k === 'TERMINATOR') {
+          if (prev?.kind === ',' || (fr.startsLine && continues(fr, i + 1))) break;
         } else {
-          if (fr.sameLine && prev?.kind !== ':' &&
-              !((k === 'POST_IF' || k === 'POST_UNLESS') && fr.startsLine && objectContinues(i + 1))) closeObject(i);
-          else break;
+          if (!fr.sameLine || prev?.kind === ':' || k === 'ELSE' || k === 'LOOSE_ELSE') break;
+          if ((k === 'POST_IF' || k === 'POST_UNLESS') && fr.startsLine && objectContinues(i + 1)) break;
         }
+        close(i);
       }
       continue;
     }
 
-    // A comma whose next element is not objectish ends the property
-    // list (the close lands after the comma when an OUTDENT
-    // follows, before it otherwise) — unless an implicit call opened
-    // inside the current pair's value: the comma feeds that call, not
-    // the property list (`x = a: g 1, 2` is {a: g(1, 2)}).
-    //
-    // A TRAILING comma before an indented objectish line is the one
-    // other exception: those pairs continue THIS list. Closing here
-    // instead (CoffeeScript's reading) makes the indented pairs a
-    // second argument, so for the single-options-object call the form
-    // is written as, the continuation line vanishes at run time with
-    // no error anywhere. Left to the INDENT rule from there — `,` is
-    // a block-argument carrier, so the frame already survives — and to
-    // the `:` rule, which reads keys under a continuation INDENT as
-    // pairs of the object below it.
-    // A spread after the comma stays IN the property list (`f a, x: 1,
-    // ...opts, y: 2` is one options object, as the braced form reads)
-    // — unless the object is an element of an explicit bracket list,
-    // where the spread is the list's next element (spreadContinues).
     if (k === ',') {
-      const list = listObjectFrame();
-      const continues = (j) => looksObjectish(j) || spreadContinues(list, j);
-      if (list && !openCallBetween(list.at, i) &&
-          !continues(i + 1) &&
-          (tokens[i + 1]?.kind !== 'TERMINATOR' || !continues(i + 2))) {
-        if (tokens[i + 1]?.kind === 'INDENT' && continues(i + 2)) {
-          continuationComma = i;
-        } else if (top()?.kind === 'object') {
-          const offset = tokens[i + 1]?.kind === 'OUTDENT' ? 1 : 0;
-          while (top()?.kind === 'object') closeObject(i + offset);
-        }
-        // Otherwise the list is open UNDER a continuation INDENT and
-        // there is nothing to close here — the OUTDENT/TERMINATOR that
-        // ends the continuation closes it, as it already does.
-      }
-    }
-  }
-
-  if (tokens.length && !tokens[tokens.length - 1].generated) lastReal = tokens[tokens.length - 1];
-  while (top()?.kind === 'object' || top()?.kind === 'CONTROL') {
-    if (top().kind === 'object') closeObject(tokens.length);
-    else stack.pop();
-  }
-  return insertions;
-}
-
-function collectCalls(tokens, mintId, opened) {
-  const stack = []; // 'call' markers interleaved with bracket frames
-  const insertions = []; // {at, token} against original indices
-  // The INDENT that carries a just-opened indented-object call argument
-  // (`f` + indented `a: 1` pairs): it belongs to the call, so the INDENT
-  // handler must not close it.
-  let callIndentAt = -1;
-
-  const makeCallToken = (kind, at, origin) =>
-    syntheticToken(mintId(), kind, kind === 'CALL_START' ? '(' : ')', at, at, origin);
-
-  // The most recent non-generated token before the walk position — the
-  // CALL_END anchor (a close's argument extent ends at the last REAL
-  // token, never at a synthetic INDENT/OUTDENT).
-  let lastReal = null;
-
-  const closeCall = (at) => {
-    stack.pop();
-    insertions.push({ at, token: makeCallToken('CALL_END', lastReal ? lastReal.end : 0, lastReal ? lastReal.id : null) });
-  };
-  const openCall = (at, start, origin) => {
-    const opener = makeCallToken('CALL_START', start, origin);
-    opened.add(opener);
-    stack.push('call');
-    insertions.push({ at, token: opener });
-  };
-
-  for (let i = 0; i < tokens.length; i++) {
-    if (counter.on) counter.n++;
-    const t = tokens[i];
-    const next = tokens[i + 1];
-    const k = t.kind;
-    if (i > 0 && !tokens[i - 1].generated) lastReal = tokens[i - 1];
-
-    // A control-flow construct opening directly inside an implicit call
-    // becomes the call's argument: its CONTROL frame shields the call
-    // from the construct's own INDENT and boundary tokens. Postfix FOR
-    // (a value-completing token precedes it on the same line) is the
-    // exception — it falls through to IMPLICIT_END so the comprehension
-    // wraps the call instead of feeding it.
-    if (stack[stack.length - 1] === 'call' && CONTROL_IN_IMPLICIT.has(k) &&
-        !(k === 'FOR' && !t.newLine && tokens[i - 1] && VALUE_END.has(tokens[i - 1].kind))) {
-      stack.push('CONTROL');
-      continue;
-    }
-
-    // INDENT: closes open implicit calls unless the previous token can
-    // carry a block argument (`run ->` + block stays one call) or the
-    // INDENT carries a just-opened indented-object argument — and
-    // consumes the CONTROL frame whose block this is.
-    if (k === 'INDENT') {
-      if (i === callIndentAt) {
-        stack.push('INDENT');
-        continue;
-      }
-      const prev = tokens[i - 1];
-      if (!prev || !BLOCK_ARG_CARRIERS.has(prev.kind)) {
-        while (stack[stack.length - 1] === 'call') closeCall(i);
-      }
-      if (stack[stack.length - 1] === 'CONTROL') stack.pop();
-      stack.push('INDENT');
-      continue;
-    }
-    if (NESTING[k] === 1) {
-      stack.push(k);
-      // No continue: '(' etc. are never IMPLICIT_FUNC, and falling
-      // through keeps one code path.
-    } else if (NESTING[k] === -1) {
-      while (stack[stack.length - 1] === 'call' || stack[stack.length - 1] === 'CONTROL') {
-        if (stack[stack.length - 1] === 'call') closeCall(i);
-        else stack.pop();
-      }
-      stack.pop();
-      // No continue: a closer (CALL_END, ')', ']', INDEX_END) is itself
-      // an IMPLICIT_FUNC — `f(1) 2` starts a new implicit call.
-    }
-
-    // A line-starting `.`/`?.` closes open implicit calls: the chain
-    // binds the completed call as its receiver (`f x` + `.g y` line
-    // reads `f(x).g(y)`).
-    if (IMPLICIT_END.has(k) || ((k === '.' || k === '?.') && t.newLine)) {
-      // Logical operators never close an implicit call — the operator
-      // binds its operand into the argument (`f a, b or c` reads
-      // `f(a, b or c)`), exactly as they bind a pair's value in the
-      // object pass. They are ordinary continuing operators like `+`.
-      if (k === '||' || k === '&&' || k === '??') continue;
-      // If-tail ELSE follows the then-body OUTDENT; CONTROL was already
-      // consumed at that INDENT, so the call must stay open through the
-      // else-body (`f if a then b else c`). Loose `f a else b` has no
-      // OUTDENT and still closes, like `then`.
-      if (k === 'ELSE' && tokens[i - 1]?.kind === 'OUTDENT') continue;
-      if (tokens[i - 1]?.kind !== ',') {
-        // A CONTROL frame on top shields the call: the boundary token
-        // belongs to the control construct, not the call — except at a
-        // TERMINATOR, which retires an unconsumed frame (see
-        // CONTROL_IN_IMPLICIT) so the close proceeds.
-        while (stack[stack.length - 1] === 'call' ||
-               (k === 'TERMINATOR' && stack[stack.length - 1] === 'CONTROL')) {
-          if (stack[stack.length - 1] === 'call') closeCall(i);
-          else stack.pop();
+      // A trailing comma + indented pairs continues ONE options
+      // object. Each continuation indent points at the same list.
+      const list = top()?.kind === 'object' ? top() : top()?.continuation;
+      if (list && !continues(list, i + 1) &&
+          !(tokens[i + 1]?.kind === 'TERMINATOR' && continues(list, i + 2))) {
+        if (tokens[i + 1]?.kind === 'INDENT' && continues(list, i + 2)) {
+          continuation = list;
+        } else if (top().kind === 'object') {
+          // A positional argument after nested pairs leaves the whole
+          // options list: `g a: f b: 1, 2` is `g({a: f({b: 1})}, 2)`.
+          // A written bracket or block bounds that list.
+          const at = tokens[i + 1]?.kind === 'OUTDENT' ? i + 1 : i;
+          while (stack.length > list.options) close(at);
         }
       }
       continue;
     }
 
-    if (
-      startsImplicitCall(tokens, i) ||
-      (IMPLICIT_FUNC.has(k) && next && next.spaced &&
-        (next.kind === '+' || next.kind === '-') && tokens[i + 2] && !tokens[i + 2].spaced && !tokens[i + 2].newLine)
-    ) {
-      // Origins resolve to REAL tokens: when the argument opens with a
-      // generated token (an implicitObjects `{`), anchor through it.
-      openCall(i + 1, next.start, next.generated ? next.origin : next.id);
-    } else if (IMPLICIT_FUNC.has(k) && next?.kind === 'INDENT' &&
-               tokens[i + 2]?.kind === '{' && tokens[i + 2].generated &&
-               !controlHeadBackwards(tokens, i)) {
-      // Indented-object call argument: a callable at the end of its line
-      // with an indented `key:` body calls it (`f` / `r = m()` + indented
-      // pairs). The object pass has already wrapped the pairs in a
-      // generated brace, which is the objectish evidence; a control-flow
-      // head on the line owns the INDENT instead (its block body). The
-      // call opens BEFORE the INDENT — the block is the argument — and
-      // the INDENT is marked as call-owned so the INDENT handler keeps
-      // the call open.
-      openCall(i + 1, tokens[i + 2].start, tokens[i + 2].origin);
-      callIndentAt = i + 1;
-    }
+    if (startsImplicitCall(tokens, i)) open(i + 1, { kind: 'call', at: i + 1 }, tokens[i + 1]);
   }
 
   if (tokens.length && !tokens[tokens.length - 1].generated) lastReal = tokens[tokens.length - 1];
-  while (stack[stack.length - 1] === 'call' || stack[stack.length - 1] === 'CONTROL') {
-    if (stack[stack.length - 1] === 'call') closeCall(tokens.length);
-    else stack.pop();
+  closeLists(tokens.length);
+  // A computed key can itself contain insertions (`[h 1]: 2`). Its
+  // opening brace is discovered last but must precede them. Only such
+  // tapes need a stable bucket pass before the backward merge.
+  if (needsOrdering) {
+    const buckets = [];
+    for (const item of insertions) (buckets[item.at] ??= []).push(item);
+    insertions.length = 0;
+    for (const bucket of buckets) {
+      if (counter.on) counter.n++;
+      if (bucket) for (const item of bucket) insertions.push(item);
+    }
   }
-  return insertions;
+  return applyInsertions(tokens, insertions);
 }
 
-// The pipeline surface: one call per pass, applied in place.
 export const implicitBlocks = (tokens, mintId) => applyInsertions(tokens, collectBlocks(tokens, mintId));
-// The object and call passes add each opener they place to `opened`: the
-// parser driver's parse-error(t) rule closes only a construct the layout
-// pass opened, and these are those.
-export const implicitObjects = (tokens, mintId, opened) => applyInsertions(tokens, collectObjects(tokens, mintId, opened));
-export const implicitCalls = (tokens, mintId, opened) => applyInsertions(tokens, collectCalls(tokens, mintId, opened));

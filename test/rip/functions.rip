@@ -792,7 +792,111 @@ fail 'an implicit call never closes after a dangling comma', 'x = f a, < b', "1:
 # The layout pass gave the comma to the open call; closing the call early
 # would hand it to the object instead, as a shorthand key nobody wrote.
 fail 'an implicit call never closes early over a comma it owns', 'g k: ok ? f a : b, c', "1:15: Unexpected ':'"
+fail 'a signed call cannot surrender its comma to a shorthand key', 'g k: ok ? f -1 : y, c', "1:16: Unexpected ':'"
+code 'explicit call delimiters leave the comma to the enclosing list', 'g k: ok ? f(-1) : y, c', 'g({k: (ok ? f(-1) : y)}, c);'
 code 'a comma inside a later implicit call stays that call', 'x = ok ? f a : g b, c', 'let x = ok ? f(a) : g(b, c);'
+code 'a signed argument keeps the comma inside a pair value', 'g a: f -1, 2', 'g({a: f(-1, 2)});'
+code 'a signed argument keeps the comma inside an array element', 'x = [a: f +1, 2]', 'let x = [{a: f(+1, 2)}];'
+code 'a signed argument keeps the comma inside an arrow', 'g -> f -1, 2', '''
+  g(function() {
+    return f(-1, 2);
+  });
+'''
+code 'a spaced minus leaves the comma to the outer call', 'g a: f - 1, 2', 'g({a: (f - 1)}, 2);'
+code 'a computed key starts after a positional argument', 'g x, [k]: 1', 'g(x, {[k]: 1});'
+code 'an interpolated key starts after a positional argument', 'g x, "#{k}": 1', 'g(x, {[`${k}`]: 1});'
+code 'a computed key opens before its own implicit calls', 'g x, [h 1]: 2', 'g(x, {[h(1)]: 2});'
+code 'a computed key continues an open pair list', 'g a: 1, [k]: 2', 'g({a: 1, [k]: 2});'
+code 'a computed key starts the pair list inside a callback', 'g -> [k]: 1, b: 2', '''
+  g(function() {
+    return {[k]: 1, b: 2};
+  });
+'''
+code 'a ternary colon after a bracket opens no pair in a callback', 'g -> ok ? [a] : x, b: 2', '''
+  g(function() {
+    return (ok ? [a] : x);
+  }, {b: 2});
+'''
+code 'a ternary true arm ends its signed call before the callback comma', 'g -> ok ? f -1 : y, 3', '''
+  g(function() {
+    return (ok ? f(-1) : y);
+  }, 3);
+'''
+code 'a nested ternary ends its returned callee at the inner colon', 'g -> ok ? h ? f(1) 2 : y : z, 3', '''
+  g(function() {
+    return (ok ? (h ? f(1)(2) : y) : z);
+  }, 3);
+'''
+code 'a callback call taking a ternary keeps its comma', 'g -> f ok ? 1 : 2, 3', '''
+  g(function() {
+    return f(ok ? 1 : 2, 3);
+  });
+'''
+code 'a callback guard ends the signed call before the comma', 'g -> f -1 if c, 3', '''
+  g(function() {
+    return (c ? f(-1) : undefined);
+  }, 3);
+'''
+code 'an inline then ends the call in its condition', 'g -> if f -1 then 2, 3', '''
+  g(function() {
+    return (f(-1) ? 2 : undefined);
+  }, 3);
+'''
+code 'a loose then ends the signed call inside a callback', 'g -> f -1 then 2, 3', '''
+  g(function() {
+    return (f(-1) && 2);
+  }, 3);
+'''
+code 'an inline conditional argument keeps the enclosing call open', 'g -> f if c then 1, 3', '''
+  g(function() {
+    return f(c ? 1 : undefined, 3);
+  });
+'''
+code 'an else-if argument keeps the enclosing call open', 'g -> f if c then 1 else if d then 2, 3', '''
+  g(function() {
+    return f(c ? 1 : (d ? 2 : undefined), 3);
+  });
+'''
+code 'a guard inside a conditional argument leaves the enclosing call open', 'g -> f if c then 1 unless d, 3', '''
+  g(function() {
+    return f(c ? (!d ? 1 : undefined) : undefined, 3);
+  });
+'''
+code 'a guard inside a callback argument leaves the enclosing call open', 'g -> f -> 1 unless c, 3', '''
+  g(function() {
+    return f(function() {
+      return (!c ? 1 : undefined);
+    }, 3);
+  });
+'''
+code 'a loop guard ends the signed call inside a callback', 'g -> f -1 while c, 3', '''
+  g(function() {
+    while (c) {
+      f(-1);
+    }
+  }, 3);
+'''
+code 'a returned callee owns its arguments inside a pair', 'g a: f(1) 2, 3', 'g({a: f(1)(2, 3)});'
+code 'an indexed callee owns its arguments inside a pair', 'g a: f[1] 2, 3', 'g({a: f[1](2, 3)});'
+code 'a returned callee owns its arguments inside an arrow', 'g -> f(1) 2, 3', '''
+  g(function() {
+    return f(1)(2, 3);
+  });
+'''
+code 'a semicolon retires the call before the next arrow statement', 'g -> f 1; x, 2', '''
+  g(function() {
+    f(1);
+    return x;
+  }, 2);
+'''
+code 'loose else ends a call inside a pair', 'g a: f 1 else 2, 3', 'g({a: (f(1) || 2)}, 3);'
+code 'a positional argument leaves nested options', 'g a: f b: 1, 2', 'g({a: f({b: 1})}, 2);'
+test 'the catch body consumes the inline try head before an indented list continuation', '''
+  f = (o) -> o.a
+  h = (x) -> x
+  [f a: try h 1 catch then 2
+    3]
+''', [1, 3]
 # An implicit closer is the same terminal as an explicit one, so nothing
 # closes past an explicit bracket: the closer would close that bracket.
 fail 'an implicit object never closes past an explicit brace', 'x = k: { in y }', "1:10: Unexpected 'in'"

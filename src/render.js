@@ -27,7 +27,7 @@
 //
 // Runs BEFORE implicitBlocks (so every INDENT it sees is a real
 // scanner block, never a synthesized single-liner wrapper) and before
-// implicitObjects/implicitCalls (the injected CALL_START tokens
+// implicitLists (the injected CALL_START tokens
 // participate in those passes like user-written ones). One walk
 // building a fresh array: insertions append to it, while retags and
 // token joins rewrite the input only AHEAD of the cursor. A stack of the

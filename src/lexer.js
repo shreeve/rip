@@ -39,11 +39,11 @@ import { IDENT_START, IDENT_PART, isIdentifierName, identifierRunAt } from './id
 // classes so a word that merely starts with `not` or a name stays a word.
 const NOT_WORD = new RegExp(`^[ \\t]+not(?!${IDENT_PART.source})`);
 const ACCESSOR_HEAD = new RegExp(`^[ \\t]+(get|set)[ \\t]+(?=${IDENT_START.source}|[@"'])`);
-// The three insertion passes; each applies itself, and finishLayout's
+// The two insertion passes; each applies itself, and finishLayout's
 // commas go through their runner. The passes that never add tokens
 // (retagTape, tagCompoundKeys, tagPostfixConditionals) stay here.
 import {
-  implicitBlocks, implicitObjects, implicitCalls, applyInsertions,
+  implicitBlocks, implicitLists, applyInsertions,
   NESTING, TernaryClaims, IMPLICIT_FUNC, closerOf, sourceToken, syntheticToken,
 } from './implicit.js';
 // The type-annotation collapse pass, plus the four type-shape
@@ -243,7 +243,7 @@ function tagCompoundKeys(tokens) {
 //   - def definition: DEF Identifier DAMMIT (`def save!(x)`), or the
 //     static DEF @ Property DAMMIT (`def @save!(x)`)
 // The third context — an object/class METHOD KEY (`fn!: ->`) — resolves
-// inside implicitObjects, the pass that knows whether a `:` is a
+// inside implicitLists, the pass that knows whether a `:` is a
 // ternary's (`c ? f!: g` keeps the dammit) or a pair's.
 function tagVoidMarkerAt(tokens, i) {
   if (tokens[i + 1]?.kind === '=' || tokens[i + 1]?.kind === 'READONLY_ASSIGN' ||
@@ -2651,7 +2651,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
       // and a '?' directly after a value-ending token is the postfix
       // existence check (`a?` → `a != null`) — real tokens and nodes.
       // A juxta argument after that existence token (`f? x`) is an
-      // optional call: `?` is IMPLICIT_FUNC, so implicitCalls wraps the
+      // optional call: `?` is IMPLICIT_FUNC, so implicitLists wraps the
       // args and the grammar builds `Value ? Arguments` as the optional
       // call (same as `f?(x)`). Bare `a?` with no juxta arg stays existence.
       if (!pendingSpaced) {
@@ -2981,7 +2981,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   }
 
   // Post-scan passes: scan → retagTape → rewriteTypes → implicitBlocks →
-  // tagPostfixConditionals → implicitObjects → implicitCalls →
+  // tagPostfixConditionals → implicitLists →
   // finishLayout → tape. Order matters: parameter retagging reads
   // pre-insertion arrow context; implicit INDENTs must exist before
   // postfix detection (a then-body if is a PREFIX if); postfix retagging
@@ -2992,7 +2992,7 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
   const mintId = () => nextId++;
   // Definition-site bangs resolve here, BEFORE rewriteTypes (its
   // def-context scans read VOID_MARKER); the object/class-key form
-  // resolves later, inside implicitObjects, where ternary context is
+  // resolves later, inside implicitLists, where ternary context is
   // known.
   retagTape(tokens);
   // The passes after the retags, over the tape and, below, over each
@@ -3027,18 +3027,17 @@ export function tokenize(text, path = '<anonymous>', { tolerant = false } = {}) 
     // Render blocks rewrite BEFORE the implicit-structure passes: every
     // INDENT the pass sees is a real scanner block (never a synthesized
     // single-liner wrapper), and the tokens it injects (CALL_START,
-    // arrows, pairs) participate in implicitObjects/implicitCalls like
+    // arrows, pairs) participate in implicitLists like
     // user-written ones.
     rewriteRender(toks, mintId, fail);
     // Compound keys collapse AFTER render rewriting (a render block's
     // hyphenated class chains are render grammar, never object keys)
     // and BEFORE the implicit-structure passes (the collapsed STRING
-    // must be the key implicitObjects reads).
+    // must be the key implicitLists reads).
     tagCompoundKeys(toks);
     implicitBlocks(toks, mintId);
     tagPostfixConditionals(toks);
-    implicitObjects(toks, mintId, opened);
-    implicitCalls(toks, mintId, opened);
+    implicitLists(toks, mintId, opened);
     finishLayout(toks, fail);
   };
   const implicitOpeners = new Set();

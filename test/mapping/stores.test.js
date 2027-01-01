@@ -280,13 +280,22 @@ describeExtended('parse scaling', () => {
   test('tokenize op count grows linearly with implicit-object count', async () => {
     // The F3 mandate: an object-heavy gate lands WITH the pass — the
     // implicit-call gate below triggers zero object insertions, so it
-    // cannot see a quadratic implicitObjects. Each statement is an
+    // cannot see quadratic object insertion. Each statement is an
     // object-in-call (four generated tokens: { } CALL_START CALL_END).
     const { tokenize } = await import('../../src/lexer.js');
     expectLinearOpsDoubling({
       prepare: (n) => Array.from({ length: n }, (_, i) => `f a: ${i}, b: ${i}`).join('\n'),
       run: (src) => tokenize(src),
       sizes: [4000, 8000, 16000],
+    });
+  });
+
+  test('tokenize op count grows linearly with the width of one implicit object', async () => {
+    const { tokenize } = await import('../../src/lexer.js');
+    expectLinearOpsDoubling({
+      prepare: (n) => 'x = ' + Array.from({ length: n }, (_, i) => `k${i}: ${i}`).join(', '),
+      run: (src) => tokenize(src),
+      sizes: [256, 512, 1024],
     });
   });
 
