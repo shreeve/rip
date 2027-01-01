@@ -59,6 +59,7 @@ export function applyInsertions(tokens, insertions) {
 // when/catch/while/for/class) head. Anywhere else it is the loose `and`
 // operator and must reach the parser as THEN.
 const BODY_THEN_HEADS = new Set(['IF', 'UNLESS', 'WHILE', 'UNTIL', 'WHEN', 'CATCH', 'FOR', 'LOOP', 'CLASS']);
+const GROUP_KEY_END = new Set([']', 'STRING_END', 'HEREGEX_END']);
 
 function thenIntroducesBody(tokens, i) {
   let depth = 0, pastElse = false;
@@ -108,20 +109,38 @@ function collectBlocks(tokens, mintId) {
   const BODY_BLOCK_CLAIMERS = new Set(['IF', 'UNLESS', 'TRY', 'CATCH', 'FINALLY', 'SWITCH', 'FOR', 'CLASS']);
   const bodyEnd = (start) => {
     let depth = 0;
-    let inlineIfs = 0;
+    const inlineIfs = [];
+    let ternary;
     let pendingBlocks = 0;
     // Only lists opened at the body's own depth can claim its commas.
-    // A control block ends calls in its head, not a surrounding pair.
-    let call = false, pair = false;
+    // An inline body shields the call taking it as an argument from
+    // guards inside it (`f if c then x unless d, 3`).
+    let call = false, outerCall = false, pair = false;
     for (let j = start; j < tokens.length; j++) {
       if (counter.on) counter.n++;
       const t = tokens[j];
       const k = t.kind;
       if (depth === 0) {
-        if (k === 'INDENT') call = false;
-        else if (k === 'TERMINATOR') call = pair = false;
-        else if (k === ':' && tokens[j - 1]?.kind === 'PROPERTY') pair = true;
-        else if (!call && startsImplicitCall(tokens, j)) call = true;
+        if (k === 'INDENT' || k === 'WHILE' || k === 'UNTIL' || k === 'FOR') call = false;
+        else if (k === 'THEN') {
+          if (inlineIfs.at(-1)) outerCall = true;
+          call = false;
+        } else if (call && (k === '->' || k === '=>' || k === 'TRY')) {
+          outerCall = true;
+        } else if (k === 'TERMINATOR') {
+          call = outerCall = pair = false;
+          ternary = null;
+        } else if (k === 'TERNARY') {
+          // A call in the true arm cannot claim a comma beyond the
+          // colon. A call taking the whole ternary still can.
+          ternary ??= { claims: new TernaryClaims(), arms: [] };
+          ternary.claims.step(k);
+          ternary.arms.push({ call, outerCall, pair });
+        } else if (k === ':') {
+          const prev = tokens[j - 1]?.kind;
+          if (ternary?.claims.step(k)) ({ call, outerCall, pair } = ternary.arms.pop());
+          else if (prev === 'PROPERTY' || GROUP_KEY_END.has(prev)) pair = true;
+        } else if (!call && startsImplicitCall(tokens, j)) call = true;
       }
       if (k === 'INDENT') {
         // An arrow owns the block right after it (`-> (b) ->` + an
@@ -143,20 +162,25 @@ function collectBlocks(tokens, mintId) {
         depth--;
         if (depth === 0 && !call && startsImplicitCall(tokens, j)) call = true;
       } else if (depth === 0 && (k === 'IF' || k === 'UNLESS')) {
-        inlineIfs++;
+        // A postfix guard ends the call. If a THEN supplies a body,
+        // restore only the call taking the conditional as an argument,
+        // never a call in its condition (`f if check x then 1, 3`).
+        inlineIfs.push(call && j > start && (tokens[j - 1].kind === ',' || startsImplicitCall(tokens, j - 1)));
+        call = false;
         pendingBlocks++;
       } else if (depth === 0 && BODY_BLOCK_CLAIMERS.has(k)) {
         pendingBlocks++;
       } else if (depth === 0 && k === 'ELSE') {
-        if (inlineIfs === 0) return j;
-        inlineIfs--;
+        if (!inlineIfs.length) return j;
+        inlineIfs.pop();
+        call = false;
         pendingBlocks++;
       } else if (depth === 0 && (k === 'TERMINATOR' && t.value !== ';')) {
         return j;
       } else if (depth === 0 && (k === '.' || k === '?.') && t.newLine) {
         return j;
       } else if (depth === 0 && k === ',' &&
-                 !call && !(pair && looksObjectishAt(tokens, j + 1))) {
+                 !call && !outerCall && !(pair && looksObjectishAt(tokens, j + 1))) {
         return j;
       }
     }
@@ -388,6 +412,7 @@ const implicit = (fr) => fr?.kind === 'call' || fr?.kind === 'object';
 export function implicitLists(tokens, mintId, opened) {
   const stack = [];
   const insertions = [];
+  let closed, needsOrdering = false;
   const ternary = new TernaryClaims();
   let claimedColon = -1;
   let lastReal = null;
@@ -407,6 +432,7 @@ export function implicitLists(tokens, mintId, opened) {
     frame.options = top()?.options ?? (call ? null : stack.length);
     opened.add(token);
     stack.push(frame);
+    if (insertions.length && insertions[insertions.length - 1].at > at) needsOrdering = true;
     insertions.push({ at, token });
   };
   const close = (at) => {
@@ -500,7 +526,8 @@ export function implicitLists(tokens, mintId, opened) {
     }
     if (NESTING[k] === -1) {
       closeLists(i);
-      header = stack.pop()?.header ?? false;
+      closed = stack.pop();
+      header = closed?.header ?? false;
       ternary.step(k);
       if (k === 'OUTDENT') leaveLine();
       // A closer may itself be callable: `f(1) 2`.
@@ -522,13 +549,10 @@ export function implicitLists(tokens, mintId, opened) {
       if (prev.kind === 'DAMMIT') prev.kind = 'VOID_MARKER';
       const bang = prev.kind === 'VOID_MARKER' ? 1 : 0;
 
-      // The key's start: normally the previous token (one further back
-      // past a void marker); `@`-prefixed keys start at the `@`; a
-      // closer before the `:` starts the pair at the enclosing frame's
-      // start (forms this admits beyond the grammar
-      // still produce a consistent tape and reject loudly at parse).
-      let s = NESTING[prev?.kind] === -1 ? (top()?.at ?? i - 1) : i - 1 - bang;
-      if (tokens[i - 2 - bang]?.kind === '@') s = i - 2 - bang;
+      // A computed or interpolated key starts at its own opener, not
+      // the first argument of the surrounding call (`g x, [k]: 1`).
+      let s = GROUP_KEY_END.has(prev.kind) ? (closed?.at ?? i - 1) : i - 1 - bang;
+      if (tokens[s - 1]?.kind === '@') s--;
       // A class-member modifier belongs to its pair: the brace opens
       // before it, and the pair after it continues an open object.
       if (tokens[s - 1]?.kind === 'PRIVATE') s--;
@@ -609,6 +633,18 @@ export function implicitLists(tokens, mintId, opened) {
 
   if (tokens.length && !tokens[tokens.length - 1].generated) lastReal = tokens[tokens.length - 1];
   closeLists(tokens.length);
+  // A computed key can itself contain insertions (`[h 1]: 2`). Its
+  // opening brace is discovered last but must precede them. Only such
+  // tapes need a stable bucket pass before the backward merge.
+  if (needsOrdering) {
+    const buckets = [];
+    for (const item of insertions) (buckets[item.at] ??= []).push(item);
+    insertions.length = 0;
+    for (const bucket of buckets) {
+      if (counter.on) counter.n++;
+      if (bucket) for (const item of bucket) insertions.push(item);
+    }
+  }
   return applyInsertions(tokens, insertions);
 }
 

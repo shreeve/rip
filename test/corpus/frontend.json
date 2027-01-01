@@ -16595,6 +16595,18 @@
   "tolerant": "1a08bq0mitv4n",
   "complete": "vi8ekb6ovua0"
  },
+ "row functions.rip › fail a signed call cannot surrender its comma to a shorthand key": {
+  "tokens": "2qa9qwbeoz2au",
+  "tree": "4ewkw83bzro6",
+  "tolerant": "64d6ko9uztdc",
+  "complete": "3ikladix2hd6g"
+ },
+ "row functions.rip › code explicit call delimiters leave the comma to the enclosing list": {
+  "tokens": "39se4w6yynzcl",
+  "tree": "64t8y035yb1s",
+  "tolerant": "2ngi91ppfnea3",
+  "complete": "6j7t1thlgyju"
+ },
  "row functions.rip › code a comma inside a later implicit call stays that call": {
   "tokens": "1xr5vqgr0pb8a",
   "tree": "1ltssfjhrq5jb",
@@ -16623,6 +16635,108 @@
   "tokens": "39aaqmewezksq",
   "tree": "12ixdzvll0ua0",
   "tolerant": "3s6pcvl3daxqg",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a computed key starts after a positional argument": {
+  "tokens": "fdk4q8d0z9t7",
+  "tree": "35wj7al9ha6ol",
+  "tolerant": "1862vdtc7aq4s",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code an interpolated key starts after a positional argument": {
+  "tokens": "31c5um0tm95e9",
+  "tree": "2wngl96y6f0k9",
+  "tolerant": "2aa0bb90cuylf",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a computed key opens before its own implicit calls": {
+  "tokens": "1zureh67n3zps",
+  "tree": "2mcmv1ijbm43y",
+  "tolerant": "2o30coa5f3r3o",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a computed key continues an open pair list": {
+  "tokens": "33nsyyb90m4c5",
+  "tree": "1jxj2nsweub7n",
+  "tolerant": "311gjuss76zi6",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a computed key starts the pair list inside a callback": {
+  "tokens": "2zpa0q57d4oiw",
+  "tree": "21vt2iine8d34",
+  "tolerant": "7o5oyhcdyqln",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a ternary colon after a bracket opens no pair in a callback": {
+  "tokens": "24p1w3e0r8ml5",
+  "tree": "18a5oahkkm6u0",
+  "tolerant": "3dsv1m3hptxxl",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a ternary true arm ends its signed call before the callback comma": {
+  "tokens": "10pp76ewbof5u",
+  "tree": "1nx0b7k6yh5fs",
+  "tolerant": "2zap4wbb91gu0",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a nested ternary ends its returned callee at the inner colon": {
+  "tokens": "pb2e0obmebpn",
+  "tree": "5emh3ur01rb3",
+  "tolerant": "2ezh2v2e6jsv",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a callback call taking a ternary keeps its comma": {
+  "tokens": "4fi4dugrt0fj",
+  "tree": "15q4mtebnbt2q",
+  "tolerant": "3cozxssjsavt9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a callback guard ends the signed call before the comma": {
+  "tokens": "orjsi8fgvr6i",
+  "tree": "3tz8lygo3tjp7",
+  "tolerant": "216mlzqgw6yc9",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code an inline then ends the call in its condition": {
+  "tokens": "1gzkw30c7auuv",
+  "tree": "8zxbjsc3irbc",
+  "tolerant": "xovbelj7gdns",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a loose then ends the signed call inside a callback": {
+  "tokens": "xbex6ykuiqyy",
+  "tree": "ae9np01hufkg",
+  "tolerant": "3d3mhn1i7o85q",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code an inline conditional argument keeps the enclosing call open": {
+  "tokens": "l0fd2fxogrxs",
+  "tree": "2isjxwa75r9fg",
+  "tolerant": "23skvzuhew0s1",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code an else-if argument keeps the enclosing call open": {
+  "tokens": "32wdntr1iqb5n",
+  "tree": "2eqhl1fm9sdgl",
+  "tolerant": "ci5tskyuxf0q",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a guard inside a conditional argument leaves the enclosing call open": {
+  "tokens": "quzu65cqymqw",
+  "tree": "11nk21p3n64pc",
+  "tolerant": "24fphe4op3n7n",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a guard inside a callback argument leaves the enclosing call open": {
+  "tokens": "1crvj8mo9add9",
+  "tree": "2gakrhcvigalc",
+  "tolerant": "14acjqd1r3dbk",
+  "complete": "6j7t1thlgyju"
+ },
+ "row functions.rip › code a loop guard ends the signed call inside a callback": {
+  "tokens": "2472py359w9kz",
+  "tree": "2xa8gauw07eul",
+  "tolerant": "18j20ferd3sn7",
   "complete": "6j7t1thlgyju"
  },
  "row functions.rip › code a returned callee owns its arguments inside a pair": {
