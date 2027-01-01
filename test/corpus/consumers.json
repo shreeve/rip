@@ -11063,6 +11063,14 @@
   "js": "1kizgehznhdwr",
   "ts": "1kizgehznhdwr"
  },
+ "row functions.rip › fail a signed call cannot surrender its comma to a shorthand key": {
+  "js": "eg2k53ndnk36",
+  "ts": "eg2k53ndnk36"
+ },
+ "row functions.rip › code explicit call delimiters leave the comma to the enclosing list": {
+  "js": "1r8al4ofo1d2d",
+  "ts": "1v8uti7nslj4z"
+ },
  "row functions.rip › code a comma inside a later implicit call stays that call": {
   "js": "36w0knk0k3trf",
   "ts": "us2qkgoubpc1"
@@ -11082,6 +11090,74 @@
  "row functions.rip › code a spaced minus leaves the comma to the outer call": {
   "js": "20vzyw6au71lr",
   "ts": "321mhe2huykr9"
+ },
+ "row functions.rip › code a computed key starts after a positional argument": {
+  "js": "zkqjvz2sg04f",
+  "ts": "3k785e3sm3xlc"
+ },
+ "row functions.rip › code an interpolated key starts after a positional argument": {
+  "js": "1ycwcu8l917oi",
+  "ts": "kdux45lwgqef"
+ },
+ "row functions.rip › code a computed key opens before its own implicit calls": {
+  "js": "1l3qfq7fm3xzp",
+  "ts": "2qknth00v2e8q"
+ },
+ "row functions.rip › code a computed key continues an open pair list": {
+  "js": "3u6qtr3697fd",
+  "ts": "3u61dktwob4zv"
+ },
+ "row functions.rip › code a computed key starts the pair list inside a callback": {
+  "js": "2w136sd9dz50h",
+  "ts": "34qupx3kastq9"
+ },
+ "row functions.rip › code a ternary colon after a bracket opens no pair in a callback": {
+  "js": "1tespbr21hpil",
+  "ts": "3n5lzw3n6xl5j"
+ },
+ "row functions.rip › code a ternary true arm ends its signed call before the callback comma": {
+  "js": "2a6vmmnckn5k5",
+  "ts": "3qua358p1d50o"
+ },
+ "row functions.rip › code a nested ternary ends its returned callee at the inner colon": {
+  "js": "2tnx6d6sda6rq",
+  "ts": "9cs2d38nqdr0"
+ },
+ "row functions.rip › code a callback call taking a ternary keeps its comma": {
+  "js": "j8xewdij10w",
+  "ts": "1wbayjvkcnae6"
+ },
+ "row functions.rip › code a callback guard ends the signed call before the comma": {
+  "js": "724qnne8wnfw",
+  "ts": "9ryaidrl4qds"
+ },
+ "row functions.rip › code an inline then ends the call in its condition": {
+  "js": "1gb0f5e4gli9f",
+  "ts": "j0dmkemv1v4p"
+ },
+ "row functions.rip › code a loose then ends the signed call inside a callback": {
+  "js": "1acvkgf8s8im5",
+  "ts": "1g5ob49xhcnni"
+ },
+ "row functions.rip › code an inline conditional argument keeps the enclosing call open": {
+  "js": "3q3nh5sgtt991",
+  "ts": "3ohkgitl1odoh"
+ },
+ "row functions.rip › code an else-if argument keeps the enclosing call open": {
+  "js": "1u9c1wzu8rtph",
+  "ts": "2k3p7k87774z5"
+ },
+ "row functions.rip › code a guard inside a conditional argument leaves the enclosing call open": {
+  "js": "14vwfl1rmddlt",
+  "ts": "2in725psw14xn"
+ },
+ "row functions.rip › code a guard inside a callback argument leaves the enclosing call open": {
+  "js": "b9sotwkoyew4",
+  "ts": "3ojr6m380z05g"
+ },
+ "row functions.rip › code a loop guard ends the signed call inside a callback": {
+  "js": "3qx5u778s72rq",
+  "ts": "m58sq49lsqfi"
  },
  "row functions.rip › code a returned callee owns its arguments inside a pair": {
   "js": "1k5mm9obl3t8l",

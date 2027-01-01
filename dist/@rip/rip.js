@@ -3956,6 +3956,7 @@ function applyInsertions(tokens, insertions) {
   return tokens;
 }
 var BODY_THEN_HEADS = new Set(["IF", "UNLESS", "WHILE", "UNTIL", "WHEN", "CATCH", "FOR", "LOOP", "CLASS"]);
+var GROUP_KEY_END = new Set(["]", "STRING_END", "HEREGEX_END"]);
 function thenIntroducesBody(tokens, i) {
   let depth = 0, pastElse = false;
   for (let j = i - 1;j >= 0; j--) {
@@ -3990,22 +3991,38 @@ function collectBlocks(tokens, mintId) {
   const BODY_BLOCK_CLAIMERS = new Set(["IF", "UNLESS", "TRY", "CATCH", "FINALLY", "SWITCH", "FOR", "CLASS"]);
   const bodyEnd = (start) => {
     let depth = 0;
-    let inlineIfs = 0;
+    const inlineIfs = [];
+    let ternary;
     let pendingBlocks = 0;
-    let call = false, pair = false;
+    let call = false, outerCall = false, pair = false;
     for (let j = start;j < tokens.length; j++) {
       if (counter.on)
         counter.n++;
       const t = tokens[j];
       const k = t.kind;
       if (depth === 0) {
-        if (k === "INDENT")
+        if (k === "INDENT" || k === "WHILE" || k === "UNTIL" || k === "FOR")
           call = false;
-        else if (k === "TERMINATOR")
-          call = pair = false;
-        else if (k === ":" && tokens[j - 1]?.kind === "PROPERTY")
-          pair = true;
-        else if (!call && startsImplicitCall(tokens, j))
+        else if (k === "THEN") {
+          if (inlineIfs.at(-1))
+            outerCall = true;
+          call = false;
+        } else if (call && (k === "->" || k === "=>" || k === "TRY")) {
+          outerCall = true;
+        } else if (k === "TERMINATOR") {
+          call = outerCall = pair = false;
+          ternary = null;
+        } else if (k === "TERNARY") {
+          ternary ??= { claims: new TernaryClaims, arms: [] };
+          ternary.claims.step(k);
+          ternary.arms.push({ call, outerCall, pair });
+        } else if (k === ":") {
+          const prev = tokens[j - 1]?.kind;
+          if (ternary?.claims.step(k))
+            ({ call, outerCall, pair } = ternary.arms.pop());
+          else if (prev === "PROPERTY" || GROUP_KEY_END.has(prev))
+            pair = true;
+        } else if (!call && startsImplicitCall(tokens, j))
           call = true;
       }
       if (k === "INDENT") {
@@ -4028,20 +4045,22 @@ function collectBlocks(tokens, mintId) {
         if (depth === 0 && !call && startsImplicitCall(tokens, j))
           call = true;
       } else if (depth === 0 && (k === "IF" || k === "UNLESS")) {
-        inlineIfs++;
+        inlineIfs.push(call && j > start && (tokens[j - 1].kind === "," || startsImplicitCall(tokens, j - 1)));
+        call = false;
         pendingBlocks++;
       } else if (depth === 0 && BODY_BLOCK_CLAIMERS.has(k)) {
         pendingBlocks++;
       } else if (depth === 0 && k === "ELSE") {
-        if (inlineIfs === 0)
+        if (!inlineIfs.length)
           return j;
-        inlineIfs--;
+        inlineIfs.pop();
+        call = false;
         pendingBlocks++;
       } else if (depth === 0 && (k === "TERMINATOR" && t.value !== ";")) {
         return j;
       } else if (depth === 0 && (k === "." || k === "?.") && t.newLine) {
         return j;
-      } else if (depth === 0 && k === "," && !call && !(pair && looksObjectishAt(tokens, j + 1))) {
+      } else if (depth === 0 && k === "," && !call && !outerCall && !(pair && looksObjectishAt(tokens, j + 1))) {
         return j;
       }
     }
@@ -4294,6 +4313,7 @@ var implicit = (fr) => fr?.kind === "call" || fr?.kind === "object";
 function implicitLists(tokens, mintId, opened) {
   const stack = [];
   const insertions = [];
+  let closed, needsOrdering = false;
   const ternary = new TernaryClaims;
   let claimedColon = -1;
   let lastReal = null;
@@ -4306,6 +4326,8 @@ function implicitLists(tokens, mintId, opened) {
     frame.options = top()?.options ?? (call ? null : stack.length);
     opened.add(token);
     stack.push(frame);
+    if (insertions.length && insertions[insertions.length - 1].at > at)
+      needsOrdering = true;
     insertions.push({ at, token });
   };
   const close = (at) => {
@@ -4397,7 +4419,8 @@ function implicitLists(tokens, mintId, opened) {
     }
     if (NESTING[k] === -1) {
       closeLists(i);
-      header = stack.pop()?.header ?? false;
+      closed = stack.pop();
+      header = closed?.header ?? false;
       ternary.step(k);
       if (k === "OUTDENT")
         leaveLine();
@@ -4414,9 +4437,9 @@ function implicitLists(tokens, mintId, opened) {
       if (prev.kind === "DAMMIT")
         prev.kind = "VOID_MARKER";
       const bang = prev.kind === "VOID_MARKER" ? 1 : 0;
-      let s = NESTING[prev?.kind] === -1 ? top()?.at ?? i - 1 : i - 1 - bang;
-      if (tokens[i - 2 - bang]?.kind === "@")
-        s = i - 2 - bang;
+      let s = GROUP_KEY_END.has(prev.kind) ? closed?.at ?? i - 1 : i - 1 - bang;
+      if (tokens[s - 1]?.kind === "@")
+        s--;
       if (tokens[s - 1]?.kind === "PRIVATE")
         s--;
       const before = tokens[s - 1];
@@ -4482,6 +4505,19 @@ function implicitLists(tokens, mintId, opened) {
   if (tokens.length && !tokens[tokens.length - 1].generated)
     lastReal = tokens[tokens.length - 1];
   closeLists(tokens.length);
+  if (needsOrdering) {
+    const buckets = [];
+    for (const item of insertions)
+      (buckets[item.at] ??= []).push(item);
+    insertions.length = 0;
+    for (const bucket of buckets) {
+      if (counter.on)
+        counter.n++;
+      if (bucket)
+        for (const item of bucket)
+          insertions.push(item);
+    }
+  }
   return applyInsertions(tokens, insertions);
 }
 var implicitBlocks = (tokens, mintId) => applyInsertions(tokens, collectBlocks(tokens, mintId));
@@ -33510,7 +33546,7 @@ function createModuleLoaderImpl({
     }
   };
 }
-var compilerBuild = () => "eb852ad5416d05bc";
+var compilerBuild = () => "6cd0da7abe3ef3cb";
 var CACHE_DATABASE = "rip-compiled-modules";
 var CACHE_MODULES = "modules";
 var CACHE_META = "meta";
